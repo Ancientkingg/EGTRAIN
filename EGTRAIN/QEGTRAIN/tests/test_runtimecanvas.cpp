@@ -28,6 +28,7 @@
 #include "scene/TrackPreview.h"
 #include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
+#include "widgets/NetworkLegendWidget.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -846,6 +847,7 @@ private slots:
 	void showingRunAgainLaysItOutAnew();
 	void marksSectionsOfRun();
 	void drawsTrackClosureOverlaysAndExports();
+	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -4059,28 +4061,84 @@ void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
 	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Closure"));
 	QVERIFY(svg.has_value() && svg->find(amber.name().toStdString()) != std::string::npos);
 
-	// Selected closure preview in the Scenarios editor is hidden while the same closure is active,
-	// and appears outside its period.
-	SceneIncident selectedClosure;
-	selectedClosure.id = "maint-1";
-	selectedClosure.type = IncidentType::TrackClosure;
-	selectedClosure.sections = closedSections;
-	selectedClosure.startSeconds = 3600.0;
-	selectedClosure.endSeconds = 12600.0;
-	selectedClosure.hasEndSeconds = true;
-	presenter.setSelectedClosureOverlay(model, &selectedClosure);
-	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
-	QVERIFY(!presenter.selectedClosureOverlay()->isVisible());
-
-	// After the closure period: runtime overlay disappears, selected closure preview becomes visible.
+	// After the closure period: runtime overlay disappears, and per-style queries report none.
 	GuiSimulationSnapshot after;
 	after.timestep = 12601;
 	presenter.apply(after, NetworkPresenter::Playback::Live);
 	QVERIFY(presenter.trackOverlays().isEmpty());
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
 	QVERIFY(presenter.trackOverlayMarkers().isEmpty());
-	QVERIFY(presenter.selectedClosureOverlay()->isVisible());
-	presenter.clearSelectedClosureOverlay();
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
 	QVERIFY(!presenter.hasTrackOverlays());
+	// drawSectionOverlay() and clearTrackOverlays(style) manage overlays per style.
+	QVERIFY(presenter.drawSectionOverlay(closedSections, TrackOverlayStyle::TrackClosure, QStringLiteral("Closed")) != nullptr);
+	QVERIFY(presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	presenter.clearTrackOverlays(TrackOverlayStyle::TrackClosure);
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QVERIFY(!presenter.hasTrackOverlays());
+	presenter.clear();
+}
+
+void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+	SceneIncident selectedClosure;
+	selectedClosure.id = "maint-1";
+	selectedClosure.type = IncidentType::TrackClosure;
+	selectedClosure.sections = closedSections;
+	selectedClosure.startSeconds = 400.0;
+	selectedClosure.endSeconds = 1000.0;
+	selectedClosure.hasEndSeconds = true;
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+
+	// On the track preview before a run, selecting the closure shows the preview overlay.
+	presenter.showPreview(model);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(presenter.selectedClosureMarker() != nullptr);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	// During a run and when scrubbing replay outside the closure period (t=200),
+	// a selected closure in the editor draws nothing and the map key omits "Closed track".
+	presenter.clear();
+	presenter.showRuntime(model);
+	GuiSimulationSnapshot during;
+	during.timestep = 500;
+	during.trackClosures.push_back({"maint-1", 400.0, 1000.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	GuiSimulationSnapshot replayOutside;
+	replayOutside.timestep = 200;
+	presenter.apply(replayOutside, NetworkPresenter::Playback::Replay);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() == nullptr);
+	QVERIFY(presenter.selectedClosureMarker() == nullptr);
+	QVERIFY(presenter.trackOverlays().isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers().isEmpty());
+	QVERIFY(!presenter.hasTrackOverlays());
+
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasTracks = true;
+	content.hasClosedTrack = presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains(QStringLiteral("Closed track")));
 	presenter.clear();
 }
 

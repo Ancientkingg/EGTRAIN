@@ -182,8 +182,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-split-level-4
 	vc-merge-level-3
 	vc-merge-level-4
-
-	track-closure-level-0)
+	track-closure-level-0
+	track-closure-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}

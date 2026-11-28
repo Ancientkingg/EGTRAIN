@@ -262,6 +262,7 @@ private slots:
 	void choicesStopAtRunLimit();
 	void choicesNameRepeatedTexts();
 	void editsTrackClosure();
+	void trackClosureScopeDerivedPerIncident();
 	void fieldsGrowInFormOfMacOs();
 };
 
@@ -1573,6 +1574,44 @@ void TestIncidentPanel::editsTrackClosure() {
 	QVERIFY(inc.sections.empty());
 	QVERIFY(inc.fromNodeId.empty());
 	QVERIFY(inc.toNodeId.empty());
+}
+
+void TestIncidentPanel::trackClosureScopeDerivedPerIncident() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}, {"n2", "T1", 2.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}, {"a1", "T1", "n1", "n2", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}, {"s2", "T1", 1.0}};
+	SceneIncident empty1;
+	empty1.id = "closure_empty_1";
+	empty1.type = IncidentType::TrackClosure;
+	empty1.startSeconds = 10.0;
+	empty1.endSeconds = 60.0;
+	empty1.hasEndSeconds = true;
+	SceneIncident empty2 = empty1;
+	empty2.id = "closure_empty_2";
+	SceneIncident byNodes = empty1;
+	byNodes.id = "closure_nodes";
+	byNodes.fromNodeId = "n0";
+	byNodes.toNodeId = "n2";
+	scene.scenarios[0].incidents = {empty1, empty2, byNodes};
+
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+
+	// Choosing "Between nodes" on one empty closure must not carry over to another empty closure.
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+	panel.closureScopeCombo()->setCurrentIndex(panel.closureScopeCombo()->findData("nodes"));
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("nodes"));
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+
+	// Selecting a node-based closure and then an empty closure derives sections for the empty closure.
+	panel.listWidget()->setCurrentRow(2);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("nodes"));
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
 }
 
 // In the form of macOS the fields grow to the width of the panel, and a long target is cut in the middle. The

@@ -775,7 +775,24 @@ bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, con
 			valid = false;
 		}
 	}
-	return valid && !sectionIds.empty();
+	if (!valid || sectionIds.empty())
+		return false;
+	// Widen to sections that share track through IDConnectedBS in both directions (for example,
+	// switch sections lying over a closed plain block), matching single-track zones.
+	const SharedSections shared = sharedSectionsOfRoutes(run.infra);
+	const std::unordered_set<std::string> initial(sectionIds.begin(), sectionIds.end());
+	std::set<std::string> extra;
+	for (const std::string& id : sectionIds) {
+		const auto found = shared.find(id);
+		if (found == shared.end())
+			continue;
+		for (const std::string& other : found->second)
+			if (initial.count(other) == 0)
+				extra.insert(other);
+	}
+	for (const std::string& other : extra)
+		sectionIds.push_back(other);
+	return true;
 }
 
 // False, with a diagnostic, when delay names no planned departure of an occurrence of its service, or conflicts with an

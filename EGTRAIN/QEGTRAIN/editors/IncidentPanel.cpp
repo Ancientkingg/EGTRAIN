@@ -512,14 +512,13 @@ void IncidentPanel::refreshTargets() {
 
 void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool editable) {
 	const bool isClosure = incident && incident->type == IncidentType::TrackClosure;
-	if (isClosure) {
-		if (!incident->fromNodeId.empty() || !incident->toNodeId.empty())
-			m_closureUseNodes = true;
-		else if (!incident->sections.empty())
-			m_closureUseNodes = false;
-	}
-	const bool showSections = isClosure && !m_closureUseNodes;
-	const bool showNodes = isClosure && m_closureUseNodes;
+	if (!isClosure || incident->id != m_closureNodesIncidentId)
+		m_closureNodesIncidentId.clear();
+	const bool useNodes = isClosure
+		&& (!incident->fromNodeId.empty() || !incident->toNodeId.empty()
+			|| (incident->sections.empty() && incident->id == m_closureNodesIncidentId));
+	const bool showSections = isClosure && !useNodes;
+	const bool showNodes = isClosure && useNodes;
 
 	m_closureScopeLabel->setVisible(isClosure);
 	m_closureScopeCombo->setVisible(isClosure);
@@ -535,7 +534,7 @@ void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool e
 
 	{
 		const QSignalBlocker blocker(m_closureScopeCombo);
-		m_closureScopeCombo->setCurrentIndex(m_closureUseNodes ? 1 : 0);
+		m_closureScopeCombo->setCurrentIndex(useNodes ? 1 : 0);
 		m_closureScopeCombo->setEnabled(editable);
 	}
 
@@ -609,8 +608,8 @@ void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool e
 			break;
 		}
 		case SceneTrackClosureStatus::Empty:
-			summary = m_closureUseNodes ? QStringLiteral("Choose start and end nodes.")
-										: QStringLiteral("Add at least one section.");
+			summary = useNodes ? QStringLiteral("Choose start and end nodes.")
+							   : QStringLiteral("Add at least one section.");
 			break;
 		case SceneTrackClosureStatus::MixedScope:
 			summary = QStringLiteral("Use either sections or between nodes, not both.");
@@ -732,8 +731,11 @@ void IncidentPanel::commitIdEdit() {
 		return;
 	}
 
+	const std::string oldId = incident->id;
 	if (!editSelected("Rename incident", [&newId](SceneIncident& edited) { edited.id = newId; }))
 		return;
+	if (m_closureNodesIncidentId == oldId)
+		m_closureNodesIncidentId = newId;
 
 	emit changed();
 }
@@ -895,7 +897,7 @@ void IncidentPanel::commitClosureScope(bool betweenNodes) {
 	const SceneIncident* incident = selectedIncident();
 	if (!incident || incident->type != IncidentType::TrackClosure)
 		return;
-	m_closureUseNodes = betweenNodes;
+	m_closureNodesIncidentId = betweenNodes ? incident->id : std::string();
 	const bool needsClear = betweenNodes ? !incident->sections.empty()
 										 : (!incident->fromNodeId.empty() || !incident->toNodeId.empty());
 	if (needsClear) {
@@ -922,7 +924,7 @@ void IncidentPanel::addClosureSection() {
 		return;
 	if (std::find(incident->sections.begin(), incident->sections.end(), ref) != incident->sections.end())
 		return;
-	m_closureUseNodes = false;
+	m_closureNodesIncidentId.clear();
 	if (!editSelected("Add closed section", [&ref](SceneIncident& edited) {
 			edited.fromNodeId.clear();
 			edited.toNodeId.clear();
@@ -956,7 +958,7 @@ void IncidentPanel::commitClosureNodes() {
 	const std::string toId = m_toNodeCombo->currentData().toString().toStdString();
 	if (incident->fromNodeId == fromId && incident->toNodeId == toId && incident->sections.empty())
 		return;
-	m_closureUseNodes = true;
+	m_closureNodesIncidentId = incident->id;
 	if (!editSelected("Change closed track nodes", [&fromId, &toId](SceneIncident& edited) {
 			edited.sections.clear();
 			edited.fromNodeId = fromId;

@@ -166,6 +166,10 @@ void SceneFieldReader::report(const char* code, const std::string& message, cons
 	sink_.push_back(std::move(diagnostic));
 }
 
+void SceneFieldReader::reportInvalidField(const std::string& message, const std::string& path) const {
+	report(codes_.fieldInvalid, message, path);
+}
+
 bool SceneFieldReader::objectItem(const json& item, const std::string& path, const char* message) const {
 	if (item.is_object())
 		return true;
@@ -278,12 +282,12 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 	if (value.is_object()) {
 		if (value.contains("sections")) {
 			if (!value["sections"].is_array()) {
-				reader.report("scene.field.missing", "Invalid sections", joinPath(path, "sections"));
+				reader.reportInvalidField("Invalid sections", joinPath(path, "sections"));
 			} else {
 				const json& sectionsValue = value["sections"];
 				for (std::size_t index = 0; index < sectionsValue.size(); ++index) {
 					if (!sectionsValue[index].is_string()) {
-						reader.report("scene.field.missing", "Track closure section reference must be a string",
+						reader.reportInvalidField("Track closure section reference must be a string",
 							joinPath(path, "sections[" + std::to_string(index) + "]"));
 						continue;
 					}

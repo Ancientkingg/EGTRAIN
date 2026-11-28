@@ -2387,8 +2387,8 @@ void MainWindow::updateSelectedClosureOverlay() {
 	if (!m_presenter)
 		return;
 	const SceneIncident* closure = nullptr;
-	if (m_document && m_document->isLoaded() && m_incidentDockShown && m_runController && !m_runController->running()
-		&& m_editorDocks.incidentPanel()) {
+	if (m_document && m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_incidentDockShown
+		&& m_runController && !m_runController->running() && m_editorDocks.incidentPanel()) {
 		const SceneIncident* selected = m_editorDocks.incidentPanel()->selectedIncident();
 		if (selected && selected->type == IncidentType::TrackClosure)
 			closure = selected;
@@ -4143,7 +4143,7 @@ void MainWindow::updateNetworkLegend() {
 	const bool preview = m_showingTrackPreview;
 	content.hasTracks = simulation.run().infra.numTrackLines > 0 || !m_document->model().tracks.empty();
 	content.showOperationalTrackStates = !preview;
-	content.hasClosedTrack = m_presenter->hasTrackOverlays();
+	content.hasClosedTrack = m_presenter->hasTrackOverlay(TrackOverlayStyle::TrackClosure);
 	content.hasSelectedTrack = preview && m_presenter->previewHasSelectedTrack();
 	content.hasSelectedItem = preview && !content.hasSelectedTrack && m_presenter->selectionMark() && m_presenter->selectionMarkShown();
 	for (const TrainItemGroup* train : m_presenter->runTrains()) {

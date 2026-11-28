@@ -550,9 +550,11 @@ std::vector<CaseSpec> buildCaseTable() {
 	for (int level : {0, 4})
 		cases.push_back({"cancel-from-b-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""});
 	// A planned track closure holds F1 and F2 before 4-B0..5-B0 from 400 s to 1000 s, and both recover with delays recorded.
-	CaseSpec trackClosure{"track-closure-level-0", "baseline", {"F1", "F2"}, 0, ""};
-	trackClosure.delayLines = true;
-	cases.push_back(trackClosure);
+	for (int level : {0, 4}) {
+		CaseSpec trackClosure{"track-closure-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		trackClosure.delayLines = true;
+		cases.push_back(trackClosure);
+	}
 	// A measure cancels F1 completely at 30 s, before it is due to enter at 60 s: it never enters, and F2 runs alone.
 	cases.push_back({"cancel-before-entry-level-0", "baseline", {"F1", "F2"}, 0, ""});
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
@@ -2158,7 +2160,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 200.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
-	if (spec.name == "track-closure-level-0") {
+	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
 		SceneIncident closure;
 		closure.id = "close-mid";
 		closure.type = IncidentType::TrackClosure;

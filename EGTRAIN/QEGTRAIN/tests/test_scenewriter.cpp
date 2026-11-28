@@ -2519,6 +2519,17 @@ void TestSceneWriter::reportsScenarioFileDiagnostics() {
 	QVERIFY2((scenarioErrors(loaded)
 				 == std::vector<std::string>{"scene.scenario.section.type incidents: incidents must be an array"}),
 		"scenario file requires the incidents section and not the entrance delay section");
+
+	const json badSectionsNotArray = {{"id", "c1"}, {"type", "track_closure"}, {"sections", "4-B0"},
+		{"start_seconds", 10.0}, {"end_seconds", 20.0}};
+	const json badSectionsElement = {{"id", "c2"}, {"type", "track_closure"}, {"sections", json::array({42})},
+		{"start_seconds", 10.0}, {"end_seconds", 20.0}};
+	loaded = load(json::array({badSectionsNotArray, badSectionsElement}), nullptr);
+	QVERIFY2((scenarioErrors(loaded)
+				 == std::vector<std::string>{
+					 type + " incidents[0].sections: Invalid sections",
+					 type + " incidents[1].sections[0]: Track closure section reference must be a string"}),
+		"scenario file reports invalid track_closure sections using the reader's invalid-field code");
 }
 
 // A case, a station and a scenario may have an empty name. A save loads what it wrote, so the loader takes an empty

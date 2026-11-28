@@ -196,7 +196,7 @@ private:
 	void refreshClosureControls(const SceneIncident* incident, bool editable);
 
 	std::function<IncidentTarget()> m_defaultTarget;
-	bool m_closureUseNodes = false;
+	std::string m_closureNodesIncidentId;
 
 	QListWidget* m_listWidget = nullptr;
 	QPushButton* m_addButton = nullptr;

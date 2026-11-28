@@ -2934,25 +2934,29 @@ void resetSingleTrackLocks(SimulationRun& run) {
 	infra.singleTrackKeptOut.clear();
 }
 
-namespace {
-// By section ID, the IDs of the sections that share track with it: itself and every section connected to it
-// (Section::IDConnectedBS), in either direction, such as a main-track block and the switch section that overlaps it.
-using SharedSections = std::unordered_map<std::string, std::unordered_set<std::string>>;
-
 SharedSections sharedSectionsOfRoutes(const RunInfrastructure& infra) {
 	SharedSections shared;
-	for (const Route& route : infra.routes)
-		for (int b = 0; b < route.N_Block_Sections; ++b) {
-			const Section& section = route.sequence_of_block_sections[b];
-			shared[section.ID].insert(section.ID);
-			for (int c = 0; c < section.N_ConnectedBS; ++c) {
-				shared[section.ID].insert(section.IDConnectedBS[c]);
-				shared[section.IDConnectedBS[c]].insert(section.ID);
-			}
+	const auto addSection = [&shared](const Section& section) {
+		if (section.ID.empty())
+			return;
+		shared[section.ID].insert(section.ID);
+		for (int c = 0; c < section.N_ConnectedBS; ++c) {
+			if (section.IDConnectedBS[c].empty())
+				continue;
+			shared[section.ID].insert(section.IDConnectedBS[c]);
+			shared[section.IDConnectedBS[c]].insert(section.ID);
 		}
+	};
+	const int blockCount = std::min(infra.numBlocks, static_cast<int>(infra.sections.size()));
+	for (int i = 0; i < blockCount; ++i)
+		addSection(infra.sections[static_cast<std::size_t>(i)]);
+	for (const Route& route : infra.routes)
+		for (int b = 0; b < route.N_Block_Sections; ++b)
+			addSection(route.sequence_of_block_sections[b]);
 	return shared;
 }
 
+namespace {
 // Adds id and every section that shares track with it to ids.
 void insertShared(std::unordered_set<std::string>& ids, const SharedSections& shared, const std::string& id) {
 	const auto found = shared.find(id);

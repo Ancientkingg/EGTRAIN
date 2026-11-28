@@ -637,12 +637,10 @@ void NetworkPresenter::clear() {
 	effect = nullptr;
 	m_selectionMark = nullptr;
 	m_runSectionMark = nullptr;
-	m_trackOverlays.clear();
-	m_trackOverlayMarkers.clear();
+	m_trackOverlaysByStyle.clear();
 	m_activeClosureIds.clear();
 	m_selectedClosureOverlay = nullptr;
 	m_selectedClosureMarker = nullptr;
-	m_selectedClosureId.clear();
 	m_runSections.reset();
 	m_previewNodeItems.clear();
 	m_previewPlatformBars.clear();
@@ -668,7 +666,7 @@ void NetworkPresenter::restorePreviewFit(const PreviewFit& fit) {
 bool NetworkPresenter::hasContent() const {
 	return !allTrains.isEmpty() || !allArcs.isEmpty() || !allSignals.isEmpty() || !allPlatforms.isEmpty()
 		|| !m_stationOverlays.isEmpty() || !m_stationDecorations.isEmpty() || !m_signalDecorations.isEmpty()
-		|| !m_vcMessageItems.isEmpty() || !m_trackOverlays.isEmpty() || trainsMoving()
+		|| !m_vcMessageItems.isEmpty() || hasTrackOverlays() || trainsMoving()
 		|| !m_tracksBySectionId.empty() || !m_tracksByOccupiedArc.empty() || !m_activeTrackItems.empty();
 }
 
@@ -777,9 +775,12 @@ void NetworkPresenter::updateViewOverlays(const std::function<bool(const Station
 	}
 	if (m_runSectionMark)
 		m_runSectionMark->setViewScale(viewScale);
-	for (TrackOverlayItem* overlay : std::as_const(m_trackOverlays))
-		if (overlay)
-			overlay->setViewScale(viewScale);
+	for (auto& [style, group] : m_trackOverlaysByStyle) {
+		(void)style;
+		for (TrackOverlayItem* overlay : std::as_const(group.bands))
+			if (overlay)
+				overlay->setViewScale(viewScale);
+	}
 	if (m_selectedClosureOverlay)
 		m_selectedClosureOverlay->setViewScale(viewScale);
 	for (TrainItemGroup* train : std::as_const(allTrains))
@@ -1534,33 +1535,45 @@ TrackOverlayItem* NetworkPresenter::drawSectionOverlay(const std::vector<std::st
 		return nullptr;
 	}
 	m_scene->addItem(band);
-	m_trackOverlays.push_back(band);
+	TrackOverlayGroup& group = m_trackOverlaysByStyle[style];
+	group.bands.push_back(band);
 	QPointF mid;
 	if (band->midpoint(&mid)) {
 		auto* marker = new TrackOverlayMarkerItem(style, label, tip, mid);
 		m_scene->addItem(marker);
-		m_trackOverlayMarkers.push_back(marker);
+		group.markers.push_back(marker);
 	}
 	return band;
 }
 
 void NetworkPresenter::clearTrackOverlays() {
-	for (TrackOverlayItem* band : std::as_const(m_trackOverlays))
-		delete band;
-	for (TrackOverlayMarkerItem* marker : std::as_const(m_trackOverlayMarkers))
-		delete marker;
-	m_trackOverlays.clear();
-	m_trackOverlayMarkers.clear();
+	for (auto& [style, group] : m_trackOverlaysByStyle) {
+		(void)style;
+		for (TrackOverlayItem* band : std::as_const(group.bands))
+			delete band;
+		for (TrackOverlayMarkerItem* marker : std::as_const(group.markers))
+			delete marker;
+	}
+	m_trackOverlaysByStyle.clear();
 	m_activeClosureIds.clear();
-	if (m_selectedClosureOverlay)
-		m_selectedClosureOverlay->setVisible(true);
-	if (m_selectedClosureMarker)
-		m_selectedClosureMarker->setVisible(true);
+}
+
+void NetworkPresenter::clearTrackOverlays(TrackOverlayStyle style) {
+	const auto found = m_trackOverlaysByStyle.find(style);
+	if (found != m_trackOverlaysByStyle.end()) {
+		for (TrackOverlayItem* band : std::as_const(found->second.bands))
+			delete band;
+		for (TrackOverlayMarkerItem* marker : std::as_const(found->second.markers))
+			delete marker;
+		m_trackOverlaysByStyle.erase(found);
+	}
+	if (style == TrackOverlayStyle::TrackClosure)
+		m_activeClosureIds.clear();
 }
 
 void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure) {
 	clearSelectedClosureOverlay();
-	if (!m_scene || !closure || closure->type != IncidentType::TrackClosure)
+	if (!m_scene || !m_previewShown || !closure || closure->type != IncidentType::TrackClosure)
 		return;
 	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
 	const SceneTrackClosureResolution resolved = resolveTrackClosureSections(sceneModel, inventory, *closure);
@@ -1585,18 +1598,12 @@ void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, c
 	}
 	m_scene->addItem(band);
 	m_selectedClosureOverlay = band;
-	m_selectedClosureId = closure->id;
 	QPointF mid;
 	if (band->midpoint(&mid)) {
 		auto* marker = new TrackOverlayMarkerItem(TrackOverlayStyle::TrackClosure, period, tip, mid);
 		m_scene->addItem(marker);
 		m_selectedClosureMarker = marker;
 	}
-	const bool activeNow = !m_selectedClosureId.empty()
-		&& std::find(m_activeClosureIds.begin(), m_activeClosureIds.end(), m_selectedClosureId) != m_activeClosureIds.end();
-	m_selectedClosureOverlay->setVisible(!activeNow);
-	if (m_selectedClosureMarker)
-		m_selectedClosureMarker->setVisible(!activeNow);
 }
 
 void NetworkPresenter::clearSelectedClosureOverlay() {
@@ -1604,11 +1611,50 @@ void NetworkPresenter::clearSelectedClosureOverlay() {
 	m_selectedClosureOverlay = nullptr;
 	delete m_selectedClosureMarker;
 	m_selectedClosureMarker = nullptr;
-	m_selectedClosureId.clear();
 }
 
 bool NetworkPresenter::hasTrackOverlays() const {
-	return !m_trackOverlays.isEmpty() || m_selectedClosureOverlay != nullptr;
+	if (m_selectedClosureOverlay != nullptr)
+		return true;
+	return std::any_of(m_trackOverlaysByStyle.cbegin(), m_trackOverlaysByStyle.cend(),
+		[](const auto& entry) { return !entry.second.bands.isEmpty(); });
+}
+
+bool NetworkPresenter::hasTrackOverlay(TrackOverlayStyle style) const {
+	if (style == TrackOverlayStyle::TrackClosure && m_selectedClosureOverlay != nullptr)
+		return true;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found != m_trackOverlaysByStyle.end() && !found->second.bands.isEmpty();
+}
+
+QList<TrackOverlayItem*> NetworkPresenter::trackOverlays() const {
+	QList<TrackOverlayItem*> all;
+	for (const auto& [style, group] : m_trackOverlaysByStyle) {
+		(void)style;
+		all.append(group.bands);
+	}
+	return all;
+}
+
+const QList<TrackOverlayItem*>& NetworkPresenter::trackOverlays(TrackOverlayStyle style) const {
+	static const QList<TrackOverlayItem*> empty;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found == m_trackOverlaysByStyle.end() ? empty : found->second.bands;
+}
+
+QList<TrackOverlayMarkerItem*> NetworkPresenter::trackOverlayMarkers() const {
+	QList<TrackOverlayMarkerItem*> all;
+	for (const auto& [style, group] : m_trackOverlaysByStyle) {
+		(void)style;
+		all.append(group.markers);
+	}
+	return all;
+}
+
+const QList<TrackOverlayMarkerItem*>& NetworkPresenter::trackOverlayMarkers(TrackOverlayStyle style) const {
+	static const QList<TrackOverlayMarkerItem*> empty;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found == m_trackOverlaysByStyle.end() ? empty : found->second.markers;
 }
 
 void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot) {
@@ -1618,8 +1664,8 @@ void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot
 		nextIds.push_back(closure.id);
 	if (nextIds == m_activeClosureIds)
 		return;
-	const bool hadOverlays = hasTrackOverlays();
-	clearTrackOverlays();
+	const bool hadClosures = hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	clearTrackOverlays(TrackOverlayStyle::TrackClosure);
 	m_activeClosureIds = std::move(nextIds);
 	const SceneSectionLabels labels = m_runSections ? sceneSectionLabels(*m_runSections) : SceneSectionLabels();
 	const std::string baseTime = m_runModel ? m_runModel->baseTime : std::string();
@@ -1629,13 +1675,7 @@ void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot
 			baseTime, closure.startSeconds, closure.endSeconds);
 		drawSectionOverlay(closure.sections, TrackOverlayStyle::TrackClosure, period, tip, m_runSections.get());
 	}
-	const bool selectedActive = !m_selectedClosureId.empty()
-		&& std::find(m_activeClosureIds.begin(), m_activeClosureIds.end(), m_selectedClosureId) != m_activeClosureIds.end();
-	if (m_selectedClosureOverlay)
-		m_selectedClosureOverlay->setVisible(!selectedActive);
-	if (m_selectedClosureMarker)
-		m_selectedClosureMarker->setVisible(!selectedActive);
-	if (hasTrackOverlays() != hadOverlays)
+	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures)
 		m_host->trackOverlaysChanged();
 }
 
@@ -2198,12 +2238,10 @@ void NetworkPresenter::showRuntime(const SceneModel& sceneModel) {
 	m_previewShown = false;
 	// The caller has cleared the scene, which took the mark of an earlier run.
 	m_runSectionMark = nullptr;
-	m_trackOverlays.clear();
-	m_trackOverlayMarkers.clear();
+	m_trackOverlaysByStyle.clear();
 	m_activeClosureIds.clear();
 	m_selectedClosureOverlay = nullptr;
 	m_selectedClosureMarker = nullptr;
-	m_selectedClosureId.clear();
 
 	// The layout of this run, which starts from the authored levels and regions of the source. The track levels, the
 	// station layouts and the stations of each region are renewed together, so that nothing of an earlier call is left.

@@ -346,17 +346,25 @@ public:
 		const QString& label, const QString& toolTip = QString(), const SceneSectionInventory* inventory = nullptr);
 	/// Removes all runtime stretch overlays added by drawSectionOverlay() or apply().
 	void clearTrackOverlays();
-	/// Marks the selected track closure from the Scenarios editor on the canvas even outside its period.
-	/// Passing null or a non-closure incident clears the editor preview overlay.
+	/// Removes all runtime stretch overlays of style added by drawSectionOverlay() or apply().
+	void clearTrackOverlays(TrackOverlayStyle style);
+	/// Marks the selected track closure from the Scenarios editor on the track preview canvas.
+	/// Does nothing while a run or replay is shown; passing null or a non-closure clears the preview overlay.
 	void setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure);
 	/// Removes the Scenarios editor preview overlay for a selected track closure.
 	void clearSelectedClosureOverlay();
 	/// True when any runtime or editor-selected track overlay is currently drawn on the canvas.
 	bool hasTrackOverlays() const;
-	/// The runtime track overlay bands currently drawn on the canvas.
-	const QList<TrackOverlayItem*>& trackOverlays() const { return m_trackOverlays; }
-	/// The runtime track overlay markers currently drawn on the canvas.
-	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers() const { return m_trackOverlayMarkers; }
+	/// True when any runtime or editor-selected track overlay of style is currently drawn on the canvas.
+	bool hasTrackOverlay(TrackOverlayStyle style) const;
+	/// All runtime track overlay bands currently drawn on the canvas across all styles.
+	QList<TrackOverlayItem*> trackOverlays() const;
+	/// The runtime track overlay bands of style currently drawn on the canvas.
+	const QList<TrackOverlayItem*>& trackOverlays(TrackOverlayStyle style) const;
+	/// All runtime track overlay markers currently drawn on the canvas across all styles.
+	QList<TrackOverlayMarkerItem*> trackOverlayMarkers() const;
+	/// The runtime track overlay markers of style currently drawn on the canvas.
+	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers(TrackOverlayStyle style) const;
 	/// The editor-selected track closure overlay band, or null.
 	const TrackOverlayItem* selectedClosureOverlay() const { return m_selectedClosureOverlay; }
 	/// The editor-selected track closure overlay marker, or null.
@@ -750,14 +758,16 @@ private:
 	std::unique_ptr<SceneSectionInventory> m_runSections;
 	// The mark of markRunSections(), or null.
 	NetworkMarkItem* m_runSectionMark = nullptr;
-	// Runtime track stretch overlays (band + midpoint marker) drawn by drawSectionOverlay() / apply().
-	QList<TrackOverlayItem*> m_trackOverlays;
-	QList<TrackOverlayMarkerItem*> m_trackOverlayMarkers;
+	// Runtime track stretch overlays (band + midpoint marker) keyed by style, drawn by drawSectionOverlay() / apply().
+	struct TrackOverlayGroup {
+		QList<TrackOverlayItem*> bands;
+		QList<TrackOverlayMarkerItem*> markers;
+	};
+	std::map<TrackOverlayStyle, TrackOverlayGroup> m_trackOverlaysByStyle;
 	std::vector<std::string> m_activeClosureIds;
-	// Scenarios editor preview overlay for a selected track closure, shown even outside its period.
+	// Scenarios editor preview overlay for a selected track closure, shown only while the track preview is displayed.
 	TrackOverlayItem* m_selectedClosureOverlay = nullptr;
 	TrackOverlayMarkerItem* m_selectedClosureMarker = nullptr;
-	std::string m_selectedClosureId;
 	// Resolves polylines in scene coordinates for section references, using the cached track preview when available
 	// and falling back to the runtime TrackLineItems otherwise.
 	QList<QPolygonF> resolveSectionCourses(const std::vector<std::string>& sections,

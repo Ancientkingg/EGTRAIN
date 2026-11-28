@@ -548,7 +548,7 @@ egtrain_add_test(test_inspectorpanel SIMULATION_HEADERS
 
 egtrain_add_test(test_runtimecanvas SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_runtimecanvas.cpp
-	LIBS egtrain_graphics egtrain_sim Qt::Core Qt::Gui Qt::Widgets cppzmq nlohmann_json::nlohmann_json
+	LIBS egtrain_widgets egtrain_graphics egtrain_sim Qt::Core Qt::Gui Qt::Widgets cppzmq nlohmann_json::nlohmann_json
 	LABELS unit gui)
 
 egtrain_add_test(test_followcamera

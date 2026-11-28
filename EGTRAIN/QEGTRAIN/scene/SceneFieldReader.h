@@ -76,6 +76,8 @@ public:
 	// severity says otherwise.
 	void report(const char* code, const std::string& message, const std::string& path,
 		SceneSeverity severity = SceneSeverity::Error, const std::string& suggestedFix = {}) const;
+	/// Reports a field with an invalid type or disallowed value using the reader's invalid-field code.
+	void reportInvalidField(const std::string& message, const std::string& path) const;
 
 private:
 	std::string_view file_;
