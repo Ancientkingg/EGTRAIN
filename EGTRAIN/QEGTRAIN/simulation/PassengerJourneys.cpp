@@ -124,6 +124,18 @@ int32_t historyTime(double seconds) {
 	return seconds >= 0 ? static_cast<int32_t>(lround(seconds)) : -1;
 }
 
+// Whether the incident applies in step t: from its start second up to its end second, and to the end of the run without an end.
+// A signal failure or a track closure still blocks its sections in the step of its end; a breakdown releases its train then
+// (Signalling.cpp).
+bool incidentApplies(const SimulationIncident& incident, int t) {
+	if (t < incident.startSeconds)
+		return false;
+	if (!incident.hasEndSeconds && incident.endSeconds == 0.0)
+		return true;
+	const bool blocksSections = incident.type == IncidentType::SignalFailure || incident.type == IncidentType::TrackClosure;
+	return blocksSections ? t <= incident.endSeconds : t < incident.endSeconds;
+}
+
 // Whole minutes in seconds, rounded down and held to the range of an int, before the cast; not a number counts as the largest int.
 int wholeMinutes(double seconds) {
 	const double minutes = floor(seconds / 60.0);
@@ -630,11 +642,7 @@ void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journ
 	const Plan plan = given != nullptr ? *given : planFrom(run, journey, station, t, readyAt, platformNumber, keptTrips);
 	journey.N_Trips = static_cast<int>(journey.Trips.size());
 	if (!plan.reached() || plan.legs.empty()) {
-		journey.Outcome = JourneyOutcome::NoRoute;
-		EG_LOG(SimPax, Info) << "Passenger " << passenger.ID << " found no route from " << station << " to " << journey.Arr_Station_ID
-							 << " for journey " << journey.ID << "\n";
-		run.passengerHistory.record(passenger, PassengerEventKind::GaveUp, PassengerEventReason::NoRoute, now, station, platformId, -1);
-		leaveNetwork(passenger, station, platformId, now);
+		waitWithoutService(run, passenger, journey, t);
 		return;
 	}
 	for (const Leg& leg : plan.legs) {
@@ -834,7 +842,12 @@ void PassengerJourneys::offerStandingTrain(SimulationRun& run, PassengerFlow& fl
 	if (stop < 0 || static_cast<size_t>(stop) != states_[static_cast<size_t>(train)].firstStop)
 		return;
 	const Node& node = T.Stations[static_cast<size_t>(stop)];
-	for (const int position : flow.waitingAt(flow.platformNumber(node.stationName, node.stationPlatformId))) {
+	const int platform = flow.platformNumber(node.stationName, node.stationPlatformId);
+	// The passengers with no train to their destination at this station plan again, unless they did in this step: the train may
+	// take them from another platform after the walk.
+	if (retriedAt_ != t && retriedStations_.insert(node.stationName).second)
+		retryWithoutService(run, flow, flow.waitingWithoutServiceAt(node.stationName), t);
+	for (const int position : flow.waitingAt(platform)) {
 		Passenger& passenger = flow.passenger(position);
 		const Journey* journey = activeJourney(passenger);
 		if (journey == nullptr || passenger.Current_Train_To_Wait == T.trainDescription)
@@ -1145,10 +1158,12 @@ vector<int> PassengerJourneys::trainsWithNewPrediction(const SimulationRun& run,
 	ensureStates(run, t);
 	predictions_.resize(states_.size());
 	vector<int> changed;
+	predictionsMoved_ = false;
 	for (size_t n = 0; n < states_.size(); ++n) {
 		vector<int> seen = predictionSignature(router_->trains()[n], states_[n]);
 		if (seen == predictions_[n])
 			continue;
+		predictionsMoved_ = true;
 		predictions_[n] = std::move(seen);
 		if (!predictions_[n].empty())
 			changed.push_back(static_cast<int>(n));
@@ -1222,6 +1237,8 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 		Watch& watch = watches_[static_cast<size_t>(n)];
 		watch.firstStop = advanceFirstStop(run.trains[static_cast<size_t>(n)], watch.firstStop);
 	}
+	retriedStations_.clear();
+	bool measured = false;
 	for (int n = 0; n < run.numTrains; ++n) {
 		flushLeftStops(run, flow, n, t);
 		Watch& watch = watches_[static_cast<size_t>(n)];
@@ -1232,9 +1249,163 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 		if (run.trains[static_cast<size_t>(n)].runEndStop != watch.runEndStop) {
 			watch.runEndStop = run.trains[static_cast<size_t>(n)].runEndStop;
 			replanCutTrips(run, flow, n, t);
+			measured = true;
 		}
 	}
 	newPredictions_ = trainsWithNewPrediction(run, t);
 	offerEarlierPlans(run, flow, newPredictions_, t);
+	// The passengers with no train to their destination plan again when the network changes, and give up after their wait.
+	const bool incidents = incidentsChanged(run, t);
+	if (incidents || measured || predictionsMoved_) {
+		retriedAt_ = t;
+		retryWithoutService(run, flow, flow.waitingWithoutService(), t);
+	}
+	giveUpWithoutService(run, flow, t);
 	admitHeldPassengers(run, flow, t + run.settings.startingSimulationTime);
+}
+
+bool PassengerJourneys::incidentsChanged(const SimulationRun& run, int t) {
+	vector<char> active;
+	active.reserve(run.incidents.size());
+	for (const SimulationIncident& incident : run.incidents)
+		active.push_back(incidentApplies(incident, t) ? 1 : 0);
+	// Before the first step no incident applied.
+	incidentsActive_.resize(active.size(), 0);
+	const bool changed = active != incidentsActive_;
+	incidentsActive_ = std::move(active);
+	return changed;
+}
+
+string PassengerJourneys::noServicePlatform(const SimulationRun& run, const Journey& journey, const string& station, int t) const {
+	const double now = t + run.settings.startingSimulationTime;
+	// The earliest call from now on, and the latest call before now, of a train that calls at the destination after it.
+	const string* next = nullptr;
+	const string* last = nullptr;
+	double nextTime = passenger_routing::kUnreached;
+	double lastTime = -passenger_routing::kUnreached;
+	for (int n = 0; n < run.numTrains; ++n) {
+		const Train& T = run.trains[static_cast<size_t>(n)];
+		const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(n)];
+		// A train whose run a dispatching measure ends early does not call at the stops after that end.
+		int destination = servedStopCount(T) - 1;
+		while (destination >= 0 && T.Stations[static_cast<size_t>(destination)].stationName != journey.Arr_Station_ID)
+			--destination;
+		for (int s = 0; s < destination; ++s) {
+			const size_t at = static_cast<size_t>(s);
+			if (T.Stations[at].stationName != station || !haltsAtStop(T, s))
+				continue;
+			const double time = timetable.stops[at].departure >= 0 ? timetable.stops[at].departure : timetable.stops[at].arrival;
+			if (time < 0)
+				continue;
+			if (time >= now && time < nextTime) {
+				nextTime = time;
+				next = &T.Stations[at].stationPlatformId;
+			} else if (time < now && time > lastTime) {
+				lastTime = time;
+				last = &T.Stations[at].stationPlatformId;
+			}
+		}
+	}
+	if (next != nullptr)
+		return *next;
+	if (last != nullptr)
+		return *last;
+	for (const StationPlatform& platform : run.platforms)
+		if (platform.StationID == station)
+			return platform.ID;
+	return kNoneId;
+}
+
+void PassengerJourneys::waitWithoutService(SimulationRun& run, Passenger& passenger, Journey& journey, int t) {
+	const int now = t + run.settings.startingSimulationTime;
+	const string station = passenger.Current_WaitingStationID;
+	// A passenger who has waited the whole setting during the journey, or a setting of 0, leaves at once.
+	if (journey.NoServiceWaited >= run.settings.passengerNoRouteWaitSeconds) {
+		giveUpNoRoute(run, passenger, journey, t);
+		return;
+	}
+	journey.NoServiceSince = now;
+	nextGiveUp_ = min(nextGiveUp_, now + run.settings.passengerNoRouteWaitSeconds - journey.NoServiceWaited);
+	passenger.IsIntheNetwork = true;
+	passenger.CurrentStatus = PassengerStatus::OnPlatform;
+	passenger.current_location_ID = station;
+	passenger.Current_WaitingStationPlatformID = noServicePlatform(run, journey, station, t);
+	passenger.current_TripID = kNoneId;
+	passenger.Current_Train_To_Wait = passenger.Current_Train_Boarded = kNoneId;
+	passenger.Current_Arrival_Station = passenger.Current_Arrival_Platform = kNoneId;
+	EG_LOG(SimPax, Info) << "Passenger " << passenger.ID << " found no route from " << station << " to " << journey.Arr_Station_ID
+						 << " for journey " << journey.ID << " and waits on " << passenger.Current_WaitingStationPlatformID << "\n";
+	run.passengerHistory.record(passenger, PassengerEventKind::Waiting, PassengerEventReason::NoRoute, now, station, passenger.Current_WaitingStationPlatformID, -1);
+}
+
+void PassengerJourneys::giveUpNoRoute(SimulationRun& run, Passenger& passenger, Journey& journey, int t) {
+	const int now = t + run.settings.startingSimulationTime;
+	if (journey.waitsWithoutService()) {
+		const int waited = max(0, now - journey.NoServiceSince);
+		journey.NoServiceWaited += waited;
+		journey.Waitingtime += waited;
+		journey.NoServiceSince = -9999;
+	}
+	journey.Outcome = JourneyOutcome::NoRoute;
+	const string station = passenger.Current_WaitingStationID;
+	EG_LOG(SimPax, Info) << "Passenger " << passenger.ID << " found no route from " << station << " to " << journey.Arr_Station_ID
+						 << " for journey " << journey.ID << (journey.NoServiceWaited > 0 ? " after waiting " + to_string(journey.NoServiceWaited) + " s" : string()) << "\n";
+	run.passengerHistory.record(passenger, PassengerEventKind::GaveUp, PassengerEventReason::NoRoute, now, station, passenger.Current_WaitingStationPlatformID, -1);
+	leaveNetwork(passenger, station, passenger.Current_WaitingStationPlatformID, now);
+}
+
+bool PassengerJourneys::retryWithoutService(SimulationRun& run, Passenger& passenger, int t) {
+	Journey* journey = activeJourney(passenger);
+	const int now = t + run.settings.startingSimulationTime;
+	if (journey == nullptr || !journey->waitsWithoutService())
+		return false;
+	// Every trip the journey kept was ridden.
+	const size_t ridden = journey->Trips.size();
+	const int platform = platformNumber(passenger.Current_WaitingStationPlatformID);
+	const Plan plan = planFrom(run, *journey, passenger.Current_WaitingStationID, t, now, platform, ridden);
+	if (!plan.reached() || plan.legs.empty())
+		return false;
+	// A route is found: the wait ends and counts as waiting, and the journey follows the plan as one planned again.
+	const int waited = max(0, now - journey->NoServiceSince);
+	journey->NoServiceWaited += waited;
+	journey->Waitingtime += waited;
+	journey->NoServiceSince = -9999;
+	planInto(run, passenger, *journey, ridden, t, now, platform, PassengerEventReason::NoRoute, &plan);
+	return true;
+}
+
+void PassengerJourneys::retryWithoutService(SimulationRun& run, PassengerFlow& flow, const vector<int>& positions, int t) {
+	const int now = t + run.settings.startingSimulationTime;
+	for (const int position : positions) {
+		Passenger& passenger = flow.passenger(position);
+		const bool wasHeld = passenger.CurrentStatus == PassengerStatus::HeldAtEntrance;
+		const string oldStation = passenger.Current_WaitingStationID;
+		const string oldPlatform = passenger.Current_WaitingStationPlatformID;
+		Journey* const journey = activeJourney(passenger);
+		if (retryWithoutService(run, passenger, t))
+			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
+	}
+}
+
+void PassengerJourneys::giveUpWithoutService(SimulationRun& run, PassengerFlow& flow, int t) {
+	const int now = t + run.settings.startingSimulationTime;
+	// Most steps have nobody whose wait ends: only look when the earliest end has come.
+	if (now < nextGiveUp_)
+		return;
+	nextGiveUp_ = numeric_limits<int>::max();
+	for (const int position : flow.waitingWithoutService()) {
+		Passenger& passenger = flow.passenger(position);
+		Journey* journey = activeJourney(passenger);
+		if (journey == nullptr || !journey->waitsWithoutService())
+			continue;
+		const int end = journey->NoServiceSince + run.settings.passengerNoRouteWaitSeconds - journey->NoServiceWaited;
+		if (now < end) {
+			nextGiveUp_ = min(nextGiveUp_, end);
+			continue;
+		}
+		// A passenger held at the station entrance leaves its queue there.
+		const bool wasHeld = passenger.CurrentStatus == PassengerStatus::HeldAtEntrance;
+		giveUpNoRoute(run, passenger, *journey, t);
+		settleReplannedWaiting(run, flow, position, wasHeld, string(), string(), journey, now);
+	}
 }

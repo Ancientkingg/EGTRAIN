@@ -136,6 +136,12 @@ protected:
 			return;
 		}
 
+		if (m_entry.kind == NetworkLegendEntryKind::NoServicePassenger) {
+			// The figure alone, centred like the other marks.
+			painter.drawPixmap(QRectF(18.0, 1.0, 11.0, 16.5), PassengerItem::noServiceFigure(), QRectF());
+			return;
+		}
+
 		if (!m_entry.iconResource.isEmpty()) {
 			const QPixmap icon(m_entry.iconResource);
 			if (!icon.isNull()) {
@@ -392,6 +398,13 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 						"crowding threshold, amber above it, red over the capacity with an end cap. Zoomed in, a figure "
 						"stands for each passenger.";
 		m_entries << entry;
+		NetworkLegendEntry noService;
+		noService.kind = NetworkLegendEntryKind::NoServicePassenger;
+		noService.label = "Passenger with no train";
+		noService.toolTip = "A grey figure with a red mark is a passenger who found no train to its destination. It waits on the "
+							"platform, counts towards its crowding, plans again when the network changes and leaves when it has "
+							"waited the time the case sets.";
+		m_entries << noService;
 	}
 	rebuildRows();
 }

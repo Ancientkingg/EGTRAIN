@@ -498,6 +498,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"live-full", {"Q1", "Q2", "Q3"}, 3},
 		{"fixed-missed", {"Q1", "Q2", "Q3"}, 0},
 		{"live-noroute", {"Q1"}, 0},
+		{"noroute-wait", {"Q1"}, 0},
+		{"noroute-opens", {"Q1", "Q2"}, 0},
 		{"live-missed", {"Q1", "Q3", "Q4"}, 0, "t1.1=1"},
 		{"live-slowed", {"Q1", "Q2"}, 0},
 		{"live-breakdown", {"Q1", "Q2"}, 0},
@@ -781,6 +783,8 @@ public:
 				line.fields.push_back(integerField("count", platform.passengerCount));
 			if (platform.heldCount > 0)
 				line.fields.push_back(integerField("held", platform.heldCount));
+			if (platform.noServiceCount > 0)
+				line.fields.push_back(integerField("no_service", platform.noServiceCount));
 			observe(std::move(line));
 		}
 		// The passengers that a platform lists, in the order of the run.
@@ -789,9 +793,12 @@ public:
 			if (found == listed.end())
 				continue;
 			const GuiPassengerState& p = *found->second;
-			observe({"gui_passenger " + p.id,
-				{textField("status", p.status), textField("platform", p.waitingPlatform),
-					textField("next_train", p.nextTrain), textField("next_destination", p.nextDestination)}});
+			Line line{"gui_passenger " + p.id,
+				{textField("status", p.status), textField("platform", p.waitingPlatform), textField("next_train", p.nextTrain),
+					textField("next_destination", p.nextDestination)}};
+			if (p.noService)
+				line.fields.push_back(integerField("no_service", 1));
+			observe(std::move(line));
 		}
 		for (const GuiTrainState& train : snapshot.trains)
 			observe({"onboard " + train.description,
@@ -1503,7 +1510,7 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	const bool transfer = set == "transfer" || set == "live-transfer" || set == "live-full" || set == "fixed-missed" || liveMissed
 		|| set == "signal-failure-change";
 	// Q1 ends at B, so that a passenger from P reaches C only by changing to Q2 or Q3.
-	const bool shortQ1 = set == "live-transfer" || liveMissed || set == "signal-failure-change";
+	const bool shortQ1 = set == "live-transfer" || liveMissed || set == "signal-failure-change" || set == "noroute-opens";
 	// B.platform.1 has no platform number, so a change from or to it needs no walk. Platform_4 has its own node, which adds a second
 	// timetable point at B. live-missed also moves Q1 to Platform_1 on another node, so that the change to Platform_4 is a walk of
 	// 120 s that the plan and the run both use.
@@ -1551,7 +1558,8 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b")
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b"
+		|| set == "noroute-opens")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
@@ -1712,8 +1720,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// m1 is told to take Q1 from B but appears after it left: it plans Q2 from B. m2 follows its legs.
 		scene.passengers.push_back({"m1", {journey("m1.1", 900, 1250, "B", "C", {"Q1"})}});
 		scene.passengers.push_back({"m2", {journey("m2.1", 150, 1400, "P", "C", {"Q1", "Q2"})}});
-	} else if (set == "live-noroute") {
-		// No train runs from C to A, and Q1 left P before n2 appears.
+	} else if (set == "live-noroute" || set == "noroute-wait") {
+		// No train runs from C to A, and Q1 left P before n2 appears. In live-noroute they leave at once, in noroute-wait they wait
+		// on a platform with no train and give up after 300 s (see the settings of the case).
 		scene.passengers.push_back({"n1", {journey("n1.1", 100, 1250, "C", "A", {})}});
 		scene.passengers.push_back({"n2", {journey("n2.1", 480, 1250, "P", "B", {})}});
 	} else if (set == "platform-limit") {
@@ -1733,6 +1742,12 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			const std::string id = "h" + std::to_string(i + 1);
 			scene.passengers.push_back({id, {journey(id + ".1", 100 + i * 20, 760, "P", "B", {})}});
 		}
+	} else if (set == "noroute-opens") {
+		// Q1 ends at B, so that r1 reaches C from P only by changing there to Q2. Q1 runs at 10 km/h from 100 to 250 s (see the
+		// incident of the case), on its way to P, so it is predicted at B long after Q2 has left and r1, who appears at P at 150 s,
+		// has no route. r1 waits there with no train until the limit ends. Q1 is then not late, so its prediction is the
+		// timetable again, r1 plans again, rides Q1 to B and changes to Q2.
+		scene.passengers.push_back({"r1", {journey("r1.1", 150, 1400, "P", "C", {})}});
 	} else {
 		// x1 transfers to Q2; x2 boards Q3 on Platform_4; the change from B.platform.1 has no walk, as that platform has no number.
 		scene.passengers.push_back({"x1", {journey("x1.1", 150, 1400, "P", "C", {"Q1", "Q2"})}});
@@ -2168,6 +2183,19 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 800.0});
 	if (spec.passengers == "hold-late-train")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 784.0});
+	// The passengers with no route leave at once in live-noroute, which keeps the output of the runs before they could wait, and
+	// wait 300 s in noroute-wait.
+	if (spec.passengers == "live-noroute")
+		loaded.scene.settings.passengerNoRouteWaitSeconds = 0;
+	if (spec.passengers == "noroute-wait")
+		loaded.scene.settings.passengerNoRouteWaitSeconds = 300;
+	// The limit starts and ends while Q1 runs from A to P.
+	if (spec.passengers == "noroute-opens") {
+		SceneIncident slow{"slow-q1", IncidentType::TrainBreakdown, "Q1", 100.0, 250.0};
+		slow.hasReducedSpeed = true;
+		slow.reducedSpeedKmh = 10.0;
+		loaded.scene.scenarios[0].incidents.push_back(slow);
+	}
 	// Q1 stands at P from 220 s, so the hold starts while it stands there.
 	if (spec.passengers == "live-breakdown")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 1300.0});
@@ -3268,8 +3296,8 @@ std::string eventLine(const PassengerEventView& event) {
 }
 
 // The events of chosen passengers of the passenger cases, through a refusal, a missed train and a missed connection, a change of
-// trains, the switches to an earlier plan, a cancelled train, a breakdown that ends the run at a station, a full platform and a
-// held connection, must be these.
+// trains, the switches to an earlier plan, a cancelled train, a breakdown that ends the run at a station, a full platform, a held
+// connection and a wait with no route, must be these.
 int runPassengerEventsMode(const std::string& fixture) {
 	struct Expected {
 		const char* caseName;
@@ -3277,14 +3305,15 @@ int runPassengerEventsMode(const std::string& fixture) {
 		std::vector<std::string> events;
 	};
 	const std::vector<Expected> expectations = {
-		// A full train refuses the passenger, and no other train reaches the destination.
+		// A full train refuses the passenger, and no other train reaches the destination: the passenger waits with no train until
+		// the run ends.
 		{"pax-full-gui0", "f5",
 			{
 				"07:05:00 entered - P - -",
 				"07:05:00 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40",
 				"07:05:00 waiting - P Q1-1 -",
 				"07:05:00 refused train_full P Q1-1 -",
-				"07:05:00 gave_up no_route P - -",
+				"07:05:00 waiting no_route P - -",
 			}},
 		// A full train refuses the passenger, who plans again and takes the next train.
 		{"pax-live-full", "f4",
@@ -3422,7 +3451,8 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:08:20 boarded - B Q2-1 -",
 				"07:21:14 arrived - C Q2-1 -",
 			}},
-		// A measure cancels the train while the passenger is on board: set down with no trip ridden and no route left.
+		// A measure cancels the train while the passenger is on board: set down with no trip ridden and no route left, the
+		// passenger waits with no train until the run ends.
 		{"pax-cancel-complete", "z1",
 			{
 				"07:02:30 entered - P - -",
@@ -3430,7 +3460,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:02:30 waiting - P Q1-1 -",
 				"07:03:41 boarded - P Q1-1 -",
 				"07:05:00 set_down train_cancelled P Q1-1 -",
-				"07:05:00 gave_up no_route P - -",
+				"07:05:00 waiting no_route P - -",
 			}},
 		// The awaited train is cancelled before it reaches the platform: planned again.
 		{"pax-cancel-complete", "z2",
@@ -3481,11 +3511,31 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:03:42 boarded - P Q1-1 -",
 				"07:10:23 arrived - B Q1-1 -",
 			}},
-		// No train reaches the destination.
+		// No train reaches the destination, and the case lets the passenger leave at once.
 		{"pax-live-noroute", "n1",
 			{
 				"07:01:40 entered - C - -",
 				"07:01:40 gave_up no_route C - -",
+			}},
+		// No train reaches the destination: the passenger waits with no train and gives up when the wait of the case ends.
+		{"pax-noroute-wait", "n1",
+			{
+				"07:01:40 entered - C - -",
+				"07:01:40 waiting no_route C - -",
+				"07:06:40 gave_up no_route C - -",
+			}},
+		// No route while Q1 is slowed: the passenger waits with no train, plans again when the limit ends and changes at B.
+		{"pax-noroute-opens", "r1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 waiting no_route P - -",
+				"07:04:10 replanned no_route P - Q1-1:P>B 07:07:40-07:12:40|Q2-1:B>C 07:16:40-07:23:20",
+				"07:04:10 waiting - P Q1-1 -",
+				"07:06:10 boarded - P Q1-1 -",
+				"07:10:23 changed - B Q1-1 -",
+				"07:10:23 waiting - B Q2-1 -",
+				"07:10:23 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
 			}},
 	};
 	const std::vector<CaseSpec> cases = buildCaseTable();

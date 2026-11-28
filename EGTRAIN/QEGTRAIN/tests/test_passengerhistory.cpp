@@ -197,6 +197,15 @@ void TestPassengerHistory::noteFollowsTheJourney() {
 	QVERIFY(note.nextDestination.empty());
 	QCOMPARE(note.lastEvent, std::string("00:08:20 Arrived T2 at C"));
 	QCOMPARE(passengerJourneyNote({}).lastEvent, std::string());
+
+	// A passenger with no train to the destination waits for none, and its next train is unknown until it plans again.
+	PassengerEventView noRoute = waiting;
+	noRoute.time = 600;
+	noRoute.reason = PassengerEventReason::NoRoute;
+	noRoute.train.clear();
+	note = passengerJourneyNote({planned, waiting, noRoute});
+	QVERIFY(note.nextTrain.empty());
+	QCOMPARE(note.lastEvent, std::string("00:10:00 Waiting at A (no route)"));
 }
 
 // An event in words has its time, what happened, the train, the station and the reason; legs show predicted times that differ.

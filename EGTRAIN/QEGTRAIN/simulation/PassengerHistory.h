@@ -14,7 +14,7 @@ class Passenger;
 enum class PassengerEventKind : std::uint8_t {
 	Entered,   ///< Entered the network at the origin of a journey.
 	Planned,   ///< Made the first plan of the journey; the legs are the plan, or the legs that the scene gives.
-	Waiting,   ///< Came to wait on a platform for a train.
+	Waiting,   ///< Came to wait on a platform for a train; with reason NoRoute and no train, for any train to the destination.
 	Held,	   ///< Kept at the station entrance because the platform is full (simulation_settings.passenger_platform_capacity_limit).
 	Admitted,  ///< Let in from the station entrance onto the platform once there was room.
 	Refused,   ///< A full train refused the passenger.
@@ -26,7 +26,7 @@ enum class PassengerEventKind : std::uint8_t {
 	Changed,   ///< Left a train at the end of a leg to change to the train of the next leg.
 	SetDown,   ///< A train set the passenger down before the end of the leg, because it ended its run there or a measure cut it.
 	Arrived,   ///< Reached the destination of the journey.
-	GaveUp	   ///< Found no route to the destination and left the network.
+	GaveUp	   ///< Had no route to the destination at the end of simulation_settings.passenger_no_route_wait_seconds and left the network.
 };
 
 /// Why something happened to a passenger. The values can be grouped: the first plan; the train could not be taken (full, missed,
@@ -187,7 +187,8 @@ struct CompletedPassengerHistory {
 /// describePassengerEvent.
 PassengerJourneyNote passengerJourneyNote(const std::vector<PassengerEventView>& events);
 /// The event in plain words: its time, what happened, the train, the station and the reason, such as
-/// "08:12:00 Planned again at B (train full)". The first plan has no reason in words.
+/// "08:12:00 Planned again at B (train full)". The first plan has no reason in words, and a wait with no train reads
+/// "08:12:00 Waiting at B (no route)".
 std::string describePassengerEvent(const PassengerEventView& event);
 /// Seconds of the day as hh:mm:ss, or "-" for a negative time.
 std::string passengerClockText(int seconds);

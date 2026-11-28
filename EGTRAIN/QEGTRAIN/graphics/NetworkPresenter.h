@@ -682,6 +682,8 @@ private:
 
 	// The figure of a passenger on a platform for each PlatformCrowding, in the order of the enumerators.
 	std::array<QPixmap, 3> m_passengerFigures;
+	// The figure of a passenger who waits with no train to its destination, whatever the crowding.
+	QPixmap m_noServiceFigure;
 
 	// The station layer is shown.
 	bool m_stationLayerVisible = true;

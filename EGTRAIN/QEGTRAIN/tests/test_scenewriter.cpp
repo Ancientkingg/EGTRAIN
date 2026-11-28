@@ -723,6 +723,7 @@ private slots:
 	void writesPassengerTransferLimitOnlyWhenNotDefault();
 	void writesPassengerWalkingTimeOnlyWhenNotDefault();
 	void writesPassengerLateThresholdOnlyWhenNotDefault();
+	void writesPassengerNoRouteWaitOnlyWhenNotDefault();
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
@@ -1008,6 +1009,35 @@ void TestSceneWriter::writesPassengerLateThresholdOnlyWhenNotDefault() {
 	QCOMPARE(written["simulation_settings"].value("passenger_late_threshold_seconds", -1), 0);
 	QVERIFY(loadHasNoErrors(zeroPath, reloaded));
 	QCOMPARE(reloaded.settings.passengerLateThresholdSeconds, 0);
+}
+
+// The wait of a passenger with no train is written only when it is not the default, and a scene without the key loads as the
+// default, which is what an older release does with a scene that has the key.
+void TestSceneWriter::writesPassengerNoRouteWaitOnlyWhenNotDefault() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path defaultPath = temp.path / "default-no-route-wait";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with the default wait saves");
+	json written;
+	{
+		std::ifstream input(defaultPath / "scene.json");
+		input >> written;
+	}
+	QVERIFY2(!written["simulation_settings"].contains("passenger_no_route_wait_seconds"), "the default is not written");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(defaultPath, reloaded));
+	QCOMPARE(reloaded.settings.passengerNoRouteWaitSeconds, kDefaultPassengerNoRouteWaitSeconds);
+
+	scene.settings.passengerNoRouteWaitSeconds = 0;
+	const fs::path zeroPath = temp.path / "zero-no-route-wait";
+	QVERIFY2(saveScene(scene, zeroPath.string()).success(), "scene with a wait of 0 saves");
+	{
+		std::ifstream input(zeroPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE(written["simulation_settings"].value("passenger_no_route_wait_seconds", -1), 0);
+	QVERIFY(loadHasNoErrors(zeroPath, reloaded));
+	QCOMPARE(reloaded.settings.passengerNoRouteWaitSeconds, 0);
 }
 
 // Demand arrivals are written only when not the default, and a scene without the key loads as the default.

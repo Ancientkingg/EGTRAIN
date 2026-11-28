@@ -38,18 +38,24 @@ int tableHeight(const QTableWidget& table, int rows) {
 		+ table.horizontalScrollBar()->sizeHint().height() + 2 * table.frameWidth();
 }
 
-// The passenger summary of a run in three lines. The delays count the completed journeys only, and the second line says so.
+// The passenger summary of a run in three lines. The delays count the completed journeys only, and the second line says so. The
+// journeys that found no route say how long their passengers waited with no train before they gave up.
 QString passengerSummaryText(const PassengerRunSummary& summary) {
 	const auto delayText = [&summary](double seconds) {
 		return summary.completedJourneys > 0 ? signedDecimalText(seconds) + QStringLiteral(" s") : QStringLiteral("-");
 	};
-	return QStringLiteral("Passengers: %1 journeys (%2 completed, %3 not reached: %4 no route, %5 in progress)\n"
+	const QString noRoute = summary.noRouteJourneys > 0
+		? QStringLiteral("%1 no route after waiting %2 s in all, %3 s on average")
+			  .arg(summary.noRouteJourneys)
+			  .arg(decimalText(summary.noRouteWaitSeconds, 0), decimalText(summary.meanNoRouteWaitSeconds(), 0))
+		: QStringLiteral("0 no route");
+	return QStringLiteral("Passengers: %1 journeys (%2 completed, %3 not reached: %4, %5 in progress)\n"
 						  "Delay of the completed journeys: total %6, mean %7, %8 passenger-hours lost\n"
 						  "Disruption: %9 journeys with a missed connection, %10 planned again, %11 left behind (%12 passengers)")
 		.arg(summary.journeys)
 		.arg(summary.completedJourneys)
 		.arg(summary.notReachedJourneys())
-		.arg(summary.noRouteJourneys)
+		.arg(noRoute)
 		.arg(summary.inProgressJourneys)
 		.arg(delayText(summary.totalDelaySeconds), delayText(summary.meanDelaySeconds), decimalText(summary.passengerHoursLost, 3))
 		.arg(summary.missedConnectionJourneys)

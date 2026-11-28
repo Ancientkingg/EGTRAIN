@@ -41,6 +41,11 @@ inline constexpr int kDefaultPassengerLateThresholdSeconds = 300;
 /// The largest value of simulation_settings.passenger_late_threshold_seconds.
 inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
 
+/// The seconds that a passenger with no train to its destination waits before it gives up, when the scene gives no value.
+inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
+/// The largest value of simulation_settings.passenger_no_route_wait_seconds.
+inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
+
 /// The coupling distance of virtual coupling in metres when the scene gives no value.
 inline constexpr double kDefaultVirtualCouplingDistanceM = 30.0;
 /// The smallest value of simulation_settings.virtual_coupling_distance_m.
@@ -101,6 +106,10 @@ struct SceneSimulationSettings {
 	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
 	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
 	int connectionHoldMinPassengers = kDefaultConnectionHoldMinPassengers;
+	/// The seconds that a passenger with no train to its destination waits on the platform for one before it leaves the network
+	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
+	/// differs from the default.
+	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
 	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
 	/// scene file holds it only when it differs from the default.
 	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;

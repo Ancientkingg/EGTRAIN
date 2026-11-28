@@ -1713,6 +1713,12 @@ void TestRuntimeCanvas::stationPillCountsPlatformWithTwoNodesOnce() {
 	QCOMPARE(counts[0].waiting, 30);
 	QCOMPARE(counts[0].text->text(), "30");
 	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40)");
+	// The passengers with no train to their destination count among them, and the tooltip names how many they are.
+	snapshot.timestep = 11;
+	snapshot.platforms[0].noServiceCount = 12;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(counts[0].waiting, 30);
+	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40), 12 with no service");
 }
 
 // The passengers `ids` as the platform lists them, each going to the destination that destinations gives at its place.
@@ -1814,6 +1820,10 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].destinations = {{"A", 200}, {"B", 60}, {"C", 9}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
+	snapshot.platforms[0].noServiceCount = 12;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 12 with no service \u00b7 capacity 40 on platform P1"));
+	snapshot.platforms[0].noServiceCount = 0;
 	QVERIFY(card->content().held.isEmpty());
 	// passengers held at the entrance show on the station card while held > 0
 	snapshot.platforms[0].passengerCount = 40;

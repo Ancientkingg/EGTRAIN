@@ -149,6 +149,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-live-full
 	pax-fixed-missed
 	pax-live-noroute
+	pax-noroute-wait
+	pax-noroute-opens
 	pax-live-missed
 	pax-live-full-gui1
 	pax-live-missed-gui1

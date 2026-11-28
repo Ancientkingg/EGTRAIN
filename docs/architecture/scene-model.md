@@ -110,6 +110,7 @@ The scene-level simulation settings are deliberately small: `base_time`,
 `simulation_settings.passenger_max_transfers`, the optional
 `simulation_settings.passenger_walking_seconds_per_platform`, the optional
 `simulation_settings.passenger_late_threshold_seconds`, the optional
+`simulation_settings.passenger_no_route_wait_seconds`, the optional
 `simulation_settings.passenger_demand_arrivals`, the optional
 `simulation_settings.passenger_platform_capacity_limit`, the optional
 `simulation_settings.passenger_history` (`on` by default, or `off`: whether a run

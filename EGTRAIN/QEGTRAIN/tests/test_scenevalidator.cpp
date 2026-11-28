@@ -608,6 +608,8 @@ private slots:
 	void limitsPassengerWalkingTime();
 	void limitsPassengerLateThreshold();
 	void limitsConnectionHoldSettings();
+	void limitsPassengerNoRouteWait();
+	void warnsAboutDemandWithoutService();
 	void validatesPassengerDemandArrivals();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
@@ -1219,6 +1221,96 @@ void TestSceneValidator::limitsConnectionHoldSettings() {
 		scene.settings.connectionHoldMinPassengers = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "other counts are rejected");
 	}
+}
+
+void TestSceneValidator::limitsPassengerNoRouteWait() {
+	const char* const code = "scene.passenger.no_route_wait.invalid";
+	const char* const path = "simulation_settings.passenger_no_route_wait_seconds";
+	for (const int allowed : {0, 3600, 86400}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerNoRouteWaitSeconds = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "0 to 86400 s are allowed");
+	}
+	for (const int refused : {-1, 86401}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerNoRouteWaitSeconds = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other waits are rejected");
+	}
+}
+
+// Demand pairs that no service connects within the transfer limit give one warning that names the first ten, whatever the times.
+void TestSceneValidator::warnsAboutDemandWithoutService() {
+	const auto unconnected = [](const SceneModel& scene) -> std::vector<SceneDiagnostic> {
+		std::vector<SceneDiagnostic> found;
+		for (const SceneDiagnostic& diagnostic : validateScene(scene))
+			if (diagnostic.code == "scene.passenger.demand.unconnected")
+				found.push_back(diagnostic);
+		return found;
+	};
+	SceneModel scene = completeScene();
+	ScenePassengerDemandSlice slice;
+	slice.id = "slice-1";
+	slice.startSeconds = 0.0;
+	slice.endSeconds = 600.0;
+	slice.cells.push_back({"station-1", "station-2", 5});
+	scene.passengerDemand.push_back(slice);
+	QVERIFY(unconnected(scene).empty());
+	// No service runs from station-2 to station-1.
+	scene.passengerDemand[0].cells.push_back({"station-2", "station-1", 3});
+	std::vector<SceneDiagnostic> found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].severity == SceneSeverity::Warning);
+	QCOMPARE(found[0].file, std::string("passengers.json"));
+	QCOMPARE(found[0].message,
+		std::string("1 origin-destination pair of the demand has no service that connects it within 2 transfers: station-2 to station-1"));
+	// A journey with legs is not checked, one without legs is.
+	scene.passengerDemand.clear();
+	QVERIFY(unconnected(scene).empty());
+	scene.passengers[0].journeys[0].legs.clear();
+	QVERIFY(unconnected(scene).empty());
+	std::swap(scene.passengers[0].journeys[0].originStationId, scene.passengers[0].journeys[0].destinationStationId);
+	QCOMPARE(unconnected(scene).size(), std::size_t(1));
+
+	// station-1 to station-3 takes a change at station-2: allowed with one transfer, not with none.
+	scene = completeScene();
+	SceneStation third;
+	third.id = "station-3";
+	third.name = "Third";
+	third.platforms.push_back({"platform-3", {"node-3"}});
+	scene.stations.push_back(third);
+	SceneService onward = scene.services[0];
+	onward.id = "service-2";
+	onward.stops[0].stationId = "station-2";
+	onward.stops[0].platformId = "platform-2";
+	onward.stops[1].stationId = "station-3";
+	onward.stops[1].platformId = "platform-3";
+	scene.services.push_back(onward);
+	slice.cells = {{"station-1", "station-3", 1}};
+	scene.passengerDemand.push_back(slice);
+	scene.settings.passengerMaxTransfers = 1;
+	QVERIFY(unconnected(scene).empty());
+	scene.settings.passengerMaxTransfers = 0;
+	found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].message.find("within 0 transfers: station-1 to station-3") != std::string::npos);
+
+	// Twelve pairs: ten are named and two counted.
+	scene = completeScene();
+	slice.cells.clear();
+	for (int n = 0; n < 12; ++n) {
+		SceneStation island;
+		island.id = "island-" + std::to_string(n);
+		island.name = island.id;
+		island.platforms.push_back({"platform-i" + std::to_string(n), {"node-2"}});
+		scene.stations.push_back(island);
+		slice.cells.push_back({"station-1", island.id, 1});
+	}
+	scene.passengerDemand.push_back(slice);
+	found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].message.rfind("12 origin-destination pairs", 0) == 0);
+	QVERIFY(found[0].message.find("station-1 to island-9 and 2 more") != std::string::npos);
+	QVERIFY(found[0].message.find("island-10") == std::string::npos);
 }
 
 void TestSceneValidator::limitsVirtualCouplingSettings_data() {

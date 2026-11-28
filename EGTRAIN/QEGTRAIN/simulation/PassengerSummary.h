@@ -15,6 +15,11 @@ struct OriginDestinationSummary {
 	double meanTravel = -1;			 ///< Mean of arrival minus appearance of the completed journeys.
 	double meanDelay = -1;			 ///< Mean arrival delay of the completed journeys.
 	double passengerHoursLost = 0.0; ///< Sum of the positive arrival delays of the completed journeys, divided by 3600.
+	/// Seconds that the passengers of the journeys that found no route waited with no train before they gave up, in all
+	/// (Journey::NoServiceWaited).
+	double noRouteWait = 0.0;
+	/// Mean of those seconds over the journeys that found no route; -1 when none did.
+	double meanNoRouteWait = -1;
 
 	/// Journeys of the pair that did not reach the destination: no route, or still on the way when the run ended.
 	int notReached() const { return journeys - completed; }
@@ -33,6 +38,9 @@ struct PassengerRunSummary {
 	int completedJourneys = 0;
 	/// Journeys that left the network after finding no route (Outcome "no_route" in PassengerJourneys.txt).
 	int noRouteJourneys = 0;
+	/// Seconds that the passengers of those journeys waited with no train before they gave up, in all (sum of the NoRouteWait
+	/// column of ODSummary.txt).
+	double noRouteWaitSeconds = 0.0;
 	/// Journeys still in progress or not started at the end of the run (Outcome "in_progress" in PassengerJourneys.txt).
 	int inProgressJourneys = 0;
 	/// Sum of the signed arrival delays of the completed journeys, in seconds (sum of the Delay column of PassengerJourneys.txt
@@ -57,4 +65,6 @@ struct PassengerRunSummary {
 
 	/// Journeys that did not reach their destination (noRouteJourneys + inProgressJourneys).
 	int notReachedJourneys() const { return noRouteJourneys + inProgressJourneys; }
+	/// Mean of noRouteWaitSeconds over the journeys that found no route; 0 when none did.
+	double meanNoRouteWaitSeconds() const { return noRouteJourneys > 0 ? noRouteWaitSeconds / noRouteJourneys : 0.0; }
 };

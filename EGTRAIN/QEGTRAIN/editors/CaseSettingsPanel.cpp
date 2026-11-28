@@ -78,6 +78,13 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_lateThresholdEdit->setToolTip("The delay in seconds up to which passengers plan on the planned times of a train; a train that is "
 									"later, or that runs under a speed limit, is planned on predicted times");
 	layout->addRow("Passenger late threshold (s)", m_lateThresholdEdit);
+	m_noRouteWaitEdit = new QSpinBox(this);
+	m_noRouteWaitEdit->setObjectName("caseNoRouteWaitEdit");
+	m_noRouteWaitEdit->setRange(0, kMaxPassengerNoRouteWaitSeconds);
+	m_noRouteWaitEdit->setKeyboardTracking(false);
+	m_noRouteWaitEdit->setToolTip("How long a passenger with no train to its destination waits on the platform, in seconds, before it "
+								  "leaves the network; it plans again whenever the network changes. 0 leaves at once");
+	layout->addRow("Passenger wait with no train (s)", m_noRouteWaitEdit);
 	m_demandArrivalsCombo = new QComboBox(this);
 	m_demandArrivalsCombo->setObjectName("caseDemandArrivalsCombo");
 	m_demandArrivalsCombo->addItem("Even", QStringLiteral("even"));
@@ -154,6 +161,7 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_lateThresholdEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_noRouteWaitEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_couplingServiceList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { commitCouplingServices(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
@@ -168,9 +176,9 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
-		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_demandArrivalsCombo,
-		m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck, m_connectionHoldMaxEdit,
-		m_connectionHoldMinPassengersEdit, m_couplingDistanceEdit,
+		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
+		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
+		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_couplingDistanceEdit,
 		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
@@ -246,6 +254,11 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_lateThresholdEdit);
 		m_lateThresholdEdit->setValue(model.settings.passengerLateThresholdSeconds);
 		m_lateThresholdEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_noRouteWaitEdit);
+		m_noRouteWaitEdit->setValue(model.settings.passengerNoRouteWaitSeconds);
+		m_noRouteWaitEdit->setEnabled(loaded);
 	}
 	{
 		const QSignalBlocker blocker(m_demandArrivalsCombo);
@@ -335,6 +348,8 @@ void CaseSettingsPanel::commitPendingEditors() {
 		m_walkingSecondsEdit->interpretText();
 	if (hasEditorFocus(m_lateThresholdEdit))
 		m_lateThresholdEdit->interpretText();
+	if (hasEditorFocus(m_noRouteWaitEdit))
+		m_noRouteWaitEdit->interpretText();
 	commit();
 }
 
@@ -359,6 +374,8 @@ void CaseSettingsPanel::commit() {
 	const bool walkingEdited = std::clamp(model.settings.passengerWalkingSecondsPerPlatform, 0, kMaxPassengerWalkingSeconds) != walkingSeconds;
 	const int lateThreshold = m_lateThresholdEdit->value();
 	const bool lateThresholdEdited = std::clamp(model.settings.passengerLateThresholdSeconds, 0, kMaxPassengerLateThresholdSeconds) != lateThreshold;
+	const int noRouteWait = m_noRouteWaitEdit->value();
+	const bool noRouteWaitEdited = std::clamp(model.settings.passengerNoRouteWaitSeconds, 0, kMaxPassengerNoRouteWaitSeconds) != noRouteWait;
 	const std::string demandArrivals = m_demandArrivalsCombo->currentIndex() == 1 ? "random" : "even";
 	const std::string currentArrivals = model.settings.passengerDemandArrivals == "random" ? "random" : "even";
 	const bool demandArrivalsEdited = currentArrivals != demandArrivals;
@@ -381,8 +398,8 @@ void CaseSettingsPanel::commit() {
 	const bool authorityMarginEdited = shownValue(m_authorityMarginEdit, model.settings.endOfAuthorityMarginM) != authorityMargin;
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
-		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !demandArrivalsEdited
-		&& !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !couplingEdited)
+		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
+		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !couplingEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -407,6 +424,8 @@ void CaseSettingsPanel::commit() {
 				edited.settings.passengerWalkingSecondsPerPlatform = walkingSeconds;
 			if (lateThresholdEdited)
 				edited.settings.passengerLateThresholdSeconds = lateThreshold;
+			if (noRouteWaitEdited)
+				edited.settings.passengerNoRouteWaitSeconds = noRouteWait;
 			if (couplingDistanceEdited)
 				edited.settings.virtualCouplingDistanceM = couplingDistance;
 			if (speedToleranceEdited)

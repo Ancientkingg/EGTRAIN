@@ -276,6 +276,7 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	summary.journeys = 12;
 	summary.completedJourneys = 9;
 	summary.noRouteJourneys = 2;
+	summary.noRouteWaitSeconds = 900.0;
 	summary.inProgressJourneys = 1;
 	summary.totalDelaySeconds = 450.0;
 	summary.meanDelaySeconds = 50.0;
@@ -291,7 +292,8 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	QApplication::processEvents();
 	QVERIFY(fixture.dock.passengerSummaryLabel()->isVisible());
 	const QString text = fixture.dock.passengerSummaryLabel()->text();
-	QVERIFY2(text.contains("12 journeys (9 completed, 3 not reached: 2 no route, 1 in progress)"), qPrintable(text));
+	QVERIFY2(text.contains("12 journeys (9 completed, 3 not reached: 2 no route after waiting 900 s in all, 450 s on average, 1 in progress)"),
+		qPrintable(text));
 	QVERIFY2(text.contains("Delay of the completed journeys: total +450 s, mean +50 s, 0.25 passenger-hours lost"), qPrintable(text));
 	QVERIFY2(text.contains("2 journeys with a missed connection, 3 planned again, 4 left behind (3 passengers)"), qPrintable(text));
 	QVERIFY(fixture.dock.exportPassengerCsvButton()->isVisible());

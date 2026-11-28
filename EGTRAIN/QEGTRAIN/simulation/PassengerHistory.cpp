@@ -253,7 +253,9 @@ bool isPlan(PassengerEventKind kind) {
 } // namespace
 
 string describePassengerEvent(const PassengerEventView& event) {
-	string text = passengerClockText(event.time) + " " + verbOf(event.kind);
+	// A passenger with no train to the destination waits for none.
+	const bool forNone = event.kind == PassengerEventKind::Waiting && event.train.empty();
+	string text = passengerClockText(event.time) + " " + (forNone ? "Waiting" : verbOf(event.kind));
 	if (!event.train.empty())
 		text += " " + event.train;
 	if (!event.station.empty())

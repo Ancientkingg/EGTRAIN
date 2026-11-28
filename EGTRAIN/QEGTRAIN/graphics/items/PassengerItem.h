@@ -36,6 +36,11 @@ public:
 	/// The figure of a passenger in the colour of crowding, FigureWidth by FigureHeight scene units drawn at four times
 	/// that many pixels.
 	static QPixmap figure(PlatformCrowding crowding);
+	/// The muted grey of the figure of a passenger who waits with no train to its destination.
+	static QColor noServiceColour();
+	/// The figure of a passenger who waits with no train to its destination: the figure in noServiceColour, whatever the crowding,
+	/// with a small red no-entry mark at its upper right. Its size is that of figure().
+	static QPixmap noServiceFigure();
 
 	/// The id of the passenger.
 	std::string passengerId;
