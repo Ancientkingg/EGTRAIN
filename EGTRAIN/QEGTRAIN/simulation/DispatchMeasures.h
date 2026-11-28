@@ -115,6 +115,17 @@ std::string connectionHoldText(const AppliedMeasure& applied);
 /// seconds or less, in the order of their times. The run calls it at the start of every step.
 void applyDueMeasures(SimulationRun& run, int t);
 
+/// Ends the run of the train at a stop, as a cancellation from fromStation does (applyMeasure), and says what it did: at its first
+/// call at fromStation from the stop that it has not left on, or, when fromStation is empty or behind the train, at its next stop,
+/// the one where it stands included. A train that has not entered does not enter when it would end its run at its first stop.
+MeasureEffect endTrainRun(Train& train, const std::string& fromStation);
+
+/// Applies the breakdowns of SimulationRun::incidents that end the run of a train at a station (SimulationIncident::endsRun) and
+/// begin in step t: each ends the run of the trains that it targets as endTrainRun does, from the station of the breakdown or at
+/// the next stop, and keeps them there until its end, or to the end of the run without one (Train::runEndStandUntil). The run
+/// calls it at the start of every step, after applyDueMeasures.
+void applyBreakdownRunEnds(SimulationRun& run, int t);
+
 /// The effect as the results show it, after the name of the train, such as "ends at its next stop, B".
 std::string measureEffectText(const MeasureEffect& effect);
 

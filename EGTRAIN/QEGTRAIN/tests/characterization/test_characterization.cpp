@@ -513,6 +513,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-threshold", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-train", {"Q1", "Q3", "Q4"}, 0},
+		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
 	};
 	for (const auto& live : livePassengers) {
 		CaseSpec spec{std::string("pax-") + live.set, "baseline", live.services, kNoSignallingArea, ""};
@@ -586,6 +587,9 @@ std::vector<CaseSpec> buildCaseTable() {
 			spec.couplingLines = true;
 			cases.push_back(spec);
 		}
+	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
+	// there until 700 s, when it leaves the network, and F2 waits behind it until then.
+	cases.push_back({"breakdown-end-at-b-level-0", "baseline", {"F1", "F2"}, 0, ""});
 	return cases;
 }
 
@@ -1529,7 +1533,7 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete")
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
@@ -1654,6 +1658,13 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		scene.passengers.push_back({"x2", {journey("x2.1", 400, 1400, "B", "C", {})}});
 		scene.passengers.push_back({"x3", {journey("x3.1", 640, 1400, "B", "C", {})}});
 		scene.passengers.push_back({"x4", {journey("x4.1", 150, 760, "P", "B", {})}});
+	} else if (set == "breakdown-end-at-b") {
+		// A breakdown at 500 s, while Q1 runs from P to B, slows Q1 to 40 km/h and ends its run at its next station, B, where it
+		// stands until 1100 s (see the incident of the case). y1 rides Q1 from P to C, alights at B when Q1 arrives there and takes
+		// Q2. y2 waits at B for Q1 to C and plans Q2 when the breakdown starts. y3 rides Q1 from P to B as planned.
+		scene.passengers.push_back({"y1", {journey("y1.1", 150, 1400, "P", "C", {})}});
+		scene.passengers.push_back({"y2", {journey("y2.1", 400, 1400, "B", "C", {})}});
+		scene.passengers.push_back({"y3", {journey("y3.1", 150, 760, "P", "B", {})}});
 	} else if (set == "cancel-complete") {
 		// A measure cancels Q1 completely at 300 s, while it stands at P after its dwell (see the measure of the case): Q1 ends its
 		// run there at once. z1 boards Q1 at P for B, is set down at P with no trip ridden and finds no route, as Q2 does not call at P. z2 waits at B
@@ -2212,6 +2223,18 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.name.find("vc-signal-failure-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"fail-5", IncidentType::SignalFailure, "5-B0", 420.0, 600.0});
+	if (spec.name == "breakdown-end-at-b-level-0") {
+		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 700.0};
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
+	if (spec.passengers == "breakdown-end-at-b") {
+		SceneIncident end{"end-q1", IncidentType::TrainBreakdown, "Q1", 500.0, 1100.0};
+		end.hasReducedSpeed = true;
+		end.reducedSpeedKmh = 40.0;
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
 	if (spec.singleTrack)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())

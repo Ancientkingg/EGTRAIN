@@ -131,6 +131,10 @@ def incident_line(incident: dict) -> tuple:
         line += f", reduced speed {number(incident['reduced_speed_kmh'])} km/h"
     if incident.get("terminate_at_destination"):
         line += ", ends its run at the destination"
+    if incident.get("end_at_station") == "next":
+        line += ", ends its run at the next station"
+    elif incident.get("end_at_station"):
+        line += f", ends its run at {incident['end_at_station']}"
     return f"Incident {incident['id']}", line
 
 

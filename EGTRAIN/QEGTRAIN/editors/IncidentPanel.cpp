@@ -29,6 +29,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <set>
 #include <string>
 
 namespace {
@@ -67,6 +68,10 @@ QString rowLabel(const SceneIncident& incident) {
 		label += QString(" #%1").arg(incident.occurrence);
 	if (incident.hasReducedSpeed || incident.reducedSpeedKmh != 0.0)
 		label += QString(", %1 km/h").arg(incident.reducedSpeedKmh);
+	if (incident.endAtStation == kEndAtNextStation)
+		label += QStringLiteral(", ends at next station");
+	else if (!incident.endAtStation.empty())
+		label += QString(", ends at %1").arg(QString::fromStdString(incident.endAtStation));
 	return label;
 }
 
@@ -77,6 +82,9 @@ bool setTarget(SceneIncident& incident, const std::string& target, int occurrenc
 	occurrence = std::max(1, occurrence);
 	if (incident.target == target && incident.hasOccurrence == singular && incident.occurrence == occurrence)
 		return false;
+	// A station of another service may not be a stop of this one.
+	if (incident.target != target && incident.endAtStation != kEndAtNextStation)
+		incident.endAtStation.clear();
 	incident.target = target;
 	incident.hasOccurrence = singular;
 	incident.occurrence = occurrence;
@@ -222,6 +230,12 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_terminateAtDestinationCheck = new QCheckBox("Terminate at destination", detailPane);
 	m_terminateAtDestinationCheck->setObjectName("incidentTerminateAtDestinationCheck");
 	m_detailLayout->addRow(m_terminateAtDestinationCheck);
+	m_endAtStationCombo = new ChoiceComboBox(detailPane);
+	m_endAtStationCombo->setObjectName("incidentEndAtStationCombo");
+	m_endAtStationCombo->setToolTip(
+		QStringLiteral("The train runs to this station and all passengers alight there. It stays on its track until the end time, or to "
+					   "the end of the run without one, and then leaves the network."));
+	m_detailLayout->addRow("End run at", m_endAtStationCombo);
 	detailOuter->addLayout(m_detailLayout);
 	detailOuter->addStretch();
 
@@ -264,6 +278,7 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_reducedSpeedKmhEdit, &QAbstractSpinBox::editingFinished, this, &IncidentPanel::commitReducedSpeed);
 	connect(m_hasEndSecondsCheck, &QCheckBox::toggled, this, &IncidentPanel::commitHasEndSeconds);
 	connect(m_terminateAtDestinationCheck, &QCheckBox::toggled, this, &IncidentPanel::commitTerminateAtDestination);
+	connect(m_endAtStationCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &IncidentPanel::commitEndAtStation);
 	connect(m_addButton, &QPushButton::clicked, this, qOverload<>(&IncidentPanel::addIncident));
 	connect(m_duplicateButton, &QPushButton::clicked, this, &IncidentPanel::duplicateIncident);
 	connect(m_deleteButton, &QPushButton::clicked, this, &IncidentPanel::deleteIncident);
@@ -312,6 +327,7 @@ void IncidentPanel::changeType(SceneIncident& incident, IncidentType type) const
 		incident.hasReducedSpeed = false;
 		incident.reducedSpeedKmh = 0.0;
 		incident.terminateAtDestination = false;
+		incident.endAtStation.clear();
 	}
 	if (type != IncidentType::TrackClosure) {
 		incident.sections.clear();
@@ -451,7 +467,9 @@ void IncidentPanel::updateDetail() {
 		if (!hasSelection)
 			m_hasEndSecondsCheck->setToolTip(QString());
 		else if (isBreakdown)
-			m_hasEndSecondsCheck->setToolTip(QStringLiteral("Leave off to keep a slowed train slow until its destination."));
+			m_hasEndSecondsCheck->setToolTip(QStringLiteral(
+				"Leave off to keep a slowed train slow until its destination, or a train that ends its run at a station there to the end of "
+				"the run."));
 		else if (isClosure)
 			m_hasEndSecondsCheck->setToolTip(QStringLiteral("A track closure needs an end."));
 		else
@@ -470,7 +488,31 @@ void IncidentPanel::updateDetail() {
 	{
 		const QSignalBlocker blocker(m_terminateAtDestinationCheck);
 		m_terminateAtDestinationCheck->setChecked(isBreakdown && incident->terminateAtDestination);
-		m_terminateAtDestinationCheck->setEnabled(editable && isBreakdown);
+		m_terminateAtDestinationCheck->setEnabled(editable && isBreakdown && incident->endAtStation.empty());
+	}
+	{
+		const QSignalBlocker blocker(m_endAtStationCombo);
+		m_endAtStationCombo->clear();
+		m_endAtStationCombo->addItem(QStringLiteral("(runs on)"), QString());
+		m_endAtStationCombo->addItem(QStringLiteral("Next station"), QString::fromLatin1(kEndAtNextStation));
+		if (isBreakdown) {
+			const SceneModel& model = m_document->model();
+			const auto service = std::find_if(model.services.begin(), model.services.end(),
+				[incident](const SceneService& candidate) { return candidate.id == incident->target; });
+			std::set<std::string> listed;
+			if (service != model.services.end())
+				for (const SceneStop& stop : service->stops)
+					if (listed.insert(stop.stationId).second)
+						m_endAtStationCombo->addItem(QString::fromStdString(stop.stationId), QString::fromStdString(stop.stationId));
+			int index = m_endAtStationCombo->findData(QString::fromStdString(incident->endAtStation));
+			if (index < 0) {
+				m_endAtStationCombo->addItem(QString("%1 (not a stop)").arg(QString::fromStdString(incident->endAtStation)),
+					QString::fromStdString(incident->endAtStation));
+				index = m_endAtStationCombo->count() - 1;
+			}
+			m_endAtStationCombo->setCurrentIndex(index);
+		}
+		m_endAtStationCombo->setEnabled(editable && isBreakdown);
 	}
 
 	m_duplicateButton->setEnabled(editable);
@@ -963,6 +1005,23 @@ void IncidentPanel::commitClosureNodes() {
 			edited.sections.clear();
 			edited.fromNodeId = fromId;
 			edited.toNodeId = toId;
+		}))
+		return;
+	updateDetail();
+	emit changed();
+}
+
+void IncidentPanel::commitEndAtStation(int index) {
+	const SceneIncident* incident = selectedIncident();
+	if (!incident || index < 0)
+		return;
+	const std::string station = m_endAtStationCombo->itemData(index).toString().toStdString();
+	if (incident->endAtStation == station)
+		return;
+	if (!editSelected("Change where the breakdown ends the run", [&station](SceneIncident& edited) {
+			edited.endAtStation = station;
+			if (!station.empty())
+				edited.terminateAtDestination = false;
 		}))
 		return;
 	updateDetail();

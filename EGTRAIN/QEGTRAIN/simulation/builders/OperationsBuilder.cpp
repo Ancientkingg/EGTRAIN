@@ -652,10 +652,11 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 		valid = false;
 	}
 	if (incident.type == IncidentType::SignalFailure) {
-		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination || !incident.endAtStation.empty()
 			|| !incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
-				"A signal failure cannot have an occurrence, a reduced speed, a stop at the destination or track closure fields", "scenarios.json", "incident",
+				"A signal failure cannot have an occurrence, a reduced speed, a stop at the destination, an end of the run of a train or track closure fields",
+				"scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "]");
 			valid = false;
 		}
@@ -667,9 +668,11 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 			valid = false;
 		}
 	} else if (incident.type == IncidentType::TrackClosure) {
-		if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination) {
+		if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+			|| !incident.endAtStation.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
-				"A track closure cannot have a target, an occurrence, a reduced speed or a stop at the destination", "scenarios.json", "incident",
+				"A track closure cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
+				"scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "]");
 			valid = false;
 		}
@@ -702,10 +705,16 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 				incident.id, "incidents[" + incident.id + "].reduced_speed_kmh");
 			valid = false;
 		}
-		if (!hasReducedSpeed && !hasEnd) {
+		if (!hasReducedSpeed && !hasEnd && incident.endAtStation.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.time",
 				"A breakdown without a reduced speed needs an end time", "scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "].end_seconds");
+			valid = false;
+		}
+		if (!incident.endAtStation.empty() && incident.terminateAtDestination) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				"A breakdown cannot end the run of the train both at a station and at its destination", "scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "].end_at_station");
 			valid = false;
 		}
 		if (hasEnd && (!nativeFinite(incident.endSeconds) || incident.endSeconds <= incident.startSeconds)) {
@@ -1391,16 +1400,28 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			runtimeIncident.hasEndSeconds = hasEnd;
 			runtimeIncident.startSeconds = incident.startSeconds;
 			runtimeIncident.endSeconds = incident.endSeconds;
+			runtimeIncident.endsRun = !incident.endAtStation.empty();
+			const auto service = serviceById.find(incident.target);
 			if (incident.type == IncidentType::SignalFailure) {
 				if (!nativeSignalFailureSection(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
 			} else if (incident.type == IncidentType::TrackClosure) {
 				if (!nativeTrackClosureSections(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
-			} else if (serviceById.count(incident.target) == 0) {
+			} else if (service == serviceById.end()) {
 				addNativeDiagnostic(diagnostics, "scene.native.incident.target", "Train breakdown refers to unknown service",
 					"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
 				valid = false;
+			} else if (runtimeIncident.endsRun && incident.endAtStation != kEndAtNextStation) {
+				// The run names a station by its label, as for a measure.
+				const SceneStation* station = nativeStationForId(stationById, incident.endAtStation);
+				if (station == nullptr || nativeStopForStation(*service->second, incident.endAtStation) == nullptr) {
+					addNativeDiagnostic(diagnostics, "scene.native.incident.station", "Breakdown station is not a stop of the service",
+						"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].end_at_station", incident.endAtStation);
+					valid = false;
+				} else {
+					runtimeIncident.endStation = sceneStationLabel(*station);
+				}
 			}
 			if (valid)
 				stagedIncidents.push_back(std::move(runtimeIncident));

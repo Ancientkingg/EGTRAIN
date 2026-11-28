@@ -164,6 +164,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-platform-limit
 	pax-hold-connection
 	pax-hold-late-feeder
+	pax-breakdown-end-at-b
 	entrance-delay-f2-level-0
 	breakdown-f1-level-0
 	breakdown-line-speed-level-0
@@ -185,7 +186,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-merge-level-3
 	vc-merge-level-4
 	track-closure-level-0
-	track-closure-level-4)
+	track-closure-level-4
+	breakdown-end-at-b-level-0)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}

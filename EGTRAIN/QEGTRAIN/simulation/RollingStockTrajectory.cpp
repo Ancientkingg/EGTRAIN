@@ -8,6 +8,7 @@
 #include <cmath>
 #include <fstream>
 #include <functional>
+#include <limits>
 #include <list>
 #include <string>
 #include <vector>
@@ -823,10 +824,18 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		if (Stations[s].StepStopped > Stations[s].StopTime)
 			stoptime = 0;
 	}
-	// A dispatching measure ends the run here: the train leaves the network once it has dwelt, whatever its planned departure and
-	// the signal ahead.
-	if (s >= 0 && s == runEndStop && (time_seconds - stop) > stoptime) {
-		leaveNetworkAtStop(time_seconds);
+	// A dispatching measure or a breakdown ends the run here: the train leaves the network once it has dwelt and a breakdown no
+	// longer keeps it there (runEndStandUntil), whatever its planned departure and the signal ahead. Until then it stands.
+	if (s >= 0 && s == runEndStop) {
+		if ((time_seconds - stop) > stoptime && time_seconds >= runEndStandUntil) {
+			leaveNetworkAtStop(time_seconds);
+			return;
+		}
+		instant_train_speed[time_seconds] = 0;
+		instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+		instant_train_power_consumption[time_seconds] = 0;
+		instant_train_tractive_effort[time_seconds] = 0;
+		train_energy_consumption(time_seconds);
 		return;
 	}
 
@@ -886,6 +895,13 @@ bool Train::dwellsAtServiceStop(int step) const {
 	const int next = step + 1;
 	const double stoptime = Stations[s].StepStopped + 1 > Stations[s].StopTime ? 0 : Stations[s].StopTime;
 	return (next - stop) <= stoptime || next <= ScheduledDepartures[s];
+}
+
+double Train::runEndRouteMetres() const {
+	if (runEndStop < 0 || runEndStop >= numStations || stationBlockSection[runEndStop] < 0 || stationArc[runEndStop] < 0)
+		return std::numeric_limits<double>::infinity();
+	const Section& section = run_->infra.routes[indexOfRoute].sequence_of_block_sections[stationBlockSection[runEndStop]];
+	return section.arcs_in_signalling_block_section[stationArc[runEndStop]].endNode.X * 1000;
 }
 
 int Train::serviceStopOf(const std::string& name) const {

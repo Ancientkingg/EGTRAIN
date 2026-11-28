@@ -69,7 +69,7 @@ struct SceneBytes {
 		return texts(value.id, value.operatingCode, value.composition, value.route, value.category, value.visualizationColor) + block(value.stops);
 	}
 	static std::size_t heap(const SceneIncident& value) {
-		return texts(value.id, value.target, value.fromNodeId, value.toNodeId) + block(value.sections);
+		return texts(value.id, value.target, value.fromNodeId, value.toNodeId, value.endAtStation) + block(value.sections);
 	}
 	static std::size_t heap(const SceneEntranceDelay& value) { return texts(value.serviceId, value.stationId); }
 	static std::size_t heap(const SceneMeasure& value) { return texts(value.id, value.serviceId, value.fromStationId); }

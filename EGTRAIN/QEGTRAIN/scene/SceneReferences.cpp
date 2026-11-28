@@ -139,6 +139,10 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& measure : scenario.measures)
 				if (measure.fromStationId == id)
 					add("measure " + quoted(measure.id) + " in scenario " + quoted(scenario.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& incident : scenario.incidents)
+				if (incident.endAtStation == id && incident.endAtStation != kEndAtNextStation)
+					add("breakdown incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys) {
 				if (journey.originStationId == id || journey.destinationStationId == id)
@@ -276,6 +280,9 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 			replaceId(delay.stationId, oldId, newId);
 		for (auto& measure : scenario.measures)
 			replaceId(measure.fromStationId, oldId, newId);
+		for (auto& incident : scenario.incidents)
+			if (incident.endAtStation != kEndAtNextStation)
+				replaceId(incident.endAtStation, oldId, newId);
 	}
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys) {

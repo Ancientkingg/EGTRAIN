@@ -298,6 +298,7 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 		reader.stringField(value, "from_node", path, incident.fromNodeId, false, kUnchosen);
 		reader.stringField(value, "to_node", path, incident.toNodeId, false, kUnchosen);
 	}
+	reader.stringField(value, "end_at_station", path, incident.endAtStation, false);
 	if (unknownType)
 		return std::nullopt;
 	return incident;

@@ -971,10 +971,27 @@ void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, c
 	planInto(run, passenger, *journey, tripIndex + 1, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], reason, given);
 }
 
-void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+int PassengerJourneys::setDownAll(SimulationRun& run, PassengerFlow& flow, int train, int stop, int t, PassengerEventReason reason) {
 	Train& T = run.trains[static_cast<size_t>(train)];
 	const vector<int> onBoard = flow.takeAllOnBoard(T.trainDescription);
-	if (onBoard.empty())
+	for (const int position : onBoard) {
+		--T.Current_OnBoard_Passengers;
+		setDownEarly(run, flow.passenger(position), T, stop, t, reason);
+		flow.alighted(position);
+	}
+	return static_cast<int>(onBoard.size());
+}
+
+int PassengerJourneys::setDownAtRunEnd(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+	const Train& T = run.trains[static_cast<size_t>(train)];
+	if (T.runEndStop < 0 || T.runEndStandUntil <= 0.0 || !T.StoppedForServiceStop || T.serviceStopOf(T.CurrentServiceStop) != T.runEndStop)
+		return 0;
+	return setDownAll(run, flow, train, T.runEndStop, t, PassengerEventReason::TrainEnded);
+}
+
+void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+	Train& T = run.trains[static_cast<size_t>(train)];
+	if (flow.onBoard(T.trainDescription).empty())
 		return;
 	// The train ended at the last stop where it stood.
 	int stop = stopCount(T) - 1;
@@ -986,12 +1003,7 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 	const PassengerEventReason reason = T.leftNetworkAtStop ? PassengerEventReason::TrainCancelled : PassengerEventReason::TrainEnded;
 	// They alight at that stop, so the counts of its call have them.
 	StopCallCounts& call = run.stopCalls.at(train, stop);
-	for (const int position : onBoard) {
-		--T.Current_OnBoard_Passengers;
-		++call.alighted;
-		setDownEarly(run, flow.passenger(position), T, stop, t, reason);
-		flow.alighted(position);
-	}
+	call.alighted += setDownAll(run, flow, train, stop, t, reason);
 	call.loadAfter = T.Current_OnBoard_Passengers;
 }
 

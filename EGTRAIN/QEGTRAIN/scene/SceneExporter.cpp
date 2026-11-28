@@ -1662,10 +1662,10 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				if (inc.type == IncidentType::TrainBreakdown
 					&& (inc.hasOccurrence || inc.occurrence != 1
 						|| inc.hasReducedSpeed || inc.reducedSpeedKmh != 0.0
-						|| inc.terminateAtDestination
+						|| inc.terminateAtDestination || !inc.endAtStation.empty()
 						|| (!inc.hasEndSeconds && inc.endSeconds == 0.0))) {
 					addDiag(SceneSeverity::Warning, "scene.export.compatibility",
-						"Breakdown " + inc.id + " was skipped: Incidents.txt cannot hold a single-occurrence target, a reduced speed, Terminate at destination or a missing end time",
+						"Breakdown " + inc.id + " was skipped: Incidents.txt cannot hold a single-occurrence target, a reduced speed, Terminate at destination, an end of the run at a station or a missing end time",
 						inc.id);
 					continue;
 				}

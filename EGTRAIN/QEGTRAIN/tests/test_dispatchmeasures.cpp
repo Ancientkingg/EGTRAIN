@@ -7,6 +7,7 @@
 
 #include <QTest>
 
+#include <cmath>
 #include <list>
 #include <string>
 #include <thread>
@@ -179,6 +180,7 @@ private slots:
 	void holdWaitsOnlyForWalksThatEndInTime();
 	void holdNeedsRoomOnTheTrain();
 	void holdOfATrainThatLeavesTheNetworkCountsToThatStep();
+	void breakdownEndsTheRunInItsFirstStep();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -614,6 +616,49 @@ void TestDispatchMeasures::holdOfATrainThatLeavesTheNetworkCountsToThatStep() {
 	holdConnections(run, 160);
 	QCOMPARE(run.trains[0].connectionHold, -1);
 	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 19);
+}
+
+void TestDispatchMeasures::breakdownEndsTheRunInItsFirstStep() {
+	SimulationRun run = twoTrains();
+	leftStopsBefore(run.trains[1], 1);
+	SimulationIncident named;
+	named.id = "to-c";
+	named.type = IncidentType::TrainBreakdown;
+	named.target = "s";
+	named.hasOccurrence = true;
+	named.occurrence = 1;
+	named.startSeconds = 99.5;
+	named.endSeconds = 400.0;
+	named.hasEndSeconds = true;
+	named.endsRun = true;
+	named.endStation = "C";
+	SimulationIncident next = named;
+	next.id = "next";
+	next.occurrence = 2;
+	next.hasEndSeconds = false;
+	next.endSeconds = 0.0;
+	next.endStation.clear();
+	// A breakdown that holds the train is not one of them.
+	SimulationIncident hold = named;
+	hold.id = "hold";
+	hold.endsRun = false;
+	run.incidents = {named, next, hold};
+	applyBreakdownRunEnds(run, 99);
+	QCOMPARE(run.trains[0].runEndStop, -1);
+	applyBreakdownRunEnds(run, 100);
+	QCOMPARE(run.trains[0].runEndStop, 2);
+	QCOMPARE(run.trains[0].runEndStandUntil, 400.0);
+	QCOMPARE(run.trains[0].directIncidentIds, std::vector<std::string>{"to-c"});
+	QCOMPARE(run.trains[0].firstDirectIncidentTime, 100.0);
+	// Without an end the train that runs stays at its next stop to the end of the run.
+	QCOMPARE(run.trains[1].runEndStop, 1);
+	QVERIFY(std::isinf(run.trains[1].runEndStandUntil));
+	// Only the first step of a breakdown applies it.
+	run.trains[0].runEndStop = -1;
+	applyBreakdownRunEnds(run, 101);
+	QCOMPARE(run.trains[0].runEndStop, -1);
+	QVERIFY(!Incident_Holds_Train(run, "s-2", 200));
+	QVERIFY(Incident_Holds_Train(run, "s-1", 200));
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

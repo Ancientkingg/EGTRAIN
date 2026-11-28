@@ -81,6 +81,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.incident.path.missing",
 		"scene.incident.sections.empty",
 		"scene.incident.speed",
+		"scene.incident.station",
 		"scene.incident.type",
 		"scene.incident.window",
 		"scene.item.invalid",

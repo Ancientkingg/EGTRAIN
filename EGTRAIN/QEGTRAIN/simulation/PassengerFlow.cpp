@@ -753,6 +753,8 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 	int N_AlightPax = alightPassengers(flow, run, T, t, SimulationStartingTime);
 	// Passengers on board of a late or slowed train may alight here for an earlier plan.
 	N_AlightPax += run.passengerJourneys.offerEarlierPlansOnBoard(run, flow, train, t);
+	// At the stop where a breakdown ends the run of the train, everyone else alights too.
+	N_AlightPax += run.passengerJourneys.setDownAtRunEnd(run, flow, train, t);
 	const double CurrentPlatformOccupationRate = stop != nullptr ? passengerOccupancyRatio(waitingBefore + N_AlightPax, stop->Max_Passenger_Volume) : 0.0;
 	const int N_BoardedPax = stop != nullptr ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts) : 0;
 	if (counts != nullptr) {

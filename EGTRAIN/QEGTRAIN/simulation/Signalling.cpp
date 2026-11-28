@@ -3229,15 +3229,21 @@ bool breakdownActive(const SimulationIncident& incident, const std::string& trai
 
 const SimulationIncident* Active_Train_Breakdown(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
 	const SimulationIncident* strictestCap = nullptr;
+	const SimulationIncident* runEnd = nullptr;
 	for (const auto& incident : run.incidents) {
 		if (!breakdownActive(incident, trainDesc, timestepIndex))
 			continue;
-		if (!incident.hasReducedSpeed)
+		if (incident.hasReducedSpeed) {
+			if (!strictestCap || incident.reducedSpeedKmh < strictestCap->reducedSpeedKmh)
+				strictestCap = &incident;
+		} else if (incident.endsRun) {
+			if (!runEnd)
+				runEnd = &incident;
+		} else {
 			return &incident;
-		if (!strictestCap || incident.reducedSpeedKmh < strictestCap->reducedSpeedKmh)
-			strictestCap = &incident;
+		}
 	}
-	return strictestCap;
+	return strictestCap ? strictestCap : runEnd;
 }
 
 std::vector<const SimulationIncident*> Active_Train_Breakdowns(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
@@ -3250,7 +3256,7 @@ std::vector<const SimulationIncident*> Active_Train_Breakdowns(const SimulationR
 
 bool Incident_Holds_Train(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
 	const SimulationIncident* incident = Active_Train_Breakdown(run, trainDesc, timestepIndex);
-	return incident != nullptr && !incident->hasReducedSpeed;
+	return incident != nullptr && !incident->hasReducedSpeed && !incident->endsRun;
 }
 
 // Gives the route an End of Authority in front of its section b, for the trains of the direction of the route.

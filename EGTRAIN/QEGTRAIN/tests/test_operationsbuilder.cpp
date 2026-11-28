@@ -145,6 +145,7 @@ private slots:
 	void unboundSignalFailureIsRejected();
 	void ambiguousSignalFailureIsRejected();
 	void reducedBreakdownTargetsOneOccurrence();
+	void breakdownEndAtStationNamesTheRunStation();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -771,6 +772,29 @@ void TestOperationsBuilder::ambiguousSignalFailureIsRejected() {
 	// A signal failure target matching both a signal and block is rejected as ambiguous.
 	QVERIFY(!hasErrors(ambiguousInfrastructure));
 	QVERIFY(hasErrors(ambiguousOperations));
+}
+
+// A breakdown that ends the run at a station needs no end time and names the station as the run names it; it does not hold the
+// train. A station that the service does not call at is refused.
+void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {
+	SceneModel scene = completeScene();
+	SceneIncident& breakdown = scene.scenarios[1].incidents[1];
+	breakdown.hasEndSeconds = false;
+	breakdown.endSeconds = 0.0;
+	breakdown.endAtStation = "station.1";
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	const SimulationIncident& runtime = defaultRun().incidents[1];
+	QVERIFY(runtime.endsRun);
+	QCOMPARE(runtime.endStation, std::string("One"));
+	QVERIFY(!Incident_Holds_Train(defaultRun(), "service.native-1", 60));
+	breakdown.endAtStation = kEndAtNextStation;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(defaultRun().incidents[1].endsRun);
+	QVERIFY(defaultRun().incidents[1].endStation.empty());
+	scene.services[0].stops.erase(scene.services[0].stops.begin() + 1);
+	breakdown.endAtStation = "station.1";
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.selected"), "scene.native.incident.station"));
 }
 
 // The checks of the platform list read the run that this build left, as before.
