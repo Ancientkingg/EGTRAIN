@@ -280,8 +280,9 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 			replaceId(delay.stationId, oldId, newId);
 		for (auto& measure : scenario.measures)
 			replaceId(measure.fromStationId, oldId, newId);
+		// A named end never becomes next, which names the next station; the validator reports the station instead.
 		for (auto& incident : scenario.incidents)
-			if (incident.endAtStation != kEndAtNextStation)
+			if (incident.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
 				replaceId(incident.endAtStation, oldId, newId);
 	}
 	for (auto& passenger : model.passengers)

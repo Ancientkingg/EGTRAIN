@@ -17,6 +17,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 /// The infrastructure and the routes that the scene builder makes: the tracks, connections and stations of the network, its block
@@ -134,6 +135,9 @@ struct SimulationRun {
 	std::size_t nextMeasure = 0;
 	/// Every measure that the run applied, from the scenario or by hand, in the order in which they took effect.
 	std::vector<AppliedMeasure> appliedMeasures;
+	/// The breakdowns that have ended the run of a train (applyBreakdownRunEnds), as pairs of the index of the breakdown in
+	/// incidents and the index of the train in trains, so that each acts on a train once.
+	std::vector<std::pair<std::size_t, std::size_t>> breakdownRunEnds;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;

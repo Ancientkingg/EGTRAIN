@@ -181,6 +181,8 @@ private slots:
 	void holdNeedsRoomOnTheTrain();
 	void holdOfATrainThatLeavesTheNetworkCountsToThatStep();
 	void breakdownEndsTheRunInItsFirstStep();
+	void breakdownEndsOnlyTheRunsInTheNetworkWhileItLasts();
+	void cancellationAndBreakdownEndAtTheEarlierStop();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -618,26 +620,34 @@ void TestDispatchMeasures::holdOfATrainThatLeavesTheNetworkCountsToThatStep() {
 	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 19);
 }
 
+namespace {
+// A breakdown of service s from 100 s to 400 s that ends the run of the train at the station, or at its next one when it is empty.
+SimulationIncident runEndBreakdown(const std::string& id, const std::string& station) {
+	SimulationIncident incident;
+	incident.id = id;
+	incident.type = IncidentType::TrainBreakdown;
+	incident.target = "s";
+	incident.startSeconds = 99.5;
+	incident.endSeconds = 400.0;
+	incident.hasEndSeconds = true;
+	incident.endsRun = true;
+	incident.endStation = station;
+	return incident;
+}
+} // namespace
+
 void TestDispatchMeasures::breakdownEndsTheRunInItsFirstStep() {
 	SimulationRun run = twoTrains();
+	leftStopsBefore(run.trains[0], 0);
 	leftStopsBefore(run.trains[1], 1);
-	SimulationIncident named;
-	named.id = "to-c";
-	named.type = IncidentType::TrainBreakdown;
-	named.target = "s";
+	SimulationIncident named = runEndBreakdown("to-c", "C");
 	named.hasOccurrence = true;
 	named.occurrence = 1;
-	named.startSeconds = 99.5;
-	named.endSeconds = 400.0;
-	named.hasEndSeconds = true;
-	named.endsRun = true;
-	named.endStation = "C";
-	SimulationIncident next = named;
-	next.id = "next";
+	SimulationIncident next = runEndBreakdown("next", "");
+	next.hasOccurrence = true;
 	next.occurrence = 2;
 	next.hasEndSeconds = false;
 	next.endSeconds = 0.0;
-	next.endStation.clear();
 	// A breakdown that holds the train is not one of them.
 	SimulationIncident hold = named;
 	hold.id = "hold";
@@ -653,12 +663,65 @@ void TestDispatchMeasures::breakdownEndsTheRunInItsFirstStep() {
 	// Without an end the train that runs stays at its next stop to the end of the run.
 	QCOMPARE(run.trains[1].runEndStop, 1);
 	QVERIFY(std::isinf(run.trains[1].runEndStandUntil));
-	// Only the first step of a breakdown applies it.
+	// A breakdown ends the run of a train once.
 	run.trains[0].runEndStop = -1;
 	applyBreakdownRunEnds(run, 101);
 	QCOMPARE(run.trains[0].runEndStop, -1);
 	QVERIFY(!Incident_Holds_Train(run, "s-2", 200));
 	QVERIFY(Incident_Holds_Train(run, "s-1", 200));
+}
+
+void TestDispatchMeasures::breakdownEndsOnlyTheRunsInTheNetworkWhileItLasts() {
+	SimulationRun run;
+	run.trains = {train(1), train(2), train(3), train(4), train(5)};
+	run.numTrains = 5;
+	// Every occurrence of s: 1 runs when it begins, 2 enters while it lasts, 3 enters in its last step, 4 just after it and
+	// 5 has left before it.
+	run.incidents = {runEndBreakdown("all", "")};
+	leftStopsBefore(run.trains[0], 1);
+	leftStopsBefore(run.trains[4], 3);
+	run.trains[4].OutOfSimulation = true;
+	applyBreakdownRunEnds(run, 100);
+	QCOMPARE(run.trains[0].runEndStop, 1);
+	QCOMPARE(run.trains[0].runEndStandUntil, 400.0);
+	// A train that has not entered yet keeps its run and enters.
+	QCOMPARE(run.trains[1].runEndStop, -1);
+	QVERIFY(!run.trains[1].OutOfSimulation);
+	QCOMPARE(run.trains[4].runEndStop, -1);
+	// One that enters while the breakdown lasts ends its run at its next stop from the step after it entered.
+	leftStopsBefore(run.trains[1], 0);
+	applyBreakdownRunEnds(run, 250);
+	QCOMPARE(run.trains[1].runEndStop, 0);
+	QCOMPARE(run.trains[1].runEndStandUntil, 400.0);
+	// One that enters in the last step of the breakdown too.
+	applyBreakdownRunEnds(run, 399);
+	leftStopsBefore(run.trains[2], 0);
+	applyBreakdownRunEnds(run, 400);
+	QCOMPARE(run.trains[2].runEndStop, 0);
+	// One that enters after the breakdown runs its whole route.
+	leftStopsBefore(run.trains[3], 0);
+	applyBreakdownRunEnds(run, 401);
+	applyBreakdownRunEnds(run, 900);
+	QCOMPARE(run.trains[3].runEndStop, -1);
+	QCOMPARE(run.trains[3].runEndStandUntil, 0.0);
+	QVERIFY(run.trains[3].directIncidentIds.empty());
+}
+
+void TestDispatchMeasures::cancellationAndBreakdownEndAtTheEarlierStop() {
+	// The cancellation first: the breakdown keeps its stop and makes the train stand there.
+	SimulationRun run = twoTrains();
+	leftStopsBefore(run.trains[0], 1);
+	leftStopsBefore(run.trains[1], 1);
+	run.incidents = {runEndBreakdown("to-c", "C")};
+	applyMeasure(run, cancel("from-b", "B", 1), 50);
+	applyBreakdownRunEnds(run, 100);
+	QCOMPARE(run.trains[0].runEndStop, 1);
+	QCOMPARE(run.trains[0].runEndStandUntil, 400.0);
+	// The breakdown first: the cancellation moves the end to its earlier stop, where the train stands until the breakdown ends.
+	QCOMPARE(run.trains[1].runEndStop, 2);
+	applyMeasure(run, cancel("from-b", "B", 2), 150);
+	QCOMPARE(run.trains[1].runEndStop, 1);
+	QCOMPARE(run.trains[1].runEndStandUntil, 400.0);
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

@@ -389,7 +389,19 @@ void TestSceneReferences::renamesBlock() {
 
 void TestSceneReferences::renamesStation() {
 	SceneModel scene = referenceScene();
+	scene.scenarios[0].incidents[1].endAtStation = "station-1";
+	SceneIncident nextEnd = scene.scenarios[0].incidents[1];
+	nextEnd.id = "next-end";
+	nextEnd.endAtStation = kEndAtNextStation;
+	scene.scenarios[0].incidents.push_back(nextEnd);
 	sceneRewriteStationReferences(scene, "station-1", "station-x");
+	// A station rename reaches the station where a breakdown ends the run of the train, and leaves next alone.
+	QCOMPARE(scene.scenarios[0].incidents[1].endAtStation, "station-x");
+	QCOMPARE(scene.scenarios[0].incidents.back().endAtStation, kEndAtNextStation);
+	SceneModel toNext = scene;
+	sceneRewriteStationReferences(toNext, "station-x", kEndAtNextStation);
+	// A rename to next does not turn a named end into the next station.
+	QCOMPARE(toNext.scenarios[0].incidents[1].endAtStation, "station-x");
 	// A station rename reaches the stops at that station only.
 	QCOMPARE(scene.services[0].stops[0].stationId, "station-x");
 	QCOMPARE(scene.services[0].stops[1].stationId, "station-x");

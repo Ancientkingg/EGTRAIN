@@ -3005,7 +3005,11 @@ void TestSceneValidator::breakdownEndAtStationRules() {
 	scene.stations.push_back(other);
 	incident.endAtStation = "station-3";
 	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.station"));
+	// next names the next station, so no station may have it as its id.
+	scene.stations.back().id = kEndAtNextStation;
 	incident.endAtStation = kEndAtNextStation;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.id.reserved"));
+	scene.stations.pop_back();
 	incident.terminateAtDestination = true;
 	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
 	incident.terminateAtDestination = false;

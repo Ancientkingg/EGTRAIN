@@ -1151,6 +1151,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				station.id, path + ".id", station.id);
 		}
 		rejectFieldSeparators(diagnostics, station.id, "stations.json", "station", path + ".id");
+		if (station.id == kEndAtNextStation)
+			diagnostics.error("scene.id.reserved", "Station ID next is reserved", "stations.json", "station", station.id, path + ".id",
+				station.id, "Rename the station: next names the next station of a train in a breakdown that ends its run");
 		if (!station.id.empty())
 			stations[station.id] = &station;
 		if (station.hasPosition && !std::isfinite(station.positionKm))

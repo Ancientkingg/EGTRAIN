@@ -590,6 +590,16 @@ std::vector<CaseSpec> buildCaseTable() {
 	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
 	// there until 700 s, when it leaves the network, and F2 waits behind it until then.
 	cases.push_back({"breakdown-end-at-b-level-0", "baseline", {"F1", "F2"}, 0, ""});
+	// F1 repeats every 350 s, three times, and a breakdown of every occurrence from 200 s to 700 s ends the run at the next
+	// station: F1-1, which runs then, and F1-2, which enters at 410 s, end their runs at B, and F1-3, which enters at 760 s,
+	// after the breakdown, calls at B and runs on to C.
+	cases.push_back({"breakdown-end-repeat-level-0", "baseline", {"F1"}, 0, ""});
+	// A breakdown from 200 s to 1300 s ends the run of F1 at B, just before a restriction from B to C, while R1 runs from C to B
+	// from 800 s: F1 stands at B past its timetabled departure, but does not ask for the restriction, so R1 crosses it before F1
+	// leaves the network.
+	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
+	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
+	cases.push_back(runEndBefore);
 	return cases;
 }
 
@@ -1389,6 +1399,14 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		}
 		if (crossed < 0.0 || left < 0.0 || crossed >= left)
 			fail("R1 does not cross the restriction while F1 stands at B");
+	}
+	if (spec.name == "breakdown-end-before-zone-level-0") {
+		double crossed = -1.0;
+		for (const TimetableResultRow& row : rows)
+			if (row.trainId == "R1-1" && row.stationId == "B" && row.simulatedArrivalSeconds.available)
+				crossed = row.simulatedArrivalSeconds.value;
+		if (crossed < 0.0 || crossed >= 1300.0)
+			fail("R1 does not cross the restriction while F1 stands at B at the end of its run");
 	}
 	if (spec.stub && !waived) {
 		// Each route lies completely inside the stub, so opposing trains are never active together.
@@ -2235,6 +2253,45 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		end.endAtStation = kEndAtNextStation;
 		loaded.scene.scenarios[0].incidents.push_back(end);
 	}
+	if (spec.name == "breakdown-end-repeat-level-0") {
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F1") {
+				service.hasRepeat = true;
+				service.headwaySeconds = 350.0;
+				service.hasRepeatCount = true;
+				service.repeatCount = 3;
+			}
+		loaded.scene.scenarios[0].incidents.push_back({"end-all", IncidentType::TrainBreakdown, "F1", 200.0, 700.0});
+		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
+	}
+	if (spec.name == "breakdown-end-before-zone-level-0") {
+		SceneRoute route;
+		route.id = "routeCB";
+		route.blocks = {"7-B0", "6-B0", "5-B0", "4-B0"};
+		loaded.scene.routes.push_back(route);
+		SceneService r1;
+		r1.id = r1.operatingCode = "R1";
+		r1.composition = "SLT_Sprinter";
+		r1.route = route.id;
+		r1.hasEntryTime = true;
+		r1.entryTimeSeconds = 800.0;
+		SceneStop c;
+		c.stationId = "C";
+		c.platformId = "C.platform.1";
+		c.hasPlannedDeparture = true;
+		c.plannedDepartureSeconds = 810.0;
+		SceneStop b;
+		b.stationId = "B";
+		b.platformId = "B.platform.1";
+		b.hasPlannedArrival = true;
+		b.plannedArrivalSeconds = 1100.0;
+		r1.stops = {c, b};
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "R1")
+				service = r1;
+		loaded.scene.scenarios[0].incidents.push_back({"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 1300.0});
+		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
+	}
 	if (spec.singleTrack)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
@@ -2242,6 +2299,9 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
+	if (spec.name == "breakdown-end-repeat-level-0")
+		for (int occurrence = 2; occurrence <= 3; ++occurrence)
+			selection.insert({"F1", occurrence});
 
 	std::unique_ptr<QTemporaryDir> temporaryDir;
 	std::string outputDir = keptOutputDir;

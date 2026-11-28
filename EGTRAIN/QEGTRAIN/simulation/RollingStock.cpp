@@ -293,6 +293,9 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 				return true;
 			if (head - approaching.train_length >= exit.end_node.X * 1000)
 				continue;
+			// A train that ends its run before the crossover does not run through it.
+			if (approaching.runEndRouteMetres() <= first.start_node.X * 1000)
+				continue;
 			if (approaching.needsSingleTrackReservation(head, speed, first.start_node.X * 1000,
 					route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
@@ -336,8 +339,9 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			if (position > behind && position - other.train_length < behind + train_length)
 				return true;
 			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
+			// A train that ends its run before that point does not pass it.
 			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			if (position < limit
+			if (position < limit && other.runEndRouteMetres() > limit
 				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
 			break;

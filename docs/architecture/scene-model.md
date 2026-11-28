@@ -522,10 +522,22 @@ the train then ends has ridden nothing, so that trip is dropped and planned
 again. A train that has
 not entered and is cancelled completely, or from its first stop, never enters.
 A breakdown with `end_at_station` ends the run of its train through the same
-path. In the first step of the breakdown `applyBreakdownRunEnds` calls
-`endTrainRun`, which a cancellation uses too: it sets `Train::runEndStop` to the
-first call at the named station, or to the next stop where the train calls, and
-`Train::runEndStandUntil` to the end of the breakdown, or infinity without one.
+path. The value `next` names the next station where the train calls, so the
+validator reserves `next` as a station ID, and a station rename never turns a
+named end into `next`. It acts on each train that it targets and that is in the network while
+the breakdown is active: `applyBreakdownRunEnds` calls `endTrainRun`, which a
+cancellation uses too, in the first step of the breakdown for a train that runs
+then, and in the step after it enters for a train that enters later in the
+breakdown. A train that enters after the breakdown has ended runs its whole
+route, so a breakdown of every occurrence of a repeated service cuts only the
+runs that are in the network during it; without an end the breakdown lasts to
+the end of the run and cuts every later run too. `endTrainRun` sets
+`Train::runEndStop` to the first call at the named station, or to the next stop
+where the train calls, and `Train::runEndStandUntil` to the end of the
+breakdown, or infinity without one. When a cancellation and such a breakdown
+both end the run of a train, in either order, it ends at the earlier of their
+stops and stands there until the breakdown ends: the train is broken wherever
+its run ends, and its passengers alight when it arrives.
 Such a breakdown does not hold the train (`Incident_Holds_Train`): it runs to
 that stop, at the reduced speed when the breakdown has one, and stands there on
 its track until `runEndStandUntil`, so that it blocks the line, and then leaves
@@ -533,7 +545,9 @@ the network as a cancelled train does. Everyone on board alights when it
 arrives (`PassengerJourneys::setDownAtRunEnd`), and the passengers who wait for
 it at its later stops plan again in the first step of the breakdown, as for a
 cancellation. A train whose run ends at a stop does not ask for a single-track
-zone that begins at that stop or after it.
+zone that begins at that stop or after it, and the entry checks of other trains
+(`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
+on it passing a point beyond that stop.
 Connection holding is off by default. With `connection_holding` on, a departing
 train can wait up to `connection_hold_max_s` (default 180 s) for at least
 `connection_hold_min_passengers` transfers from one feeder (default 5).

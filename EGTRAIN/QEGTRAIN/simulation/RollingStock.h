@@ -370,8 +370,9 @@ public:
 	double firstDirectIncidentLocation = -1.0;	  ///< Position in metres where the first direct incident acted; -1 when there is none.
 	bool destinationTerminationRequested = false; ///< True when a breakdown asks to mark the train terminated at the end of its route.
 	bool destinationTerminated = false;			  ///< True once such a train has reached the end of its route.
-	/// The stop at which a dispatching measure ends the run of the train (applyMeasure), or -1 while it runs its whole route. The
-	/// train calls there, dwells and leaves the network (leaveNetworkAtStop); it does not call at the later stops.
+	/// The stop at which a dispatching measure (applyMeasure) or a breakdown (applyBreakdownRunEnds) ends the run of the train, or -1
+	/// while it runs its whole route. The train calls there, dwells, stands until runEndStandUntil and leaves the network
+	/// (leaveNetworkAtStop); it does not call at the later stops.
 	int runEndStop = -1;
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a

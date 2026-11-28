@@ -57,6 +57,7 @@ void SimulationRun::reset() {
 	measures.clear();
 	nextMeasure = 0;
 	appliedMeasures.clear();
+	breakdownRunEnds.clear();
 	vcMsgTimestep.clear();
 	vcMsgTrain.clear();
 	vcMsgText.clear();
