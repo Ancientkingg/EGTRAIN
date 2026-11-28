@@ -905,12 +905,14 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 				point = S;
 		} else if (stopWithinStep && (point == -1 || point > S))
 			point = S;
-		// Under moving block there is no red aspect at a platform coinciding with a section boundary,
-		// so an end of authority at the same braking point must win the tie to hold a standing train.
+		// Under moving block there is no red aspect at a platform coinciding with a section boundary, so an end of
+		// authority at the same braking point wins the tie against a stop or arc target with no lower speed, and holds a
+		// train that stands there once its stop ends.
 		if (point != -1
 			&& (point < MinBX
 				|| (point == MinBX && selected >= 0 && isMovingBlockLevel(BS[BlockPos].SignallingLevel)
-					&& target.node->isSignalled && !targets[selected].node->isSignalled))) {
+					&& target.node->isSignalled && !targets[selected].node->isSignalled
+					&& target.speed <= targets[selected].speed))) {
 			MinBX = point;
 			selected = index;
 		}

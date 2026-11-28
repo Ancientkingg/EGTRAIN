@@ -1062,6 +1062,13 @@ egtrain_add_test(test_output_folder
 	PASS_REGULAR_EXPRESSION "DIALOG_SUPPRESSED: Simulation Failed.*DIALOG_SUPPRESSED: Cannot Write Run Output.*E2E_OUTPUT_FOLDER_OK;DIALOG_SUPPRESSED: Simulation Failed.*E2E_OUTPUT_FOLDER_OK.*DIALOG_SUPPRESSED: Cannot Write Run Output;E2E_OUTPUT_FOLDER_OK.*DIALOG_SUPPRESSED: Simulation Failed.*DIALOG_SUPPRESSED: Cannot Write Run Output"
 	TIMEOUT 120
 	OWN_SETTINGS)
+egtrain_add_test(test_track_closure_overlay
+	COMMAND $<TARGET_FILE:QEGTRAIN> --scene ${SRC_DIR}/Scenes/Paimpol
+	LABELS integration gui
+	ENVIRONMENT "QEGTRAIN_E2E_TRACK_CLOSURE=1;QEGTRAIN_OUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/track-closure-test"
+	PASS_REGULAR_EXPRESSION "E2E_TRACK_CLOSURE_OK"
+	TIMEOUT 120
+	OWN_SETTINGS)
 egtrain_add_test(test_native_startup_without_legacy
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/e2e/test_case3_startup_errors.py $<TARGET_FILE:QEGTRAIN>
 	LABELS integration

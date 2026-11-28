@@ -1546,18 +1546,6 @@ TrackOverlayItem* NetworkPresenter::drawSectionOverlay(const std::vector<std::st
 	return band;
 }
 
-void NetworkPresenter::clearTrackOverlays() {
-	for (auto& [style, group] : m_trackOverlaysByStyle) {
-		(void)style;
-		for (TrackOverlayItem* band : std::as_const(group.bands))
-			delete band;
-		for (TrackOverlayMarkerItem* marker : std::as_const(group.markers))
-			delete marker;
-	}
-	m_trackOverlaysByStyle.clear();
-	m_activeClosureIds.clear();
-}
-
 void NetworkPresenter::clearTrackOverlays(TrackOverlayStyle style) {
 	const auto found = m_trackOverlaysByStyle.find(style);
 	if (found != m_trackOverlaysByStyle.end()) {
@@ -1576,7 +1564,7 @@ void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, c
 	if (!m_scene || !m_previewShown || !closure || closure->type != IncidentType::TrackClosure)
 		return;
 	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
-	const SceneTrackClosureResolution resolved = resolveTrackClosureSections(sceneModel, inventory, *closure);
+	const SceneTrackClosureResolution resolved = resolveClosedTrackSections(sceneModel, inventory, *closure);
 	const std::vector<std::string>& refs = resolved.status == SceneTrackClosureStatus::Resolved
 		? resolved.sectionIds
 		: closure->sections;
@@ -1627,28 +1615,10 @@ bool NetworkPresenter::hasTrackOverlay(TrackOverlayStyle style) const {
 	return found != m_trackOverlaysByStyle.end() && !found->second.bands.isEmpty();
 }
 
-QList<TrackOverlayItem*> NetworkPresenter::trackOverlays() const {
-	QList<TrackOverlayItem*> all;
-	for (const auto& [style, group] : m_trackOverlaysByStyle) {
-		(void)style;
-		all.append(group.bands);
-	}
-	return all;
-}
-
 const QList<TrackOverlayItem*>& NetworkPresenter::trackOverlays(TrackOverlayStyle style) const {
 	static const QList<TrackOverlayItem*> empty;
 	const auto found = m_trackOverlaysByStyle.find(style);
 	return found == m_trackOverlaysByStyle.end() ? empty : found->second.bands;
-}
-
-QList<TrackOverlayMarkerItem*> NetworkPresenter::trackOverlayMarkers() const {
-	QList<TrackOverlayMarkerItem*> all;
-	for (const auto& [style, group] : m_trackOverlaysByStyle) {
-		(void)style;
-		all.append(group.markers);
-	}
-	return all;
 }
 
 const QList<TrackOverlayMarkerItem*>& NetworkPresenter::trackOverlayMarkers(TrackOverlayStyle style) const {

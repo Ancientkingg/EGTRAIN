@@ -7,8 +7,6 @@
 #include <tuple>
 #include <map>
 #include <memory>
-#include <unordered_map>
-#include <unordered_set>
 #include <vector>
 
 #include "scene/SceneDiagnostic.h"
@@ -16,7 +14,6 @@
 
 #include "simulation/Infrastructure.h"
 
-struct RunInfrastructure;
 struct SceneModel;
 struct SimulationRun;
 
@@ -543,11 +540,6 @@ struct SingleTrackZone {
 	/// when next is -1.
 	std::vector<int> nextStretchFrom;
 };
-/// By section ID, the IDs of the sections that share track with it: itself and every section connected to it
-/// (Section::IDConnectedBS) in either direction, such as a main-track block and the switch section that overlaps it.
-using SharedSections = std::unordered_map<std::string, std::unordered_set<std::string>>;
-/// Derives the bidirectional shared-track section map from the built sections and routes of infra.
-SharedSections sharedSectionsOfRoutes(const RunInfrastructure& infra);
 /// Forgets the held directions and the derived zones. Call it whenever the limits or the routes change.
 void resetSingleTrackLocks(SimulationRun& run);
 /// The zone of limit l on route routeIndex, or an empty zone for an index out of range. The zones of all limits and routes are

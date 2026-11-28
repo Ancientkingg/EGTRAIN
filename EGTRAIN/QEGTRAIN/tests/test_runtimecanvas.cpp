@@ -4037,10 +4037,10 @@ void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
 	presenter.apply(during, NetworkPresenter::Playback::Live);
 	QVERIFY(presenter.hasTrackOverlays());
 	QCOMPARE(host.overlayChanges, 1);
-	QCOMPARE(presenter.trackOverlays().size(), qsizetype(1));
-	QCOMPARE(presenter.trackOverlayMarkers().size(), qsizetype(1));
-	const TrackOverlayItem* band = presenter.trackOverlays().front();
-	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers().front();
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	const TrackOverlayItem* band = presenter.trackOverlays(TrackOverlayStyle::TrackClosure).front();
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).front();
 	QVERIFY(band->toolTip().contains("maint-1"));
 	QVERIFY(band->toolTip().contains("Closed 09:00 to 11:30"));
 	QCOMPARE(marker->toolTip(), band->toolTip());
@@ -4065,9 +4065,7 @@ void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
 	GuiSimulationSnapshot after;
 	after.timestep = 12601;
 	presenter.apply(after, NetworkPresenter::Playback::Live);
-	QVERIFY(presenter.trackOverlays().isEmpty());
 	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
-	QVERIFY(presenter.trackOverlayMarkers().isEmpty());
 	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
 	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
 	QVERIFY(!presenter.hasTrackOverlays());
@@ -4113,6 +4111,24 @@ void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
 	QVERIFY(presenter.selectedClosureMarker() != nullptr);
 	QVERIFY(presenter.hasTrackOverlays());
 
+	// The preview draws the set the run closes: a closed block takes the switch section over it along.
+	const SceneSectionInventory inventory = buildSceneSectionInventory(model);
+	const auto switchSection = std::find_if(inventory.sections.begin(), inventory.sections.end(),
+		[](const SceneSectionDescriptor& section) { return section.connectionDerived; });
+	QVERIFY(switchSection != inventory.sections.end());
+	SceneIncident blockClosure = selectedClosure;
+	blockClosure.sections = {switchSection->firstBlockId};
+	presenter.setSelectedClosureOverlay(model, &blockClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	const std::vector<std::string> closedByRun = resolveClosedTrackSections(model, inventory, blockClosure).sectionIds;
+	QVERIFY(std::find(closedByRun.begin(), closedByRun.end(), switchSection->id) != closedByRun.end());
+	QCOMPARE(presenter.selectedClosureOverlay()->toolTip(),
+		NetworkPresenter::formatTrackClosureToolTip(blockClosure.id, closedByRun, sceneSectionLabels(inventory),
+			model.baseTime, blockClosure.startSeconds, blockClosure.endSeconds));
+	QVERIFY(presenter.selectedClosureOverlay()->toolTip().contains(
+		QString::fromStdString(sceneSectionLabels(inventory).label(switchSection->id))));
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+
 	// During a run and when scrubbing replay outside the closure period (t=200),
 	// a selected closure in the editor draws nothing and the map key omits "Closed track".
 	presenter.clear();
@@ -4129,8 +4145,8 @@ void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
 	presenter.setSelectedClosureOverlay(model, &selectedClosure);
 	QVERIFY(presenter.selectedClosureOverlay() == nullptr);
 	QVERIFY(presenter.selectedClosureMarker() == nullptr);
-	QVERIFY(presenter.trackOverlays().isEmpty());
-	QVERIFY(presenter.trackOverlayMarkers().isEmpty());
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
 	QVERIFY(!presenter.hasTrackOverlays());
 
 	NetworkLegendWidget legend;

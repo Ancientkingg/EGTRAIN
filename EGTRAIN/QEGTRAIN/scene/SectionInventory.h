@@ -285,6 +285,13 @@ SceneTrackClosureResolution resolveTrackPathSections(const SceneModel& scene, co
 SceneTrackClosureResolution resolveTrackClosureSections(const SceneModel& scene, const SceneSectionInventory& inventory,
 	const SceneIncident& incident);
 
+/// The sections a run of the track_closure incident closes, as the run and the editor preview use them: the sections of
+/// resolveTrackClosureSections, followed by every switch section over a closed block section (one whose first or second
+/// block is that block, or that a block dependency of signalling.json adds to it). Widening is one way: a closed switch
+/// section closes only itself, not the blocks it connects. sectionIds is widened only when the status is Resolved.
+SceneTrackClosureResolution resolveClosedTrackSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const SceneIncident& incident);
+
 /// The labels of the sections of the inventory (see SceneSectionLabels).
 SceneSectionLabels sceneSectionLabels(const SceneSectionInventory& inventory);
 

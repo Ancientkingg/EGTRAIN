@@ -190,6 +190,7 @@ private slots:
 	void boardingWithoutPassengerGuiKeepsPlatformList();
 	void brakingPointSearch();
 	void brakingTargetsStayPerTrain();
+	void movingBlockEndOfAuthorityWinsTieWithStop();
 	void brakingStartCacheMatchesComputation();
 	void brakingStartCacheBelongsToOneTrain();
 	void drawsBrakingCurveThatReachesSpeed();
@@ -2745,6 +2746,56 @@ void TestOperationsBuilder::brakingTargetsStayPerTrain() {
 	QVERIFY(half < full);
 	QCOMPARE_EQ(brakingStart(100.0), full);
 	QCOMPARE_EQ(brakingStart(50.0), half);
+}
+
+// Under moving block an end of authority on the node of a stop ties with the stop at the same braking point. The end of
+// authority wins the tie, so that it still holds the train there once the stop ends.
+void TestOperationsBuilder::movingBlockEndOfAuthorityWinsTieWithStop() {
+	const QString fixture = QDir(QStringLiteral(EGTRAIN_TEST_SOURCE_DIR)).filePath("fixtures/scenes/crossovers");
+	const auto loaded = loadScene(fixture.toStdString());
+	const SceneRunSelection firstF1{{"F1", 1}};
+	if (hasErrors(loaded.diagnostics) || hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), loaded.scene))
+		|| hasErrors(buildOperationsFromScene(defaultRun(), loaded.scene, "baseline", firstF1)) || defaultRun().numTrains != 1)
+		QFAIL("crossovers fixture prepares native stock");
+	Train live = defaultRun().trains[0];
+	Route& route = defaultRun().infra.routes[live.indexOfRoute];
+	const Route savedRoute = route;
+	const auto savedAuthorities = defaultRun().etcsMa;
+	const auto restore = qScopeGuard([&] {
+		route = savedRoute;
+		defaultRun().etcsMa = savedAuthorities;
+	});
+	// Two sections of 5 km at level 3; the stop is the end node of the first, where the second, closed, one starts.
+	std::vector<Section> sections = brakingRoute(0, 5, 0);
+	sections.push_back(brakingRoute(5, 10, 0).front());
+	for (std::size_t index = 0; index < sections.size(); ++index) {
+		Section& section = sections[index];
+		section.ID = "tie." + std::to_string(index);
+		section.SignallingLevel = 3;
+		section.GeoXBegNode = section.start_node.X * 1000;
+		Arc& arc = section.arcs_in_signalling_block_section[0];
+		arc.speedLimit = arc.signalSpeedLimit = arc.speedInBraking = live.max_train_speed;
+	}
+	route.sequence_of_block_sections = sections;
+	route.N_Block_Sections = 2;
+	route.x_of_end_node = 10;
+	route.reversed_direction = false;
+	live.numStations = 1;
+	live.stationBlockSection[0] = 0;
+	live.stationArc[0] = 0;
+	live.previousXob = live.previousVob = 0;
+	MovementAuthority closed;
+	closed.BSID = "tie.0";
+	closed.type = AuthorityKind::SignalFailure;
+	closed.ReversedDirection = false;
+	closed.AbsPosEoA = closed.RelativePosEoA = 5000;
+	closed.TrainInfo.trainDescription = "track_closure:tie";
+	defaultRun().etcsMa = {closed};
+	bool cached = false;
+	live.europeanVitalComputerWithListsImproved(4000, 20, 0, route.sequence_of_block_sections.data(), 2, cached);
+	QCOMPARE_EQ(live.Xobmin, 5000.0);
+	QCOMPARE_EQ(live.Vobmin, 0.0);
+	QVERIFY2(live.BrakingForEoA, "the end of authority wins the tie with the stop on its node");
 }
 
 void TestOperationsBuilder::brakingPointSearch() {
@@ -6936,6 +6987,24 @@ void TestOperationsBuilder::trackClosureRoomIgnoresTrainsLeavingBeforeClosure() 
 	defaultRun().trains[2].departure_time = 100.0;
 	updateSingleTrackLocks(defaultRun(), 2);
 	QCOMPARE(defaultRun().infra.singleTrackKeptOut[1], char(0));
+
+	// 4. Route 2 now runs over lock.4 into the switch section over lock.5. Closing lock.5 closes that switch section too
+	// (resolveClosedTrackSections), so train 0 stops in lock.4 at the same spot as a train on route 0 and fills the room.
+	Route& overSwitch = defaultRun().infra.routes[2];
+	overSwitch.sequence_of_block_sections[4].ID = "lock.4";
+	overSwitch.sequence_of_block_sections[5].ID = "@lock.5@-10.000000/@side@-12.000000";
+	defaultRun().infra.numberRouteSections();
+	defaultRun().incidents.front().resolvedSectionIDs = {"lock.5", "@lock.5@-10.000000/@side@-12.000000"};
+	resetSingleTrackLocks(defaultRun());
+	placeLockTrain(0, 2, 4500.0, true);
+	placeLockTrain(1, 0, 1900.0, true);
+	defaultRun().trains[1].instant_train_speed = {20.0, 20.0};
+	placeLockTrain(2, 1, 1900.0, false);
+	updateSingleTrackLocks(defaultRun(), 1);
+	const bool train1ReservedBehindSwitch = std::any_of(defaultRun().infra.singleTrackReservations[0].begin(),
+		defaultRun().infra.singleTrackReservations[0].end(),
+		[](const SingleTrackReservation& res) { return res.trainIndex == 1; });
+	QVERIFY2(!train1ReservedBehindSwitch, "train is refused when the train ahead heads into another closed section");
 }
 
 void TestOperationsBuilder::cleanup() {

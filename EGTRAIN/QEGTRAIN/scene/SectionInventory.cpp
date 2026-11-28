@@ -1083,3 +1083,35 @@ SceneTrackClosureResolution resolveTrackClosureSections(const SceneModel& scene,
 	result.status = SceneTrackClosureStatus::Resolved;
 	return result;
 }
+
+SceneTrackClosureResolution resolveClosedTrackSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const SceneIncident& incident) {
+	SceneTrackClosureResolution result = resolveTrackClosureSections(scene, inventory, incident);
+	if (result.status != SceneTrackClosureStatus::Resolved)
+		return result;
+	std::unordered_set<std::string> closedBlocks;
+	std::unordered_set<std::string> added(result.sectionIds.begin(), result.sectionIds.end());
+	for (const std::string& id : result.sectionIds) {
+		const SceneSectionDescriptor* section = inventory.exact(id);
+		if (section != nullptr && !section->connectionDerived)
+			closedBlocks.insert(section->sourceBlockId);
+	}
+	if (closedBlocks.empty())
+		return result;
+	const auto addSwitch = [&](const SceneSectionDescriptor& section) {
+		if (section.connectionDerived && added.insert(section.id).second)
+			result.sectionIds.push_back(section.id);
+	};
+	for (const SceneSectionDescriptor& section : inventory.sections)
+		if (section.connectionDerived
+			&& (closedBlocks.count(section.firstBlockId) > 0 || closedBlocks.count(section.secondBlockId) > 0))
+			addSwitch(section);
+	for (const SceneBlockDependency& dependency : scene.blockDependencies) {
+		const SceneSectionDescriptor* block = inventory.resolve(dependency.block);
+		const SceneSectionDescriptor* dependent = inventory.resolve(dependency.dependsOn);
+		if (block != nullptr && dependent != nullptr && !block->connectionDerived
+			&& closedBlocks.count(block->sourceBlockId) > 0)
+			addSwitch(*dependent);
+	}
+	return result;
+}

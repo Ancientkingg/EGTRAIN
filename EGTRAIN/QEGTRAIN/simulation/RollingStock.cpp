@@ -560,21 +560,17 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 						closureFront = sectionStart(r, b);
 						return b > clearAfter;
 					};
-					const std::string& closedId = route.sequence_of_block_sections[closedIdx].ID;
 					auto aheadBeforeClosure = [&](const LockTrain& other, bool holdsFrom) {
 						if (other.index == requester.index || (other.waiting && !holdsFrom)
 							|| infra.routes[other.route].reversed_direction != route.reversed_direction)
 							return false;
-						// Count a train only when the closed section lies on its own route after its head.
+						// Count a train only when a closed section, not necessarily the one of the requester (a switch
+						// section over a closed block, say), lies on its own route after its head.
 						const Route& otherRoute = infra.routes[other.route];
-						int closedOnOther = -1;
-						for (int b = 0; b < otherRoute.N_Block_Sections; ++b) {
-							if (otherRoute.sequence_of_block_sections[b].ID == closedId) {
-								closedOnOther = b;
-								break;
-							}
-						}
-						if (closedOnOther < 0 || other.head > sectionStart(other.route, closedOnOther))
+						bool closedAhead = false;
+						for (int b = firstClosedFrom(other.route, 0); b >= 0 && !closedAhead; b = firstClosedFrom(other.route, b + 1))
+							closedAhead = other.head <= sectionStart(other.route, b);
+						if (!closedAhead)
 							return false;
 						if (holdsFrom)
 							return true;

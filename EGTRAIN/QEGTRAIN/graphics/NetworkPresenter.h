@@ -341,11 +341,9 @@ public:
 	/// Draws a stretch overlay (hatched band along the track and midpoint marker) for the given section references
 	/// in style with label and optional tooltip (defaults to label). Designed for track closures and future stretch
 	/// overlays such as temporary speed restrictions. Returns the created band item, or null when no section has
-	/// drawable geometry. The scene owns the items; clearTrackOverlays() and clear() remove them.
+	/// drawable geometry. The scene owns the items; clearTrackOverlays(style) and clear() remove them.
 	TrackOverlayItem* drawSectionOverlay(const std::vector<std::string>& sections, TrackOverlayStyle style,
 		const QString& label, const QString& toolTip = QString(), const SceneSectionInventory* inventory = nullptr);
-	/// Removes all runtime stretch overlays added by drawSectionOverlay() or apply().
-	void clearTrackOverlays();
 	/// Removes all runtime stretch overlays of style added by drawSectionOverlay() or apply().
 	void clearTrackOverlays(TrackOverlayStyle style);
 	/// Marks the selected track closure from the Scenarios editor on the track preview canvas.
@@ -357,12 +355,8 @@ public:
 	bool hasTrackOverlays() const;
 	/// True when any runtime or editor-selected track overlay of style is currently drawn on the canvas.
 	bool hasTrackOverlay(TrackOverlayStyle style) const;
-	/// All runtime track overlay bands currently drawn on the canvas across all styles.
-	QList<TrackOverlayItem*> trackOverlays() const;
 	/// The runtime track overlay bands of style currently drawn on the canvas.
 	const QList<TrackOverlayItem*>& trackOverlays(TrackOverlayStyle style) const;
-	/// All runtime track overlay markers currently drawn on the canvas across all styles.
-	QList<TrackOverlayMarkerItem*> trackOverlayMarkers() const;
 	/// The runtime track overlay markers of style currently drawn on the canvas.
 	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers(TrackOverlayStyle style) const;
 	/// The editor-selected track closure overlay band, or null.

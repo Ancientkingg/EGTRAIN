@@ -752,11 +752,12 @@ bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, con
 	return valid;
 }
 
-// Adds to sectionIds the runtime sections of a track closure (its listed sections or the unique path between its nodes).
-// False, with a diagnostic, when the closure cannot be resolved to built runtime sections.
+// Adds to sectionIds the runtime sections a track closure closes (resolveClosedTrackSections: its listed sections or the
+// unique path between its nodes, and the switch sections over its blocks). False, with a diagnostic, when the closure
+// cannot be resolved to built runtime sections.
 bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
 	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
-	const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, incident);
+	const SceneTrackClosureResolution resolution = resolveClosedTrackSections(scene, sectionInventory, incident);
 	if (resolution.status != SceneTrackClosureStatus::Resolved) {
 		addNativeDiagnostic(diagnostics, "scene.native.incident.target",
 			"Track closure sections could not be resolved", "scenarios.json", "incident", incident.id,
@@ -775,24 +776,7 @@ bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, con
 			valid = false;
 		}
 	}
-	if (!valid || sectionIds.empty())
-		return false;
-	// Widen to sections that share track through IDConnectedBS in both directions (for example,
-	// switch sections lying over a closed plain block), matching single-track zones.
-	const SharedSections shared = sharedSectionsOfRoutes(run.infra);
-	const std::unordered_set<std::string> initial(sectionIds.begin(), sectionIds.end());
-	std::set<std::string> extra;
-	for (const std::string& id : sectionIds) {
-		const auto found = shared.find(id);
-		if (found == shared.end())
-			continue;
-		for (const std::string& other : found->second)
-			if (initial.count(other) == 0)
-				extra.insert(other);
-	}
-	for (const std::string& other : extra)
-		sectionIds.push_back(other);
-	return true;
+	return valid && !sectionIds.empty();
 }
 
 // False, with a diagnostic, when delay names no planned departure of an occurrence of its service, or conflicts with an

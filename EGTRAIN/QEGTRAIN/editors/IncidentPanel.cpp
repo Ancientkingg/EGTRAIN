@@ -594,7 +594,7 @@ void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool e
 	fillNodeCombo(m_fromNodeCombo, incident->fromNodeId);
 	fillNodeCombo(m_toNodeCombo, incident->toNodeId);
 
-	const SceneTrackClosureResolution resolved = resolveTrackClosureSections(model, inventory, *incident);
+	const SceneTrackClosureResolution resolved = resolveClosedTrackSections(model, inventory, *incident);
 	QString summary;
 	switch (resolved.status) {
 		case SceneTrackClosureStatus::Resolved: {

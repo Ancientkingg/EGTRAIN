@@ -20,6 +20,7 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "scene/SectionInventory.h"
 #ifdef signals
 #undef signals
 #endif
@@ -493,6 +494,7 @@ private slots:
 	void platformListsAtMostFiftyPassengers();
 	void platformCountsWaitingWithoutPassengerGui();
 	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
+	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
 
 private:
 	SceneModel m_line;
@@ -1467,6 +1469,54 @@ void TestSimulationRun::level4StopsBeforeSwitchSectionOfClosedPlainBlock() {
 	QVERIFY2(std::find(train.directIncidentIds.begin(), train.directIncidentIds.end(), "close-8-t0")
 			!= train.directIncidentIds.end(),
 		"F1 records direct evidence of the track closure");
+}
+
+// A closed block closes the switch sections over it, a closed switch section closes only itself, and the run stages the
+// same set as the editor preview resolves.
+void TestSimulationRun::closedTrackWidensFromBlocksToSwitchSectionsOnly() {
+	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
+	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
+	SceneModel scene = std::move(loaded.scene);
+	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
+	std::string switchId;
+	for (const SceneSectionDescriptor& section : inventory.sections)
+		if (section.connectionDerived && section.sourceConnectionId == "connection.1")
+			switchId = section.id;
+	QVERIFY2(!switchId.empty(), "connection.1 has a switch section");
+
+	SceneIncident closure;
+	closure.id = "close";
+	closure.type = IncidentType::TrackClosure;
+	closure.startSeconds = 0.0;
+	closure.endSeconds = 400.0;
+	closure.hasEndSeconds = true;
+	if (scene.scenarios.empty()) {
+		SceneScenario baseline;
+		baseline.id = "baseline";
+		baseline.name = "Baseline";
+		scene.scenarios.push_back(std::move(baseline));
+	}
+	scene.defaultScenarioId = scene.scenarios.front().id;
+	const auto stagedSections = [&scene](const SceneIncident& incident) {
+		scene.scenarios.front().incidents = {incident};
+		SimulationRun run;
+		if (hasErrors(buildInfrastructureAndSignallingFromScene(run, scene))
+			|| hasErrors(buildOperationsFromScene(run, scene, scene.defaultScenarioId)) || run.incidents.size() != 1)
+			return std::vector<std::string>{"not staged"};
+		return run.incidents.front().resolvedSectionIDs;
+	};
+
+	closure.sections = {"8-T0"};
+	const SceneTrackClosureResolution block = resolveClosedTrackSections(scene, inventory, closure);
+	QCOMPARE(block.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(block.sectionIds, std::vector<std::string>({"@8-T0@", switchId}));
+	QCOMPARE(stagedSections(closure), block.sectionIds);
+
+	closure.sections = {switchId};
+	const SceneTrackClosureResolution crossover = resolveClosedTrackSections(scene, inventory, closure);
+	QCOMPARE(crossover.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(crossover.sectionIds, std::vector<std::string>({switchId}));
+	QCOMPARE(stagedSections(closure), crossover.sectionIds);
 }
 
 #include "test_simulationrun.moc"

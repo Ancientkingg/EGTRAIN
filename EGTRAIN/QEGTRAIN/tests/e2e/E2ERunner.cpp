@@ -50,6 +50,7 @@ const Scenario kScenarios[] = {
 	{"QEGTRAIN_E2E_LEGACY_IMPORT", &MainWindowTestAccess::runLegacyImport},
 	{"QEGTRAIN_E2E_SCENE_DROP", &MainWindowTestAccess::runSceneDrop},
 	{"QEGTRAIN_E2E_OUTPUT_FOLDER", &MainWindowTestAccess::runOutputFolder},
+	{"QEGTRAIN_E2E_TRACK_CLOSURE", &MainWindowTestAccess::runTrackClosure},
 	{"QEGTRAIN_E2E_RECOVERY", &MainWindowTestAccess::runRecovery, true},
 	{"QEGTRAIN_E2E_CAPTURES", &MainWindowTestAccess::runCaptures},
 	{kCreatorAcceptance, &MainWindowTestAccess::runCreatorAcceptance},
