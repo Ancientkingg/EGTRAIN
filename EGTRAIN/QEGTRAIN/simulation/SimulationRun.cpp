@@ -69,6 +69,7 @@ void SimulationRun::reset() {
 	passengerFlow.clear();
 	passengerJourneys.clear();
 	stopCalls.clear();
+	passengerHistory.clear();
 	totalInputDelays = DelayStats();
 	entranceInputDelays = DelayStats();
 	disturbanceInput = DelayStats();
@@ -95,6 +96,7 @@ void SimulationRun::adopt(SimulationRun&& staged) {
 	passengerFlow.clear();
 	passengerJourneys.clear();
 	stopCalls.clear();
+	passengerHistory.clear();
 }
 
 namespace {

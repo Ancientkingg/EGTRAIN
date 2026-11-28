@@ -158,6 +158,14 @@ public:
 	/// Sets where the items of a run take the infrastructure from, and takes ownership of it. Without a
 	/// source nothing of a run is drawn.
 	void setGeometrySource(std::unique_ptr<RuntimeGeometrySource> source);
+	/// What the events of a passenger say about its journey at the displayed step, by the ID of the passenger, or none.
+	using PassengerJourneyLookup = std::function<std::optional<PassengerJourneyNote>(const std::string& id)>;
+	/// Sets where the details of a passenger take its journey from, and what to call when the details close. Without a lookup,
+	/// they show what the snapshot lists.
+	void setPassengerJourneyLookup(PassengerJourneyLookup lookup, std::function<void()> closed = {}) {
+		m_passengerJourney = std::move(lookup);
+		m_passengerJourneyClosed = std::move(closed);
+	}
 
 	/// Lays out the stations of the run and draws its connections, track lines, nodes, station
 	/// overlays, platforms and signals on the scene, which holds no item. It then indexes the signals
@@ -279,7 +287,8 @@ public:
 	void paintTrainPassengerInfo(TrainItemGroup* trainItem);
 	/// Shows the details of a passenger in words above its icon, or below it when they would reach above the view, and
 	/// selects the icon. A passenger on a platform waits at it, such as "Waiting at Guingamp, platform 2", one on a train
-	/// is on board, and one outside the network has arrived; a replay adds that the journey details are unavailable. The
+	/// is on board, and one outside the network has arrived. The next train and destination come from the snapshot, else from
+	/// the journey lookup, which also gives the latest event; a replay without one says that the journey is not shown. The
 	/// group of the details is made once and then reused.
 	void paintPassengerInfoIcon(PassengerItem* paxItem, const GuiPassengerState& passenger, bool replayActive);
 	/// Shows the message of a virtual coupling above a train, in a group that is made once for the train.
@@ -662,6 +671,10 @@ private:
 	// position along the track.
 	std::unique_ptr<RuntimeGeometrySource> m_source;
 	std::vector<std::vector<int>> m_regionStations;
+	/// Where the details of a passenger take its journey from.
+	PassengerJourneyLookup m_passengerJourney;
+	/// Called when the details of a passenger close.
+	std::function<void()> m_passengerJourneyClosed;
 
 	// The layout of a station on the canvas of a run, for the places that no line of the preview covers: its point, its
 	// display regions, those of the source or else region 0, with its position in kilometres in each, and per region the

@@ -60,17 +60,21 @@ std::optional<SceneDiagnostic> makeRunOutputFolders(const string& outputFolder) 
 }
 
 // Makes the output folder of a run and its subfolders, and removes the file that Train::printTrainServicePathDiagram
-// appends to, so each run starts without it. Returns the error when one of them fails.
-std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder) {
+// appends to, so each run starts without it. A run without a passenger history also removes the PassengerEvents.txt of an
+// earlier run, which it does not write. Returns the error when one of them fails.
+std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool passengerHistory) {
 	if (std::optional<SceneDiagnostic> failure = makeRunOutputFolders(outputFolder))
 		return failure;
-	const std::string servicePathDiagram = outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt";
-	if (const std::error_code error = removeRunOutput(servicePathDiagram)) {
-		SceneDiagnostic diagnostic;
-		diagnostic.code = "run.output.file";
-		diagnostic.message = "Cannot write " + servicePathDiagram + ": " + error.message();
-		return diagnostic;
-	}
+	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt"};
+	if (!passengerHistory)
+		stale.push_back(outputFolder + "/PassengerStatus/PassengerEvents.txt");
+	for (const std::string& path : stale)
+		if (const std::error_code error = removeRunOutput(path)) {
+			SceneDiagnostic diagnostic;
+			diagnostic.code = "run.output.file";
+			diagnostic.message = "Cannot write " + path + ": " + error.message();
+			return diagnostic;
+		}
 	return std::nullopt;
 }
 
@@ -99,7 +103,7 @@ GuiTrainState trainIdentity(int index, const Train& train) {
 }
 } // namespace
 
-GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step) {
+GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::string& watchedPassenger) {
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = step;
 	snapshot.totalTimesteps = run.settings.times;
@@ -272,6 +276,22 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 	if (!run.passengers.empty())
 		snapshot.stationCalls = latestStationCalls(run, step);
 
+	if (!watchedPassenger.empty()) {
+		snapshot.watchedPassenger.id = watchedPassenger;
+		const Passenger* passenger = passengerOf(watchedPassenger);
+		const std::vector<PassengerEvent> events = passenger != nullptr
+			? run.passengerHistory.eventsOf(passenger->ListIndex, step + run.settings.startingSimulationTime)
+			: std::vector<PassengerEvent>();
+		if (!events.empty()) {
+			std::vector<std::string> trainNames;
+			trainNames.reserve(static_cast<std::size_t>(run.numTrains));
+			for (int n = 0; n < run.numTrains; ++n)
+				trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
+			for (const PassengerEvent& event : events)
+				snapshot.watchedPassenger.events.push_back(run.passengerHistory.view(event, trainNames));
+		}
+	}
+
 	const std::size_t messageCount = std::min({run.vcMsgTimestep.size(), run.vcMsgTrain.size(), run.vcMsgText.size()});
 	for (std::size_t i = 0; i < messageCount; ++i) {
 		if (guiVirtualCouplingMessageShown(run.vcMsgTimestep[i], step))
@@ -297,6 +317,9 @@ const SimulationRun& DispatchController::run() const {
 std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& scene,
 	const std::string& selectedScenarioId, const SceneRunSelection& selectedOccurrences) {
 	using DetailClock = std::chrono::steady_clock;
+	// A new run starts without a passenger that the window asked about.
+	watchPassenger({});
+	watchChanged_ = false;
 	const char* detailGate = std::getenv("QEGTRAIN_STARTUP_NATIVE_DETAIL");
 	const char* timingGate = std::getenv("QEGTRAIN_STARTUP_TIMING");
 	const bool detailEnabled = detailGate && std::strcmp(detailGate, "1") == 0
@@ -390,7 +413,7 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	checkpoint = next;
 
 	initial_variables.OutputMainFolder = resolvedNextRunOutputFolder();
-	if (std::optional<SceneDiagnostic> failure = prepareRunOutput(initial_variables.OutputMainFolder)) {
+	if (std::optional<SceneDiagnostic> failure = prepareRunOutput(initial_variables.OutputMainFolder, initial_variables.passengerHistory)) {
 		diagnostics.push_back(std::move(*failure));
 		resetState();
 		reportDetail("output_directory_failure");
@@ -573,6 +596,26 @@ void DispatchController::stopLive() {
 	live_.reset();
 }
 
+void DispatchController::watchPassenger(const std::string& id) {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	if (watchedPassenger_ != id)
+		watchChanged_ = true;
+	watchedPassenger_ = id;
+}
+
+void DispatchController::republishForWatchedPassenger(int step) {
+	if (step < 0 || !snapshotsEnabled_ || !watchChanged_.exchange(false))
+		return;
+	// Only the window gets it: the live stream and the replay already have this step.
+	if (snapshotMailbox_.publish(std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassenger()))))
+		emit snapshotAvailable();
+}
+
+std::string DispatchController::watchedPassenger() const {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	return watchedPassenger_;
+}
+
 std::string DispatchController::liveEndpoint() const {
 	return live_ ? live_->server.stateEndpoint() : std::string();
 }
@@ -589,7 +632,7 @@ void DispatchController::publishSimulationSnapshot(int step) {
 	{
 		QEGTRAIN_PROFILE_SCOPE("worker/playback_step/snapshot_build_publish/build_gui_snapshot", "worker",
 			"worker/playback_step/snapshot_build_publish");
-		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step));
+		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassenger()));
 	}
 	if (liveDue)
 		publishLiveState(*live_, snapshot);
@@ -682,10 +725,14 @@ void DispatchController::Train_Simulation_Mixed_Signalling_With_Passengers() {
 	int lastStep = -1;
 
 	RunControl& control = *runControl_;
-	// The commands of live clients are passed to the control at the top of each step and while a pause waits.
-	std::function<void()> fetchCommands;
-	if (live_ && live_->commands)
-		fetchCommands = [this, &control, &lastStep] { takeLiveCommands(*live_, control, lastStep + 1); };
+	// The commands of live clients are passed to the control at the top of each step and while a pause waits. A paused run also
+	// sends the window the step it stands at again when the window asks about another passenger, so that its details show.
+	const std::function<void()> fetchCommands = [this, &control, &lastStep] {
+		if (live_ && live_->commands)
+			takeLiveCommands(*live_, control, lastStep + 1);
+		if (control.isPauseRequested())
+			republishForWatchedPassenger(lastStep);
+	};
 	byHandMeasures_.open();
 	for (int t = 0; t < settings.times; t++) {
 		// Queued commands, pause, stop and the step delay take effect here, before the step moves anything.

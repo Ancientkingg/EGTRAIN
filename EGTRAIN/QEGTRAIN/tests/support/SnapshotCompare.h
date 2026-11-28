@@ -97,9 +97,11 @@ template <class T> bool sameList(const std::vector<T>& a, const std::vector<T>& 
 
 /// Every field of the two snapshots is equal.
 inline bool sameSnapshot(const GuiSimulationSnapshot& a, const GuiSimulationSnapshot& b) {
-	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls] = a;
+	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls, watchedPassenger] = a;
 	// The calls are those of the step for a live snapshot and of a finished run for a replayed one, so they have their own tests.
 	(void)stationCalls;
+	// A replayed snapshot never has the passenger that the window asked about.
+	(void)watchedPassenger;
 	return step == b.timestep && totalTimesteps == b.totalTimesteps && sameList(trains, b.trains)
 		&& sameList(signalStates, b.signalStates) && sameList(sectionStates, b.sectionStates) && sameList(platforms, b.platforms)
 		&& sameList(messages, b.virtualCouplingMessages);

@@ -270,6 +270,49 @@ namespace {
 const char* const kJourneysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\n";
 const char* const kJourneysHeaderWithHeld = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tHeld\n";
 
+const char* const kEventsHeader = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\n";
+
+// The trainDescription of every train of the run, by index.
+vector<string> trainNamesOf(const SimulationRun& run) {
+	vector<string> names;
+	for (int n = 0; n < run.numTrains; ++n)
+		names.push_back(run.trains[static_cast<size_t>(n)].trainDescription);
+	return names;
+}
+
+// Calls emit with the row of each event of the history of the run, oldest first.
+template <class Emit>
+void forEachEventRow(const SimulationRun& run, Emit&& emit) {
+	vector<const Passenger*> passengers;
+	passengers.reserve(run.passengers.size());
+	for (const Passenger& passenger : run.passengers)
+		passengers.push_back(&passenger);
+	const vector<string> trains = trainNamesOf(run);
+	const auto orDash = [](const string& value) { return value.empty() ? string("-") : value; };
+	for (const PassengerEvent& event : run.passengerHistory.events()) {
+		const PassengerEventView text = run.passengerHistory.view(event, trains);
+		const Passenger* passenger = event.passenger < passengers.size() ? passengers[event.passenger] : nullptr;
+		string journey = "-";
+		if (passenger != nullptr && event.journey < passenger->Journeys.size())
+			journey = next(passenger->Journeys.begin(), event.journey)->ID;
+		string row = to_string(event.time) + "\t" + (passenger != nullptr ? passenger->ID : string("-")) + "\t" + journey;
+		row += string("\t") + passengerEventKindName(event.kind) + "\t" + passengerEventReasonName(event.reason);
+		row += "\t" + orDash(text.station) + "\t" + orDash(text.platform) + "\t" + orDash(text.train) + "\t" + passengerLegsText(text.legs) + "\t";
+		// The arrival that the plan expects: the predicted arrival of its last leg, or its arrival in the timetable.
+		const int arrival = text.legs.empty() ? -1 : (text.legs.back().predictedArrival >= 0 ? text.legs.back().predictedArrival : text.legs.back().plannedArrival);
+		row += (arrival >= 0 ? to_string(arrival) : string("-")) + "\n";
+		emit(row);
+	}
+}
+
+// Writes the rows to the file as they are made, so the whole text is never in memory.
+void writePassengerEvents(const string& path, const SimulationRun& run) {
+	ofstream file = openRunOutputFile(path, ios::binary);
+	file << kEventsHeader;
+	forEachEventRow(run, [&file](const string& row) { file << row; });
+	closeRunOutputFile(file, path);
+}
+
 // Writes the rows to the file as they are made, so the whole text is never in memory.
 void writePassengerJourneys(const string& path, const list<Passenger>& passengers, bool includeHeld) {
 	ofstream file = openRunOutputFile(path, ios::binary);
@@ -286,6 +329,12 @@ string passengerJourneysText(const list<Passenger>& passengers, bool includeHeld
 	for (const Passenger& passenger : passengers)
 		for (const Journey& journey : passenger.Journeys)
 			text += journeyRow(passenger, journey, includeHeld);
+	return text;
+}
+
+string passengerEventsText(const SimulationRun& run) {
+	string text = kEventsHeader;
+	forEachEventRow(run, [&text](const string& row) { text += row; });
 	return text;
 }
 
@@ -315,4 +364,6 @@ void printPassengerResultFiles(const SimulationRun& run, const string& mainFolde
 	writePassengerJourneys(mainFolder + "/PassengerJourneys.txt", run.passengers, run.settings.passengerPlatformCapacityLimit);
 	writeText(mainFolder + "/StationStops.txt", stationStopsText(run));
 	writeText(mainFolder + "/ODSummary.txt", originDestinationSummaryText(run.passengers));
+	if (run.settings.passengerHistory)
+		writePassengerEvents(mainFolder + "/PassengerEvents.txt", run);
 }

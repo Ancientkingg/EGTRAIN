@@ -260,3 +260,57 @@ Copenhagen and by 35.9 MiB (13 percent) for Netherlands, and the peak footprint 
 31.5 MiB. The machine was busy with other jobs, and the elapsed time of one executable
 varied between 15.6 and 37.3 s for Copenhagen, so the elapsed times are not compared. The
 simulation output of every committed scene stayed the same byte for byte.
+
+## Passenger history, recorded 2026-11-28
+
+A run records what each passenger does (`simulation/PassengerHistory.h`) and writes
+it to `PassengerEvents.txt`, unless `simulation_settings.passenger_history` is `off` or
+the run starts with `--passenger-history off`. An event takes 32 bytes and a leg of a
+plan 28 bytes; both are kept in blocks (`std::deque`), so the history has no spare
+capacity and never copies itself while it grows. A passenger also costs 4 bytes for
+the link to its latest event.
+
+These numbers come from one Release executable (Qt 6.12.1, macOS 27.2.1, arm64,
+`EGTRAIN_IPO=OFF`) built from the branch of #1492, run headless with the history on
+and off. The passengers are those of `tools/performance/passenger_scale.py` (seed 1):
+on Paimpol, N passengers with one given leg on the all-stops service from Guingamp;
+on Milano-Brescia, 20,000 passengers from Ospitaletto Travagliato for service 10714
+to its stops up to Treviglio (`--service 10714 --window 23300 24150`), once with the
+legs given and once as live journeys. Each case ran twice, on and off in turns, at a
+one-minute load average of 21 to 42 from other jobs:
+
+```text
+/usr/bin/time -l <app> --scene <copy of the case with passengers.json> -g 0 --passenger-history on|off
+```
+
+The train has seats for 1,800 of them, so in the larger Paimpol runs most passengers
+are refused, plan again and are refused again until no train is left. That gives
+about 9 events per passenger; a journey that goes as planned has 5 (entered, planned,
+waiting, boarded, arrived).
+
+| Case | Passengers | Events | Legs | Peak footprint on (MiB) | Peak footprint off (MiB) | Peak RSS on (MiB) | Peak RSS off (MiB) | Elapsed on (s) | Elapsed off (s) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Paimpol | 1,000 | 6,200 | 1,400 | 27.3 / 27.3 | 27.3 / 27.0 | 45.5 / 45.5 | 45.5 / 45.2 | 4.81 / 4.37 | 4.32 / 4.24 |
+| Paimpol | 100,000 | 916,592 | 238,864 | 426.6 / 432.8 | 415.1 / 415.3 | 565.8 / 540.9 | 529.8 / 506.6 | 9.95 / 10.57 | 8.75 / 9.06 |
+| Paimpol | 1,000,000 | 9,196,634 | 2,398,878 | 3,981.1 / 3,931.6 | 3,687.6 / 3,672.0 | 2,095.9 / 1,876.8 | 1,384.8 / 1,725.6 | 75.35 / 83.18 | 77.39 / 69.58 |
+| Milano-Brescia, live | 20,000 | 162,714 | 50,443 | 98.8 / 98.9 | 93.0 / 91.6 | 135.6 / 136.9 | 132.7 / 129.5 | 4.40 / 3.63 | 3.72 / 3.61 |
+| Milano-Brescia, given legs | 20,000 | 165,980 | 52,076 | 122.4 / 121.8 | 115.3 / 115.8 | 160.8 / 159.7 | 148.4 / 153.7 | 4.44 / 3.93 | 4.22 / 3.81 |
+
+Each cell gives the first and the second run. The events and legs are the rows and
+legs of `PassengerEvents.txt` of a separate run with the same passengers. The records
+of 1,000,000 passengers take 345 MiB (9.2 million events and 2.4 million legs), and
+the peak footprint rose by 260 to 294 MiB; for 100,000 passengers they take 34 MiB
+and it rose by 12 to 18 MiB, for 20,000 on Milano-Brescia by 6 to 7 MiB. The rise is
+smaller than the records because the peak of the run comes before the history is
+complete. The peak RSS of two runs with the same setting differed by up to 341 MiB
+at 1,000,000 passengers, because the busy machine compressed memory, so the footprint
+is the measure to compare. The elapsed times varied as much between two runs of the
+same setting as between on and off, and are not compared; writing `PassengerEvents.txt`
+(945 MB at 1,000,000 passengers) adds to the end of the run. Vectors, which grow by doubling,
+would have reserved 628 MiB for the same 345 MiB of records at 1,000,000 passengers and
+briefly held the old and the new copy while growing.
+
+In the window, the completed run copies the history for the details of a passenger,
+and the run frees its own copy as soon as that copy is made, so a finished run keeps
+one copy until the next run. The figures above are of headless runs, which make no
+such copy.

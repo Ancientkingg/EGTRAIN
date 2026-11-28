@@ -60,6 +60,8 @@ inline constexpr double kMinEndOfAuthorityMarginM = 1.0;
 inline constexpr double kMaxEndOfAuthorityMarginM = 500.0;
 /// The arrival pattern of demand passengers when the scene gives no value ("even").
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
+/// Whether a run records the passenger history when the scene gives no value ("on").
+inline constexpr const char* kDefaultPassengerHistory = "on";
 
 /// The simulation_settings of scene.json. Each value counts only when its has* flag is set.
 struct SceneSimulationSettings {
@@ -86,6 +88,9 @@ struct SceneSimulationSettings {
 	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
 	/// scene file holds it only when it differs from the default.
 	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;
+	/// Whether a run records what each passenger does and writes PassengerEvents.txt (passenger_history, "on" or "off"). Always
+	/// counts; the scene file holds it only when it differs from the default.
+	std::string passengerHistory = kDefaultPassengerHistory;
 	/// The coefficients beta0 to beta7 of the passenger dwell model (passenger_dwell_coefficients). Empty uses
 	/// kDefaultPassengerDwellCoefficients. The validator wants exactly kPassengerDwellCoefficientCount values.
 	std::optional<std::vector<double>> passengerDwellCoefficients;

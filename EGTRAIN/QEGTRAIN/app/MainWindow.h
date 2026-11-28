@@ -578,6 +578,9 @@ private:
 	bool passengerGui() const override;
 	GuiPassengerState passengerState(const std::string& id) const override;
 	bool replayActive() const override;
+	// What the events of the passenger say about its journey at the displayed step: from the completed run when no run goes on,
+	// else from the snapshot, after asking the run for the passenger. None when the run keeps no history.
+	std::optional<PassengerJourneyNote> passengerJourney(const std::string& id) const;
 	void closeSceneContextMenu() override;
 	void inspectionChanged() override;
 	void signalInspected() override;

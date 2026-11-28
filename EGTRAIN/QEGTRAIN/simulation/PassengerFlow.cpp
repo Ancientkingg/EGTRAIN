@@ -116,8 +116,10 @@ void PassengerFlow::build(list<Passenger>& passengers) {
 	source_ = &passengers;
 	count_ = passengers.size();
 	passengers_.reserve(count_);
-	for (Passenger& passenger : passengers)
+	for (Passenger& passenger : passengers) {
+		passenger.ListIndex = static_cast<std::uint32_t>(passengers_.size());
 		passengers_.push_back(&passenger);
+	}
 	registrations_.resize(count_);
 	for (int position = 0; position < static_cast<int>(count_); ++position) {
 		registerState(position);
@@ -481,10 +483,16 @@ void PassengerFlow::refreshPlatformLists(list<StationPlatform>& platforms) {
 }
 
 namespace {
+// The index of the train in the trains of the run.
+int indexOfTrain(const SimulationRun& run, const Train& T) {
+	return static_cast<int>(&T - run.trains.data());
+}
+
 // The passenger p, who is on board of train T, alights at the service stop of T: the trip ends, and the passenger leaves the
 // network or waits for the next trip.
-void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStartingTime, double walkingSecondsPerPlatform) {
+void alightPassenger(SimulationRun& run, Passenger& passenger, Train& T, int t, int SimulationStartingTime) {
 	Passenger* p = &passenger;
+	const double walkingSecondsPerPlatform = run.settings.passengerWalkingSecondsPerPlatform;
 
 	// Update travel information of the alighted passenger
 	if (p->Journeys.empty() != 1) {
@@ -519,6 +527,7 @@ void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStarti
 
 							j->IsJourneyCompleted = true;
 							j->Outcome = JourneyOutcome::Completed;
+							run.passengerHistory.record(*p, PassengerEventKind::Arrived, PassengerEventReason::None, t + SimulationStartingTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 							p->current_location_ID = T.CurrentServiceStop;
 							p->IsIntheNetwork = false; // The passenger is selected and sent out of the simulation as the journey is ended
 							p->TimeExitedTheNetwork = currenttrip->Actual_Arrival_Time;
@@ -538,6 +547,7 @@ void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStarti
 							currenttrip->Actual_Arrival_Time = t + SimulationStartingTime;
 							currenttrip->totalArrivalDelay = tripArrivalDelay(*currenttrip);
 							currenttrip->IsTripCompleted = true;
+							run.passengerHistory.record(*p, PassengerEventKind::Changed, PassengerEventReason::None, t + SimulationStartingTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 
 							p->current_TripID = nexttrip->TripID;
 							p->CurrentStatus = PassengerStatus::OnPlatform;
@@ -585,7 +595,7 @@ int alightPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, int t, i
 	const std::vector<int> alighting = flow.takeOnBoardArrivingAt(T.trainDescription, T.CurrentServiceStop);
 	for (const int position : alighting) {
 		T.Current_OnBoard_Passengers--; // the passenger leaves the train
-		alightPassenger(flow.passenger(position), T, t, SimulationStartingTime, run.settings.passengerWalkingSecondsPerPlatform);
+		alightPassenger(run, flow.passenger(position), T, t, SimulationStartingTime);
 		// A passenger who transfers plans again when the train of the next trip is already gone, from the platform of this train.
 		run.passengerJourneys.checkWaiting(run, flow.passenger(position), t, T.currentServiceStopPlatformNumber);
 		flow.alighted(position);
@@ -651,6 +661,7 @@ Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationS
 // A passenger who was refused plans again from this station without the train.
 void settleBoarding(PassengerFlow& flow, SimulationRun& run, Train& T, int t, int position, Boarding result, StopCallCounts* counts) {
 	if (result == Boarding::Boarded) {
+		run.passengerHistory.record(flow.passenger(position), PassengerEventKind::Boarded, PassengerEventReason::None, t + run.settings.startingSimulationTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 		flow.placed(position);
 	} else if (result == Boarding::Refused) {
 		if (counts != nullptr)
@@ -755,6 +766,7 @@ PassengerFlow& flowOfRun(SimulationRun& run, int now) {
 		run.passengerFlow.build(run.passengers);
 		run.passengerJourneys.clear();
 		run.stopCalls.clear();
+		run.passengerHistory.start(run.passengers.size(), run.settings.passengerHistory);
 	}
 	return run.passengerFlow;
 }
@@ -771,6 +783,7 @@ void holdIfPlatformFull(SimulationRun& run, const PassengerFlow& flow, Passenger
 	if (flow.waitingCount(platform->StationID, platform->ID) >= platform->Max_Passenger_Volume
 		|| flow.heldCount(platform->StationID, platform->ID) > 0) {
 		passenger.CurrentStatus = PassengerStatus::HeldAtEntrance;
+		run.passengerHistory.record(passenger, PassengerEventKind::Held, PassengerEventReason::None, now, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, -1);
 		int holdStart = now;
 		if (const Journey* const journey = activeJourneyOf(passenger)) {
 			const auto trip = std::find_if(journey->Trips.begin(), journey->Trips.end(),
@@ -804,6 +817,7 @@ void admitHeldPassengers(SimulationRun& run, PassengerFlow& flow, int now) {
 				passenger.HeldSince = -1;
 			}
 			passenger.CurrentStatus = PassengerStatus::OnPlatform;
+			run.passengerHistory.record(passenger, PassengerEventKind::Admitted, PassengerEventReason::None, now, id.first, id.second, -1);
 			flow.placed(*next);
 		}
 	}

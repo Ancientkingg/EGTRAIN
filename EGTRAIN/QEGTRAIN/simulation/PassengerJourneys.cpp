@@ -104,6 +104,20 @@ pair<int, int> replanStart(const Trip* givenUp, int now, optional<int> alightedA
 	return {max(now, givenUp->Actual_Departure_Time), givenUp->depPlatformNumber};
 }
 
+// The kind of event of a plan made for this reason: the first plan, a better plan that the passenger chose, or a new plan because
+// the old one could not be followed.
+PassengerEventKind planKind(PassengerEventReason reason) {
+	if (reason == PassengerEventReason::FirstPlan)
+		return PassengerEventKind::Planned;
+	return reason == PassengerEventReason::TrainLate || reason == PassengerEventReason::DirectTrain ? PassengerEventKind::Switched
+																									: PassengerEventKind::Replanned;
+}
+
+// A time of the router as whole seconds of the day, -1 for none.
+int32_t historyTime(double seconds) {
+	return seconds >= 0 ? static_cast<int32_t>(lround(seconds)) : -1;
+}
+
 // Whole minutes in seconds, rounded down and held to the range of an int, before the cast; not a number counts as the largest int.
 int wholeMinutes(double seconds) {
 	const double minutes = floor(seconds / 60.0);
@@ -445,6 +459,98 @@ bool PassengerJourneys::callsAt(const SimulationRun& run, int train, const strin
 	return false;
 }
 
+PassengerEventReason PassengerJourneys::missedReason(const SimulationRun& run, int train, const string& station, const string& platformId) const {
+	const Train& T = run.trains[static_cast<size_t>(train)];
+	const int first = min(static_cast<int>(states_[static_cast<size_t>(train)].firstStop), stopCount(T));
+	for (int s = 0; s < first; ++s)
+		if (haltsAtStop(T, s) && T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
+			return PassengerEventReason::MissedTrain;
+	// A measure that ended the run of the train before this platform cancelled the call.
+	for (int s = boardableStopCount(T); T.runEndStop >= 0 && s < stopCount(T); ++s)
+		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
+			return PassengerEventReason::TrainCancelled;
+	return PassengerEventReason::NoLongerCalls;
+}
+
+PassengerLegRecord PassengerJourneys::historyLeg(SimulationRun& run, int train, int boardStop, int alightStop, double predictedDeparture,
+	double predictedArrival) {
+	const Train& T = run.trains[static_cast<size_t>(train)];
+	const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(train)];
+	const Node& board = T.Stations[static_cast<size_t>(boardStop)];
+	const Node& alight = T.Stations[static_cast<size_t>(alightStop)];
+	PassengerLegRecord leg;
+	leg.train = train;
+	leg.board = run.passengerHistory.placeIndex(board.stationName, board.stationPlatformId);
+	leg.alight = run.passengerHistory.placeIndex(alight.stationName, alight.stationPlatformId);
+	leg.plannedDeparture = historyTime(timetable.stops[static_cast<size_t>(boardStop)].departure);
+	leg.plannedArrival = historyTime(timetable.stops[static_cast<size_t>(alightStop)].arrival);
+	leg.predictedDeparture = historyTime(predictedDeparture);
+	leg.predictedArrival = historyTime(predictedArrival);
+	return leg;
+}
+
+vector<PassengerLegRecord> PassengerJourneys::historyLegs(SimulationRun& run, const Plan& plan) {
+	vector<PassengerLegRecord> legs;
+	if (!run.passengerHistory.enabled())
+		return legs;
+	for (const Leg& leg : plan.legs)
+		legs.push_back(historyLeg(run, static_cast<int>(leg.train), static_cast<int>(leg.boardStop), static_cast<int>(leg.alightStop), leg.departure, leg.arrival));
+	return legs;
+}
+
+vector<PassengerLegRecord> PassengerJourneys::historyLegs(SimulationRun& run, const Journey& journey, size_t from, int t) {
+	vector<PassengerLegRecord> legs;
+	if (!run.passengerHistory.enabled())
+		return legs;
+	ensureStates(run, t);
+	for (auto trip = next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(from, journey.Trips.size()))); trip != journey.Trips.end(); ++trip) {
+		// The first call that the train still makes where it halts at the station and platform of the trip, and the first later call
+		// at its arrival station that has an arrival, where a search leaves the train (tripsArrival); else the first later call there.
+		const int train = trainIndex(trip->TrainServiceDescription);
+		int board = -1;
+		int alight = -1;
+		if (train >= 0) {
+			const Train& T = run.trains[static_cast<size_t>(train)];
+			const TrainState& state = states_[static_cast<size_t>(train)];
+			const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(train)];
+			const int served = min(static_cast<int>(timetable.stops.size()), servedStopCount(T));
+			for (int s = static_cast<int>(state.firstStop); s < min(served, boardableStopCount(T)) && board < 0; ++s) {
+				const Node& node = T.Stations[static_cast<size_t>(s)];
+				if (node.stationName == trip->Dep_Station_ID && haltsAtStop(T, s)
+					&& (isNoneId(trip->Dep_Station_Platform_ID) || node.stationPlatformId == trip->Dep_Station_Platform_ID))
+					board = s;
+			}
+			int withoutArrival = -1;
+			for (int s = board + 1; board >= 0 && s < served && alight < 0; ++s) {
+				if (T.Stations[static_cast<size_t>(s)].stationName != trip->Arr_Station_ID)
+					continue;
+				if (state.alightingTime(timetable, static_cast<size_t>(s)) >= 0)
+					alight = s;
+				else if (withoutArrival < 0)
+					withoutArrival = s;
+			}
+			if (alight < 0)
+				alight = withoutArrival;
+		}
+		if (alight >= 0) {
+			const TrainState& state = states_[static_cast<size_t>(train)];
+			const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(train)];
+			legs.push_back(historyLeg(run, train, board, alight, state.departure(timetable, static_cast<size_t>(board)),
+				state.arrival(timetable, static_cast<size_t>(alight))));
+			continue;
+		}
+		// A train that does not make the trip: the leg as the scene gives it.
+		PassengerLegRecord leg;
+		leg.train = train;
+		leg.board = run.passengerHistory.placeIndex(trip->Dep_Station_ID, trip->Dep_Station_Platform_ID);
+		leg.alight = run.passengerHistory.placeIndex(trip->Arr_Station_ID, trip->Arr_Station_Platform_ID);
+		leg.plannedDeparture = leg.predictedDeparture = trip->Planned_Departure_Time >= 0 ? trip->Planned_Departure_Time : -1;
+		leg.plannedArrival = leg.predictedArrival = trip->Planned_Arrival_Time >= 0 ? trip->Planned_Arrival_Time : -1;
+		legs.push_back(leg);
+	}
+	return legs;
+}
+
 Plan PassengerJourneys::planFrom(const SimulationRun& run, const Journey& journey, const string& origin, int t, int readyAt, int platformNumber,
 	size_t ridden) {
 	const int from = stationIndex(origin);
@@ -479,8 +585,8 @@ Plan PassengerJourneys::planFrom(const SimulationRun& run, const Journey& journe
 	return found->second.plan(static_cast<size_t>(to));
 }
 
-void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journey& journey, size_t keptTrips, int t, int readyAt, int platformNumber, bool isReplan,
-	const Plan* given) {
+void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journey& journey, size_t keptTrips, int t, int readyAt, int platformNumber,
+	PassengerEventReason reason, const Plan* given) {
 	const int now = t + run.settings.startingSimulationTime;
 	const string station = passenger.Current_WaitingStationID;
 	const string platformId = passenger.Current_WaitingStationPlatformID;
@@ -488,7 +594,7 @@ void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journ
 	if (journey.FirstPlanArrival == -9999 && !journey.Trips.empty())
 		journey.FirstPlanArrival = journey.Trips.back().Planned_Arrival_Time;
 	journey.Trips.erase(next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(keptTrips, journey.Trips.size()))), journey.Trips.end());
-	if (isReplan)
+	if (reason != PassengerEventReason::FirstPlan)
 		journey.IsReplanned = true;
 	if (station == journey.Arr_Station_ID) {
 		// The passenger is at the destination already.
@@ -497,6 +603,7 @@ void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journ
 		journey.IsJourneyCompleted = true;
 		journey.Outcome = JourneyOutcome::Completed;
 		journey.N_Trips = static_cast<int>(journey.Trips.size());
+		run.passengerHistory.record(passenger, PassengerEventKind::Arrived, PassengerEventReason::None, now, station, platformId, -1);
 		leaveNetwork(passenger, station, platformId, now);
 		return;
 	}
@@ -506,6 +613,7 @@ void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journ
 		journey.Outcome = JourneyOutcome::NoRoute;
 		EG_LOG(SimPax, Info) << "Passenger " << passenger.ID << " found no route from " << station << " to " << journey.Arr_Station_ID
 							 << " for journey " << journey.ID << "\n";
+		run.passengerHistory.record(passenger, PassengerEventKind::GaveUp, PassengerEventReason::NoRoute, now, station, platformId, -1);
 		leaveNetwork(passenger, station, platformId, now);
 		return;
 	}
@@ -537,10 +645,13 @@ void PassengerJourneys::planInto(SimulationRun& run, Passenger& passenger, Journ
 	// A passenger who stands on another platform walks to the platform of the first train, as at a transfer.
 	const int walking = static_cast<int>(passenger_routing::walkingSeconds(platformNumber, first.depPlatformNumber, run.settings.passengerWalkingSecondsPerPlatform));
 	journey.Walkingtime += walking;
+	run.passengerHistory.record(passenger, planKind(reason), reason, now, station, platformId, -1, historyLegs(run, plan));
 	waitForTrip(passenger, first, readyAt + walking);
+	run.passengerHistory.record(passenger, PassengerEventKind::Waiting, PassengerEventReason::None, now, first.Dep_Station_ID, first.Dep_Station_Platform_ID, trainIndex(first.TrainServiceDescription));
 }
 
-void PassengerJourneys::replanWaiting(SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform, const Plan* given) {
+void PassengerJourneys::replanWaiting(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, optional<int> alightedAtPlatform,
+	const Plan* given) {
 	Journey* journey = activeJourney(passenger);
 	if (journey == nullptr)
 		return;
@@ -561,7 +672,7 @@ void PassengerJourneys::replanWaiting(SimulationRun& run, Passenger& passenger, 
 	}
 	// A passenger still walking to the platform cannot leave before getting there.
 	const auto [readyAt, platformNumber] = replanStart(givenUp, now, alightedAtPlatform);
-	planInto(run, passenger, *journey, kept, t, readyAt, platformNumber, true, given);
+	planInto(run, passenger, *journey, kept, t, readyAt, platformNumber, reason, given);
 	if (!line)
 		return;
 	// A passenger whose new plan boards the same train at the same platform keeps the place in its line and goes on waiting from
@@ -579,12 +690,13 @@ void PassengerJourneys::replanWaiting(SimulationRun& run, Passenger& passenger, 
 		journey->Waitingtime += now - line->Actual_Departure_Time;
 }
 
-void PassengerJourneys::missedTrain(SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform) {
+void PassengerJourneys::missedTrain(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, optional<int> alightedAtPlatform) {
 	// The trips before the one that the passenger waits for were ridden, so a missed train after them was a connection.
 	Journey* journey = activeJourney(passenger);
 	if (journey != nullptr && tripsBefore(*journey, passenger.current_TripID) > 0 && journey->MissedConnections < numeric_limits<uint16_t>::max())
 		++journey->MissedConnections;
-	replanWaiting(run, passenger, t, alightedAtPlatform);
+	run.passengerHistory.record(passenger, PassengerEventKind::Missed, reason, t + run.settings.startingSimulationTime, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, trainIndex(passenger.Current_Train_To_Wait));
+	replanWaiting(run, passenger, t, reason, alightedAtPlatform);
 }
 
 optional<Plan> PassengerJourneys::standingDirectPlan(const SimulationRun& run, const Passenger& passenger, const Journey& journey,
@@ -651,11 +763,14 @@ void PassengerJourneys::startJourney(SimulationRun& run, Passenger& passenger, i
 	Journey* journey = activeJourney(passenger);
 	if (journey == nullptr)
 		return;
+	const int now = t + run.settings.startingSimulationTime;
+	run.passengerHistory.record(passenger, PassengerEventKind::Entered, PassengerEventReason::None, now, journey->Dep_Station_ID, passenger.Current_WaitingStationPlatformID, -1);
 	if (journey->Mode == JourneyMode::Live) {
 		passenger.Current_WaitingStationID = journey->Dep_Station_ID;
 		passenger.Current_WaitingStationPlatformID = kNoneId;
-		planInto(run, passenger, *journey, 0, t, t + run.settings.startingSimulationTime, 0, false);
+		planInto(run, passenger, *journey, 0, t, now, 0, PassengerEventReason::FirstPlan);
 	} else {
+		run.passengerHistory.record(passenger, PassengerEventKind::Planned, PassengerEventReason::FirstPlan, now, journey->Dep_Station_ID, passenger.Current_WaitingStationPlatformID, -1, historyLegs(run, *journey, 0, t));
 		checkWaiting(run, passenger, t);
 	}
 }
@@ -672,17 +787,18 @@ void PassengerJourneys::checkWaiting(SimulationRun& run, Passenger& passenger, i
 	if (trip == journey->Trips.end())
 		return;
 	const int train = trainIndex(trip->TrainServiceDescription);
+	run.passengerHistory.record(passenger, PassengerEventKind::Waiting, PassengerEventReason::None, t + run.settings.startingSimulationTime, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, train);
 	if (train < 0)
 		return;
 	ensureStates(run, t);
 	if (!callsAt(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID)) {
-		missedTrain(run, passenger, t, alightedAtPlatform);
+		missedTrain(run, passenger, t, missedReason(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID), alightedAtPlatform);
 	} else if (!takesToTripEnd(run, train, passenger, *trip)) {
 		// A measure ended the run of the train before the stop where the passenger would leave it: not a missed connection.
-		replanWaiting(run, passenger, t, alightedAtPlatform);
+		replanWaiting(run, passenger, t, PassengerEventReason::TrainCancelled, alightedAtPlatform);
 	} else if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, alightedAtPlatform)) {
 		// A train that stands here and goes direct to the destination in time is taken instead of the plan.
-		replanWaiting(run, passenger, t, alightedAtPlatform, &*direct);
+		replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, alightedAtPlatform, &*direct);
 	} else if (states_[static_cast<size_t>(train)].late || states_[static_cast<size_t>(train)].slowed) {
 		// The prediction of the train is new to this passenger.
 		switchToEarlierPlan(run, passenger, t, alightedAtPlatform);
@@ -707,7 +823,7 @@ void PassengerJourneys::offerStandingTrain(SimulationRun& run, PassengerFlow& fl
 		if (trip == journey->Trips.end())
 			continue;
 		if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, nullopt, train)) {
-			replanWaiting(run, passenger, t, nullopt, &*direct);
+			replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, nullopt, &*direct);
 			flow.alighted(position);
 		}
 	}
@@ -717,7 +833,8 @@ void PassengerJourneys::replanRefused(SimulationRun& run, Passenger& passenger, 
 	ensureBuilt(run);
 	if (Journey* journey = activeJourney(passenger))
 		journey->RefusedBy.emplace_back(full.trainDescription, passenger.Current_WaitingStationID);
-	replanWaiting(run, passenger, t);
+	run.passengerHistory.record(passenger, PassengerEventKind::Refused, PassengerEventReason::TrainFull, t + run.settings.startingSimulationTime, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, trainIndex(full.trainDescription));
+	replanWaiting(run, passenger, t, PassengerEventReason::TrainFull);
 }
 
 void PassengerJourneys::flushLeftStops(SimulationRun& run, PassengerFlow& flow, int train, int t) {
@@ -727,13 +844,15 @@ void PassengerJourneys::flushLeftStops(SimulationRun& run, PassengerFlow& flow, 
 	const int now = t + run.settings.startingSimulationTime;
 	for (; watch.handled < watch.firstStop; ++watch.handled) {
 		const Node& stop = T.Stations[static_cast<size_t>(watch.handled)];
+		// A stop after the one where a measure ended the run of the train was never called at: the train was cancelled there.
+		const PassengerEventReason reason = T.runEndStop >= 0 && watch.handled > T.runEndStop ? PassengerEventReason::TrainCancelled : PassengerEventReason::MissedTrain;
 		for (const int position : flow.waitingFor(flow.platformNumber(stop.stationName, stop.stationPlatformId), trainId)) {
 			Passenger& passenger = flow.passenger(position);
 			const bool wasHeld = passenger.CurrentStatus == PassengerStatus::HeldAtEntrance;
 			const string oldStation = passenger.Current_WaitingStationID;
 			const string oldPlatform = passenger.Current_WaitingStationPlatformID;
 			Journey* const journey = activeJourney(passenger);
-			missedTrain(run, passenger, t);
+			missedTrain(run, passenger, t, reason);
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 		}
 	}
@@ -790,16 +909,17 @@ void PassengerJourneys::replanCutTrips(SimulationRun& run, PassengerFlow& flow, 
 		// As in checkWaiting: a train that no longer calls here is a missed train, one that ends before the stop where the
 		// passenger would leave it is not. A passenger held at the entrance stays held, or queues again, as in flushLeftStops.
 		if (!callsAt(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID)) {
-			missedTrain(run, passenger, t);
+			missedTrain(run, passenger, t, PassengerEventReason::TrainCancelled);
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 		} else if (!takesToTripEnd(run, train, passenger, *trip)) {
-			replanWaiting(run, passenger, t);
+			replanWaiting(run, passenger, t, PassengerEventReason::TrainCancelled);
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 		}
 	}
 }
 
-void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, const Train& train, int stop, int t, const Plan* given) {
+void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, const Train& train, int stop, int t, PassengerEventReason reason,
+	const Plan* given) {
 	Journey* journey = activeJourney(passenger);
 	if (journey == nullptr)
 		return;
@@ -813,6 +933,7 @@ void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, c
 	if (journey->FirstPlanArrival == -9999)
 		journey->FirstPlanArrival = journey->Trips.back().Planned_Arrival_Time;
 	const size_t tripIndex = static_cast<size_t>(distance(journey->Trips.begin(), trip));
+	run.passengerHistory.record(passenger, reason == PassengerEventReason::TrainLate ? PassengerEventKind::Alighted : PassengerEventKind::SetDown, reason, now, node.stationName, node.stationPlatformId, trainIndex(train.trainDescription));
 	passenger.CurrentStatus = PassengerStatus::OnPlatform;
 	passenger.current_location_ID = passenger.Current_WaitingStationID = node.stationName;
 	passenger.Current_WaitingStationPlatformID = node.stationPlatformId;
@@ -822,7 +943,7 @@ void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, c
 	const bool rodeNothing = trip->Dep_Station_ID == node.stationName && trip->Actual_Boarding_Time != -9999
 		&& trip->Actual_Boarding_Time - run.settings.startingSimulationTime >= t - node.StepStopped - 1;
 	if (rodeNothing) {
-		planInto(run, passenger, *journey, tripIndex, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], true, given);
+		planInto(run, passenger, *journey, tripIndex, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], reason, given);
 		return;
 	}
 	trip->Arr_Station_ID = node.stationName;
@@ -833,7 +954,7 @@ void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, c
 	if (trip->Planned_Arrival_Time != -9999)
 		trip->totalArrivalDelay = trip->Actual_Arrival_Time - trip->Planned_Arrival_Time;
 	trip->IsTripCompleted = true;
-	planInto(run, passenger, *journey, tripIndex + 1, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], true, given);
+	planInto(run, passenger, *journey, tripIndex + 1, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], reason, given);
 }
 
 void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t) {
@@ -847,12 +968,14 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 		--stop;
 	if (stop < 0)
 		return;
+	// A train that a measure took off the network at its end stop was cancelled from there; one that ran out of route ended its run.
+	const PassengerEventReason reason = T.leftNetworkAtStop ? PassengerEventReason::TrainCancelled : PassengerEventReason::TrainEnded;
 	// They alight at that stop, so the counts of its call have them.
 	StopCallCounts& call = run.stopCalls.at(train, stop);
 	for (const int position : onBoard) {
 		--T.Current_OnBoard_Passengers;
 		++call.alighted;
-		setDownEarly(run, flow.passenger(position), T, stop, t);
+		setDownEarly(run, flow.passenger(position), T, stop, t, reason);
 		flow.alighted(position);
 	}
 	call.loadAfter = T.Current_OnBoard_Passengers;
@@ -930,7 +1053,7 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 	const optional<Plan> plan = earlierPlan(run, *journey, passenger.Current_WaitingStationID, t, readyAt, platformNumber, kept, planned);
 	if (!plan)
 		return false;
-	replanWaiting(run, passenger, t, alightedAtPlatform, &*plan);
+	replanWaiting(run, passenger, t, PassengerEventReason::TrainLate, alightedAtPlatform, &*plan);
 	return true;
 }
 
@@ -976,7 +1099,7 @@ bool PassengerJourneys::switchOnBoard(SimulationRun& run, PassengerFlow& flow, P
 	if (!plan || plan->legs.front().train == static_cast<size_t>(train) || !hasRoomToBoard(run, flow, plan->legs.front()))
 		return false;
 	--T.Current_OnBoard_Passengers;
-	setDownEarly(run, passenger, T, stop, t, &*plan);
+	setDownEarly(run, passenger, T, stop, t, PassengerEventReason::TrainLate, &*plan);
 	return true;
 }
 

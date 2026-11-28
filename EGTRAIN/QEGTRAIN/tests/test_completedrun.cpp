@@ -308,6 +308,17 @@ void compareCapture(const CapturedRun& run) {
 		QVERIFY2(data.passengerSummary.journeys > 0, (scene + ": passenger journeys").c_str());
 		checkSame(scene + ": origin-destination summaries", describe(summariseOriginDestinations(simulation.run().passengers)),
 			describe(data.originDestinations));
+		// The completed run keeps the passenger history with the names it refers to, and finds a passenger by its ID.
+		const PassengerHistory& history = simulation.run().passengerHistory;
+		QVERIFY2(data.passengerHistory.history.enabled() == history.enabled(), (scene + ": passenger history kept").c_str());
+		QVERIFY2(data.passengerHistory.history.events().size() == history.events().size(), (scene + ": passenger events").c_str());
+		QVERIFY2(data.passengerHistory.passengerIds.size() == simulation.run().passengers.size(), (scene + ": passenger IDs").c_str());
+		if (history.enabled() && !history.events().empty()) {
+			const Passenger& first = simulation.run().passengers.front();
+			QVERIFY2(data.passengerHistory.eventsOf(first.ID, std::numeric_limits<int>::max()).size()
+					== history.eventsOf(first.ListIndex, std::numeric_limits<int>::max()).size(),
+				(scene + ": events of the first passenger").c_str());
+		}
 	} else {
 		checkSame(scene + ": empty passenger summary", describe(PassengerRunSummary()), describe(data.passengerSummary));
 		QVERIFY2(data.originDestinations.empty(), (scene + ": no origin-destination summaries").c_str());

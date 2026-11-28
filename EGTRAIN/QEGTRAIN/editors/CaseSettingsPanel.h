@@ -79,6 +79,8 @@ public:
 	QComboBox* demandArrivalsCombo() const { return m_demandArrivalsCombo; }
 	/// The check box that enforces platform passenger capacity at station entrances.
 	QCheckBox* platformCapacityLimitCheck() const { return m_platformCapacityLimitCheck; }
+	/// The field of the passenger history, On or Off.
+	QComboBox* passengerHistoryCombo() const { return m_passengerHistoryCombo; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -112,6 +114,7 @@ private:
 	QLabel* m_couplingServicesNote = nullptr;
 	QComboBox* m_demandArrivalsCombo = nullptr;
 	QCheckBox* m_platformCapacityLimitCheck = nullptr;
+	QComboBox* m_passengerHistoryCombo = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H

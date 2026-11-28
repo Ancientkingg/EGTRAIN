@@ -101,7 +101,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 
 Description describe(const SimulationRun& run) {
 	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
-		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
+		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
 		egtrainTime, romaTime, infrastructure] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
 	(void)stopCalls;		 // The same for the counts of the calls at stops.
@@ -128,6 +128,7 @@ Description describe(const SimulationRun& run) {
 		{"passengerIndex", std::to_string(passengerIndex.covers(passengers))},
 		{"platformIndex", std::to_string(platformIndex.covers(platforms))},
 		{"passengerFlow", std::to_string(passengerFlow.covers(passengers))},
+		{"passengerHistory", std::to_string(passengerHistory.enabled()) + "/" + std::to_string(passengerHistory.events().size())},
 		{"totalInputDelays", statistics(totalDelays)},
 		{"entranceInputDelays", statistics(entranceDelays)},
 		{"disturbanceInput", statistics(disturbances)},
@@ -188,7 +189,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
 	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
-		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
+		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
 		infrastructure] = run;
 	(void)passengerJourneys;
 	stopCalls.at(0, 0).boarded = 1;
@@ -215,6 +216,8 @@ void fill(SimulationRun& run) {
 	passengerIndex.build(passengers);
 	platformIndex.build(platforms);
 	passengerFlow.build(passengers);
+	passengerHistory.start(passengers.size(), true);
+	passengerHistory.record(passengers.front(), PassengerEventKind::Entered, PassengerEventReason::None, 60, "Station", "1", -1);
 	for (DelayStats* statistics : {&totalDelays, &entranceDelays, &disturbances, &finalStation}) {
 		statistics->N_Stopped_Trains = 4;
 		statistics->totalArrivalDelay = 30;

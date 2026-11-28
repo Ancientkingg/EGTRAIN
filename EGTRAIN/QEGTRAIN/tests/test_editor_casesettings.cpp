@@ -122,6 +122,7 @@ private slots:
 	void keepsRenamedCouplingService();
 	void editsPassengerDemandArrivals();
 	void editsPlatformCapacityLimit();
+	void editsPassengerHistory();
 };
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
@@ -436,6 +437,20 @@ void TestCaseSettingsPanel::editsPlatformCapacityLimit() {
 	QVERIFY(!f.document.model().settings.passengerPlatformCapacityLimit);
 }
 
+// The passenger history setting is shown with its default (On), edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerHistory() {
+	SceneModel scene = caseScene("Case H", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.passengerHistoryCombo()->currentIndex(), 0);
+	QCOMPARE(f.panel.passengerHistoryCombo()->currentText(), "On");
+	const quint64 revision = f.document.revision();
+	f.panel.passengerHistoryCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().settings.passengerHistory, std::string("off"));
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerHistory, std::string("off"));
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -446,6 +461,7 @@ void TestCaseSettingsPanel::namesFields() {
 	QVERIFY(labels.contains("Duration (s)"));
 	QVERIFY(!labels.contains("Duration / horizon (s)"));
 	QVERIFY(labels.contains("Demand arrivals"));
+	QVERIFY(labels.contains("Passenger history"));
 	QVERIFY2(panel.baseTimeEdit()->placeholderText() == "HH:MM:SS", "the base time field shows the format it expects");
 }
 
@@ -458,6 +474,7 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.durationSecondsEdit()->isEnabled());
 	QVERIFY(!panel.demandArrivalsCombo()->isEnabled());
 	QVERIFY(!panel.platformCapacityLimitCheck()->isEnabled());
+	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.

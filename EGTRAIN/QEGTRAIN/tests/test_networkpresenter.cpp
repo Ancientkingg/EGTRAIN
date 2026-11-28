@@ -497,6 +497,7 @@ private slots:
 	void marksLeaveOutHiddenArcsOfDoubleSwitches();
 	void areaLeavesOutLineThatIsNotFinite();
 	void passengerCalloutSaysWhereInWords();
+	void passengerCalloutShowsTheLatestEvent();
 	void passengerCalloutAtTopEdgeOpensInView();
 	void trainCalloutAtTopEdgeOpensInView();
 };
@@ -1388,6 +1389,30 @@ void TestNetworkPresenter::passengerCalloutSaysWhereInWords() {
 	// A platform id of another form than the import gives is shown as it is.
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "platform_2", "T1", "B"}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nWaiting at platform_2\nNext train: T1\nNext destination: B"));
+}
+
+// With the journey of the passenger from its events, the details show its latest event, and take the next train and destination from
+// it where the snapshot has none, also in a replay.
+void TestNetworkPresenter::passengerCalloutShowsTheLatestEvent() {
+	QGraphicsScene scene;
+	NetworkPresenter presenter(&scene, nullptr);
+	auto* icon = new PassengerItem(QPixmap(30, 30));
+	scene.addItem(icon);
+	std::string asked;
+	presenter.setPassengerJourneyLookup([&asked](const std::string& id) {
+		asked = id;
+		return std::optional<PassengerJourneyNote>(PassengerJourneyNote{"Q2", "C", "08:12:00 Planned again at B (train full)"});
+	});
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "None", "None", ""}, true);
+	QCOMPARE(asked, std::string("7"));
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nWaiting\nNext train: Q2\nNext destination: C\nLast: 08:12:00 Planned again at B (train full)"));
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "None", "Q1", "B"}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nWaiting\nNext train: Q1\nNext destination: B\nLast: 08:12:00 Planned again at B (train full)"));
+	presenter.setPassengerJourneyLookup([](const std::string&) { return std::optional<PassengerJourneyNote>(); });
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "None", "None", "None", ""}, true);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nArrived\nJourney not shown in the replay"));
 }
 
 // The details of a passenger stand above its icon, and at the top edge of the view they open below it, inside the view.

@@ -604,6 +604,7 @@ private slots:
 	void limitsPassengerWalkingTime();
 	void limitsPassengerLateThreshold();
 	void validatesPassengerDemandArrivals();
+	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
 	void limitsVirtualCouplingSettings();
@@ -1250,6 +1251,21 @@ void TestSceneValidator::validatesPassengerDemandArrivals() {
 		SceneModel scene = completeScene();
 		scene.settings.passengerDemandArrivals = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other demand arrivals values are rejected");
+	}
+}
+
+void TestSceneValidator::validatesPassengerHistory() {
+	const char* const code = "scene.passenger.history.invalid";
+	const char* const path = "simulation_settings.passenger_history";
+	for (const char* const allowed : {"on", "off"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerHistory = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "on and off are allowed");
+	}
+	for (const char* const refused : {"", "yes", "true", "On"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerHistory = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other passenger history values are rejected");
 	}
 }
 

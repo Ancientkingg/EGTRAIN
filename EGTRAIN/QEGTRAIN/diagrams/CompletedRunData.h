@@ -6,6 +6,7 @@
 #include "diagrams/RunResults.h"
 #include "scene/PassengerDwellModel.h"
 #include "scene/SectionLabels.h"
+#include "simulation/PassengerHistory.h"
 #include "util/TrajectoryUtil.h"
 
 #include <algorithm>
@@ -140,6 +141,9 @@ struct CompletedRunData {
 	/// the results first. The list is shared, so that this header needs no scene header, which the files that include it after
 	/// Qt could not include.
 	std::shared_ptr<const std::vector<SceneMeasure>> byHandMeasures;
+	/// What each passenger did during the run, for the replay and the passenger windows. Empty when settings.hasPassengers is false or
+	/// the run kept no history (simulation_settings.passenger_history off).
+	CompletedPassengerHistory passengerHistory;
 
 	/// True when routeIndex indexes routes.
 	bool hasRoute(int routeIndex) const { return routeIndex >= 0 && routeIndex < static_cast<int>(routes.size()); }

@@ -10,8 +10,8 @@
 #include <vector>
 
 /// Empties the trains, the passengers and the platforms of a run for a test of the passenger step, and puts back what they held,
-/// with the passenger GUI setting and the start time, when it goes out of scope. The passenger flow, the journey planner and the
-/// call counts are emptied at both ends, so that the next step of the run plans on what the test sets up.
+/// with the passenger GUI setting and the start time, when it goes out of scope. The passenger flow, the journey planner, the
+/// call counts and the passenger history are emptied at both ends, so that the next step of the run plans on what the test sets up.
 class PassengerStepScope {
 public:
 	/// Saves what `run` holds and empties it.
@@ -60,6 +60,7 @@ private:
 		m_run.passengerFlow.clear();
 		m_run.passengerJourneys.clear();
 		m_run.stopCalls.clear();
+		m_run.passengerHistory.clear();
 	}
 
 	SimulationRun& m_run;

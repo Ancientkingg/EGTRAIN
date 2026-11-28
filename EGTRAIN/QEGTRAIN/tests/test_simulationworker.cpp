@@ -295,6 +295,8 @@ private slots:
 	void blockedResultFileFailsRun();
 	void blockedServicePathDiagramFailsPreparation();
 	void blockedServicePathDiagramIsReported();
+	void staleEventsGoWhenHistoryIsOff();
+	void pausedRunRepublishesForAnotherPassenger();
 	void nonAsciiOutputFolder();
 	void folderChosenDuringRun();
 
@@ -817,6 +819,58 @@ void TestSimulationWorker::blockedServicePathDiagramFailsPreparation() {
 		QFAIL("the preparation reports no run.output.file");
 	QVERIFY(failure->severity == SceneSeverity::Error);
 	QVERIFY2(failure->message.rfind("Cannot write " + diagram.toStdString() + ": ", 0) == 0, failure->message.c_str());
+}
+
+// A paused run publishes the step it stands at again once the window asks about another passenger, and only then; a new run
+// starts without the passenger.
+void TestSimulationWorker::pausedRunRepublishesForAnotherPassenger() {
+	QTemporaryDir output;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
+	simulation.takeSimulationSnapshot();
+	simulation.republishForWatchedPassenger(0);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "no passenger asked about: nothing published");
+	simulation.watchPassenger("p1");
+	simulation.republishForWatchedPassenger(-1);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "before the first step: nothing published");
+	simulation.republishForWatchedPassenger(3);
+	const auto snapshot = simulation.takeSimulationSnapshot();
+	QVERIFY2(snapshot, "another passenger: the step is published again");
+	QCOMPARE(snapshot->timestep, 3);
+	QCOMPARE(snapshot->watchedPassenger.id, std::string("p1"));
+	simulation.republishForWatchedPassenger(3);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passenger: published once");
+	simulation.watchPassenger("p1");
+	simulation.republishForWatchedPassenger(3);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passenger again: nothing published");
+	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
+	QVERIFY2(simulation.watchedPassenger().empty(), "a new run: no passenger asked about");
+}
+
+// A run without a passenger history removes the PassengerEvents.txt that an earlier run left in the folder; a run with one keeps
+// it until it writes its own.
+void TestSimulationWorker::staleEventsGoWhenHistoryIsOff() {
+	QTemporaryDir output;
+	QVERIFY(QDir().mkpath(output.filePath("PassengerStatus")));
+	const QString events = output.filePath("PassengerStatus/PassengerEvents.txt");
+	const auto writeEvents = [&events] {
+		QFile file(events);
+		return file.open(QIODevice::WriteOnly) && file.write("earlier run\n") > 0;
+	};
+	simulation.setNextRunOutputFolder(output.path().toStdString());
+	const auto restore = qScopeGuard([] {
+		simulation.setNextRunOutputFolder({});
+		initial_variables.passengerHistoryOverride = false;
+		initial_variables.passengerHistory = true;
+	});
+	initial_variables.passengerHistoryOverride = true;
+	initial_variables.passengerHistory = true;
+	QVERIFY(writeEvents());
+	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
+	QVERIFY2(QFileInfo::exists(events), "a run with the history writes the file itself");
+	initial_variables.passengerHistory = false;
+	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
+	QVERIFY2(!QFileInfo::exists(events), "a run without the history leaves no file of an earlier run");
 }
 
 // The service path diagram that cannot be written after a completed run is reported, not dropped.

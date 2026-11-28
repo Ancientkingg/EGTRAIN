@@ -1168,6 +1168,33 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 	return failures;
 }
 
+// The journeys for which the passenger history records another number of missed trains after a ride than Journey::MissedConnections
+// counts, as journey=events/counted, or empty. Both come from PassengerJourneys::missedTrain.
+std::string missedEventMismatches(const SimulationRun& run) {
+	std::string mismatches;
+	if (!run.passengerHistory.enabled())
+		return mismatches;
+	for (const Passenger& passenger : run.passengers) {
+		const std::vector<PassengerEvent> events = run.passengerHistory.eventsOf(passenger.ListIndex, std::numeric_limits<int>::max());
+		std::uint16_t number = 0;
+		for (const Journey& journey : passenger.Journeys) {
+			int missed = 0;
+			bool rode = false;
+			for (const PassengerEvent& event : events) {
+				if (event.journey != number)
+					continue;
+				rode = rode || event.kind == PassengerEventKind::Boarded;
+				if (rode && event.kind == PassengerEventKind::Missed)
+					++missed;
+			}
+			if (missed != journey.MissedConnections)
+				mismatches += (mismatches.empty() ? "" : " ") + journey.ID + "=" + std::to_string(missed) + "/" + std::to_string(journey.MissedConnections);
+			++number;
+		}
+	}
+	return mismatches;
+}
+
 // Checks that hold for the fixture whatever the golden file says.
 std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std::vector<TrainTrack>& tracks,
 	const std::vector<Separation>& separations, const std::vector<TimetableResultRow>& rows) {
@@ -2468,6 +2495,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			if (scenario.id == spec.scenario)
 				for (const std::string& failure : findRecouplingViolations(spec, simulation.run(), scenario.incidents))
 					outcome.invariantFailures.push_back(failure);
+		if (const std::string mismatches = missedEventMismatches(simulation.run()); !mismatches.empty())
+			outcome.invariantFailures.push_back("missed trains after a ride in the passenger history differ from the counter: " + mismatches);
 	}
 	if (!keptOutputDir.empty())
 		simulation.printLastTrainServicePathDiagram();
@@ -3089,6 +3118,211 @@ int runRepeatFilesMode(const std::vector<std::string>& steps, const std::set<std
 
 } // namespace
 
+// ---------------------------------------------------------------------------
+// Passenger events
+// ---------------------------------------------------------------------------
+
+// An event of the passenger history in one line: the clock time, the event, the reason, the station, the train and the legs of a plan.
+std::string eventLine(const PassengerEventView& event) {
+	const auto orDash = [](const std::string& value) { return value.empty() ? std::string("-") : value; };
+	return passengerClockText(event.time) + " " + passengerEventKindName(event.kind) + " " + passengerEventReasonName(event.reason) + " "
+		+ orDash(event.station) + " " + orDash(event.train) + " " + passengerLegsText(event.legs);
+}
+
+// The events of chosen passengers of the passenger cases, through a refusal, a missed train and a missed connection, a change of
+// trains, the switches to an earlier plan, a cancelled train and a full platform, must be these.
+int runPassengerEventsMode(const std::string& fixture) {
+	struct Expected {
+		const char* caseName;
+		const char* passenger;
+		std::vector<std::string> events;
+	};
+	const std::vector<Expected> expectations = {
+		// A full train refuses the passenger, and no other train reaches the destination.
+		{"pax-full-gui0", "f5",
+			{
+				"07:05:00 entered - P - -",
+				"07:05:00 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40",
+				"07:05:00 waiting - P Q1-1 -",
+				"07:05:00 refused train_full P Q1-1 -",
+				"07:05:00 gave_up no_route P - -",
+			}},
+		// A full train refuses the passenger, who plans again and takes the next train.
+		{"pax-live-full", "f4",
+			{
+				"07:10:00 entered - B - -",
+				"07:10:00 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:10:00 waiting - B Q1-1 -",
+				"07:10:23 refused train_full B Q1-1 -",
+				"07:10:23 replanned train_full B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:10:23 waiting - B Q2-1 -",
+				"07:10:23 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The train of the given leg has left: a missed train before any ride, not a missed connection.
+		{"pax-fixed-missed", "m1",
+			{
+				"07:15:00 entered - B - -",
+				"07:15:00 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:15:00 waiting - B Q1-1 -",
+				"07:15:00 missed missed_train B Q1-1 -",
+				"07:15:00 replanned missed_train B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:15:00 waiting - B Q2-1 -",
+				"07:15:00 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A change of trains whose connection leaves first: a missed connection, planned again.
+		{"pax-live-missed", "t1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40|Q3-1:B>C 07:16:00-07:24:10",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:15:55 changed - B Q1-1 -",
+				"07:15:55 waiting - B Q3-1 -",
+				"07:16:01 missed missed_train B Q3-1 -",
+				"07:16:01 replanned missed_train B - Q4-1:B>C 07:18:20-07:25:50",
+				"07:16:01 waiting - B Q4-1 -",
+				"07:17:25 boarded - B Q4-1 -",
+				"07:21:58 arrived - C Q4-1 -",
+			}},
+		// A change of trains on the given legs. The transfer cases give Q1 no arrival time at B, so the first leg has none.
+		{"pax-transfer-gui0", "x1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>B 07:07:40--|Q2-1:B>C 07:16:40-07:23:20",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:10:23 changed - B Q1-1 -",
+				"07:10:23 waiting - B Q2-1 -",
+				"07:10:23 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The train is late, and the passenger leaves it for an earlier plan.
+		{"pax-live-onboard", "o1",
+			{
+				"07:05:00 entered - P - -",
+				"07:05:00 planned first_plan P - Q1-1:P>C 07:07:40-07:20:50",
+				"07:05:00 waiting - P Q1-1 -",
+				"07:05:00 boarded - P Q1-1 -",
+				"07:13:55 alighted train_late B Q1-1 -",
+				"07:13:55 switched train_late B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:13:55 waiting - B Q2-1 -",
+				"07:13:55 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The awaited train breaks down, and the passenger switches to another train.
+		{"pax-breakdown-wait", "w1",
+			{
+				"07:05:00 entered - B - -",
+				"07:05:00 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:05:00 waiting - B Q1-1 -",
+				"07:12:41 switched train_late B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:12:41 waiting - B Q2-1 -",
+				"07:12:41 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A measure ends the run of the train before the destination of the passenger: set down there, planned again.
+		{"pax-cancel-from-b", "x1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>C 07:07:40-07:20:50",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:11:23 set_down train_cancelled B Q1-1 -",
+				"07:11:23 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:11:23 waiting - B Q2-1 -",
+				"07:11:23 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A measure cuts the call of the awaited train: planned again.
+		{"pax-cancel-from-b", "x2",
+			{
+				"07:06:40 entered - B - -",
+				"07:06:40 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:06:40 waiting - B Q1-1 -",
+				"07:08:20 missed train_cancelled B Q1-1 -",
+				"07:08:20 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:08:20 waiting - B Q2-1 -",
+				"07:08:20 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A measure cancels the train while the passenger is on board: set down with no trip ridden and no route left.
+		{"pax-cancel-complete", "z1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:05:00 set_down train_cancelled P Q1-1 -",
+				"07:05:00 gave_up no_route P - -",
+			}},
+		// The awaited train is cancelled before it reaches the platform: planned again.
+		{"pax-cancel-complete", "z2",
+			{
+				"07:03:20 entered - B - -",
+				"07:03:20 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:03:20 waiting - B Q1-1 -",
+				"07:05:00 missed train_cancelled B Q1-1 -",
+				"07:05:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:05:00 waiting - B Q2-1 -",
+				"07:05:00 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The platform is full: the passenger waits at the station entrance and is let in once there is room.
+		{"pax-platform-limit", "h3",
+			{
+				"07:02:20 entered - P - -",
+				"07:02:20 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40",
+				"07:02:20 waiting - P Q1-1 -",
+				"07:02:20 held - P - -",
+				"07:03:41 admitted - P - -",
+				"07:03:42 boarded - P Q1-1 -",
+				"07:10:23 arrived - B Q1-1 -",
+			}},
+		// No train reaches the destination.
+		{"pax-live-noroute", "n1",
+			{
+				"07:01:40 entered - C - -",
+				"07:01:40 gave_up no_route C - -",
+			}},
+	};
+	const std::vector<CaseSpec> cases = buildCaseTable();
+	int failures = 0;
+	std::string ran;
+	for (const Expected& expected : expectations) {
+		if (ran != expected.caseName) {
+			const CaseSpec* spec = findCase(cases, expected.caseName);
+			RunOutcome outcome;
+			if (spec == nullptr || !runCheckedCase(fixture, *spec, outcome)) {
+				std::cerr << "FAIL " << expected.caseName << ": the case did not run\n";
+				return 1;
+			}
+			ran = expected.caseName;
+		}
+		const SimulationRun& run = simulation.run();
+		std::vector<std::string> trainNames;
+		for (int n = 0; n < run.numTrains; ++n)
+			trainNames.push_back(run.trains[static_cast<size_t>(n)].trainDescription);
+		std::vector<std::string> actual;
+		for (const Passenger& passenger : run.passengers)
+			if (passenger.ID == expected.passenger) {
+				for (const PassengerEvent& event : run.passengerHistory.eventsOf(passenger.ListIndex, std::numeric_limits<int>::max()))
+					actual.push_back(eventLine(run.passengerHistory.view(event, trainNames)));
+				break;
+			}
+		if (actual == expected.events)
+			continue;
+		++failures;
+		std::cerr << "FAIL " << expected.caseName << " " << expected.passenger << ": the events are\n";
+		for (const std::string& line : actual)
+			std::cerr << "\t\t\t\"" << line << "\",\n";
+	}
+	if (failures == 0)
+		std::cout << "PASS passenger events of " << expectations.size() << " passengers\n";
+	return failures == 0 ? 0 : 1;
+}
+
 int main(int argc, char** argv) {
 	QCoreApplication application(argc, argv);
 
@@ -3097,6 +3331,7 @@ int main(int argc, char** argv) {
 	std::set<std::string> aspectSteps;
 	bool repeat = false;
 	bool repeatFiles = false;
+	bool passengerEvents = false;
 	for (int i = 1; i < argc; ++i) {
 		const std::string arg = argv[i];
 		auto value = [&]() -> std::string { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -3117,6 +3352,8 @@ int main(int argc, char** argv) {
 			repeat = true;
 		else if (arg == "--repeat-files")
 			repeatFiles = true;
+		else if (arg == "--passenger-events")
+			passengerEvents = true;
 		else if (arg == "--aspects")
 			aspectSteps.insert(value());
 		else if (repeat || repeatFiles)
@@ -3134,6 +3371,8 @@ int main(int argc, char** argv) {
 			}
 		return repeat ? runRepeatMode(steps, aspectSteps) : runRepeatFilesMode(steps, aspectSteps);
 	}
+	if (passengerEvents && !fixture.empty())
+		return runPassengerEventsMode(fixture);
 	if (!singleStep.empty() && !outputDir.empty())
 		return runSingleMode(singleStep, outputDir);
 	if (!repeat && !repeatFiles && aspectSteps.empty() && !fixture.empty() && !expect.empty() && !caseName.empty())
@@ -3144,6 +3383,7 @@ int main(int argc, char** argv) {
 				 "       test_characterization --fixture DIR --expect DIR --pair BASELINE_CASE INCIDENT_CASE\n"
 				 "       test_characterization --repeat [--aspects SCENE[#CASE]]... SCENE[#CASE]...\n"
 				 "       test_characterization --repeat-files [--aspects SCENE[#CASE]]... SCENE[#CASE]...\n"
-				 "       test_characterization --single SCENE[#CASE] --output-dir DIR\n";
+				 "       test_characterization --single SCENE[#CASE] --output-dir DIR\n"
+				 "       test_characterization --fixture DIR --passenger-events\n";
 	return 2;
 }

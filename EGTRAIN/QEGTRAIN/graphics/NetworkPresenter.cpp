@@ -629,6 +629,8 @@ void NetworkPresenter::clear() {
 	m_platformsStale = false;
 	trainPaxInfoItem = nullptr;
 	trainPaxItem = nullptr;
+	if (paxIconInfoItem && m_passengerJourneyClosed)
+		m_passengerJourneyClosed();
 	paxIconInfoItem = nullptr;
 	paxIconItem = nullptr;
 	effect = nullptr;
@@ -2356,11 +2358,16 @@ void NetworkPresenter::paintPassengerInfoIcon(PassengerItem* paxItem, const GuiP
 		text += "\nOn board";
 	else if (passenger.status == "None") // outside the network a passenger has an icon only where its journey ended
 		text += "\nArrived";
-	if (known(passenger.nextTrain))
-		text += "\nNext train: " + passenger.nextTrain;
-	if (!passenger.nextDestination.empty())
-		text += "\nNext destination: " + passenger.nextDestination;
-	if (replayActive)
+	const std::optional<PassengerJourneyNote> journey = m_passengerJourney ? m_passengerJourney(passenger.id) : std::nullopt;
+	const std::string nextTrain = known(passenger.nextTrain) || !journey ? passenger.nextTrain : journey->nextTrain;
+	const std::string nextDestination = !passenger.nextDestination.empty() || !journey ? passenger.nextDestination : journey->nextDestination;
+	if (known(nextTrain))
+		text += "\nNext train: " + nextTrain;
+	if (!nextDestination.empty())
+		text += "\nNext destination: " + nextDestination;
+	if (journey && !journey->lastEvent.empty())
+		text += "\nLast: " + journey->lastEvent;
+	else if (replayActive && !journey)
 		text += "\nJourney not shown in the replay";
 
 	// drawn from the top centre of the icon or, at the top edge of the view, from its bottom centre
@@ -3841,6 +3848,8 @@ void NetworkPresenter::removePaxInfoIcon() {
 		m_scene->removeItem(paxIconInfoItem);
 		delete paxIconInfoItem;
 		paxIconInfoItem = nullptr;
+		if (m_passengerJourneyClosed)
+			m_passengerJourneyClosed();
 	}
 }
 
