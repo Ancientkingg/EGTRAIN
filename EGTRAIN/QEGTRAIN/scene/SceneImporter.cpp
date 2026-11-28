@@ -2276,7 +2276,7 @@ static void importIncidents(ImportContext& context) {
 				continue;
 			}
 			IncidentType type = IncidentType::SignalFailure;
-			if (!incidentTypeFromName(tokens[0], type)) {
+			if (!incidentTypeFromName(tokens[0], type) || type == IncidentType::TrackClosure) {
 				context.report.skipped("scenarios.incidents", incidentsSource);
 				SceneDiagnostic diagnostic;
 				diagnostic.code = "scene.incident.type";

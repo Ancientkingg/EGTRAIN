@@ -261,6 +261,7 @@ private slots:
 	void choicesListRunsOfBreakdown();
 	void choicesStopAtRunLimit();
 	void choicesNameRepeatedTexts();
+	void editsTrackClosure();
 	void fieldsGrowInFormOfMacOs();
 };
 
@@ -331,9 +332,10 @@ void TestIncidentPanel::namesTypes() {
 	IncidentPanel& panel = f.panel;
 	QComboBox* type = panel.typeCombo();
 	// The types are shown by name, with the type of the file as data.
-	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown"}));
+	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown", "Track closure"}));
 	QCOMPARE(type->itemData(0).toString(), "signal_failure");
 	QCOMPARE(type->itemData(1).toString(), "train_breakdown");
+	QCOMPARE(type->itemData(2).toString(), "track_closure");
 	QCOMPARE(type->currentText(), "Signal failure");
 	const nlohmann::json before = encodeScenarios(document.model());
 	type->setCurrentIndex(type->findText("Train breakdown"));
@@ -1507,6 +1509,70 @@ void TestIncidentPanel::choicesNameRepeatedTexts() {
 	QCOMPARE(texts(choices), QStringList({"Choose target", "X (route r1, +0 s) (service a, run 1)", "X (route r1, +0 s) (service b, run 1)"}));
 	QCOMPARE(choices.current, 2);
 	QCOMPARE(choices.entries[2].toolTip, "X (route r1, +0 s)\nService b, run 1");
+}
+
+void TestIncidentPanel::editsTrackClosure() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}, {"n2", "T1", 2.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}, {"a1", "T1", "n1", "n2", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}, {"s2", "T1", 1.0}};
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	QSignalSpy selectionSpy(&panel, &IncidentPanel::selectionChanged);
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(selectionSpy.count(), 0);
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(selectionSpy.count(), 1);
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(selectionSpy.count(), 2);
+
+	// Switch to Track closure.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("track_closure"));
+	const SceneIncident& inc = f.document.model().scenarios[0].incidents[0];
+	QCOMPARE(inc.type, IncidentType::TrackClosure);
+	QVERIFY(inc.target.empty());
+	QVERIFY(!panel.targetCombo()->isEnabled());
+	QVERIFY(panel.closureScopeCombo()->isEnabled());
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+
+	// Add and remove explicit sections.
+	const int idx1 = panel.closureSectionAddCombo()->findData(QStringLiteral("@blk1@"));
+	QVERIFY(idx1 > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(idx1);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 1);
+	QVERIFY(panel.closureSummaryLabel()->text().contains("1 section"));
+
+	const int idx2 = panel.closureSectionAddCombo()->findData(QStringLiteral("@s2@"));
+	QVERIFY(idx2 > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(idx2);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@", "@s2@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 2);
+	QVERIFY(panel.closureSummaryLabel()->text().contains("2 sections"));
+
+	panel.closureSectionsList()->setCurrentRow(0);
+	panel.removeClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@s2@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 1);
+
+	// Switch to Between nodes: clears sections and lets user choose endpoints.
+	panel.closureScopeCombo()->setCurrentIndex(panel.closureScopeCombo()->findData("nodes"));
+	QVERIFY(inc.sections.empty());
+	panel.fromNodeCombo()->setCurrentIndex(panel.fromNodeCombo()->findData("n0"));
+	panel.toNodeCombo()->setCurrentIndex(panel.toNodeCombo()->findData("n2"));
+	QCOMPARE(inc.fromNodeId, std::string("n0"));
+	QCOMPARE(inc.toNodeId, std::string("n2"));
+	QVERIFY(panel.closureSummaryLabel()->text().contains("2 sections"));
+
+	// Switching away from Track closure clears closure fields.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("signal_failure"));
+	QCOMPARE(inc.type, IncidentType::SignalFailure);
+	QVERIFY(inc.sections.empty());
+	QVERIFY(inc.fromNodeId.empty());
+	QVERIFY(inc.toNodeId.empty());
 }
 
 // In the form of macOS the fields grow to the width of the panel, and a long target is cut in the middle. The

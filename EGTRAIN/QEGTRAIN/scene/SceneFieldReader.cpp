@@ -267,13 +267,33 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 	const bool unknownType = reader.stringField(value, "type", path, typeName) && !incidentTypeFromName(typeName, incident.type);
 	if (unknownType)
 		reader.report("scene.incident.type", "Unknown incident type", joinPath(path, "type"), SceneSeverity::Error,
-			"Use signal_failure or train_breakdown");
-	reader.stringField(value, "target", path, incident.target, true, kUnchosen);
+			"Use signal_failure, train_breakdown or track_closure");
+	const bool targetRequired = !unknownType && incident.type != IncidentType::TrackClosure;
+	reader.stringField(value, "target", path, incident.target, targetRequired, kUnchosen);
 	reader.numberField(value, "start_seconds", path, incident.startSeconds);
 	incident.hasEndSeconds = reader.numberField(value, "end_seconds", path, incident.endSeconds, false);
 	incident.hasOccurrence = reader.integerField(value, "occurrence", path, incident.occurrence, false);
 	incident.hasReducedSpeed = reader.numberField(value, "reduced_speed_kmh", path, incident.reducedSpeedKmh, false);
 	reader.boolField(value, "terminate_at_destination", path, incident.terminateAtDestination);
+	if (value.is_object()) {
+		if (value.contains("sections")) {
+			if (!value["sections"].is_array()) {
+				reader.report("scene.field.missing", "Invalid sections", joinPath(path, "sections"));
+			} else {
+				const json& sectionsValue = value["sections"];
+				for (std::size_t index = 0; index < sectionsValue.size(); ++index) {
+					if (!sectionsValue[index].is_string()) {
+						reader.report("scene.field.missing", "Track closure section reference must be a string",
+							joinPath(path, "sections[" + std::to_string(index) + "]"));
+						continue;
+					}
+					incident.sections.push_back(sectionsValue[index].get<std::string>());
+				}
+			}
+		}
+		reader.stringField(value, "from_node", path, incident.fromNodeId, false, kUnchosen);
+		reader.stringField(value, "to_node", path, incident.toNodeId, false, kUnchosen);
+	}
 	if (unknownType)
 		return std::nullopt;
 	return incident;

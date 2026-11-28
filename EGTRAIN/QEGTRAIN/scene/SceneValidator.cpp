@@ -1714,6 +1714,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			const bool hasOccurrence = incident.hasOccurrence || incident.occurrence != 1;
 			const bool hasReducedSpeed = incident.hasReducedSpeed || incident.reducedSpeedKmh != 0.0;
 			const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+			const bool hasClosureFields = !incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty();
 			if (!incidentIds.insert(incident.id).second)
 				diagnostics.error("scene.id.duplicate", "Duplicate incident ID", "scenarios.json", "incident",
 					incident.id, path + ".id", incident.id);
@@ -1739,6 +1740,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"Signal failure refers to unknown signal or block", "scenarios.json", "incident", incident.id,
 						path + ".target");
 				}
+				if (hasClosureFields)
+					diagnostics.error("scene.incident.fields", "A signal failure cannot have track closure sections or nodes",
+						"scenarios.json", "incident", incident.id, path);
 			} else if (incident.type == IncidentType::TrainBreakdown) {
 				if (!hasId(serviceIds, incident.target))
 					diagnostics.unresolved(incident.target, "Incident " + incident.id, "target",
@@ -1761,6 +1765,79 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				if (!hasReducedSpeed && !hasEnd)
 					diagnostics.error("scene.incident.window", "A breakdown without a reduced speed needs an end time",
 						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+				if (hasClosureFields)
+					diagnostics.error("scene.incident.fields", "A train breakdown cannot have track closure sections or nodes",
+						"scenarios.json", "incident", incident.id, path);
+			} else if (incident.type == IncidentType::TrackClosure) {
+				if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination)
+					diagnostics.error("scene.incident.fields",
+						"A track closure cannot have a target, an occurrence, a reduced speed or a stop at the destination",
+						"scenarios.json", "incident", incident.id, path);
+				const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, incident);
+				switch (resolution.status) {
+					case SceneTrackClosureStatus::Resolved:
+						break;
+					case SceneTrackClosureStatus::Empty:
+						diagnostics.error("scene.incident.sections.empty",
+							"Track closure must name at least one section or two nodes",
+							"scenarios.json", "incident", incident.id, path + ".sections", "",
+							"Add one or more sections, or choose From node and To node");
+						break;
+					case SceneTrackClosureStatus::MixedScope:
+						diagnostics.error("scene.incident.fields",
+							"Track closure cannot have both sections and nodes",
+							"scenarios.json", "incident", incident.id, path, "",
+							"Use either sections or from_node and to_node");
+						break;
+					case SceneTrackClosureStatus::UnknownSection:
+						diagnostics.error("scene.ref.unresolved",
+							"Track closure refers to unknown section",
+							"scenarios.json", "incident", incident.id,
+							path + ".sections[" + std::to_string(resolution.failedIndex) + "]",
+							resolution.failedReference, "Choose an existing section");
+						break;
+					case SceneTrackClosureStatus::AmbiguousSection:
+						diagnostics.error("scene.ref.ambiguous",
+							"Track closure section reference matches more than one section",
+							"scenarios.json", "incident", incident.id,
+							path + ".sections[" + std::to_string(resolution.failedIndex) + "]",
+							resolution.failedReference, "Use the full runtime section ID");
+						break;
+					case SceneTrackClosureStatus::UnknownFromNode:
+						diagnostics.unresolved(incident.fromNodeId, "Incident " + incident.id, "start node",
+							"Track closure refers to unknown start node", "scenarios.json", "incident", incident.id,
+							path + ".from_node");
+						break;
+					case SceneTrackClosureStatus::UnknownToNode:
+						diagnostics.unresolved(incident.toNodeId, "Incident " + incident.id, "end node",
+							"Track closure refers to unknown end node", "scenarios.json", "incident", incident.id,
+							path + ".to_node");
+						break;
+					case SceneTrackClosureStatus::SameNode:
+						diagnostics.error("scene.incident.path.missing",
+							"Track closure start and end nodes must differ",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose two different nodes");
+						break;
+					case SceneTrackClosureStatus::MissingPath:
+						diagnostics.error("scene.incident.path.missing",
+							"No directed track path connects the start and end nodes of the closure",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose two nodes along one connected track path, or list the sections directly");
+						break;
+					case SceneTrackClosureStatus::AmbiguousPath:
+						diagnostics.error("scene.incident.path.ambiguous",
+							"More than one track path connects the start and end nodes of the closure",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose closer nodes on one track, or list the sections directly");
+						break;
+					case SceneTrackClosureStatus::NoSectionsOnPath:
+						diagnostics.error("scene.incident.sections.empty",
+							"The track between the start and end nodes covers no block section",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Add blocks covering the track or choose other nodes");
+						break;
+				}
 			}
 			if (!std::isfinite(incident.startSeconds) || incident.startSeconds < 0.0)
 				diagnostics.error("scene.incident.window", "Incident start must be 0 or more",
@@ -1772,6 +1849,11 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				if (!hasEnd || !std::isfinite(incident.endSeconds)
 					|| incident.endSeconds <= incident.startSeconds)
 					diagnostics.error("scene.incident.window", "Signal failure needs an end after its start",
+						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+			} else if (incident.type == IncidentType::TrackClosure) {
+				if (!hasEnd || !std::isfinite(incident.endSeconds)
+					|| incident.endSeconds <= incident.startSeconds)
+					diagnostics.error("scene.incident.window", "Track closure needs an end after its start",
 						"scenarios.json", "incident", incident.id, path + ".end_seconds");
 			} else if (hasEnd && (!std::isfinite(incident.endSeconds) || incident.endSeconds <= incident.startSeconds)) {
 				diagnostics.error("scene.incident.window", "Incident end must be after its start",

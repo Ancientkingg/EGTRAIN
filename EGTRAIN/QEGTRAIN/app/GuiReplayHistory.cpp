@@ -192,12 +192,16 @@ double GuiReplaySeries::at(int sample) const {
 
 std::size_t GuiReplayTrains::ownedBytes() const {
 	std::size_t bytes = sizeof(*this) + arrayBytes(routes) + arrayBytes(trains) + arrayBytes(messageSteps) + arrayBytes(messageTrains)
-		+ arrayBytes(messageTexts) + arrayBytes(stationCalls);
+		+ arrayBytes(messageTexts) + arrayBytes(stationCalls) + arrayBytes(trackClosures);
 	for (const Route& route : routes) bytes += arrayBytes(route.startX) + arrayBytes(route.endX) + arrayBytes(route.geoXBeg);
 	for (const Train& train : trains) bytes += seriesBytes(train.position) + seriesBytes(train.speed);
 	for (const std::string& text : messageTrains) bytes += textBytes(text);
 	for (const std::string& text : messageTexts) bytes += textBytes(text);
 	for (const GuiStationCall& call : stationCalls) bytes += textBytes(call.station) + textBytes(call.train);
+	for (const GuiTrackClosure& closure : trackClosures) {
+		bytes += textBytes(closure.id) + arrayBytes(closure.sections);
+		for (const std::string& section : closure.sections) bytes += textBytes(section);
+	}
 	return bytes;
 }
 
@@ -254,6 +258,9 @@ std::shared_ptr<const GuiReplayTrains> makeGuiReplayTrains(const SimulationRun& 
 	// As in the snapshots of the run, the calls are listed only when the run has passengers.
 	if (!run.passengers.empty())
 		source->stationCalls = stationCalls(run);
+	for (const SimulationIncident& incident : run.incidents)
+		if (incident.type == IncidentType::TrackClosure)
+			source->trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs});
 	return source;
 }
 
@@ -676,6 +683,9 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 			if (guiVirtualCouplingMessageShown(trains_->messageSteps[i], time))
 				snapshot->virtualCouplingMessages.push_back({trains_->messageSteps[i], trains_->messageTrains[i], trains_->messageTexts[i]});
 		appendLatestStationCalls(trains_->stationCalls, time, snapshot->stationCalls);
+		for (const GuiTrackClosure& closure : trains_->trackClosures)
+			if (time >= closure.startSeconds && time <= closure.endSeconds)
+				snapshot->trackClosures.push_back(closure);
 	}
 	return snapshot;
 }

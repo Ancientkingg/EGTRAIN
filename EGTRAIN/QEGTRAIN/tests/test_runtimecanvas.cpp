@@ -7,6 +7,7 @@
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "graphics/FollowCamera.h"
+#include "graphics/NetworkImage.h"
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/RuntimeGeometrySource.h"
@@ -844,6 +845,7 @@ private slots:
 	void drawsRunAlongBendOfStations();
 	void showingRunAgainLaysItOutAnew();
 	void marksSectionsOfRun();
+	void drawsTrackClosureOverlaysAndExports();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -3978,6 +3980,108 @@ void TestRuntimeCanvas::marksSectionsOfRun() {
 	presenter.markRunSections(stretch, entry);
 	QVERIFY(presenter.runSectionMark() == nullptr);
 	QVERIFY(scene.items().isEmpty());
+}
+
+void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	struct OverlayHost final : NetworkPresenter::FrameHost {
+		int overlayChanges = 0;
+		bool isTrainOverlayPromoted(int) const override { return false; }
+		void trainWillUpdate(int) override {}
+		bool trainPlaced(int, const QPointF&) override { return false; }
+		void trainMoved(int, const QPointF&) override {}
+		void trainHidden(int) override {}
+		bool trainAdded(int, bool) override { return false; }
+		void signalsApplied() override {}
+		void trainsApplied(bool, bool) override {}
+		void trackOverlaysChanged() override { ++overlayChanges; }
+	} host;
+	presenter.setFrameHost(&host);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+	presenter.showPreview(model);
+	presenter.clear();
+	presenter.showRuntime(model);
+	view.fitToBounds(scene.itemsBoundingRect());
+
+	// Format helper produces "Closed 09:00 to 11:30" for base 08:00:00 and [3600, 12600].
+	QCOMPARE(NetworkPresenter::formatTrackClosurePeriod("08:00:00", 3600.0, 12600.0),
+		QStringLiteral("Closed 09:00 to 11:30"));
+
+	// Before the closure period: no overlay.
+	GuiSimulationSnapshot before;
+	before.timestep = 3599;
+	presenter.apply(before, NetworkPresenter::Playback::Live);
+	QVERIFY(!presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 0);
+
+	// During the closure period: hatched band + midpoint barrier marker with tooltip.
+	GuiSimulationSnapshot during;
+	during.timestep = 3600;
+	during.trackClosures.push_back({"maint-1", 3600.0, 12600.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 1);
+	QCOMPARE(presenter.trackOverlays().size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers().size(), qsizetype(1));
+	const TrackOverlayItem* band = presenter.trackOverlays().front();
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers().front();
+	QVERIFY(band->toolTip().contains("maint-1"));
+	QVERIFY(band->toolTip().contains("Closed 09:00 to 11:30"));
+	QCOMPARE(marker->toolTip(), band->toolTip());
+
+	// Exported PNG and SVG include the closure overlay (primary amber alpha-blended onto the canvas).
+	const QImage png = renderNetworkImage(scene, presenter.previewFit().bounds, QSize(800, 600));
+	QVERIFY(!png.isNull());
+	const QColor amber = trackOverlayVisual(TrackOverlayStyle::TrackClosure).primary;
+	bool sawAmber = false;
+	for (int y = 0; y < png.height() && !sawAmber; ++y) {
+		for (int x = 0; x < png.width() && !sawAmber; ++x) {
+			const QColor px = png.pixelColor(x, y);
+			if (px.red() > 200 && px.green() >= 100 && px.green() <= 170 && px.blue() < 60)
+				sawAmber = true;
+		}
+	}
+	QVERIFY2(sawAmber, "exported PNG contains the track closure overlay colour");
+	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Closure"));
+	QVERIFY(svg.has_value() && svg->find(amber.name().toStdString()) != std::string::npos);
+
+	// Selected closure preview in the Scenarios editor is hidden while the same closure is active,
+	// and appears outside its period.
+	SceneIncident selectedClosure;
+	selectedClosure.id = "maint-1";
+	selectedClosure.type = IncidentType::TrackClosure;
+	selectedClosure.sections = closedSections;
+	selectedClosure.startSeconds = 3600.0;
+	selectedClosure.endSeconds = 12600.0;
+	selectedClosure.hasEndSeconds = true;
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(!presenter.selectedClosureOverlay()->isVisible());
+
+	// After the closure period: runtime overlay disappears, selected closure preview becomes visible.
+	GuiSimulationSnapshot after;
+	after.timestep = 12601;
+	presenter.apply(after, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.trackOverlays().isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers().isEmpty());
+	QVERIFY(presenter.selectedClosureOverlay()->isVisible());
+	presenter.clearSelectedClosureOverlay();
+	QVERIFY(!presenter.hasTrackOverlays());
+	presenter.clear();
 }
 
 QTEST_MAIN(TestRuntimeCanvas)

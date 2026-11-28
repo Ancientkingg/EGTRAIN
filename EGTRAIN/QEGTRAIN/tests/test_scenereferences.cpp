@@ -224,6 +224,7 @@ private slots:
 	void findsSignalFailureTargets();
 	void passesOverSignalNamedLikeSection();
 	void findsTrainUnitById();
+	void tracksClosureReferences();
 };
 
 void TestSceneReferences::parsesSectionReferencePart_data() {
@@ -699,6 +700,54 @@ void TestSceneReferences::findsTrainUnitById() {
 	QCOMPARE(sceneTrainUnitById(scene, "unit-2"), &scene.trainUnits[1]);
 	// An unknown train unit is not found.
 	QCOMPARE(sceneTrainUnitById(scene, "unit-9"), nullptr);
+}
+
+void TestSceneReferences::tracksClosureReferences() {
+	SceneModel scene = referenceScene();
+	std::string switchSection;
+	for (const SceneSectionDescriptor& section : buildSceneSectionInventory(scene).sections)
+		if (section.sourceConnectionId == "connection-1")
+			switchSection = section.id;
+	QVERIFY(!switchSection.empty());
+
+	SceneIncident secClosure;
+	secClosure.id = "closure-sec";
+	secClosure.type = IncidentType::TrackClosure;
+	secClosure.sections = {"block-a1", switchSection};
+	secClosure.startSeconds = 10.0;
+	secClosure.endSeconds = 60.0;
+	secClosure.hasEndSeconds = true;
+
+	SceneIncident nodeClosure;
+	nodeClosure.id = "closure-nodes";
+	nodeClosure.type = IncidentType::TrackClosure;
+	nodeClosure.fromNodeId = "node-a0";
+	nodeClosure.toNodeId = "node-a2";
+	nodeClosure.startSeconds = 20.0;
+	nodeClosure.endSeconds = 80.0;
+	nodeClosure.hasEndSeconds = true;
+
+	scene.scenarios[0].incidents.push_back(secClosure);
+	scene.scenarios[0].incidents.push_back(nodeClosure);
+
+	const Names nodeConsumers = consumers(scene, "nodes", "node-a0");
+	QVERIFY(std::any_of(nodeConsumers.begin(), nodeConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-nodes") != std::string::npos;
+	}));
+	const Names blockConsumers = consumers(scene, "blocks", "block-a1");
+	QVERIFY(std::any_of(blockConsumers.begin(), blockConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-sec") != std::string::npos;
+	}));
+	const Names connConsumers = consumers(scene, "connections", "connection-1");
+	QVERIFY(std::any_of(connConsumers.begin(), connConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-sec") != std::string::npos;
+	}));
+
+	sceneRewriteNodeReferences(scene, "node-a0", "node-a0-renamed");
+	QCOMPARE(scene.scenarios[0].incidents.back().fromNodeId, std::string("node-a0-renamed"));
+	sceneRewriteBlockReferences(scene, "block-a1", "block-a1-renamed");
+	QCOMPARE(scene.scenarios[0].incidents[scene.scenarios[0].incidents.size() - 2].sections.front(),
+		std::string("block-a1-renamed"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneReferences)

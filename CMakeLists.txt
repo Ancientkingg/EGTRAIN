@@ -259,6 +259,7 @@ add_library(egtrain_graphics STATIC
     ${SRC_DIR}/graphics/items/StationNodeItem.cpp
     ${SRC_DIR}/graphics/items/StationOverlayItem.cpp
     ${SRC_DIR}/graphics/items/TrackLineItem.cpp
+    ${SRC_DIR}/graphics/items/TrackOverlayItem.cpp
     ${SRC_DIR}/graphics/items/TrainBadgeItem.cpp
     ${SRC_DIR}/graphics/items/TrainBodyItem.cpp
     ${SRC_DIR}/graphics/items/TrainItemGroup.cpp

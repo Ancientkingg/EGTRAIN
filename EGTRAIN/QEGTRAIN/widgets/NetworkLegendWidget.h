@@ -2,12 +2,14 @@
 #define NETWORKLEGENDWIDGET_H
 
 #include "graphics/VisualPolish.h"
+#include "graphics/items/TrackOverlayItem.h"
 
 #include <QVector>
 #include <QWidget>
 
 /// What a row of the map key stands for, which decides how its swatch is drawn.
 enum class NetworkLegendEntryKind { Track, ///< A line in the colour and style of a track.
+	TrackOverlay,						   ///< A hatched overlay with a marker, such as closed track.
 	Train,								   ///< A train body in its fill and outline.
 	Station,							   ///< The mark of a station class.
 	Signal,								   ///< A signal head.
@@ -33,6 +35,7 @@ struct NetworkLegendEntry {
 	NetworkLegendSignalLook signalLook = NetworkLegendSignalLook::Lamp; ///< How a signal head is drawn.
 	StationClass stationClass = StationClass::Station;					///< The mark of a station.
 	StationMarkStyle stationMarkStyle = StationMarkStyle::MapPin;		///< The style of the mark of a station.
+	TrackOverlayStyle overlayStyle = TrackOverlayStyle::TrackClosure;	///< The style of a track overlay row.
 	QString iconResource;												///< The Qt resource path of the icon of a signal row; empty for none.
 };
 
@@ -48,6 +51,7 @@ struct NetworkLegendContent {
 	bool hasTracks = false; ///< Adds the rows of the high speed, mainline and local tracks.
 	/// Adds the row of the occupied sections, when hasTracks is set. False for the track preview.
 	bool showOperationalTrackStates = true;
+	bool hasClosedTrack = false;		   ///< Adds the row for closed track, when hasTracks is set.
 	bool hasSelectedTrack = false;		   ///< Adds a row for the selected track, when hasTracks is set.
 	bool hasSelectedItem = false;		   ///< Adds a row for the mark of a selected item other than a track, when hasTracks is set.
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.

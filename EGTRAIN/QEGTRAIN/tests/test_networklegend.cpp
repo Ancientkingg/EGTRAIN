@@ -3,6 +3,7 @@
 #include "graphics/VisualPolish.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/StationOverlayItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 
 #include <QApplication>
 #include <QImage>
@@ -121,6 +122,7 @@ private slots:
 	void shortensLongListOfServices();
 	void noTrainsGiveNoTrainRows();
 	void wrappedTextFitsRail();
+	void closedTrackRowShowsWhenActive();
 };
 
 void TestNetworkLegend::startsExpanded() {
@@ -705,6 +707,28 @@ void TestNetworkLegend::wrappedTextFitsRail() {
 		layout.endLayout();
 	}
 	QVERIFY2(unitWhole, "the high speed row never breaks a line inside km/h");
+}
+
+void TestNetworkLegend::closedTrackRowShowsWhenActive() {
+	NetworkLegendWidget legend;
+	NetworkLegendContent content = caseContent();
+	QVERIFY(!content.hasClosedTrack);
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains("Closed track"));
+
+	content.hasClosedTrack = true;
+	legend.setCaseContent(content);
+	legend.show();
+	QApplication::processEvents();
+	const int row = legend.entryLabels().indexOf("Closed track");
+	QVERIFY(row >= 0);
+	QCOMPARE(legend.entries().at(row).kind, NetworkLegendEntryKind::TrackOverlay);
+	QCOMPARE(legend.entries().at(row).overlayStyle, TrackOverlayStyle::TrackClosure);
+	auto* swatch = legend.findChild<QWidget*>(QString("mapKeySwatch%1").arg(row));
+	QVERIFY(swatch != nullptr);
+	const QImage image = swatch->grab().toImage();
+	const TrackOverlayVisual visual = trackOverlayVisual(TrackOverlayStyle::TrackClosure);
+	QVERIFY(containsColor(image, visual.primary));
 }
 
 QTEST_MAIN(TestNetworkLegend)

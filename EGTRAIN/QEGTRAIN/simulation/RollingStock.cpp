@@ -12,6 +12,7 @@
 #include <cmath>
 #include <limits>
 #include <sstream>
+#include <unordered_set>
 
 using namespace std;
 
@@ -489,6 +490,40 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 		}
 	};
 
+	// Sections closed by an active track_closure incident at this step. A train must not enter or hold a single-track
+	// zone that it cannot cross and leave clear of the zone (and clear of opposing ways out) because the track inside
+	// or ahead of the zone is closed.
+	std::unordered_set<std::string> closedSections;
+	for (const SimulationIncident& incident : run.incidents) {
+		if (incident.type != IncidentType::TrackClosure || step < incident.startSeconds)
+			continue;
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		if (hasEnd && step > incident.endSeconds)
+			continue;
+		closedSections.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+	}
+	auto firstClosedFrom = [&infra, &closedSections](int r, int startIndex) {
+		if (closedSections.empty() || startIndex < 0)
+			return -1;
+		const Route& route = infra.routes[r];
+		for (int b = startIndex; b < route.N_Block_Sections; ++b)
+			if (closedSections.count(route.sequence_of_block_sections[b].ID) > 0)
+				return b;
+		return -1;
+	};
+	// headSectionOf caches, by index in active, the index on its route of the section under the head of a train in the network.
+	std::vector<int> headSectionOf(active.size(), -2);
+	auto headSection = [&](const LockTrain& train) {
+		int& found = headSectionOf[static_cast<std::size_t>(activeOf[train.index])];
+		if (found == -2) {
+			found = -1;
+			for (int b = 0; found < 0 && b < infra.routes[train.route].N_Block_Sections; ++b)
+				if (sectionStart(train.route, b) < train.head && train.head <= sectionEnd(train.route, b))
+					found = b;
+		}
+		return found;
+	};
+
 	// Whether requester, which asks for zone l, has room at each stretch between two zones on its route up to the first one
 	// where it waits on no way out of the other direction (or up to the end of its route): behind the trains of its direction
 	// that are bound to wait there. A train is bound to wait at such a stretch when its route passes the stretch, it does not
@@ -505,6 +540,52 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 			return true;
 		for (std::size_t from = l;;) {
 			const SingleTrackZone& zone = singleTrackZone(run, from, r);
+			if (!closedSections.empty()) {
+				const int closedIdx = firstClosedFrom(r, zone.first);
+				if (closedIdx >= 0) {
+					if (closedIdx <= zone.last)
+						return false;
+					int clearAfter = zone.last;
+					for (int q = 0; q < routeCount && q < static_cast<int>(zone.exitUntil.size()); ++q)
+						if (routeInUse[q] && zone.exitUntil[q] > clearAfter)
+							clearAfter = zone.exitUntil[q];
+					if (closedIdx <= clearAfter)
+						return false;
+					double closureFront = sectionStart(r, closedIdx);
+					auto queueBeforeClosure = [&](const LockTrain& train) {
+						const double tail = closureFront - run.trains[train.index].train_length;
+						int b = closedIdx - 1;
+						while (b > clearAfter && sectionStart(r, b) > tail)
+							--b;
+						closureFront = sectionStart(r, b);
+						return b > clearAfter;
+					};
+					auto aheadBeforeClosure = [&](const LockTrain& other, bool holdsFrom) {
+						if (other.index == requester.index || (other.waiting && !holdsFrom)
+							|| infra.routes[other.route].reversed_direction != route.reversed_direction)
+							return false;
+						if (holdsFrom)
+							return true;
+						const int bOther = headSection(other);
+						if (bOther < 0)
+							return false;
+						const std::string& otherId = infra.routes[other.route].sequence_of_block_sections[bOther].ID;
+						for (int b = zone.first; b < closedIdx; ++b)
+							if (route.sequence_of_block_sections[b].ID == otherId)
+								return true;
+						return false;
+					};
+					bool clearRoom = true;
+					for (const LockTrain* other : candidates)
+						if (aheadBeforeClosure(*other, other->holds[from] != 0))
+							clearRoom = queueBeforeClosure(*other) && clearRoom;
+					for (const LockTrain* other : given)
+						if (aheadBeforeClosure(*other, true))
+							clearRoom = queueBeforeClosure(*other) && clearRoom;
+					if (!(clearRoom && queueBeforeClosure(requester)))
+						return false;
+				}
+			}
 			if (zone.next < 0)
 				return true;
 			const std::size_t next = static_cast<std::size_t>(zone.next);
@@ -582,19 +663,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 
 	// Of the trains of one direction on their way to a zone, only the first on a track asks for it: a train behind another one that
 	// has still to enter the zone cannot enter before it. Its reservation lapses, and it asks again once the train ahead is in the
-	// zone, so the trains get the zone, and the room after it, in the order in which they reach it. headSectionOf caches, by index in
-	// active, the index on its route of the section under the head of a train in the network.
-	std::vector<int> headSectionOf(active.size(), -2);
-	auto headSection = [&](const LockTrain& train) {
-		int& found = headSectionOf[static_cast<std::size_t>(activeOf[train.index])];
-		if (found == -2) {
-			found = -1;
-			for (int b = 0; found < 0 && b < infra.routes[train.route].N_Block_Sections; ++b)
-				if (sectionStart(train.route, b) < train.head && train.head <= sectionEnd(train.route, b))
-					found = b;
-		}
-		return found;
-	};
+	// zone, so the trains get the zone, and the room after it, in the order in which they reach it.
 	// Whether front, in the network and still before the entry of zone l, stands between back and the entry of l on the route of back.
 	auto inFrontOf = [&](const LockTrain& front, const LockTrain& back, std::size_t l) {
 		if (front.index == back.index || front.waiting
@@ -676,6 +745,28 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 		infra.singleTrackKeptOut[static_cast<std::size_t>(train->index)] = 1;
 		std::fill(train->holds.begin(), train->holds.end(), 0);
 		dropRequests(train->index, limits);
+	}
+	// A train that holds a reservation before a zone whose crossing or exit is now blocked by an active track closure drops
+	// its reservation whenever it has not entered the zone and can still stay out (waiting, standing, or outside braking distance).
+	if (!closedSections.empty()) {
+		for (std::size_t l = 0; l < limits; ++l) {
+			for (std::size_t q = 0; q < requests[l].size(); ++q) {
+				if (!retainedRequest[l][q])
+					continue;
+				LockTrain& train = active[static_cast<std::size_t>(activeOf[requests[l][q].trainIndex])];
+				const int entry = singleTrackZone(run, l, train.route).first;
+				if (entry < 0 || train.head > sectionStart(train.route, entry))
+					continue;
+				Route& route = infra.routes[train.route];
+				const bool canStayOut = train.waiting || train.speed <= 0.001
+					|| !run.trains[train.index].needsSingleTrackReservation(train.head, train.speed,
+						sectionStart(train.route, entry), route.sequence_of_block_sections.data(), route.N_Block_Sections);
+				if (canStayOut && firstClosedFrom(train.route, entry) >= 0 && !roomAfter(l, train, {})) {
+					retainedRequest[l][q] = 0;
+					train.holds[l] = 0;
+				}
+			}
+		}
 	}
 	for (std::size_t l = 0; l < limits; ++l) {
 		retainedDirection[l] = 0;

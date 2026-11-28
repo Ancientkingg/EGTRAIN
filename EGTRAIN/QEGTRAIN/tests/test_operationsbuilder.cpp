@@ -231,6 +231,7 @@ private slots:
 	void rollingStockMessages();
 	void aspectIsRestrictive_data();
 	void aspectIsRestrictive();
+	void stagesAndSimulatesTrackClosure();
 	void cleanup();
 	void cleanupTestCase();
 
@@ -6704,6 +6705,133 @@ void TestOperationsBuilder::aspectIsRestrictive() {
 	QVERIFY2(train.isAspectRestrictive(section) == c.stopsAtAtb, ("stop for the signal state " + std::to_string(index) + " at level 0").c_str());
 	section.SignallingLevel = levelValue(SignallingLevel::Bacc);
 	QVERIFY2(train.isAspectRestrictive(section) == c.stopsAtBacc, ("stop for the signal state " + std::to_string(index) + " at level 5").c_str());
+}
+
+void TestOperationsBuilder::stagesAndSimulatesTrackClosure() {
+	// 1. Staging both explicit sections and from_node/to_node closures resolves runtime section IDs.
+	SceneModel scene = completeScene();
+	SceneIncident bySections;
+	bySections.id = "closure.sections";
+	bySections.type = IncidentType::TrackClosure;
+	bySections.sections = {"block.0", "block.1"};
+	bySections.startSeconds = 10.0;
+	bySections.endSeconds = 60.0;
+	bySections.hasEndSeconds = true;
+	SceneIncident byNodes;
+	byNodes.id = "closure.nodes";
+	byNodes.type = IncidentType::TrackClosure;
+	byNodes.fromNodeId = "node.0";
+	byNodes.toNodeId = "node.2";
+	byNodes.startSeconds = 20.0;
+	byNodes.endSeconds = 80.0;
+	byNodes.hasEndSeconds = true;
+	scene.scenarios[1].incidents = {bySections, byNodes};
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QCOMPARE(defaultRun().incidents.size(), std::size_t(2));
+	QCOMPARE(defaultRun().incidents[0].type, IncidentType::TrackClosure);
+	QCOMPARE(defaultRun().incidents[0].resolvedSectionIDs, std::vector<std::string>({"@block.0@", "@block.1@"}));
+	QCOMPARE(defaultRun().incidents[1].type, IncidentType::TrackClosure);
+	QCOMPARE(defaultRun().incidents[1].resolvedSectionIDs, std::vector<std::string>({"@block.0@", "@block.1@"}));
+
+	// 2. Apply_Signal_Failures_Mixed_Signalling blocks every closed section during [start, end]
+	// (placing the forward stop authority on the section preceding @block.1@, i.e., @block.0@)
+	// and records direct evidence under the "track_closure:" prefix.
+	defaultRun().etcsMa.clear();
+	Apply_Signal_Failures_Mixed_Signalling(defaultRun(), 25);
+	const auto maIt = std::find_if(defaultRun().etcsMa.begin(), defaultRun().etcsMa.end(), [](const MovementAuthority& ma) {
+		return ma.TrainInfo.trainDescription == "track_closure:closure.sections" && ma.BSID == "@block.0@";
+	});
+	QVERIFY(maIt != defaultRun().etcsMa.end());
+	Train& probed = defaultRun().trains[0];
+	probed.directIncidentIds.clear();
+	probed.recordDirectSignalFailure(*maIt, 25.0);
+	QCOMPARE(probed.directIncidentIds, std::vector<std::string>{"closure.sections"});
+
+	// 3. Single-track locking interaction (#1505): a train approaching a single-track zone whose
+	// section inside or after the zone is closed does not take or hold the single-track lock.
+	std::vector<Route> savedRoutes;
+	savedRoutes.swap(defaultRun().infra.routes);
+	const auto savedLimits = defaultRun().infra.singleTrackLimits;
+	const auto savedOccupied = defaultRun().blocksOccupied;
+	const auto savedConnected = defaultRun().blocksConnected;
+	const auto savedHeld = defaultRun().infra.singleTrackHeld;
+	const auto savedIncidents = defaultRun().incidents;
+	const int savedTrainCount = defaultRun().numTrains;
+	std::vector<Regional> savedTrains(2);
+	savedTrains.swap(defaultRun().trains);
+	const int savedRouteCount = defaultRun().infra.numRoutes;
+	const auto restore = qScopeGuard([&] {
+		defaultRun().numTrains = savedTrainCount;
+		defaultRun().trains.swap(savedTrains);
+		defaultRun().infra.singleTrackLimits = savedLimits;
+		defaultRun().infra.singleTrackHeld = savedHeld;
+		defaultRun().blocksOccupied = savedOccupied;
+		defaultRun().blocksConnected = savedConnected;
+		defaultRun().incidents = savedIncidents;
+		defaultRun().infra.numRoutes = savedRouteCount;
+		resetSingleTrackLocks(defaultRun());
+		defaultRun().infra.routes.swap(savedRoutes);
+		defaultRun().infra.numberRouteSections();
+	});
+
+	// Route 0 (forward): lock.0 -> lock.1 -> lock.2 -> lock.3 -> lock.4 -> lock.5
+	// Route 1 (reversed): lock.5 -> lock.4 -> lock.3 -> lock.2 -> lock.1 -> lock.0
+	// Single-track zone covers lock.1..lock.3 (protected lock.0..lock.4), leaving lock.5 after route 0's exit.
+	defaultRun().infra.routes.resize(2);
+	for (int r = 0; r < 2; ++r) {
+		Route& route = defaultRun().infra.routes[r];
+		route.N_Block_Sections = 6;
+		route.sequence_of_block_sections.resize(6);
+		route.reversed_direction = (r == 1);
+		const std::vector<Section> sections = boundarySections(6);
+		for (int b = 0; b < 6; ++b) {
+			route.sequence_of_block_sections[b] = sections[b];
+			route.sequence_of_block_sections[b].ID = "lock." + std::to_string(r == 0 ? b : 5 - b);
+			Arc& arc = route.sequence_of_block_sections[b].arcs_in_signalling_block_section[0];
+			arc.startNode.X = 2.0 * b;
+			arc.endNode.X = 2.0 * (b + 1);
+			arc.gradient = arc.curvature = 0.0;
+		}
+	}
+	defaultRun().infra.numRoutes = 2;
+	defaultRun().infra.numberRouteSections();
+	defaultRun().infra.singleTrackLimits.clear();
+	defaultRun().infra.singleTrackLimits.emplace_back("lock.1", "lock.3", "lock.1", "lock.3");
+	resetSingleTrackLocks(defaultRun());
+
+	// Forward train 0 approaches the zone (lock.1..lock.3) from lock.0 at 20 m/s; lock.4 (after the zone) is closed.
+	defaultRun().numTrains = 2;
+	placeLockTrain(0, 0, 1900.0, true);
+	defaultRun().trains[0].instant_train_speed = {20.0, 20.0};
+	placeLockTrain(1, 1, 1900.0, false); // reversed train waiting outside
+	SimulationIncident closureAhead;
+	closureAhead.id = "closure.exit";
+	closureAhead.type = IncidentType::TrackClosure;
+	closureAhead.startSeconds = 0.0;
+	closureAhead.endSeconds = 10.0;
+	closureAhead.hasEndSeconds = true;
+	closureAhead.resolvedSectionIDs = {"lock.4"};
+	defaultRun().incidents = {closureAhead};
+
+	updateSingleTrackLocks(defaultRun(), 1);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 0);
+	QVERIFY2(defaultRun().infra.singleTrackReservations[0].empty(),
+		"forward train does not take a single-track zone whose exit is closed");
+
+	// Without an active closure, the approaching forward train reserves the zone normally.
+	defaultRun().incidents.clear();
+	updateSingleTrackLocks(defaultRun(), 1);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 1);
+
+	// If a closure starts while a standing forward train still holds a reservation before entering the zone,
+	// it drops its reservation so the zone is not held while blocked.
+	defaultRun().trains[0].instant_train_speed = {0.0, 0.0};
+	defaultRun().incidents = {closureAhead};
+	updateSingleTrackLocks(defaultRun(), 1);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 0);
+	QVERIFY2(defaultRun().infra.singleTrackReservations[0].empty(),
+		"standing train before zone releases its lock when track ahead closes");
 }
 
 void TestOperationsBuilder::cleanup() {

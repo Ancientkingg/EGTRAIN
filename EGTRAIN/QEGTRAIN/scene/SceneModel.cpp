@@ -666,7 +666,15 @@ SceneLoadResult loadScene(const std::string& sceneDir) {
 }
 
 const char* incidentTypeName(IncidentType type) {
-	return type == IncidentType::TrainBreakdown ? "train_breakdown" : "signal_failure";
+	switch (type) {
+		case IncidentType::SignalFailure:
+			return "signal_failure";
+		case IncidentType::TrainBreakdown:
+			return "train_breakdown";
+		case IncidentType::TrackClosure:
+			return "track_closure";
+	}
+	return "signal_failure";
 }
 
 bool incidentTypeFromName(const std::string& name, IncidentType& type) {
@@ -674,6 +682,8 @@ bool incidentTypeFromName(const std::string& name, IncidentType& type) {
 		type = IncidentType::SignalFailure;
 	else if (name == "train_breakdown")
 		type = IncidentType::TrainBreakdown;
+	else if (name == "track_closure")
+		type = IncidentType::TrackClosure;
 	else
 		return false;
 	return true;

@@ -32,6 +32,7 @@
 #include "graphics/NetworkView.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PassengerItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 #include "scene/SectionLabels.h"
 #include "scene/TrackPreview.h"
 
@@ -58,6 +59,7 @@ class TrainItemGroup;
 struct GuiPassengerState;
 struct GuiPlatformState;
 struct GuiSignalState;
+struct SceneIncident;
 struct SceneModel;
 struct SceneSectionDescriptor;
 struct SceneSectionInventory;
@@ -139,6 +141,8 @@ public:
 		/// Every train has been updated. anyAdded tells whether a train was added, cameraMoved whether the
 		/// camera moved to the followed train.
 		virtual void trainsApplied(bool anyAdded, bool cameraMoved) = 0;
+		/// Active track stretch overlays appeared or disappeared on the canvas.
+		virtual void trackOverlaysChanged() {}
 	};
 
 	/// Draws on scene and fits view, which may be null. The presenter owns neither and holds both through
@@ -333,6 +337,37 @@ public:
 	void markRunSections(const QStringList& sectionIds, const QStringList& emphasisIds);
 	/// The mark of markRunSections(); null without one.
 	const NetworkMarkItem* runSectionMark() const { return m_runSectionMark; }
+
+	/// Draws a stretch overlay (hatched band along the track and midpoint marker) for the given section references
+	/// in style with label and optional tooltip (defaults to label). Designed for track closures and future stretch
+	/// overlays such as temporary speed restrictions. Returns the created band item, or null when no section has
+	/// drawable geometry. The scene owns the items; clearTrackOverlays() and clear() remove them.
+	TrackOverlayItem* drawSectionOverlay(const std::vector<std::string>& sections, TrackOverlayStyle style,
+		const QString& label, const QString& toolTip = QString(), const SceneSectionInventory* inventory = nullptr);
+	/// Removes all runtime stretch overlays added by drawSectionOverlay() or apply().
+	void clearTrackOverlays();
+	/// Marks the selected track closure from the Scenarios editor on the canvas even outside its period.
+	/// Passing null or a non-closure incident clears the editor preview overlay.
+	void setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure);
+	/// Removes the Scenarios editor preview overlay for a selected track closure.
+	void clearSelectedClosureOverlay();
+	/// True when any runtime or editor-selected track overlay is currently drawn on the canvas.
+	bool hasTrackOverlays() const;
+	/// The runtime track overlay bands currently drawn on the canvas.
+	const QList<TrackOverlayItem*>& trackOverlays() const { return m_trackOverlays; }
+	/// The runtime track overlay markers currently drawn on the canvas.
+	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers() const { return m_trackOverlayMarkers; }
+	/// The editor-selected track closure overlay band, or null.
+	const TrackOverlayItem* selectedClosureOverlay() const { return m_selectedClosureOverlay; }
+	/// The editor-selected track closure overlay marker, or null.
+	const TrackOverlayMarkerItem* selectedClosureMarker() const { return m_selectedClosureMarker; }
+
+	/// Formats a track closure period such as "Closed 09:00 to 11:30" using the scene baseTime ("HH:MM:SS"),
+	/// or seconds if baseTime is absent or invalid.
+	static QString formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds);
+	/// Formats the hover tooltip for a track closure: incident id, period and closed section labels.
+	static QString formatTrackClosureToolTip(const std::string& id, const std::vector<std::string>& sectionIds,
+		const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds);
 
 	/// Forgets the fit and the selection of the last preview; the preview itself stays.
 	void resetPreviewFit();
@@ -715,6 +750,20 @@ private:
 	std::unique_ptr<SceneSectionInventory> m_runSections;
 	// The mark of markRunSections(), or null.
 	NetworkMarkItem* m_runSectionMark = nullptr;
+	// Runtime track stretch overlays (band + midpoint marker) drawn by drawSectionOverlay() / apply().
+	QList<TrackOverlayItem*> m_trackOverlays;
+	QList<TrackOverlayMarkerItem*> m_trackOverlayMarkers;
+	std::vector<std::string> m_activeClosureIds;
+	// Scenarios editor preview overlay for a selected track closure, shown even outside its period.
+	TrackOverlayItem* m_selectedClosureOverlay = nullptr;
+	TrackOverlayMarkerItem* m_selectedClosureMarker = nullptr;
+	std::string m_selectedClosureId;
+	// Resolves polylines in scene coordinates for section references, using the cached track preview when available
+	// and falling back to the runtime TrackLineItems otherwise.
+	QList<QPolygonF> resolveSectionCourses(const std::vector<std::string>& sections,
+		const SceneSectionInventory* inventory) const;
+	// Rebuilds runtime track closure overlays when the active closure set in snapshot changes.
+	void updateTrackOverlays(const GuiSimulationSnapshot& snapshot);
 	// Who takes the parts of a frame that are not on the canvas. It is never null.
 	FrameHost* m_host;
 

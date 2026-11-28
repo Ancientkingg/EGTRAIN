@@ -1790,6 +1790,7 @@ void MainWindow::runEnded() {
 	// A completed run can be replayed, so a train that has left can be followed in it.
 	updateFollowAvailability();
 	runPanelsChanged();
+	updateSelectedClosureOverlay();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
 }
 
@@ -1836,7 +1837,7 @@ void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	}
 	if (outcome.fitted)
 		updateViewportOverlays();
-	updateNetworkLegend();
+	updateSelectedClosureOverlay();
 	// A message about the case before the edit no longer holds.
 	statusBar()->clearMessage();
 }
@@ -2371,6 +2372,32 @@ void MainWindow::infrastructureDockShown(bool shown) {
 	// The map key lists the mark of the selected row only while the preview shows it.
 	if (m_presenter->previewShown())
 		updateNetworkLegend();
+}
+
+void MainWindow::incidentClosureSelectionChanged() {
+	updateSelectedClosureOverlay();
+}
+
+void MainWindow::incidentDockShown(bool shown) {
+	m_incidentDockShown = shown;
+	updateSelectedClosureOverlay();
+}
+
+void MainWindow::updateSelectedClosureOverlay() {
+	if (!m_presenter)
+		return;
+	const SceneIncident* closure = nullptr;
+	if (m_document && m_document->isLoaded() && m_incidentDockShown && m_runController && !m_runController->running()
+		&& m_editorDocks.incidentPanel()) {
+		const SceneIncident* selected = m_editorDocks.incidentPanel()->selectedIncident();
+		if (selected && selected->type == IncidentType::TrackClosure)
+			closure = selected;
+	}
+	if (closure)
+		m_presenter->setSelectedClosureOverlay(m_document->model(), closure);
+	else
+		m_presenter->clearSelectedClosureOverlay();
+	updateNetworkLegend();
 }
 
 void MainWindow::selectInfrastructureRow(QGraphicsItem* item, bool reveal) {
@@ -3445,6 +3472,7 @@ void MainWindow::setupGUI() {
 	if (!hasSharedPreview)
 		m_presenter->updateStationOverlayDegrees();
 	updateViewportOverlays();
+	updateSelectedClosureOverlay();
 
 	refreshFollowTrainChoices();
 }
@@ -4031,6 +4059,10 @@ void MainWindow::trainsApplied(bool anyAdded, bool cameraMoved) {
 	updateFollowAvailability();
 }
 
+void MainWindow::trackOverlaysChanged() {
+	updateNetworkLegend();
+}
+
 // The station nearest the followed train as it is drawn now, which updateViewportOverlays() marks as its station, or
 // null while no train is followed.
 const StationOverlayItem* MainWindow::followedStation() const {
@@ -4111,6 +4143,7 @@ void MainWindow::updateNetworkLegend() {
 	const bool preview = m_showingTrackPreview;
 	content.hasTracks = simulation.run().infra.numTrackLines > 0 || !m_document->model().tracks.empty();
 	content.showOperationalTrackStates = !preview;
+	content.hasClosedTrack = m_presenter->hasTrackOverlays();
 	content.hasSelectedTrack = preview && m_presenter->previewHasSelectedTrack();
 	content.hasSelectedItem = preview && !content.hasSelectedTrack && m_presenter->selectionMark() && m_presenter->selectionMarkShown();
 	for (const TrainItemGroup* train : m_presenter->runTrains()) {

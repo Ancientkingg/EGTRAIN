@@ -218,12 +218,13 @@ void Train::recordDirectIncident(const SimulationIncident& incident, double time
 void Train::recordDirectSignalFailure(const MovementAuthority& authority, double timeSeconds) {
 	if (authority.type != AuthorityKind::SignalFailure)
 		return;
-	const std::string prefix = "signal_failure:";
 	const std::string& encoded = authority.TrainInfo.trainDescription;
-	if (encoded.rfind(prefix, 0) != 0)
-		return;
-	const std::string incidentId = encoded.substr(prefix.size());
-	recordDirectIncidentId(incidentId, timeSeconds, authority.AbsPosEoA);
+	for (const std::string prefix : {"signal_failure:", "track_closure:"}) {
+		if (encoded.rfind(prefix, 0) == 0) {
+			recordDirectIncidentId(encoded.substr(prefix.size()), timeSeconds, authority.AbsPosEoA);
+			return;
+		}
+	}
 }
 
 namespace {

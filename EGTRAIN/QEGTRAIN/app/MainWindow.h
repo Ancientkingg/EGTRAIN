@@ -334,6 +334,7 @@ private:
 	int m_byHandMeasureCount = 0;
 	int m_replayRequestedTime = 0;
 	bool m_showingTrackPreview = true;
+	bool m_incidentDockShown = false;
 	// True while an item of the preview selects its row in the Infrastructure panel (selectInfrastructureRow). The
 	// preview is not drawn again for that selection; m_canvasRowUnmarked then tells that it could not mark the row.
 	bool m_selectingRowFromCanvas = false;
@@ -460,6 +461,9 @@ private:
 	// below, marked override.
 	void infrastructureSelectionChanged() override;
 	void infrastructureDockShown(bool shown) override;
+	void incidentClosureSelectionChanged() override;
+	void incidentDockShown(bool shown) override;
+	void updateSelectedClosureOverlay();
 	void renameTractionDiagrams(const QString& oldId, const QString& newId) override;
 	void setStartOffset(long long seconds) override;
 
@@ -600,6 +604,7 @@ private:
 	bool trainAdded(int trainIndex, bool firstLiveTrain) override;
 	void signalsApplied() override;
 	void trainsApplied(bool anyAdded, bool cameraMoved) override;
+	void trackOverlaysChanged() override;
 
 	// These open a result view, for the scripted runs in tests/e2e.
 	void buildRouteDiagram(const std::shared_ptr<const CompletedRunData>& run, bool timetable, int referenceIndex);

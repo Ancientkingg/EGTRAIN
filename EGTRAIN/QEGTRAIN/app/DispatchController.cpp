@@ -78,11 +78,12 @@ std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool
 	return std::nullopt;
 }
 
-// The step range of a signal failure in the simulation (see
+// The step range of a signal failure or track closure in the simulation (see
 // Apply_Signal_Failures_Mixed_Signalling): from the start, and to the end when
 // the incident has one.
-bool signalFailureActive(const SimulationIncident& incident, int step) {
-	if (incident.type != IncidentType::SignalFailure || step < incident.startSeconds)
+bool sectionIncidentActive(const SimulationIncident& incident, int step) {
+	if ((incident.type != IncidentType::SignalFailure && incident.type != IncidentType::TrackClosure)
+		|| step < incident.startSeconds)
 		return false;
 	const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
 	return !hasEnd || step <= incident.endSeconds;
@@ -178,17 +179,21 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			}
 		}
 	}
-	// A failed section is blocked and its signals fail in both directions, for as long as the failure is active.
+	// A failed or closed section is blocked for as long as the incident is active;
+	// only a signal_failure marks signal heads as failed.
 	for (const SimulationIncident& incident : run.incidents) {
-		if (!signalFailureActive(incident, step))
+		if (!sectionIncidentActive(incident, step))
 			continue;
+		if (incident.type == IncidentType::TrackClosure)
+			snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs});
 		for (const std::string& id : incident.resolvedSectionIDs) {
 			if (id.empty())
 				continue;
 			auto& state = sectionStates[id];
 			state.sectionId = id;
 			state.blocked = true;
-			signalStates.fail(id);
+			if (incident.type == IncidentType::SignalFailure)
+				signalStates.fail(id);
 		}
 	}
 	snapshot.signalStates = signalStates.take();

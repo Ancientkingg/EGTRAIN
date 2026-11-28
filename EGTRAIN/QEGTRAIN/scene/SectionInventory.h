@@ -253,6 +253,38 @@ std::string formatSceneSectionCoordinate(double coordinate);
 /// stop in every locale.
 std::string sceneSectionLabel(const SceneSectionDescriptor& section);
 
+/// Outcome of resolving the sections covered by a track closure or by the unique path between two nodes.
+enum class SceneTrackClosureStatus {
+	Resolved,		  ///< Every section resolved to a unique section in the inventory.
+	Empty,			  ///< Neither sections nor a node pair was provided.
+	MixedScope,		  ///< Both sections and a node pair were provided.
+	UnknownSection,	  ///< A listed section reference matches no section in the inventory.
+	AmbiguousSection, ///< A listed section reference matches more than one section in the inventory.
+	UnknownFromNode,  ///< The start node id is empty or unknown.
+	UnknownToNode,	  ///< The end node id is empty or unknown.
+	SameNode,		  ///< The start and end nodes are the same node.
+	MissingPath,	  ///< No directed monotonic path connects the two nodes.
+	AmbiguousPath,	  ///< More than one directed monotonic path connects the two nodes.
+	NoSectionsOnPath, ///< The unique path between the two nodes covers no block or switch section.
+};
+
+/// Result of resolving a track closure against a scene and its section inventory.
+struct SceneTrackClosureResolution {
+	SceneTrackClosureStatus status = SceneTrackClosureStatus::Empty; ///< The outcome.
+	std::vector<std::string> sectionIds;							 ///< Deduplicated runtime section ids in path or input order.
+	std::string failedReference;									 ///< The unresolved or ambiguous reference, when applicable.
+	std::size_t failedIndex = 0;									 ///< Index in SceneIncident::sections of failedReference, when applicable.
+};
+
+/// Resolves the unique monotonic railway path between fromNodeId and toNodeId (in either order) to the runtime
+/// section ids along it. Arcs are directed along each track chain; connections are directed from lower to higher xKm.
+SceneTrackClosureResolution resolveTrackPathSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const std::string& fromNodeId, const std::string& toNodeId);
+
+/// Resolves the runtime section ids covered by a track_closure incident (either its sections list or its node pair).
+SceneTrackClosureResolution resolveTrackClosureSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const SceneIncident& incident);
+
 /// The labels of the sections of the inventory (see SceneSectionLabels).
 SceneSectionLabels sceneSectionLabels(const SceneSectionInventory& inventory);
 

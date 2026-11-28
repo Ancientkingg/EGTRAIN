@@ -782,6 +782,7 @@ private slots:
 	void warnsWhenScenarioFolderFlushFails();
 	void flushesFileAndFolderToDisk_data();
 	void flushesFileAndFolderToDisk();
+	void roundTripsTrackClosureWithoutSchemaBump();
 
 private:
 	TempDir m_temp;
@@ -2904,6 +2905,73 @@ void TestSceneWriter::flushesFileAndFolderToDisk() {
 		path = temp.path;
 	const std::error_code ec = syncToDisk(path, kind != "file");
 	QVERIFY2(!ec, ec.message().c_str());
+}
+
+void TestSceneWriter::roundTripsTrackClosureWithoutSchemaBump() {
+	TempDir temp;
+	SceneModel source = completeScene();
+	SceneIncident bySections;
+	bySections.id = "closure-sections";
+	bySections.type = IncidentType::TrackClosure;
+	bySections.sections = {"block-1", "block-2"};
+	bySections.startSeconds = 120.0;
+	bySections.endSeconds = 600.0;
+	bySections.hasEndSeconds = true;
+	SceneIncident byNodes;
+	byNodes.id = "closure-nodes";
+	byNodes.type = IncidentType::TrackClosure;
+	byNodes.fromNodeId = "node-1";
+	byNodes.toNodeId = "node-2";
+	byNodes.startSeconds = 300.0;
+	byNodes.endSeconds = 900.0;
+	byNodes.hasEndSeconds = true;
+	source.scenarios[0].incidents.push_back(bySections);
+	source.scenarios[0].incidents.push_back(byNodes);
+
+	const fs::path dest = temp.path / "closure-roundtrip";
+	const SceneSaveResult saved = saveScene(source, dest.string());
+	printErrors(saved.diagnostics, "track closure save");
+	QVERIFY(saved.success());
+
+	json sceneJson;
+	{
+		std::ifstream input(dest / "scene.json");
+		input >> sceneJson;
+	}
+	QCOMPARE(sceneJson["schema_version"].get<int>(), 1);
+
+	json scenariosJson;
+	{
+		std::ifstream input(dest / "scenarios.json");
+		input >> scenariosJson;
+	}
+	const json& incidentsJson = scenariosJson["scenarios"][0]["incidents"];
+	const json& writtenSections = incidentsJson[incidentsJson.size() - 2];
+	const json& writtenNodes = incidentsJson[incidentsJson.size() - 1];
+	QCOMPARE(writtenSections["type"].get<std::string>(), std::string("track_closure"));
+	QVERIFY(!writtenSections.contains("target"));
+	QVERIFY(writtenSections["sections"] == json::array({"block-1", "block-2"}));
+	QVERIFY(!writtenSections.contains("from_node"));
+	QCOMPARE(writtenNodes["type"].get<std::string>(), std::string("track_closure"));
+	QVERIFY(!writtenNodes.contains("target"));
+	QCOMPARE(writtenNodes["from_node"].get<std::string>(), std::string("node-1"));
+	QCOMPARE(writtenNodes["to_node"].get<std::string>(), std::string("node-2"));
+
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(dest, reloaded));
+	const auto& reloadedIncidents = reloaded.scenarios[0].incidents;
+	QCOMPARE(reloadedIncidents.size(), source.scenarios[0].incidents.size());
+	const SceneIncident& rSec = reloadedIncidents[reloadedIncidents.size() - 2];
+	const SceneIncident& rNode = reloadedIncidents[reloadedIncidents.size() - 1];
+	QCOMPARE(rSec.type, IncidentType::TrackClosure);
+	QCOMPARE(rSec.sections, std::vector<std::string>({"block-1", "block-2"}));
+	QCOMPARE(rSec.startSeconds, 120.0);
+	QCOMPARE(rSec.endSeconds, 600.0);
+	QCOMPARE(rNode.type, IncidentType::TrackClosure);
+	QCOMPARE(rNode.fromNodeId, std::string("node-1"));
+	QCOMPARE(rNode.toNodeId, std::string("node-2"));
+	QCOMPARE(rNode.startSeconds, 300.0);
+	QCOMPARE(rNode.endSeconds, 900.0);
 }
 
 QTEST_APPLESS_MAIN(TestSceneWriter)
