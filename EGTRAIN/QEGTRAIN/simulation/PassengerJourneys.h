@@ -238,8 +238,8 @@ private:
 	/// arrival station of the trip: always for a train that runs its whole route, otherwise only from a stop before the one where a
 	/// dispatching measure ends its run (Train::runEndStop) to that stop or one before it.
 	bool takesToTripEnd(const SimulationRun& run, int train, const Passenger& passenger, const Trip& trip) const;
-	/// A dispatching measure has just ended the run of the train early: the passengers who wait for it at its stops and whose trip it
-	/// no longer makes (takesToTripEnd) plan again, in the order of the passenger list.
+	/// A dispatching measure or a breakdown has just ended the run of the train early: the passengers who wait for it at its stops
+	/// and whose trip it no longer makes (takesToTripEnd) plan again, in the order of the passenger list.
 	void replanCutTrips(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	void setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	/// Everyone on board of the train alights at `stop` now and plans the rest of the journey from there (setDownEarly), recorded

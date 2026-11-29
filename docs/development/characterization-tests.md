@@ -355,8 +355,9 @@ not change the golden files. Every case checks instead that the number of
 (`test_characterization --fixture DIR --passenger-events`) checks the whole
 event sequence of chosen passengers of the passenger cases, through a refusal,
 a missed train and a missed connection, a change of trains, a switch to an
-earlier plan, a breakdown, a cancelled service, a wait at the entrance of a full
-platform, a journey without a route and a held connection. Two cases run only
+earlier plan, a breakdown, a breakdown that ends the run at a station, a
+cancelled service, a wait at the entrance of a full platform, a journey without
+a route and a held connection. Two cases run only
 there, without a golden file: `pax-hold-late-threshold` is `pax-hold-connection`
 with a late threshold of 60 s, which `Q3` passes while `t1` still walks to it,
 and `pax-hold-late-train` has a late threshold of 30 s and `Q1` held at P until

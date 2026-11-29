@@ -3268,7 +3268,8 @@ std::string eventLine(const PassengerEventView& event) {
 }
 
 // The events of chosen passengers of the passenger cases, through a refusal, a missed train and a missed connection, a change of
-// trains, the switches to an earlier plan, a cancelled train, a full platform and a held connection, must be these.
+// trains, the switches to an earlier plan, a cancelled train, a breakdown that ends the run at a station, a full platform and a
+// held connection, must be these.
 int runPassengerEventsMode(const std::string& fixture) {
 	struct Expected {
 		const char* caseName;
@@ -3441,6 +3442,32 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:05:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
 				"07:05:00 waiting - B Q2-1 -",
 				"07:05:00 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A breakdown ends the run of the train at its next station before the destination of the passenger: set down there when the
+		// train arrives, planned again.
+		{"pax-breakdown-end-at-b", "y1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>C 07:07:40-07:20:50",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:13:21 set_down train_ended B Q1-1 -",
+				"07:13:21 replanned train_ended B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:13:21 waiting - B Q2-1 -",
+				"07:13:21 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A breakdown ends the run of the awaited train before it reaches the platform: planned again when the breakdown starts.
+		{"pax-breakdown-end-at-b", "y2",
+			{
+				"07:06:40 entered - B - -",
+				"07:06:40 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:06:40 waiting - B Q1-1 -",
+				"07:08:20 missed train_ended B Q1-1 -",
+				"07:08:20 replanned train_ended B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:08:20 waiting - B Q2-1 -",
+				"07:08:20 boarded - B Q2-1 -",
 				"07:21:14 arrived - C Q2-1 -",
 			}},
 		// The platform is full: the passenger waits at the station entrance and is let in once there is room.

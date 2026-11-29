@@ -37,7 +37,7 @@ enum class PassengerEventReason : std::uint8_t {
 	TrainFull,		///< The train was full.
 	MissedTrain,	///< The train left the platform without the passenger: a missed train, or a missed connection after a ride.
 	TrainLate,		///< The train was late or slowed, and another plan reaches the destination earlier.
-	TrainEnded,		///< The train ended its run before the stop where the passenger was to leave it.
+	TrainEnded,		///< The train ended its run before the stop where the passenger was to leave it, or a breakdown ended it before the boarding stop.
 	TrainCancelled, ///< A measure cancelled the train, or ended its run before the stop where the passenger was to board or leave it.
 	NoLongerCalls,	///< The train no longer calls at the platform where the passenger waits.
 	DirectTrain,	///< A train that stands at the platform goes to the destination directly, no later than the plan.
