@@ -56,6 +56,7 @@ private slots:
 	void statusClauseNamesState();
 	void enteringAfterEndOfRun();
 	void runningAtEntryTime();
+	void holdingTrainSaysWhy();
 	void noPositionIsNotEntered();
 	void finished();
 	void glidesOnlyInLiveRun();
@@ -225,6 +226,20 @@ void TestFollowAvailability::runningAtEntryTime() {
 	QCOMPARE(on.statusText, "Rail-1 is running. The view follows it.");
 	QVERIFY(on.canArm);
 	QVERIFY(!on.switchOff);
+	QVERIFY(on.canAct);
+}
+
+// A running train that holds a connection says for which train it waits.
+void TestFollowAvailability::holdingTrainSaysWhy() {
+	GuiTrainState holding = m_train;
+	holding.holdText = "Holding for Q1-1 (5 transferring passengers)";
+	const FollowAvailability off = followAvailability(runOf(holding, 1550));
+	QCOMPARE(off.phase, FollowPhase::Running);
+	QCOMPARE(off.statusClause, "Rail-1: Holding for Q1-1 (5 transferring passengers)");
+	QCOMPARE(off.statusText, "Rail-1: Holding for Q1-1 (5 transferring passengers).");
+	const FollowAvailability on = followAvailability(withFollow(runOf(holding, 1550), true));
+	QCOMPARE(on.statusClause, "Following Rail-1: Holding for Q1-1 (5 transferring passengers)");
+	QCOMPARE(on.statusText, "Rail-1: Holding for Q1-1 (5 transferring passengers). The view follows it.");
 	QVERIFY(on.canAct);
 }
 

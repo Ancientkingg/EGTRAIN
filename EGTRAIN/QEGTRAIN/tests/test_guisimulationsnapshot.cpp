@@ -109,6 +109,8 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		train.speedKmh = 0.25 * t + n;
 		train.currentOnboardPassengers = (t * 7 + n) % 40;
 		train.maxOnboardPassengers = 200 + n;
+		if (n == 0 && step % 4 == 1)
+			train.holdText = "Holding for train " + std::to_string(step % 8);
 		if (n % 3 != 1 || t >= 100) {
 			train.routeAxisPosition = 1.5 * t + n;
 			for (int wagon = 0; wagon <= train.wagonCount; ++wagon) {

@@ -107,6 +107,8 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-cancel-from-b` | a measure cancels `Q1` from B at 500 s, while it runs from P to B; `Q1` dwells at B from 622 s and leaves the network there at 683 s. `x2` (B to C) waits for `Q1` and boards `Q2`, which stands at B, when the measure takes effect; `x3` appears at B while `Q1` dwells there and takes `Q2` at once; `x1` (P to C) is set down at B when `Q1` leaves and takes `Q2`; `x4` (P to B) rides `Q1` as planned |
 | `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, and `z2` (B to C) takes `Q2` instead of `Q1` |
 | `pax-platform-limit` | station `P` has a small platform of capacity 2 (3 m by 2 m) with `passenger_platform_capacity_limit` on; five passengers (`h1` to `h5`, P to B) appear before `Q1` arrives, so `h1` and `h2` enter the platform while `h3` to `h5` wait at the station entrance in FIFO order and are admitted as room opens while `Q1` boards |
+| `pax-hold-connection` | `pax-live-missed` with `connection_holding` on for one passenger and up to 300 s: `Q1` reaches B at 954 s and `t1` walks to `Platform_4` until 1045 s, so `Q3`, due to leave at 961 s, holds the connection, `t1` boards it at 1045 s and `Q3` leaves at 1046 s after a hold of 85 s. `Q3` reaches C 85 s later than in `pax-live-missed`, and `t1` misses no connection |
+| `pax-hold-late-feeder` | as `pax-hold-connection`, with `Q1` held at P until 800 s, so that it is still on its way to B when `Q3` is due to leave: `Q3` holds for it from 961 s on its predicted arrival, `Q1` reaches B at 1016 s, `t1` boards `Q3` at 1107 s and `Q3` leaves at 1108 s after a hold of 147 s |
 | `entrance-delay-f2-level-0` | trains `F1` and `F2` with an entrance delay of 120 s for `F2` at A, its first stop; a train is not held at the stop where it begins its route, so every simulated time equals `follow-level-0` and only the planned departure of `F2` at A moves, from 180 s to 300 s |
 | `breakdown-f1-level-0` | the same trains with a breakdown of `F1` from 200 s that caps its speed at 40 km/h until the end of its route; `F1` reaches C late and `F2`, held behind it, has not reached C when the run ends at 1500 s |
 | `breakdown-line-speed-level-0`, `-3`, `-4` | trains `F1` and `F2` with a breakdown of `F1` from 240 s to 600 s, which finds it at line speed 475 m before the end of `2-B0`; `F1` brakes on its braking curve and stands from 283 s at 6273 m, in `3-B0`, 273 m past the signal at 6 km, until 600 s, and `F2` waits behind it: at level 0 at the end of `2-B0`, at levels 3 and 4 50 m behind its tail. At level 4 `F2` follows `F1` coupled when both start again, loses its coupling while they speed up and stops 50 m behind `F1` at B before it calls there |
@@ -349,7 +351,12 @@ not change the golden files. Every case checks instead that the number of
 event sequence of chosen passengers of the passenger cases, through a refusal,
 a missed train and a missed connection, a change of trains, a switch to an
 earlier plan, a breakdown, a cancelled service, a wait at the entrance of a full
-platform and a journey without a route.
+platform, a journey without a route and a held connection. Two cases run only
+there, without a golden file: `pax-hold-late-threshold` is `pax-hold-connection`
+with a late threshold of 60 s, which `Q3` passes while `t1` still walks to it,
+and `pax-hold-late-train` has a late threshold of 30 s and `Q1` held at P until
+784 s, so that `Q3` is late when `t1` alights from `Q1`. In both `t1` keeps its
+plan and boards the held `Q3`.
 
 Passenger traces store the first snapshot and print only later changes, in step
 order. Passenger windows have equal ends, so no golden depends on the seed.

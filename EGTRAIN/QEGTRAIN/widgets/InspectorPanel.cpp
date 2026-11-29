@@ -212,6 +212,10 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	trainFormLayout->addRow("Type", m_trainTypeText);
 	trainFormLayout->addRow("Length (m)", m_trainLengthText);
 	trainFormLayout->addRow("Wagons", m_trainWagonsText);
+	m_trainHoldText = new QLabel(m_trainInfoWidget);
+	m_trainHoldText->setTextFormat(Qt::PlainText);
+	m_trainHoldText->setWordWrap(true);
+	trainFormLayout->addRow(m_trainHoldText);
 	m_trainInfoWidget->setLayout(trainFormLayout);
 
 	// The button under the form of a signal or a train that adds an incident for it.
@@ -292,6 +296,15 @@ void InspectorPanel::clearSelectedStation() {
 
 void InspectorPanel::clearSelectedTrain() {
 	m_selectedTrainIndex = -1;
+}
+
+void InspectorPanel::refreshTrainHold() {
+	if (m_selectedTrainIndex < 0)
+		return;
+	const TrainItemGroup* train = m_presenter->trainGroup(m_selectedTrainIndex);
+	const QString reason = train ? QString::fromStdString(train->holdText) : QString();
+	m_trainHoldText->setText(reason);
+	m_trainHoldText->setVisible(!reason.isEmpty());
 }
 
 void InspectorPanel::refreshInspectedSignal() {
@@ -755,6 +768,7 @@ void InspectorPanel::displayTrainDetails(TrainBodyItem* trainItem, bool changeFo
 		return;
 	handleCloseInfoDockWidget();
 	m_selectedTrainIndex = trainItem->index;
+	refreshTrainHold();
 	m_trainNameText->setText(QString::fromStdString(followTrainName(groupItem->trainDescription, groupItem->index)));
 	m_trainIDText->setText(QString::fromStdString(toStringPrecision(groupItem->trainId, 0)));
 	m_trainTypeText->setText(QString::fromStdString(groupItem->trainType));

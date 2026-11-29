@@ -7,6 +7,7 @@
 
 #include <QTest>
 
+#include <list>
 #include <string>
 #include <thread>
 #include <vector>
@@ -63,6 +64,90 @@ SimulationRun twoTrains() {
 	return run;
 }
 
+// Train s-1 of the run stands at B, on platform B.1, from step 100, with its dwell of 30 s over and its planned departure at 140 s,
+// so that it leaves at 141 s unless something holds it. Train s-2 runs.
+void standAtB(SimulationRun& run) {
+	Train& standing = run.trains[0];
+	leftStopsBefore(standing, 1);
+	standing.StoppedForServiceStop = true;
+	standing.CurrentServiceStop = "B";
+	Node& node = standing.Stations[1];
+	node.stationPlatformId = "B.1";
+	node.StepStopped = 41;
+	node.StopTime = 30;
+	standing.stop = 100;
+	standing.ScheduledDepartures[1] = 140;
+	run.trains[1].CanEnter = true;
+}
+
+// A passenger of journey j who changes at B from train s-2 to train s-1: on board of s-2, or, with `walkingUntil` at 0 or more,
+// alighted from it and walking to platform B.1 until that second of the day.
+Passenger transferring(const std::string& id, int walkingUntil = -1) {
+	Passenger passenger;
+	passenger.ID = id;
+	passenger.IsIntheNetwork = true;
+	passenger.current_JourneyID = "j";
+	passenger.current_TripID = walkingUntil < 0 ? "j.1" : "j.2";
+	Journey journey;
+	journey.ID = "j";
+	Trip ride;
+	ride.TripID = "j.1";
+	ride.Dep_Station_ID = "A";
+	ride.Arr_Station_ID = "B";
+	ride.TrainServiceDescription = "s-2";
+	ride.IsTripStarted = true;
+	Trip change;
+	change.TripID = "j.2";
+	change.Dep_Station_ID = "B";
+	change.Dep_Station_Platform_ID = "B.1";
+	change.Arr_Station_ID = "C";
+	change.TrainServiceDescription = "s-1";
+	if (walkingUntil < 0) {
+		passenger.CurrentStatus = PassengerStatus::OnBoard;
+		passenger.Current_Train_Boarded = "s-2";
+		passenger.Current_Arrival_Station = "B";
+	} else {
+		ride.IsTripCompleted = true;
+		change.IsTripStarted = true;
+		change.Actual_Departure_Time = walkingUntil;
+		passenger.CurrentStatus = PassengerStatus::OnPlatform;
+		passenger.Current_WaitingStationID = "B";
+		passenger.Current_WaitingStationPlatformID = "B.1";
+		passenger.Current_Train_To_Wait = "s-1";
+		passenger.Current_Arrival_Station = "C";
+	}
+	journey.Trips = {ride, change};
+	passenger.Journeys = {journey};
+	return passenger;
+}
+
+// Turns the connection holding of the run on, for one transferring passenger and up to 60 s, and registers its passengers.
+void holdConnectionsFor(SimulationRun& run, std::list<Passenger> passengers) {
+	run.settings.connectionHolding = true;
+	run.settings.connectionHoldMaxSeconds = 60;
+	run.settings.connectionHoldMinPassengers = 1;
+	run.settings.startingSimulationTime = 0;
+	run.passengers = std::move(passengers);
+	run.numPassengers = static_cast<int>(run.passengers.size());
+	run.passengerFlow.build(run.passengers);
+}
+
+// A connection hold of train s-1 at B for s-2 that takes effect at step 141.
+DispatchMeasure holdAtB() {
+	DispatchMeasure measure;
+	measure.id = "hold-1";
+	measure.type = MeasureType::HoldConnection;
+	measure.serviceId = "s";
+	measure.occurrence = 1;
+	measure.fromStation = "B";
+	measure.feederTrain = "s-2";
+	measure.holdSeconds = 60;
+	measure.transferringPassengers = {0};
+	measure.timeSeconds = 141;
+	measure.source = MeasureSource::Automatic;
+	return measure;
+}
+
 } // namespace
 
 class TestDispatchMeasures : public QObject {
@@ -83,6 +168,17 @@ private slots:
 	void stopThatCannotEndTheRunGivesTheNextStop();
 	void onlyEffectsThatChangeATrainCount();
 	void closedQueueRefusesMeasures();
+	void holdKeepsATrainThatStandsAtTheStation();
+	void holdWaitsForAPassengerWhoWalksToTheTrain();
+	void holdNeedsEnoughTransferringPassengers();
+	void holdUsesFeederArrivalAtWindowBoundary();
+	void holdEndsAtTheLongestWait();
+	void holdEndsWhenThePassengersHaveBoarded();
+	void holdIsListedWithItsFeederAndCounted();
+	void holdEndsWhenTheFeederNoLongerCallsThere();
+	void holdWaitsOnlyForWalksThatEndInTime();
+	void holdNeedsRoomOnTheTrain();
+	void holdOfATrainThatLeavesTheNetworkCountsToThatStep();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -328,6 +424,196 @@ void TestDispatchMeasures::closedQueueRefusesMeasures() {
 	// The next run opens it again, empty.
 	queue.open();
 	QVERIFY(queue.take().empty());
+}
+
+// A hold keeps a train that stands at its station there and counts as its dwell; a train elsewhere is not held.
+void TestDispatchMeasures::holdKeepsATrainThatStandsAtTheStation() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	QVERIFY(!run.trains[0].dwellsAtServiceStop(140));
+	const AppliedMeasure applied = applyMeasure(run, holdAtB(), 141);
+	QVERIFY(applied.effects[0].outcome == MeasureOutcome::Held);
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	QCOMPARE(run.trains[0].connectionHeldStop, 1);
+	QVERIFY(run.trains[0].dwellsAtServiceStop(140));
+	QCOMPARE(measureEffectText(applied.effects[0]), std::string("waits at B"));
+	QVERIFY(measureChangedTrain(applied.effects[0]));
+	DispatchMeasure elsewhere = holdAtB();
+	elsewhere.occurrence = 2;
+	const AppliedMeasure missed = applyMeasure(run, elsewhere, 141);
+	QVERIFY(missed.effects[0].outcome == MeasureOutcome::NotStanding);
+	QCOMPARE(run.trains[1].connectionHold, -1);
+	QCOMPARE(measureEffectText(missed.effects[0]), std::string("did not stand at B"));
+	QVERIFY(!measureChangedTrain(missed.effects[0]));
+}
+
+// A train that is due to leave waits for a passenger who has alighted from the feeder and walks to it, when the walk ends within
+// the longest hold.
+void TestDispatchMeasures::holdWaitsForAPassengerWhoWalksToTheTrain() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("late", 201), transferring("walker", 170)});
+	holdConnections(run, 140);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	const AppliedMeasure& applied = run.appliedMeasures[0];
+	QVERIFY(applied.measure.type == MeasureType::HoldConnection);
+	QVERIFY(applied.measure.source == MeasureSource::Automatic);
+	QCOMPARE(applied.measure.id, std::string("hold-1"));
+	QCOMPARE(applied.measure.feederTrain, std::string("s-2"));
+	QCOMPARE(applied.measure.fromStation, std::string("B"));
+	QCOMPARE(applied.measure.holdSeconds, 60);
+	QCOMPARE(applied.step, 141);
+	// The walk of the first ends after 140 + 60 s, too late to count.
+	QCOMPARE(applied.measure.transferringPassengers, std::vector<int>{1});
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	QCOMPARE(connectionHoldText(applied), std::string("Holding for s-2 (1 transferring passenger)"));
+}
+
+// Fewer transferring passengers than the setting asks for hold nothing, and nor does a setting that is off.
+void TestDispatchMeasures::holdNeedsEnoughTransferringPassengers() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("walker", 170)});
+	run.settings.connectionHoldMinPassengers = 2;
+	holdConnections(run, 140);
+	QVERIFY(run.appliedMeasures.empty());
+	run.settings.connectionHoldMinPassengers = 1;
+	run.settings.connectionHolding = false;
+	holdConnections(run, 140);
+	QVERIFY(run.appliedMeasures.empty());
+	QCOMPARE(run.trains[0].connectionHold, -1);
+}
+
+// Departure is due at 141. The feeder arrives at the 201 s deadline, and the walk takes another 90 s.
+void TestDispatchMeasures::holdUsesFeederArrivalAtWindowBoundary() {
+	for (int arrival : {201, 202}) {
+		SimulationRun run = twoTrains();
+		standAtB(run);
+		holdConnectionsFor(run, {transferring("rider")});
+		Train& feeder = run.trains[1];
+		leftStopsBefore(feeder, 1);
+		feeder.ScheduledArrivals[1] = arrival;
+		feeder.stationPlatformNumber[1] = 1;
+		run.trains[0].stationPlatformNumber[1] = 4;
+		holdConnections(run, 140);
+		QCOMPARE(run.appliedMeasures.size(), arrival == 201 ? std::size_t{1} : std::size_t{0});
+	}
+}
+
+// A transferring passenger who is still on board of the feeder keeps the train until the longest wait is reached.
+void TestDispatchMeasures::holdEndsAtTheLongestWait() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("rider")});
+	leftStopsBefore(run.trains[1], 1);
+	run.trains[1].ScheduledArrivals[1] = 190;
+	applyMeasure(run, holdAtB(), 141);
+	holdConnections(run, 199);
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, -1);
+	holdConnections(run, 200);
+	QCOMPARE(run.trains[0].connectionHold, -1);
+	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 60);
+	QCOMPARE(run.appliedMeasures[0].effects[0].boardedPassengers, 0);
+	QVERIFY(!run.trains[0].dwellsAtServiceStop(200));
+	// The train holds a connection once at a stop.
+	holdConnections(run, 201);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+}
+
+// The hold ends at the first step after which none of the transferring passengers is on the way, and counts those who boarded.
+void TestDispatchMeasures::holdEndsWhenThePassengersHaveBoarded() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("walker", 170)});
+	applyMeasure(run, holdAtB(), 141);
+	holdConnections(run, 160);
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	// The passenger boards s-1 at 170 s.
+	Passenger& walker = run.passengers.front();
+	walker.CurrentStatus = PassengerStatus::OnBoard;
+	walker.Current_Train_Boarded = "s-1";
+	walker.Current_WaitingStationID = walker.Current_WaitingStationPlatformID = walker.Current_Train_To_Wait = kNoneId;
+	walker.Journeys.front().Trips.back().Actual_Boarding_Time = 170;
+	run.passengerFlow.build(run.passengers);
+	holdConnections(run, 170);
+	QCOMPARE(run.trains[0].connectionHold, -1);
+	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 30);
+	QCOMPARE(run.appliedMeasures[0].effects[0].boardedPassengers, 1);
+	QCOMPARE(measureEffectText(run.appliedMeasures[0].effects[0]), std::string("waited at B for 30 s, 1 boarded"));
+}
+
+// The results list a hold with its feeder, and count the connections held and the passengers who made them.
+void TestDispatchMeasures::holdIsListedWithItsFeederAndCounted() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	AppliedMeasure applied = applyMeasure(run, holdAtB(), 141);
+	applied.measure.transferringPassengers = {0, 1};
+	applied.effects[0].heldSeconds = 84;
+	applied.effects[0].boardedPassengers = 2;
+	QCOMPARE(appliedMeasureText(applied, 8 * 3600),
+		std::string("08:02:21 hold-1 (automatic): s-1 holds the connection from s-2 (2 transferring passengers): waited at B for 84 s, 2 boarded"));
+	AppliedMeasure cancelled = applyMeasure(run, cancel("m", "C", 2), 150);
+	const ConnectionHoldCount count = countConnectionHolds({applied, cancelled, applied});
+	QCOMPARE(count.held, 2);
+	QCOMPARE(count.passengers, 4);
+}
+
+// A measure that ends the run of the feeder before the station ends the hold: its riders no longer arrive there.
+void TestDispatchMeasures::holdEndsWhenTheFeederNoLongerCallsThere() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("rider")});
+	leftStopsBefore(run.trains[1], 1);
+	run.trains[1].ScheduledArrivals[1] = 190;
+	applyMeasure(run, holdAtB(), 141);
+	holdConnections(run, 150);
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	run.trains[1].runEndStop = 0;
+	holdConnections(run, 160);
+	QCOMPARE(run.trains[0].connectionHold, -1);
+	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 20);
+}
+
+// The hold of 60 s from step 141 keeps the train for a walk that ends before 201 s, and not for one that ends later.
+void TestDispatchMeasures::holdWaitsOnlyForWalksThatEndInTime() {
+	for (int walkingUntil : {200, 201}) {
+		SimulationRun run = twoTrains();
+		standAtB(run);
+		holdConnectionsFor(run, {transferring("walker", walkingUntil)});
+		applyMeasure(run, holdAtB(), 141);
+		holdConnections(run, 150);
+		QCOMPARE(run.trains[0].connectionHold, walkingUntil == 200 ? 0 : -1);
+	}
+}
+
+// A train holds only for transferring passengers who fit on it.
+void TestDispatchMeasures::holdNeedsRoomOnTheTrain() {
+	for (int onBoard : {10, 9, 8}) {
+		SimulationRun run = twoTrains();
+		standAtB(run);
+		holdConnectionsFor(run, {transferring("first", 170), transferring("second", 180)});
+		run.settings.connectionHoldMinPassengers = 2;
+		run.trains[0].MAX_OnBoard_Passengers = 10;
+		run.trains[0].Current_OnBoard_Passengers = onBoard;
+		holdConnections(run, 140);
+		QCOMPARE(run.appliedMeasures.size(), onBoard == 8 ? std::size_t{1} : std::size_t{0});
+	}
+}
+
+// A held train that leaves the network at the held stop in step 160 (a measure ended its run there) stood held from step 141 to
+// step 159.
+void TestDispatchMeasures::holdOfATrainThatLeavesTheNetworkCountsToThatStep() {
+	SimulationRun run = twoTrains();
+	standAtB(run);
+	holdConnectionsFor(run, {transferring("walker", 190)});
+	applyMeasure(run, holdAtB(), 141);
+	holdConnections(run, 150);
+	QCOMPARE(run.trains[0].connectionHold, 0);
+	run.trains[0].OutOfSimulation = true;
+	holdConnections(run, 160);
+	QCOMPARE(run.trains[0].connectionHold, -1);
+	QCOMPARE(run.appliedMeasures[0].effects[0].heldSeconds, 19);
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

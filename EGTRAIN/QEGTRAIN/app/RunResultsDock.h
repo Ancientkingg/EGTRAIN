@@ -84,7 +84,8 @@ public:
 	QPushButton* compareDelayButton() const { return m_compareDelayButton; }
 	/// The button that compares the passengers of the completed run with the baseline; hidden when the run had no passengers.
 	QPushButton* comparePassengersButton() const { return m_comparePassengersButton; }
-	/// The dispatching measures that the completed run applied, one line each (appliedMeasureText); hidden without any.
+	/// The dispatching measures that the completed run applied, one line each (appliedMeasureText), after a line with the connections
+	/// held when connection holding was enabled; hidden without any.
 	QLabel* measuresLabel() const { return m_measuresLabel; }
 	/// The button that adds the measures taken by hand during the run to the scenario of the run.
 	QPushButton* saveMeasuresButton() const { return m_saveMeasuresButton; }

@@ -54,6 +54,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.compatibility.schema",
 		"scene.composition.empty",
 		"scene.connection.speed.invalid",
+		"scene.connection_hold.invalid",
 		"scene.delay.invalid",
 		"scene.demand.count",
 		"scene.demand.duplicate_cell",

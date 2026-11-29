@@ -976,6 +976,9 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	stagedParameters.passengerPlatformCapacityLimit = scene.settings.passengerPlatformCapacityLimit;
 	if (!stagedParameters.passengerHistoryOverride)
 		stagedParameters.passengerHistory = scene.settings.passengerHistory != "off";
+	stagedParameters.connectionHolding = scene.settings.connectionHolding;
+	stagedParameters.connectionHoldMaxSeconds = std::clamp(scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
+	stagedParameters.connectionHoldMinPassengers = std::clamp(scene.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers);
 	stagedParameters.passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	if (scene.settings.passengerDwellCoefficients && scene.settings.passengerDwellCoefficients->size() == kPassengerDwellCoefficientCount)
 		std::copy_n(scene.settings.passengerDwellCoefficients->begin(), kPassengerDwellCoefficientCount,

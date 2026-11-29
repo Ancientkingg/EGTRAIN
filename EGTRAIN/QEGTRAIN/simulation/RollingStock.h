@@ -375,6 +375,14 @@ public:
 	int runEndStop = -1;
 	/// True once the train has left the network at runEndStop (leaveNetworkAtStop). Its blocking times then end when it left.
 	bool leftNetworkAtStop = false;
+	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
+	/// (holdConnections), or -1 while none does. The train does not leave the stop while it is set.
+	int connectionHold = -1;
+	/// The stop (an index of Stations) at which the train was last held for a connection, or -1: a train holds a connection once
+	/// at most at each stop.
+	int connectionHeldStop = -1;
+	/// First step at which dwell and timetable allow departure at this call, or -1 before then.
+	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
 	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop.
 	int entrySection = 0;		  ///< Index in the route of the section of Start_Node_X.
@@ -724,7 +732,8 @@ public:
 	bool needsSingleTrackReservation(double head, double speed, double entry, Section* sections, int count);
 
 	/// True while the train stands at a service stop that it will not leave in step step + 1, because its dwell or its planned
-	/// departure there has not passed. Signals and authorities that may hold it longer are not looked at.
+	/// departure there has not passed or it holds a connection there (connectionHold). Signals and authorities that may hold it
+	/// longer are not looked at.
 	bool dwellsAtServiceStop(int step) const;
 
 	/// True when the train at head (m) and speed (m/s) could pass in its next step the last point where it can still stop at entry

@@ -81,6 +81,12 @@ public:
 	QCheckBox* platformCapacityLimitCheck() const { return m_platformCapacityLimitCheck; }
 	/// The field of the passenger history, On or Off.
 	QComboBox* passengerHistoryCombo() const { return m_passengerHistoryCombo; }
+	/// The check box that lets a train due to leave a stop wait for a late feeder train with transferring passengers.
+	QCheckBox* connectionHoldingCheck() const { return m_connectionHoldingCheck; }
+	/// The field of the longest that a train holds a connection, in seconds, 0 to 3600.
+	QSpinBox* connectionHoldMaxEdit() const { return m_connectionHoldMaxEdit; }
+	/// The field of the fewest transferring passengers for whom a train holds a connection, 1 to 100000.
+	QSpinBox* connectionHoldMinPassengersEdit() const { return m_connectionHoldMinPassengersEdit; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -115,6 +121,12 @@ private:
 	QComboBox* m_demandArrivalsCombo = nullptr;
 	QCheckBox* m_platformCapacityLimitCheck = nullptr;
 	QComboBox* m_passengerHistoryCombo = nullptr;
+	/// Enables connection holding for this case.
+	QCheckBox* m_connectionHoldingCheck = nullptr;
+	/// Maximum wait in seconds.
+	QSpinBox* m_connectionHoldMaxEdit = nullptr;
+	/// Minimum number of transfers from one feeder.
+	QSpinBox* m_connectionHoldMinPassengersEdit = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H

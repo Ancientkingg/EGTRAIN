@@ -22,7 +22,7 @@ A tooltip names the shortcut of its button as the platform writes it, such as Ct
 
 The closed train list ends a name that does not fit its 180 px with an ellipsis; the open list and the tooltip show the whole text.
 
-The status bar shows the zoom of the network view as **Zoom: Fit** for the whole network and as a factor such as **Zoom: 2x** otherwise. The Follow label beside it shows one clause, such as **Rail-1 enters at 08:25:50** or **Following Rail-1**, at most 400 px wide and elided with an ellipsis beyond that; its tooltip gives the whole explanation. The left of the status bar does not repeat that clause: it names a change, such as **Follow off** when Follow switches off, and a run that ends says **Simulation complete**. A message wider than the room left of the fields on the right ends in an ellipsis.
+The status bar shows the zoom of the network view as **Zoom: Fit** for the whole network and as a factor such as **Zoom: 2x** otherwise. The Follow label beside it shows one clause, such as **Rail-1 enters at 08:25:50** or **Following Rail-1**, at most 400 px wide and elided with an ellipsis beyond that; its tooltip gives the whole explanation. A train that holds a connection says why it stands, such as **Rail-1: Holding for Q1-1 (5 transferring passengers)**; the inspector form of the selected train and its passenger callout on the canvas show the same text. The left of the status bar does not repeat that clause: it names a change, such as **Follow off** when Follow switches off, and a run that ends says **Simulation complete**. A message wider than the room left of the fields on the right ends in an ellipsis.
 
 ## Run results header
 

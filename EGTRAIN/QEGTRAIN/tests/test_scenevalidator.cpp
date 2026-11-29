@@ -482,6 +482,10 @@ static const FailureCase kFailureCases[] = {
 		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 3600.0, ""});
 	 },
 		"scene.measure.time", "scenarios[0].measures[0].time_seconds"},
+	{"connection hold measure in a scenario", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::HoldConnection, "service-1", false, 1, 300.0, ""});
+	 },
+		"scene.measure.type", "scenarios[0].measures[0].type"},
 	{"duplicate measure id", [](SceneModel& scene) {
 		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 300.0, ""});
 		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 400.0, "station-2"});
@@ -603,6 +607,7 @@ private slots:
 	void limitsPassengerTransfers();
 	void limitsPassengerWalkingTime();
 	void limitsPassengerLateThreshold();
+	void limitsConnectionHoldSettings();
 	void validatesPassengerDemandArrivals();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
@@ -1187,6 +1192,30 @@ void TestSceneValidator::limitsPassengerLateThreshold() {
 		SceneModel scene = completeScene();
 		scene.settings.passengerLateThresholdSeconds = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other thresholds are rejected");
+	}
+}
+
+void TestSceneValidator::limitsConnectionHoldSettings() {
+	const char* const code = "scene.connection_hold.invalid";
+	for (const int allowed : {0, 180, 3600}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMaxSeconds = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_max_s"), "0 to 3600 s are allowed");
+	}
+	for (const int refused : {-1, 3601}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMaxSeconds = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_max_s"), "other holds are rejected");
+	}
+	for (const int allowed : {1, 5, 100000}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMinPassengers = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "1 to 100000 are allowed");
+	}
+	for (const int refused : {0, 100001}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMinPassengers = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "other counts are rejected");
 	}
 }
 

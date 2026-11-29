@@ -31,6 +31,7 @@ struct CompletedRunSettings {
 	long long startOffsetSeconds = 0;													  ///< Clock time of second 0, in seconds since midnight
 	std::string caseName;																  ///< Name of the scene that was run
 	double passengerOnboardCrowdingThreshold = kDefaultPassengerOnboardCrowdingThreshold; ///< On-board occupancy rate above which a train is crowded
+	bool connectionHolding = false;														  ///< Whether the Run Results dock shows the connection hold totals.
 	bool hasPassengers = false;															  ///< True when the run simulated passengers
 
 	/// Length of the run in seconds.
@@ -136,6 +137,10 @@ struct CompletedRunData {
 	std::vector<std::string> measureLines;
 	/// A measure of the run changed the run of a train (measureChangedTrain), so the run cannot be the delay baseline.
 	bool measuresChangedATrain = false;
+	/// The connections that the connection holding of the run held (countConnectionHolds in simulation/DispatchMeasures.h).
+	int connectionsHeld = 0;
+	/// The transferring passengers who boarded a train that held a connection for them.
+	int connectionHoldPassengers = 0;
 	/// The measures that were taken by hand during the run, as measures of a scenario of the scene that was run
 	/// (byHandSceneMeasures), or null when there were none. Save measures to scenario adds them; any edit of the scene discards
 	/// the results first. The list is shared, so that this header needs no scene header, which the files that include it after

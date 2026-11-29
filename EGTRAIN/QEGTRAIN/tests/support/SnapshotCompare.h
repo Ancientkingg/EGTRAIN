@@ -32,10 +32,10 @@ inline std::vector<std::tuple<int, double>> arcFields(const std::vector<GuiOccup
 /// The fields of a train, in declaration order.
 inline auto fields(const GuiTrainState& v) {
 	const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount, length,
-		departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, wagonHeadPositions,
-		wagonTailPositions, occupiedArcs] = v;
+		departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
+		wagonHeadPositions, wagonTailPositions, occupiedArcs] = v;
 	return std::make_tuple(index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount,
-		length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers,
+		length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
 		wagonHeadPositions, wagonTailPositions, arcFields(occupiedArcs));
 }
 
@@ -112,9 +112,9 @@ namespace snapshot_compare_detail {
 // The names of the fields of fields(), for the message of firstSnapshotDifference. A count that does not match the tuple
 // stops the build.
 inline const std::array<const char*, 2> arcNames{"trackId", "startX"};
-inline const std::array<const char*, 20> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
+inline const std::array<const char*, 21> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
 	"routeIndex", "reversedDirection", "wagonCount", "length", "departureTime", "outOfSimulation", "routeAxisPosition", "speedKmh",
-	"currentOnboardPassengers", "maxOnboardPassengers", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
+	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
 inline const std::array<const char*, 5> signalNames{"sectionId", "code", "reversedDirection", "level", "failed"};
 inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "blocked"};
 inline const std::array<const char*, 7> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "passengers", "destinations"};

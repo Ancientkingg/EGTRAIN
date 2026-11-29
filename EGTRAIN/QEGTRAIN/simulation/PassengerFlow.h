@@ -112,6 +112,8 @@ public:
 	std::vector<int> waitingAt(int platform) const;
 	/// The places of the passengers on board of the train, in list order. The flow keeps them.
 	std::vector<int> onBoard(const std::string& train) const;
+	/// Places of the passengers on this train whose current leg ends at the station.
+	std::vector<int> onBoardArrivingAt(const std::string& train, const std::string& station) const;
 	/// Removes every passenger on board of the train from the flow and returns their places in list order, like
 	/// takeOnBoardArrivingAt for all stations.
 	std::vector<int> takeAllOnBoard(const std::string& train);

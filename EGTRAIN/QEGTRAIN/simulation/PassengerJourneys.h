@@ -179,6 +179,10 @@ public:
 	/// one; the caller counts them with the passengers who alight at this call.
 	int offerEarlierPlansOnBoard(SimulationRun& run, PassengerFlow& flow, int train, int t);
 
+	/// Predicted arrival in seconds since midnight at the next served call at this station, using all known delay.
+	/// Returns a negative time when the train has no timed arrival there.
+	double predictedArrival(const SimulationRun& run, int train, const std::string& station, int elapsed);
+
 private:
 	struct Watch {
 		int firstStop = 0; ///< advanceFirstStop of the train.
@@ -267,10 +271,12 @@ private:
 	/// arrival station that has an arrival, at TrainState::alightingTime: the rules of a search, which also cover a trip that boards
 	/// where the timetable has no departure. passenger_routing::kUnreached when a train cannot be boarded in time or does not call
 	/// where the trip says; below 0 when the trip leaves the train only where it has no arrival, so that the time is not known.
-	/// With onBoardAt at least 0 the passenger is on board of the train of the first trip, which stands at that stop, and stays on
-	/// it from there.
+	/// `passenger` is the place of the passenger in SimulationRun::passengerFlow (Passenger::ListIndex): a train that holds a
+	/// connection for the passenger at a call can be boarded there until the hold ends (connectionHoldBoardingDeadline), whatever
+	/// its predicted departure. With onBoardAt at least 0 the passenger is on board of the train of the first trip, which stands
+	/// at that stop, and stays on it from there.
 	double tripsArrival(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
-		const std::string& platformId, int onBoardAt = -1) const;
+		const std::string& platformId, int passenger, int onBoardAt = -1) const;
 
 	std::unique_ptr<passenger_routing::Router> router_;
 	std::unordered_map<std::string, int> stationIndices_;

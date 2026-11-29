@@ -14,6 +14,8 @@ class Train;
 enum class MeasureSource {
 	Scenario, ///< The measures of the scenario of the run.
 	ByHand,	  ///< A dispatcher took it during the run.
+	/// A dispatching strategy of the run took it, such as the connection holding (holdConnections).
+	Automatic,
 };
 
 /// A dispatching measure as the run applies it. The operations builder makes one of each measure of the scenario; a dispatcher, or
@@ -24,7 +26,14 @@ struct DispatchMeasure {
 	std::string serviceId;						   ///< The scene service that it cancels.
 	int occurrence = 0;							   ///< The 1-based occurrence of the service that it cancels; 0 for every occurrence.
 	/// The station, by its name in the run (Node::stationName), from which the service is cancelled; empty to cancel it completely.
+	/// For a connection hold, the station where the train waits.
 	std::string fromStation;
+	/// A connection hold: the train (Train::trainDescription) whose transferring passengers the train waits for.
+	std::string feederTrain;
+	/// A connection hold: the longest that the train waits, in seconds from the step at which the measure takes effect.
+	int holdSeconds = 0;
+	/// Places in PassengerFlow of the passengers for whom the train waits.
+	std::vector<int> transferringPassengers;
 	double timeSeconds = 0.0;						///< When the measure takes effect, in seconds from the start of the run.
 	MeasureSource source = MeasureSource::Scenario; ///< Where the measure comes from.
 };
@@ -39,14 +48,22 @@ enum class MeasureOutcome {
 	NoStopLeft,			///< The train has no stop left where it could end its run, so it runs on to the end of its route.
 	AlreadyLeft,		///< The train had already left the network.
 	AlreadyEndsEarlier, ///< An earlier measure already ends the run of the train at or before this station.
+	Held,				///< A connection hold keeps the train at the station.
+	NotStanding,		///< The train did not stand at the station of a connection hold, so nothing held it.
 };
 
 /// The effect of a measure on one train.
 struct MeasureEffect {
 	std::string trainDescription;						  ///< The train (Train::trainDescription).
 	MeasureOutcome outcome = MeasureOutcome::AlreadyLeft; ///< What the measure did to it.
-	/// The station (Node::stationName) where the train ends its run; empty when it does not enter or nothing changed.
+	/// The station (Node::stationName) where the train ends its run; empty when it does not enter or nothing changed. For a
+	/// connection hold, the station where the train waits.
 	std::string endStation;
+	/// A connection hold: the seconds for which it kept the train, from the step at which it took effect to the step at which the
+	/// train could leave; -1 while it holds.
+	int heldSeconds = -1;
+	/// A connection hold: the transferring passengers of the feeder train who boarded the train at the station while it waited.
+	int boardedPassengers = 0;
 };
 
 /// A measure that the run applied.
@@ -63,9 +80,36 @@ struct AppliedMeasure {
 /// the train runs there as timetabled, dwells and leaves the network, and it does not call at the later stops. A train that has
 /// not entered the network does not enter when the service is cancelled completely or from its first stop. A complete
 /// cancellation of a train that runs ends it at its next stop, the one where it stands included; so does a cancellation from a
-/// station that is behind the train. A train that already ends its run earlier keeps that end. The record that it returns is valid
-/// until the next measure is applied.
+/// station that is behind the train. A train that already ends its run earlier keeps that end. A connection hold keeps the train of
+/// the service and occurrence at the station where it stands (Train::connectionHold) until holdConnections releases it; a train
+/// that does not stand at that station is not held. The record that it returns is valid until the next measure is applied.
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t);
+
+/// After boarding at step t, hold departing trains for transfers from a feeder due within the remaining wait, when at least the
+/// minimum number of passengers fit on the train. Each train holds at most once per call. The hold ends when the passengers
+/// board, finish walking or change plans, when the feeder is no longer predicted at the station before the hold ends and no
+/// walk ends before it, or when the wait measured from the first possible departure reaches the case maximum.
+void holdConnections(SimulationRun& run, int t);
+
+/// The latest time of day at which the passenger at `passenger` in SimulationRun::passengerFlow can reach the platform of the
+/// train at its stop `stop` and still board it because the train holds a connection there for that passenger
+/// (DispatchMeasure::transferringPassengers): the last step of the hold. Below 0 when the train holds no connection there for the
+/// passenger.
+double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& train, int stop, int passenger);
+
+/// The connections that the holds of a run kept and the transferring passengers who made them: the measures whose effect was
+/// MeasureOutcome::Held, and the sum of their MeasureEffect::boardedPassengers.
+struct ConnectionHoldCount {
+	int held = 0;		///< The connections held.
+	int passengers = 0; ///< The transferring passengers who boarded a held train.
+};
+
+/// Counts the connection holds of the applied measures of a run.
+ConnectionHoldCount countConnectionHolds(const std::vector<AppliedMeasure>& applied);
+
+/// The text that the status and the train shown on the canvas give a train that the record holds, such as
+/// "Holding for Q1-1 (5 transferring passengers)".
+std::string connectionHoldText(const AppliedMeasure& applied);
 
 /// Applies the measures of SimulationRun::measures that take effect at step t and have not been applied: those whose time is t
 /// seconds or less, in the order of their times. The run calls it at the start of every step.
@@ -80,7 +124,8 @@ bool measureChangedTrain(const MeasureEffect& effect);
 
 /// The line of the results about an applied measure: the clock time at which it took effect, with second 0 of the run at
 /// startOffsetSeconds after midnight, its id, where it came from and its effect on each train, such as
-/// "08:10:00 cancel-q1 (scenario): Q1-1 ends at B".
+/// "08:10:00 cancel-q1 (scenario): Q1-1 ends at B", or for a connection hold
+/// "08:16:01 hold-1 (automatic): Q3-1 holds the connection from Q1-1 (1 transferring passenger): waited at B for 84 s, 1 boarded".
 std::string appliedMeasureText(const AppliedMeasure& applied, long long startOffsetSeconds);
 
 /// Measures that a dispatcher takes by hand while a run goes on, which the thread of the run applies at the top of its next step

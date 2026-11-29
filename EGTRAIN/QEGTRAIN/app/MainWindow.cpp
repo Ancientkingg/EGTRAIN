@@ -4021,6 +4021,7 @@ void MainWindow::signalsApplied() {
 }
 
 void MainWindow::trainsApplied(bool anyAdded, bool cameraMoved) {
+	m_inspector->refreshTrainHold();
 	if (anyAdded)
 		updateNetworkLegend();
 	// A move of the camera does not refresh the overlays. A pan changes neither the overlays nor their names, which

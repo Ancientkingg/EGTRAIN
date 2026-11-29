@@ -14,6 +14,7 @@ class NodeItem;
 class PassengerItem;
 class QGraphicsItem;
 class QGraphicsScene;
+class QLabel;
 class QLineEdit;
 class QMainWindow;
 class QPlainTextEdit;
@@ -98,6 +99,8 @@ public:
 
 	/// Shows the aspect and the signals at the location again for the signal that is shown, when they changed.
 	void refreshInspectedSignal();
+	/// Shows the connection hold of the selected train for the displayed step.
+	void refreshTrainHold();
 
 	/// Closes the context menu of the scene and, when the canvas shows the track preview, the form of the preview, and
 	/// empties its fields.
@@ -202,6 +205,8 @@ private:
 	QLineEdit* m_trainIDText = nullptr;
 	QLineEdit* m_trainTypeText = nullptr;
 	QLineEdit* m_trainLengthText = nullptr;
+	/// Reason the selected train is waiting at this step.
+	QLabel* m_trainHoldText = nullptr;
 	QLineEdit* m_trainWagonsText = nullptr;
 	QPushButton* m_incidentButton = nullptr;
 	QPushButton* m_cancelServiceButton = nullptr;

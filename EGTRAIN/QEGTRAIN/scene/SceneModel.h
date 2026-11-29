@@ -58,6 +58,14 @@ inline constexpr double kDefaultEndOfAuthorityMarginM = 50.0;
 inline constexpr double kMinEndOfAuthorityMarginM = 1.0;
 /// The largest value of simulation_settings.end_of_authority_margin_m.
 inline constexpr double kMaxEndOfAuthorityMarginM = 500.0;
+/// The longest wait in seconds of a train that holds a connection when the scene gives no value.
+inline constexpr int kDefaultConnectionHoldMaxSeconds = 180;
+/// The largest value of simulation_settings.connection_hold_max_s.
+inline constexpr int kMaxConnectionHoldMaxSeconds = 3600;
+/// The fewest transferring passengers for whom a train holds a connection when the scene gives no value.
+inline constexpr int kDefaultConnectionHoldMinPassengers = 5;
+/// The largest value of simulation_settings.connection_hold_min_passengers.
+inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
 /// The arrival pattern of demand passengers when the scene gives no value ("even").
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
@@ -85,6 +93,13 @@ struct SceneSimulationSettings {
 	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
+	/// Whether a train that is due to leave a stop waits for a late feeder train that brings passengers who change to it there
+	/// (connection_holding). Off by default; the scene file holds it only when on.
+	bool connectionHolding = false;
+	/// Maximum wait in seconds (connection_hold_max_s, 0 to 3600). Written when connection holding is on.
+	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
+	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
+	int connectionHoldMinPassengers = kDefaultConnectionHoldMinPassengers;
 	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
 	/// scene file holds it only when it differs from the default.
 	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;
@@ -415,12 +430,16 @@ struct SceneIncident {
 /// The kind of a dispatching measure: an answer to a disruption that helps the timetable recover, not a disruption itself.
 enum class MeasureType {
 	CancelService, ///< Cancels a service from a time, completely or from a station on; spelt "cancel_service".
+	/// Holds a train at a stop for the passengers of a late feeder train who change to it there; spelt "hold_connection". Only
+	/// the connection holding of a run takes it, so scene files do not hold it.
+	HoldConnection,
 };
 
-/// The spelling of a measure type in scene files: "cancel_service".
+/// The spelling of a measure type: "cancel_service" or "hold_connection".
 const char* measureTypeName(MeasureType type);
 
-/// Reads the spelling of a measure type into type. False, with type unchanged, for any other text.
+/// Reads the spelling of a measure type of a scene file into type: "cancel_service". False, with type unchanged, for any other
+/// text, "hold_connection" included.
 bool measureTypeFromName(const std::string& name, MeasureType& type);
 
 /// A dispatching measure of a scenario, which the run applies at its time. A cancellation ends the run of the train at its call

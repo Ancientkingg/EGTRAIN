@@ -343,6 +343,11 @@ void RunResultsDock::refreshSummary() {
 	}
 
 	QStringList measures;
+	if (completed.settings.connectionHolding)
+		measures << QStringLiteral("Connections held: %1, made by %2 transferring %3")
+						.arg(completed.connectionsHeld)
+						.arg(completed.connectionHoldPassengers)
+						.arg(completed.connectionHoldPassengers == 1 ? QStringLiteral("passenger") : QStringLiteral("passengers"));
 	for (const std::string& line : completed.measureLines)
 		measures << QString::fromStdString(line);
 	m_measuresLabel->setText(measures.join('\n'));

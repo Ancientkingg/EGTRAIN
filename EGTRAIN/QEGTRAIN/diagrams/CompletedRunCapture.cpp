@@ -245,6 +245,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	data.settings.startOffsetSeconds = startOffsetSeconds;
 	data.settings.caseName = provenance.caseName;
 	data.settings.passengerOnboardCrowdingThreshold = run.settings.passengerOnboardCrowdingThreshold;
+	data.settings.connectionHolding = run.settings.connectionHolding;
 	data.settings.hasPassengers = !run.passengers.empty();
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
@@ -271,6 +272,9 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 		data.measuresChangedATrain = data.measuresChangedATrain
 			|| std::any_of(applied.effects.begin(), applied.effects.end(), measureChangedTrain);
 	}
+	const ConnectionHoldCount holds = countConnectionHolds(run.appliedMeasures);
+	data.connectionsHeld = holds.held;
+	data.connectionHoldPassengers = holds.passengers;
 	if (scene) {
 		std::vector<SceneMeasure> byHand = byHandSceneMeasures(*scene, run.appliedMeasures);
 		if (!byHand.empty())
