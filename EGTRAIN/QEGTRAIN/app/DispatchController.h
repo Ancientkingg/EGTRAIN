@@ -10,6 +10,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -33,7 +34,8 @@ struct SimulationRun;
 
 /// The snapshot of a run at a step. It reads the run and changes nothing. The thread that steps the run builds it, and the
 /// window and the live stream see the run through it.
-GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step);
+/// With watchedPassenger, the snapshot holds the events of the passenger with that ID up to the step (GuiWatchedPassenger).
+GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::string& watchedPassenger = {});
 
 /// Prepares a scene into the run of the process and runs it.
 ///
@@ -121,6 +123,17 @@ public:
 	/// route (stopsAhead), from a copy of its stops that prepareScene makes before the run starts, so that the window does not read
 	/// the trains while the run goes on. Empty for an index that the run does not have. Call this on the GUI thread.
 	std::vector<std::string> trainStopsAhead(int trainIndex, double headMetres) const;
+	/// Asks the run for the events of the passenger with this ID: from the next step on, each snapshot holds them
+	/// (GuiSimulationSnapshot::watchedPassenger). The window calls it on the GUI thread while the run goes on, and the thread of
+	/// the run reads it when it builds a snapshot, so that the window never reads the history of a running run. Empty asks for
+	/// none; prepareScene starts each run with none.
+	void watchPassenger(const std::string& id);
+	/// The ID that watchPassenger set last. Any thread may call it.
+	std::string watchedPassenger() const;
+	/// While the run is paused at `step` (the last step it ran), publishes a snapshot of that step again for the window when
+	/// watchPassenger changed the ID since the last snapshot, so that the details of the passenger show without a step. The
+	/// thread of the run calls it while it waits in the pause; it does nothing for a step below 0 or without snapshots.
+	void republishForWatchedPassenger(int step);
 	/// Sets the output folder that prepareScene applies to the run it prepares; empty keeps the folder of initial_variables.
 	/// Call this on the GUI thread; a run keeps the folder it was prepared with.
 	void setNextRunOutputFolder(const std::string& folder) { nextRunOutputFolder_ = folder; }
@@ -185,6 +198,9 @@ private:
 	// The stops of each train of the prepared run, copied by prepareScene for trainStopsAhead.
 	std::vector<std::vector<RunStop>> trainStops_;
 	std::string nextRunOutputFolder_;
+	mutable std::mutex watchMutex_;			///< Guards watchedPassenger_, which the GUI thread sets and the thread of the run reads.
+	std::string watchedPassenger_;			///< The ID that watchPassenger set last.
+	std::atomic<bool> watchChanged_{false}; ///< watchPassenger changed the ID since republishForWatchedPassenger last looked.
 };
 
 /// The controller of the process. SimulationWorker(QObject*) runs it, and main and the window prepare and read their runs with it.

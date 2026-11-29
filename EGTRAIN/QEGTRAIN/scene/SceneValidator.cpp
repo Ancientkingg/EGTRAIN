@@ -818,6 +818,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene", "", "simulation_settings.passenger_demand_arrivals", "",
 			"Use \"even\" or \"random\"");
 	}
+	if (scene.settings.passengerHistory != "on" && scene.settings.passengerHistory != "off") {
+		diagnostics.error("scene.passenger.history.invalid", "The passenger history setting must be \"on\" or \"off\"", "scene.json", "scene", "",
+			"simulation_settings.passenger_history", "", "Use \"on\" or \"off\"");
+	}
 	if (scene.settings.passengerDwellCoefficients) {
 		const std::vector<double>& coefficients = *scene.settings.passengerDwellCoefficients;
 		const bool valid = coefficients.size() == kPassengerDwellCoefficientCount

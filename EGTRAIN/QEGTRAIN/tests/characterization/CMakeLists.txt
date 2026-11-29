@@ -216,6 +216,13 @@ foreach(pair IN LISTS EGTRAIN_CHARACTERIZATION_DELAY_PAIRS)
 	list(APPEND EGTRAIN_CHARACTERIZATION_TESTS characterization_delay_pair_${pair_incident})
 endforeach()
 
+# The events that the passenger history records for chosen passengers of the passenger cases. No expected file; the
+# sequences are in the test.
+add_test(NAME characterization_passenger_events
+	COMMAND test_characterization --fixture ${EGTRAIN_CHARACTERIZATION_FIXTURE} --passenger-events
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+list(APPEND EGTRAIN_CHARACTERIZATION_TESTS characterization_passenger_events)
+
 # The same scene sequence runs in one process, the first case again at the end,
 # and both runs of it must be identical.
 add_test(NAME characterization_repeatable

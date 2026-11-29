@@ -53,6 +53,9 @@ public:
 	/// Whether platform passenger capacity holds arriving passengers at the station entrance
 	/// (simulation_settings.passenger_platform_capacity_limit).
 	bool passengerPlatformCapacityLimit = false;
+	/// Records the events of every passenger and writes PassengerEvents.txt (simulation_settings.passenger_history "on", or
+	/// --passenger-history).
+	bool passengerHistory = true;
 	/// The coefficients beta0 to beta7 of the passenger dwell model of every train (simulation_settings.passenger_dwell_coefficients).
 	std::array<double, kPassengerDwellCoefficientCount> passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	/// The platform occupancy rate above which the dwell model counts the platform as crowded
@@ -89,6 +92,8 @@ public:
 	bool bufferTimeOverride = false;
 	/// True when -c gave recoveryTimePercentage. The operations builder then keeps it.
 	bool recoveryTimeOverride = false;
+	/// True when --passenger-history gave passengerHistory. The operations builder then keeps it.
+	bool passengerHistoryOverride = false;
 	/// Nothing reads this flag.
 	bool enabled_log = true;
 	/// Nothing reads this flag.

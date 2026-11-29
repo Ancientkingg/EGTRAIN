@@ -188,6 +188,9 @@ public:
 	std::list<Journey> Journeys; ///< The journeys of the passenger in the scene.
 	/// Where the passenger is.
 	PassengerStatus CurrentStatus = PassengerStatus::Outside;
+	/// Place of the passenger in the passenger list of the run, which PassengerFlow::build sets. The passenger history
+	/// (PassengerHistory) names the passenger by it.
+	std::uint32_t ListIndex = 0;
 
 	/// trainDescription of the train the passenger waits for while "OnPlatform".
 	std::string Current_Train_To_Wait, Current_Train_Boarded, Current_Arrival_Station, Current_Arrival_Platform;

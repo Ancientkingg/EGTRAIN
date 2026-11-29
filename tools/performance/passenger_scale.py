@@ -4,7 +4,8 @@
 Each run copies the scene to a temporary folder, replaces passengers.json with N passengers who all board one
 service occurrence at one station, and runs EGTRAIN without a window. With --live the journeys have no legs, so that
 the run plans each of them on the timetable when the passenger appears. The passenger log is switched off, so the
-numbers measure the simulation and not the log output.
+numbers measure the simulation and not the log output. --history off runs without the passenger history
+(PassengerEvents.txt), to compare its cost.
 
 The passengers appear in a time window, by default the one that suits Paimpol. With another scene or service, give the
 window with --window: passengers who appear after the service has left their station never travel, and the script
@@ -13,7 +14,7 @@ stops with an error when no journey completes.
 Example, from the repository root:
 
     python3 tools/performance/passenger_scale.py --app build/QEGTRAIN.app/Contents/MacOS/QEGTRAIN \\
-        --counts 500 5000 50000 [--live] [--window START END]
+        --counts 500 5000 50000 [--live] [--window START END] [--history off]
 """
 
 import argparse
@@ -69,12 +70,12 @@ def peak_rss_mib():
     return resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * scale / (1024 * 1024)
 
 
-def run_once(app, scene_dir, output_dir, horizon):
+def run_once(app, scene_dir, output_dir, horizon, history):
     env = dict(os.environ)
     env["EGTRAIN_LOG"] = "sim.pax.info=false"
     env["QEGTRAIN_OUTPUT_DIR"] = str(output_dir)
     env["QEGTRAIN_DISABLE_UPDATES"] = "1"
-    command = [str(app), "--scene", str(scene_dir), "-g", "0"]
+    command = [str(app), "--scene", str(scene_dir), "-g", "0", "--passenger-history", history]
     if horizon:
         command += ["-h", str(horizon)]
     started = time.perf_counter()
@@ -106,6 +107,7 @@ def main():
     parser.add_argument("--horizon", type=int, default=0, help="seconds; 0 keeps the duration of the case")
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--live", action="store_true", help="write the journeys without legs, so that the run plans them")
+    parser.add_argument("--history", choices=["on", "off"], default="on", help="record the passenger history (default on)")
     args = parser.parse_args()
     if not 0 <= args.window[0] < args.window[1]:
         parser.error("--window needs START below END, both from 0")
@@ -121,7 +123,7 @@ def main():
             output_dir.mkdir()
             write_passengers(scene_dir, count, args.origin, args.destinations, args.service, args.window,
                              args.seed, args.live)
-            elapsed = run_once(app, scene_dir, output_dir, args.horizon)
+            elapsed = run_once(app, scene_dir, output_dir, args.horizon, args.history)
             done, total = completed_journeys(output_dir, scene_name)
             if done == 0:
                 raise SystemExit(f"no journey completed out of {total} with {count} passengers: the service does not run in "

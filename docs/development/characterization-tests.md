@@ -341,6 +341,16 @@ one fact: some key words, then `name=value` fields.
   `file StationStops.txt` and `file ODSummary.txt`: every line of the five
   passenger files, as whitespace separated tokens.
 
+The harness does not read `PassengerEvents.txt`, so the passenger history does
+not change the golden files. Every case checks instead that the number of
+`missed` events after a `boarded` event in a journey equals
+`Journey::MissedConnections`. `characterization_passenger_events`
+(`test_characterization --fixture DIR --passenger-events`) checks the whole
+event sequence of chosen passengers of the passenger cases, through a refusal,
+a missed train and a missed connection, a change of trains, a switch to an
+earlier plan, a breakdown, a cancelled service, a wait at the entrance of a full
+platform and a journey without a route.
+
 Passenger traces store the first snapshot and print only later changes, in step
 order. Passenger windows have equal ends, so no golden depends on the seed.
 

@@ -150,6 +150,7 @@ private slots:
 	void demandStagingIgnoresTheOrderOfTheFile();
 	void demandArrivalsSupportEvenAndRandomPatterns();
 	void commandLineBufferAndRecoveryStay();
+	void passengerHistoryFollowsTheSceneUnlessOverridden();
 	void sceneDwellSettingsReachTheDwellModel();
 	void steppedOperatingCodesReachOccurrences();
 	void serviceCapAndPerformanceApplyPerTrain();
@@ -1069,6 +1070,26 @@ void TestOperationsBuilder::commandLineBufferAndRecoveryStay() {
 	QVERIFY(!hasErrors(overridden));
 	QCOMPARE_EQ(initial_variables.bufferTime, 2.5);
 	QCOMPARE_EQ(initial_variables.recoveryTimePercentage, 3.5);
+}
+
+void TestOperationsBuilder::passengerHistoryFollowsTheSceneUnlessOverridden() {
+	// The passenger history of the scene reaches the run settings; --passenger-history replaces it.
+	const auto clearOverride = qScopeGuard([] {
+		initial_variables.passengerHistoryOverride = false;
+		initial_variables.passengerHistory = true;
+	});
+	buildInfrastructureAndSignallingFromScene(defaultRun(), completeScene());
+	SceneModel scene = completeScene();
+	scene.settings.passengerHistory = "off";
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(!initial_variables.passengerHistory);
+	scene.settings.passengerHistory = "on";
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(initial_variables.passengerHistory);
+	initial_variables.passengerHistoryOverride = true;
+	initial_variables.passengerHistory = false;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(!initial_variables.passengerHistory);
 }
 
 // The dwell settings of the scene reach the trains and the run settings, and the run settings drive the dwell model.

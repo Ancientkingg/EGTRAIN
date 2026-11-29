@@ -3,6 +3,7 @@
 
 #include "scene/SignallingLevel.h"
 #include "simulation/NoneId.h"
+#include "simulation/PassengerHistory.h"
 
 #include <algorithm>
 #include <array>
@@ -296,6 +297,12 @@ inline bool guiVirtualCouplingMessageShown(int messageStep, int step) {
 	return step >= messageStep && step <= messageStep + kGuiVirtualCouplingMessageSeconds;
 }
 
+/// The passenger that the window asked the run about (DispatchController::watchPassenger), with its events up to the step.
+struct GuiWatchedPassenger {
+	std::string id;							///< The ID of the passenger; empty when the window asked about none.
+	std::vector<PassengerEventView> events; ///< Its events up to the step, oldest first; empty while the history is off.
+};
+
 /// The state of a run at one step: what the canvas, the panels, the replay and the live stream show.
 struct GuiSimulationSnapshot {
 	int timestep = 0;											  ///< The step, in seconds from the start of the run.
@@ -307,6 +314,8 @@ struct GuiSimulationSnapshot {
 	std::vector<GuiVirtualCouplingState> virtualCouplingMessages; ///< The messages of the last 40 seconds.
 	/// The latest calls of trains at every station, newest first (appendLatestStationCalls()). Empty without passengers.
 	std::vector<GuiStationCall> stationCalls;
+	/// The passenger that the window asked about. The replay does not keep it, and the live stream does not send it.
+	GuiWatchedPassenger watchedPassenger;
 };
 
 /// Hands the latest snapshot from the thread that steps the run to the window. It holds one snapshot: a newer one

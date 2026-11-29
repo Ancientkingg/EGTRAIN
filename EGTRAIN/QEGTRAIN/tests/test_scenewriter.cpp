@@ -725,6 +725,7 @@ private slots:
 	void writesPassengerLateThresholdOnlyWhenNotDefault();
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
+	void writesPassengerHistoryOnlyWhenOff();
 	void writesPassengerDwellSettingsOnlyWhenSet();
 	void writesVirtualCouplingSettingsOnlyWhenNotDefault();
 	void keepsUnchosenSignallingLevel();
@@ -1061,6 +1062,34 @@ void TestSceneWriter::writesPlatformCapacityLimitOnlyWhenOn() {
 	QCOMPARE(written["simulation_settings"].value("passenger_platform_capacity_limit", false), true);
 	QVERIFY(loadHasNoErrors(onPath, reloaded));
 	QVERIFY(reloaded.settings.passengerPlatformCapacityLimit);
+}
+
+// The passenger history is written only when off, and a scene without the key loads with it on.
+void TestSceneWriter::writesPassengerHistoryOnlyWhenOff() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path onPath = temp.path / "history-on";
+	QVERIFY2(saveScene(scene, onPath.string()).success(), "scene with the history on saves");
+	json written;
+	{
+		std::ifstream input(onPath / "scene.json");
+		input >> written;
+	}
+	QVERIFY2(!written["simulation_settings"].contains("passenger_history"), "the default is not written");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(onPath, reloaded));
+	QCOMPARE(reloaded.settings.passengerHistory, std::string(kDefaultPassengerHistory));
+
+	scene.settings.passengerHistory = "off";
+	const fs::path offPath = temp.path / "history-off";
+	QVERIFY2(saveScene(scene, offPath.string()).success(), "scene with the history off saves");
+	{
+		std::ifstream input(offPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE(written["simulation_settings"].value("passenger_history", ""), std::string("off"));
+	QVERIFY(loadHasNoErrors(offPath, reloaded));
+	QCOMPARE(reloaded.settings.passengerHistory, std::string("off"));
 }
 
 // The dwell settings are written when the scene sets them and left out otherwise, so that existing files stay as they are.

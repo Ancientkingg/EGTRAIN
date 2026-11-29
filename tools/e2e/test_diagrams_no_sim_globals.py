@@ -12,8 +12,9 @@ The window, app/MainWindow.cpp and app/MainWindow.h, may include the simulation,
 a run global either. It reads the settings of the process and the run through RunController.
 
 The files in ALLOWED are the exceptions. CompletedRunCapture.cpp copies the run out of the
-simulation, RunResults.cpp builds the result rows from the runtime trains, and RunResults.h takes a
-constant from simulation/InitialParameters.h. SimulationHeaders.h is the gateway that the two
+simulation, RunResults.cpp builds the result rows from the runtime trains, RunResults.h takes a
+constant from simulation/InitialParameters.h, and CompletedRunData.h keeps the passenger history as the
+plain values of simulation/PassengerHistory.h, which holds no state of the run. SimulationHeaders.h is the gateway that the two
 sources include.
 
 Comments and string contents are removed before the names are searched (clean_cpp_code of
@@ -39,6 +40,7 @@ CHECKED_FILES = ["app/MainWindowSupport.h"]
 GLOBAL_NAMES_ONLY_FILES = ["app/MainWindow.cpp", "app/MainWindow.h"]
 ALLOWED = {
     "diagrams/CompletedRunCapture.cpp": "copies the run out of the simulation",
+    "diagrams/CompletedRunData.h": "keeps the passenger history, plain values of simulation/PassengerHistory.h",
     "diagrams/RunResults.cpp": "builds the result rows from the runtime trains",
     "diagrams/RunResults.h": "takes kDefaultRandomSeed from simulation/InitialParameters.h",
     "diagrams/SimulationHeaders.h": "wraps the simulation headers for the two sources above",

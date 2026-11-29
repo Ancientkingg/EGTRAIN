@@ -727,6 +727,9 @@ void RunController::finishRun() {
 		if (captureFailure)
 			setState(RunState::Failed);
 	}
+	// The completed run holds its own copy of the passenger history, and PassengerEvents.txt was written on the thread of the run,
+	// so the copy of the run is freed here instead of with the next run.
+	simulation.mutableRun().passengerHistory.clear();
 	if (resultsAvailable()) {
 		emit resultsKept();
 	} else {

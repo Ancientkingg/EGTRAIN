@@ -89,6 +89,13 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_platformCapacityLimitCheck->setObjectName("casePlatformCapacityLimitCheck");
 	m_platformCapacityLimitCheck->setToolTip("When on, passengers who would exceed a platform's capacity wait at the station entrance until room appears");
 	layout->addRow("Platform capacity limit", m_platformCapacityLimitCheck);
+	m_passengerHistoryCombo = new QComboBox(this);
+	m_passengerHistoryCombo->setObjectName("casePassengerHistoryCombo");
+	m_passengerHistoryCombo->addItem("On", QStringLiteral("on"));
+	m_passengerHistoryCombo->addItem("Off", QStringLiteral("off"));
+	m_passengerHistoryCombo->setToolTip("Whether a run records what each passenger does and writes PassengerEvents.txt; off saves "
+										"memory in runs with very many passengers");
+	layout->addRow("Passenger history", m_passengerHistoryCombo);
 
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
@@ -133,6 +140,7 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_couplingServiceList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { commitCouplingServices(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
+	connect(m_passengerHistoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	CaseSettingsPanel::refresh();
 }
 
@@ -141,7 +149,7 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
 		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_demandArrivalsCombo,
-		m_platformCapacityLimitCheck, m_couplingDistanceEdit,
+		m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_couplingDistanceEdit,
 		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
@@ -227,6 +235,11 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_platformCapacityLimitCheck);
 		m_platformCapacityLimitCheck->setChecked(model.settings.passengerPlatformCapacityLimit);
 		m_platformCapacityLimitCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_passengerHistoryCombo);
+		m_passengerHistoryCombo->setCurrentIndex(model.settings.passengerHistory == "off" ? 1 : 0);
+		m_passengerHistoryCombo->setEnabled(loaded);
 	}
 	{
 		const QSignalBlocker blocker(m_couplingDistanceEdit);
@@ -315,6 +328,8 @@ void CaseSettingsPanel::commit() {
 	const bool demandArrivalsEdited = currentArrivals != demandArrivals;
 	const bool platformCapacityLimit = m_platformCapacityLimitCheck->isChecked();
 	const bool platformCapacityLimitEdited = model.settings.passengerPlatformCapacityLimit != platformCapacityLimit;
+	const std::string passengerHistory = m_passengerHistoryCombo->currentIndex() == 1 ? "off" : "on";
+	const bool passengerHistoryEdited = (model.settings.passengerHistory == "off" ? "off" : "on") != passengerHistory;
 	const double couplingDistance = m_couplingDistanceEdit->value();
 	const bool couplingDistanceEdited = shownValue(m_couplingDistanceEdit, model.settings.virtualCouplingDistanceM) != couplingDistance;
 	const double speedTolerance = m_couplingSpeedToleranceEdit->value();
@@ -324,7 +339,7 @@ void CaseSettingsPanel::commit() {
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
 		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !demandArrivalsEdited
-		&& !platformCapacityLimitEdited && !couplingEdited)
+		&& !platformCapacityLimitEdited && !passengerHistoryEdited && !couplingEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -359,6 +374,8 @@ void CaseSettingsPanel::commit() {
 				edited.settings.passengerDemandArrivals = demandArrivals;
 			if (platformCapacityLimitEdited)
 				edited.settings.passengerPlatformCapacityLimit = platformCapacityLimit;
+			if (passengerHistoryEdited)
+				edited.settings.passengerHistory = passengerHistory;
 			if (baseTimeEdited)
 				emit baseTimeChanged(m_baseTimeEdit->text());
 		}))

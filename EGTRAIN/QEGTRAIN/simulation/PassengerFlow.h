@@ -40,7 +40,7 @@ struct WaitingAtPlatform {
 class PassengerFlow {
 public:
 	/// Registers the passengers of the list by their current state, and schedules the passengers who are outside the network and
-	/// have a journey left.
+	/// have a journey left. Sets Passenger::ListIndex of each passenger to its place in the list.
 	void build(std::list<Passenger>& passengers);
 	/// Empties the flow.
 	void clear();

@@ -733,6 +733,7 @@ void MainWindow::setupNetworkScene() {
 	scene = new NetworkScene(networkView);
 	m_presenter = std::make_unique<NetworkPresenter>(scene.data(), networkView);
 	m_presenter->setGeometrySource(makeRuntimeGeometryFromRun(simulation));
+	m_presenter->setPassengerJourneyLookup([this](const std::string& id) { return passengerJourney(id); }, [] { simulation.watchPassenger({}); });
 	m_presenter->setFrameHost(this);
 	networkView->setScene(scene);
 }
@@ -3740,6 +3741,24 @@ void MainWindow::handleHelpAbout() {
 // the details of a passenger in the snapshot; only the id is known when the snapshot does not list the passenger
 GuiPassengerState MainWindow::passengerState(const std::string& id) const {
 	return passengerStateIn(m_snapshot.get(), id);
+}
+
+std::optional<PassengerJourneyNote> MainWindow::passengerJourney(const std::string& id) const {
+	if (!m_snapshot)
+		return std::nullopt;
+	if (!m_runController->running()) {
+		const std::shared_ptr<const CompletedRunData>& completed = m_runController->completedRun();
+		if (!completed || !completed->passengerHistory.history.enabled())
+			return std::nullopt;
+		const int clock = m_snapshot->timestep + static_cast<int>(completed->settings.startOffsetSeconds);
+		return passengerJourneyNote(completed->passengerHistory.eventsOf(id, clock));
+	}
+	// The thread of the run owns the history while it runs: the next snapshot brings the events of the passenger, also while the
+	// run is paused (DispatchController::republishForWatchedPassenger).
+	simulation.watchPassenger(id);
+	if (m_snapshot->watchedPassenger.id != id || m_snapshot->watchedPassenger.events.empty())
+		return std::nullopt;
+	return passengerJourneyNote(m_snapshot->watchedPassenger.events);
 }
 
 bool MainWindow::showingTrackPreview() const {

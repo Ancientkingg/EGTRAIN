@@ -111,8 +111,12 @@ The scene-level simulation settings are deliberately small: `base_time`,
 `simulation_settings.passenger_walking_seconds_per_platform`, the optional
 `simulation_settings.passenger_late_threshold_seconds`, the optional
 `simulation_settings.passenger_demand_arrivals`, the optional
-`simulation_settings.passenger_platform_capacity_limit`, the optional passenger dwell
-keys (`passenger_dwell_coefficients` and the three crowding thresholds), which
+`simulation_settings.passenger_platform_capacity_limit`, the optional
+`simulation_settings.passenger_history` (`on` by default, or `off`: whether a run
+records what each passenger does and writes `PassengerEvents.txt`, or `off`, which
+also removes the `PassengerEvents.txt` of an earlier run from the output folder; the
+writer leaves it out while `on`), the optional passenger dwell keys
+(`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
 `end_of_authority_margin_m` and the list `virtual_coupling_services`, which the

@@ -249,6 +249,15 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
 		data.originDestinations = summariseOriginDestinations(run.passengers);
+		if (run.passengerHistory.enabled()) {
+			data.passengerHistory.history = run.passengerHistory;
+			data.passengerHistory.passengerIds.reserve(run.passengers.size());
+			for (const Passenger& passenger : run.passengers)
+				data.passengerHistory.passengerIds.push_back(passenger.ID);
+			for (int n = 0; n < run.numTrains; ++n)
+				data.passengerHistory.trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
+			data.passengerHistory.index();
+		}
 	}
 	data.provenance = provenance;
 	if (scene)

@@ -65,6 +65,11 @@ PassengerRunSummary summarisePassengerRun(const SimulationRun& run);
 /// When includeHeld is true, appends a Held column with the time held at a station entrance in seconds.
 std::string passengerJourneysText(const std::list<Passenger>& passengers, bool includeHeld = false);
 
+/// The text of PassengerEvents.txt: a header row and a tab-separated row for every event of the passenger history of the run, oldest
+/// first: the time in seconds of the day, the passenger, the journey, the event and its reason, the station, platform and train
+/// ("-" where they do not apply), the legs of a plan (passengerLegsText) and the arrival that the plan expects in seconds of the day.
+std::string passengerEventsText(const SimulationRun& run);
+
 /// The text of StationStops.txt: a header row and a tab-separated row for every stop where a train of the run stood. Arrival and
 /// departure are the first and the last step of the train at the stand, in seconds since midnight.
 std::string stationStopsText(const SimulationRun& run);
@@ -72,8 +77,8 @@ std::string stationStopsText(const SimulationRun& run);
 /// The text of ODSummary.txt: a header row and a tab-separated row for every origin-destination pair with journeys.
 std::string originDestinationSummaryText(const std::list<Passenger>& passengers);
 
-/// Writes MainFolder/PassengerJourneys.txt, MainFolder/StationStops.txt and MainFolder/ODSummary.txt, next to JourneyDelays.txt.
-/// Throws std::runtime_error when a file cannot be written (simulation/RunOutputFile.h).
+/// Writes MainFolder/PassengerJourneys.txt, MainFolder/StationStops.txt and MainFolder/ODSummary.txt, next to JourneyDelays.txt, and
+/// MainFolder/PassengerEvents.txt when settings.passengerHistory is on. Throws std::runtime_error when a file cannot be written (simulation/RunOutputFile.h).
 void printPassengerResultFiles(const SimulationRun& run, const std::string& mainFolder);
 
 #endif // PASSENGERRESULTS_H

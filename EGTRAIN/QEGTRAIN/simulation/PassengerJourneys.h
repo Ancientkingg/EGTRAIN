@@ -2,6 +2,7 @@
 #define PASSENGERJOURNEYS_H
 
 #include "simulation/PassengerFlow.h"
+#include "simulation/PassengerHistory.h"
 #include "simulation/PassengerRouting.h"
 #include <map>
 #include <memory>
@@ -124,6 +125,10 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 ///
 /// The searches of one phase of a step are shared: passengers who plan from one station at one time use one search. The
 /// planning and the settling of the trains each start a phase, because the trains move between them.
+///
+/// Each change of a passenger is recorded in SimulationRun::passengerHistory where it happens, with one call: entering, a plan and
+/// why it was made, coming to wait, a refusal, a missed train (missedTrain, the same helper that counts Journey::MissedConnections),
+/// leaving a train early and arriving or giving up. PassengerFlow records boarding, changing trains and arriving by train.
 class PassengerJourneys {
 public:
 	/// Seconds by which a new plan has to reach the destination before the plan of a passenger who waits for a late or slowed train
@@ -191,14 +196,29 @@ private:
 	passenger_routing::Plan planFrom(const SimulationRun& run, const Journey& journey, const std::string& origin, int t, int readyAt, int platformNumber,
 		std::size_t ridden);
 	/// Plans the rest of the journey after keptTrips trips: with `given` that plan, otherwise the earliest arrival from the station.
-	void planInto(SimulationRun& run, Passenger& passenger, Journey& journey, std::size_t keptTrips, int t, int readyAt, int platformNumber, bool isReplan,
+	/// The reason is FirstPlan for the first plan of a journey and why the passenger plans again otherwise; the history records the
+	/// plan with it, and then that the passenger waits for the first train, or that the passenger arrived or gave up.
+	void planInto(SimulationRun& run, Passenger& passenger, Journey& journey, std::size_t keptTrips, int t, int readyAt, int platformNumber,
+		PassengerEventReason reason, const passenger_routing::Plan* given = nullptr);
+	/// Plans again, for the reason, for a passenger who waits for a train (see planInto).
+	void replanWaiting(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, std::optional<int> alightedAtPlatform = std::nullopt,
 		const passenger_routing::Plan* given = nullptr);
-	void replanWaiting(SimulationRun& run, Passenger& passenger, int t, std::optional<int> alightedAtPlatform = std::nullopt,
-		const passenger_routing::Plan* given = nullptr);
-	/// The train of the leg that the passenger waits for left the stop without the passenger, or no longer calls at the platform:
-	/// counts a missed connection when the passenger has ridden a train of the journey (Journey::MissedConnections), and plans
-	/// again. The one place where a missed train is handled.
-	void missedTrain(SimulationRun& run, Passenger& passenger, int t, std::optional<int> alightedAtPlatform = std::nullopt);
+	/// The train of the leg that the passenger waits for left the stop without the passenger (reason MissedTrain), or no longer calls
+	/// at the platform (NoLongerCalls): counts a missed connection when the passenger has ridden a train of the journey
+	/// (Journey::MissedConnections), records the missed train in the history, and plans again. The one place where a missed train
+	/// is handled.
+	void missedTrain(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, std::optional<int> alightedAtPlatform = std::nullopt);
+	/// Why the train no longer calls at the platform: MissedTrain when it halted there at a stop that it has left, TrainCancelled
+	/// when a measure ended its run before a call there (Train::runEndStop), NoLongerCalls otherwise.
+	PassengerEventReason missedReason(const SimulationRun& run, int train, const std::string& station, const std::string& platformId) const;
+	/// A leg of the train from boardStop to alightStop for the history, with its times in the timetable and the predicted ones.
+	PassengerLegRecord historyLeg(SimulationRun& run, int train, int boardStop, int alightStop, double predictedDeparture, double predictedArrival);
+	/// The legs of the plan for the history; none while the history is off.
+	std::vector<PassengerLegRecord> historyLegs(SimulationRun& run, const passenger_routing::Plan& plan);
+	/// The legs of the trips of the journey from index `from` on for the history, at `t`: each boards at the first call of its train
+	/// from TrainState::firstStop on that halts at the station and platform of the trip and leaves at the first later call at the
+	/// arrival station, or is the trip as given when its train makes no such calls. None while the history is off.
+	std::vector<PassengerLegRecord> historyLegs(SimulationRun& run, const Journey& journey, std::size_t from, int t);
 	/// The direct ride of the earliest train that stands at the platform of the passenger and beats the plan (see the rule above),
 	/// or none; with onlyTrain at least 0, only that train. A passenger who alighted just now is ready after the walk from the
 	/// platform of the train that was left.
@@ -214,8 +234,10 @@ private:
 	void replanCutTrips(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	void setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	/// The passenger leaves the train at `stop` now, before the end of the trip, and plans the rest of the journey from its platform:
-	/// with `given` that plan, otherwise the earliest arrival from the station.
-	void setDownEarly(SimulationRun& run, Passenger& passenger, const Train& train, int stop, int t, const passenger_routing::Plan* given = nullptr);
+	/// with `given` that plan, otherwise the earliest arrival from the station. The history records it as a set-down for the reason,
+	/// or as an alighting for TrainLate, the passenger's own choice.
+	void setDownEarly(SimulationRun& run, Passenger& passenger, const Train& train, int stop, int t, PassengerEventReason reason,
+		const passenger_routing::Plan* given = nullptr);
 	/// The passengers who wait for one of these trains at a stop that it still makes look for an earlier plan
 	/// (switchToEarlierPlan), in the order of the passenger list.
 	void offerEarlierPlans(SimulationRun& run, PassengerFlow& flow, const std::vector<int>& trains, int t);

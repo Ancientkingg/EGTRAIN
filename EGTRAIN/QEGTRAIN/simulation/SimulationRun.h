@@ -6,6 +6,7 @@
 #include "simulation/Infrastructure.h"
 #include "simulation/NumberGenerator.h"
 #include "simulation/PassengerFlow.h"
+#include "simulation/PassengerHistory.h"
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
@@ -163,6 +164,9 @@ struct SimulationRun {
 	/// What the passenger step counted at each call of a train at a stop, for StationStops.txt. reset() and adopt() empty it
 	/// with passengerFlow.
 	StopCallLog stopCalls;
+	/// What happened to each passenger during the run, for PassengerEvents.txt and the windows. The passenger step starts it with
+	/// passengerFlow, on when settings.passengerHistory is, and reset() and adopt() empty it with passengerFlow.
+	PassengerHistory passengerHistory;
 
 	/// Statistics over the trains of the input delay, the entrance delay plus the station disturbances, in seconds.
 	DelayStats totalInputDelays;

@@ -715,6 +715,8 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_demand_arrivals"] = scene.settings.passengerDemandArrivals;
 	if (scene.settings.passengerPlatformCapacityLimit)
 		settings["passenger_platform_capacity_limit"] = true;
+	if (scene.settings.passengerHistory != kDefaultPassengerHistory)
+		settings["passenger_history"] = scene.settings.passengerHistory;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)
