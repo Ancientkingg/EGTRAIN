@@ -83,6 +83,12 @@ string stopRow(const SimulationRun& run, int trainIndex, int stop) {
 	row += "\t" + to_string(counts.boarded) + "\t" + to_string(counts.alighted) + "\t" + to_string(counts.leftBehind) + "\t" + to_string(counts.loadAfter);
 	row += "\t" + to_string(train.MAX_OnBoard_Passengers) + "\t";
 	row += train.MAX_OnBoard_Passengers > 0 ? formatRatio(static_cast<double>(counts.loadAfter) / train.MAX_OnBoard_Passengers) : string("-");
+	if (run.settings.dwellControl) {
+		const double delta = train.StationDwellControlSeconds[stop];
+		const double won = delta < 0.0 ? -delta : 0.0;
+		const double added = delta > 0.0 ? delta : 0.0;
+		row += "\t" + formatSeconds(won) + "\t" + formatSeconds(added);
+	}
 	return row + "\n";
 }
 
@@ -346,7 +352,10 @@ string passengerEventsText(const SimulationRun& run) {
 }
 
 string stationStopsText(const SimulationRun& run) {
-	string text = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor\n";
+	string text = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor";
+	if (run.settings.dwellControl)
+		text += "\tDwellWon\tDwellAdded";
+	text += "\n";
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& train = run.trains[static_cast<size_t>(n)];
 		for (int stop = 0; stop < train.numStations && stop < Train::kMaxTimetableStations; ++stop)

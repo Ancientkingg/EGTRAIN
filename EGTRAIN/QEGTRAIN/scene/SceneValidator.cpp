@@ -954,6 +954,26 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
 			"Use a margin from 1 to 500 m");
 	}
+	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_min_s", "",
+			"Use a minimum dwell from 0 to 3600 s");
+	}
+	if (outside(scene.settings.dwellControlMaxHoldSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.max_hold.invalid", "The dwell control maximum hold must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_max_hold_s", "",
+			"Use a maximum hold from 0 to 3600 s");
+	}
+	if (outside(scene.settings.dwellControlHeadwayFraction, 0.0, 1.0)) {
+		diagnostics.error("scene.dwell_control.headway_fraction.invalid", "The dwell control headway fraction must be from 0 to 1",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_headway_fraction", "",
+			"Use a fraction from 0 to 1");
+	}
+	if (outside(scene.settings.dwellControlLateThresholdSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.late_threshold.invalid", "The dwell control late threshold must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_late_threshold_s", "",
+			"Use a late threshold from 0 to 3600 s");
+	}
 
 	const auto errorCount = [&result]() {
 		return std::count_if(result.begin(), result.end(), [](const SceneDiagnostic& diagnostic) {

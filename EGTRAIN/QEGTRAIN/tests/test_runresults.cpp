@@ -131,6 +131,8 @@ private slots:
 	void passengerStepCountsOnlyTrainsInService();
 	void runWithoutPassengersRecordsNoLoad();
 	void summaryCsvHasPassengerLoadColumns();
+	/// Checks per-train and network dwell totals in the summary CSV.
+	void summaryCsvIncludesDwellControlColumnsOnlyWhenRequested();
 	void capsTimetableRows();
 	void copiesStopLists();
 	void clampsStationCount();
@@ -593,6 +595,33 @@ void TestRunResults::summaryCsvHasPassengerLoadColumns() {
 	// an unavailable load is two empty fields after the termination outcome
 	QVERIFY2(endsWith(lines[2], ",not requested,,"), lines[2].c_str());
 	QVERIFY2(endsWith(lines[3], ",,,,,"), lines[3].c_str());
+}
+
+void TestRunResults::summaryCsvIncludesDwellControlColumnsOnlyWhenRequested() {
+	auto first = makeTimetableTrain("t1", {"A", "B", "C"});
+	first->StationDwellControlSeconds[1] = -25.0;
+	auto second = makeTimetableTrain("t2", {"A", "B", "C"});
+	second->StationDwellControlSeconds[1] = 40.0;
+	const std::vector<const Train*> trains{first.get(), second.get()};
+	const RunResults results = buildRunResults(trains, 1.0);
+	QCOMPARE_EQ(results.trains[0].dwellWonSeconds, 25.0);
+	QCOMPARE_EQ(results.trains[0].dwellAddedSeconds, 0.0);
+	QCOMPARE(results.trains[0].dwellShortenedStops, 1);
+	QCOMPARE_EQ(results.trains[1].dwellWonSeconds, 0.0);
+	QCOMPARE_EQ(results.trains[1].dwellAddedSeconds, 40.0);
+	QCOMPARE(results.trains[1].dwellExtendedStops, 1);
+	QCOMPARE_EQ(results.totalDwellWonSeconds, 25.0);
+	QCOMPARE_EQ(results.totalDwellAddedSeconds, 40.0);
+	QCOMPARE(results.totalDwellShortenedStops, 1);
+	QCOMPARE(results.totalDwellExtendedStops, 1);
+
+	const std::string withoutColumns = buildRunSummaryCsv(results, false);
+	QVERIFY(withoutColumns.find("Dwell won[s]") == std::string::npos);
+	const std::string withColumns = buildRunSummaryCsv(results, true);
+	QVERIFY(withColumns.find(",Dwell won[s],Dwell added[s]\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",25,0\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",0,40\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",25,40\r\n") != std::string::npos);
 }
 
 void TestRunResults::capsTimetableRows() {

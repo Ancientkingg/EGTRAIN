@@ -16,6 +16,7 @@ enum class MeasureSource {
 	ByHand,	  ///< A dispatcher took it during the run.
 	/// A dispatching strategy of the run took it, such as the connection holding (holdConnections).
 	Automatic,
+	DwellControl, ///< Automatic dwell control shortened or extended a dwell.
 };
 
 /// A dispatching measure as the run applies it. The operations builder makes one of each measure of the scenario; a dispatcher, or
@@ -50,6 +51,8 @@ enum class MeasureOutcome {
 	AlreadyEndsEarlier, ///< An earlier measure already ends the run of the train at or before this station.
 	Held,				///< A connection hold keeps the train at the station.
 	NotStanding,		///< The train did not stand at the station of a connection hold, so nothing held it.
+	DwellShortened,		///< Automatic dwell control shortened the dwell of a late train at a stop.
+	DwellExtended,		///< Automatic dwell control extended the dwell of a train to widen its headway.
 };
 
 /// The effect of a measure on one train.
@@ -57,13 +60,15 @@ struct MeasureEffect {
 	std::string trainDescription;						  ///< The train (Train::trainDescription).
 	MeasureOutcome outcome = MeasureOutcome::AlreadyLeft; ///< What the measure did to it.
 	/// The station (Node::stationName) where the train ends its run; empty when it does not enter or nothing changed. For a
-	/// connection hold, the station where the train waits.
+	/// connection hold, the station where the train waits, and for dwell control the station where it acted.
 	std::string endStation;
 	/// A connection hold: the seconds for which it kept the train, from the step at which it took effect to the step at which the
 	/// train could leave; -1 while it holds.
 	int heldSeconds = -1;
 	/// A connection hold: the transferring passengers of the feeder train who boarded the train at the station while it waited.
 	int boardedPassengers = 0;
+	/// Dwell time change in seconds: negative when shortened (won), positive when extended (added), 0 for other measures.
+	double dwellDeltaSeconds = 0.0;
 };
 
 /// A measure that the run applied.
@@ -127,6 +132,10 @@ MeasureEffect endTrainRun(Train& train, const std::string& fromStation);
 /// (Train::runEndStandUntil). A train that enters after the breakdown has ended, or has left before it begins, runs as it would
 /// without it. The run calls it at the start of every step, after applyDueMeasures.
 void applyBreakdownRunEnds(SimulationRun& run, int t);
+
+/// Records an automatic dwell control action in SimulationRun::appliedMeasures for train at stop in step t.
+/// deltaSeconds is negative when the dwell was shortened (won) and positive when it was extended (added).
+const AppliedMeasure& recordDwellControlMeasure(SimulationRun& run, const Train& train, int stop, int t, double deltaSeconds);
 
 /// The effect as the results show it, after the name of the train, such as "ends at its next stop, B".
 std::string measureEffectText(const MeasureEffect& effect);

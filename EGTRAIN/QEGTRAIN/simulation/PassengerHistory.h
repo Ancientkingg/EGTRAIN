@@ -17,7 +17,7 @@ enum class PassengerEventKind : std::uint8_t {
 	Waiting,   ///< Came to wait on a platform for a train; with reason NoRoute and no train, for any train to the destination.
 	Held,	   ///< Kept at the station entrance because the platform is full (simulation_settings.passenger_platform_capacity_limit).
 	Admitted,  ///< Let in from the station entrance onto the platform once there was room.
-	Refused,   ///< A full train refused the passenger.
+	Refused,   ///< A full train, or a train whose dwell control shortened its dwell, refused the passenger.
 	Missed,	   ///< The train that the passenger waited for left without the passenger, or no longer calls at the platform.
 	Replanned, ///< Planned again because the plan could not be followed; the reason says why and the legs are the new plan.
 	Switched,  ///< Took another plan that reaches the destination earlier; the reason says why and the legs are the new plan.
@@ -29,12 +29,13 @@ enum class PassengerEventKind : std::uint8_t {
 	GaveUp	   ///< Had no route to the destination at the end of simulation_settings.passenger_no_route_wait_seconds and left the network.
 };
 
-/// Why something happened to a passenger. The values can be grouped: the first plan; the train could not be taken (full, missed,
-/// no longer calling, ended or cancelled); a better train (late or slowed train, direct train standing); no route.
+/// Why something happened to a passenger. The values can be grouped: the first plan; the train could not be taken (full, dwell
+/// shortened, missed, no longer calling, ended or cancelled); a better train (late or slowed train, direct train standing); no route.
 enum class PassengerEventReason : std::uint8_t {
 	None,			///< The event has no reason.
 	FirstPlan,		///< The first plan of the journey.
 	TrainFull,		///< The train was full.
+	DwellShortened, ///< Dwell control shortened the dwell of the train, and its doors closed before the passenger boarded.
 	MissedTrain,	///< The train left the platform without the passenger: a missed train, or a missed connection after a ride.
 	TrainLate,		///< The train was late or slowed, and another plan reaches the destination earlier.
 	TrainEnded,		///< The train ended its run before the stop where the passenger was to leave it, or a breakdown ended it before the boarding stop.

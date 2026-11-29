@@ -615,6 +615,10 @@ private slots:
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
 	void limitsVirtualCouplingSettings();
+	/// Valid and invalid dwell control settings.
+	void limitsDwellControlSettings_data();
+	/// Checks the diagnostic for each setting.
+	void limitsDwellControlSettings();
 	void rejectsUnknownVirtualCouplingService();
 	void limitsPassengerCapacity();
 	void legDestinationIsStopOfService();
@@ -1345,6 +1349,45 @@ void TestSceneValidator::limitsVirtualCouplingSettings() {
 	SceneModel scene = completeScene();
 	double* const fields[] = {&scene.settings.virtualCouplingDistanceM, &scene.settings.virtualCouplingSpeedToleranceMs,
 		&scene.settings.endOfAuthorityMarginM};
+	*fields[setting] = value;
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QCOMPARE(hasCodeAndPath(diagnostics, codes[setting], paths[setting]), !allowed);
+	QCOMPARE(hasErrors(diagnostics), !allowed);
+}
+
+void TestSceneValidator::limitsDwellControlSettings_data() {
+	QTest::addColumn<int>("setting");
+	QTest::addColumn<double>("value");
+	QTest::addColumn<bool>("allowed");
+	// 0: min dwell, 1: max hold, 2: headway fraction, 3: late threshold.
+	QTest::newRow("min 0") << 0 << 0.0 << true;
+	QTest::newRow("min 3600") << 0 << 3600.0 << true;
+	QTest::newRow("min -1") << 0 << -1.0 << false;
+	QTest::newRow("min 3601") << 0 << 3601.0 << false;
+	QTest::newRow("max hold 0") << 1 << 0.0 << true;
+	QTest::newRow("max hold -5") << 1 << -5.0 << false;
+	QTest::newRow("max hold nan") << 1 << std::numeric_limits<double>::quiet_NaN() << false;
+	QTest::newRow("fraction 0") << 2 << 0.0 << true;
+	QTest::newRow("fraction 1") << 2 << 1.0 << true;
+	QTest::newRow("fraction -0.1") << 2 << -0.1 << false;
+	QTest::newRow("fraction 1.1") << 2 << 1.1 << false;
+	QTest::newRow("late threshold 0") << 3 << 0.0 << true;
+	QTest::newRow("late threshold 3600") << 3 << 3600.0 << true;
+	QTest::newRow("late threshold -1") << 3 << -1.0 << false;
+	QTest::newRow("late threshold inf") << 3 << std::numeric_limits<double>::infinity() << false;
+}
+
+void TestSceneValidator::limitsDwellControlSettings() {
+	QFETCH(int, setting);
+	QFETCH(double, value);
+	QFETCH(bool, allowed);
+	const char* const codes[] = {"scene.dwell_control.min.invalid", "scene.dwell_control.max_hold.invalid",
+		"scene.dwell_control.headway_fraction.invalid", "scene.dwell_control.late_threshold.invalid"};
+	const char* const paths[] = {"simulation_settings.dwell_control_min_s", "simulation_settings.dwell_control_max_hold_s",
+		"simulation_settings.dwell_control_headway_fraction", "simulation_settings.dwell_control_late_threshold_s"};
+	SceneModel scene = completeScene();
+	double* const fields[] = {&scene.settings.dwellControlMinSeconds, &scene.settings.dwellControlMaxHoldSeconds,
+		&scene.settings.dwellControlHeadwayFraction, &scene.settings.dwellControlLateThresholdSeconds};
 	*fields[setting] = value;
 	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
 	QCOMPARE(hasCodeAndPath(diagnostics, codes[setting], paths[setting]), !allowed);

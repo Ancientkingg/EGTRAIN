@@ -1057,6 +1057,15 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	std::sort(couplingServices.begin(), couplingServices.end());
 	couplingServices.erase(std::unique(couplingServices.begin(), couplingServices.end()), couplingServices.end());
 	stagedParameters.virtualCouplingServices = std::move(couplingServices);
+	stagedParameters.dwellControl = scene.settings.dwellControl;
+	stagedParameters.dwellControlMinSeconds =
+		std::clamp(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
+	stagedParameters.dwellControlMaxHoldSeconds =
+		std::clamp(scene.settings.dwellControlMaxHoldSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
+	stagedParameters.dwellControlHeadwayFraction =
+		std::clamp(scene.settings.dwellControlHeadwayFraction, 0.0, 1.0);
+	stagedParameters.dwellControlLateThresholdSeconds =
+		std::clamp(scene.settings.dwellControlLateThresholdSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
 	stagedParameters.numTrackLines = static_cast<int>(scene.tracks.size());
 	stagedParameters.N_Routes = static_cast<int>(scene.routes.size());
 	stagedParameters.num_OrderLists = 0;

@@ -10,8 +10,18 @@
 #include <iterator>
 #include <limits>
 #include <map>
+#include <cmath>
+#include <cstdio>
 
 namespace {
+std::string formatDwellSeconds(double value) {
+	const double absolute = std::fabs(value);
+	if (absolute == std::floor(absolute) && absolute < 1e15)
+		return std::to_string(static_cast<long long>(absolute));
+	char buffer[64];
+	std::snprintf(buffer, sizeof buffer, "%.1f", absolute);
+	return buffer;
+}
 // The first stop from `from` on where the train can end its run: a stop at the end of an arc of its route where it halts.
 // -1 when there is none.
 int endableStopFrom(const Train& train, int from) {
@@ -258,6 +268,31 @@ void holdForBestFeeder(SimulationRun& run, Train& train, int stop, int t, int re
 	measure.source = MeasureSource::Automatic;
 	applyMeasure(run, measure, t + 1);
 }
+
+// A train that dwell control holds at the stop where it stands, and whose run now ends there in step t, is held no longer: it
+// leaves the network once the dwell without the hold is over, or at once when that is past. The added seconds of the stop and
+// their record in SimulationRun::appliedMeasures keep only the time that the train was already held.
+void endDwellControlHold(SimulationRun& run, Train& train, int t) {
+	const int stop = train.runEndStop;
+	if (stop < 0 || stop >= Train::kMaxTimetableStations || train.OutOfSimulation || !train.StoppedForServiceStop
+		|| train.serviceStopOf(train.CurrentServiceStop) != stop || train.StationDwellControlSeconds[stop] <= 0.0)
+		return;
+	Node& node = train.Stations[static_cast<std::size_t>(stop)];
+	const double added = train.StationDwellControlSeconds[stop];
+	// Without the hold the train would have left in step `baseline`; it leaves the stop in step StationStandStarts + StopTime.
+	const double baseline = train.StationStandStarts[stop] + node.StopTime - added;
+	const double held = std::min(added, std::max(0.0, t - baseline));
+	node.StopTime += held - added;
+	train.StationDwellControlSeconds[stop] = held;
+	for (auto record = run.appliedMeasures.rbegin(); record != run.appliedMeasures.rend(); ++record)
+		if (record->measure.source == MeasureSource::DwellControl && !record->effects.empty()
+			&& record->effects.front().trainDescription == train.trainDescription && record->effects.front().endStation == node.stationName) {
+			record->effects.front().dwellDeltaSeconds = held;
+			break;
+		}
+	EG_LOG(SimEvents, Info) << "At time instant " << t << " dwell control stops holding train " << train.trainDescription << " at "
+							<< node.stationName << ", where its run ends, after " << formatDwellSeconds(held) << " s\n";
+}
 } // namespace
 
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t) {
@@ -270,6 +305,7 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 		switch (measure.type) {
 			case MeasureType::CancelService:
 				applied.effects.push_back(endTrainRun(train, measure.fromStation));
+				endDwellControlHold(run, train, t);
 				break;
 			case MeasureType::HoldConnection:
 				applied.effects.push_back(holdTrain(run, train, measure, static_cast<int>(run.appliedMeasures.size()), t));
@@ -357,6 +393,7 @@ void applyBreakdownRunEnds(SimulationRun& run, int t) {
 				continue;
 			run.breakdownRunEnds.push_back(applied);
 			const MeasureEffect effect = endTrainRun(train, incident.endStation);
+			endDwellControlHold(run, train, t);
 			if (train.runEndStop >= 0) {
 				train.runEndStandUntil = std::max(train.runEndStandUntil, hasEnd ? incident.endSeconds : std::numeric_limits<double>::infinity());
 				train.recordDirectIncident(incident, t * timestep,
@@ -368,6 +405,30 @@ void applyBreakdownRunEnds(SimulationRun& run, int t) {
 									<< ": it " << measureEffectText(effect) << "\n";
 		}
 	}
+}
+
+const AppliedMeasure& recordDwellControlMeasure(SimulationRun& run, const Train& train, int stop, int t, double deltaSeconds) {
+	const std::string station = stop >= 0 && static_cast<std::size_t>(stop) < train.Stations.size()
+		? train.Stations[static_cast<std::size_t>(stop)].stationName
+		: std::string();
+	AppliedMeasure applied;
+	applied.measure.id = "dwell-control";
+	applied.measure.serviceId = train.serviceId;
+	applied.measure.occurrence = train.serviceOccurrence;
+	applied.measure.fromStation = station;
+	applied.measure.timeSeconds = t;
+	applied.measure.source = MeasureSource::DwellControl;
+	applied.step = t;
+	MeasureEffect effect;
+	effect.trainDescription = train.trainDescription;
+	effect.outcome = deltaSeconds < 0.0 ? MeasureOutcome::DwellShortened : MeasureOutcome::DwellExtended;
+	effect.endStation = station;
+	effect.dwellDeltaSeconds = deltaSeconds;
+	applied.effects.push_back(effect);
+	EG_LOG(SimEvents, Info) << "At time instant " << t << " dwell control acts on train " << effect.trainDescription
+							<< ": " << measureEffectText(effect) << "\n";
+	run.appliedMeasures.push_back(std::move(applied));
+	return run.appliedMeasures.back();
 }
 
 std::string measureEffectText(const MeasureEffect& effect) {
@@ -395,6 +456,10 @@ std::string measureEffectText(const MeasureEffect& effect) {
 				+ std::to_string(effect.boardedPassengers) + " boarded";
 		case MeasureOutcome::NotStanding:
 			return "did not stand at " + effect.endStation;
+		case MeasureOutcome::DwellShortened:
+			return "dwell shortened by " + formatDwellSeconds(effect.dwellDeltaSeconds) + " s at " + effect.endStation;
+		case MeasureOutcome::DwellExtended:
+			return "dwell extended by " + formatDwellSeconds(effect.dwellDeltaSeconds) + " s at " + effect.endStation;
 	}
 	return {};
 }
@@ -407,6 +472,8 @@ bool measureChangedTrain(const MeasureEffect& effect) {
 		case MeasureOutcome::StationBehind:
 		case MeasureOutcome::CannotEndThere:
 		case MeasureOutcome::Held:
+		case MeasureOutcome::DwellShortened:
+		case MeasureOutcome::DwellExtended:
 			return true;
 		case MeasureOutcome::NoStopLeft:
 		case MeasureOutcome::AlreadyLeft:
@@ -526,6 +593,8 @@ std::string appliedMeasureText(const AppliedMeasure& applied, long long startOff
 		source = " (by hand): ";
 	else if (measure.source == MeasureSource::Automatic)
 		source = " (automatic): ";
+	else if (measure.source == MeasureSource::DwellControl)
+		source = " (dwell control): ";
 	std::string text = formatSimTime(applied.step, startOffsetSeconds) + " " + measure.id + source;
 	if (applied.effects.empty())
 		return text + "no train of service " + measure.serviceId + " in the run";

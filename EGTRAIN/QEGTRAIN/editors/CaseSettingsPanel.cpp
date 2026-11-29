@@ -121,6 +121,34 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_connectionHoldMinPassengersEdit->setToolTip("Minimum number of passengers changing from the feeder to the waiting train");
 	layout->addRow("Fewest transferring passengers", m_connectionHoldMinPassengersEdit);
 
+	QGroupBox* dwellControlGroup = new QGroupBox("Dwell control", this);
+	dwellControlGroup->setObjectName("caseDwellControlGroup");
+	QFormLayout* dwellControlLayout = new QFormLayout(dwellControlGroup);
+	m_dwellControlCheck = new QCheckBox("Shorten or extend dwells to keep headways even", dwellControlGroup);
+	m_dwellControlCheck->setObjectName("caseDwellControlCheck");
+	m_dwellControlCheck->setToolTip("When on, late trains close their doors earlier than the passenger dwell model gives, and trains too close to the train ahead hold at platforms");
+	dwellControlLayout->addRow(m_dwellControlCheck);
+	const auto dwellControlNumber = [dwellControlGroup](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, dwellControlGroup);
+		edit->setRange(minimum, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	m_dwellControlMinEdit = dwellControlNumber("caseDwellControlMinEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Least dwell time in seconds when dwell control shortens a late train's dwell; the scheduled dwell of the stop still applies");
+	dwellControlLayout->addRow("Minimum dwell (s)", m_dwellControlMinEdit);
+	m_dwellControlMaxHoldEdit = dwellControlNumber("caseDwellControlMaxHoldEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Most extra holding time in seconds added after the model dwell when the train ahead is too close");
+	dwellControlLayout->addRow("Maximum hold (s)", m_dwellControlMaxHoldEdit);
+	m_dwellControlHeadwayFractionEdit = dwellControlNumber("caseDwellControlHeadwayFractionEdit", 0.0, 1.0, 0.05,
+		"Hold a train when its headway behind the previous train on the same route falls below this fraction of the scheduled headway");
+	dwellControlLayout->addRow("Target headway fraction", m_dwellControlHeadwayFractionEdit);
+	m_dwellControlLateThresholdEdit = dwellControlNumber("caseDwellControlLateThresholdEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 10.0,
+		"Arrival lateness in seconds above which dwell control may shorten a train's dwell");
+	dwellControlLayout->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
+	layout->addRow(dwellControlGroup);
+
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
 	QFormLayout* couplingLayout = new QFormLayout(coupling);
@@ -156,7 +184,8 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_descriptionEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	connect(m_baseTimeEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit})
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit})
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
@@ -169,6 +198,7 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	connect(m_connectionHoldMaxEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_connectionHoldMinPassengersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_dwellControlCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	CaseSettingsPanel::refresh();
 }
 
@@ -178,7 +208,8 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
 		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
 		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
-		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_couplingDistanceEdit,
+		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
+		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_couplingDistanceEdit,
 		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
@@ -291,6 +322,31 @@ void CaseSettingsPanel::refresh() {
 		m_connectionHoldMinPassengersEdit->setEnabled(loaded && model.settings.connectionHolding);
 	}
 	{
+		const QSignalBlocker blocker(m_dwellControlCheck);
+		m_dwellControlCheck->setChecked(model.settings.dwellControl);
+		m_dwellControlCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlMinEdit);
+		m_dwellControlMinEdit->setValue(model.settings.dwellControlMinSeconds);
+		m_dwellControlMinEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlMaxHoldEdit);
+		m_dwellControlMaxHoldEdit->setValue(model.settings.dwellControlMaxHoldSeconds);
+		m_dwellControlMaxHoldEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlHeadwayFractionEdit);
+		m_dwellControlHeadwayFractionEdit->setValue(model.settings.dwellControlHeadwayFraction);
+		m_dwellControlHeadwayFractionEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlLateThresholdEdit);
+		m_dwellControlLateThresholdEdit->setValue(model.settings.dwellControlLateThresholdSeconds);
+		m_dwellControlLateThresholdEdit->setEnabled(loaded);
+	}
+	{
 		const QSignalBlocker blocker(m_couplingDistanceEdit);
 		m_couplingDistanceEdit->setValue(model.settings.virtualCouplingDistanceM);
 		m_couplingDistanceEdit->setEnabled(loaded);
@@ -338,7 +394,8 @@ void CaseSettingsPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 void CaseSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit}) {
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit}) {
 		if (hasEditorFocus(edit))
 			edit->interpretText();
 	}
@@ -390,6 +447,20 @@ void CaseSettingsPanel::commit() {
 	const bool holdMaxEdited = std::clamp(model.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds) != holdMax;
 	const bool holdMinPassengersEdited = std::clamp(model.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers) != holdMinPassengers;
 	const bool holdEdited = connectionHoldingEdited || holdMaxEdited || holdMinPassengersEdited;
+	const bool dwellControl = m_dwellControlCheck->isChecked();
+	const bool dwellControlEdited = model.settings.dwellControl != dwellControl;
+	const double dwellControlMin = m_dwellControlMinEdit->value();
+	const bool dwellControlMinEdited = shownValue(m_dwellControlMinEdit, model.settings.dwellControlMinSeconds) != dwellControlMin;
+	const double dwellControlMaxHold = m_dwellControlMaxHoldEdit->value();
+	const bool dwellControlMaxHoldEdited = shownValue(m_dwellControlMaxHoldEdit, model.settings.dwellControlMaxHoldSeconds) != dwellControlMaxHold;
+	const double dwellControlHeadwayFraction = m_dwellControlHeadwayFractionEdit->value();
+	const bool dwellControlHeadwayFractionEdited =
+		shownValue(m_dwellControlHeadwayFractionEdit, model.settings.dwellControlHeadwayFraction) != dwellControlHeadwayFraction;
+	const double dwellControlLateThreshold = m_dwellControlLateThresholdEdit->value();
+	const bool dwellControlLateThresholdEdited =
+		shownValue(m_dwellControlLateThresholdEdit, model.settings.dwellControlLateThresholdSeconds) != dwellControlLateThreshold;
+	const bool dwellControlAnyEdited = dwellControlEdited || dwellControlMinEdited || dwellControlMaxHoldEdited
+		|| dwellControlHeadwayFractionEdited || dwellControlLateThresholdEdited;
 	const double couplingDistance = m_couplingDistanceEdit->value();
 	const bool couplingDistanceEdited = shownValue(m_couplingDistanceEdit, model.settings.virtualCouplingDistanceM) != couplingDistance;
 	const double speedTolerance = m_couplingSpeedToleranceEdit->value();
@@ -399,7 +470,8 @@ void CaseSettingsPanel::commit() {
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
 		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
-		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !couplingEdited)
+		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !dwellControlAnyEdited
+		&& !couplingEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -444,6 +516,16 @@ void CaseSettingsPanel::commit() {
 				edited.settings.connectionHoldMaxSeconds = holdMax;
 			if (holdMinPassengersEdited)
 				edited.settings.connectionHoldMinPassengers = holdMinPassengers;
+			if (dwellControlEdited)
+				edited.settings.dwellControl = dwellControl;
+			if (dwellControlMinEdited)
+				edited.settings.dwellControlMinSeconds = dwellControlMin;
+			if (dwellControlMaxHoldEdited)
+				edited.settings.dwellControlMaxHoldSeconds = dwellControlMaxHold;
+			if (dwellControlHeadwayFractionEdited)
+				edited.settings.dwellControlHeadwayFraction = dwellControlHeadwayFraction;
+			if (dwellControlLateThresholdEdited)
+				edited.settings.dwellControlLateThresholdSeconds = dwellControlLateThreshold;
 			if (baseTimeEdited)
 				emit baseTimeChanged(m_baseTimeEdit->text());
 		}))

@@ -248,6 +248,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	data.settings.passengerOnboardCrowdingThreshold = run.settings.passengerOnboardCrowdingThreshold;
 	data.settings.connectionHolding = run.settings.connectionHolding;
 	data.settings.hasPassengers = !run.passengers.empty();
+	data.settings.dwellControl = run.settings.dwellControl;
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
 		data.originDestinations = summariseOriginDestinations(run.passengers);

@@ -114,6 +114,10 @@ struct TrainRunResult {
 	/// contains the delay.
 	double entranceDelaySeconds = 0.0;
 	std::string entranceDelayStationId; ///< Station of the entrance delay, empty for none
+	double dwellWonSeconds = 0.0;		///< Total dwell time shortened by dwell control across the train's stops, in seconds
+	double dwellAddedSeconds = 0.0;		///< Total dwell time extended by dwell control across the train's stops, in seconds
+	int dwellShortenedStops = 0;		///< Number of stops where dwell control shortened this train's dwell
+	int dwellExtendedStops = 0;			///< Number of stops where dwell control extended this train's dwell
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only
@@ -157,6 +161,10 @@ struct RunResults {
 	RunResultValue energyWithRegenKWh;	   ///< Sum over the trains in kWh; unavailable unless every train has it
 	RunResultValue substationKWh;		   ///< Sum over the trains in kWh; unavailable unless every train has it
 	RunResultValue substationWithRegenKWh; ///< Sum over the trains in kWh; unavailable unless every train has it
+	double totalDwellWonSeconds = 0.0;	   ///< Total dwell time shortened by dwell control across all trains, in seconds
+	double totalDwellAddedSeconds = 0.0;   ///< Total dwell time extended by dwell control across all trains, in seconds
+	int totalDwellShortenedStops = 0;	   ///< Total stops shortened by dwell control across all trains
+	int totalDwellExtendedStops = 0;	   ///< Total stops extended by dwell control across all trains
 };
 
 /// One completed run as values for the delay analysis. It holds no pointer into the simulation, so it outlives the run.

@@ -682,11 +682,16 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.passengerHistory != kDefaultPassengerHistory || settings.connectionHolding
 		|| settings.virtualCouplingDistanceM != kDefaultVirtualCouplingDistanceM
 		|| settings.virtualCouplingSpeedToleranceMs != kDefaultVirtualCouplingSpeedToleranceMs
-		|| settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM || !settings.virtualCouplingServices.empty()) {
+		|| settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM || !settings.virtualCouplingServices.empty()
+		|| settings.dwellControl
+		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
+		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
+		|| settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction
+		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history and dwell model settings, connection holding, "
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, dwell model and dwell control settings, connection holding, "
 					"the virtual coupling settings and the margin of the ends of authority in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";

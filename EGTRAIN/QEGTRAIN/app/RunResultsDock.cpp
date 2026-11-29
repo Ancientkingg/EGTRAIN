@@ -64,6 +64,36 @@ QString passengerSummaryText(const PassengerRunSummary& summary) {
 		.arg(summary.refusedPassengers);
 }
 
+QString dwellControlSummaryText(const RunResults& results) {
+	const auto stopsText = [](int count) {
+		return count == 1 ? QStringLiteral("1 stop") : QStringLiteral("%1 stops").arg(count);
+	};
+	return QStringLiteral("Dwell control: %1 s won (%2), %3 s added (%4)")
+		.arg(decimalText(results.totalDwellWonSeconds, 1), stopsText(results.totalDwellShortenedStops),
+			decimalText(results.totalDwellAddedSeconds, 1), stopsText(results.totalDwellExtendedStops));
+}
+
+void setRunResultsTableColumns(QTableWidget* table, bool includeDwellControl) {
+	QStringList headers = {"Train", "Operating code", "Performance (%)", "Maximum speed (km/h)", "Start time (hh:mm:ss)", "End time (hh:mm:ss)", "Travel time (h:mm:ss)",
+		"Energy (kWh)", "Energy with regen (kWh)",
+		"Substation (kWh)", "Substation with regen (kWh)", "Max load (passengers)", "Average load (passengers)"};
+	if (includeDwellControl)
+		headers << "Dwell won (s)" << "Dwell added (s)";
+	table->setColumnCount(headers.size());
+	table->setHorizontalHeaderLabels(headers);
+	table->horizontalHeaderItem(11)->setToolTip("Most passengers on board during the run");
+	table->horizontalHeaderItem(12)->setToolTip("Passengers on board, averaged over the time the train was in the simulation");
+	// The energy headers are short; the tooltip of each gives the full name.
+	const QStringList energyNames{"Energy consumed (kWh)", "Energy consumed with regenerative braking (kWh)", "Substation request (kWh)",
+		"Substation request with regenerative braking (kWh)"};
+	for (int index = 0; index < energyNames.size(); ++index)
+		table->horizontalHeaderItem(7 + index)->setToolTip(energyNames[index]);
+	if (includeDwellControl) {
+		table->horizontalHeaderItem(13)->setToolTip("Total dwell time shortened by dwell control across the train's stops");
+		table->horizontalHeaderItem(14)->setToolTip("Total dwell time added by dwell control across the train's stops");
+	}
+}
+
 } // namespace
 
 RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController, ResultViews* views, Host& host)
@@ -75,17 +105,7 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_table->setObjectName("runResultsTable");
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-	m_table->setColumnCount(13);
-	m_table->setHorizontalHeaderLabels({"Train", "Operating code", "Performance (%)", "Maximum speed (km/h)", "Start time (hh:mm:ss)", "End time (hh:mm:ss)", "Travel time (h:mm:ss)",
-		"Energy (kWh)", "Energy with regen (kWh)",
-		"Substation (kWh)", "Substation with regen (kWh)", "Max load (passengers)", "Average load (passengers)"});
-	m_table->horizontalHeaderItem(11)->setToolTip("Most passengers on board during the run");
-	m_table->horizontalHeaderItem(12)->setToolTip("Passengers on board, averaged over the time the train was in the simulation");
-	// The energy headers are short; the tooltip of each gives the full name.
-	const QStringList energyNames{"Energy consumed (kWh)", "Energy consumed with regenerative braking (kWh)", "Substation request (kWh)",
-		"Substation request with regenerative braking (kWh)"};
-	for (int index = 0; index < energyNames.size(); ++index)
-		m_table->horizontalHeaderItem(7 + index)->setToolTip(energyNames[index]);
+	setRunResultsTableColumns(m_table, false);
 	m_table->setAlternatingRowColors(true);
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	// Tab leaves the table for the buttons after it; the arrow keys move between the cells.
@@ -122,7 +142,7 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 		const std::shared_ptr<const CompletedRunData> run = m_runController->completedRun();
 		saveCsvInteractive(
 			m_window, m_prompts, "run_summary.csv", operation,
-			[run] { return run ? buildRunSummaryCsv(run->results) : std::string(); },
+			[run] { return run ? buildRunSummaryCsv(run->results, run->settings.dwellControl) : std::string(); },
 			[run](const QString& path, const std::string& bytes) {
 				return QString::fromStdString(
 					writeRunArtifactWithProvenance(path.toStdString(), "csv", bytes, run ? run->provenance : RunProvenance()));
@@ -181,6 +201,11 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_passengerSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
 	m_passengerSummaryLabel->hide();
 	containerLayout->addWidget(m_passengerSummaryLabel);
+	m_dwellControlSummaryLabel = EditorLayout::wrappedLabel(QString(), container);
+	m_dwellControlSummaryLabel->setObjectName("runResultsDwellControlSummary");
+	m_dwellControlSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_dwellControlSummaryLabel->hide();
+	containerLayout->addWidget(m_dwellControlSummaryLabel);
 	QHBoxLayout* delayRow = new QHBoxLayout();
 	auto* delayCaption = new QLabel(container);
 	delayCaption->setObjectName("delayComparisonCaption");
@@ -241,7 +266,8 @@ void RunResultsDock::refresh() {
 	m_dock->setWindowTitle(QStringLiteral("Run Results"));
 
 	const RunResults& results = run->results;
-	// The headers and their tooltips stay as the constructor set them.
+	const bool showDwellControl = run->settings.dwellControl;
+	setRunResultsTableColumns(m_table, showDwellControl);
 	m_table->clearContents();
 	m_table->setRowCount(static_cast<int>(results.trains.size()) + 1);
 
@@ -278,6 +304,10 @@ void RunResultsDock::refresh() {
 		m_table->setItem(row, 10, new QTableWidgetItem(energyText(result.substationWithRegenKWh)));
 		m_table->setItem(row, 11, new QTableWidgetItem(loadText(result.peakOnBoardPassengers, 0)));
 		m_table->setItem(row, 12, new QTableWidgetItem(loadText(result.averageOnBoardPassengers, 1)));
+		if (showDwellControl) {
+			m_table->setItem(row, 13, new QTableWidgetItem(decimalText(result.dwellWonSeconds, 1)));
+			m_table->setItem(row, 14, new QTableWidgetItem(decimalText(result.dwellAddedSeconds, 1)));
+		}
 	}
 
 	const int totalRow = static_cast<int>(results.trains.size());
@@ -294,6 +324,10 @@ void RunResultsDock::refresh() {
 	m_table->setItem(totalRow, 10, new QTableWidgetItem(energyText(results.substationWithRegenKWh)));
 	m_table->setItem(totalRow, 11, new QTableWidgetItem(QStringLiteral("-")));
 	m_table->setItem(totalRow, 12, new QTableWidgetItem(QStringLiteral("-")));
+	if (showDwellControl) {
+		m_table->setItem(totalRow, 13, new QTableWidgetItem(decimalText(results.totalDwellWonSeconds, 1)));
+		m_table->setItem(totalRow, 14, new QTableWidgetItem(decimalText(results.totalDwellAddedSeconds, 1)));
+	}
 	// Names stay left-aligned; numbers and times are right-aligned, as in every table of results.
 	for (int row = 0; row <= totalRow; ++row)
 		for (int column = 2; column < m_table->columnCount(); ++column)
@@ -347,6 +381,13 @@ void RunResultsDock::refreshSummary() {
 		m_passengerSummaryLabel->clear();
 		m_passengerSummaryLabel->hide();
 	}
+	if (completed.settings.dwellControl) {
+		m_dwellControlSummaryLabel->setText(dwellControlSummaryText(completed.results));
+		m_dwellControlSummaryLabel->show();
+	} else {
+		m_dwellControlSummaryLabel->clear();
+		m_dwellControlSummaryLabel->hide();
+	}
 
 	QStringList measures;
 	if (completed.settings.connectionHolding)
@@ -371,6 +412,8 @@ void RunResultsDock::clear(const QString& summary, const QString& title) {
 	m_summaryLabel->setText(summary);
 	m_passengerSummaryLabel->clear();
 	m_passengerSummaryLabel->hide();
+	m_dwellControlSummaryLabel->clear();
+	m_dwellControlSummaryLabel->hide();
 	m_exportPassengerCsvButton->hide();
 	m_comparePassengersButton->hide();
 	m_dock->setWindowTitle(title);

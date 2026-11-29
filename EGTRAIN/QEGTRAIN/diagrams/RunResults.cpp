@@ -354,6 +354,18 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.cancelledBeforeEntry = train.OutOfSimulation && train.earliestActiveTrajectoryIndex < 0;
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
+		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
+			static_cast<int>(train.Stations.size())});
+		for (int stopIndex = 0; stopIndex < stopCount; ++stopIndex) {
+			const double delta = train.StationDwellControlSeconds[stopIndex];
+			if (delta < 0.0) {
+				row.dwellWonSeconds += -delta;
+				++row.dwellShortenedStops;
+			} else if (delta > 0.0) {
+				row.dwellAddedSeconds += delta;
+				++row.dwellExtendedStops;
+			}
+		}
 
 		const bool boundsInPositionSeries = train.earliestActiveTrajectoryIndex >= 0
 			&& train.End_Time >= train.earliestActiveTrajectoryIndex
@@ -410,6 +422,10 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		addTotal(row.substationKWh, substation, substationComplete);
 		addTotal(row.substationWithRegenKWh, substationWithRegen,
 			substationWithRegenComplete);
+		results.totalDwellWonSeconds += row.dwellWonSeconds;
+		results.totalDwellAddedSeconds += row.dwellAddedSeconds;
+		results.totalDwellShortenedStops += row.dwellShortenedStops;
+		results.totalDwellExtendedStops += row.dwellExtendedStops;
 	}
 	if (networkTimesComplete) {
 		results.networkStartSeconds = availableValue(networkStart);

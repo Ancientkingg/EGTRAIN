@@ -235,6 +235,9 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"virtual_coupling_speed_tolerance_ms":0.5})"), 1);
 	QCOMPARE(warningCount(R"({"end_of_authority_margin_m":40})"), 1);
 	QCOMPARE(warningCount(R"({"virtual_coupling_services":["svc"]})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control":false,"dwell_control_min_s":20,"dwell_control_max_hold_s":60,"dwell_control_headway_fraction":0.8,"dwell_control_late_threshold_s":60})"), 0);
+	QCOMPARE(warningCount(R"({"dwell_control":true})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_min_s":15})"), 1);
 	// Several settings still give one warning.
 	QCOMPARE(warningCount(R"({"passenger_max_transfers":3,"passenger_car_boarding_threshold":10,"virtual_coupling_distance_m":60})"), 1);
 }

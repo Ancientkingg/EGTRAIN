@@ -167,6 +167,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-hold-connection
 	pax-hold-late-feeder
 	pax-breakdown-end-at-b
+	pax-dwell-control-off
+	pax-dwell-control-on
 	entrance-delay-f2-level-0
 	breakdown-f1-level-0
 	breakdown-line-speed-level-0

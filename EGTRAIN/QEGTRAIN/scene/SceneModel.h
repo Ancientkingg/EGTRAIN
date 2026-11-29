@@ -77,6 +77,19 @@ inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
 inline constexpr const char* kDefaultPassengerHistory = "on";
 
+/// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
+inline constexpr double kDefaultDwellControlMinSeconds = 20.0;
+/// The smallest value of simulation_settings.dwell_control_min_s, dwell_control_max_hold_s and dwell_control_late_threshold_s.
+inline constexpr double kMinDwellControlSeconds = 0.0;
+/// The largest value of simulation_settings.dwell_control_min_s, dwell_control_max_hold_s and dwell_control_late_threshold_s.
+inline constexpr double kMaxDwellControlSeconds = 3600.0;
+/// The default maximum hold time in seconds when dwell control extends a dwell for headway spacing.
+inline constexpr double kDefaultDwellControlMaxHoldSeconds = 60.0;
+/// The default fraction of the scheduled headway below which dwell control holds a train (0 to 1).
+inline constexpr double kDefaultDwellControlHeadwayFraction = 0.8;
+/// The default arrival lateness in seconds above which dwell control may shorten a train's dwell.
+inline constexpr double kDefaultDwellControlLateThresholdSeconds = 60.0;
+
 /// The simulation_settings of scene.json. Each value counts only when its has* flag is set.
 struct SceneSimulationSettings {
 	bool hasDuration = false;		  ///< True when duration_seconds is given.
@@ -102,6 +115,9 @@ struct SceneSimulationSettings {
 	/// Whether a train that is due to leave a stop waits for a late feeder train that brings passengers who change to it there
 	/// (connection_holding). Off by default; the scene file holds it only when on.
 	bool connectionHolding = false;
+	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
+	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
+	bool dwellControl = false;
 	/// Maximum wait in seconds (connection_hold_max_s, 0 to 3600). Written when connection holding is on.
 	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
 	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
@@ -144,6 +160,18 @@ struct SceneSimulationSettings {
 	/// both of their services are listed. Empty lets every train in a level 4 area couple; the scene file holds the list only
 	/// when it is not empty.
 	std::vector<std::string> virtualCouplingServices;
+	/// Minimum dwell time in seconds when dwell control shortens a late train's dwell (dwell_control_min_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlMinSeconds = kDefaultDwellControlMinSeconds;
+	/// Maximum hold time in seconds added after the model dwell when dwell control extends a dwell (dwell_control_max_hold_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlMaxHoldSeconds = kDefaultDwellControlMaxHoldSeconds;
+	/// Fraction of the scheduled headway below which dwell control holds a train (dwell_control_headway_fraction, 0 to 1).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlHeadwayFraction = kDefaultDwellControlHeadwayFraction;
+	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
 };
 
 /// A track: a chain of nodes joined by arcs, with its own kilometre chainage.

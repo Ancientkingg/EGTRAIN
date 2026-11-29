@@ -20,7 +20,7 @@ struct TrainLoadSegment {
 	int capacity = 0;					   ///< Maximum passengers on board (Train::MAX_OnBoard_Passengers); 0 when unknown
 	int boarded = 0;					   ///< Passengers who boarded at the call that started this segment
 	int alighted = 0;					   ///< Passengers who alighted at the call that started this segment
-	int leftBehind = 0;					   ///< Passengers refused at the call that started this segment because the train was full
+	int leftBehind = 0;					   ///< Passengers refused at the call that started this segment
 	bool hasCall = false;				   ///< True when this segment follows a recorded call
 	std::vector<RouteDiagramPoint> points; ///< Projected trajectory points along this segment, in sample order
 

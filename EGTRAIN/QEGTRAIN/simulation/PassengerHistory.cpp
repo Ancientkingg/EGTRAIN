@@ -48,6 +48,8 @@ const char* passengerEventReasonName(PassengerEventReason reason) {
 			return "first_plan";
 		case PassengerEventReason::TrainFull:
 			return "train_full";
+		case PassengerEventReason::DwellShortened:
+			return "dwell_shortened";
 		case PassengerEventReason::MissedTrain:
 			return "missed_train";
 		case PassengerEventReason::TrainLate:
@@ -74,6 +76,8 @@ const char* passengerEventReasonWords(PassengerEventReason reason) {
 			return "first plan";
 		case PassengerEventReason::TrainFull:
 			return "train full";
+		case PassengerEventReason::DwellShortened:
+			return "dwell shortened";
 		case PassengerEventReason::MissedTrain:
 			return "missed train";
 		case PassengerEventReason::TrainLate:
