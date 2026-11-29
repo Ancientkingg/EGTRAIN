@@ -46,6 +46,9 @@ struct GuiTrainState {
 	double speedKmh = 0.0;			  ///< Speed, in km/h.
 	int currentOnboardPassengers = 0; ///< Passengers on board.
 	int maxOnboardPassengers = 0;	  ///< Passengers that the train can carry.
+	/// Why a connection hold keeps the train at its stop, such as "Holding for Q1-1 (5 transferring passengers)"
+	/// (connectionHoldText); empty while none does.
+	std::string holdText;
 	/// The X coordinate of the front of each vehicle, traction unit first, in kilometres. -1 for a front that is on no
 	/// section of the route. Empty when there is no route or the step lies outside the trajectory. At the step at which
 	/// the train leaves, every entry is -1.

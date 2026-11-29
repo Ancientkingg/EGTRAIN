@@ -96,6 +96,23 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_passengerHistoryCombo->setToolTip("Whether a run records what each passenger does and writes PassengerEvents.txt; off saves "
 										"memory in runs with very many passengers");
 	layout->addRow("Passenger history", m_passengerHistoryCombo);
+	m_connectionHoldingCheck = new QCheckBox("Hold a train for transferring passengers", this);
+	m_connectionHoldingCheck->setObjectName("caseConnectionHoldingCheck");
+	m_connectionHoldingCheck->setToolTip("When on, a train that is due to leave a stop waits for a late train that brings enough "
+										 "passengers who change to it there, up to the longest hold");
+	layout->addRow("Connection holding", m_connectionHoldingCheck);
+	m_connectionHoldMaxEdit = new QSpinBox(this);
+	m_connectionHoldMaxEdit->setObjectName("caseConnectionHoldMaxEdit");
+	m_connectionHoldMaxEdit->setRange(0, kMaxConnectionHoldMaxSeconds);
+	m_connectionHoldMaxEdit->setKeyboardTracking(false);
+	m_connectionHoldMaxEdit->setToolTip("The longest that a train waits for transferring passengers, in seconds");
+	layout->addRow("Longest connection hold (s)", m_connectionHoldMaxEdit);
+	m_connectionHoldMinPassengersEdit = new QSpinBox(this);
+	m_connectionHoldMinPassengersEdit->setObjectName("caseConnectionHoldMinPassengersEdit");
+	m_connectionHoldMinPassengersEdit->setRange(1, kMaxConnectionHoldMinPassengers);
+	m_connectionHoldMinPassengersEdit->setKeyboardTracking(false);
+	m_connectionHoldMinPassengersEdit->setToolTip("Minimum number of passengers changing from the feeder to the waiting train");
+	layout->addRow("Fewest transferring passengers", m_connectionHoldMinPassengersEdit);
 
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
@@ -141,6 +158,9 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	connect(m_passengerHistoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
+	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
+	connect(m_connectionHoldMaxEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_connectionHoldMinPassengersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	CaseSettingsPanel::refresh();
 }
 
@@ -149,7 +169,8 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
 		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_demandArrivalsCombo,
-		m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_couplingDistanceEdit,
+		m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck, m_connectionHoldMaxEdit,
+		m_connectionHoldMinPassengersEdit, m_couplingDistanceEdit,
 		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
@@ -242,6 +263,21 @@ void CaseSettingsPanel::refresh() {
 		m_passengerHistoryCombo->setEnabled(loaded);
 	}
 	{
+		const QSignalBlocker blocker(m_connectionHoldingCheck);
+		m_connectionHoldingCheck->setChecked(model.settings.connectionHolding);
+		m_connectionHoldingCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_connectionHoldMaxEdit);
+		m_connectionHoldMaxEdit->setValue(model.settings.connectionHoldMaxSeconds);
+		m_connectionHoldMaxEdit->setEnabled(loaded && model.settings.connectionHolding);
+	}
+	{
+		const QSignalBlocker blocker(m_connectionHoldMinPassengersEdit);
+		m_connectionHoldMinPassengersEdit->setValue(model.settings.connectionHoldMinPassengers);
+		m_connectionHoldMinPassengersEdit->setEnabled(loaded && model.settings.connectionHolding);
+	}
+	{
 		const QSignalBlocker blocker(m_couplingDistanceEdit);
 		m_couplingDistanceEdit->setValue(model.settings.virtualCouplingDistanceM);
 		m_couplingDistanceEdit->setEnabled(loaded);
@@ -330,6 +366,13 @@ void CaseSettingsPanel::commit() {
 	const bool platformCapacityLimitEdited = model.settings.passengerPlatformCapacityLimit != platformCapacityLimit;
 	const std::string passengerHistory = m_passengerHistoryCombo->currentIndex() == 1 ? "off" : "on";
 	const bool passengerHistoryEdited = (model.settings.passengerHistory == "off" ? "off" : "on") != passengerHistory;
+	const bool connectionHolding = m_connectionHoldingCheck->isChecked();
+	const int holdMax = m_connectionHoldMaxEdit->value();
+	const int holdMinPassengers = m_connectionHoldMinPassengersEdit->value();
+	const bool connectionHoldingEdited = model.settings.connectionHolding != connectionHolding;
+	const bool holdMaxEdited = std::clamp(model.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds) != holdMax;
+	const bool holdMinPassengersEdited = std::clamp(model.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers) != holdMinPassengers;
+	const bool holdEdited = connectionHoldingEdited || holdMaxEdited || holdMinPassengersEdited;
 	const double couplingDistance = m_couplingDistanceEdit->value();
 	const bool couplingDistanceEdited = shownValue(m_couplingDistanceEdit, model.settings.virtualCouplingDistanceM) != couplingDistance;
 	const double speedTolerance = m_couplingSpeedToleranceEdit->value();
@@ -339,7 +382,7 @@ void CaseSettingsPanel::commit() {
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
 		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !demandArrivalsEdited
-		&& !platformCapacityLimitEdited && !passengerHistoryEdited && !couplingEdited)
+		&& !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !couplingEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -376,6 +419,12 @@ void CaseSettingsPanel::commit() {
 				edited.settings.passengerPlatformCapacityLimit = platformCapacityLimit;
 			if (passengerHistoryEdited)
 				edited.settings.passengerHistory = passengerHistory;
+			if (connectionHoldingEdited)
+				edited.settings.connectionHolding = connectionHolding;
+			if (holdMaxEdited)
+				edited.settings.connectionHoldMaxSeconds = holdMax;
+			if (holdMinPassengersEdited)
+				edited.settings.connectionHoldMinPassengers = holdMinPassengers;
 			if (baseTimeEdited)
 				emit baseTimeChanged(m_baseTimeEdit->text());
 		}))

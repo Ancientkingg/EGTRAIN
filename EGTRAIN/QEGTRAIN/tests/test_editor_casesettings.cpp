@@ -123,6 +123,7 @@ private slots:
 	void editsPassengerDemandArrivals();
 	void editsPlatformCapacityLimit();
 	void editsPassengerHistory();
+	void editsConnectionHolding();
 };
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
@@ -451,6 +452,27 @@ void TestCaseSettingsPanel::editsPassengerHistory() {
 	QCOMPARE(f.document.model().settings.passengerHistory, std::string("off"));
 }
 
+// The connection holding check box and its two numbers edit one Undo step each and keep their defaults until edited.
+void TestCaseSettingsPanel::editsConnectionHolding() {
+	SceneModel scene = caseScene("Case H", "08:00:00");
+	CaseFixture f(scene);
+	QVERIFY(!f.panel.connectionHoldingCheck()->isChecked());
+	QCOMPARE(f.panel.connectionHoldMaxEdit()->value(), kDefaultConnectionHoldMaxSeconds);
+	QCOMPARE(f.panel.connectionHoldMinPassengersEdit()->value(), kDefaultConnectionHoldMinPassengers);
+	const quint64 revision = f.document.revision();
+	f.panel.connectionHoldingCheck()->setChecked(true);
+	QVERIFY(f.document.model().settings.connectionHolding);
+	QCOMPARE(f.document.revision(), revision + 1);
+	f.panel.connectionHoldMaxEdit()->setValue(240);
+	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
+	f.panel.connectionHoldMinPassengersEdit()->setValue(12);
+	QCOMPARE(f.document.model().settings.connectionHoldMinPassengers, 12);
+	QCOMPARE(f.document.revision(), revision + 3);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QVERIFY(f.document.model().settings.connectionHolding);
+	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -475,6 +497,8 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.demandArrivalsCombo()->isEnabled());
 	QVERIFY(!panel.platformCapacityLimitCheck()->isEnabled());
 	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
+	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
+	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.

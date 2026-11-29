@@ -835,7 +835,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	if (As.endNode.respectOrder == 1) {
 		bool Condition_To_Stop_Train = isAspectRestrictive(Bs);
 		// The train can leave the station only if it has satisfied the min dwell time and the signal aspect is non restrictive and there is not condition to stop the train becasue of an ETCS 3 EoA
-		if ((Condition_To_Stop_Train == 0) && ((time_seconds - stop) > stoptime) && (time_seconds > dep_time) && (authorityHold == 0)) {
+		if ((Condition_To_Stop_Train == 0) && ((time_seconds - stop) > stoptime) && (time_seconds > dep_time) && (authorityHold == 0) && connectionHold < 0) {
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;
 			recordCurrentServiceStopDeparture(time_seconds);
@@ -854,7 +854,8 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		const bool signalAtPlatformIsRed = Bs.total_arcs > 0
 			&& std::fabs(Bs.arcs_in_signalling_block_section[Bs.total_arcs - 1].endNode.X - As.endNode.X) < 1e-9
 			&& Bs.state == SignalState::Red;
-		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed) {
+		// A connection hold keeps the train here as well (holdConnections).
+		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || connectionHold >= 0) {
 			instant_train_speed[time_seconds] = 0;
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 		} else {
@@ -879,6 +880,8 @@ bool Train::dwellsAtServiceStop(int step) const {
 	const int s = serviceStopOf(CurrentServiceStop);
 	if (s < 0)
 		return false;
+	if (connectionHold >= 0)
+		return true;
 	// serviceStopStep counts the next step before it compares, and the dwell is over once the count passes StopTime.
 	const int next = step + 1;
 	const double stoptime = Stations[s].StepStopped + 1 > Stations[s].StopTime ? 0 : Stations[s].StopTime;

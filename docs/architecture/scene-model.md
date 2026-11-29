@@ -115,8 +115,9 @@ The scene-level simulation settings are deliberately small: `base_time`,
 `simulation_settings.passenger_history` (`on` by default, or `off`: whether a run
 records what each passenger does and writes `PassengerEvents.txt`, or `off`, which
 also removes the `PassengerEvents.txt` of an earlier run from the output folder; the
-writer leaves it out while `on`), the optional passenger dwell keys
-(`passenger_dwell_coefficients` and the three crowding thresholds), which
+writer leaves it out while `on`), the optional connection holding keys (the
+writer includes all three when holding is enabled), the optional passenger dwell
+keys (`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
 `end_of_authority_margin_m` and the list `virtual_coupling_services`, which the
@@ -498,8 +499,8 @@ delays, dispatching measures and passengers in memory. Each measure of the
 selected scenario becomes a `DispatchMeasure` (`simulation/DispatchMeasures.h`),
 with the station named as the run names it; the run applies it through
 `applyMeasure` at the start of the step of its time, before passengers plan and
-trains move. A measure taken by hand during a run, and later a dispatching
-strategy, goes through the same function: the window queues it with
+trains move. A measure taken by hand during a run, and the connection holding
+strategy below, go through the same function: the window queues it with
 `DispatchController::submitMeasure`, and the run applies it at the top of its
 next step (`applyQueuedMeasures`), or refuses it when it has no step left. The run records every applied measure with
 its step, its source and its effect on each train
@@ -514,7 +515,41 @@ times of the sections that it occupied or approached end when it leaves
 (`Train::closeBlockingTimeAtStopEnd`). A passenger who boarded at the stop where
 the train then ends has ridden nothing, so that trip is dropped and planned
 again. A train that has
-not entered and is cancelled completely, or from its first stop, never enters. Each native [`Train`] carries operating code,
+not entered and is cancelled completely, or from its first stop, never enters.
+Connection holding is off by default. With `connection_holding` on, a departing
+train can wait up to `connection_hold_max_s` (default 180 s) for at least
+`connection_hold_min_passengers` transfers from one feeder (default 5).
+After each passenger step, `holdConnections` checks trains whose dwell and
+planned departure allow them to leave on the next step. It uses the feeder's
+predicted arrival at the station, including its current delay and speed cap.
+Passengers already walking from a feeder count if they can reach the platform
+before the deadline. The train waits for the largest eligible group. An earlier
+arrival breaks a tie, then train order in the run.
+
+The strategy calls `applyMeasure` with type `hold_connection` and source
+`Automatic`, which sets `Train::connectionHold`; `Train::serviceStopStep` keeps
+the train at the stop while it is set, and `Train::dwellsAtServiceStop` counts
+it as dwell for single-track reservations. A train holds a connection at most
+once at each stop, and only when at least the minimum number of passengers fit on
+it. Once the passengers have boarded, finished their walk or changed plans, the
+train can depart; it departs as well when the feeder is no longer predicted at
+the station before the hold ends (a measure ended its run earlier, or it is too
+late) and its remaining passengers walk past the end. The deadline applies even
+when passengers are still on the feeder or walking. While the train holds, the
+passengers it waits for can board it until the hold ends
+(`connectionHoldBoardingDeadline`), so its predicted departure, which is now once
+it stands past its planned departure, does not make them plan another train;
+other passengers plan on the predicted times as before. The hold adds no event
+to the passenger history: the passengers it waits for change trains, wait and
+board as usual. The hold delay is part of the train delay
+that the results report. While a train is held, its snapshot carries
+`GuiTrainState::holdText` (`connectionHoldText`), such as "Holding for Q1-1 (5
+transferring passengers)", for the status bar, the inspector and the canvas.
+Run Results lists each hold, its duration and its boarding count, after a line
+with the connections held and the passengers who made them
+(`countConnectionHolds`). Scenario files accept only `cancel_service`.
+
+Each native [`Train`] carries operating code,
 service ID, occurrence, performance, configured cap, composition maximum, and
 applied maximum-speed provenance. [`RunResults`] copies that provenance to train
 rows and operating code/service identity to timetable rows. `TrackPreview`

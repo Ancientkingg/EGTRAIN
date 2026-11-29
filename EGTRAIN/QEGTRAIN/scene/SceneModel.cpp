@@ -693,6 +693,8 @@ const char* measureTypeName(MeasureType type) {
 	switch (type) {
 		case MeasureType::CancelService:
 			break;
+		case MeasureType::HoldConnection:
+			return "hold_connection";
 	}
 	return "cancel_service";
 }

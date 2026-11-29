@@ -724,6 +724,11 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_platform_capacity_limit"] = true;
 	if (scene.settings.passengerHistory != kDefaultPassengerHistory)
 		settings["passenger_history"] = scene.settings.passengerHistory;
+	if (scene.settings.connectionHolding) {
+		settings["connection_holding"] = true;
+		settings["connection_hold_max_s"] = scene.settings.connectionHoldMaxSeconds;
+		settings["connection_hold_min_passengers"] = scene.settings.connectionHoldMinPassengers;
+	}
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)

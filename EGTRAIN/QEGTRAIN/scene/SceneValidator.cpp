@@ -811,6 +811,14 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.passenger_late_threshold_seconds", "",
 			"Use a whole number of seconds from 0 to 3600");
 	}
+	if (scene.settings.connectionHoldMaxSeconds < 0 || scene.settings.connectionHoldMaxSeconds > kMaxConnectionHoldMaxSeconds) {
+		diagnostics.error("scene.connection_hold.invalid", "The longest connection hold must be from 0 to 3600 s", "scene.json",
+			"scene", "", "simulation_settings.connection_hold_max_s", "", "Use a whole number of seconds from 0 to 3600");
+	}
+	if (scene.settings.connectionHoldMinPassengers < 1 || scene.settings.connectionHoldMinPassengers > kMaxConnectionHoldMinPassengers) {
+		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
+			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
+	}
 	if (scene.settings.passengerDemandArrivals != "even"
 		&& scene.settings.passengerDemandArrivals != "random") {
 		diagnostics.error("scene.passenger.demand_arrivals.invalid",
@@ -1957,6 +1965,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"measure", measure.id, path + ".from_station", measure.fromStationId, "Choose a stop of the service");
 				}
 			}
+			if (measure.type != MeasureType::CancelService)
+				diagnostics.error("scene.measure.type", std::string("A scenario cannot hold the measure type ") + measureTypeName(measure.type),
+					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service");
 			if (!std::isfinite(measure.timeSeconds) || measure.timeSeconds < 0.0)
 				diagnostics.error("scene.measure.time", "Measure time must be 0 or more", "scenarios.json", "measure", measure.id,
 					path + ".time_seconds");

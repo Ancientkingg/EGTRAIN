@@ -162,6 +162,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-cancel-from-b
 	pax-cancel-complete
 	pax-platform-limit
+	pax-hold-connection
+	pax-hold-late-feeder
 	entrance-delay-f2-level-0
 	breakdown-f1-level-0
 	breakdown-line-speed-level-0

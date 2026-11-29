@@ -440,6 +440,20 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 	searches_.clear();
 }
 
+double PassengerJourneys::predictedArrival(const SimulationRun& run, int train, const string& station, int elapsed) {
+	ensureBuilt(run);
+	const Train& feeder = run.trains[static_cast<size_t>(train)];
+	const int first = advanceFirstStop(feeder, watches_[static_cast<size_t>(train)].firstStop);
+	const auto& timetable = router_->trains()[static_cast<size_t>(train)];
+	const int served = min(servedStopCount(feeder), Train::kMaxTimetableStations);
+	for (int stop = max(0, first); stop < served; ++stop) {
+		const size_t at = static_cast<size_t>(stop);
+		if (feeder.Stations[at].stationName == station && feeder.stationBlockSection[at] >= 0 && haltsAtStop(feeder, stop))
+			return passenger_routing::predictTrainState(timetable, liveTrainProgress(run, feeder, first, elapsed), 0.0).arrival(timetable, at);
+	}
+	return -1.0;
+}
+
 int PassengerJourneys::stationIndex(const string& name) const {
 	const auto found = stationIndices_.find(name);
 	return found == stationIndices_.end() ? -1 : found->second;
@@ -982,7 +996,7 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 }
 
 double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& journey, size_t from, double readyAt, int platformNumber,
-	const string& platformId, int onBoardAt) const {
+	const string& platformId, int passenger, int onBoardAt) const {
 	double at = readyAt;
 	int platform = platformNumber;
 	const auto first = next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(from, journey.Trips.size())));
@@ -1007,7 +1021,9 @@ double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& 
 			if (node.stationName != trip->Dep_Station_ID || (!isNoneId(boardPlatform) && node.stationPlatformId != boardPlatform)
 				|| !haltsAtStop(T, static_cast<int>(board)))
 				continue;
-			const double deadline = state.boardingDeadline(timetable, board);
+			// A train that holds the connection for the passenger waits for the passenger until the hold ends.
+			const double deadline = max(state.boardingDeadline(timetable, board),
+				connectionHoldBoardingDeadline(run, T, static_cast<int>(board), passenger));
 			const double walking = passenger_routing::walkingSeconds(platform, timetable.stops[board].platformNumber, run.settings.passengerWalkingSecondsPerPlatform);
 			if (deadline < 0 || at + walking <= deadline)
 				break;
@@ -1045,7 +1061,8 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 	// The plan the passenger has starts on the platform of its first train, once the walk there is over. A plan whose times are
 	// not known is kept.
 	const auto [waitFrom, waitPlatform] = replanStart(&current, now, nullopt);
-	const double planned = tripsArrival(run, *journey, kept, waitFrom, waitPlatform, passenger.Current_WaitingStationPlatformID);
+	const double planned = tripsArrival(run, *journey, kept, waitFrom, waitPlatform, passenger.Current_WaitingStationPlatformID,
+		static_cast<int>(passenger.ListIndex));
 	if (planned < 0)
 		return false;
 	// A new plan starts where replanWaiting starts it.
@@ -1092,7 +1109,7 @@ bool PassengerJourneys::switchOnBoard(SimulationRun& run, PassengerFlow& flow, P
 	const int now = t + run.settings.startingSimulationTime;
 	const int platformNumber = T.currentServiceStopPlatformNumber;
 	// Staying on board, and the rest of the plan, against a plan from the platform of the train now that counts the train as ridden.
-	const double planned = tripsArrival(run, *journey, kept, now, platformNumber, node.stationPlatformId, stop);
+	const double planned = tripsArrival(run, *journey, kept, now, platformNumber, node.stationPlatformId, static_cast<int>(passenger.ListIndex), stop);
 	const optional<Plan> plan = earlierPlan(run, *journey, node.stationName, t, now, platformNumber, kept + 1, planned);
 	// A plan that rides this train on from here changes further on: the passenger stays on board and looks again there. A passenger
 	// does not leave the train for one that has no room.

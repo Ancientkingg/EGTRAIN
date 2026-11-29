@@ -405,6 +405,9 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.boolField(values, "passenger_platform_capacity_limit", "simulation_settings",
 		settings.passengerPlatformCapacityLimit);
 	reader.stringField(values, "passenger_history", "simulation_settings", settings.passengerHistory, false);
+	reader.boolField(values, "connection_holding", "simulation_settings", settings.connectionHolding);
+	reader.integerField(values, "connection_hold_max_s", "simulation_settings", settings.connectionHoldMaxSeconds, false);
+	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", settings.connectionHoldMinPassengers, false);
 	decodeDwellSettings(reader, values, settings);
 	decodeVirtualCouplingSettings(reader, values, settings);
 }

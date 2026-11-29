@@ -232,8 +232,8 @@ capacity of each train, the section and direction of each signal, section ids,
 platforms, passenger ids) is stored once per run in a layout. What changes is stored as
 the difference to the second before, one record of 8 bytes (a slot and a new value) for
 each value that changed: signal codes, levels and failure flags, section flags, onboard
-passengers, whether a train has left, the occupied arcs of a train, the passengers on a
-platform and the states of a passenger. Lists and strings are stored once, the lists in
+passengers, whether a train has left, the occupied arcs of a train, the connection hold text
+of a train, the passengers on a platform and the states of a passenger. Lists and strings are stored once, the lists in
 the table of their interval and the strings in a string table. An interval of 300
 simulated seconds starts with a keyframe, a copy of all values, so a seek applies the
 changes of at most 299 seconds and an interval never refers to another one. `at` rebuilds

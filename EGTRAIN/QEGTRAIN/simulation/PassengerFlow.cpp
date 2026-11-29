@@ -372,6 +372,11 @@ std::vector<int> PassengerFlow::onBoard(const string& train) const {
 	return positions;
 }
 
+std::vector<int> PassengerFlow::onBoardArrivingAt(const string& train, const string& station) const {
+	const auto found = onBoard_.find(pairKey(findId(train), findId(station)));
+	return found == onBoard_.end() ? std::vector<int>{} : found->second;
+}
+
 std::vector<int> PassengerFlow::takeAllOnBoard(const string& train) {
 	std::vector<int> positions;
 	const int trainId = findId(train);

@@ -2578,10 +2578,13 @@ void NetworkPresenter::paintTrainPassengerInfo(TrainItemGroup* trainItem) {
 		removeTrainPaxInfoIcon();
 		return;
 	}
-	// drawn from the front of the train, where the group is, above it or, at the top edge of the view, below it
-	trainPaxInfoItem = drawCallout(m_scene, trainPaxInfoItem, kTrainPassengersCallout,
-		QStringLiteral("%1 of %2 on board").arg(trainItem->currentOnboardPassengers).arg(trainItem->maxOnboardPassengers),
-		presentationScale(), QRectF(front, front), visibleTop(m_view));
+	// drawn from the front of the train, where the group is, above it or, at the top edge of the view, below it. A train that
+	// holds a connection says for which train it waits.
+	QString text = QStringLiteral("%1 of %2 on board").arg(trainItem->currentOnboardPassengers).arg(trainItem->maxOnboardPassengers);
+	if (!trainItem->holdText.empty())
+		text += QLatin1Char('\n') + QString::fromStdString(trainItem->holdText);
+	trainPaxInfoItem = drawCallout(m_scene, trainPaxInfoItem, kTrainPassengersCallout, text, presentationScale(), QRectF(front, front),
+		visibleTop(m_view));
 	trainPaxInfoItem->setVisible(true);
 }
 
@@ -2852,6 +2855,7 @@ void NetworkPresenter::paintTrain(const GuiTrainState& train, const SceneModel& 
 	trainPolygonGroup->wagonCount = train.wagonCount;
 	trainPolygonGroup->currentOnboardPassengers = train.currentOnboardPassengers;
 	trainPolygonGroup->maxOnboardPassengers = train.maxOnboardPassengers;
+	trainPolygonGroup->holdText = train.holdText;
 	trainPolygonGroup->outOfSimulation = train.outOfSimulation;
 	trainPolygonGroup->trainPolygonItemList = trainPolygonItemList;
 
@@ -4191,6 +4195,7 @@ void NetworkPresenter::updateTrainPosition(const GuiSimulationSnapshot& snapshot
 			trainItem->outOfSimulation = state.outOfSimulation;
 			trainItem->currentOnboardPassengers = state.currentOnboardPassengers;
 			trainItem->maxOnboardPassengers = state.maxOnboardPassengers;
+			trainItem->holdText = state.holdText;
 			const bool hasPosition = guiReplayTrainHasPosition(state, t);
 			trainItem->setVisible(m_trainLayerVisible && (replay ? hasPosition : !state.outOfSimulation));
 			if (replay && !hasPosition && m_trainBadges.contains(train))

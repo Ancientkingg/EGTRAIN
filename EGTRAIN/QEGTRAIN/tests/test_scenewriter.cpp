@@ -726,6 +726,7 @@ private slots:
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
+	void writesConnectionHoldingOnlyWhenSet();
 	void writesPassengerDwellSettingsOnlyWhenSet();
 	void writesVirtualCouplingSettingsOnlyWhenNotDefault();
 	void keepsUnchosenSignallingLevel();
@@ -1091,6 +1092,39 @@ void TestSceneWriter::writesPassengerHistoryOnlyWhenOff() {
 	QCOMPARE(written["simulation_settings"].value("passenger_history", ""), std::string("off"));
 	QVERIFY(loadHasNoErrors(offPath, reloaded));
 	QCOMPARE(reloaded.settings.passengerHistory, std::string("off"));
+}
+
+// Even edited limits disappear from a disabled case. An enabled case keeps all three settings.
+void TestSceneWriter::writesConnectionHoldingOnlyWhenSet() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	scene.settings.connectionHoldMaxSeconds = 240;
+	scene.settings.connectionHoldMinPassengers = 12;
+	const fs::path offPath = temp.path / "hold-off";
+	QVERIFY2(saveScene(scene, offPath.string()).success(), "scene with the default connection holding saves");
+	json written;
+	{
+		std::ifstream input(offPath / "scene.json");
+		input >> written;
+	}
+	for (const char* key : {"connection_holding", "connection_hold_max_s", "connection_hold_min_passengers"})
+		QVERIFY2(!written.contains("simulation_settings") || !written["simulation_settings"].contains(key), key);
+
+	scene.settings.connectionHolding = true;
+	const fs::path onPath = temp.path / "hold-on";
+	QVERIFY2(saveScene(scene, onPath.string()).success(), "scene with connection holding on saves");
+	{
+		std::ifstream input(onPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE(written["simulation_settings"].value("connection_holding", false), true);
+	QCOMPARE(written["simulation_settings"].value("connection_hold_max_s", 0), 240);
+	QCOMPARE(written["simulation_settings"].value("connection_hold_min_passengers", 0), 12);
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(onPath, reloaded));
+	QVERIFY(reloaded.settings.connectionHolding);
+	QCOMPARE(reloaded.settings.connectionHoldMaxSeconds, 240);
+	QCOMPARE(reloaded.settings.connectionHoldMinPassengers, 12);
 }
 
 // The dwell settings are written when the scene sets them and left out otherwise, so that existing files stay as they are.
