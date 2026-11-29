@@ -119,6 +119,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-signal-failure-level-3`, `-4` | the same trains with a signal failure on `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, at level 4 `F2` stands 50 m behind it coupled, decouples unintentionally after the restart at 614 s and couples again at 626 s |
 | `vc-split-level-3`, `-4` | trains `F1` on `route0` and `F2` on `routeSplit`; at level 4 `F2` stays coupled to `F1` up to the switch and is decoupled at 551 s, the step after the tail of `F1` has passed the switch; `F2` passes it from 552 s, 69 m behind the tail of `F1` at the closest, and runs on to D. At level 3 `F2` stays at least 285 m behind |
 | `vc-merge-level-3`, `-4` | trains `R1` on `route1` and `R2` on `routeMerge`; `R1` passes the switch from 393 s to 399 s and `R2` from 407 s; at level 4 `R2` couples to `R1` behind the switch at 491 s and follows it to A |
+| `track-closure-level-0`, `-4` | trains `F1` and `F2` with a `track_closure` incident closing `4-B0` and `5-B0` from 400 s to 1000 s; both trains are held before the closed stretch and recover after 1000 s with delays recorded |
 
 Every case runs in CTest. They are listed in
 `tests/characterization/CMakeLists.txt`, in the order of the table, and each

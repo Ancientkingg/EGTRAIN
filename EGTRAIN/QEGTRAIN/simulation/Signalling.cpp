@@ -3290,13 +3290,14 @@ static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& rout
 	run.etcsMa.push_back(MA);
 }
 
-// Apply active signal_failure incidents to the mixed signalling state. The
-// failed sections join BlocksOccupied so aspect-driven levels turn red, and
+// Apply active signal_failure and track_closure incidents to the mixed signalling state.
+// The affected sections join BlocksOccupied so aspect-driven levels turn red, and
 // each one gets an End-of-Authority at its entry so moving-block trains brake
 // for it; occupancy alone never reaches the EVC of ETCS level 3 and 4 trains.
 void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepIndex) {
 	for (const auto& inc : run.incidents) {
-		if (inc.type != IncidentType::SignalFailure || timestepIndex < inc.startSeconds)
+		if ((inc.type != IncidentType::SignalFailure && inc.type != IncidentType::TrackClosure)
+			|| timestepIndex < inc.startSeconds)
 			continue;
 		if (runtimeIncidentHasEnd(inc) && timestepIndex > inc.endSeconds) {
 			// The aspects a failure set are only cleared for sections in BlocksConnected,
@@ -3308,6 +3309,8 @@ void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepInde
 						run.blocksConnected.push_back(secID);
 			continue;
 		}
+		const std::string description = (inc.type == IncidentType::TrackClosure ? "track_closure:" : "signal_failure:")
+			+ (inc.id.empty() ? inc.target : inc.id);
 		for (const auto& secID : inc.resolvedSectionIDs) {
 			bool occupied = false;
 			for (const auto& occ : run.blocksOccupied) {
@@ -3323,7 +3326,7 @@ void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepInde
 				for (int b = 0; b < run.infra.routes[r].N_Block_Sections; b++) {
 					if (run.infra.routes[r].sequence_of_block_sections[b].ID != secID)
 						continue;
-					addEndOfAuthorityBeforeSection(run, run.infra.routes[r], b, "signal_failure:" + (inc.id.empty() ? inc.target : inc.id));
+					addEndOfAuthorityBeforeSection(run, run.infra.routes[r], b, description);
 					break;
 				}
 			}

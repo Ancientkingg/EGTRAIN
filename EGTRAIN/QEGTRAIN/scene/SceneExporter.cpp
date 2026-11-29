@@ -1609,6 +1609,56 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		std::ofstream inf(writeDir / "Incidents.txt");
 		if (inf) {
 			for (const auto& inc : incidents) {
+				if (inc.type == IncidentType::TrackClosure) {
+					const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, inc);
+					if (resolution.status != SceneTrackClosureStatus::Resolved) {
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+							"Track closure " + inc.id + " was skipped: its closed sections could not be resolved for legacy Incidents.txt",
+							inc.id);
+						continue;
+					}
+					int exportedCount = 0;
+					int skippedCompound = 0;
+					for (const std::string& sectionId : resolution.sectionIds) {
+						std::string legacyTarget = sectionId;
+						const bool wrappedReference = legacyTarget.size() > 2
+							&& legacyTarget.front() == '@' && legacyTarget.back() == '@';
+						const std::string unwrapped = wrappedReference
+							? legacyTarget.substr(1, legacyTarget.size() - 2)
+							: std::string();
+						bool exactBaseBlock = legacyBlockIds.find(legacyTarget) != legacyBlockIds.end();
+						if (!exactBaseBlock && wrappedReference
+							&& legacyBlockIds.find(unwrapped) != legacyBlockIds.end()) {
+							legacyTarget = unwrapped;
+							exactBaseBlock = true;
+						}
+						if (!exactBaseBlock && legacyTarget.find('/') != std::string::npos) {
+							++skippedCompound;
+							continue;
+						}
+						if (!exactBaseBlock && wrappedReference)
+							legacyTarget = unwrapped;
+						legacyTarget = mapLegacyBlockReference(legacyTarget, legacyBlockIds);
+						inf << "signal_failure\t" << legacyTarget << "\t" << formatNumber(inc.startSeconds) << "\t"
+							<< formatNumber(inc.endSeconds) << "\n";
+						++exportedCount;
+					}
+					if (exportedCount > 0) {
+						std::string note = "Track closure " + inc.id + " was exported as "
+							+ std::to_string(exportedCount)
+							+ (exportedCount == 1 ? " signal_failure row" : " signal_failure rows")
+							+ " in Incidents.txt";
+						if (skippedCompound > 0)
+							note += " (" + std::to_string(skippedCompound)
+								+ (skippedCompound == 1 ? " compound section skipped)" : " compound sections skipped)");
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility", note, inc.id);
+					} else {
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+							"Track closure " + inc.id + " was skipped because legacy Incidents.txt cannot target compound sections",
+							inc.id);
+					}
+					continue;
+				}
 				if (inc.type == IncidentType::TrainBreakdown
 					&& (inc.hasOccurrence || inc.occurrence != 1
 						|| inc.hasReducedSpeed || inc.reducedSpeedKmh != 0.0

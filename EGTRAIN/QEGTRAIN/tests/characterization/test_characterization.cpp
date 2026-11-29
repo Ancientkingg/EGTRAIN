@@ -549,6 +549,12 @@ std::vector<CaseSpec> buildCaseTable() {
 	// through behind it. At level 4 F2 follows F1 until then.
 	for (int level : {0, 4})
 		cases.push_back({"cancel-from-b-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""});
+	// A planned track closure holds F1 and F2 before 4-B0..5-B0 from 400 s to 1000 s, and both recover with delays recorded.
+	for (int level : {0, 4}) {
+		CaseSpec trackClosure{"track-closure-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		trackClosure.delayLines = true;
+		cases.push_back(trackClosure);
+	}
 	// A measure cancels F1 completely at 30 s, before it is due to enter at 60 s: it never enters, and F2 runs alone.
 	cases.push_back({"cancel-before-entry-level-0", "baseline", {"F1", "F2"}, 0, ""});
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
@@ -639,21 +645,30 @@ public:
 			}
 		}
 		std::set<std::string> failedIds;
+		std::set<std::string> expectedBlockedIds;
 		for (const SimulationIncident& incident : simulation.run().incidents) {
 			const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
-			if (incident.type == IncidentType::SignalFailure && snapshot.timestep >= incident.startSeconds
-				&& (!hasEnd || snapshot.timestep <= incident.endSeconds))
+			const bool active = snapshot.timestep >= incident.startSeconds
+				&& (!hasEnd || snapshot.timestep <= incident.endSeconds);
+			if (!active)
+				continue;
+			if (incident.type == IncidentType::SignalFailure) {
 				failedIds.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+				expectedBlockedIds.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+			} else if (incident.type == IncidentType::TrackClosure) {
+				expectedBlockedIds.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+			}
 		}
 		failedIds.erase("");
-		// The sections of an active failure are drawn as blocked, and no other section is.
+		expectedBlockedIds.erase("");
+		// The sections of an active signal failure or track closure are drawn as blocked, and no other section is.
 		std::set<std::string> blockedIds;
 		for (const GuiSectionState& section : snapshot.sectionStates)
 			if (section.blocked)
 				blockedIds.insert(section.sectionId);
-		if (blockedIds != failedIds)
+		if (blockedIds != expectedBlockedIds)
 			fail(snapshot.timestep,
-				"the blocked sections are [" + joined(blockedIds) + "], the active signal failures have [" + joined(failedIds) + "]");
+				"the blocked sections are [" + joined(blockedIds) + "], the active section incidents have [" + joined(expectedBlockedIds) + "]");
 		std::set<std::pair<std::string, bool>> seen;
 		for (const GuiSignalState& state : snapshot.signalStates) {
 			const auto key = std::make_pair(state.sectionId, state.reversedDirection);
@@ -2145,6 +2160,16 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 200.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
+	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
+		SceneIncident closure;
+		closure.id = "close-mid";
+		closure.type = IncidentType::TrackClosure;
+		closure.sections = {"4-B0", "5-B0"};
+		closure.startSeconds = 400.0;
+		closure.endSeconds = 1000.0;
+		closure.hasEndSeconds = true;
+		loaded.scene.scenarios[0].incidents.push_back(closure);
+	}
 	if (spec.passengers == "cancel-from-b")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", false, 1, 500.0, "B"});
 	if (spec.passengers == "cancel-complete")

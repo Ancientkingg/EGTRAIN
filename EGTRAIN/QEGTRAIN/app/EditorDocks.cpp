@@ -313,7 +313,12 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_incidentPanel->setRunSelection(&runSelection);
 	m_incidentPanel->setOccurrenceDuration([this] { return m_host.serviceOccurrenceDuration(); });
 	m_incidentPanel->setDocument(m_document);
-	QObject::connect(m_incidentPanel, &IncidentPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	QObject::connect(m_incidentPanel, &IncidentPanel::changed, m_window, [this] {
+		m_host.refreshValidationPanel();
+		m_host.incidentClosureSelectionChanged();
+	});
+	QObject::connect(m_incidentPanel, &IncidentPanel::selectionChanged, m_window,
+		[this] { m_host.incidentClosureSelectionChanged(); });
 	m_endTargetPickShortcut = new QShortcut(QKeySequence(Qt::Key_Escape), m_window);
 	m_endTargetPickShortcut->setContext(Qt::WindowShortcut);
 	m_endTargetPickShortcut->setEnabled(false);
@@ -322,6 +327,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_incidentDock, &QDockWidget::visibilityChanged, m_window, [this](bool visible) {
 		if (!visible)
 			m_incidentPanel->endTargetPick();
+		m_host.incidentDockShown(visible);
 	});
 	m_entranceDelayPanel->setPrompts(prompts);
 	m_entranceDelayPanel->setRunSelection(&runSelection);

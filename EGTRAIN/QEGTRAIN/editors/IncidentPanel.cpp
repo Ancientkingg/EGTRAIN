@@ -3,6 +3,7 @@
 #include "editors/EditorHelpers.h"
 #include "editors/EditorRules.h"
 #include "scene/SceneIds.h"
+#include "scene/SectionInventory.h"
 #include "widgets/ChoiceComboBox.h"
 #include "widgets/CompactDoubleSpinBox.h"
 #include "widgets/EditorLayout.h"
@@ -40,12 +41,28 @@ double shownReducedSpeed(const QDoubleSpinBox* edit, const SceneIncident* incide
 
 // The name of an incident type on screen.
 QString typeText(IncidentType type) {
-	return type == IncidentType::SignalFailure ? QStringLiteral("Signal failure") : QStringLiteral("Train breakdown");
+	if (type == IncidentType::SignalFailure)
+		return QStringLiteral("Signal failure");
+	if (type == IncidentType::TrackClosure)
+		return QStringLiteral("Track closure");
+	return QStringLiteral("Train breakdown");
 }
 
 // The text of the row of an incident in the list.
 QString rowLabel(const SceneIncident& incident) {
 	QString label = QString::fromStdString(incident.id) + ": " + typeText(incident.type);
+	if (incident.type == IncidentType::TrackClosure) {
+		if (!incident.sections.empty()) {
+			if (incident.sections.size() == 1)
+				label += QStringLiteral(" (%1)").arg(QString::fromStdString(incident.sections.front()));
+			else
+				label += QStringLiteral(" (%1 sections)").arg(static_cast<int>(incident.sections.size()));
+		} else if (!incident.fromNodeId.empty() && !incident.toNodeId.empty()) {
+			label += QStringLiteral(" (%1 to %2)")
+						 .arg(QString::fromStdString(incident.fromNodeId), QString::fromStdString(incident.toNodeId));
+		}
+		return label;
+	}
 	if (incident.hasOccurrence || incident.occurrence != 1)
 		label += QString(" #%1").arg(incident.occurrence);
 	if (incident.hasReducedSpeed || incident.reducedSpeedKmh != 0.0)
@@ -100,19 +117,19 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_emptyStateLabel = EditorLayout::emptyStateLabel(detailPane);
 	m_emptyStateLabel->setObjectName("incidentEmptyStateLabel");
 	detailOuter->addWidget(m_emptyStateLabel);
-	QFormLayout* detailLayout = new QFormLayout();
-	detailLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
+	m_detailLayout = new QFormLayout();
+	m_detailLayout->setRowWrapPolicy(QFormLayout::WrapAllRows);
 	// The fields take the width of the form also on macOS, where they stay at their size hint by default.
-	detailLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	m_detailLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	m_idEdit = new QLineEdit(detailPane);
 	m_idEdit->setObjectName("incidentIdEdit");
-	detailLayout->addRow("Incident ID", m_idEdit);
+	m_detailLayout->addRow("Incident ID", m_idEdit);
 	// The data of an item is the type as the scene stores it.
 	m_typeCombo = new QComboBox(detailPane);
 	m_typeCombo->setObjectName("incidentTypeCombo");
-	for (const IncidentType type : {IncidentType::SignalFailure, IncidentType::TrainBreakdown})
+	for (const IncidentType type : {IncidentType::SignalFailure, IncidentType::TrainBreakdown, IncidentType::TrackClosure})
 		m_typeCombo->addItem(typeText(type), QString::fromLatin1(incidentTypeName(type)));
-	detailLayout->addRow("Type", m_typeCombo);
+	m_detailLayout->addRow("Type", m_typeCombo);
 	// A long train label is cut in the middle.
 	m_targetCombo = new ChoiceComboBox(detailPane);
 	m_targetCombo->setObjectName("incidentTargetCombo");
@@ -124,23 +141,75 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_pickTargetButton->setToolTip("Pick the target on the network view (Esc cancels)");
 	m_pickTargetButton->setAccessibleName("Pick target on network view");
 	// The label names the combo, and the pick button follows the combo on its row.
-	QLabel* targetLabel = new QLabel("Target", detailPane);
-	targetLabel->setBuddy(m_targetCombo);
-	QHBoxLayout* targetLayout = new QHBoxLayout();
+	m_targetLabel = new QLabel("Target", detailPane);
+	m_targetLabel->setBuddy(m_targetCombo);
+	m_targetRowWidget = new QWidget(detailPane);
+	QHBoxLayout* targetLayout = new QHBoxLayout(m_targetRowWidget);
+	targetLayout->setContentsMargins(0, 0, 0, 0);
 	targetLayout->addWidget(m_targetCombo, 1);
 	targetLayout->addWidget(m_pickTargetButton);
-	detailLayout->addRow(targetLabel, targetLayout);
+	m_detailLayout->addRow(m_targetLabel, m_targetRowWidget);
+
+	// Track closure scope and geometry fields (shown only for track_closure incidents).
+	m_closureScopeLabel = new QLabel("Closed track", detailPane);
+	m_closureScopeCombo = new QComboBox(detailPane);
+	m_closureScopeCombo->setObjectName("incidentClosureScopeCombo");
+	m_closureScopeCombo->addItem("Sections", QStringLiteral("sections"));
+	m_closureScopeCombo->addItem("Between nodes", QStringLiteral("nodes"));
+	m_closureScopeLabel->setBuddy(m_closureScopeCombo);
+	m_detailLayout->addRow(m_closureScopeLabel, m_closureScopeCombo);
+
+	m_closureSectionsLabel = new QLabel("Sections", detailPane);
+	m_closureSectionsWidget = new QWidget(detailPane);
+	QVBoxLayout* closureSectionsLayout = new QVBoxLayout(m_closureSectionsWidget);
+	closureSectionsLayout->setContentsMargins(0, 0, 0, 0);
+	m_closureSectionsList = new QListWidget(m_closureSectionsWidget);
+	m_closureSectionsList->setObjectName("incidentClosureSectionsList");
+	m_closureSectionsList->setFixedHeight(
+		m_closureSectionsList->fontMetrics().lineSpacing() * 3 + 2 * m_closureSectionsList->frameWidth());
+	closureSectionsLayout->addWidget(m_closureSectionsList);
+	QHBoxLayout* closureSectionControls = new QHBoxLayout();
+	closureSectionControls->setContentsMargins(0, 0, 0, 0);
+	m_closureSectionAddCombo = new ChoiceComboBox(m_closureSectionsWidget);
+	m_closureSectionAddCombo->setObjectName("incidentClosureSectionAddCombo");
+	m_addClosureSectionButton = new QPushButton("Add", m_closureSectionsWidget);
+	m_addClosureSectionButton->setObjectName("addIncidentClosureSectionButton");
+	m_removeClosureSectionButton = new QPushButton("Remove", m_closureSectionsWidget);
+	m_removeClosureSectionButton->setObjectName("removeIncidentClosureSectionButton");
+	closureSectionControls->addWidget(m_closureSectionAddCombo, 1);
+	closureSectionControls->addWidget(m_addClosureSectionButton);
+	closureSectionControls->addWidget(m_removeClosureSectionButton);
+	closureSectionsLayout->addLayout(closureSectionControls);
+	m_detailLayout->addRow(m_closureSectionsLabel, m_closureSectionsWidget);
+
+	m_closureNodesLabel = new QLabel("Nodes", detailPane);
+	m_closureNodesWidget = new QWidget(detailPane);
+	QFormLayout* closureNodesLayout = new QFormLayout(m_closureNodesWidget);
+	closureNodesLayout->setContentsMargins(0, 0, 0, 0);
+	closureNodesLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
+	m_fromNodeCombo = new ChoiceComboBox(m_closureNodesWidget);
+	m_fromNodeCombo->setObjectName("incidentFromNodeCombo");
+	m_toNodeCombo = new ChoiceComboBox(m_closureNodesWidget);
+	m_toNodeCombo->setObjectName("incidentToNodeCombo");
+	closureNodesLayout->addRow("From", m_fromNodeCombo);
+	closureNodesLayout->addRow("To", m_toNodeCombo);
+	m_detailLayout->addRow(m_closureNodesLabel, m_closureNodesWidget);
+
+	m_closureSummaryLabel = EditorLayout::emptyStateLabel(detailPane);
+	m_closureSummaryLabel->setObjectName("incidentClosureSummaryLabel");
+	m_detailLayout->addRow(m_closureSummaryLabel);
+
 	// The journey times of passengers count from midnight instead.
 	const QString afterBaseTime = QStringLiteral("Seconds after the base time of the case.");
 	m_startSecondsEdit = exactNumberEdit("incidentStartSecondsEdit", detailPane);
 	m_startSecondsEdit->setToolTip(afterBaseTime);
-	detailLayout->addRow("Start (s)", m_startSecondsEdit);
+	m_detailLayout->addRow("Start (s)", m_startSecondsEdit);
 	m_hasEndSecondsCheck = new QCheckBox("End (s)", detailPane);
 	m_hasEndSecondsCheck->setObjectName("incidentHasEndSecondsCheck");
 	m_endSecondsEdit = exactNumberEdit("incidentEndSecondsEdit", detailPane);
 	m_endSecondsEdit->setToolTip(afterBaseTime);
 	m_endSecondsEdit->setAccessibleName("End (s)");
-	detailLayout->addRow(m_hasEndSecondsCheck, m_endSecondsEdit);
+	m_detailLayout->addRow(m_hasEndSecondsCheck, m_endSecondsEdit);
 	m_hasReducedSpeedCheck = new QCheckBox("Reduced speed", detailPane);
 	m_hasReducedSpeedCheck->setObjectName("incidentHasReducedSpeedCheck");
 	m_reducedSpeedKmhEdit = new CompactDoubleSpinBox(detailPane);
@@ -149,11 +218,11 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_reducedSpeedKmhEdit->setRange(0.01, 1000.0);
 	m_reducedSpeedKmhEdit->setDecimals(std::numeric_limits<double>::max_digits10);
 	m_reducedSpeedKmhEdit->setSuffix(" km/h");
-	detailLayout->addRow(m_hasReducedSpeedCheck, m_reducedSpeedKmhEdit);
+	m_detailLayout->addRow(m_hasReducedSpeedCheck, m_reducedSpeedKmhEdit);
 	m_terminateAtDestinationCheck = new QCheckBox("Terminate at destination", detailPane);
 	m_terminateAtDestinationCheck->setObjectName("incidentTerminateAtDestinationCheck");
-	detailLayout->addRow(m_terminateAtDestinationCheck);
-	detailOuter->addLayout(detailLayout);
+	m_detailLayout->addRow(m_terminateAtDestinationCheck);
+	detailOuter->addLayout(m_detailLayout);
 	detailOuter->addStretch();
 
 	// the detail pane may become taller than the dock, so let it scroll rather
@@ -169,6 +238,7 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_listWidget, &QListWidget::currentRowChanged, this, [this](int) {
 		endTargetPick();
 		updateDetail();
+		emit selectionChanged();
 	});
 	connect(m_idEdit, &QLineEdit::editingFinished, this, &IncidentPanel::commitIdEdit);
 	connect(m_typeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
@@ -177,6 +247,17 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 			commitType(type);
 	});
 	connect(m_targetCombo, &QComboBox::currentTextChanged, this, [this] { commitTarget(); });
+	connect(m_closureScopeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int index) {
+		commitClosureScope(index >= 0 && m_closureScopeCombo->itemData(index).toString() == QLatin1String("nodes"));
+	});
+	connect(m_addClosureSectionButton, &QPushButton::clicked, this, &IncidentPanel::addClosureSection);
+	connect(m_removeClosureSectionButton, &QPushButton::clicked, this, &IncidentPanel::removeClosureSection);
+	connect(m_closureSectionsList, &QListWidget::currentRowChanged, this, [this](int row) {
+		const SceneIncident* selected = selectedIncident();
+		m_removeClosureSectionButton->setEnabled(selected && selected->type == IncidentType::TrackClosure && row >= 0);
+	});
+	connect(m_fromNodeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { commitClosureNodes(); });
+	connect(m_toNodeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { commitClosureNodes(); });
 	connect(m_startSecondsEdit, &QAbstractSpinBox::editingFinished, this, &IncidentPanel::commitStartSeconds);
 	connect(m_endSecondsEdit, &QAbstractSpinBox::editingFinished, this, &IncidentPanel::commitEndSeconds);
 	connect(m_hasReducedSpeedCheck, &QCheckBox::toggled, this, &IncidentPanel::commitHasReducedSpeed);
@@ -225,12 +306,21 @@ bool IncidentPanel::offersTarget(const IncidentTarget& target) const {
 
 void IncidentPanel::changeType(SceneIncident& incident, IncidentType type) const {
 	incident.type = type;
-	if (type == IncidentType::SignalFailure) {
+	if (type != IncidentType::TrainBreakdown) {
 		incident.hasOccurrence = false;
 		incident.occurrence = 1;
 		incident.hasReducedSpeed = false;
 		incident.reducedSpeedKmh = 0.0;
 		incident.terminateAtDestination = false;
+	}
+	if (type != IncidentType::TrackClosure) {
+		incident.sections.clear();
+		incident.fromNodeId.clear();
+		incident.toNodeId.clear();
+	} else {
+		incident.target.clear();
+		incident.hasEndSeconds = true;
+		return;
 	}
 
 	// when the type changes the valid target pool also changes; drop a target
@@ -305,6 +395,7 @@ void IncidentPanel::refresh() {
 	}
 	m_addButton->setEnabled(canEdit());
 	updateDetail();
+	emit selectionChanged();
 }
 
 void IncidentPanel::updateDetail() {
@@ -312,6 +403,7 @@ void IncidentPanel::updateDetail() {
 	const bool hasSelection = incident != nullptr;
 	const bool editable = hasSelection && canEdit();
 	const bool isBreakdown = hasSelection && incident->type == IncidentType::TrainBreakdown;
+	const bool isClosure = hasSelection && incident->type == IncidentType::TrackClosure;
 	QString emptyState;
 	if (canEdit() && m_runSelection->selectedScenario(m_document->model()) && !hasSelection) {
 		emptyState = scenarioIncidents().empty() ? QStringLiteral("This scenario has no incidents. Use Add Incident.")
@@ -338,6 +430,7 @@ void IncidentPanel::updateDetail() {
 	// the target choices depend on the type; refresh the target combo after the
 	// type combo is already showing the correct value
 	refreshTargets();
+	refreshClosureControls(incident, editable);
 
 	{
 		const QSignalBlocker blocker(m_startSecondsEdit);
@@ -359,6 +452,8 @@ void IncidentPanel::updateDetail() {
 			m_hasEndSecondsCheck->setToolTip(QString());
 		else if (isBreakdown)
 			m_hasEndSecondsCheck->setToolTip(QStringLiteral("Leave off to keep a slowed train slow until its destination."));
+		else if (isClosure)
+			m_hasEndSecondsCheck->setToolTip(QStringLiteral("A track closure needs an end."));
 		else
 			m_hasEndSecondsCheck->setToolTip(QStringLiteral("A signal failure needs an end."));
 	}
@@ -385,6 +480,7 @@ void IncidentPanel::updateDetail() {
 void IncidentPanel::refreshTargets() {
 	const SceneIncident* incident = shownIncident();
 	const bool signalFailure = incident && incident->type == IncidentType::SignalFailure;
+	const bool isClosure = incident && incident->type == IncidentType::TrackClosure;
 	const SceneModel noScene;
 	const IncidentTargetChoices choices = incident ? incidentTargetChoices(m_document->model(), incident, occurrenceDuration())
 												   : incidentTargetChoices(noScene, nullptr, 0.0);
@@ -398,18 +494,156 @@ void IncidentPanel::refreshTargets() {
 		m_targetCombo->setItemData(index, entry.toolTip, Qt::ToolTipRole);
 	}
 	m_targetCombo->setCurrentIndex(choices.current);
-	const bool editable = incident != nullptr && canEdit();
+	const bool editable = incident != nullptr && canEdit() && !isClosure;
 	if (!editable)
 		endTargetPick();
+	m_targetLabel->setVisible(!isClosure);
+	m_targetRowWidget->setVisible(!isClosure);
 	m_targetCombo->setEnabled(editable);
 	m_pickTargetButton->setEnabled(editable);
 	// The field shows this tip below the current target.
-	if (!incident)
+	if (!incident || isClosure)
 		m_targetCombo->setToolTip(QString());
 	else if (signalFailure)
 		m_targetCombo->setToolTip(QStringLiteral("The signal or block that fails."));
 	else
 		m_targetCombo->setToolTip(QStringLiteral("The train that breaks down."));
+}
+
+void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool editable) {
+	const bool isClosure = incident && incident->type == IncidentType::TrackClosure;
+	if (!isClosure || incident->id != m_closureNodesIncidentId)
+		m_closureNodesIncidentId.clear();
+	const bool useNodes = isClosure
+		&& (!incident->fromNodeId.empty() || !incident->toNodeId.empty()
+			|| (incident->sections.empty() && incident->id == m_closureNodesIncidentId));
+	const bool showSections = isClosure && !useNodes;
+	const bool showNodes = isClosure && useNodes;
+
+	m_closureScopeLabel->setVisible(isClosure);
+	m_closureScopeCombo->setVisible(isClosure);
+	m_closureSectionsLabel->setVisible(showSections);
+	m_closureSectionsWidget->setVisible(showSections);
+	m_closureNodesLabel->setVisible(showNodes);
+	m_closureNodesWidget->setVisible(showNodes);
+
+	if (!isClosure) {
+		DialogLayout::setHelp(m_closureSummaryLabel, QString());
+		return;
+	}
+
+	{
+		const QSignalBlocker blocker(m_closureScopeCombo);
+		m_closureScopeCombo->setCurrentIndex(useNodes ? 1 : 0);
+		m_closureScopeCombo->setEnabled(editable);
+	}
+
+	const SceneModel& model = m_document->model();
+	const SceneSectionInventory inventory = buildSceneSectionInventory(model);
+	const SceneSectionLabels labels = sceneSectionLabels(inventory);
+
+	{
+		const int previousRow = m_closureSectionsList->currentRow();
+		const QSignalBlocker blocker(m_closureSectionsList);
+		m_closureSectionsList->clear();
+		for (const std::string& ref : incident->sections) {
+			const SceneSectionDescriptor* resolved = inventory.resolve(ref);
+			const QString label = resolved ? QString::fromStdString(labels.label(resolved->id))
+										   : QStringLiteral("%1 (missing)").arg(QString::fromStdString(ref));
+			auto* item = new QListWidgetItem(label);
+			item->setData(Qt::UserRole, QString::fromStdString(ref));
+			item->setToolTip(QString::fromStdString(ref));
+			m_closureSectionsList->addItem(item);
+		}
+		if (m_closureSectionsList->count() > 0)
+			m_closureSectionsList->setCurrentRow(std::clamp(previousRow, 0, m_closureSectionsList->count() - 1));
+		m_closureSectionsList->setEnabled(editable);
+	}
+	{
+		const QSignalBlocker blocker(m_closureSectionAddCombo);
+		const QString previous = m_closureSectionAddCombo->currentData().toString();
+		m_closureSectionAddCombo->clear();
+		m_closureSectionAddCombo->addItem(QStringLiteral("Choose section"), QString());
+		for (const TrackClosureChoice& choice : trackClosureSectionChoices(model))
+			m_closureSectionAddCombo->addItem(choice.text, choice.id);
+		const int found = previous.isEmpty() ? 0 : m_closureSectionAddCombo->findData(previous);
+		m_closureSectionAddCombo->setCurrentIndex(std::max(0, found));
+		m_closureSectionAddCombo->setEnabled(editable);
+	}
+	m_addClosureSectionButton->setEnabled(editable);
+	m_removeClosureSectionButton->setEnabled(editable && m_closureSectionsList->currentRow() >= 0);
+
+	const auto fillNodeCombo = [&](QComboBox* combo, const std::string& currentId) {
+		const QSignalBlocker blocker(combo);
+		combo->clear();
+		combo->addItem(QStringLiteral("Choose node"), QString());
+		int current = 0;
+		for (const TrackClosureChoice& choice : trackClosureNodeChoices(model)) {
+			combo->addItem(choice.text, choice.id);
+			if (choice.id.toStdString() == currentId)
+				current = combo->count() - 1;
+		}
+		if (current == 0 && !currentId.empty()) {
+			combo->addItem(QStringLiteral("%1 (missing)").arg(QString::fromStdString(currentId)),
+				QString::fromStdString(currentId));
+			current = combo->count() - 1;
+		}
+		combo->setCurrentIndex(current);
+		combo->setEnabled(editable);
+	};
+	fillNodeCombo(m_fromNodeCombo, incident->fromNodeId);
+	fillNodeCombo(m_toNodeCombo, incident->toNodeId);
+
+	const SceneTrackClosureResolution resolved = resolveClosedTrackSections(model, inventory, *incident);
+	QString summary;
+	switch (resolved.status) {
+		case SceneTrackClosureStatus::Resolved: {
+			QStringList names;
+			for (const std::string& secId : resolved.sectionIds)
+				names << QString::fromStdString(labels.label(secId));
+			summary = QStringLiteral("Closes %1 (%2)")
+						  .arg(names.size() == 1 ? QStringLiteral("1 section")
+												 : QStringLiteral("%1 sections").arg(names.size()),
+							  names.join(QStringLiteral(", ")));
+			break;
+		}
+		case SceneTrackClosureStatus::Empty:
+			summary = useNodes ? QStringLiteral("Choose start and end nodes.")
+							   : QStringLiteral("Add at least one section.");
+			break;
+		case SceneTrackClosureStatus::MixedScope:
+			summary = QStringLiteral("Use either sections or between nodes, not both.");
+			break;
+		case SceneTrackClosureStatus::UnknownFromNode:
+			summary = resolved.failedReference.empty()
+				? QStringLiteral("Choose both start and end nodes.")
+				: QStringLiteral("Unknown start node '%1'.").arg(QString::fromStdString(resolved.failedReference));
+			break;
+		case SceneTrackClosureStatus::UnknownToNode:
+			summary = resolved.failedReference.empty()
+				? QStringLiteral("Choose both start and end nodes.")
+				: QStringLiteral("Unknown end node '%1'.").arg(QString::fromStdString(resolved.failedReference));
+			break;
+		case SceneTrackClosureStatus::SameNode:
+			summary = QStringLiteral("Start and end nodes must differ.");
+			break;
+		case SceneTrackClosureStatus::MissingPath:
+			summary = QStringLiteral("No direct track path between these nodes.");
+			break;
+		case SceneTrackClosureStatus::AmbiguousPath:
+			summary = QStringLiteral("More than one track path between these nodes; list sections instead.");
+			break;
+		case SceneTrackClosureStatus::NoSectionsOnPath:
+			summary = QStringLiteral("No block or switch sections lie between these nodes.");
+			break;
+		case SceneTrackClosureStatus::UnknownSection:
+			summary = QStringLiteral("Unknown section '%1'.").arg(QString::fromStdString(resolved.failedReference));
+			break;
+		case SceneTrackClosureStatus::AmbiguousSection:
+			summary = QStringLiteral("Ambiguous section '%1'.").arg(QString::fromStdString(resolved.failedReference));
+			break;
+	}
+	DialogLayout::setHelp(m_closureSummaryLabel, summary);
 }
 
 void IncidentPanel::addIncident() {
@@ -497,8 +731,11 @@ void IncidentPanel::commitIdEdit() {
 		return;
 	}
 
+	const std::string oldId = incident->id;
 	if (!editSelected("Rename incident", [&newId](SceneIncident& edited) { edited.id = newId; }))
 		return;
+	if (m_closureNodesIncidentId == oldId)
+		m_closureNodesIncidentId = newId;
 
 	emit changed();
 }
@@ -653,6 +890,82 @@ void IncidentPanel::commitTerminateAtDestination(bool checked) {
 		return;
 	if (!editSelected("Change incident termination", [checked](SceneIncident& edited) { edited.terminateAtDestination = checked; }))
 		return;
+	emit changed();
+}
+
+void IncidentPanel::commitClosureScope(bool betweenNodes) {
+	const SceneIncident* incident = selectedIncident();
+	if (!incident || incident->type != IncidentType::TrackClosure)
+		return;
+	m_closureNodesIncidentId = betweenNodes ? incident->id : std::string();
+	const bool needsClear = betweenNodes ? !incident->sections.empty()
+										 : (!incident->fromNodeId.empty() || !incident->toNodeId.empty());
+	if (needsClear) {
+		if (!editSelected("Change closed track scope", [betweenNodes](SceneIncident& edited) {
+				if (betweenNodes) {
+					edited.sections.clear();
+				} else {
+					edited.fromNodeId.clear();
+					edited.toNodeId.clear();
+				}
+			}))
+			return;
+		emit changed();
+	}
+	updateDetail();
+}
+
+void IncidentPanel::addClosureSection() {
+	const SceneIncident* incident = selectedIncident();
+	if (!incident || incident->type != IncidentType::TrackClosure)
+		return;
+	const std::string ref = m_closureSectionAddCombo->currentData().toString().toStdString();
+	if (ref.empty())
+		return;
+	if (std::find(incident->sections.begin(), incident->sections.end(), ref) != incident->sections.end())
+		return;
+	m_closureNodesIncidentId.clear();
+	if (!editSelected("Add closed section", [&ref](SceneIncident& edited) {
+			edited.fromNodeId.clear();
+			edited.toNodeId.clear();
+			edited.sections.push_back(ref);
+		}))
+		return;
+	updateDetail();
+	emit changed();
+}
+
+void IncidentPanel::removeClosureSection() {
+	const SceneIncident* incident = selectedIncident();
+	if (!incident || incident->type != IncidentType::TrackClosure)
+		return;
+	const int row = m_closureSectionsList->currentRow();
+	if (row < 0 || row >= static_cast<int>(incident->sections.size()))
+		return;
+	if (!editSelected("Remove closed section", [row](SceneIncident& edited) {
+			edited.sections.erase(edited.sections.begin() + row);
+		}))
+		return;
+	updateDetail();
+	emit changed();
+}
+
+void IncidentPanel::commitClosureNodes() {
+	const SceneIncident* incident = selectedIncident();
+	if (!incident || incident->type != IncidentType::TrackClosure)
+		return;
+	const std::string fromId = m_fromNodeCombo->currentData().toString().toStdString();
+	const std::string toId = m_toNodeCombo->currentData().toString().toStdString();
+	if (incident->fromNodeId == fromId && incident->toNodeId == toId && incident->sections.empty())
+		return;
+	m_closureNodesIncidentId = incident->id;
+	if (!editSelected("Change closed track nodes", [&fromId, &toId](SceneIncident& edited) {
+			edited.sections.clear();
+			edited.fromNodeId = fromId;
+			edited.toNodeId = toId;
+		}))
+		return;
+	updateDetail();
 	emit changed();
 }
 

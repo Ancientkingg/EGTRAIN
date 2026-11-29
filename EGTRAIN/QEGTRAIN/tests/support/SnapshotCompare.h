@@ -85,6 +85,12 @@ inline auto fields(const GuiVirtualCouplingState& v) {
 	return std::make_tuple(messageStep, trainDescription, message);
 }
 
+/// The fields of an active track closure, in declaration order.
+inline auto fields(const GuiTrackClosure& v) {
+	const auto& [id, startSeconds, endSeconds, sections] = v;
+	return std::make_tuple(id, startSeconds, endSeconds, sections);
+}
+
 /// The two lists have the same length and equal fields in every element.
 template <class T> bool sameList(const std::vector<T>& a, const std::vector<T>& b) {
 	if (a.size() != b.size())
@@ -97,14 +103,14 @@ template <class T> bool sameList(const std::vector<T>& a, const std::vector<T>& 
 
 /// Every field of the two snapshots is equal.
 inline bool sameSnapshot(const GuiSimulationSnapshot& a, const GuiSimulationSnapshot& b) {
-	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls, watchedPassenger] = a;
+	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls, watchedPassenger, trackClosures] = a;
 	// The calls are those of the step for a live snapshot and of a finished run for a replayed one, so they have their own tests.
 	(void)stationCalls;
 	// A replayed snapshot never has the passenger that the window asked about.
 	(void)watchedPassenger;
 	return step == b.timestep && totalTimesteps == b.totalTimesteps && sameList(trains, b.trains)
 		&& sameList(signalStates, b.signalStates) && sameList(sectionStates, b.sectionStates) && sameList(platforms, b.platforms)
-		&& sameList(messages, b.virtualCouplingMessages);
+		&& sameList(messages, b.virtualCouplingMessages) && sameList(trackClosures, b.trackClosures);
 }
 
 namespace snapshot_compare_detail {
@@ -121,6 +127,7 @@ inline const std::array<const char*, 7> platformNames{"stationId", "platformId",
 inline const std::array<const char*, 2> destinationNames{"destination", "count"};
 inline const std::array<const char*, 6> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
+inline const std::array<const char*, 4> trackClosureNames{"id", "startSeconds", "endSeconds", "sections"};
 
 template <class T> std::string show(const T& value) {
 	std::ostringstream text;
@@ -143,6 +150,7 @@ inline bool differs(const std::string& path, const GuiPlatformState& a, const Gu
 inline bool differs(const std::string& path, const GuiPassengerState& a, const GuiPassengerState& b, std::string& out);
 inline bool differs(const std::string& path, const GuiDestinationCount& a, const GuiDestinationCount& b, std::string& out);
 inline bool differs(const std::string& path, const GuiVirtualCouplingState& a, const GuiVirtualCouplingState& b, std::string& out);
+inline bool differs(const std::string& path, const GuiTrackClosure& a, const GuiTrackClosure& b, std::string& out);
 
 template <class T> bool differs(const std::string& path, const T& a, const T& b, std::string& out) {
 	if (a == b)
@@ -198,6 +206,9 @@ inline bool differs(const std::string& path, const GuiPassengerState& a, const G
 inline bool differs(const std::string& path, const GuiVirtualCouplingState& a, const GuiVirtualCouplingState& b, std::string& out) {
 	return differsFields(path, messageNames, fields(a), fields(b), out);
 }
+inline bool differs(const std::string& path, const GuiTrackClosure& a, const GuiTrackClosure& b, std::string& out) {
+	return differsFields(path, trackClosureNames, fields(a), fields(b), out);
+}
 
 }
 
@@ -212,7 +223,8 @@ inline std::string firstSnapshotDifference(const GuiSimulationSnapshot& a, const
 	if (differs("timestep", a.timestep, b.timestep, out) || differs("totalTimesteps", a.totalTimesteps, b.totalTimesteps, out)
 		|| differs("trains", a.trains, b.trains, out) || differs("signalStates", a.signalStates, b.signalStates, out)
 		|| differs("sectionStates", a.sectionStates, b.sectionStates, out) || differs("platforms", a.platforms, b.platforms, out)
-		|| differs("virtualCouplingMessages", a.virtualCouplingMessages, b.virtualCouplingMessages, out))
+		|| differs("virtualCouplingMessages", a.virtualCouplingMessages, b.virtualCouplingMessages, out)
+		|| differs("trackClosures", a.trackClosures, b.trackClosures, out))
 		return out;
 	return "snapshots differ";
 }

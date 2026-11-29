@@ -88,6 +88,11 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& platform : station.platforms)
 				if (std::find(platform.nodeIds.begin(), platform.nodeIds.end(), id) != platform.nodeIds.end())
 					add("platform " + quoted(platform.id) + " at station " + quoted(station.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& incident : scenario.incidents)
+				if (incident.type == IncidentType::TrackClosure
+					&& (incident.fromNodeId == id || incident.toNodeId == id))
+					add("track-closure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 	} else if (facet == "blocks" || facet == "connections") {
 		const SceneSectionInventory inventory = buildSceneSectionInventory(model);
 		const auto usesSection = [&](const std::string& reference) {
@@ -104,9 +109,13 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			if (usesSection(signal.protectedSection))
 				add("signal " + quoted(signal.id) + " protected section " + quoted(signal.protectedSection));
 		for (const auto& scenario : model.scenarios)
-			for (const auto& incident : scenario.incidents)
+			for (const auto& incident : scenario.incidents) {
 				if (incident.type == IncidentType::SignalFailure && usesSection(incident.target))
 					add("signal-failure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+				if (incident.type == IncidentType::TrackClosure
+					&& std::any_of(incident.sections.begin(), incident.sections.end(), usesSection))
+					add("track-closure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+			}
 		for (const auto& dependency : model.blockDependencies)
 			if (usesSection(dependency.block) || usesSection(dependency.dependsOn))
 				add("block dependency " + quoted(dependency.block) + " -> " + quoted(dependency.dependsOn));
@@ -215,6 +224,12 @@ void sceneRewriteNodeReferences(SceneModel& model, const std::string& oldId, con
 		for (auto& platform : station.platforms)
 			for (auto& nodeId : platform.nodeIds)
 				replaceId(nodeId, oldId, newId);
+	for (auto& scenario : model.scenarios)
+		for (auto& incident : scenario.incidents)
+			if (incident.type == IncidentType::TrackClosure) {
+				replaceId(incident.fromNodeId, oldId, newId);
+				replaceId(incident.toNodeId, oldId, newId);
+			}
 }
 
 void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {
@@ -240,9 +255,13 @@ void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, co
 			rewrite(boundary.exitBlock);
 	}
 	for (auto& scenario : model.scenarios)
-		for (auto& incident : scenario.incidents)
+		for (auto& incident : scenario.incidents) {
 			if (incident.type == IncidentType::SignalFailure)
 				rewrite(incident.target);
+			else if (incident.type == IncidentType::TrackClosure)
+				for (auto& sectionRef : incident.sections)
+					rewrite(sectionRef);
+		}
 	for (auto& signal : model.signals)
 		if (!signal.protectedSection.empty())
 			rewrite(signal.protectedSection);

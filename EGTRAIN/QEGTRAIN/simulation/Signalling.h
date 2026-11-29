@@ -32,7 +32,7 @@ struct SimulationIncident {
 	std::string target;								 ///< Signal or section ID of a signal failure; service ID of a breakdown.
 	double startSeconds = 0.0;						 ///< Start of the incident.
 	double endSeconds = 0.0;						 ///< End of the incident; meaningful when hasEndSeconds is true.
-	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure affects.
+	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure or track closure affects.
 	std::string id;									 ///< ID of the incident.
 	bool hasOccurrence = false;						 ///< True when the breakdown applies to one occurrence of the service only.
 	int occurrence = 1;								 ///< 1-based occurrence of the service when hasOccurrence is true.

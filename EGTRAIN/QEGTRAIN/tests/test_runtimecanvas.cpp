@@ -7,6 +7,7 @@
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "graphics/FollowCamera.h"
+#include "graphics/NetworkImage.h"
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/RuntimeGeometrySource.h"
@@ -27,6 +28,7 @@
 #include "scene/TrackPreview.h"
 #include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
+#include "widgets/NetworkLegendWidget.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -844,6 +846,8 @@ private slots:
 	void drawsRunAlongBendOfStations();
 	void showingRunAgainLaysItOutAnew();
 	void marksSectionsOfRun();
+	void drawsTrackClosureOverlaysAndExports();
+	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -3978,6 +3982,180 @@ void TestRuntimeCanvas::marksSectionsOfRun() {
 	presenter.markRunSections(stretch, entry);
 	QVERIFY(presenter.runSectionMark() == nullptr);
 	QVERIFY(scene.items().isEmpty());
+}
+
+void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	struct OverlayHost final : NetworkPresenter::FrameHost {
+		int overlayChanges = 0;
+		bool isTrainOverlayPromoted(int) const override { return false; }
+		void trainWillUpdate(int) override {}
+		bool trainPlaced(int, const QPointF&) override { return false; }
+		void trainMoved(int, const QPointF&) override {}
+		void trainHidden(int) override {}
+		bool trainAdded(int, bool) override { return false; }
+		void signalsApplied() override {}
+		void trainsApplied(bool, bool) override {}
+		void trackOverlaysChanged() override { ++overlayChanges; }
+	} host;
+	presenter.setFrameHost(&host);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+	presenter.showPreview(model);
+	presenter.clear();
+	presenter.showRuntime(model);
+	view.fitToBounds(scene.itemsBoundingRect());
+
+	// Format helper produces "Closed 09:00 to 11:30" for base 08:00:00 and [3600, 12600].
+	QCOMPARE(NetworkPresenter::formatTrackClosurePeriod("08:00:00", 3600.0, 12600.0),
+		QStringLiteral("Closed 09:00 to 11:30"));
+
+	// Before the closure period: no overlay.
+	GuiSimulationSnapshot before;
+	before.timestep = 3599;
+	presenter.apply(before, NetworkPresenter::Playback::Live);
+	QVERIFY(!presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 0);
+
+	// During the closure period: hatched band + midpoint barrier marker with tooltip.
+	GuiSimulationSnapshot during;
+	during.timestep = 3600;
+	during.trackClosures.push_back({"maint-1", 3600.0, 12600.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 1);
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	const TrackOverlayItem* band = presenter.trackOverlays(TrackOverlayStyle::TrackClosure).front();
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).front();
+	QVERIFY(band->toolTip().contains("maint-1"));
+	QVERIFY(band->toolTip().contains("Closed 09:00 to 11:30"));
+	QCOMPARE(marker->toolTip(), band->toolTip());
+
+	// Exported PNG and SVG include the closure overlay (primary amber alpha-blended onto the canvas).
+	const QImage png = renderNetworkImage(scene, presenter.previewFit().bounds, QSize(800, 600));
+	QVERIFY(!png.isNull());
+	const QColor amber = trackOverlayVisual(TrackOverlayStyle::TrackClosure).primary;
+	bool sawAmber = false;
+	for (int y = 0; y < png.height() && !sawAmber; ++y) {
+		for (int x = 0; x < png.width() && !sawAmber; ++x) {
+			const QColor px = png.pixelColor(x, y);
+			if (px.red() > 200 && px.green() >= 100 && px.green() <= 170 && px.blue() < 60)
+				sawAmber = true;
+		}
+	}
+	QVERIFY2(sawAmber, "exported PNG contains the track closure overlay colour");
+	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Closure"));
+	QVERIFY(svg.has_value() && svg->find(amber.name().toStdString()) != std::string::npos);
+
+	// After the closure period: runtime overlay disappears, and per-style queries report none.
+	GuiSimulationSnapshot after;
+	after.timestep = 12601;
+	presenter.apply(after, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QVERIFY(!presenter.hasTrackOverlays());
+	// drawSectionOverlay() and clearTrackOverlays(style) manage overlays per style.
+	QVERIFY(presenter.drawSectionOverlay(closedSections, TrackOverlayStyle::TrackClosure, QStringLiteral("Closed")) != nullptr);
+	QVERIFY(presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	presenter.clearTrackOverlays(TrackOverlayStyle::TrackClosure);
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QVERIFY(!presenter.hasTrackOverlays());
+	presenter.clear();
+}
+
+void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+	SceneIncident selectedClosure;
+	selectedClosure.id = "maint-1";
+	selectedClosure.type = IncidentType::TrackClosure;
+	selectedClosure.sections = closedSections;
+	selectedClosure.startSeconds = 400.0;
+	selectedClosure.endSeconds = 1000.0;
+	selectedClosure.hasEndSeconds = true;
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+
+	// On the track preview before a run, selecting the closure shows the preview overlay.
+	presenter.showPreview(model);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(presenter.selectedClosureMarker() != nullptr);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	// The preview draws the set the run closes: a closed block takes the switch section over it along.
+	const SceneSectionInventory inventory = buildSceneSectionInventory(model);
+	const auto switchSection = std::find_if(inventory.sections.begin(), inventory.sections.end(),
+		[](const SceneSectionDescriptor& section) { return section.connectionDerived; });
+	QVERIFY(switchSection != inventory.sections.end());
+	SceneIncident blockClosure = selectedClosure;
+	blockClosure.sections = {switchSection->firstBlockId};
+	presenter.setSelectedClosureOverlay(model, &blockClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	const std::vector<std::string> closedByRun = resolveClosedTrackSections(model, inventory, blockClosure).sectionIds;
+	QVERIFY(std::find(closedByRun.begin(), closedByRun.end(), switchSection->id) != closedByRun.end());
+	QCOMPARE(presenter.selectedClosureOverlay()->toolTip(),
+		NetworkPresenter::formatTrackClosureToolTip(blockClosure.id, closedByRun, sceneSectionLabels(inventory),
+			model.baseTime, blockClosure.startSeconds, blockClosure.endSeconds));
+	QVERIFY(presenter.selectedClosureOverlay()->toolTip().contains(
+		QString::fromStdString(sceneSectionLabels(inventory).label(switchSection->id))));
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+
+	// During a run and when scrubbing replay outside the closure period (t=200),
+	// a selected closure in the editor draws nothing and the map key omits "Closed track".
+	presenter.clear();
+	presenter.showRuntime(model);
+	GuiSimulationSnapshot during;
+	during.timestep = 500;
+	during.trackClosures.push_back({"maint-1", 400.0, 1000.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	GuiSimulationSnapshot replayOutside;
+	replayOutside.timestep = 200;
+	presenter.apply(replayOutside, NetworkPresenter::Playback::Replay);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() == nullptr);
+	QVERIFY(presenter.selectedClosureMarker() == nullptr);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(!presenter.hasTrackOverlays());
+
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasTracks = true;
+	content.hasClosedTrack = presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains(QStringLiteral("Closed track")));
+	presenter.clear();
 }
 
 QTEST_MAIN(TestRuntimeCanvas)

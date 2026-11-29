@@ -13,6 +13,7 @@ target_sources(QEGTRAIN PRIVATE
 	${CMAKE_CURRENT_SOURCE_DIR}/SceneDrop.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/SceneRender.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/StationOverlay.cpp
+	${CMAKE_CURRENT_SOURCE_DIR}/TrackClosure.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/TrackPreview.cpp
 	${CMAKE_CURRENT_SOURCE_DIR}/VisualPolish.cpp)
 

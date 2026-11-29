@@ -32,6 +32,8 @@ public:
 	static void runLegacyImport(MainWindow& w);
 	static void runSceneDrop(MainWindow& w);
 	static void runOutputFolder(MainWindow& w);
+	// The selected track closure on the preview, after a run and in its replay, defined in TrackClosure.cpp.
+	static void runTrackClosure(MainWindow& w);
 	static void runCreatorAcceptance(MainWindow& w);
 	// The crash and recovery runs, defined in Recovery.cpp. QEGTRAIN_E2E_RECOVERY names the script.
 	static void runRecovery(MainWindow& w);

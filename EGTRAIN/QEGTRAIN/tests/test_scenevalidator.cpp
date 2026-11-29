@@ -758,6 +758,7 @@ private slots:
 	void reportsMissingSceneDirectory();
 	void formatsDialogText();
 	void namesIncompleteEntries();
+	void validatesTrackClosure();
 };
 
 void TestSceneValidator::completeSceneValidates() {
@@ -3241,6 +3242,155 @@ void TestSceneValidator::namesIncompleteEntries() {
 	QVERIFY(gone != unknown.end());
 	QCOMPARE(gone->message, "Service refers to unknown composition");
 	QCOMPARE(gone->relatedId, "gone");
+}
+
+void TestSceneValidator::validatesTrackClosure() {
+	// 1. Valid explicit sections list (plain block alias + canonical id).
+	SceneModel scene = completeScene();
+	SceneIncident closure;
+	closure.id = "closure-1";
+	closure.type = IncidentType::TrackClosure;
+	closure.sections = {"block-1", "@block-2@"};
+	closure.startSeconds = 100.0;
+	closure.endSeconds = 400.0;
+	closure.hasEndSeconds = true;
+	scene.scenarios[0].incidents.push_back(closure);
+	QVERIFY2(!hasErrors(validateScene(scene)), "valid sections track_closure passes validation");
+
+	// 2. Valid between-nodes closure in both forward and reverse node order.
+	SceneModel nodePairScene = completeScene();
+	nodePairScene.connections.clear(); // completeScene() has a parallel connection on node-1 -> node-2.
+	SceneIncident nodeClosure;
+	nodeClosure.id = "closure-nodes";
+	nodeClosure.type = IncidentType::TrackClosure;
+	nodeClosure.fromNodeId = "node-1";
+	nodeClosure.toNodeId = "node-3";
+	nodeClosure.startSeconds = 100.0;
+	nodeClosure.endSeconds = 400.0;
+	nodeClosure.hasEndSeconds = true;
+	nodePairScene.scenarios[0].incidents.push_back(nodeClosure);
+	QVERIFY2(!hasErrors(validateScene(nodePairScene)), "forward from_node/to_node track_closure passes");
+	const SceneSectionInventory inv = buildSceneSectionInventory(nodePairScene);
+	const SceneTrackClosureResolution forwardRes = resolveTrackClosureSections(nodePairScene, inv, nodeClosure);
+	QCOMPARE(forwardRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(forwardRes.sectionIds, std::vector<std::string>({"@block-1@", "@block-2@"}));
+
+	nodePairScene.scenarios[0].incidents.back().fromNodeId = "node-3";
+	nodePairScene.scenarios[0].incidents.back().toNodeId = "node-1";
+	QVERIFY2(!hasErrors(validateScene(nodePairScene)), "reverse from_node/to_node track_closure passes");
+	const SceneTrackClosureResolution reverseRes =
+		resolveTrackClosureSections(nodePairScene, inv, nodePairScene.scenarios[0].incidents.back());
+	QCOMPARE(reverseRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(reverseRes.sectionIds, std::vector<std::string>({"@block-1@", "@block-2@"}));
+
+	// 3. Valid between-nodes closure across a connection between two tracks.
+	SceneModel crossTrack = conflictingDerivedAreasScene();
+	crossTrack.signallingAreas.clear();
+	SceneIncident crossClosure;
+	crossClosure.id = "closure-cross";
+	crossClosure.type = IncidentType::TrackClosure;
+	crossClosure.fromNodeId = "node-2";
+	crossClosure.toNodeId = "node-5";
+	crossClosure.startSeconds = 100.0;
+	crossClosure.endSeconds = 300.0;
+	crossClosure.hasEndSeconds = true;
+	crossTrack.scenarios[0].incidents.push_back(crossClosure);
+	const SceneSectionInventory crossInv = buildSceneSectionInventory(crossTrack);
+	const SceneTrackClosureResolution crossRes = resolveTrackClosureSections(crossTrack, crossInv, crossClosure);
+	QCOMPARE(crossRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(crossRes.sectionIds.size(), std::size_t(3)); // block-2, switch section, block-3
+
+	// 4. Empty closure is refused.
+	SceneModel emptyClosure = completeScene();
+	SceneIncident emptyInc;
+	emptyInc.id = "closure-empty";
+	emptyInc.type = IncidentType::TrackClosure;
+	emptyInc.startSeconds = 100.0;
+	emptyInc.endSeconds = 200.0;
+	emptyInc.hasEndSeconds = true;
+	emptyClosure.scenarios[0].incidents.push_back(emptyInc);
+	QVERIFY(hasCode(validateScene(emptyClosure), "scene.incident.sections.empty"));
+
+	// 5. Mixed sections and from_node/to_node is refused.
+	SceneModel mixed = completeScene();
+	SceneIncident mixedInc = closure;
+	mixedInc.fromNodeId = "node-1";
+	mixedInc.toNodeId = "node-3";
+	mixed.scenarios[0].incidents.push_back(mixedInc);
+	QVERIFY(hasCode(validateScene(mixed), "scene.incident.fields"));
+
+	// 6. Unknown section, unknown node, same node, missing path, ambiguous path.
+	SceneModel badSection = completeScene();
+	SceneIncident badSecInc = closure;
+	badSecInc.sections = {"no-such-block"};
+	badSection.scenarios[0].incidents.push_back(badSecInc);
+	QVERIFY(hasCode(validateScene(badSection), "scene.ref.unresolved"));
+
+	SceneModel badNodes = completeScene();
+	SceneIncident sameNodeInc = nodeClosure;
+	sameNodeInc.toNodeId = "node-1";
+	badNodes.scenarios[0].incidents.push_back(sameNodeInc);
+	QVERIFY(hasCode(validateScene(badNodes), "scene.incident.path.missing"));
+
+	SceneIncident unknownNodeInc = nodeClosure;
+	unknownNodeInc.id = "closure-unknown-node";
+	unknownNodeInc.toNodeId = "node-999";
+	badNodes.scenarios[0].incidents.back() = unknownNodeInc;
+	QVERIFY(hasCode(validateScene(badNodes), "scene.ref.unresolved"));
+
+	// Disconnected track gives missing path.
+	SceneModel disconnected = completeScene();
+	disconnected.tracks.push_back({"track-2"});
+	disconnected.nodes.push_back({"n2-0", "track-2", 0.0, 1.0});
+	disconnected.nodes.push_back({"n2-1", "track-2", 1.0, 1.0});
+	disconnected.arcs.push_back({"arc-t2", "track-2", "n2-0", "n2-1", 0.0, 0.0, 20.0});
+	disconnected.blocks.push_back({"block-t2", "track-2", 1.0});
+	SceneIncident noPathInc = nodeClosure;
+	noPathInc.fromNodeId = "node-1";
+	noPathInc.toNodeId = "n2-1";
+	disconnected.scenarios[0].incidents.push_back(noPathInc);
+	QVERIFY(hasCode(validateScene(disconnected), "scene.incident.path.missing"));
+
+	// Parallel passing loop gives ambiguous path between loop endpoints.
+	SceneModel loopScene = switchTopologyScene();
+	// In switchTopologyScene: a.1 -> b.0 -> b.1 -> c.0 AND a.1 -> c.0 directly (two monotonic paths from a.0 to c.1).
+	SceneScenario loopScenario;
+	loopScenario.id = "base";
+	SceneIncident ambigPath;
+	ambigPath.id = "closure-ambig";
+	ambigPath.type = IncidentType::TrackClosure;
+	ambigPath.fromNodeId = "a.0";
+	ambigPath.toNodeId = "c.1";
+	ambigPath.startSeconds = 10.0;
+	ambigPath.endSeconds = 50.0;
+	ambigPath.hasEndSeconds = true;
+	loopScenario.incidents.push_back(ambigPath);
+	loopScene.scenarios.push_back(loopScenario);
+	loopScene.defaultScenarioId = "base";
+	QVERIFY(hasCode(validateScene(loopScene), "scene.incident.path.ambiguous"));
+
+	// 7. End <= start or missing end, and forbidden target/breakdown fields.
+	SceneModel badTiming = completeScene();
+	SceneIncident eqTime = closure;
+	eqTime.endSeconds = eqTime.startSeconds;
+	badTiming.scenarios[0].incidents.push_back(eqTime);
+	QVERIFY(hasCode(validateScene(badTiming), "scene.incident.window"));
+
+	SceneModel forbiddenFields = completeScene();
+	SceneIncident badTarget = closure;
+	badTarget.target = "signal-1";
+	badTarget.hasReducedSpeed = true;
+	badTarget.reducedSpeedKmh = 30.0;
+	forbiddenFields.scenarios[0].incidents.push_back(badTarget);
+	const auto badFieldDiags = validateScene(forbiddenFields);
+	QVERIFY(hasCode(badFieldDiags, "scene.incident.fields"));
+
+	// 8. Closure fields on non-closure incident are rejected.
+	SceneModel leakedFields = completeScene();
+	leakedFields.scenarios[0].incidents[0].sections = {"block-1"};
+	leakedFields.scenarios[0].incidents[0].fromNodeId = "node-1";
+	const auto leakedDiags = validateScene(leakedFields);
+	QVERIFY(hasCode(leakedDiags, "scene.incident.fields"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

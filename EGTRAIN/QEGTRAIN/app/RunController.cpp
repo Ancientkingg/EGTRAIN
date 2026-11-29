@@ -223,10 +223,25 @@ namespace {
 // reduced speed 40 km/h".
 QString incidentLine(const SceneIncident& incident) {
 	const QString type = incident.type == IncidentType::SignalFailure ? QStringLiteral("signal failure")
+		: incident.type == IncidentType::TrackClosure				  ? QStringLiteral("track closure")
 																	  : QStringLiteral("train breakdown");
-	QString target = incident.target.empty() ? QStringLiteral("no target") : QString::fromStdString(incident.target);
-	if (incident.hasOccurrence || incident.occurrence != 1)
-		target += QStringLiteral(" #%1").arg(incident.occurrence);
+	QString target;
+	if (incident.type == IncidentType::TrackClosure) {
+		if (!incident.sections.empty()) {
+			QStringList items;
+			for (const std::string& section : incident.sections)
+				items << QString::fromStdString(section);
+			target = items.join(QStringLiteral(", "));
+		} else if (!incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
+			target = QStringLiteral("%1 to %2").arg(QString::fromStdString(incident.fromNodeId), QString::fromStdString(incident.toNodeId));
+		} else {
+			target = QStringLiteral("no track");
+		}
+	} else {
+		target = incident.target.empty() ? QStringLiteral("no target") : QString::fromStdString(incident.target);
+		if (incident.hasOccurrence || incident.occurrence != 1)
+			target += QStringLiteral(" #%1").arg(incident.occurrence);
+	}
 	const QString start = QString::number(incident.startSeconds, 'g', 12);
 	QString line = QStringLiteral("Incident %1: %2 of %3, ").arg(QString::fromStdString(incident.id), type, target)
 		+ (incident.hasEndSeconds || incident.endSeconds != 0.0

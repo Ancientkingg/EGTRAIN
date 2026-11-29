@@ -286,6 +286,7 @@ private slots:
 	void copenhagenSizedRunFits();
 	void storesStringsOnce();
 	void movedHistory();
+	void trackClosuresReplayWithinPeriod();
 };
 
 void TestGuiSimulationSnapshot::permissiveSignalling() {
@@ -1222,6 +1223,27 @@ void TestGuiSimulationSnapshot::movedHistory() {
 		QVERIFY(back);
 		QVERIFY(sameRecorded(*back, expected));
 	}
+}
+
+void TestGuiSimulationSnapshot::trackClosuresReplayWithinPeriod() {
+	GuiReplayHistory history;
+	for (int t = 0; t <= 12; ++t) {
+		GuiSimulationSnapshot snap = sampleSnapshot(t, 1, 13);
+		if (t >= 3 && t <= 8)
+			snap.trackClosures.push_back({"closure-1", 3.0, 8.0, {"@1-B0@", "@2-B0@"}});
+		history.record(shared(snap));
+	}
+	auto trains = std::make_shared<GuiReplayTrains>();
+	trains->trackClosures.push_back({"closure-1", 3.0, 8.0, {"@1-B0@", "@2-B0@"}});
+	history.setTrains(trains);
+
+	QVERIFY(history.at(2)->trackClosures.empty());
+	QCOMPARE(history.at(3)->trackClosures.size(), std::size_t(1));
+	QCOMPARE(history.at(3)->trackClosures[0].id, std::string("closure-1"));
+	QCOMPARE(history.at(3)->trackClosures[0].sections, std::vector<std::string>({"@1-B0@", "@2-B0@"}));
+	QCOMPARE(history.at(8)->trackClosures.size(), std::size_t(1));
+	QVERIFY(history.at(9)->trackClosures.empty());
+	QCOMPARE_GT(trains->ownedBytes(), std::size_t(0));
 }
 
 QTEST_APPLESS_MAIN(TestGuiSimulationSnapshot)

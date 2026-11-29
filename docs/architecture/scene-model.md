@@ -271,7 +271,22 @@ validated, builds only selected trains, and skips delays and passenger legs for
 excluded occurrences without modifying the scene. Capacity checks use the
 selected train set. Scenario entrance delays are resolved by service,
 occurrence, and station; signal failures must resolve to exact runtime
-sections. Passenger journeys and legs are built in memory, including journeys
+sections. Track closures (`type` `"track_closure"`) close either an explicit
+`sections` list or the unique monotonic path between `from_node` and `to_node`
+(`resolveTrackClosureSections` in `scene/SectionInventory.h`) over a bounded
+period (`end_seconds > start_seconds`), and stage through the same section
+blocking path as signal failures. A run closes the sections of
+`resolveClosedTrackSections`, which the Scenarios editor preview and the
+incident summary also draw from: the resolved sections plus every switch
+section over a closed block section (one whose first or second block is that
+block, or that a `block_dependencies` entry adds to it). The widening is one
+way: closing a switch or crossover section closes only that section, not the
+main-line blocks it connects. Releases up to 1.1 refuse unknown incident
+types on load, so a `track_closure` incident needs no schema version bump
+(`schema_version` stays 1 unless the case also has measures). Legacy export
+writes each plain closed section of a track closure as a `signal_failure` row
+in `Incidents.txt` with a `scene.export.compatibility` warning, skipping
+compound switch sections. Passenger journeys and legs are built in memory, including journeys
 with no legs, and their actual planned times are sampled from the canonical
 windows using the existing random-number behavior. Platform stopping lists are
 populated from the resolved occurrence stops without invoking the

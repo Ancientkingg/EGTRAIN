@@ -196,7 +196,15 @@ struct GuiSectionState {
 	/// Legacy field name: true when any copied route section reports
 	/// permissive signalling, not a reservation or direction guarantee.
 	bool prepared = false;
-	bool blocked = false; ///< A signal_failure incident covers the section in this step.
+	bool blocked = false; ///< A signal_failure or track_closure incident covers the section in this step.
+};
+
+/// One track_closure incident active in this step, as the canvas draws it.
+struct GuiTrackClosure {
+	std::string id;					   ///< The ID of the incident.
+	double startSeconds = 0.0;		   ///< Start of the closure in seconds after the base time.
+	double endSeconds = 0.0;		   ///< End of the closure in seconds after the base time.
+	std::vector<std::string> sections; ///< Runtime section IDs closed by the incident.
 };
 
 /// The most passengers that a platform state lists. A platform with more passengers lists the first ones and counts all.
@@ -316,6 +324,8 @@ struct GuiSimulationSnapshot {
 	std::vector<GuiStationCall> stationCalls;
 	/// The passenger that the window asked about. The replay does not keep it, and the live stream does not send it.
 	GuiWatchedPassenger watchedPassenger;
+	/// Track closures active in this step, in the order of the scenario.
+	std::vector<GuiTrackClosure> trackClosures;
 };
 
 /// Hands the latest snapshot from the thread that steps the run to the window. It holds one snapshot: a newer one

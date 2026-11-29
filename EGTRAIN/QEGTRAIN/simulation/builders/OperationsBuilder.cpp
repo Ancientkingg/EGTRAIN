@@ -652,9 +652,10 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 		valid = false;
 	}
 	if (incident.type == IncidentType::SignalFailure) {
-		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination) {
+		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+			|| !incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
-				"A signal failure cannot have an occurrence, a reduced speed or a stop at the destination", "scenarios.json", "incident",
+				"A signal failure cannot have an occurrence, a reduced speed, a stop at the destination or track closure fields", "scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "]");
 			valid = false;
 		}
@@ -665,7 +666,27 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 				"incidents[" + incident.id + "].end_seconds");
 			valid = false;
 		}
+	} else if (incident.type == IncidentType::TrackClosure) {
+		if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				"A track closure cannot have a target, an occurrence, a reduced speed or a stop at the destination", "scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "]");
+			valid = false;
+		}
+		if (!hasEnd || !nativeFinite(incident.endSeconds)
+			|| incident.endSeconds <= incident.startSeconds) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.time",
+				"Track closure needs an end after its start", "scenarios.json", "incident", incident.id,
+				"incidents[" + incident.id + "].end_seconds");
+			valid = false;
+		}
 	} else {
+		if (!incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				"A train breakdown cannot have track closure sections or nodes", "scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "]");
+			valid = false;
+		}
 		if (hasOccurrence
 			&& (incident.occurrence < 1
 				|| repeatCounts.find(incident.target) == repeatCounts.end()
@@ -729,6 +750,33 @@ bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, con
 		valid = false;
 	}
 	return valid;
+}
+
+// Adds to sectionIds the runtime sections a track closure closes (resolveClosedTrackSections: its listed sections or the
+// unique path between its nodes, and the switch sections over its blocks). False, with a diagnostic, when the closure
+// cannot be resolved to built runtime sections.
+bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
+	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
+	const SceneTrackClosureResolution resolution = resolveClosedTrackSections(scene, sectionInventory, incident);
+	if (resolution.status != SceneTrackClosureStatus::Resolved) {
+		addNativeDiagnostic(diagnostics, "scene.native.incident.target",
+			"Track closure sections could not be resolved", "scenarios.json", "incident", incident.id,
+			"incidents[" + incident.id + "]", resolution.failedReference);
+		return false;
+	}
+	bool valid = true;
+	for (const std::string& resolvedId : resolution.sectionIds) {
+		const int sectionIndex = nativeResolveRuntimeSection(run, resolvedId);
+		if (sectionIndex >= 0) {
+			sectionIds.push_back(run.infra.sections[sectionIndex].ID);
+		} else {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.target",
+				"Track closure section matches no built section", "scenarios.json", "incident", incident.id,
+				"incidents[" + incident.id + "].sections", resolvedId);
+			valid = false;
+		}
+	}
+	return valid && !sectionIds.empty();
 }
 
 // False, with a diagnostic, when delay names no planned departure of an occurrence of its service, or conflicts with an
@@ -1342,6 +1390,9 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			runtimeIncident.endSeconds = incident.endSeconds;
 			if (incident.type == IncidentType::SignalFailure) {
 				if (!nativeSignalFailureSection(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
+					valid = false;
+			} else if (incident.type == IncidentType::TrackClosure) {
+				if (!nativeTrackClosureSections(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
 			} else if (serviceById.count(incident.target) == 0) {
 				addNativeDiagnostic(diagnostics, "scene.native.incident.target", "Train breakdown refers to unknown service",

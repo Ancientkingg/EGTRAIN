@@ -230,6 +230,27 @@ it cannot enter yet, so a train due later does not overtake it. A train that is
 kept out asks for no zone and keeps no reservation, so it does not hold a zone
 that a train in the network needs.
 
+### Planned track closures
+
+An active `track_closure` incident also bounds the room after a zone. When a
+closed section lies inside the zone, on the opposing way out after the zone, or
+close enough after the zone that the requesting train (behind any bound trains
+ahead of it) cannot clear the zone and opposing way out before the closed
+section, `roomAfter` refuses the request. A train that already holds a
+reservation before the zone entry and can still stay out (waiting to enter,
+standing, or outside braking distance to the zone entry) drops its reservation
+when a track closure blocks its crossing or exit, so it does not hold a
+single-track zone it cannot leave while the track ahead is closed. A bound
+train ahead counts toward that room when any closed section lies ahead of its
+head on its own route, such as the switch section over a closed block where its
+route leaves the main line, because it stops at the same place.
+
+At levels 3 and 4 no red aspect stands at a platform on a section boundary, so
+when the end of authority before a closed section lies on the node of a stop,
+the end of authority wins the tie with the stop target at the same braking
+point (unless it asks for a higher speed) and still holds the train once its
+stop ends.
+
 ### The invariant
 
 A train enters a zone only when, for every stretch after it up to a place where

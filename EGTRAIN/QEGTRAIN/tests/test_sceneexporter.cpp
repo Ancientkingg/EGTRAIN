@@ -149,6 +149,7 @@ private slots:
 	void failedExportFlushKeepsDestination();
 	void warnsWhenExportFolderFlushFails_data();
 	void warnsWhenExportFolderFlushFails();
+	void exportsTrackClosureAsSignalFailures();
 };
 
 // The minimal fixture scene does not export.
@@ -1460,6 +1461,41 @@ void TestSceneExporter::warnsWhenExportFolderFlushFails() {
 	QVERIFY(warned);
 	QVERIFY(fs::is_regular_file(out / "Routes" / "Route0.txt"));
 	QVERIFY(!fs::exists(out / "Routes" / "Route1.txt"));
+}
+
+void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
+	TempDir sceneDir, outDir;
+	fs::path scene(sceneDir.dir);
+	std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Track Closure Export"})" << "\n";
+	std::ofstream(scene / "infrastructure.json")
+		<< R"({"tracks":[{"id":"B0"},{"id":"B1"}],"nodes":[{"id":"n0","track":"B0","x_km":0,"y_km":0},{"id":"n1","track":"B0","x_km":1,"y_km":0},{"id":"n2","track":"B0","x_km":2,"y_km":0},{"id":"m0","track":"B1","x_km":3,"y_km":1},{"id":"m1","track":"B1","x_km":4,"y_km":1}],"arcs":[{"id":"a0","track":"B0","from":"n0","to":"n1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a1","track":"B0","from":"n1","to":"n2","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a2","track":"B1","from":"m0","to":"m1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20}],"blocks":[{"id":"b0","track":"B0","length_km":1},{"id":"b1","track":"B0","length_km":1},{"id":"b2","track":"B1","length_km":1}],"connections":[{"id":"sw","from":"n2","to":"m0"}]})"
+		<< "\n";
+	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+	std::ofstream(scene / "signalling.json")
+		<< R"({"signals":[],"routes":[{"id":"route0","blocks":["b0","b1","@b1@-2.000000/@b2@-3.000000","b2"]}]})"
+		<< "\n";
+	std::ofstream(scene / "rolling_stock.json")
+		<< R"({"train_units":[{"id":"u1","physical":{"mass_of_traction_unit_kg":100,"mass_of_a_wagon_kg":50,"number_of_wagons":2,"max_speed_ms":80,"max_deceleration_ms2":1,"frontal_area_m2":10,"resistance_coefficient":0.01,"jerk_ms3":0.5,"length_m":50},"traction_curve":[[0,90,1,0,0]]}],"compositions":[{"id":"c1","units":["u1"]}]})"
+		<< "\n";
+	std::ofstream(scene / "services.json")
+		<< R"({"services":[{"id":"svc1","composition":"c1","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
+		<< "\n";
+	std::ofstream(scene / "scenarios.json")
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[{"id":"close-1","type":"track_closure","sections":["b0","b1","@b1@-2.000000/@b2@-3.000000"],"start_seconds":300,"end_seconds":900}]}]})"
+		<< "\n";
+
+	const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+	printErrors(res.diagnostics, "Track closure export");
+	QVERIFY(res.success());
+	QVERIFY(hasDiag(res.diagnostics, "scene.export.compatibility", SceneSeverity::Warning));
+
+	std::ifstream inf(fs::path(outDir.dir) / "Incidents.txt");
+	QVERIFY(inf.good());
+	std::vector<std::string> lines;
+	for (std::string line; std::getline(inf, line);)
+		if (!line.empty())
+			lines.push_back(line);
+	QCOMPARE(lines, std::vector<std::string>({"signal_failure\t0-B0\t300\t900", "signal_failure\t1-B0\t300\t900"}));
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

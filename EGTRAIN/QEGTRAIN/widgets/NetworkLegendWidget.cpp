@@ -69,6 +69,11 @@ protected:
 			return;
 		}
 
+		if (m_entry.kind == NetworkLegendEntryKind::TrackOverlay) {
+			paintTrackOverlaySwatch(&painter, QRectF(5.0, 1.0, 36.0, 16.0), m_entry.overlayStyle);
+			return;
+		}
+
 		if (m_entry.kind == NetworkLegendEntryKind::Train) {
 			QPolygonF body;
 			body << QPointF(4, 5) << QPointF(38, 5) << QPointF(43, 9)
@@ -345,6 +350,13 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 			NetworkLegendEntry occupied = trackEntry("Occupied section", TrackOperationalState::Free);
 			occupied.color = occupiedTrackColor();
 			m_entries << occupied;
+		}
+		if (content.hasClosedTrack) {
+			NetworkLegendEntry closed;
+			closed.kind = NetworkLegendEntryKind::TrackOverlay;
+			closed.label = "Closed track";
+			closed.overlayStyle = TrackOverlayStyle::TrackClosure;
+			m_entries << closed;
 		}
 		if (content.hasSelectedTrack || content.hasSelectedItem) {
 			// The band of the mark that the preview draws along the track of the selected row. The mark of a row of another

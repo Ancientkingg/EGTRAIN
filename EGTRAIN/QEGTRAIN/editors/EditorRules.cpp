@@ -93,6 +93,46 @@ std::vector<std::string> signalFailureTargets(const SceneModel& model) {
 	return targets;
 }
 
+std::vector<TrackClosureChoice> trackClosureSectionChoices(const SceneModel& model) {
+	std::vector<TrackClosureChoice> choices;
+	const SceneSectionInventory inventory = buildSceneSectionInventory(model);
+	const SceneSectionLabels labels = sceneSectionLabels(inventory);
+	std::set<std::string> seen;
+	for (const SceneSectionDescriptor& section : inventory.sections) {
+		const std::string ref = section.id;
+		if (ref.empty() || !seen.insert(ref).second)
+			continue;
+		const std::string label = labels.label(ref);
+		QString text = QString::fromStdString(label);
+		if (label != ref)
+			text = QStringLiteral("%1 (%2)").arg(text, QString::fromStdString(ref));
+		choices.push_back({text, QString::fromStdString(ref)});
+	}
+	return choices;
+}
+
+std::vector<TrackClosureChoice> trackClosureNodeChoices(const SceneModel& model) {
+	std::vector<TrackClosureChoice> choices;
+	std::map<std::string, std::string> stationByNode;
+	for (const SceneStation& station : model.stations) {
+		const std::string label = sceneStationLabel(station);
+		for (const ScenePlatform& platform : station.platforms)
+			for (const std::string& nodeId : platform.nodeIds)
+				if (!nodeId.empty() && !stationByNode.count(nodeId))
+					stationByNode[nodeId] = label;
+	}
+	for (const SceneNode& node : model.nodes) {
+		if (node.id.empty())
+			continue;
+		const auto station = stationByNode.find(node.id);
+		QString text = station != stationByNode.end()
+			? QStringLiteral("%1 (%2, %3 km)").arg(QString::fromStdString(node.id), QString::fromStdString(station->second), QString::number(node.xKm, 'g', 6))
+			: QStringLiteral("%1 (%2 km)").arg(QString::fromStdString(node.id), QString::number(node.xKm, 'g', 6));
+		choices.push_back({text, QString::fromStdString(node.id)});
+	}
+	return choices;
+}
+
 IncidentTargetChoices incidentTargetChoices(const SceneModel& model, const SceneIncident* incident, double occurrenceDuration) {
 	IncidentTargetChoices choices;
 	std::vector<IncidentTargetChoice>& entries = choices.entries;
@@ -102,6 +142,10 @@ IncidentTargetChoices incidentTargetChoices(const SceneModel& model, const Scene
 	};
 	add(QStringLiteral("Choose target"), QString());
 	int current = 0;
+	if (incident && incident->type == IncidentType::TrackClosure) {
+		choices.current = 0;
+		return choices;
+	}
 	const bool signalFailure = incident && incident->type == IncidentType::SignalFailure;
 	if (incident) {
 		const QString target = QString::fromStdString(incident->target);

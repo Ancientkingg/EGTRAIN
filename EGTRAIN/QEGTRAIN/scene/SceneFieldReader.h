@@ -76,6 +76,8 @@ public:
 	// severity says otherwise.
 	void report(const char* code, const std::string& message, const std::string& path,
 		SceneSeverity severity = SceneSeverity::Error, const std::string& suggestedFix = {}) const;
+	/// Reports a field with an invalid type or disallowed value using the reader's invalid-field code.
+	void reportInvalidField(const std::string& message, const std::string& path) const;
 
 private:
 	std::string_view file_;
@@ -85,7 +87,7 @@ private:
 
 // Reads an incident or an entrance delay of a scenario. The reader reports each field that is absent or invalid, in the
 // order of the file schema, and the result keeps the defaults of the fields that it could not read. An incident type that
-// is not one of the two is reported as scene.incident.type and gives no incident.
+// is not known is reported as scene.incident.type and gives no incident.
 std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, const nlohmann::json& value, const std::string& path);
 SceneEntranceDelay decodeEntranceDelay(const SceneFieldReader& reader, const nlohmann::json& value, const std::string& path);
 // Reads a dispatching measure of a scenario, reporting fields as decodeIncident does. A measure type that this version does

@@ -63,6 +63,10 @@ public:
 		virtual void infrastructureDockShown(bool shown) = 0;
 		/// Shows the scenarios, the incidents and the entrance delays again.
 		virtual void refreshIncidentPanel() = 0;
+		/// The selected track closure changed, so the canvas preview of the closure updates.
+		virtual void incidentClosureSelectionChanged() {}
+		/// The Scenarios dock came into view or went out of it.
+		virtual void incidentDockShown(bool shown) { (void)shown; }
 		/// The selected scenario changed, so the results of the last run no longer match the next run.
 		virtual void invalidateRunResults() = 0;
 		/// The window shows the results of a completed run.
