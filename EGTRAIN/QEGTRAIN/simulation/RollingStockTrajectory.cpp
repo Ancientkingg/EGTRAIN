@@ -261,6 +261,19 @@ double Train::effectiveIncidentSpeedLimit(double candidate, int timestepIndex) {
 	return candidate;
 }
 
+double Train::speedRestrictionLimit(double candidate, int timestepIndex, double head) {
+	// The lowest restriction that covers the train governs it, and only that one is recorded.
+	const RouteSpeedRestriction* governing = nullptr;
+	for (const RouteSpeedRestriction& restriction : run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].speedRestrictions)
+		if (restriction.activeAt(timestepIndex) && head >= restriction.entryM && head - train_length < restriction.exitM
+			&& restriction.speedMs < (governing ? governing->speedMs : candidate))
+			governing = &restriction;
+	if (!governing)
+		return candidate;
+	recordDirectIncident(run_->incidents[governing->incident], timestepIndex * timestep, head);
+	return governing->speedMs;
+}
+
 bool Train::leaderTailAhead(double authorityPosition, double head) const {
 	return head < authorityPosition + run_->settings.endOfAuthorityMarginM;
 }
@@ -369,6 +382,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			}
 			// A broken-down train may not run on: its speed limit is 0.
 			V_lim = brokenDown ? 0.0 : effectiveIncidentSpeedLimit(V_lim, time_seconds);
+			// A speed restriction holds from the head entering the first restricted section until the tail leaves the last.
+			V_lim = speedRestrictionLimit(V_lim, time_seconds, instant_spatial_position[time_seconds - 1]);
 
 			// Determination of the Movement Authority that has been previouly respected by the train (especially if it stopped at a given EoA)
 			// determining Last_MA_StoppedAt for the train
@@ -400,7 +415,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				for (int section = 0; section < route.N_Block_Sections; ++section)
 					for (int arc = 0; arc < route.sequence_of_block_sections[section].total_arcs; ++arc)
 						if (route.sequence_of_block_sections[section].arcs_in_signalling_block_section[arc].endNode.X * 1000 == previousXob
-							&& arcEndTargetSpeed(route.sequence_of_block_sections.data(), route.N_Block_Sections, section, arc) == previousVob)
+							&& arcEndTargetSpeed(route.sequence_of_block_sections.data(), route.N_Block_Sections, section, arc, time_seconds) == previousVob)
 							V_lim = std::min(V_lim, previousVob);
 			}
 			const bool accelerating = speed < V_lim;

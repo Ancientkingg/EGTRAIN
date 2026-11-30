@@ -339,17 +339,17 @@ public:
 	const NetworkMarkItem* runSectionMark() const { return m_runSectionMark; }
 
 	/// Draws a stretch overlay (hatched band along the track and midpoint marker) for the given section references
-	/// in style with label and optional tooltip (defaults to label). Designed for track closures and future stretch
-	/// overlays such as temporary speed restrictions. Returns the created band item, or null when no section has
+	/// in style with label and optional tooltip (defaults to label), for track closures and speed restrictions. Returns the
+	/// created band item, or null when no section has
 	/// drawable geometry. The scene owns the items; clearTrackOverlays(style) and clear() remove them.
 	TrackOverlayItem* drawSectionOverlay(const std::vector<std::string>& sections, TrackOverlayStyle style,
 		const QString& label, const QString& toolTip = QString(), const SceneSectionInventory* inventory = nullptr);
 	/// Removes all runtime stretch overlays of style added by drawSectionOverlay() or apply().
 	void clearTrackOverlays(TrackOverlayStyle style);
-	/// Marks the selected track closure from the Scenarios editor on the track preview canvas.
-	/// Does nothing while a run or replay is shown; passing null or a non-closure clears the preview overlay.
+	/// Marks the selected track closure or speed restriction from the Scenarios editor on the track preview canvas.
+	/// Does nothing while a run or replay is shown; passing null or another incident type clears the preview overlay.
 	void setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure);
-	/// Removes the Scenarios editor preview overlay for a selected track closure.
+	/// Removes the Scenarios editor preview overlay for a selected track closure or speed restriction.
 	void clearSelectedClosureOverlay();
 	/// True when any runtime or editor-selected track overlay is currently drawn on the canvas.
 	bool hasTrackOverlays() const;
@@ -359,17 +359,22 @@ public:
 	const QList<TrackOverlayItem*>& trackOverlays(TrackOverlayStyle style) const;
 	/// The runtime track overlay markers of style currently drawn on the canvas.
 	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers(TrackOverlayStyle style) const;
-	/// The editor-selected track closure overlay band, or null.
+	/// The editor-selected track closure or speed restriction overlay band, or null.
 	const TrackOverlayItem* selectedClosureOverlay() const { return m_selectedClosureOverlay; }
-	/// The editor-selected track closure overlay marker, or null.
+	/// The editor-selected track closure or speed restriction overlay marker, or null.
 	const TrackOverlayMarkerItem* selectedClosureMarker() const { return m_selectedClosureMarker; }
 
 	/// Formats a track closure period such as "Closed 09:00 to 11:30" using the scene baseTime ("HH:MM:SS"),
 	/// or seconds if baseTime is absent or invalid.
 	static QString formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds);
-	/// Formats the hover tooltip for a track closure: incident id, period and closed section labels.
+	/// Formats the hover tooltip for a track closure: incident id, period and closed section labels. With a maxSpeedKmh, also
+	/// one that is not valid, it is the tooltip of a speed restriction, such as "Speed restriction r1", "40 km/h from 09:00 to
+	/// 11:30" and the section labels.
 	static QString formatTrackClosureToolTip(const std::string& id, const std::vector<std::string>& sectionIds,
-		const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds);
+		const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds,
+		std::optional<double> maxSpeedKmh = std::nullopt);
+	/// The label of a speed restriction on the canvas and in its marker, such as "40 km/h".
+	static QString formatSpeedRestrictionLabel(double maxSpeedKmh);
 
 	/// Forgets the fit and the selection of the last preview; the preview itself stays.
 	void resetPreviewFit();

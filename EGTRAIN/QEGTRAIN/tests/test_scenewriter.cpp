@@ -788,6 +788,7 @@ private slots:
 	void flushesFileAndFolderToDisk_data();
 	void flushesFileAndFolderToDisk();
 	void roundTripsTrackClosureWithoutSchemaBump();
+	void roundTripsSpeedRestriction();
 
 private:
 	TempDir m_temp;
@@ -3129,6 +3130,50 @@ void TestSceneWriter::roundTripsTrackClosureWithoutSchemaBump() {
 	QCOMPARE(rNode.toNodeId, std::string("node-2"));
 	QCOMPARE(rNode.startSeconds, 300.0);
 	QCOMPARE(rNode.endSeconds, 900.0);
+}
+
+// A speed restriction is written with its type, track, period and max_speed_kmh, and without a target, and loads back the same.
+void TestSceneWriter::roundTripsSpeedRestriction() {
+	TempDir temp;
+	SceneModel source = completeScene();
+	SceneIncident restriction;
+	restriction.id = "slow-nodes";
+	restriction.type = IncidentType::SpeedRestriction;
+	restriction.fromNodeId = "node-1";
+	restriction.toNodeId = "node-2";
+	restriction.startSeconds = 300.0;
+	restriction.endSeconds = 900.0;
+	restriction.hasEndSeconds = true;
+	restriction.maxSpeedKmh = 42.5;
+	source.scenarios[0].incidents.push_back(restriction);
+
+	const fs::path dest = temp.path / "restriction-roundtrip";
+	const SceneSaveResult saved = saveScene(source, dest.string());
+	printErrors(saved.diagnostics, "speed restriction save");
+	QVERIFY(saved.success());
+	json scenariosJson;
+	{
+		std::ifstream input(dest / "scenarios.json");
+		input >> scenariosJson;
+	}
+	const json& written = scenariosJson["scenarios"][0]["incidents"].back();
+	QVERIFY((written
+		== json{{"id", "slow-nodes"}, {"type", "speed_restriction"}, {"start_seconds", 300.0}, {"end_seconds", 900.0},
+			{"max_speed_kmh", 42.5}, {"from_node", "node-1"}, {"to_node", "node-2"}}));
+	QVERIFY(!scenariosJson["scenarios"][0]["incidents"][0].contains("max_speed_kmh"));
+
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(dest, reloaded));
+	const SceneIncident& loaded = reloaded.scenarios[0].incidents.back();
+	QCOMPARE(loaded.type, IncidentType::SpeedRestriction);
+	QCOMPARE(loaded.fromNodeId, std::string("node-1"));
+	QCOMPARE(loaded.toNodeId, std::string("node-2"));
+	QVERIFY(loaded.target.empty());
+	QCOMPARE(loaded.startSeconds, 300.0);
+	QCOMPARE(loaded.endSeconds, 900.0);
+	QVERIFY(loaded.maxSpeedKmh.has_value());
+	QCOMPARE(*loaded.maxSpeedKmh, 42.5);
+	QVERIFY(!reloaded.scenarios[0].incidents[0].maxSpeedKmh.has_value());
 }
 
 QTEST_APPLESS_MAIN(TestSceneWriter)

@@ -771,6 +771,7 @@ private slots:
 	void formatsDialogText();
 	void namesIncompleteEntries();
 	void validatesTrackClosure();
+	void validatesSpeedRestriction();
 };
 
 void TestSceneValidator::completeSceneValidates() {
@@ -3597,6 +3598,64 @@ void TestSceneValidator::validatesTrackClosure() {
 	leakedFields.scenarios[0].incidents[0].fromNodeId = "node-1";
 	const auto leakedDiags = validateScene(leakedFields);
 	QVERIFY(hasCode(leakedDiags, "scene.incident.fields"));
+}
+
+// A speed restriction takes the sections or the two nodes of a track closure, a maximum speed above 0 and an end after a start
+// that lies before the end of the run; the other types take no maximum speed.
+void TestSceneValidator::validatesSpeedRestriction() {
+	SceneIncident restriction;
+	restriction.id = "slow-1";
+	restriction.type = IncidentType::SpeedRestriction;
+	restriction.sections = {"block-1", "@block-2@"};
+	restriction.startSeconds = 100.0;
+	restriction.endSeconds = 400.0;
+	restriction.hasEndSeconds = true;
+	restriction.maxSpeedKmh = 40.0;
+	const auto withRestriction = [](const SceneIncident& incident) {
+		SceneModel scene = completeScene();
+		scene.scenarios[0].incidents.push_back(incident);
+		return validateScene(scene);
+	};
+	QVERIFY2(!hasErrors(withRestriction(restriction)), "a speed restriction on two sections passes");
+
+	SceneIncident unknownSection = restriction;
+	unknownSection.sections = {"no-such-block"};
+	QVERIFY(hasCodeAndPath(withRestriction(unknownSection), "scene.ref.unresolved", "scenarios[0].incidents[1].sections[0]"));
+	SceneIncident unknownNode = restriction;
+	unknownNode.sections.clear();
+	unknownNode.fromNodeId = "node-1";
+	unknownNode.toNodeId = "node-999";
+	QVERIFY(hasCodeAndPath(withRestriction(unknownNode), "scene.ref.unresolved", "scenarios[0].incidents[1].to_node"));
+
+	for (const double speed : {0.0, -5.0, std::numeric_limits<double>::quiet_NaN()}) {
+		SceneIncident slow = restriction;
+		slow.maxSpeedKmh = speed;
+		QVERIFY(hasCodeAndPath(withRestriction(slow), "scene.incident.speed", "scenarios[0].incidents[1].max_speed_kmh"));
+	}
+	SceneIncident noSpeed = restriction;
+	noSpeed.maxSpeedKmh.reset();
+	QVERIFY(hasCodeAndPath(withRestriction(noSpeed), "scene.incident.speed", "scenarios[0].incidents[1].max_speed_kmh"));
+
+	SceneIncident endBeforeStart = restriction;
+	endBeforeStart.endSeconds = 100.0;
+	QVERIFY(hasCodeAndPath(withRestriction(endBeforeStart), "scene.incident.window", "scenarios[0].incidents[1].end_seconds"));
+	// The run lasts 3600 s: a restriction that starts at its end never applies, one that ends after it lasts to its end.
+	SceneIncident afterRun = restriction;
+	afterRun.startSeconds = 3600.0;
+	afterRun.endSeconds = 4000.0;
+	QVERIFY(hasCodeAndPath(withRestriction(afterRun), "scene.incident.window", "scenarios[0].incidents[1].start_seconds"));
+	SceneIncident pastRun = restriction;
+	pastRun.endSeconds = 5000.0;
+	QVERIFY(!hasErrors(withRestriction(pastRun)));
+
+	SceneIncident breakdownFields = restriction;
+	breakdownFields.target = "service-1";
+	breakdownFields.hasReducedSpeed = true;
+	breakdownFields.reducedSpeedKmh = 30.0;
+	QVERIFY(hasCodeAndPath(withRestriction(breakdownFields), "scene.incident.fields", "scenarios[0].incidents[1]"));
+	SceneModel speedOnFailure = completeScene();
+	speedOnFailure.scenarios[0].incidents[0].maxSpeedKmh = 40.0;
+	QVERIFY(hasCodeAndPath(validateScene(speedOnFailure), "scene.incident.fields", "scenarios[0].incidents[0].max_speed_kmh"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

@@ -850,6 +850,7 @@ private slots:
 	void marksSectionsOfRun();
 	void drawsTrackClosureOverlaysAndExports();
 	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
+	void drawsSpeedRestrictionWithItsLimit();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -4238,6 +4239,78 @@ void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
 	content.hasClosedTrack = presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure);
 	legend.setCaseContent(content);
 	QVERIFY(!legend.entryLabels().contains(QStringLiteral("Closed track")));
+	presenter.clear();
+}
+
+// An active speed restriction is drawn in its own style with the limit as the label, in the run, in the image export and on the
+// preview when the editor selects it, and the map key has a row for it.
+void TestRuntimeCanvas::drawsSpeedRestrictionWithItsLimit() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> sections = {run->infra.routes.front().sequence_of_block_sections[1].ID};
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+	presenter.showPreview(model);
+	presenter.clear();
+	presenter.showRuntime(model);
+	view.fitToBounds(scene.itemsBoundingRect());
+
+	QCOMPARE(NetworkPresenter::formatSpeedRestrictionLabel(40.0), QStringLiteral("40 km/h"));
+	QCOMPARE(NetworkPresenter::formatSpeedRestrictionLabel(42.5), QStringLiteral("42.5 km/h"));
+	GuiSimulationSnapshot during;
+	during.timestep = 3600;
+	during.trackClosures.push_back({"slow-1", 3600.0, 12600.0, sections, 40.0});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::SpeedRestriction).size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers(TrackOverlayStyle::SpeedRestriction).size(), qsizetype(1));
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers(TrackOverlayStyle::SpeedRestriction).front();
+	QCOMPARE(marker->label(), QStringLiteral("40 km/h"));
+	QVERIFY(marker->toolTip().contains(QStringLiteral("Speed restriction slow-1")));
+	QVERIFY(marker->toolTip().contains(QStringLiteral("40 km/h from 09:00 to 11:30")));
+	const QColor magenta = trackOverlayVisual(TrackOverlayStyle::SpeedRestriction).primary;
+	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Restriction"));
+	QVERIFY(svg.has_value() && svg->find(magenta.name().toStdString()) != std::string::npos);
+
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasTracks = true;
+	content.hasSpeedRestriction = presenter.hasTrackOverlay(TrackOverlayStyle::SpeedRestriction);
+	legend.setCaseContent(content);
+	QVERIFY(legend.entryLabels().contains(QStringLiteral("Speed restriction")));
+
+	GuiSimulationSnapshot after;
+	after.timestep = 12600;
+	presenter.apply(after, NetworkPresenter::Playback::Live);
+	QVERIFY(!presenter.hasTrackOverlays());
+
+	SceneIncident selected;
+	selected.id = "slow-1";
+	selected.type = IncidentType::SpeedRestriction;
+	selected.sections = sections;
+	selected.startSeconds = 400.0;
+	selected.endSeconds = 1000.0;
+	selected.hasEndSeconds = true;
+	selected.maxSpeedKmh = 60.0;
+	presenter.clear();
+	presenter.showPreview(model);
+	presenter.setSelectedClosureOverlay(model, &selected);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QCOMPARE(presenter.selectedClosureOverlay()->overlayStyle(), TrackOverlayStyle::SpeedRestriction);
+	QCOMPARE(presenter.selectedClosureMarker()->label(), QStringLiteral("60 km/h"));
+	QVERIFY(presenter.hasTrackOverlay(TrackOverlayStyle::SpeedRestriction));
+	// A restriction without a valid maximum speed is still named as one.
+	selected.maxSpeedKmh.reset();
+	presenter.setSelectedClosureOverlay(model, &selected);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(presenter.selectedClosureOverlay()->toolTip().startsWith(QStringLiteral("Speed restriction slow-1\n")));
 	presenter.clear();
 }
 

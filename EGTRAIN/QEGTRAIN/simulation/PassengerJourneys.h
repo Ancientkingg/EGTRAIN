@@ -15,6 +15,7 @@
 #include <utility>
 #include <vector>
 
+struct RouteSpeedRestriction;
 struct SimulationRun;
 class Train;
 
@@ -31,8 +32,10 @@ bool haltsAtStop(const Train& train, int stop);
 /// Seconds that the train needs under a speed limit of limitMs (m/s) from the first of positions, route positions in metres in
 /// ascending order, to each of them; 0 for the first. Each arc of the route runs at the lower of its track speed limit for the train
 /// (Train::trackSpeedLimit), the maximum speed of the train and the limit, and a stretch that no arc covers at the limit
-/// (passenger_routing::limitedStretchSeconds). One pass over the arcs of the route gives every time.
-std::vector<double> limitedRunningSeconds(const SimulationRun& run, const Train& train, const std::vector<double>& positions, double limitMs);
+/// (passenger_routing::limitedStretchSeconds). Each of restrictions, speed restrictions of the route of the train, lowers the limit
+/// from where the head reaches its section to where the tail leaves it. One pass over the arcs of the route gives every time.
+std::vector<double> limitedRunningSeconds(const SimulationRun& run, const Train& train, const std::vector<double>& positions, double limitMs,
+	const std::vector<const RouteSpeedRestriction*>& restrictions = {});
 
 /// What the routing knows about the train at `elapsed` seconds from the start of the run, with firstStop from advanceFirstStop
 /// (passenger_routing::TrainProgress, with times on the clock of the day: SimulationRun::settings.startingSimulationTime plus the
@@ -51,10 +54,17 @@ std::vector<double> limitedRunningSeconds(const SimulationRun& run, const Train&
 ///
 /// A speed cap of a breakdown that applies to the train now (Active_Train_Breakdown) limits it until the end of the incident. The
 /// caps that apply now (Active_Train_Breakdowns) give the limit over time: between two of their ends the lowest of those that still
-/// apply, as the simulator takes the lowest cap at every step. A cap that starts later is not foreseen. The running times under a limit (limitedRunningSeconds) are the one to the stop ahead
+/// apply, as the simulator takes the lowest cap at every step. A cap that starts later is not foreseen. The running times under a
+/// limit (limitedRunningSeconds) are the one to the stop ahead
 /// from where the head of the train was at the step before (passengers who enter the network plan before the trains move), or
 /// from where it enters when it has not run a step yet, under the cap that applies when it sets off, and those between two later
 /// stops on the route of the train that follow each other, as far as the stops come in order along the route.
+///
+/// A speed restriction on the route of the train (Route::speedRestrictions) that has not ended and that the tail of the train has
+/// not left gives a passenger_routing::RestrictionPassage for each of those runs, up to the last stop that the train serves, on
+/// which the head reaches the restricted stretch before the tail leaves it: when that happens from the start of the run, and the
+/// seconds the restriction adds to it, under the cap that applies now. The prediction counts a passage only when the train passes
+/// the stretch while the restriction is in effect (passenger_routing::predictTrainState).
 passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, const Train& train, int firstStop, int elapsed);
 
 /// The times on which passengers plan the train at `elapsed`: passenger_routing::predictTrainState of timetable, the timetable of the

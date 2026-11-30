@@ -1615,6 +1615,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		std::ofstream inf(writeDir / "Incidents.txt");
 		if (inf) {
 			for (const auto& inc : incidents) {
+				if (inc.type == IncidentType::SpeedRestriction) {
+					addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+						"Speed restriction " + inc.id + " was skipped because legacy files have no temporary speed restriction", inc.id);
+					continue;
+				}
 				if (inc.type == IncidentType::TrackClosure) {
 					const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, inc);
 					if (resolution.status != SceneTrackClosureStatus::Resolved) {

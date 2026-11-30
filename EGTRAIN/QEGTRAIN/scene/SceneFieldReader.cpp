@@ -271,8 +271,8 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 	const bool unknownType = reader.stringField(value, "type", path, typeName) && !incidentTypeFromName(typeName, incident.type);
 	if (unknownType)
 		reader.report("scene.incident.type", "Unknown incident type", joinPath(path, "type"), SceneSeverity::Error,
-			"Use signal_failure, train_breakdown or track_closure");
-	const bool targetRequired = !unknownType && incident.type != IncidentType::TrackClosure;
+			"Use signal_failure, train_breakdown, track_closure or speed_restriction");
+	const bool targetRequired = !unknownType && !isTrackIncident(incident.type);
 	reader.stringField(value, "target", path, incident.target, targetRequired, kUnchosen);
 	reader.numberField(value, "start_seconds", path, incident.startSeconds);
 	incident.hasEndSeconds = reader.numberField(value, "end_seconds", path, incident.endSeconds, false);
@@ -280,6 +280,9 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 	incident.hasReducedSpeed = reader.numberField(value, "reduced_speed_kmh", path, incident.reducedSpeedKmh, false);
 	reader.boolField(value, "terminate_at_destination", path, incident.terminateAtDestination);
 	if (value.is_object()) {
+		double maxSpeed = 0.0;
+		if (reader.numberField(value, "max_speed_kmh", path, maxSpeed, false))
+			incident.maxSpeedKmh = maxSpeed;
 		if (value.contains("sections")) {
 			if (!value["sections"].is_array()) {
 				reader.reportInvalidField("Invalid sections", joinPath(path, "sections"));

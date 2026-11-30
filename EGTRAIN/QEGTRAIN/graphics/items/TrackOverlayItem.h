@@ -14,7 +14,8 @@ class QPainter;
 
 /// The visual style of a stretch overlay drawn along track sections.
 enum class TrackOverlayStyle {
-	TrackClosure, ///< Hatched amber/orange works band with a barrier marker.
+	TrackClosure,	  ///< Hatched amber/orange works band with a barrier marker.
+	SpeedRestriction, ///< Hatched magenta band with a white plate that shows the maximum speed.
 };
 
 /// The colours and widths of a stretch overlay style.
@@ -36,7 +37,8 @@ void paintTrackOverlaySwatch(QPainter* painter, const QRectF& area, TrackOverlay
 /// Paints the zoom-invariant marker symbol of a stretch overlay style centred in area.
 void paintTrackOverlayMarker(QPainter* painter, const QRectF& area, TrackOverlayStyle style);
 
-/// A zoom-invariant marker placed at the middle of a stretch overlay (for example, a works barrier for a track closure).
+/// A zoom-invariant marker placed at the middle of a stretch overlay: a works barrier for a track closure, or a plate with the
+/// label, such as "40 km/h", for a speed restriction.
 class TrackOverlayMarkerItem : public QGraphicsItem {
 public:
 	/// Z value: over tracks, nodes, platforms and signals, under trains and station names.
@@ -59,7 +61,7 @@ public:
 	/// The short label associated with the stretch.
 	QString label() const { return m_label; }
 
-	/// The local pixel bounds of the marker, centred at the origin.
+	/// The local pixel bounds of the marker, centred at the origin; for a speed restriction they fit the plate around the label.
 	QRectF boundingRect() const override;
 	/// The hit area for hover tooltips.
 	QPainterPath shape() const override;

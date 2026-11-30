@@ -61,7 +61,7 @@ struct GuiReplayTrains {
 	std::vector<std::string> messageTrains;		///< The train of each message.
 	std::vector<std::string> messageTexts;		///< The text of each message.
 	std::vector<GuiStationCall> stationCalls;	///< Every call of a train at a station, ordered by arrival.
-	std::vector<GuiTrackClosure> trackClosures; ///< Every track closure of the run, in scenario order.
+	std::vector<GuiTrackClosure> trackClosures; ///< Every track closure and speed restriction of the run, in scenario order.
 	/// Accounted bytes of everything except the vectors shared with the completed run.
 	std::size_t ownedBytes() const;
 	/// Capacity bytes of the vectors shared with the completed run.

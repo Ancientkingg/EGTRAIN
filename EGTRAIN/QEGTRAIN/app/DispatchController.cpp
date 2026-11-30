@@ -182,8 +182,14 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		}
 	}
 	// A failed or closed section is blocked for as long as the incident is active;
-	// only a signal_failure marks signal heads as failed.
+	// only a signal_failure marks signal heads as failed. A speed restriction blocks nothing and is drawn from its start up
+	// to its end, as long as the trains keep to it.
 	for (const SimulationIncident& incident : run.incidents) {
+		if (incident.type == IncidentType::SpeedRestriction) {
+			if (step >= incident.startSeconds && step < incident.endSeconds)
+				snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs, incident.maxSpeedKmh});
+			continue;
+		}
 		if (!sectionIncidentActive(incident, step))
 			continue;
 		if (incident.type == IncidentType::TrackClosure)

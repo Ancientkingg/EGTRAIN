@@ -4,6 +4,7 @@
 #define _CRT_SECURE_NO_WARNINGS // NOLINT(bugprone-reserved-identifier): the MSVC macro
 #endif
 
+#include <cstddef>
 #include <tuple>
 #include <map>
 #include <memory>
@@ -32,7 +33,7 @@ struct SimulationIncident {
 	std::string target;								 ///< Signal or section ID of a signal failure; service ID of a breakdown.
 	double startSeconds = 0.0;						 ///< Start of the incident.
 	double endSeconds = 0.0;						 ///< End of the incident; meaningful when hasEndSeconds is true.
-	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure or track closure affects.
+	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure, track closure or speed restriction affects.
 	std::string id;									 ///< ID of the incident.
 	bool hasOccurrence = false;						 ///< True when the breakdown applies to one occurrence of the service only.
 	int occurrence = 1;								 ///< 1-based occurrence of the service when hasOccurrence is true.
@@ -43,7 +44,8 @@ struct SimulationIncident {
 	/// True when the breakdown ends the run of the train at a station (Train::runEndStop) instead of holding it: endStation, or the
 	/// next station where it calls when endStation is empty. The train stays there until the end of the breakdown.
 	bool endsRun = false;
-	std::string endStation; ///< The station, by its name in the run (Node::stationName), where the breakdown ends the run.
+	std::string endStation;	  ///< The station, by its name in the run (Node::stationName), where the breakdown ends the run.
+	double maxSpeedKmh = 0.0; ///< Maximum speed in km/h of a speed_restriction; 0 for the other types.
 };
 
 /// True while a train_breakdown incident without a reduced speed and without an end of the run (SimulationIncident::endsRun) holds
@@ -303,6 +305,20 @@ void createTds(Section* Blocks, int N_Blocks, int N_TDS_On_Straight_Blocks, std:
 void setGeoCoordinates(Section* BS, int N_BS);
 
 
+/// A speed_restriction incident on one section of a route, in the positions of the route.
+struct RouteSpeedRestriction {
+	std::size_t incident = 0;  ///< Index of the incident in SimulationRun::incidents.
+	int section = 0;		   ///< Index of the section in Route::sequence_of_block_sections.
+	double entryM = 0.0;	   ///< Route position in metres of the start of the section.
+	double exitM = 0.0;		   ///< Route position in metres of the end of the section.
+	double startSeconds = 0.0; ///< First step of the restriction.
+	double endSeconds = 0.0;   ///< First step after the restriction.
+	double speedMs = 0.0;	   ///< Maximum speed in m/s.
+
+	/// True from the start of the restriction up to, but not including, its end.
+	bool activeAt(double step) const { return step >= startSeconds && step < endSeconds; }
+};
+
 /// The route of a train: a sequence of copies of block sections. Positions on a route are X in kilometres along the
 /// sections of the route; a train position in metres is X * 1000.
 class Route {
@@ -324,6 +340,9 @@ public:
 	/// kilometres, and the X at which it happens. {0, 0} when there is no jump.
 	std::pair<double, double> diffRegionsJumpX;
 	std::pair<double, double> diffRegionsJumpX2; ///< Set to {0, 0} and never given another value.
+	/// The speed_restriction incidents of the run on the sections of this route, one per incident and section, in the order of
+	/// the incidents. Built with the operations (buildOperationsFromScene); empty without such incidents.
+	std::vector<RouteSpeedRestriction> speedRestrictions;
 
 	/// An empty route with ID "None" on corridor "A"; OriginalRefReversedRoute is -1.
 	Route();

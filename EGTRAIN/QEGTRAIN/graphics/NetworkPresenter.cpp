@@ -1531,26 +1531,34 @@ QString formatClockShort(long long simSeconds, long long baseSeconds) {
 	return QString::fromStdString(full);
 }
 
-} // namespace
-
-QString NetworkPresenter::formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds) {
+// A period such as "09:00 to 11:30" on the clock of baseTime ("HH:MM:SS"), or in seconds when baseTime is absent or invalid.
+QString periodText(const std::string& baseTime, double startSeconds, double endSeconds) {
 	long long baseSeconds = 0;
 	if (std::isfinite(startSeconds) && std::isfinite(endSeconds) && parseBaseTimeSeconds(baseTime, baseSeconds)) {
 		const auto startRounded = static_cast<long long>(std::llround(startSeconds));
 		const auto endRounded = static_cast<long long>(std::llround(endSeconds));
-		return QStringLiteral("Closed %1 to %2")
-			.arg(formatClockShort(startRounded, baseSeconds), formatClockShort(endRounded, baseSeconds));
+		return QStringLiteral("%1 to %2").arg(formatClockShort(startRounded, baseSeconds), formatClockShort(endRounded, baseSeconds));
 	}
-	return QStringLiteral("Closed %1 s to %2 s")
-		.arg(QString::number(startSeconds, 'g', 12), QString::number(endSeconds, 'g', 12));
+	return QStringLiteral("%1 s to %2 s").arg(QString::number(startSeconds, 'g', 12), QString::number(endSeconds, 'g', 12));
+}
+} // namespace
+
+QString NetworkPresenter::formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds) {
+	return QStringLiteral("Closed ") + periodText(baseTime, startSeconds, endSeconds);
+}
+
+QString NetworkPresenter::formatSpeedRestrictionLabel(double maxSpeedKmh) {
+	return QStringLiteral("%1 km/h").arg(QString::number(maxSpeedKmh, 'g', 12));
 }
 
 QString NetworkPresenter::formatTrackClosureToolTip(const std::string& id, const std::vector<std::string>& sectionIds,
-	const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds) {
+	const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds, std::optional<double> maxSpeedKmh) {
+	const bool restriction = maxSpeedKmh.has_value();
+	const QString kind = restriction ? QStringLiteral("Speed restriction") : QStringLiteral("Track closure");
 	QStringList lines;
-	lines << (id.empty() ? QStringLiteral("Track closure")
-						 : QStringLiteral("Track closure %1").arg(QString::fromStdString(id)));
-	lines << formatTrackClosurePeriod(baseTime, startSeconds, endSeconds);
+	lines << (id.empty() ? kind : QStringLiteral("%1 %2").arg(kind, QString::fromStdString(id)));
+	lines << (restriction ? QStringLiteral("%1 from %2").arg(formatSpeedRestrictionLabel(maxSpeedKmh.value_or(0.0)), periodText(baseTime, startSeconds, endSeconds))
+						  : formatTrackClosurePeriod(baseTime, startSeconds, endSeconds));
 	QStringList shownSections;
 	std::set<std::string> seen;
 	for (const std::string& sectionId : sectionIds) {
@@ -1634,13 +1642,12 @@ void NetworkPresenter::clearTrackOverlays(TrackOverlayStyle style) {
 			delete marker;
 		m_trackOverlaysByStyle.erase(found);
 	}
-	if (style == TrackOverlayStyle::TrackClosure)
-		m_activeClosureIds.clear();
+	m_activeClosureIds.clear();
 }
 
 void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure) {
 	clearSelectedClosureOverlay();
-	if (!m_scene || !m_previewShown || !closure || closure->type != IncidentType::TrackClosure)
+	if (!m_scene || !m_previewShown || !closure || !isTrackIncident(closure->type))
 		return;
 	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
 	const SceneTrackClosureResolution resolved = resolveClosedTrackSections(sceneModel, inventory, *closure);
@@ -1652,10 +1659,14 @@ void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, c
 	const QList<QPolygonF> courses = resolveSectionCourses(refs, &inventory);
 	if (courses.isEmpty())
 		return;
-	const QString period = formatTrackClosurePeriod(sceneModel.baseTime, closure->startSeconds, closure->endSeconds);
-	const QString tip = formatTrackClosureToolTip(closure->id, refs, sceneSectionLabels(inventory),
-		sceneModel.baseTime, closure->startSeconds, closure->endSeconds);
-	auto* band = new TrackOverlayItem(TrackOverlayStyle::TrackClosure, period, tip);
+	const bool restriction = closure->type == IncidentType::SpeedRestriction;
+	const std::optional<double> maxSpeedKmh = restriction ? std::optional<double>(closure->maxSpeedKmh.value_or(0.0)) : std::nullopt;
+	const TrackOverlayStyle style = restriction ? TrackOverlayStyle::SpeedRestriction : TrackOverlayStyle::TrackClosure;
+	const QString period = restriction ? formatSpeedRestrictionLabel(maxSpeedKmh.value_or(0.0))
+									   : formatTrackClosurePeriod(sceneModel.baseTime, closure->startSeconds, closure->endSeconds);
+	const QString tip = formatTrackClosureToolTip(closure->id, refs, sceneSectionLabels(inventory), sceneModel.baseTime, closure->startSeconds,
+		closure->endSeconds, maxSpeedKmh);
+	auto* band = new TrackOverlayItem(style, period, tip);
 	if (m_view)
 		band->setViewScale(std::abs(m_view->transform().m11()));
 	band->setStretches(courses);
@@ -1667,7 +1678,7 @@ void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, c
 	m_selectedClosureOverlay = band;
 	QPointF mid;
 	if (band->midpoint(&mid)) {
-		auto* marker = new TrackOverlayMarkerItem(TrackOverlayStyle::TrackClosure, period, tip, mid);
+		auto* marker = new TrackOverlayMarkerItem(style, period, tip, mid);
 		m_scene->addItem(marker);
 		m_selectedClosureMarker = marker;
 	}
@@ -1688,7 +1699,7 @@ bool NetworkPresenter::hasTrackOverlays() const {
 }
 
 bool NetworkPresenter::hasTrackOverlay(TrackOverlayStyle style) const {
-	if (style == TrackOverlayStyle::TrackClosure && m_selectedClosureOverlay != nullptr)
+	if (m_selectedClosureOverlay && style == m_selectedClosureOverlay->overlayStyle())
 		return true;
 	const auto found = m_trackOverlaysByStyle.find(style);
 	return found != m_trackOverlaysByStyle.end() && !found->second.bands.isEmpty();
@@ -1714,17 +1725,23 @@ void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot
 	if (nextIds == m_activeClosureIds)
 		return;
 	const bool hadClosures = hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	const bool hadRestrictions = hasTrackOverlay(TrackOverlayStyle::SpeedRestriction);
+	clearTrackOverlays(TrackOverlayStyle::SpeedRestriction);
 	clearTrackOverlays(TrackOverlayStyle::TrackClosure);
 	m_activeClosureIds = std::move(nextIds);
 	const SceneSectionLabels labels = m_runSections ? sceneSectionLabels(*m_runSections) : SceneSectionLabels();
 	const std::string baseTime = m_runModel ? m_runModel->baseTime : std::string();
 	for (const GuiTrackClosure& closure : snapshot.trackClosures) {
-		const QString period = formatTrackClosurePeriod(baseTime, closure.startSeconds, closure.endSeconds);
+		const bool restriction = closure.maxSpeedKmh > 0.0;
+		const QString label = restriction ? formatSpeedRestrictionLabel(closure.maxSpeedKmh)
+										  : formatTrackClosurePeriod(baseTime, closure.startSeconds, closure.endSeconds);
 		const QString tip = formatTrackClosureToolTip(closure.id, closure.sections, labels,
-			baseTime, closure.startSeconds, closure.endSeconds);
-		drawSectionOverlay(closure.sections, TrackOverlayStyle::TrackClosure, period, tip, m_runSections.get());
+			baseTime, closure.startSeconds, closure.endSeconds, restriction ? std::optional<double>(closure.maxSpeedKmh) : std::nullopt);
+		drawSectionOverlay(closure.sections, restriction ? TrackOverlayStyle::SpeedRestriction : TrackOverlayStyle::TrackClosure, label, tip,
+			m_runSections.get());
 	}
-	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures)
+	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures
+		|| hasTrackOverlay(TrackOverlayStyle::SpeedRestriction) != hadRestrictions)
 		m_host->trackOverlaysChanged();
 }
 

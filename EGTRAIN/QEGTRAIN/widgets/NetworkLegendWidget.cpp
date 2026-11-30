@@ -364,6 +364,13 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 			closed.overlayStyle = TrackOverlayStyle::TrackClosure;
 			m_entries << closed;
 		}
+		if (content.hasSpeedRestriction) {
+			NetworkLegendEntry restriction;
+			restriction.kind = NetworkLegendEntryKind::TrackOverlay;
+			restriction.label = "Speed restriction";
+			restriction.overlayStyle = TrackOverlayStyle::SpeedRestriction;
+			m_entries << restriction;
+		}
 		if (content.hasSelectedTrack || content.hasSelectedItem) {
 			// The band of the mark that the preview draws along the track of the selected row. The mark of a row of another
 			// kind has the same violet.

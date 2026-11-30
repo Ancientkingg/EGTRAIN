@@ -56,7 +56,8 @@ struct TrainState {
 	double delay = 0.0;
 	/// True when delay is above the late threshold, so that the times are predicted. The search does not read it.
 	bool late = false;
-	/// True while a speed limit applies to the train, so that the times are predicted. The search does not read it.
+	/// True while a speed limit applies to the train (TrainProgress::limited), or when it passes a speed restriction while that is
+	/// in effect (TrainProgress::passages), so that the times are predicted. The search does not read it.
 	bool slowed = false;
 
 	/// The arrival at stop that a search uses: the predicted one, or the planned one of train when there are none.
@@ -94,6 +95,24 @@ struct LimitPeriod {
 	std::vector<double> runs;
 };
 
+/// A speed restriction on a run of a train that is still to make. It lengthens the run only when the train passes the
+/// restricted stretch, from its head reaching it to its tail leaving it, while the restriction is in effect. Times are seconds
+/// on the clock of the router; the times along the run are counted without the restriction.
+struct RestrictionPassage {
+	std::size_t from = 0;	  ///< The run from stop `from` to stop from + 1; TrainProgress::nextStop for the current run.
+	bool current = false;	  ///< True for the run from where the train is now to TrainProgress::nextStop.
+	double setOff = -1.0;	  ///< When the train sets off on the current run; below 0 for the other runs.
+	double runSeconds = 0.0;  ///< Seconds the run takes without the restriction.
+	double reaches = 0.0;	  ///< Seconds from the start of the run until the head reaches the stretch.
+	double clears = 0.0;	  ///< Seconds from the start of the run until the tail has left the stretch.
+	double starts = 0.0;	  ///< When the restriction starts.
+	double ends = 0.0;		  ///< When the restriction ends; it applies up to, but not including, this time.
+	double lostSeconds = 0.0; ///< Seconds that the restriction adds to the run, above 0.
+
+	/// True when a train that starts the run at leave passes the stretch while the restriction is in effect.
+	bool appliesTo(double leave) const { return leave + reaches < ends && leave + clears > starts; }
+};
+
 /// What a prediction of the times of a train starts from. Times are seconds on the clock of the router.
 struct TrainProgress {
 	std::size_t firstStop = 0; ///< TrainState::firstStop.
@@ -111,6 +130,8 @@ struct TrainProgress {
 	/// The limits from now on in time order, each from the end of the one before until its own end. A run counts under the limit
 	/// that applies when it starts; a run that starts after the last end is not limited. Read from nextStop on.
 	std::vector<LimitPeriod> limits;
+	/// The speed restrictions on the runs still to make, one per restriction and run, in the order of the runs.
+	std::vector<RestrictionPassage> passages;
 };
 
 /// The state that a search uses for a train with this timetable and progress. A train that is late by lateThresholdSeconds or
@@ -119,7 +140,11 @@ struct TrainProgress {
 /// and its later times move as much, so that it can be boarded until now and never arrives before it leaves. Under a limit
 /// each run still to make takes the longer of its planned running time and its running time under the limit, with the time
 /// lost carried to the later stops like a delay; a stop without planned times is left as soon as the train gets there, and a
-/// standing train leaves its stop now at the earliest. The predicted times never decrease along the stops.
+/// standing train leaves its stop now at the earliest. A speed restriction (TrainProgress::passages) that the train passes
+/// while it is in effect, on the predicted times, adds its lost seconds to the run: to the running time under the limit, or to
+/// the running time without the restriction when no limit applies, and the run then takes the longer of that and its planned
+/// running time. The train is then slowed as under a limit; a restriction that it passes outside its period changes nothing.
+/// The predicted times never decrease along the stops.
 TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds = kDefaultLateThresholdSeconds);
 
 /// One ride of a plan: a train from the stop where the passenger boards to the stop where the passenger leaves it.

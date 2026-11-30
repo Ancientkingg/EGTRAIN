@@ -34,8 +34,11 @@
 
 namespace {
 
-// The speed cap that the field shows: the stored one, or 40 km/h to start from when none is stored.
+// The speed cap that the field shows: the stored one, the maximum speed of a speed restriction, or 40 km/h to start from when
+// none is stored.
 double shownReducedSpeed(const QDoubleSpinBox* edit, const SceneIncident* incident) {
+	if (incident && incident->type == IncidentType::SpeedRestriction)
+		return shownValue(edit, incident->maxSpeedKmh.value_or(40.0));
 	const bool stored = incident && std::isfinite(incident->reducedSpeedKmh) && incident->reducedSpeedKmh > 0.0;
 	return shownValue(edit, stored ? incident->reducedSpeedKmh : 40.0);
 }
@@ -44,6 +47,8 @@ double shownReducedSpeed(const QDoubleSpinBox* edit, const SceneIncident* incide
 QString typeText(IncidentType type) {
 	if (type == IncidentType::SignalFailure)
 		return QStringLiteral("Signal failure");
+	if (type == IncidentType::SpeedRestriction)
+		return QStringLiteral("Speed restriction");
 	if (type == IncidentType::TrackClosure)
 		return QStringLiteral("Track closure");
 	return QStringLiteral("Train breakdown");
@@ -52,7 +57,9 @@ QString typeText(IncidentType type) {
 // The text of the row of an incident in the list.
 QString rowLabel(const SceneIncident& incident) {
 	QString label = QString::fromStdString(incident.id) + ": " + typeText(incident.type);
-	if (incident.type == IncidentType::TrackClosure) {
+	if (isTrackIncident(incident.type)) {
+		if (incident.maxSpeedKmh)
+			label += QStringLiteral(", %1 km/h").arg(QString::number(*incident.maxSpeedKmh, 'g', 12));
 		if (!incident.sections.empty()) {
 			if (incident.sections.size() == 1)
 				label += QStringLiteral(" (%1)").arg(QString::fromStdString(incident.sections.front()));
@@ -135,7 +142,7 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	// The data of an item is the type as the scene stores it.
 	m_typeCombo = new QComboBox(detailPane);
 	m_typeCombo->setObjectName("incidentTypeCombo");
-	for (const IncidentType type : {IncidentType::SignalFailure, IncidentType::TrainBreakdown, IncidentType::TrackClosure})
+	for (const IncidentType type : {IncidentType::SignalFailure, IncidentType::TrainBreakdown, IncidentType::TrackClosure, IncidentType::SpeedRestriction})
 		m_typeCombo->addItem(typeText(type), QString::fromLatin1(incidentTypeName(type)));
 	m_detailLayout->addRow("Type", m_typeCombo);
 	// A long train label is cut in the middle.
@@ -158,7 +165,7 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	targetLayout->addWidget(m_pickTargetButton);
 	m_detailLayout->addRow(m_targetLabel, m_targetRowWidget);
 
-	// Track closure scope and geometry fields (shown only for track_closure incidents).
+	// Track scope and geometry fields (shown only for track_closure and speed_restriction incidents).
 	m_closureScopeLabel = new QLabel("Closed track", detailPane);
 	m_closureScopeCombo = new QComboBox(detailPane);
 	m_closureScopeCombo->setObjectName("incidentClosureScopeCombo");
@@ -268,7 +275,7 @@ IncidentPanel::IncidentPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_removeClosureSectionButton, &QPushButton::clicked, this, &IncidentPanel::removeClosureSection);
 	connect(m_closureSectionsList, &QListWidget::currentRowChanged, this, [this](int row) {
 		const SceneIncident* selected = selectedIncident();
-		m_removeClosureSectionButton->setEnabled(selected && selected->type == IncidentType::TrackClosure && row >= 0);
+		m_removeClosureSectionButton->setEnabled(selected && isTrackIncident(selected->type) && row >= 0);
 	});
 	connect(m_fromNodeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { commitClosureNodes(); });
 	connect(m_toNodeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, [this](int) { commitClosureNodes(); });
@@ -329,7 +336,11 @@ void IncidentPanel::changeType(SceneIncident& incident, IncidentType type) const
 		incident.terminateAtDestination = false;
 		incident.endAtStation.clear();
 	}
-	if (type != IncidentType::TrackClosure) {
+	if (type == IncidentType::SpeedRestriction)
+		incident.maxSpeedKmh = 40.0;
+	else
+		incident.maxSpeedKmh.reset();
+	if (!isTrackIncident(type)) {
 		incident.sections.clear();
 		incident.fromNodeId.clear();
 		incident.toNodeId.clear();
@@ -419,7 +430,8 @@ void IncidentPanel::updateDetail() {
 	const bool hasSelection = incident != nullptr;
 	const bool editable = hasSelection && canEdit();
 	const bool isBreakdown = hasSelection && incident->type == IncidentType::TrainBreakdown;
-	const bool isClosure = hasSelection && incident->type == IncidentType::TrackClosure;
+	const bool restriction = hasSelection && incident->type == IncidentType::SpeedRestriction;
+	const bool isClosure = hasSelection && isTrackIncident(incident->type);
 	QString emptyState;
 	if (canEdit() && m_runSelection->selectedScenario(m_document->model()) && !hasSelection) {
 		emptyState = scenarioIncidents().empty() ? QStringLiteral("This scenario has no incidents. Use Add Incident.")
@@ -471,19 +483,22 @@ void IncidentPanel::updateDetail() {
 				"Leave off to keep a slowed train slow until its destination, or a train that ends its run at a station there to the end of "
 				"the run."));
 		else if (isClosure)
-			m_hasEndSecondsCheck->setToolTip(QStringLiteral("A track closure needs an end."));
+			m_hasEndSecondsCheck->setToolTip(restriction ? QStringLiteral("A speed restriction needs an end.") : QStringLiteral("A track closure needs an end."));
 		else
 			m_hasEndSecondsCheck->setToolTip(QStringLiteral("A signal failure needs an end."));
 	}
 	{
 		const QSignalBlocker blocker(m_hasReducedSpeedCheck);
-		m_hasReducedSpeedCheck->setChecked(isBreakdown && (incident->hasReducedSpeed || incident->reducedSpeedKmh != 0.0));
+		// A speed restriction always has a maximum speed, which the same field shows.
+		m_hasReducedSpeedCheck->setText(restriction ? QStringLiteral("Maximum speed") : QStringLiteral("Reduced speed"));
+		m_reducedSpeedKmhEdit->setAccessibleName(m_hasReducedSpeedCheck->text());
+		m_hasReducedSpeedCheck->setChecked(restriction || (isBreakdown && (incident->hasReducedSpeed || incident->reducedSpeedKmh != 0.0)));
 		m_hasReducedSpeedCheck->setEnabled(editable && isBreakdown);
 	}
 	{
 		const QSignalBlocker blocker(m_reducedSpeedKmhEdit);
 		m_reducedSpeedKmhEdit->setValue(shownReducedSpeed(m_reducedSpeedKmhEdit, hasSelection ? incident : nullptr));
-		m_reducedSpeedKmhEdit->setEnabled(editable && isBreakdown && m_hasReducedSpeedCheck->isChecked());
+		m_reducedSpeedKmhEdit->setEnabled(editable && (isBreakdown || restriction) && m_hasReducedSpeedCheck->isChecked());
 	}
 	{
 		const QSignalBlocker blocker(m_terminateAtDestinationCheck);
@@ -522,7 +537,7 @@ void IncidentPanel::updateDetail() {
 void IncidentPanel::refreshTargets() {
 	const SceneIncident* incident = shownIncident();
 	const bool signalFailure = incident && incident->type == IncidentType::SignalFailure;
-	const bool isClosure = incident && incident->type == IncidentType::TrackClosure;
+	const bool isClosure = incident && isTrackIncident(incident->type);
 	const SceneModel noScene;
 	const IncidentTargetChoices choices = incident ? incidentTargetChoices(m_document->model(), incident, occurrenceDuration())
 												   : incidentTargetChoices(noScene, nullptr, 0.0);
@@ -553,7 +568,7 @@ void IncidentPanel::refreshTargets() {
 }
 
 void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool editable) {
-	const bool isClosure = incident && incident->type == IncidentType::TrackClosure;
+	const bool isClosure = incident && isTrackIncident(incident->type);
 	if (!isClosure || incident->id != m_closureNodesIncidentId)
 		m_closureNodesIncidentId.clear();
 	const bool useNodes = isClosure
@@ -562,6 +577,7 @@ void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool e
 	const bool showSections = isClosure && !useNodes;
 	const bool showNodes = isClosure && useNodes;
 
+	m_closureScopeLabel->setText(incident && incident->type == IncidentType::SpeedRestriction ? "Restricted track" : "Closed track");
 	m_closureScopeLabel->setVisible(isClosure);
 	m_closureScopeCombo->setVisible(isClosure);
 	m_closureSectionsLabel->setVisible(showSections);
@@ -643,7 +659,7 @@ void IncidentPanel::refreshClosureControls(const SceneIncident* incident, bool e
 			QStringList names;
 			for (const std::string& secId : resolved.sectionIds)
 				names << QString::fromStdString(labels.label(secId));
-			summary = QStringLiteral("Closes %1 (%2)")
+			summary = (incident->type == IncidentType::SpeedRestriction ? QStringLiteral("Restricts %1 (%2)") : QStringLiteral("Closes %1 (%2)"))
 						  .arg(names.size() == 1 ? QStringLiteral("1 section")
 												 : QStringLiteral("%1 sections").arg(names.size()),
 							  names.join(QStringLiteral(", ")));
@@ -881,11 +897,18 @@ void IncidentPanel::commitReducedSpeed() {
 	if (!incident)
 		return;
 	const double speed = m_reducedSpeedKmhEdit->value();
-	if (speed == shownReducedSpeed(m_reducedSpeedKmhEdit, incident))
+	const bool restriction = incident->type == IncidentType::SpeedRestriction;
+	// A speed restriction without a valid maximum speed takes the one shown, also when it is the default.
+	const bool stored = !restriction || (incident->maxSpeedKmh && std::isfinite(*incident->maxSpeedKmh) && *incident->maxSpeedKmh > 0.0);
+	if (stored && speed == shownReducedSpeed(m_reducedSpeedKmhEdit, incident))
 		return;
-	if (!editSelected("Change incident reduced speed", [speed](SceneIncident& edited) {
-			edited.reducedSpeedKmh = speed;
-			edited.hasReducedSpeed = true;
+	if (!editSelected(restriction ? "Change incident maximum speed" : "Change incident reduced speed", [speed, restriction](SceneIncident& edited) {
+			if (restriction) {
+				edited.maxSpeedKmh = speed;
+			} else {
+				edited.reducedSpeedKmh = speed;
+				edited.hasReducedSpeed = true;
+			}
 		}))
 		return;
 	refresh();
@@ -937,7 +960,7 @@ void IncidentPanel::commitTerminateAtDestination(bool checked) {
 
 void IncidentPanel::commitClosureScope(bool betweenNodes) {
 	const SceneIncident* incident = selectedIncident();
-	if (!incident || incident->type != IncidentType::TrackClosure)
+	if (!incident || !isTrackIncident(incident->type))
 		return;
 	m_closureNodesIncidentId = betweenNodes ? incident->id : std::string();
 	const bool needsClear = betweenNodes ? !incident->sections.empty()
@@ -959,7 +982,7 @@ void IncidentPanel::commitClosureScope(bool betweenNodes) {
 
 void IncidentPanel::addClosureSection() {
 	const SceneIncident* incident = selectedIncident();
-	if (!incident || incident->type != IncidentType::TrackClosure)
+	if (!incident || !isTrackIncident(incident->type))
 		return;
 	const std::string ref = m_closureSectionAddCombo->currentData().toString().toStdString();
 	if (ref.empty())
@@ -979,7 +1002,7 @@ void IncidentPanel::addClosureSection() {
 
 void IncidentPanel::removeClosureSection() {
 	const SceneIncident* incident = selectedIncident();
-	if (!incident || incident->type != IncidentType::TrackClosure)
+	if (!incident || !isTrackIncident(incident->type))
 		return;
 	const int row = m_closureSectionsList->currentRow();
 	if (row < 0 || row >= static_cast<int>(incident->sections.size()))
@@ -994,7 +1017,7 @@ void IncidentPanel::removeClosureSection() {
 
 void IncidentPanel::commitClosureNodes() {
 	const SceneIncident* incident = selectedIncident();
-	if (!incident || incident->type != IncidentType::TrackClosure)
+	if (!incident || !isTrackIncident(incident->type))
 		return;
 	const std::string fromId = m_fromNodeCombo->currentData().toString().toStdString();
 	const std::string toId = m_toNodeCombo->currentData().toString().toStdString();

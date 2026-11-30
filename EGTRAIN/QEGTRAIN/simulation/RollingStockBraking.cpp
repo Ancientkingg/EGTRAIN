@@ -776,14 +776,19 @@ void Train::closestEndOfAuthority(double S, double V, Section* BS, int Blocks, i
 	}
 }
 
-double Train::arcEndTargetSpeed(const Section* BS, int Blocks, int section, int arc) const {
+double Train::arcEndTargetSpeed(const Section* BS, int Blocks, int section, int arc, int step) const {
 	const Arc& current = BS[section].arcs_in_signalling_block_section[arc];
-	if (servicePerformancePercent == 100.0)
-		return current.speedInBraking;
-	const Arc& next = arc + 1 < BS[section].total_arcs ? BS[section].arcs_in_signalling_block_section[arc + 1]
-		: section + 1 < Blocks						   ? BS[section + 1].arcs_in_signalling_block_section[0]
-													   : current;
-	return std::min(current.speedInBraking, trackSpeedLimit(next));
+	const bool lastOfSection = arc + 1 >= BS[section].total_arcs;
+	const int nextSection = lastOfSection && section + 1 < Blocks ? section + 1 : section;
+	const Arc& next = !lastOfSection ? BS[section].arcs_in_signalling_block_section[arc + 1]
+		: nextSection != section	 ? BS[nextSection].arcs_in_signalling_block_section[0]
+									 : current;
+	double target = servicePerformancePercent == 100.0 ? current.speedInBraking : std::min(current.speedInBraking, trackSpeedLimit(next));
+	if (run_ && indexOfRoute >= 0 && static_cast<std::size_t>(indexOfRoute) < run_->infra.routes.size())
+		for (const RouteSpeedRestriction& restriction : run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].speedRestrictions)
+			if (restriction.section == nextSection && restriction.activeAt(step))
+				target = std::min(target, restriction.speedMs);
+	return target;
 }
 
 double Train::europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached) {
@@ -829,7 +834,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	// Putting in the list of braking points the nodes of the Arc where the train currently is
 	for (int p = ArcPos; p < BS[BlockPos].total_arcs; p++) {
 		// The target speed at the end of the current Arc is the one of its final Node
-		BrakingPoints.push_back({&BS[BlockPos].arcs_in_signalling_block_section[p].endNode, false, arcEndTargetSpeed(BS, Blocks, BlockPos, p)});
+		BrakingPoints.push_back({&BS[BlockPos].arcs_in_signalling_block_section[p].endNode, false, arcEndTargetSpeed(BS, Blocks, BlockPos, p, PreviousInstant + 1)});
 		targetStop(BlockPos, p);
 	}
 
@@ -843,7 +848,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	for (int z = 0; z < Cons_Block; z++) {
 		for (int p = 0; p < BS[z + BlockPos + 1].total_arcs; p++) {
 			BrakingPoints.push_back({&BS[z + BlockPos + 1].arcs_in_signalling_block_section[p].endNode, false,
-				arcEndTargetSpeed(BS, Blocks, z + BlockPos + 1, p)});
+				arcEndTargetSpeed(BS, Blocks, z + BlockPos + 1, p, PreviousInstant + 1)});
 			targetStop(z + BlockPos + 1, p);
 		}
 	}

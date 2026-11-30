@@ -262,8 +262,8 @@ std::shared_ptr<const GuiReplayTrains> makeGuiReplayTrains(const SimulationRun& 
 	if (!run.passengers.empty())
 		source->stationCalls = stationCalls(run);
 	for (const SimulationIncident& incident : run.incidents)
-		if (incident.type == IncidentType::TrackClosure)
-			source->trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs});
+		if (isTrackIncident(incident.type))
+			source->trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs, incident.maxSpeedKmh});
 	return source;
 }
 
@@ -696,7 +696,8 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 				snapshot->virtualCouplingMessages.push_back({trains_->messageSteps[i], trains_->messageTrains[i], trains_->messageTexts[i]});
 		appendLatestStationCalls(trains_->stationCalls, time, snapshot->stationCalls);
 		for (const GuiTrackClosure& closure : trains_->trackClosures)
-			if (time >= closure.startSeconds && time <= closure.endSeconds)
+			// A speed restriction ends at its end second, a closure after it, as in buildGuiSimulationSnapshot.
+			if (time >= closure.startSeconds && (closure.maxSpeedKmh > 0.0 ? time < closure.endSeconds : time <= closure.endSeconds))
 				snapshot->trackClosures.push_back(closure);
 	}
 	return snapshot;

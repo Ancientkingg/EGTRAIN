@@ -53,6 +53,7 @@ struct NetworkLegendContent {
 	/// Adds the row of the occupied sections, when hasTracks is set. False for the track preview.
 	bool showOperationalTrackStates = true;
 	bool hasClosedTrack = false;		   ///< Adds the row for closed track, when hasTracks is set.
+	bool hasSpeedRestriction = false;	   ///< Adds the row for a speed restriction, when hasTracks is set.
 	bool hasSelectedTrack = false;		   ///< Adds a row for the selected track, when hasTracks is set.
 	bool hasSelectedItem = false;		   ///< Adds a row for the mark of a selected item other than a track, when hasTracks is set.
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.

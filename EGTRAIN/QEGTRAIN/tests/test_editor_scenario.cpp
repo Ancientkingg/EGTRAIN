@@ -546,7 +546,7 @@ void TestScenarioPanel::addsDeletesImportsAndExportsScenarios() {
 	QCOMPARE(prompts.errorTitle, "Scenario Import Failed");
 	QVERIFY(prompts.errorMessage.contains("Unknown incident type"));
 	QCOMPARE(document.model().scenarios.size(), std::size_t(6));
-	QVERIFY2(prompts.errorMessage == "Unknown incident type\n\nUse signal_failure, train_breakdown or track_closure",
+	QVERIFY2(prompts.errorMessage == "Unknown incident type\n\nUse signal_failure, train_breakdown, track_closure or speed_restriction",
 		"the refusal gives the message and the fix as two paragraphs");
 	QFile broken(dir + "/broken.json");
 	// The broken file is written.
