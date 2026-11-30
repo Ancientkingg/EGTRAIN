@@ -427,7 +427,7 @@ footer nav a { display: inline-flex; align-items: center; min-height: 44px; }
 .files td a { display: inline-block; padding: 2px 0; }
 .files th + th, .files td + td { text-align: right; white-space: nowrap; }
 
-/* The Passengers Update: four short points, then up to three pictures of the application, then one link */
+/* What is new in the release: four short points, then up to three pictures of the application, then one link */
 .pax { display: grid; grid-template-columns: var(--gutter) minmax(0, 1fr); row-gap: 24px; }
 .pax > * { grid-column: 2; }
 .pts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px 32px; margin: 0; padding: 0; list-style: none; }
