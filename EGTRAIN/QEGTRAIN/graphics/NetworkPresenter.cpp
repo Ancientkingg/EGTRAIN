@@ -167,6 +167,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	content.title = StationOverlayItem::displayName(station);
 	int waiting = 0;
 	int held = 0;
+	int noService = 0;
 	QStringList capacities;
 	QStringList platformNames;
 	std::map<std::string, int> byDestination;
@@ -175,6 +176,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 			continue;
 		waiting += platform.passengerCount;
 		held += platform.heldCount;
+		noService += platform.noServiceCount;
 		if (platform.maxVolume > 0) {
 			capacities << QString::number(platform.maxVolume);
 			platformNames << platformShortName(platform.platformId);
@@ -183,6 +185,8 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 			byDestination[destination.destination] += destination.count;
 	}
 	QString subtitle = QStringLiteral("%1 waiting").arg(waiting);
+	if (noService > 0)
+		subtitle += QStringLiteral(" · %1 with no service").arg(noService);
 	if (capacities.size() == 1)
 		subtitle += QStringLiteral(" · capacity %1 on platform %2").arg(capacities.front(), platformNames.front());
 	else if (capacities.size() > 1)
@@ -300,11 +304,12 @@ bool hasPlatformBar(const std::string& stationName, const std::string& platformI
 }
 
 // The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
-// or "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance.
-QString platformCounterText(int waiting, int capacity, int held = 0) {
-	if (held > 0)
-		return QStringLiteral("%1 waiting, %2 held at the entrance (capacity %3)").arg(waiting).arg(held).arg(capacity);
-	return QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
+// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
+// when some of those on the platform have no train to their destination.
+QString platformCounterText(int waiting, int capacity, int held, int noService) {
+	const QString text = held > 0 ? QStringLiteral("%1 waiting, %2 held at the entrance (capacity %3)").arg(waiting).arg(held).arg(capacity)
+								  : QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
+	return noService > 0 ? text + QStringLiteral(", %1 with no service").arg(noService) : text;
 }
 
 // The compact count shown above a platform gauge bar: waiting count, plus "+N" when N passengers are held at the entrance.
@@ -581,6 +586,7 @@ NetworkPresenter::NetworkPresenter(QGraphicsScene* scene, NetworkView* view)
 	});
 	for (const PlatformCrowding crowding : {PlatformCrowding::Normal, PlatformCrowding::Busy, PlatformCrowding::Over})
 		m_passengerFigures[static_cast<std::size_t>(crowding)] = PassengerItem::figure(crowding);
+	m_noServiceFigure = PassengerItem::noServiceFigure();
 }
 
 NetworkPresenter::~NetworkPresenter() {
@@ -2614,7 +2620,7 @@ void NetworkPresenter::paintStationPlatform(QPointF before, QPointF coord, QPoin
 	const int held = platform ? platform->Current_N_Held : 0;
 	const int capacity = platform ? platform->Max_Passenger_Volume : 0;
 	platformItem->setCrowding(waiting, capacity, m_source->platformCrowdingThreshold(), held);
-	platformItem->setToolTip(platformCounterText(waiting, capacity, held));
+	platformItem->setToolTip(platformCounterText(waiting, capacity, held, 0));
 	platformItem->setGauge(m_passengerLayerVisible);
 
 	// The count is level and centred above the bar, whatever the direction of the bar, at one size on the screen.
@@ -2666,6 +2672,8 @@ void NetworkPresenter::paintPassengerInfoIcon(PassengerItem* paxItem, const GuiP
 	// The run writes "None" for what it does not have.
 	const auto known = [](const std::string& value) { return !value.empty() && !isNoneId(value); };
 	std::string text = "Passenger " + passenger.id;
+	if (passenger.noService)
+		text += "\nNo train to " + (known(passenger.finalDestination) ? passenger.finalDestination : std::string("its destination"));
 	if (passenger.status == "OnPlatform")
 		text += known(passenger.waitingPlatform) ? "\nWaiting at " + platformWords(passenger.waitingPlatform) : "\nWaiting";
 	else if (passenger.status == "OnBoard")
@@ -3912,7 +3920,7 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const auto& listed = state.passengers;
 
 	platform->setCrowding(state.passengerCount, state.maxVolume, platformCrowdingThreshold(), state.heldCount);
-	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume, state.heldCount);
+	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume, state.heldCount, state.noServiceCount);
 	platform->setToolTip(tooltip);
 	const QString count = platformGaugeCountText(state.passengerCount, state.heldCount);
 	if (platform->textIcon->toPlainText() != count) {
@@ -3954,12 +3962,13 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const bool visible = paxFiguresVisible();
 	for (int i = 0; i < nPaxIcons; ++i) {
 		const std::string& paxID = listed[static_cast<std::size_t>(i)].id;
+		const QPixmap& look = listed[static_cast<std::size_t>(i)].noService ? m_noServiceFigure : figure;
 		const QPointF stand = figureStandPoint(*platform, platformRect.left() + spacing * (i + 0.5), 4.0 * presentationScale());
 		const QPointF position = stand - QPointF(figureSize.width() / 2.0, figureSize.height());
 		if (sameIcons) {
 			icons[i]->setPos(position);
-			if (icons[i]->pixmap().cacheKey() != figure.cacheKey())
-				icons[i]->setPixmap(figure);
+			if (icons[i]->pixmap().cacheKey() != look.cacheKey())
+				icons[i]->setPixmap(look);
 			continue;
 		}
 
@@ -3970,13 +3979,13 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 			previousPlace = stays->second.second;
 			staying.erase(stays);
 			icon->setPos(position);
-			if (icon->pixmap().cacheKey() != figure.cacheKey())
-				icon->setPixmap(figure);
+			if (icon->pixmap().cacheKey() != look.cacheKey())
+				icon->setPixmap(look);
 			shown.push_back(icon);
 			continue;
 		}
 
-		auto* item = new PassengerItem(figure);
+		auto* item = new PassengerItem(look);
 		item->setScale(presentationScale());
 		item->setPos(position);
 		item->setTransformationMode(Qt::SmoothTransformation);

@@ -224,6 +224,8 @@ struct GuiPassengerState {
 	/// The arrival station of the current journey of the passenger, which is where the passenger is going in the end, or
 	/// empty when the passenger has none.
 	std::string finalDestination = {};
+	/// True while the passenger waits with no train to its final destination (Passenger::waitsWithoutService).
+	bool noService = false;
 };
 
 /// How many passengers wait for one destination.
@@ -242,6 +244,8 @@ struct GuiPlatformState {
 	int passengerCount = 0;
 	/// Passengers held at the station entrance because the platform is at capacity.
 	int heldCount = 0;
+	/// How many of those passengers wait with no train to their destination; 0 when the run keeps no passenger flow.
+	int noServiceCount = 0;
 	/// The first kGuiPlatformPassengerIcons of those passengers, in the order in which they board.
 	std::vector<GuiPassengerState> passengers;
 	/// The passengers waiting on the platform by their final destination, all of them and not only those listed, the most

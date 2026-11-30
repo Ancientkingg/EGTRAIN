@@ -1389,10 +1389,15 @@ void TestNetworkPresenter::passengerCalloutSaysWhereInWords() {
 	// A platform id of another form than the import gives is shown as it is.
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "platform_2", "T1", "B"}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nWaiting at platform_2\nNext train: T1\nNext destination: B"));
+	// A passenger with no train to its destination says so first.
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", true}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2"));
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "", true}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to its destination\nWaiting at Guingamp, platform 2"));
 }
 
 // With the journey of the passenger from its events, the details show its latest event, and take the next train and destination from
-// it where the snapshot has none, also in a replay.
+// it where the snapshot has none, also in a replay. A passenger with no train shows both that line and the latest event.
 void TestNetworkPresenter::passengerCalloutShowsTheLatestEvent() {
 	QGraphicsScene scene;
 	NetworkPresenter presenter(&scene, nullptr);
@@ -1410,6 +1415,12 @@ void TestNetworkPresenter::passengerCalloutShowsTheLatestEvent() {
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "None", "Q1", "B"}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
 		QStringLiteral("Passenger 7\nWaiting\nNext train: Q1\nNext destination: B\nLast: 08:12:00 Planned again at B (train full)"));
+	// A passenger with no train says so from its state, and the latest event says since when it waits.
+	presenter.setPassengerJourneyLookup(
+		[](const std::string&) { return std::optional<PassengerJourneyNote>(PassengerJourneyNote{"", "", "08:05:00 Waiting at Guingamp (no route)"}); });
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", true}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2\nLast: 08:05:00 Waiting at Guingamp (no route)"));
 	presenter.setPassengerJourneyLookup([](const std::string&) { return std::optional<PassengerJourneyNote>(); });
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "None", "None", "None", ""}, true);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nArrived\nJourney not shown in the replay"));

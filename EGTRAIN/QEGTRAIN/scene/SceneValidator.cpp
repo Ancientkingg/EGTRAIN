@@ -627,6 +627,81 @@ void validatePassengerDemand(const SceneModel& scene, const std::unordered_set<s
 			"passengers.json", "demand_slice", "", "demand");
 }
 
+// Warns about the origin-destination pairs of the demand, the demand cells and the journeys without legs, that no service connects
+// with at most simulation_settings.passenger_max_transfers transfers. The check is static: a service takes a passenger from a station
+// where it calls to every later station where it calls, whatever its times and occurrences. The message names the first
+// kNamedPairs pairs in the order in which they first appear and gives the count of all of them.
+void reportUnconnectedDemand(const SceneModel& scene, DiagnosticBuilder& diagnostics) {
+	constexpr std::size_t kNamedPairs = 10;
+	std::vector<std::pair<std::string_view, std::string_view>> pairs;
+	std::set<std::pair<std::string_view, std::string_view>> seen;
+	const auto addPair = [&](const std::string& origin, const std::string& destination) {
+		if (!origin.empty() && !destination.empty() && origin != destination && seen.emplace(origin, destination).second)
+			pairs.emplace_back(origin, destination);
+	};
+	for (const ScenePassenger& passenger : scene.passengers)
+		for (const ScenePassengerJourney& journey : passenger.journeys)
+			if (journey.legs.empty())
+				addPair(journey.originStationId, journey.destinationStationId);
+	for (const ScenePassengerDemandSlice& slice : scene.passengerDemand)
+		for (const ScenePassengerDemandCell& cell : slice.cells)
+			addPair(cell.originStationId, cell.destinationStationId);
+	if (pairs.empty())
+		return;
+	// The calls of each station: the service and the index of the stop.
+	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> calls;
+	for (std::size_t service = 0; service < scene.services.size(); ++service)
+		for (std::size_t stop = 0; stop < scene.services[service].stops.size(); ++stop)
+			calls[scene.services[service].stops[stop].stationId].emplace_back(service, stop);
+	const int rides = std::clamp(scene.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers) + 1;
+	// The stations that each origin reaches, found once per origin, ride by ride.
+	std::unordered_map<std::string_view, std::unordered_set<std::string_view>> reachedFrom;
+	const auto reached = [&](std::string_view origin) -> const std::unordered_set<std::string_view>& {
+		const auto known = reachedFrom.find(origin);
+		if (known != reachedFrom.end())
+			return known->second;
+		std::unordered_set<std::string_view>& stations = reachedFrom[origin];
+		stations.insert(origin);
+		std::vector<std::string_view> frontier{origin};
+		for (int ride = 0; ride < rides && !frontier.empty(); ++ride) {
+			std::vector<std::string_view> next;
+			for (const std::string_view station : frontier) {
+				const auto here = calls.find(station);
+				if (here == calls.end())
+					continue;
+				for (const auto& [service, stop] : here->second) {
+					const std::vector<SceneStop>& stops = scene.services[service].stops;
+					for (std::size_t later = stop + 1; later < stops.size(); ++later)
+						if (stations.insert(stops[later].stationId).second)
+							next.push_back(stops[later].stationId);
+				}
+			}
+			frontier = std::move(next);
+		}
+		return stations;
+	};
+	std::vector<std::string> unconnected;
+	std::size_t count = 0;
+	for (const auto& [origin, destination] : pairs) {
+		if (reached(origin).count(destination) > 0)
+			continue;
+		if (++count <= kNamedPairs)
+			unconnected.push_back(std::string(origin) + " to " + std::string(destination));
+	}
+	if (count == 0)
+		return;
+	std::string message = std::to_string(count) + (count == 1 ? " origin-destination pair" : " origin-destination pairs")
+		+ " of the demand " + (count == 1 ? "has" : "have") + " no service that connects " + (count == 1 ? "it" : "them")
+		+ " within " + std::to_string(rides - 1) + (rides == 2 ? " transfer: " : " transfers: ");
+	for (std::size_t i = 0; i < unconnected.size(); ++i)
+		message += (i == 0 ? "" : ", ") + unconnected[i];
+	if (count > unconnected.size())
+		message += " and " + std::to_string(count - unconnected.size()) + " more";
+	diagnostics.warning("scene.passenger.demand.unconnected", message, "passengers.json", "scene", scene.name, "", "",
+		"Its passengers wait with no train and leave after simulation_settings.passenger_no_route_wait_seconds; add a service "
+		"or raise passenger_max_transfers to connect them");
+}
+
 // Warns once per route and composition that a service uses when an arc of the
 // route is steeper than the composition can brake on as a descent or start on
 // as an ascent. The limits ignore all resistances except the gradient.
@@ -818,6 +893,12 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	if (scene.settings.connectionHoldMinPassengers < 1 || scene.settings.connectionHoldMinPassengers > kMaxConnectionHoldMinPassengers) {
 		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
 			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
+	}
+	if (scene.settings.passengerNoRouteWaitSeconds < 0
+		|| scene.settings.passengerNoRouteWaitSeconds > kMaxPassengerNoRouteWaitSeconds) {
+		diagnostics.error("scene.passenger.no_route_wait.invalid", "The wait of a passenger with no train must be from 0 to 86400 s",
+			"scene.json", "scene", "", "simulation_settings.passenger_no_route_wait_seconds", "",
+			"Use a whole number of seconds from 0 to 86400");
 	}
 	if (scene.settings.passengerDemandArrivals != "even"
 		&& scene.settings.passengerDemandArrivals != "random") {
@@ -2138,6 +2219,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	}
 
 	validatePassengerDemand(scene, stationIds, effectiveDurationSeconds, diagnostics);
+	reportUnconnectedDemand(scene, diagnostics);
 
 	if (infrastructureUsableForRuntimeChecks)
 		reportSteepRouteGradients(scene, sectionInventory, diagnostics);

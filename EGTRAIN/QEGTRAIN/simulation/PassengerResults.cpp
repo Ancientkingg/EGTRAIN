@@ -60,6 +60,7 @@ string journeyRow(const Passenger& passenger, const Journey& journey, bool inclu
 // The statistics of one pair from the journeys collected for it.
 struct PairJourneys {
 	int journeys = 0, noRoute = 0;
+	double noRouteWait = 0.0;			   // of the journeys that found no route
 	vector<double> waits, travels, delays; // of the completed journeys
 };
 
@@ -187,8 +188,10 @@ vector<OriginDestinationSummary> summariseOriginDestinations(const list<Passenge
 		for (const Journey& journey : passenger.Journeys) {
 			PairJourneys& pair = pairs[{journey.Dep_Station_ID, journey.Arr_Station_ID}];
 			++pair.journeys;
-			if (journey.Outcome == JourneyOutcome::NoRoute)
+			if (journey.Outcome == JourneyOutcome::NoRoute) {
 				++pair.noRoute;
+				pair.noRouteWait += journey.NoServiceWaited;
+			}
 			if (!journey.IsJourneyCompleted)
 				continue;
 			pair.waits.push_back(journey.Waitingtime);
@@ -204,6 +207,9 @@ vector<OriginDestinationSummary> summariseOriginDestinations(const list<Passenge
 		summary.destination = entry.first.second;
 		summary.journeys = pair.journeys;
 		summary.noRoute = pair.noRoute;
+		summary.noRouteWait = pair.noRouteWait;
+		if (pair.noRoute > 0)
+			summary.meanNoRouteWait = pair.noRouteWait / pair.noRoute;
 		summary.completed = static_cast<int>(pair.waits.size());
 		if (summary.completed > 0) {
 			summary.meanWait = mean(pair.waits);
@@ -241,6 +247,7 @@ PassengerRunSummary summarisePassengerRun(const SimulationRun& run) {
 					positiveDelaySeconds += journey.totalJourneyArrivalDelay;
 			} else if (journey.Outcome == JourneyOutcome::NoRoute) {
 				++summary.noRouteJourneys;
+				summary.noRouteWaitSeconds += journey.NoServiceWaited;
 			} else {
 				++summary.inProgressJourneys;
 			}
@@ -350,12 +357,14 @@ string stationStopsText(const SimulationRun& run) {
 }
 
 string originDestinationSummaryText(const list<Passenger>& passengers) {
-	string text = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\n";
+	string text = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n";
 	for (const OriginDestinationSummary& s : summariseOriginDestinations(passengers)) {
 		const bool any = s.completed > 0;
 		text += s.origin + "\t" + s.destination + "\t" + to_string(s.journeys) + "\t" + to_string(s.completed) + "\t" + to_string(s.noRoute);
 		text += "\t" + formatMeanOrDash(any, s.meanWait) + "\t" + (any ? formatSeconds(s.p95Wait) : string("-"));
-		text += "\t" + formatMeanOrDash(any, s.meanTravel) + "\t" + formatMeanOrDash(any, s.meanDelay) + "\n";
+		text += "\t" + formatMeanOrDash(any, s.meanTravel) + "\t" + formatMeanOrDash(any, s.meanDelay);
+		// The wait before giving up, of the journeys that found no route.
+		text += "\t" + formatSeconds(s.noRouteWait) + "\t" + formatMeanOrDash(s.noRoute > 0, s.meanNoRouteWait) + "\n";
 	}
 	return text;
 }

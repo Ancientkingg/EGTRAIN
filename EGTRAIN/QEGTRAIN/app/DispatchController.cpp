@@ -227,6 +227,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 				state.nextDestination = trip->Arr_Station_ID;
 			state.finalDestination = journey->Arr_Station_ID;
 		}
+		state.noService = passenger.waitsWithoutService();
 		return state;
 	};
 
@@ -245,6 +246,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		state.heldCount = flowCounts
 			? run.passengerFlow.heldCount(platform.StationID, platform.ID)
 			: platform.Current_N_Held;
+		state.noServiceCount = flowCounts ? run.passengerFlow.noServiceCount(platform.StationID, platform.ID) : 0;
 		const std::size_t listed = std::min(waitingCount, static_cast<std::size_t>(kGuiPlatformPassengerIcons));
 		state.passengers.reserve(listed);
 		for (const auto& waiting : platform.Current_List_Pax_On_Platform) {
@@ -254,7 +256,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			if (passenger)
 				state.passengers.push_back(listPassenger(*passenger));
 			else
-				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}});
+				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}, {}, false});
 		}
 		// every passenger who waits, by the destination of the journey, for the card of the station
 		if (run.settings.PAX_GUI && flowCounts) {

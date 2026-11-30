@@ -145,7 +145,7 @@ void TestNetworkLegend::listsCaseEntries() {
 	LegendFixture f;
 	const QVector<NetworkLegendEntry> entries = f.legend.entries();
 	// Case content produces stable deduplicated entries.
-	QCOMPARE(entries.size(), qsizetype(12));
+	QCOMPARE(entries.size(), qsizetype(13));
 	// Speed-class entries use the renderer base styles.
 	QCOMPARE(entries.at(0).color, classifyTrackSpeed(200.0 / 3.6).color);
 	QCOMPARE(entries.at(1).color, classifyTrackSpeed(120.0 / 3.6).color);
@@ -161,7 +161,7 @@ void TestNetworkLegend::listsCaseEntries() {
 		return entry.kind == NetworkLegendEntryKind::Track && entry.trackState != TrackOperationalState::Free;
 	}),
 		"nonvisual operational states have no map-key swatches");
-	// Rows 6 to 8 are the aspects, 9 an unavailable and 10 a failed signal, 11 the passenger count.
+	// Rows 6 to 8 are the aspects, 9 an unavailable and 10 a failed signal, 11 the passenger count and 12 a passenger with no train.
 	// Signal rows follow the station row and precede the passenger row.
 	QCOMPARE(entries.at(6).label, "Stop signal");
 	QCOMPARE(entries.at(7).label, "Caution signal");
@@ -169,6 +169,8 @@ void TestNetworkLegend::listsCaseEntries() {
 	QCOMPARE(entries.at(9).label, "Unavailable signal");
 	QCOMPARE(entries.at(10).label, "Failed signal");
 	QCOMPARE(entries.at(11).label, "Waiting passengers");
+	QCOMPARE(entries.at(12).label, "Passenger with no train");
+	QVERIFY(entries.at(12).kind == NetworkLegendEntryKind::NoServicePassenger);
 }
 
 void TestNetworkLegend::drawsSwatches() {

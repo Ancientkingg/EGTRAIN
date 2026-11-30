@@ -14,6 +14,7 @@
 #include <limits>
 #include <list>
 #include <string>
+#include <tuple>
 #include <vector>
 
 namespace {
@@ -751,6 +752,12 @@ private slots:
 	void trainHeldAtTheStartOfItsDwellIsNotOverdue();
 	void trainThatEndsEarlySetsDownPassengerWhoFindsNoRoute();
 	void trainThatEndsEarlySetsDownPassengerWhoContinuesOnAnother();
+	void passengerWithNoRouteWaitsAndGivesUp();
+	void passengerWithNoRoutePlansAgainWhenAnIncidentEnds();
+	void passengerWithNoRoutePlansAgainWhenATrainArrivesAtItsPlatform();
+	void passengerWithNoRoutePlansAgainWhenALateTrainIsOnTimeAgain();
+	void passengerWhoBeginsToWaitPlansAgainForATrainThatStandsInTheSameStep();
+	void passengerWithNoRoutePlansAgainForATrainOnAnotherPlatform();
 	void trainThatEndsEarlyCountsThePassengersItSetsDown();
 	void passengerWhoAlightsAfterTheChangeLeftPlansFromTheArrivalPlatform();
 	void passengerWhoWaitedSinceMidnightKeepsTheWaitAndThePlatform();
@@ -788,6 +795,7 @@ private slots:
 	void statusNamesAreTheLegacyText();
 	void platformCapacityLimitHoldsAndAdmitsFifo();
 	void heldPassengerReplansOnMissedTrainAndWalkOutAdmits();
+	void heldPassengerWithNoRouteKeepsItsPlaceAndLeavesTheQueue();
 	void heldPassengerSwitchesOnLateTrainAndAlightingNeverBlocks();
 	void heldPassengerSwitchWithWalkDoesNotOverlapHeldTime();
 	void heldPassengerStaysHeldWhenAMeasureCutsItsTrain();
@@ -1146,6 +1154,8 @@ void TestPassengerJourneys::trainHeldAtTheStartOfItsDwellIsNotOverdue() {
 
 void TestPassengerJourneys::trainThatEndsEarlySetsDownPassengerWhoFindsNoRoute() {
 	EndedTrainRun ended(false);
+	// With no wait the passenger leaves at once.
+	ended.run.settings.passengerNoRouteWaitSeconds = 0;
 	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
 	const Passenger& passenger = ended.passenger();
 	const Journey& journey = passenger.Journeys.front();
@@ -1160,6 +1170,237 @@ void TestPassengerJourneys::trainThatEndsEarlySetsDownPassengerWhoFindsNoRoute()
 	QVERIFY(!passenger.IsIntheNetwork);
 	QCOMPARE(passenger.StationExitedTheNetworkID, std::string("B"));
 	QCOMPARE(ended.run.trains[0].Current_OnBoard_Passengers, 0);
+}
+
+void TestPassengerJourneys::passengerWithNoRouteWaitsAndGivesUp() {
+	EndedTrainRun ended(false);
+	ended.run.settings.passengerNoRouteWaitSeconds = 300;
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
+	const Passenger& passenger = ended.passenger();
+	const Journey& journey = passenger.Journeys.front();
+	// Set down at B with no train to C, it waits there on the platform where T1 called on its way to C, and counts there.
+	QVERIFY(passenger.IsIntheNetwork);
+	QVERIFY(passenger.waitsWithoutService());
+	QCOMPARE(passenger.CurrentStatus, PassengerStatus::OnPlatform);
+	QCOMPARE(passenger.Current_WaitingStationID, std::string("B"));
+	QCOMPARE(passenger.Current_WaitingStationPlatformID, std::string("B.platform.1"));
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("None"));
+	QCOMPARE(journey.NoServiceSince, 150);
+	QVERIFY(journey.Outcome == JourneyOutcome::InProgress);
+	QCOMPARE(ended.flow.waitingCount("B", "B.platform.1"), 1);
+	QCOMPARE(ended.flow.noServiceCount("B", "B.platform.1"), 1);
+	QCOMPARE(ended.flow.waitingWithoutService(), std::vector<int>{0});
+	QCOMPARE(ended.flow.waitingAt("B", "B.platform.1").passengers.size(), std::size_t(1));
+	// It gives up once it has waited the setting.
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 449);
+	QVERIFY(passenger.waitsWithoutService());
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 450);
+	QVERIFY(journey.Outcome == JourneyOutcome::NoRoute);
+	QVERIFY(!journey.waitsWithoutService());
+	QCOMPARE(journey.NoServiceWaited, 300);
+	QCOMPARE(journey.Waitingtime, 300.0);
+	QVERIFY(!passenger.IsIntheNetwork);
+	QCOMPARE(passenger.TimeExitedTheNetwork, 450.0);
+	QCOMPARE(passenger.StationExitedTheNetworkID, std::string("B"));
+	QCOMPARE(passenger.PlatformExitedTheNetworkID, std::string("B.platform.1"));
+	QCOMPARE(ended.flow.waitingCount("B", "B.platform.1"), 0);
+	QCOMPARE(ended.flow.noServiceCount("B", "B.platform.1"), 0);
+	QVERIFY(ended.flow.waitingWithoutService().empty());
+}
+
+namespace {
+// EndedTrainRun with T2 planned to leave A at 20 s, call at B from 50 s to 60 s and reach C at 150 s, so that the passenger whom T1
+// sets down at B at 150 s has no route to C. Passengers plan on the planned times of a train up to an hour late, so that T2 opens a
+// route only when it stands at B past its planned departure.
+void addLateT2(EndedTrainRun& ended) {
+	ended.run.settings.passengerLateThresholdSeconds = 3600;
+	Train& late = ended.run.trains[1];
+	const double arrivals[] = {-1, 50, 150};
+	const double departures[] = {20, 60, -1};
+	for (int stop = 0; stop < 3; ++stop) {
+		late.ScheduledArrivals[stop] = arrivals[stop];
+		late.ScheduledDepartures[stop] = departures[stop];
+	}
+}
+
+// A run without passenger walks in which T3 is planned at B.platform.1 from 30 s to 40 s and T2 at B.platform.2 from 50 s to
+// 60 s, both on their way from A to C 100 s later, and neither has moved. Passengers plan on the planned times of a train up to
+// an hour late, so passenger q, who comes to B at 250 s for C, has no route until one of the trains stands at B. q then waits on
+// B.platform.2, the platform of the latest call.
+struct NoServiceAtB {
+	SimulationRun run;
+
+	NoServiceAtB() {
+		run.settings.startingSimulationTime = 0;
+		run.settings.passengerLateThresholdSeconds = 3600;
+		run.settings.passengerWalkingSecondsPerPlatform = 0;
+		for (const char* id : {"B.platform.1", "B.platform.2"}) {
+			StationPlatform platform;
+			platform.StationID = "B";
+			platform.ID = id;
+			run.platforms.push_back(platform);
+		}
+		for (const auto& [name, number, arrival] : {std::make_tuple("T2", 2, 50), std::make_tuple("T3", 1, 30)}) {
+			Train train = namedTrain(name, 0);
+			train.Stations[1].stationPlatformId = "B.platform." + std::to_string(number);
+			train.stationPlatformNumber[1] = number;
+			train.ScheduledDepartures[0] = arrival - 30;
+			train.ScheduledArrivals[1] = arrival;
+			train.ScheduledDepartures[1] = arrival + 10;
+			train.ScheduledArrivals[2] = arrival + 100;
+			run.trains.push_back(train);
+		}
+		run.numTrains = 2;
+		Journey journey;
+		journey.ID = "q.1";
+		journey.Mode = JourneyMode::Live;
+		journey.Dep_Station_ID = "B";
+		journey.Arr_Station_ID = "C";
+		journey.Planned_Departure_Time = journey.Actual_Planned_Departure_Time = 250;
+		Passenger passenger;
+		passenger.ID = "q";
+		passenger.Journeys.push_back(journey);
+		run.passengers.push_back(passenger);
+	}
+
+	const Passenger& passenger() const { return run.passengers.front(); }
+
+	// Train `n` comes to stand at B at `t`, and the passenger step of `t` settles the trains and offers it to the waiting passengers.
+	void standAtB(int n, int t) {
+		Train& train = run.trains[static_cast<std::size_t>(n)];
+		standAt(train, 1, t);
+		train.CurrentServiceStop = "B";
+		train.CurrentServiceStopPlatform = train.Stations[1].stationPlatformId;
+		run.passengerJourneys.settleTrains(run, run.passengerFlow, t);
+		run.passengerJourneys.offerStandingTrain(run, run.passengerFlow, n, t);
+	}
+};
+} // namespace
+
+void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenAnIncidentEnds() {
+	EndedTrainRun ended(true);
+	addLateT2(ended);
+	SimulationIncident failure;
+	failure.type = IncidentType::SignalFailure;
+	failure.startSeconds = 0.0;
+	failure.endSeconds = 300.0;
+	failure.hasEndSeconds = true;
+	ended.run.incidents.push_back(failure);
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
+	const Passenger& passenger = ended.passenger();
+	const Journey& journey = passenger.Journeys.front();
+	QVERIFY(passenger.waitsWithoutService());
+	// T2 comes to stand at B past its planned departure, which opens a route, but nothing that passengers plan on changes.
+	standAt(ended.run.trains[1], 1, 200);
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 250);
+	QVERIFY(passenger.waitsWithoutService());
+	// The signal failure applies in its last second, 300 s, and has ended at 301 s: the passenger plans again and takes T2.
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 300);
+	QVERIFY(passenger.waitsWithoutService());
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 301);
+	QVERIFY(!passenger.waitsWithoutService());
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
+	QVERIFY(journey.IsReplanned);
+	QVERIFY(journey.Outcome == JourneyOutcome::InProgress);
+	QCOMPARE(journey.NoServiceWaited, 151);
+	QCOMPARE(journey.Waitingtime, 151.0);
+	QCOMPARE(journey.Trips.back().TrainServiceDescription, std::string("T2"));
+	QCOMPARE(journey.Trips.back().Actual_Departure_Time, 301);
+	QCOMPARE(ended.flow.noServiceCount("B", "B.platform.1"), 0);
+	QCOMPARE(ended.flow.waitingCount("B", "B.platform.1"), 1);
+}
+
+void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenATrainArrivesAtItsPlatform() {
+	EndedTrainRun ended(true);
+	addLateT2(ended);
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
+	const Passenger& passenger = ended.passenger();
+	QVERIFY(passenger.waitsWithoutService());
+	Train& arriving = ended.run.trains[1];
+	standAt(arriving, 1, 250);
+	arriving.CurrentServiceStop = "B";
+	arriving.CurrentServiceStopPlatform = "B.platform.1";
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 250);
+	QVERIFY(passenger.waitsWithoutService());
+	// T2 has just arrived on the platform of the passenger, who plans again and waits for it.
+	ended.run.passengerJourneys.offerStandingTrain(ended.run, ended.flow, 1, 250);
+	QVERIFY(!passenger.waitsWithoutService());
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
+	QCOMPARE(passenger.Journeys.front().NoServiceWaited, 100);
+}
+
+// A late train that becomes punctual enough to plan on its timetable again changes what passengers plan on, with no incident or
+// measure: the passenger with no train plans again.
+void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenALateTrainIsOnTimeAgain() {
+	SimulationRun run;
+	run.settings.startingSimulationTime = 0;
+	run.settings.passengerLateThresholdSeconds = 300;
+	StationPlatform platform;
+	platform.StationID = "B";
+	platform.ID = "B.platform.1";
+	run.platforms.push_back(platform);
+	// T1 is planned at X from 250 s to 600 s, at B from 700 s to 720 s and at C at 800 s, where T2 leaves for D at 920 s.
+	run.trains.push_back(trainCallingAt("T1", {"A", "X", "B", "C"}, {100, 250, 700, 800}));
+	run.trains[0].ScheduledDepartures[1] = 600;
+	run.trains.push_back(trainCallingAt("T2", {"C", "D"}, {900, 1000}));
+	run.numTrains = 2;
+	// T1 left A at 500 s, 380 s late: on its prediction it reaches C after T2 has left.
+	Train& late = run.trains[0];
+	late.Stations[0].StepStopped = 10;
+	late.StationArrivals[0] = 100;
+	late.StationDepartures[0] = 500;
+	Journey journey;
+	journey.ID = "r.1";
+	journey.Mode = JourneyMode::Live;
+	journey.Dep_Station_ID = "B";
+	journey.Arr_Station_ID = "D";
+	journey.Planned_Departure_Time = journey.Actual_Planned_Departure_Time = 510;
+	Passenger passenger;
+	passenger.ID = "r";
+	passenger.Journeys.push_back(journey);
+	run.passengers.push_back(passenger);
+	enterPassengersAndRefreshPlatforms(run, 510);
+	run.passengerJourneys.settleTrains(run, run.passengerFlow, 510);
+	const Passenger& waiting = run.passengers.front();
+	QVERIFY(waiting.waitsWithoutService());
+	run.passengerJourneys.settleTrains(run, run.passengerFlow, 520);
+	QVERIFY(waiting.waitsWithoutService());
+	// T1 arrives at X at 540 s, 290 s late, within the threshold, and is due to leave at 600 s: passengers plan on its timetable
+	// again, which reaches T2.
+	standAt(late, 1, 540);
+	run.passengerJourneys.settleTrains(run, run.passengerFlow, 541);
+	QVERIFY(!waiting.waitsWithoutService());
+	QCOMPARE(waiting.Current_Train_To_Wait, std::string("T1"));
+	QCOMPARE(waiting.Journeys.front().NoServiceWaited, 31);
+	QCOMPARE(waiting.Journeys.front().Trips.size(), std::size_t(2));
+	QCOMPARE(waiting.Journeys.front().Trips.back().TrainServiceDescription, std::string("T2"));
+}
+
+// A passenger who begins to wait when its journey starts plans before the trains move in the step. A train that comes to stand on
+// its platform in that step is offered to it.
+void TestPassengerJourneys::passengerWhoBeginsToWaitPlansAgainForATrainThatStandsInTheSameStep() {
+	NoServiceAtB at;
+	enterPassengersAndRefreshPlatforms(at.run, 250);
+	QVERIFY(at.passenger().waitsWithoutService());
+	QCOMPARE(at.passenger().Current_WaitingStationPlatformID, std::string("B.platform.2"));
+	at.standAtB(0, 250);
+	QVERIFY(!at.passenger().waitsWithoutService());
+	QCOMPARE(at.passenger().Current_Train_To_Wait, std::string("T2"));
+	QCOMPARE(at.passenger().Journeys.front().NoServiceWaited, 0);
+}
+
+// A train that comes to stand on another platform of the station is offered to the passengers with no train there as well.
+void TestPassengerJourneys::passengerWithNoRoutePlansAgainForATrainOnAnotherPlatform() {
+	NoServiceAtB at;
+	enterPassengersAndRefreshPlatforms(at.run, 250);
+	at.run.passengerJourneys.settleTrains(at.run, at.run.passengerFlow, 250);
+	QVERIFY(at.passenger().waitsWithoutService());
+	QCOMPARE(at.passenger().Current_WaitingStationPlatformID, std::string("B.platform.2"));
+	at.standAtB(1, 300);
+	QVERIFY(!at.passenger().waitsWithoutService());
+	QCOMPARE(at.passenger().Current_Train_To_Wait, std::string("T3"));
+	QCOMPARE(at.passenger().Current_WaitingStationPlatformID, std::string("B.platform.1"));
+	QCOMPARE(at.passenger().Journeys.front().NoServiceWaited, 50);
 }
 
 void TestPassengerJourneys::trainThatEndsEarlySetsDownPassengerWhoContinuesOnAnother() {
@@ -1824,6 +2065,8 @@ void TestPassengerJourneys::heldPassengerReplansOnMissedTrainAndWalkOutAdmits() 
 	SimulationRun run;
 	run.settings.startingSimulationTime = 0;
 	run.settings.passengerPlatformCapacityLimit = true;
+	// The passenger with no route leaves at once and frees its place.
+	run.settings.passengerNoRouteWaitSeconds = 0;
 	StationPlatform plat;
 	plat.StationID = "B";
 	plat.ID = "B.platform.1";
@@ -1918,6 +2161,82 @@ void TestPassengerJourneys::heldPassengerReplansOnMissedTrainAndWalkOutAdmits() 
 	QCOMPARE(run.passengerFlow.waitingCount("B", "B.platform.1"), 1);
 	QCOMPARE(run.passengerFlow.heldCount("B", "B.platform.1"), 1);
 	QCOMPARE(run.passengerFlow.nextHeld(platKey), 2);
+}
+
+// A held passenger whose train leaves without it and who has no other train waits at the entrance in its FIFO place, then leaves
+// the entrance queue when it gives up. With a wait of 0 it leaves the queue at once.
+void TestPassengerJourneys::heldPassengerWithNoRouteKeepsItsPlaceAndLeavesTheQueue() {
+	for (const int wait : {300, 0}) {
+		SimulationRun run;
+		run.settings.startingSimulationTime = 0;
+		run.settings.passengerPlatformCapacityLimit = true;
+		run.settings.passengerNoRouteWaitSeconds = wait;
+		StationPlatform plat;
+		plat.StationID = "B";
+		plat.ID = "B.platform.1";
+		plat.Max_Passenger_Volume = 1;
+		run.platforms.push_back(plat);
+		// T0 goes B -> D (leaves at 320), T1 goes B -> C (leaves at 220), both from the same platform.
+		Train t0 = trainFromB("T0", 1, 300);
+		t0.run_ = &run;
+		t0.Stations[1].stationName = "D";
+		t0.Stations[1].stationPlatformId = "D.platform.1";
+		t0.ScheduledDepartures[0] = 320;
+		Train t1 = trainFromB("T1", 1, 200);
+		t1.run_ = &run;
+		run.trains.push_back(t0);
+		run.trains.push_back(t1);
+		run.numTrains = 2;
+		// p1 (B -> D) enters the platform for T0; p2 (B -> C) and p3 (B -> D) are held at the entrance in that order.
+		for (const auto& [id, destination, departure] : {std::make_tuple("p1", "D", 100), std::make_tuple("p2", "C", 110), std::make_tuple("p3", "D", 120)}) {
+			Journey j;
+			j.ID = std::string(id) + ".1";
+			j.Mode = JourneyMode::Live;
+			j.Dep_Station_ID = "B";
+			j.Arr_Station_ID = destination;
+			j.Planned_Departure_Time = j.Actual_Planned_Departure_Time = departure;
+			Passenger p;
+			p.ID = id;
+			p.Journeys.push_back(j);
+			run.passengers.push_back(p);
+		}
+		for (const int step : {100, 110, 120})
+			enterPassengersAndRefreshPlatforms(run, step);
+		const int platKey = run.passengerFlow.platformNumber("B", "B.platform.1");
+		QCOMPARE(run.passengerFlow.heldCount(platKey), 2);
+
+		// T1 leaves B without p2, and no other train goes to C.
+		run.trains[1].Stations[0].StepStopped = 10;
+		run.trains[1].StoppedForServiceStop = false;
+		run.trains[1].StationDepartures[0] = 220;
+		simulateTrainPassengerInteractions(run, 221);
+		const Passenger& p2 = *std::next(run.passengers.begin());
+		const Journey& journey = p2.Journeys.front();
+		if (wait > 0) {
+			// p2 waits with no train, still held at the entrance ahead of p3.
+			QCOMPARE(p2.CurrentStatus, PassengerStatus::HeldAtEntrance);
+			QCOMPARE(p2.Current_Train_To_Wait, std::string("None"));
+			QVERIFY(journey.waitsWithoutService());
+			QCOMPARE(run.passengerFlow.heldCount(platKey), 2);
+			QCOMPARE(run.passengerFlow.nextHeld(platKey), 1);
+			QCOMPARE(run.passengerFlow.waitingWithoutService(), std::vector<int>{1});
+			QCOMPARE(run.passengerFlow.noServiceCount("B", "B.platform.1"), 0);
+			simulateTrainPassengerInteractions(run, 220 + wait);
+			QCOMPARE(p2.CurrentStatus, PassengerStatus::HeldAtEntrance);
+			simulateTrainPassengerInteractions(run, 221 + wait);
+		}
+		// p2 gave up and left the entrance queue; p3 is next in it, and p2's time held there ends when it leaves.
+		QVERIFY(journey.Outcome == JourneyOutcome::NoRoute);
+		QVERIFY(!p2.IsIntheNetwork);
+		QCOMPARE(p2.CurrentStatus, PassengerStatus::Outside);
+		QCOMPARE(p2.HeldSince, -1);
+		QCOMPARE(journey.NoServiceWaited, wait);
+		QCOMPARE(journey.Heldtime, 111.0 + wait);
+		QCOMPARE(run.passengerFlow.heldCount(platKey), 1);
+		QCOMPARE(run.passengerFlow.nextHeld(platKey), 2);
+		QVERIFY(run.passengerFlow.waitingWithoutService().empty());
+		QCOMPARE(run.passengerFlow.waitingCount("B", "B.platform.1"), 1);
+	}
 }
 
 // A held passenger switches to another platform with room when its train runs late, and alighting passengers always get off
@@ -2140,6 +2459,8 @@ void TestPassengerJourneys::heldPassengerSwitchWithWalkDoesNotOverlapHeldTime() 
 	SimulationRun run;
 	run.settings.startingSimulationTime = 0;
 	run.settings.passengerPlatformCapacityLimit = true;
+	// The passenger with no route leaves at once and frees its place.
+	run.settings.passengerNoRouteWaitSeconds = 0;
 	run.settings.passengerWalkingSecondsPerPlatform = 30;
 	StationPlatform plat1;
 	plat1.StationID = "B";

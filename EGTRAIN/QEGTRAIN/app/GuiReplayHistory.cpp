@@ -10,8 +10,9 @@
 namespace {
 constexpr std::int32_t kSectionPrepared = 1;
 constexpr std::int32_t kSectionBlocked = 2;
-// String numbers that a listed passenger takes: id, status, waiting platform, next train, next destination.
-constexpr std::size_t kStringsPerEntry = 6;
+// Values that a listed passenger takes: the string numbers of id, status, waiting platform, next train, next destination and
+// final destination, and 1 or 0 for whether it waits with no train.
+constexpr std::size_t kStringsPerEntry = 7;
 // Entries of the table of handed-out snapshots at which expired ones are removed.
 constexpr std::size_t kHandedOutLimit = 32;
 
@@ -41,7 +42,7 @@ bool sameStatic(const GuiSectionState& a, const GuiSectionState& b) {
 }
 
 bool sameStatic(const GuiPlatformState& a, const GuiPlatformState& b) {
-	[[maybe_unused]] const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, passengers, destinations] = a;
+	[[maybe_unused]] const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, noServiceCount, passengers, destinations] = a;
 	return stationId == b.stationId && platformId == b.platformId && maxVolume == b.maxVolume;
 }
 
@@ -83,6 +84,7 @@ void resetChanging(GuiSectionState& section) {
 void resetChanging(GuiPlatformState& platform) {
 	platform.passengerCount = 0;
 	platform.heldCount = 0;
+	platform.noServiceCount = 0;
 	release(platform.passengers);
 	release(platform.destinations);
 }
@@ -351,7 +353,7 @@ std::uint32_t GuiReplayHistory::intern(const std::string& text) {
 	return number;
 }
 
-// The string numbers of the passengers that a platform lists, kStringsPerEntry for each.
+// The values of the passengers that a platform lists, kStringsPerEntry for each.
 void GuiReplayHistory::internEntries(const std::vector<GuiPassengerState>& listed, std::vector<std::uint32_t>& entries) {
 	entries.clear();
 	entries.reserve(listed.size() * kStringsPerEntry);
@@ -362,6 +364,7 @@ void GuiReplayHistory::internEntries(const std::vector<GuiPassengerState>& liste
 		entries.push_back(intern(passenger.nextTrain));
 		entries.push_back(intern(passenger.nextDestination));
 		entries.push_back(intern(passenger.finalDestination));
+		entries.push_back(passenger.noService ? 1 : 0);
 	}
 }
 
@@ -385,7 +388,7 @@ bool GuiReplayHistory::sameDestinations(const std::vector<GuiDestinationCount>& 
 	return true;
 }
 
-// Whether the string numbers `entries` stand for the passengers `listed`.
+// Whether the values `entries` stand for the passengers `listed`.
 bool GuiReplayHistory::sameEntries(const std::vector<GuiPassengerState>& listed, const std::vector<std::uint32_t>& entries) const {
 	if (entries.size() != listed.size() * kStringsPerEntry)
 		return false;
@@ -394,7 +397,7 @@ bool GuiReplayHistory::sameEntries(const std::vector<GuiPassengerState>& listed,
 		const std::uint32_t* at = &entries[i * kStringsPerEntry];
 		if (strings_[at[0]] != passenger.id || strings_[at[1]] != passenger.status || strings_[at[2]] != passenger.waitingPlatform
 			|| strings_[at[3]] != passenger.nextTrain || strings_[at[4]] != passenger.nextDestination
-			|| strings_[at[5]] != passenger.finalDestination)
+			|| strings_[at[5]] != passenger.finalDestination || (at[6] != 0) != passenger.noService)
 			return false;
 	}
 	return true;
@@ -421,7 +424,8 @@ void GuiReplayHistory::makeLayout(const GuiSimulationSnapshot& snapshot) {
 	slots_.platformCount = slots_.platformList + layout_.platforms.size();
 	slots_.platformHeld = slots_.platformCount + layout_.platforms.size();
 	slots_.platformDestinations = slots_.platformHeld + layout_.platforms.size();
-	slots_.total = slots_.platformDestinations + layout_.platforms.size();
+	slots_.platformNoService = slots_.platformDestinations + layout_.platforms.size();
+	slots_.total = slots_.platformNoService + layout_.platforms.size();
 }
 
 std::int32_t GuiReplayHistory::addArcList(Interval& interval, const std::vector<GuiOccupiedArc>& arcs) {
@@ -489,6 +493,7 @@ void GuiReplayHistory::startInterval(const GuiSimulationSnapshot& snapshot) {
 		current_[slots_.platformList + i] = addPlatformList(interval, currentPlatforms_[i]);
 		current_[slots_.platformCount + i] = snapshot.platforms[i].passengerCount;
 		current_[slots_.platformHeld + i] = snapshot.platforms[i].heldCount;
+		current_[slots_.platformNoService + i] = snapshot.platforms[i].noServiceCount;
 	}
 	interval.keyframe = current_;
 	intervals_.push_back(std::move(interval));
@@ -536,6 +541,7 @@ void GuiReplayHistory::addChanges(const GuiSimulationSnapshot& snapshot) {
 		}
 		putValue(slots_.platformCount + i, snapshot.platforms[i].passengerCount);
 		putValue(slots_.platformHeld + i, snapshot.platforms[i].heldCount);
+		putValue(slots_.platformNoService + i, snapshot.platforms[i].noServiceCount);
 		std::vector<std::uint32_t>& counts = currentDestinations_[i];
 		if (!sameDestinations(snapshot.platforms[i].destinations, counts)) {
 			internDestinations(snapshot.platforms[i].destinations, counts);
@@ -671,6 +677,7 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		GuiPlatformState& platform = snapshot->platforms[i];
 		platform.passengerCount = values[slots_.platformCount + i];
 		platform.heldCount = values[slots_.platformHeld + i];
+		platform.noServiceCount = values[slots_.platformNoService + i];
 		const auto counts = static_cast<std::size_t>(values[slots_.platformDestinations + i]);
 		const std::size_t countsFrom = counts == 0 ? 0 : interval.destinationEnds[counts - 1];
 		for (std::size_t k = countsFrom; k < interval.destinationEnds[counts]; k += 2)
@@ -679,7 +686,7 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		platform.passengers.reserve((to - from) / kStringsPerEntry);
 		for (std::size_t k = from; k < to; k += kStringsPerEntry) {
 			const std::uint32_t* at = &interval.platformEntries[k];
-			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]]});
+			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], at[6] != 0});
 		}
 	}
 

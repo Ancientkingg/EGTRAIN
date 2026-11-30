@@ -33,7 +33,9 @@ struct WaitingAtPlatform {
 /// - the journeys that are about to start, by start time;
 /// - the passengers on board, by train and arrival station;
 /// - the passengers waiting at each platform, by train, in the order in which they board: by the time from which they wait and
-///   then by their place in the passenger list.
+///   then by their place in the passenger list;
+/// - the passengers waiting at each platform with no train to their destination (Passenger::waitsWithoutService), who wait for no
+///   train and are counted and listed with the others.
 /// Passengers are named by their place in the list. The flow reads the state of the passengers when it is built and follows the
 /// changes that the passenger step makes. A change made by other code needs build() again. A train only meets the passengers
 /// who wait for it, each at its own place in the queue.
@@ -93,6 +95,13 @@ public:
 	std::vector<int> platformsWithHeld() const;
 	/// The station ID and platform ID of platform key `platform`.
 	const std::pair<std::string, std::string>& platformIdOf(int platform) const { return platformIds_[static_cast<std::size_t>(platform)]; }
+	/// The number of passengers waiting at the platform now with no train to their destination; waitingCount counts them too.
+	int noServiceCount(const std::string& stationId, const std::string& platformId) const;
+	/// The places of the passengers who wait with no train to their destination, on a platform or held at its entrance, in list order.
+	std::vector<int> waitingWithoutService() const;
+	/// The places of the passengers who wait at the station with no train to their destination, on any of its platforms or held at
+	/// their entrance, in list order.
+	std::vector<int> waitingWithoutServiceAt(const std::string& stationId) const;
 	/// The number that the flow gives the platform, or -1 when nobody ever waited there.
 	int platformNumber(const std::string& stationId, const std::string& platformId) const { return findPlatformKey(stationId, platformId); }
 	/// The number that the flow gives the train, or -1 when nobody ever waited for it or was on it.
@@ -139,6 +148,7 @@ private:
 		std::vector<Waiter> waiters;		// waiting only
 		bool refused = false;				// waiting only: refused boarding the train that the passenger waits for
 		int destination = -1;				// waiting only: number of the arrival station of the journey, -1 for none
+		bool noService = false;				// waiting only: waits with no train to the destination, in PlatformQueues::noService
 		std::list<int>::iterator heldEntry; // held only: entry in PlatformQueues::held
 	};
 	struct TrainQueue {
@@ -151,7 +161,9 @@ private:
 		std::map<int, int> byDestination; // station number to the entries of the waiting passengers going there
 		bool dirty = false;
 		std::unordered_map<int, TrainQueue> byTrain;
-		std::list<int> held; // passenger positions held at the entrance in FIFO order
+		std::list<int> held;		// passenger positions held at the entrance in FIFO order
+		std::set<Waiter> noService; // the passengers who wait with no train to their destination
+		int noServiceCount = 0;
 	};
 	struct JourneyStart {
 		double due;
@@ -166,6 +178,9 @@ private:
 	int destinationOf(const Passenger& passenger);
 	void unregister(int position);
 	void registerState(int position);
+	void registerWithoutService(int position, Registration& registration, PlatformQueues& queue);
+	/// Adds a held passenger to noService_ while its journey waits with no train to the destination, and removes it otherwise.
+	void followHeldWithoutService(int position);
 	void markDirty(int platform);
 	void scheduleJourneyStart(int position);
 	WaitingAtPlatform listFor(int platform, std::size_t limit = SIZE_MAX) const;
@@ -186,6 +201,7 @@ private:
 	std::deque<PlatformQueues> queues_;
 	int totalHeld_ = 0;
 	std::unordered_map<std::uint64_t, std::vector<int>> onBoard_;
+	std::set<int> noService_; // the places of the passengers who wait with no train to their destination, held ones too
 	std::vector<int> dirtyPlatforms_;
 
 	const std::list<StationPlatform>* platformsSource_ = nullptr;

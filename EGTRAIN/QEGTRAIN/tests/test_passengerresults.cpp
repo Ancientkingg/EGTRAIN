@@ -210,8 +210,9 @@ void TestPassengerResults::leftBehindPassengerIsCountedOncePerCall() {
 	for (int t = 100; t < 103; ++t)
 		runStep(run, t);
 	QCOMPARE(run.stopCalls.at(0, 0).leftBehind, 1);
-	// Without another train the passenger who was left behind finds no route and leaves.
-	QCOMPARE(run.passengers.front().Journeys.front().Outcome, JourneyOutcome::NoRoute);
+	// Without another train the passenger who was left behind finds no route and waits with no train, so later calls do not
+	// leave it behind again.
+	QVERIFY(run.passengers.front().waitsWithoutService());
 
 	// The train leaves A, calls at B and comes back to A, still full. The passenger who starts now waits for it and is left behind.
 	Train& later = run.trains[0];
@@ -341,6 +342,7 @@ void TestPassengerResults::summaryAveragesCompletedJourneysOnly() {
 	Journey lost = completedJourney("B", "A", 0, 0, 0);
 	lost.IsJourneyCompleted = false;
 	lost.Outcome = JourneyOutcome::NoRoute;
+	lost.NoServiceWaited = 600;
 	Journey pending = completedJourney("A", "B", 0, 0, 0);
 	pending.IsJourneyCompleted = false;
 	pending.Outcome = JourneyOutcome::InProgress;
@@ -353,9 +355,9 @@ void TestPassengerResults::summaryAveragesCompletedJourneysOnly() {
 
 	const std::vector<std::string> lines = linesOf(originDestinationSummaryText(passengers));
 	QCOMPARE(lines.size(), std::size_t(3));
-	QCOMPARE(lines[0], std::string("Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay"));
-	QCOMPARE(lines[1], std::string("A\tB\t3\t2\t0\t15.000\t20\t350.000\t-5.000"));
-	QCOMPARE(lines[2], std::string("B\tA\t1\t0\t1\t-\t-\t-\t-"));
+	QCOMPARE(lines[0], std::string("Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait"));
+	QCOMPARE(lines[1], std::string("A\tB\t3\t2\t0\t15.000\t20\t350.000\t-5.000\t0\t-"));
+	QCOMPARE(lines[2], std::string("B\tA\t1\t0\t1\t-\t-\t-\t-\t600\t600.000"));
 }
 
 void TestPassengerResults::journeyRowListsRiddenLegs() {
@@ -389,7 +391,7 @@ void TestPassengerResults::runWithoutPassengersWritesOnlyHeaders() {
 	PassengerStepScope scope(run);
 	const std::string journeysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\n";
 	const std::string stopsHeader = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor\n";
-	const std::string summaryHeader = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\n";
+	const std::string summaryHeader = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n";
 	QCOMPARE(passengerJourneysText(run.passengers), journeysHeader);
 	QCOMPARE(stationStopsText(run), stopsHeader);
 	QCOMPARE(originDestinationSummaryText(run.passengers), summaryHeader);

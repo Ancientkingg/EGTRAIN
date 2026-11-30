@@ -161,6 +161,6 @@ file StationStops.txt Q3-1 B Platform_4 26219 26279 2 0 0 2 300 0.007
 file StationStops.txt Q3-1 C C.platform.1 26552 26612 0 2 0 0 300 0.000
 file StationStops.txt Q4-1 B Platform_4 26219 26301 0 0 0 0 300 0.000
 file StationStops.txt Q4-1 C C.platform.1 26574 26634 0 0 0 0 300 0.000
-file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay
-file ODSummary.txt B C 1 1 0 39.000 39 372.000 -198.000
-file ODSummary.txt P C 1 1 0 467.000 467 1202.000 -98.000
+file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay NoRouteWait MeanNoRouteWait
+file ODSummary.txt B C 1 1 0 39.000 39 372.000 -198.000 0 -
+file ODSummary.txt P C 1 1 0 467.000 467 1202.000 -98.000 0 -

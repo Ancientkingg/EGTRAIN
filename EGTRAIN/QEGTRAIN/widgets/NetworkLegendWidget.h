@@ -13,7 +13,8 @@ enum class NetworkLegendEntryKind { Track, ///< A line in the colour and style o
 	Train,								   ///< A train body in its fill and outline.
 	Station,							   ///< The mark of a station class.
 	Signal,								   ///< A signal head.
-	Passenger };						   ///< A passenger figure beside a platform gauge.
+	Passenger,							   ///< A passenger figure beside a platform gauge.
+	NoServicePassenger };				   ///< The figure of a passenger who waits with no train to its destination.
 
 /// How a signal row draws its head: a lit lamp, an empty ring or a crossed lamp.
 enum class NetworkLegendSignalLook { Lamp, ///< A lamp filled with color, with the mark of signalCue.
@@ -57,7 +58,7 @@ struct NetworkLegendContent {
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.
 	QVector<StationVisual> stationVisuals; ///< One row per station class that occurs.
 	bool hasSignals = false;			   ///< Adds the rows of the stop, caution, proceed, unavailable and failed signal.
-	bool hasPassengers = false;			   ///< Adds the passenger count row.
+	bool hasPassengers = false;			   ///< Adds the passenger count row and the row of passengers with no train.
 };
 
 class QToolButton;

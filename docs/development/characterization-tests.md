@@ -95,8 +95,11 @@ A case is a scenario, a set of services and a level. The case table is in
 | `border-0-3-fwd`, `border-0-3-rev` | the same trains with level 0 from A to 8 km and level 3 from 8 km to C |
 | `border-0-1-fwd` | trains `F1` and `F2` with level 0 from A to 8 km and level 1 from 8 km to C |
 | `border-0-2-near-fwd`, `border-0-1-near-fwd` | trains `F1` and `F2` with level 0 from A to 4 km and level 2 or level 1 from 4 km to C, so that the head of a train in `2-B0` has the level 0 sections `1-B0` and `0-B0` behind it |
-| `pax-board-gui0`, `pax-board-gui1`, `pax-full-gui0`, `pax-full-gui1` | `Q1` boards passengers at P, including ties and an entry during the stop; a later entry stays at P. Full cases cut ties with three seats at P and B; alighting at B frees seats before boarding |
+| `pax-board-gui0`, `pax-board-gui1`, `pax-full-gui0`, `pax-full-gui1` | `Q1` boards passengers at P, including ties and an entry during the stop; a later entry stays at P. Full cases cut ties with three seats at P and B; alighting at B frees seats before boarding. The passengers who find no route (`b6`, and `f3`, `f5` and `f8` in the full cases) wait on their platform with no train until the run ends |
 | `pax-transfer-gui0`, `pax-transfer-gui1` | `Q1` connects to `Q2` on the same platform and to `Q3` on another label; a passenger also starts a second journey on `Q3` |
+| `pax-live-noroute` | no train runs from C to A, and `Q1` has left P when `n2` (P to B) appears; with `passenger_no_route_wait_seconds` at 0 both passengers leave at once with the outcome `no_route`, as before passengers could wait |
+| `pax-noroute-wait` | the passengers of `pax-live-noroute` with a wait of 300 s: `n1` waits at C and `n2` on the platform of P where `Q1` called, both with no train, and each leaves with `no_route` after 300 s, which counts as waiting time and in the `NoRouteWait` columns of `ODSummary.txt` |
+| `pax-noroute-opens` | `Q1` ends at B and runs at 10 km/h from 100 s to 250 s on its way to P, so it is predicted at B after `Q2` has left; `r1` (P to C) appears at 150 s, finds no route and waits with no train; when the limit ends at 250 s `Q1` is not late and its prediction is the timetable again, so `r1` plans again, rides `Q1` to B and changes to `Q2`; the 100 s with no train count as waiting time and the journey as planned again |
 | `pax-live-slowed` | a breakdown caps `Q1` at 40 km/h from 130 s, so passengers plan it on predicted times; `s1` (P to C) rides `Q1` to B and changes there to `Q2`, which reaches C first, `s2` (P to B) stays on `Q1`, and `s3` comes to B while `Q1` stands there and takes `Q2` |
 | `pax-live-breakdown` | a breakdown holds `Q1` at P from 250 s to 1300 s; `b1` (B to C) appears at 600 s and waits for `Q1`, and at 761 s, when `Q1` is more than the late threshold of 300 s late, it is predicted at C more than the margin of 60 s after `Q2`, which stands at B, so `b1` takes `Q2`; the journey counts as planned again and its delay is measured against the arrival of `Q1` |
 | `pax-live-late` | `Q1` is held at P until 790 s, at most 330 s late, and `Q4` stands at B from 671 s on the platform of `Q1`; `l1` (B to C) waits for `Q1` and plans again from 761 s, but `Q4` reaches C at most 30 s before `Q1` is predicted there, within the margin of 60 s, so `l1` keeps waiting and rides `Q1`, which reaches C before `Q4` |
@@ -105,7 +108,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-breakdown-terminate` | a breakdown with `terminate_at_destination` holds `Q1` at B from 700 s to 1100 s; `Q1` still runs to C, where its run is marked as ended, `e1` (P to C) stays on board, and `e2` appears at B during the hold and boards `Q1`, which is predicted to leave at once |
 | `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 800 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
 | `pax-cancel-from-b` | a measure cancels `Q1` from B at 500 s, while it runs from P to B; `Q1` dwells at B from 622 s and leaves the network there at 683 s. `x2` (B to C) waits for `Q1` and boards `Q2`, which stands at B, when the measure takes effect; `x3` appears at B while `Q1` dwells there and takes `Q2` at once; `x1` (P to C) is set down at B when `Q1` leaves and takes `Q2`; `x4` (P to B) rides `Q1` as planned |
-| `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, and `z2` (B to C) takes `Q2` instead of `Q1` |
+| `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, so it waits on `P.platform.1` with no train until the end of the run, and `z2` (B to C) takes `Q2` instead of `Q1` |
 | `pax-platform-limit` | station `P` has a small platform of capacity 2 (3 m by 2 m) with `passenger_platform_capacity_limit` on; five passengers (`h1` to `h5`, P to B) appear before `Q1` arrives, so `h1` and `h2` enter the platform while `h3` to `h5` wait at the station entrance in FIFO order and are admitted as room opens while `Q1` boards |
 | `pax-hold-connection` | `pax-live-missed` with `connection_holding` on for one passenger and up to 300 s: `Q1` reaches B at 954 s and `t1` walks to `Platform_4` until 1045 s, so `Q3`, due to leave at 961 s, holds the connection, `t1` boards it at 1045 s and `Q3` leaves at 1046 s after a hold of 85 s. `Q3` reaches C 85 s later than in `pax-live-missed`, and `t1` misses no connection |
 | `pax-hold-late-feeder` | as `pax-hold-connection`, with `Q1` held at P until 800 s, so that it is still on its way to B when `Q3` is due to leave: `Q3` holds for it from 961 s on its predicted arrival, `Q1` reaches B at 1016 s, `t1` boards `Q3` at 1107 s and `Q3` leaves at 1108 s after a hold of 147 s |
@@ -336,9 +339,12 @@ one fact: some key words, then `name=value` fields.
 - `pax <id> state`: changes in network membership, status, active journey and trip,
   waiting station and platform, awaited and boarded trains, and arrival station.
 - `gui_platform <station> <platform>`: changes in the ordered passenger IDs sent
-  to the window; `-` means empty.
+  to the window; `-` means empty. `count` follows when the number of waiting
+  passengers differs from the list, and `no_service` when some of them wait with
+  no train to their destination.
 - `gui_passenger <id>`: changes in status, waiting platform, next train and next
-  destination sent to the window.
+  destination sent to the window, and `no_service=1` while the passenger waits
+  with no train.
 - `onboard <train>`: changes in onboard count and capacity sent to the window.
 - `journey <passenger> <journey>` and `trip <passenger> <trip>`: final start and
   completion flags, actual times and arrival delay, plus walking and waiting
@@ -357,7 +363,9 @@ event sequence of chosen passengers of the passenger cases, through a refusal,
 a missed train and a missed connection, a change of trains, a switch to an
 earlier plan, a breakdown, a breakdown that ends the run at a station, a
 cancelled service, a wait at the entrance of a full platform, a journey without
-a route and a held connection. Two cases run only
+a route that leaves at once, a wait with no train that ends when the passenger
+gives up (`pax-noroute-wait`), one that ends when a route opens
+(`pax-noroute-opens`) and a held connection. Two cases run only
 there, without a golden file: `pax-hold-late-threshold` is `pax-hold-connection`
 with a late threshold of 60 s, which `Q3` passes while `t1` still walks to it,
 and `pax-hold-late-train` has a late threshold of 30 s and `Q1` held at P until

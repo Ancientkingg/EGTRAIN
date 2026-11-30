@@ -31,12 +31,17 @@ Journey* activeJourneyOf(Passenger& p) {
 }
 
 // Calls emit(departureTime) for each trip that the waiting passenger waits for: the active trip of each journey with the ID of the
-// active journey. It is the time from which the passenger waits for the train of the trip.
+// active journey. It is the time from which the passenger waits for the train of the trip. For a journey that waits with no train
+// to the destination it is the start of that wait.
 template <class Emit>
 void forEachWaitingTrip(const Passenger& p, Emit&& emit) {
 	for (const Journey& journey : p.Journeys) {
 		if (journey.ID != p.current_JourneyID)
 			continue;
+		if (journey.waitsWithoutService()) {
+			emit(static_cast<double>(journey.NoServiceSince));
+			continue;
+		}
 		const auto activetrip = std::find_if(journey.Trips.begin(), journey.Trips.end(),
 			[&p](const Trip& trip) { return trip.TripID == p.current_TripID; });
 		if (activetrip != journey.Trips.end())
@@ -149,8 +154,12 @@ void PassengerFlow::registerState(int position) {
 	if (isWaitingOnPlatform(p)) {
 		registration.kind = Kind::Waiting;
 		registration.first = platformKey(p.Current_WaitingStationID, p.Current_WaitingStationPlatformID);
-		registration.second = idOf(p.Current_Train_To_Wait);
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
+		if (p.waitsWithoutService()) {
+			registerWithoutService(position, registration, queue);
+			return;
+		}
+		registration.second = idOf(p.Current_Train_To_Wait);
 		const auto known = queue.byTrain.find(registration.second);
 		registration.refused = p.TrainThatRefusedBoarding == p.Current_Train_To_Wait
 			&& p.StopThatRefusedBoarding == (known == queue.byTrain.end() ? -1 : known->second.call);
@@ -180,8 +189,26 @@ void PassengerFlow::registerState(int position) {
 		queue.held.push_back(position);
 		registration.heldEntry = std::prev(queue.held.end());
 		++totalHeld_;
+		followHeldWithoutService(position);
 		markDirty(registration.first);
 	}
+}
+
+void PassengerFlow::registerWithoutService(int position, Registration& registration, PlatformQueues& queue) {
+	const Passenger& p = *passengers_[static_cast<std::size_t>(position)];
+	registration.noService = true;
+	registration.destination = destinationOf(p);
+	int leg = 0;
+	forEachWaitingTrip(p, [&](double since) {
+		registration.waiters.push_back({since, position, leg++});
+		queue.noService.insert(registration.waiters.back());
+	});
+	queue.count++;
+	queue.noServiceCount++;
+	if (registration.destination >= 0 && !registration.waiters.empty())
+		queue.byDestination[registration.destination] += static_cast<int>(registration.waiters.size());
+	noService_.insert(position);
+	markDirty(registration.first);
 }
 
 void PassengerFlow::unregister(int position) {
@@ -194,6 +221,15 @@ void PassengerFlow::unregister(int position) {
 			going->second -= static_cast<int>(registration.waiters.size());
 			if (going->second <= 0)
 				queue.byDestination.erase(going);
+		}
+		if (registration.noService) {
+			for (const Waiter& waiter : registration.waiters)
+				queue.noService.erase(waiter);
+			queue.noServiceCount--;
+			noService_.erase(position);
+			markDirty(registration.first);
+			registration = Registration();
+			return;
 		}
 		// A passenger whose journey has no trip for the train is counted on the platform but has no place in a queue.
 		const auto waiting = queue.byTrain.find(registration.second);
@@ -213,6 +249,7 @@ void PassengerFlow::unregister(int position) {
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
 		queue.held.erase(registration.heldEntry);
 		--totalHeld_;
+		noService_.erase(position);
 		markDirty(registration.first);
 	}
 	registration = Registration();
@@ -283,6 +320,16 @@ void PassengerFlow::updateHeldTrain(int position) {
 	if (registration.kind != Kind::Held)
 		return;
 	registration.second = idOf(p.Current_Train_To_Wait);
+	followHeldWithoutService(position);
+}
+
+void PassengerFlow::followHeldWithoutService(int position) {
+	// A held passenger with no train to the destination waits at the entrance; it plans again and gives up like those on the platform.
+	const Journey* const journey = activeJourneyOf(*passengers_[static_cast<std::size_t>(position)]);
+	if (journey != nullptr && journey->waitsWithoutService())
+		noService_.insert(position);
+	else
+		noService_.erase(position);
 }
 
 std::vector<int> PassengerFlow::platformsWithHeld() const {
@@ -293,6 +340,31 @@ std::vector<int> PassengerFlow::platformsWithHeld() const {
 		if (!queues_[i].held.empty())
 			result.push_back(static_cast<int>(i));
 	return result;
+}
+
+int PassengerFlow::noServiceCount(const string& stationId, const string& platformId) const {
+	const int key = findPlatformKey(stationId, platformId);
+	return key < 0 ? 0 : queues_[static_cast<std::size_t>(key)].noServiceCount;
+}
+
+std::vector<int> PassengerFlow::waitingWithoutService() const {
+	return std::vector<int>(noService_.begin(), noService_.end());
+}
+
+std::vector<int> PassengerFlow::waitingWithoutServiceAt(const string& stationId) const {
+	std::vector<int> positions;
+	for (std::size_t i = 0; i < queues_.size(); ++i) {
+		if (platformIds_[i].first != stationId)
+			continue;
+		for (const Waiter& waiter : queues_[i].noService)
+			positions.push_back(waiter.position);
+		for (const int position : queues_[i].held)
+			if (noService_.count(position) > 0)
+				positions.push_back(position);
+	}
+	std::sort(positions.begin(), positions.end());
+	positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
+	return positions;
 }
 
 std::optional<PassengerFlow::Waiter> PassengerFlow::nextWaiter(int platform, int train, const std::optional<Waiter>& after, bool onlyNotRefused) const {
@@ -418,11 +490,13 @@ WaitingAtPlatform PassengerFlow::listFor(int platform, std::size_t limit) const 
 	waiting.count = queue.count;
 	// The first `limit` of all are among the first `limit` of each train.
 	std::vector<Waiter> everyone;
-	for (const auto& train : queue.byTrain) {
-		const std::set<Waiter>& line = train.second.all;
+	const auto takeFirst = [&everyone, limit](const std::set<Waiter>& line) {
 		const std::size_t take = std::min(limit, line.size());
 		everyone.insert(everyone.end(), line.begin(), std::next(line.begin(), static_cast<std::ptrdiff_t>(take)));
-	}
+	};
+	for (const auto& train : queue.byTrain)
+		takeFirst(train.second.all);
+	takeFirst(queue.noService);
 	std::sort(everyone.begin(), everyone.end());
 	if (everyone.size() > limit)
 		everyone.resize(limit);

@@ -116,6 +116,7 @@ private slots:
 	void editsPassengerTransfers();
 	void editsPassengerWalkingTime();
 	void editsPassengerLateThreshold();
+	void editsPassengerNoRouteWait();
 	void editsVirtualCouplingNumbers();
 	void editsVirtualCouplingServices();
 	void keepsRenamedCouplingService_data();
@@ -249,6 +250,20 @@ void TestCaseSettingsPanel::editsPassengerLateThreshold() {
 	QCOMPARE(f.document.revision(), revision + 1);
 	typeAndLeave(f.panel.nameEdit(), "Renamed");
 	QCOMPARE(f.document.model().settings.passengerLateThresholdSeconds, 600);
+}
+
+// The wait of a passenger with no train is shown with its default, edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerNoRouteWait() {
+	SceneModel scene = caseScene("Case N", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.noRouteWaitEdit()->value(), kDefaultPassengerNoRouteWaitSeconds);
+	QCOMPARE(f.panel.noRouteWaitEdit()->maximum(), kMaxPassengerNoRouteWaitSeconds);
+	const quint64 revision = f.document.revision();
+	f.panel.noRouteWaitEdit()->setValue(0);
+	QCOMPARE(f.document.model().settings.passengerNoRouteWaitSeconds, 0);
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerNoRouteWaitSeconds, 0);
 }
 
 // A case with the services F1, F2 and F3.

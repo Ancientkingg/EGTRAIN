@@ -150,6 +150,15 @@ int platformNumber(const string& platformId) {
 	return fitsInt ? static_cast<int>(value) : 0;
 }
 
+bool Passenger::waitsWithoutService() const {
+	if (!IsIntheNetwork || CurrentStatus != PassengerStatus::OnPlatform)
+		return false;
+	for (const Journey& journey : Journeys)
+		if (journey.ID == current_JourneyID && !journey.isFinished())
+			return journey.waitsWithoutService();
+	return false;
+}
+
 // When using this function it is necessary that the list of passengers is ordered by entrance time on the network, i.e. by the starting time of the currently selected journey
 
 void Passenger::checkJourneyStart(int t) {

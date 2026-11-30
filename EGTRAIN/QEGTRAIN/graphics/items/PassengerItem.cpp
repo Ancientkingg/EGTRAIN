@@ -51,3 +51,28 @@ QPixmap PassengerItem::figure(PlatformCrowding crowding) {
 	painter.drawEllipse(QPointF(FigureWidth / 2.0, 8.0), 6.5, 6.5);
 	return pixmap;
 }
+
+QColor PassengerItem::noServiceColour() {
+	return QColor(0x8a, 0x94, 0x9e);
+}
+
+QPixmap PassengerItem::noServiceFigure() {
+	constexpr qreal ratio = 4.0;
+	QPixmap pixmap(QSize(qRound(FigureWidth * ratio), qRound(FigureHeight * ratio)));
+	pixmap.setDevicePixelRatio(ratio);
+	pixmap.fill(Qt::transparent);
+	QPainter painter(&pixmap);
+	painter.setRenderHint(QPainter::Antialiasing);
+	painter.setPen(QPen(ink(), 1.2));
+	painter.setBrush(noServiceColour());
+	painter.drawRoundedRect(QRectF(3.0, 16.0, FigureWidth - 6.0, FigureHeight - 17.0), 7.0, 7.0);
+	painter.drawEllipse(QPointF(FigureWidth / 2.0, 8.0), 6.5, 6.5);
+	// a no-entry mark: a red disc with a white bar, over the upper right of the body
+	const QPointF centre(FigureWidth - 6.0, 19.0);
+	painter.setPen(QPen(ink(), 1.0));
+	painter.setBrush(QColor(0xe5, 0x53, 0x4b));
+	painter.drawEllipse(centre, 5.5, 5.5);
+	painter.setPen(QPen(Qt::white, 2.0, Qt::SolidLine, Qt::FlatCap));
+	painter.drawLine(QLineF(centre.x() - 3.0, centre.y(), centre.x() + 3.0, centre.y()));
+	return pixmap;
+}

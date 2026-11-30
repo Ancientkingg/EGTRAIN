@@ -53,8 +53,8 @@ inline auto fields(const GuiSectionState& v) {
 
 /// The fields of a passenger, in declaration order.
 inline auto fields(const GuiPassengerState& v) {
-	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination] = v;
-	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination);
+	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, noService] = v;
+	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, noService);
 }
 
 /// Every field of the two passengers is equal.
@@ -75,8 +75,8 @@ inline bool operator==(const GuiDestinationCount& a, const GuiDestinationCount& 
 
 /// The fields of a platform, in declaration order.
 inline auto fields(const GuiPlatformState& v) {
-	const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, passengers, destinations] = v;
-	return std::make_tuple(stationId, platformId, maxVolume, passengerCount, heldCount, passengers, destinations);
+	const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, noServiceCount, passengers, destinations] = v;
+	return std::make_tuple(stationId, platformId, maxVolume, passengerCount, heldCount, noServiceCount, passengers, destinations);
 }
 
 /// The fields of a virtual coupling message, in declaration order.
@@ -123,9 +123,11 @@ inline const std::array<const char*, 21> trainNames{"index", "id", "type", "desc
 	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
 inline const std::array<const char*, 5> signalNames{"sectionId", "code", "reversedDirection", "level", "failed"};
 inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "blocked"};
-inline const std::array<const char*, 7> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "passengers", "destinations"};
+inline const std::array<const char*, 8> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "noServiceCount", "passengers",
+	"destinations"};
 inline const std::array<const char*, 2> destinationNames{"destination", "count"};
-inline const std::array<const char*, 6> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination"};
+inline const std::array<const char*, 7> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
+	"noService"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
 inline const std::array<const char*, 4> trackClosureNames{"id", "startSeconds", "endSeconds", "sections"};
 

@@ -721,6 +721,8 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_walking_seconds_per_platform"] = scene.settings.passengerWalkingSecondsPerPlatform;
 	if (scene.settings.passengerLateThresholdSeconds != kDefaultPassengerLateThresholdSeconds)
 		settings["passenger_late_threshold_seconds"] = scene.settings.passengerLateThresholdSeconds;
+	if (scene.settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds)
+		settings["passenger_no_route_wait_seconds"] = scene.settings.passengerNoRouteWaitSeconds;
 	if (scene.settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals)
 		settings["passenger_demand_arrivals"] = scene.settings.passengerDemandArrivals;
 	if (scene.settings.passengerPlatformCapacityLimit)

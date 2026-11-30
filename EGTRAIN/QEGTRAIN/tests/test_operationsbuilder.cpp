@@ -6685,10 +6685,10 @@ void TestOperationsBuilder::rollingStockMessages() {
 		defaultRun().settings.PAX_GUI = true;
 		defaultRun().settings.startingSimulationTime = 0;
 		passengerStep(defaultRun(), 10);
-		// There is no other train, so the passenger who was refused finds no route.
+		// There is no other train, so the passenger who was refused finds no route and waits on the platform.
 		shows(capture.take(),
 			{{Category::SimPax, Level::Info, "Passenger Pax2 could not board train T1 as it was full\n"},
-				{Category::SimPax, Level::Info, "Passenger Pax2 found no route from S1 to S2 for journey Pax2.j\n"}},
+				{Category::SimPax, Level::Info, "Passenger Pax2 found no route from S1 to S2 for journey Pax2.j and waits on P1\n"}},
 			"a passenger who waits for a train that is full");
 		if (QTest::currentTestFailed())
 			return;

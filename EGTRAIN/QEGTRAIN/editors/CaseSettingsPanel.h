@@ -64,6 +64,8 @@ public:
 	QSpinBox* walkingSecondsEdit() const { return m_walkingSecondsEdit; }
 	/// The field of the delay in seconds up to which passengers plan on the planned times of a train, 0 to 3600.
 	QSpinBox* lateThresholdEdit() const { return m_lateThresholdEdit; }
+	/// The field of the seconds that a passenger with no train to its destination waits before it leaves, 0 to 86400.
+	QSpinBox* noRouteWaitEdit() const { return m_noRouteWaitEdit; }
 	/// The field of the virtual coupling distance in metres, 1 to 500.
 	QDoubleSpinBox* couplingDistanceEdit() const { return m_couplingDistanceEdit; }
 	/// The field of the virtual coupling speed tolerance in m/s, 0.01 to 10.
@@ -113,6 +115,7 @@ private:
 	QSpinBox* m_maxTransfersEdit = nullptr;
 	QSpinBox* m_walkingSecondsEdit = nullptr;
 	QSpinBox* m_lateThresholdEdit = nullptr;
+	QSpinBox* m_noRouteWaitEdit = nullptr;
 	QDoubleSpinBox* m_couplingDistanceEdit = nullptr;
 	QDoubleSpinBox* m_couplingSpeedToleranceEdit = nullptr;
 	QDoubleSpinBox* m_authorityMarginEdit = nullptr;

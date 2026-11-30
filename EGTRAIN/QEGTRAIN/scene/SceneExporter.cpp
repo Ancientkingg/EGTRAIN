@@ -676,6 +676,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.passengerMaxTransfers != kDefaultPassengerMaxTransfers
 		|| settings.passengerWalkingSecondsPerPlatform != kDefaultPassengerWalkingSeconds
 		|| settings.passengerLateThresholdSeconds != kDefaultPassengerLateThresholdSeconds
+		|| settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds
 		|| settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals
 		|| settings.passengerPlatformCapacityLimit
 		|| settings.passengerHistory != kDefaultPassengerHistory || settings.connectionHolding
@@ -685,7 +686,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, demand arrivals, platform capacity limit, passenger history and dwell model settings, connection holding, "
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history and dwell model settings, connection holding, "
 					"the virtual coupling settings and the margin of the ends of authority in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";

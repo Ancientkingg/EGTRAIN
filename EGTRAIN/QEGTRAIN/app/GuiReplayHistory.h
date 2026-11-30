@@ -179,8 +179,9 @@ private:
 		// List number k holds [ends[k - 1], ends[k]) of the values, from 0 for k = 0.
 		std::vector<GuiOccupiedArc> arcs;
 		std::vector<std::uint32_t> arcEnds;
-		// The passengers that the platforms list, five string numbers each: id, status, waiting platform, next train, next
-		// destination. List number k holds the entries [ends[k - 1], ends[k]) of the values, counted in values.
+		// The passengers that the platforms list, seven values each: the string numbers of id, status, waiting platform, next
+		// train, next destination and final destination, and 1 when the passenger waits with no train, else 0. List number k
+		// holds the entries [ends[k - 1], ends[k]) of the values, counted in values.
 		std::vector<std::uint32_t> platformEntries;
 		std::vector<std::uint32_t> platformEnds;
 		// The destinations that the platforms list, two values each: string number and count. List number k holds the values
@@ -193,7 +194,8 @@ private:
 	// First slot of each group of values, in the order of the layout.
 	struct Slots {
 		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainArcs = 0,
-					trainHold = 0, platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, total = 0;
+					trainHold = 0, platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformNoService = 0,
+					total = 0;
 	};
 
 	static bool sameCounts(const Layout& layout, const GuiSimulationSnapshot& snapshot);

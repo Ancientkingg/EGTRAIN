@@ -82,7 +82,9 @@ public:
 enum class JourneyOutcome {
 	InProgress, ///< Not started, or on its way.
 	Completed,	///< The passenger reached the destination.
-	NoRoute		///< No train could take the passenger to the destination, so the passenger left the network where it was.
+	/// No train could take the passenger to the destination, so the passenger left the network where it was, at once or after
+	/// waiting for one (SimulationRun::settings.passengerNoRouteWaitSeconds).
+	NoRoute
 };
 
 /// The name of an outcome as the observations and logs write it: "in_progress", "completed" or "no_route".
@@ -151,6 +153,15 @@ public:
 	/// Planned arrival of the first plan of the journey: the last given leg, or the last leg of the first plan of the run. -9999
 	/// until set; it is set once and a later plan does not change it.
 	int FirstPlanArrival = -9999;
+	/// When the passenger began to wait on a platform with no train to the destination, in seconds since midnight; -9999 while it
+	/// does not wait so. The journey stays in progress during the wait (PassengerJourneys.h).
+	int NoServiceSince = -9999;
+	/// Seconds that the passenger waited with no train to the destination during the journey, counted when each such wait ends:
+	/// when a route is found or the passenger gives up.
+	int NoServiceWaited = 0;
+
+	/// True while the passenger waits with no train to the destination.
+	bool waitsWithoutService() const { return NoServiceSince != -9999; }
 
 	/// The arrival delay of the journey that has arrived at `actualArrival`, when its last leg was `lastLegDelay` late. A journey
 	/// that was planned again is measured against the arrival of its first plan, so that a replacement train does not move the
@@ -227,6 +238,9 @@ public:
 		IsIntheNetwork = false;
 		TimeExitedTheNetwork = -9999;
 	}
+
+	/// True while the passenger waits on a platform with no train to the destination of its journey (Journey::waitsWithoutService).
+	bool waitsWithoutService() const;
 
 	/// While the passenger is outside the network, starts each uncompleted journey whose drawn departure time has come and
 	/// puts the passenger on the departure platform of its first leg. t is the time in seconds since midnight.

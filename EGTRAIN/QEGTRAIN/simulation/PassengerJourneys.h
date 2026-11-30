@@ -4,9 +4,11 @@
 #include "simulation/PassengerFlow.h"
 #include "simulation/PassengerHistory.h"
 #include "simulation/PassengerRouting.h"
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <tuple>
 #include <unordered_map>
@@ -85,7 +87,7 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// the scene. A passenger plans again from the station where it is when it misses its train (the train left, or cannot call
 /// there any more), when the train is full, when the train ends its service before the stop where the passenger leaves it, when a
 /// dispatching measure ends the run of the train it waits for before the stop where it would leave the train (the plans of the router
-/// then end there too, passenger_routing::TrainState::servedStops), and when the train it waits for, or rides, runs late (below). A journey with no route ends with JourneyOutcome::NoRoute, and the passenger leaves the network at the station it is at.
+/// then end there too, passenger_routing::TrainState::servedStops), and when the train it waits for, or rides, runs late (below).
 /// A missed train after the passenger has ridden a train of the journey is a missed connection (Journey::MissedConnections).
 ///
 /// A passenger who has a plan boards another train that stands at the platform where the passenger waits and reaches the
@@ -117,6 +119,16 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// usual, and nobody looks between stops.
 /// A train that ends its run sets everyone down whatever the prediction.
 ///
+/// A passenger whose journey has no route from the station where it is waits there with no train (Journey::NoServiceSince), on
+/// the platform of the next call of a train that goes on to the destination (noServicePlatform), and counts there like any
+/// waiting passenger. It plans again from that platform whenever the network changes: in a step in which the prediction of a
+/// train changes (trainsWithNewPrediction, including a train that is again on time enough to plan on its timetable), an incident
+/// begins or ends or a dispatching measure ends the run of a train early, all of them in the order of the passenger list, and
+/// when a train arrives at a platform of their station, those of that station; never more than once in a step. A route found then is followed
+/// as a journey planned again. Once the journey has waited SimulationRun::settings.passengerNoRouteWaitSeconds in all with no
+/// train, the journey ends with JourneyOutcome::NoRoute and the passenger leaves the network at the station; with a setting of 0
+/// it does so at once.
+///
 /// The transfers count over the whole journey: a plan from where the passenger is now counts the trains the journey has ridden, so
 /// that the journey has at most passengerMaxTransfers + 1 trains. A passenger who has used them up, such as one set down by a train
 /// that ended its service early, may still take one train. A passenger whose new plan boards the same train at the same platform as
@@ -141,6 +153,7 @@ public:
 	/// The trains whose prediction (predictionSignature) changed since the last call and that are late or slowed now, in the order
 	/// of the trains of the run: the passengers who wait for them, or ride them, have something new to plan on. Brings the states
 	/// of the trains up to date for `t`. settleTrains calls it once a step, so a second caller in the same step gets nothing new.
+	/// Sets predictionsMoved_ when the prediction of any train changed, also to that of a train that is neither late nor slowed.
 	std::vector<int> trainsWithNewPrediction(const SimulationRun& run, int t);
 
 	/// Starts a phase: the next plan sees the trains as they are now.
@@ -162,15 +175,18 @@ public:
 	void replanRefused(SimulationRun& run, Passenger& passenger, const Train& full, int t);
 
 
-	/// The train has just arrived at its stop at `t`: the passengers who wait on its platform for another train board it when it
-	/// reaches their destination without a change no later than their plan does (see the rule above).
+	/// The train has just arrived at its stop at `t`: the passengers who wait at that station with no train, on any platform or held
+	/// at its entrance, plan again, unless all of them or those of the station did in this step, and the passengers who wait on it for another train board it when it reaches their destination
+	/// without a change no later than their plan does (see the rules above).
 	void offerStandingTrain(SimulationRun& run, PassengerFlow& flow, int train, int t);
 
 	/// Settles the trains at the start of the passenger step at `t`: the passengers who wait for a train that has left a stop,
 	/// or cannot call there any more, plan again, and the passengers on a train that ended its service are set down at its last
 	/// stop and plan again from there. The passengers who wait for a train whose run a dispatching measure has just ended early plan
 	/// again when it no longer takes them where their trip goes. Then the passengers who wait for a train whose prediction changed look for an earlier
-	/// plan (see the rule above). The trains whose prediction changed are kept for offerEarlierPlansOnBoard in the same step.
+	/// plan (see the rule above). The trains whose prediction changed are kept for offerEarlierPlansOnBoard in the same step. Last,
+	/// the passengers who wait with no train plan again when a prediction changed, an incident began or ended or a dispatching
+	/// measure was applied, and those who have waited long enough give up.
 	void settleTrains(SimulationRun& run, PassengerFlow& flow, int t);
 
 	/// The train stands at its stop at `t`, after settleTrains of this step and after the passengers whose trip ends there have
@@ -206,7 +222,8 @@ private:
 		std::size_t ridden);
 	/// Plans the rest of the journey after keptTrips trips: with `given` that plan, otherwise the earliest arrival from the station.
 	/// The reason is FirstPlan for the first plan of a journey and why the passenger plans again otherwise; the history records the
-	/// plan with it, and then that the passenger waits for the first train, or that the passenger arrived or gave up.
+	/// plan with it, and then that the passenger waits for the first train or arrived. Without a route the passenger waits with no
+	/// train (waitWithoutService).
 	void planInto(SimulationRun& run, Passenger& passenger, Journey& journey, std::size_t keptTrips, int t, int readyAt, int platformNumber,
 		PassengerEventReason reason, const passenger_routing::Plan* given = nullptr);
 	/// Plans again, for the reason, for a passenger who waits for a train (see planInto).
@@ -285,6 +302,31 @@ private:
 	/// at that stop, and stays on it from there.
 	double tripsArrival(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
 		const std::string& platformId, int passenger, int onBoardAt = -1) const;
+	/// True when an incident of the run began or ended in step t, that is when the incidents that apply (from the start second up
+	/// to the end second; a signal failure or a track closure also in its end second) differ from those of the step of the call before.
+	bool incidentsChanged(const SimulationRun& run, int t);
+	/// The platform of `station` where a passenger with no train to the destination of the journey waits at `t`: that of the
+	/// earliest call from now on, by its planned time, of a train that calls at the destination after it; without one, that of the
+	/// latest such call before now; without any, the first platform of the station in the platforms of the run, else "None".
+	std::string noServicePlatform(const SimulationRun& run, const Journey& journey, const std::string& station, int t) const;
+	/// The journey has no route from the station where the passenger is: the passenger waits there on noServicePlatform with no
+	/// train (Journey::NoServiceSince), or gives up at once when the journey has waited the setting already. The history records
+	/// the wait as Waiting with reason NoRoute and no train. The one place where such a wait begins.
+	void waitWithoutService(SimulationRun& run, Passenger& passenger, Journey& journey, int t);
+	/// The journey ends with JourneyOutcome::NoRoute and the passenger leaves the network where it is; the wait it ends counts in
+	/// Journey::NoServiceWaited and Journey::Waitingtime, and the history records GaveUp with reason NoRoute. The one place where a
+	/// passenger gives up.
+	void giveUpNoRoute(SimulationRun& run, Passenger& passenger, Journey& journey, int t);
+	/// Plans again for a passenger who waits with no train, from its platform now, with the transfers the journey has left. When a
+	/// route is found the wait ends and the journey follows it as a journey planned again (planInto), which the history records as
+	/// Replanned with reason NoRoute: the one place where that happens. True when the passenger took a route; the caller then
+	/// registers the passenger with the flow.
+	bool retryWithoutService(SimulationRun& run, Passenger& passenger, int t);
+	/// retryWithoutService for the passengers at these places, in this order, registering those who took a route.
+	void retryWithoutService(SimulationRun& run, PassengerFlow& flow, const std::vector<int>& positions, int t);
+	/// The passengers who have waited with no train for SimulationRun::settings.passengerNoRouteWaitSeconds in all during their
+	/// journey give up (giveUpNoRoute), in list order.
+	void giveUpWithoutService(SimulationRun& run, PassengerFlow& flow, int t);
 
 	std::unique_ptr<passenger_routing::Router> router_;
 	std::unordered_map<std::string, int> stationIndices_;
@@ -295,6 +337,18 @@ private:
 	std::vector<std::vector<int>> predictions_;
 	/// The trains that trainsWithNewPrediction returned in the settleTrains of this step, in ascending order.
 	std::vector<int> newPredictions_;
+	/// Whether each incident of the run applied at the last call of incidentsChanged.
+	std::vector<char> incidentsActive_;
+	/// The step in which every passenger with no train to the destination planned again; the smallest int before the first.
+	int retriedAt_ = std::numeric_limits<int>::min();
+	/// The stations whose passengers with no train planned again in this step when a train arrived.
+	std::set<std::string> retriedStations_;
+	/// Whether the prediction of any train changed at the last call of trainsWithNewPrediction, to one that passengers plan on or
+	/// back to the timetable.
+	bool predictionsMoved_ = false;
+	/// The earliest time, in seconds since midnight, at which a passenger with no train may give up; giveUpWithoutService looks
+	/// at none of them before it. The smallest int until the first look.
+	int nextGiveUp_ = std::numeric_limits<int>::min();
 	bool statesFresh_ = false;
 	int statesTime_ = 0;
 	/// The searches of this phase by origin station, ready time, platform number and transfers.
