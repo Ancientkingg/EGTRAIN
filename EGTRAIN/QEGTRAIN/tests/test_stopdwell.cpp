@@ -451,11 +451,14 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 		const auto dwellRefusals = std::count_if(events.begin(), events.end(), [](const PassengerEvent& event) {
 			return event.kind == PassengerEventKind::Refused && event.reason == PassengerEventReason::DwellShortened;
 		});
-		return std::make_tuple(stoodSteps, boarded, leftBehind, delta, stopsFile, measures, static_cast<int>(dwellRefusals));
+		// the total of the station on its card
+		const auto totals = defaultRun().stationPlanTotals.find(service.Stations[stop].stationName);
+		const int stationLeftBehind = totals != defaultRun().stationPlanTotals.end() ? totals->second.leftBehind : 0;
+		return std::make_tuple(stoodSteps, boarded, leftBehind, delta, stopsFile, measures, static_cast<int>(dwellRefusals), stationLeftBehind);
 	};
 
 	// Off: full model dwell, all 40 board, no dwell control columns in StationStops.txt.
-	const auto [offDwell, offBoarded, offLeft, offDelta, offStops, offMeasures, offDwellRefusals] = runShortenCase(15.0, 20.0, 120.0, false, 0.0);
+	const auto [offDwell, offBoarded, offLeft, offDelta, offStops, offMeasures, offDwellRefusals, offCard] = runShortenCase(15.0, 20.0, 120.0, false, 0.0);
 	QCOMPARE_GT(offDwell, 35);
 	QCOMPARE(offBoarded, 40);
 	QCOMPARE(offLeft, 0);
@@ -463,9 +466,10 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	QVERIFY(offStops.find("DwellWon") == std::string::npos);
 	QCOMPARE(offMeasures, std::size_t{0});
 	QCOMPARE(offDwellRefusals, 0);
+	QCOMPARE(offCard, 0);
 
 	// On and late (120 s > 60 s), minimum 19.5 s: closes at 20 s, leaves excess passengers behind.
-	const auto [minDwell, minBoarded, minLeft, minDelta, minStops, minMeasures, minDwellRefusals] = runShortenCase(15.0, 19.5, 120.0, true, 0.0);
+	const auto [minDwell, minBoarded, minLeft, minDelta, minStops, minMeasures, minDwellRefusals, minCard] = runShortenCase(15.0, 19.5, 120.0, true, 0.0);
 	QCOMPARE(minDwell, 20);
 	QCOMPARE_GT(minLeft, 0);
 	QCOMPARE(minBoarded + minLeft, 40);
@@ -474,9 +478,11 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	QCOMPARE(minMeasures, std::size_t{1});
 	// Each passenger left behind is refused for the shortened dwell, not for a full train.
 	QCOMPARE(minDwellRefusals, minLeft);
+	// The station card counts each of these refusals once in its total of passengers left behind.
+	QCOMPARE(minCard, minLeft);
 
 	// On and late, scheduled (25) > min (20): closes at max(20, 25) = 25 s.
-	const auto [schedDwell, schedBoarded, schedLeft, schedDelta, schedStops, schedMeasures, schedDwellRefusals] = runShortenCase(25.0, 20.0, 120.0, true, 0.0);
+	const auto [schedDwell, schedBoarded, schedLeft, schedDelta, schedStops, schedMeasures, schedDwellRefusals, schedCard] = runShortenCase(25.0, 20.0, 120.0, true, 0.0);
 	QCOMPARE(schedDwell, 25);
 	QCOMPARE_GT(schedLeft, 0);
 	QCOMPARE(schedBoarded + schedLeft, 40);
@@ -485,7 +491,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	QCOMPARE(schedDwellRefusals, schedLeft);
 
 	// On and at the lateness threshold: does not shorten, all 40 board.
-	const auto [onTimeDwell, onTimeBoarded, onTimeLeft, onTimeDelta, onTimeStops, onTimeMeasures, onTimeDwellRefusals] = runShortenCase(15.0, 20.0, 60.0, true, 0.0);
+	const auto [onTimeDwell, onTimeBoarded, onTimeLeft, onTimeDelta, onTimeStops, onTimeMeasures, onTimeDwellRefusals, onTimeCard] = runShortenCase(15.0, 20.0, 60.0, true, 0.0);
 	QCOMPARE(onTimeDwell, offDwell);
 	QCOMPARE(onTimeBoarded, 40);
 	QCOMPARE(onTimeLeft, 0);
@@ -495,14 +501,14 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 
 	// 120 s late after a hold of 70 s at the stop before: 50 s of the lateness is not its own hold, below the threshold, so the
 	// dwell is not shortened. After a hold of 50 s, 70 s remain and it is.
-	const auto [heldDwell, heldBoarded, heldLeft, heldDelta, heldStops, heldMeasures, heldDwellRefusals] = runShortenCase(15.0, 20.0, 120.0, true, 70.0);
+	const auto [heldDwell, heldBoarded, heldLeft, heldDelta, heldStops, heldMeasures, heldDwellRefusals, heldCard] = runShortenCase(15.0, 20.0, 120.0, true, 70.0);
 	QCOMPARE(heldDwell, offDwell);
 	QCOMPARE(heldBoarded, 40);
 	QCOMPARE(heldLeft, 0);
 	QCOMPARE_EQ(heldDelta, 0.0);
 	QCOMPARE(heldMeasures, std::size_t{0});
 	QCOMPARE(heldDwellRefusals, 0);
-	const auto [shortHoldDwell, shortHoldBoarded, shortHoldLeft, shortHoldDelta, shortHoldStops, shortHoldMeasures, shortHoldRefusals] =
+	const auto [shortHoldDwell, shortHoldBoarded, shortHoldLeft, shortHoldDelta, shortHoldStops, shortHoldMeasures, shortHoldRefusals, shortHoldCard] =
 		runShortenCase(15.0, 20.0, 120.0, true, 50.0);
 	QCOMPARE(shortHoldDwell, 20);
 	QCOMPARE(shortHoldBoarded + shortHoldLeft, 40);

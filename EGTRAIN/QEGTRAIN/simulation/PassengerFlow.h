@@ -96,7 +96,11 @@ public:
 	/// The station ID and platform ID of platform key `platform`.
 	const std::pair<std::string, std::string>& platformIdOf(int platform) const { return platformIds_[static_cast<std::size_t>(platform)]; }
 	/// The number of passengers waiting at the platform now with no train to their destination; waitingCount counts them too.
-	int noServiceCount(const std::string& stationId, const std::string& platformId) const;
+	int noServiceCount(const std::string& stationId, const std::string& platformId) const {
+		return waitingGroups(stationId, platformId)[PassengerWait::NoService];
+	}
+	/// The passengers waiting at the platform now by their group (Passenger::waitingGroup); they add up to waitingCount.
+	PassengerWait::Counts waitingGroups(const std::string& stationId, const std::string& platformId) const;
 	/// The places of the passengers who wait with no train to their destination, on a platform or held at its entrance, in list order.
 	std::vector<int> waitingWithoutService() const;
 	/// The places of the passengers who wait at the station with no train to their destination, on any of its platforms or held at
@@ -148,7 +152,7 @@ private:
 		std::vector<Waiter> waiters;		// waiting only
 		bool refused = false;				// waiting only: refused boarding the train that the passenger waits for
 		int destination = -1;				// waiting only: number of the arrival station of the journey, -1 for none
-		bool noService = false;				// waiting only: waits with no train to the destination, in PlatformQueues::noService
+		PassengerWait::Group group{};		// waiting only: the group that counts the passenger in PlatformQueues::groups
 		std::list<int>::iterator heldEntry; // held only: entry in PlatformQueues::held
 	};
 	struct TrainQueue {
@@ -161,9 +165,9 @@ private:
 		std::map<int, int> byDestination; // station number to the entries of the waiting passengers going there
 		bool dirty = false;
 		std::unordered_map<int, TrainQueue> byTrain;
-		std::list<int> held;		// passenger positions held at the entrance in FIFO order
-		std::set<Waiter> noService; // the passengers who wait with no train to their destination
-		int noServiceCount = 0;
+		std::list<int> held;			// passenger positions held at the entrance in FIFO order
+		std::set<Waiter> noService;		// the passengers who wait with no train to their destination
+		PassengerWait::Counts groups{}; // the waiting passengers by their group
 	};
 	struct JourneyStart {
 		double due;

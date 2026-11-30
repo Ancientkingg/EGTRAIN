@@ -98,7 +98,7 @@ signed_stats Final_Station Av_Delay=-132.500000 Std_Delay=7.778170 Total_Delay=-
 pax r1 state t=150 in=1 status=OnPlatform journey=r1.1 trip=None waiting=P/P.platform.1 to_wait=None boarded=None arrival=None
 gui_platform P P.platform.1 t=150 ids=- count=1 no_service=1
 pax r1 state t=250 in=1 status=OnPlatform journey=r1.1 trip=r1.1.live1 waiting=P/P.platform.1 to_wait=Q1-1 boarded=None arrival=B
-gui_platform P P.platform.1 t=250 ids=- count=1
+gui_platform P P.platform.1 t=250 ids=- count=1 new_route=1
 pax r1 state t=370 in=1 status=OnBoard journey=r1.1 trip=r1.1.live1 waiting=None/None to_wait=None boarded=Q1-1 arrival=B
 gui_platform P P.platform.1 t=370 ids=-
 onboard Q1-1 t=370 n=1 max=300

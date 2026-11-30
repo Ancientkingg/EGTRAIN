@@ -171,6 +171,8 @@ struct SimulationRun {
 	/// What happened to each passenger during the run, for PassengerEvents.txt and the windows. The passenger step starts it with
 	/// passengerFlow, on when settings.passengerHistory is, and reset() and adopt() empty it with passengerFlow.
 	PassengerHistory passengerHistory;
+	/// The passenger totals of each station since the start of the run, by station name; emptied with passengerHistory.
+	std::unordered_map<std::string, StationPlanTotals> stationPlanTotals;
 
 	/// Statistics over the trains of the input delay, the entrance delay plus the station disturbances, in seconds.
 	DelayStats totalInputDelays;

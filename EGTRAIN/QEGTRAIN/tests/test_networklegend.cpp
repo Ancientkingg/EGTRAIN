@@ -145,7 +145,7 @@ void TestNetworkLegend::listsCaseEntries() {
 	LegendFixture f;
 	const QVector<NetworkLegendEntry> entries = f.legend.entries();
 	// Case content produces stable deduplicated entries.
-	QCOMPARE(entries.size(), qsizetype(13));
+	QCOMPARE(entries.size(), qsizetype(16));
 	// Speed-class entries use the renderer base styles.
 	QCOMPARE(entries.at(0).color, classifyTrackSpeed(200.0 / 3.6).color);
 	QCOMPARE(entries.at(1).color, classifyTrackSpeed(120.0 / 3.6).color);
@@ -169,8 +169,16 @@ void TestNetworkLegend::listsCaseEntries() {
 	QCOMPARE(entries.at(9).label, "Unavailable signal");
 	QCOMPARE(entries.at(10).label, "Failed signal");
 	QCOMPARE(entries.at(11).label, "Waiting passengers");
-	QCOMPARE(entries.at(12).label, "Passenger with no train");
-	QVERIFY(entries.at(12).kind == NetworkLegendEntryKind::NoServicePassenger);
+	// The figure of a passenger with no train, and the badges of the other groups that a figure can wear, each explained.
+	const std::pair<const char*, PassengerWait::Group> figures[] = {{"Passenger with no train", PassengerWait::NoService},
+		{"Left behind", PassengerWait::LeftBehind}, {"Missed train", PassengerWait::MissedTrain}, {"New route", PassengerWait::NewRoute}};
+	for (int i = 0; i < 4; ++i) {
+		const NetworkLegendEntry& entry = entries.at(12 + i);
+		QCOMPARE(entry.label, QString(figures[i].first));
+		QVERIFY(entry.kind == NetworkLegendEntryKind::WaitingGroup);
+		QCOMPARE(entry.waitingGroup, figures[i].second);
+		QVERIFY(!entry.toolTip.isEmpty());
+	}
 }
 
 void TestNetworkLegend::drawsSwatches() {

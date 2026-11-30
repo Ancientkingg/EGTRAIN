@@ -87,6 +87,7 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -160,23 +161,26 @@ std::string platformWords(const std::string& platformId) {
 	return (parts.station.empty() ? std::string() : parts.station + ", ") + "platform " + parts.platform;
 }
 
-// What the card of a station shows at this snapshot: the passengers waiting at its platforms by their final destination,
-// and the latest calls of trains.
+} // namespace
+
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot) {
 	StationCalloutContent content;
 	content.title = StationOverlayItem::displayName(station);
 	int waiting = 0;
 	int held = 0;
-	int noService = 0;
+	PassengerWait::Counts groups{};
 	QStringList capacities;
 	QStringList platformNames;
 	std::map<std::string, int> byDestination;
+	// A platform bound to several stop nodes has a state for each with the same passengers; the first stands for the platform.
+	std::set<std::string> counted;
 	for (const GuiPlatformState& platform : snapshot.platforms) {
-		if (platform.stationId != station)
+		if (platform.stationId != station || !counted.insert(platform.platformId).second)
 			continue;
 		waiting += platform.passengerCount;
 		held += platform.heldCount;
-		noService += platform.noServiceCount;
+		for (std::size_t i = 0; i < groups.size(); ++i)
+			groups[i] += platform.waitingGroups[i];
 		if (platform.maxVolume > 0) {
 			capacities << QString::number(platform.maxVolume);
 			platformNames << platformShortName(platform.platformId);
@@ -185,8 +189,6 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 			byDestination[destination.destination] += destination.count;
 	}
 	QString subtitle = QStringLiteral("%1 waiting").arg(waiting);
-	if (noService > 0)
-		subtitle += QStringLiteral(" · %1 with no service").arg(noService);
 	if (capacities.size() == 1)
 		subtitle += QStringLiteral(" · capacity %1 on platform %2").arg(capacities.front(), platformNames.front());
 	else if (capacities.size() > 1)
@@ -194,6 +196,19 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	content.subtitle = subtitle;
 	if (held > 0)
 		content.held = QStringLiteral("%1 held at the entrance").arg(held);
+	// in the order of PassengerWait::Group
+	const char* const groupNames[] = {"first plan", "left behind", "missed train", "new route", "no service"};
+	for (std::size_t i = 0; i < groups.size(); ++i)
+		if (groups[i] > 0)
+			content.waitingGroups << QStringLiteral("%1 %2").arg(groups[i]).arg(QLatin1String(groupNames[i]));
+	const auto found = std::find_if(snapshot.stationPlanTotals.begin(), snapshot.stationPlanTotals.end(),
+		[&station](const GuiStationPlanTotals& value) { return value.station == station; });
+	if (found != snapshot.stationPlanTotals.end()) {
+		const StationPlanTotals& totals = found->totals;
+		content.totals = {QStringLiteral("%1 left behind").arg(totals.leftBehind),
+			(totals.missedConnections == 1 ? QStringLiteral("%1 connection missed") : QStringLiteral("%1 connections missed")).arg(totals.missedConnections),
+			QStringLiteral("%1 planned again").arg(totals.replanned)};
+	}
 
 	content.nobodyWaiting = waiting <= 0 && held <= 0;
 	if (!content.nobodyWaiting && !byDestination.empty()) {
@@ -222,6 +237,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	return content;
 }
 
+namespace {
 // The scene y of the top of the part of the scene that the view shows; minus infinity without a view.
 qreal visibleTop(const QGraphicsView* view) {
 	return view ? view->mapToScene(view->viewport()->rect()).boundingRect().top() : -std::numeric_limits<qreal>::infinity();
@@ -585,8 +601,8 @@ NetworkPresenter::NetworkPresenter(QGraphicsScene* scene, NetworkView* view)
 #endif
 	});
 	for (const PlatformCrowding crowding : {PlatformCrowding::Normal, PlatformCrowding::Busy, PlatformCrowding::Over})
-		m_passengerFigures[static_cast<std::size_t>(crowding)] = PassengerItem::figure(crowding);
-	m_noServiceFigure = PassengerItem::noServiceFigure();
+		for (const auto group : {PassengerWait::FirstPlan, PassengerWait::LeftBehind, PassengerWait::MissedTrain, PassengerWait::NewRoute, PassengerWait::NoService})
+			m_passengerFigures[static_cast<std::size_t>(crowding)][group] = PassengerItem::figure(crowding, group);
 }
 
 NetworkPresenter::~NetworkPresenter() {
@@ -2672,7 +2688,7 @@ void NetworkPresenter::paintPassengerInfoIcon(PassengerItem* paxItem, const GuiP
 	// The run writes "None" for what it does not have.
 	const auto known = [](const std::string& value) { return !value.empty() && !isNoneId(value); };
 	std::string text = "Passenger " + passenger.id;
-	if (passenger.noService)
+	if (passenger.group == PassengerWait::NoService)
 		text += "\nNo train to " + (known(passenger.finalDestination) ? passenger.finalDestination : std::string("its destination"));
 	if (passenger.status == "OnPlatform")
 		text += known(passenger.waitingPlatform) ? "\nWaiting at " + platformWords(passenger.waitingPlatform) : "\nWaiting";
@@ -3920,7 +3936,7 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const auto& listed = state.passengers;
 
 	platform->setCrowding(state.passengerCount, state.maxVolume, platformCrowdingThreshold(), state.heldCount);
-	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume, state.heldCount, state.noServiceCount);
+	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume, state.heldCount, state.waitingGroups[PassengerWait::NoService]);
 	platform->setToolTip(tooltip);
 	const QString count = platformGaugeCountText(state.passengerCount, state.heldCount);
 	if (platform->textIcon->toPlainText() != count) {
@@ -3937,8 +3953,8 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const int nListed = static_cast<int>(listed.size());
 	const bool chip = state.passengerCount > nListed || nListed > fit;
 	const int nPaxIcons = chip ? std::min(nListed, std::max(fit - 1, 0)) : nListed;
-	const QPixmap& figure = m_passengerFigures[static_cast<std::size_t>(platform->crowding())];
-	const QSizeF figureSize = figure.deviceIndependentSize() * presentationScale();
+	const auto& figures = m_passengerFigures[static_cast<std::size_t>(platform->crowding())];
+	const QSizeF figureSize = figures.front().deviceIndependentSize() * presentationScale();
 	updatePlatformMore(platform, chip ? std::max(state.passengerCount - nPaxIcons, 1) : 0, nPaxIcons, spacing);
 	updatePlatformHeld(platform, state.heldCount);
 	applyPlatformPassengerVisibility(platform);
@@ -3962,7 +3978,7 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const bool visible = paxFiguresVisible();
 	for (int i = 0; i < nPaxIcons; ++i) {
 		const std::string& paxID = listed[static_cast<std::size_t>(i)].id;
-		const QPixmap& look = listed[static_cast<std::size_t>(i)].noService ? m_noServiceFigure : figure;
+		const QPixmap& look = figures[listed[static_cast<std::size_t>(i)].group];
 		const QPointF stand = figureStandPoint(*platform, platformRect.left() + spacing * (i + 0.5), 4.0 * presentationScale());
 		const QPointF position = stand - QPointF(figureSize.width() / 2.0, figureSize.height());
 		if (sameIcons) {

@@ -15,6 +15,7 @@
 #include "graphics/items/SelectionCueItem.h"
 #include "graphics/items/SignalItem.h"
 #include "graphics/items/StationNodeItem.h"
+#include "graphics/items/StationCalloutItem.h"
 #include "graphics/items/StationOverlayItem.h"
 #include "graphics/items/TrackLineItem.h"
 #include "graphics/items/TrainBadgeItem.h"
@@ -471,6 +472,7 @@ private slots:
 	void clearEmptiesRegistries();
 	void clearWorksAfterSceneIsGone();
 	void clearWorksWithoutScene();
+	void stationCardCountsAPlatformOnce();
 	void previewCyclesDrawSameItems();
 	void previewMarksSelectedTrack();
 	void previewDrawsPlatformBars();
@@ -1390,9 +1392,9 @@ void TestNetworkPresenter::passengerCalloutSaysWhereInWords() {
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "platform_2", "T1", "B"}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nWaiting at platform_2\nNext train: T1\nNext destination: B"));
 	// A passenger with no train to its destination says so first.
-	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", true}, false);
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", PassengerWait::NoService}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2"));
-	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "", true}, false);
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "", PassengerWait::NoService}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to its destination\nWaiting at Guingamp, platform 2"));
 }
 
@@ -1418,7 +1420,7 @@ void TestNetworkPresenter::passengerCalloutShowsTheLatestEvent() {
 	// A passenger with no train says so from its state, and the latest event says since when it waits.
 	presenter.setPassengerJourneyLookup(
 		[](const std::string&) { return std::optional<PassengerJourneyNote>(PassengerJourneyNote{"", "", "08:05:00 Waiting at Guingamp (no route)"}); });
-	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", true}, false);
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", PassengerWait::NoService}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
 		QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2\nLast: 08:05:00 Waiting at Guingamp (no route)"));
 	presenter.setPassengerJourneyLookup([](const std::string&) { return std::optional<PassengerJourneyNote>(); });
@@ -1456,6 +1458,36 @@ void TestNetworkPresenter::trainCalloutAtTopEdgeOpensInView() {
 	f.presenter.paintTrainPassengerInfo(f.train(front));
 	QVERIFY(visible.contains(calloutArea(PresenterAccess::trainPaxInfoItem(f.presenter))));
 	QCOMPARE_GT(calloutArea(PresenterAccess::trainPaxInfoItem(f.presenter)).center().y(), front.y());
+}
+
+// A platform bound to two stop nodes has a state for each of them in the snapshot, with the same passengers. The card of the
+// station counts the platform once, as the pill of the station does.
+void TestNetworkPresenter::stationCardCountsAPlatformOnce() {
+	GuiPlatformState first;
+	first.stationId = "B";
+	first.platformId = "B.platform.1";
+	first.maxVolume = 99;
+	first.passengerCount = 30;
+	first.heldCount = 2;
+	first.waitingGroups[PassengerWait::FirstPlan] = 20;
+	first.waitingGroups[PassengerWait::LeftBehind] = 10;
+	first.destinations = {{"C", 30}};
+	GuiPlatformState second = first;
+	second.platformId = "B.platform.2";
+	second.maxVolume = 50;
+	second.passengerCount = 5;
+	second.heldCount = 0;
+	second.waitingGroups = {};
+	second.waitingGroups[PassengerWait::FirstPlan] = 5;
+	second.destinations = {{"C", 5}};
+	GuiSimulationSnapshot snapshot;
+	snapshot.platforms = {first, second, first};
+	const StationCalloutContent card = stationCalloutContent("B", snapshot);
+	QCOMPARE(card.subtitle, QStringLiteral("35 waiting · capacity 99 · 50"));
+	QCOMPARE(card.held, QStringLiteral("2 held at the entrance"));
+	QCOMPARE(card.waitingGroups, QStringList({QStringLiteral("25 first plan"), QStringLiteral("10 left behind")}));
+	QCOMPARE(card.destinations.size(), qsizetype(1));
+	QCOMPARE(card.destinations.front().count, 35);
 }
 
 QTEST_MAIN(TestNetworkPresenter)

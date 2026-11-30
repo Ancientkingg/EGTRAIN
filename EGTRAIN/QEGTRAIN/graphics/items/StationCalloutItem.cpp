@@ -44,6 +44,26 @@ QFont sectionFont() {
 	font.setLetterSpacing(QFont::PercentageSpacing, 106.0);
 	return font;
 }
+
+// The items joined by " · " into lines no wider than the card, the first line led by `lead`.
+QStringList wrapped(const QStringList& items, const QString& lead) {
+	const QFontMetricsF metrics(pixelFont(11));
+	const qreal width = StationCalloutItem::CardWidth - 2.0 * kPadding;
+	QStringList lines;
+	QString line;
+	for (const QString& item : items) {
+		const QString longer = line.isEmpty() ? lead + item : line + QStringLiteral(" · ") + item;
+		if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width) {
+			lines << line;
+			line = item;
+		} else {
+			line = longer;
+		}
+	}
+	if (!line.isEmpty())
+		lines << line;
+	return lines;
+}
 } // namespace
 
 StationCalloutItem::StationCalloutItem(QGraphicsItem* parent)
@@ -60,6 +80,8 @@ void StationCalloutItem::setContent(const StationCalloutContent& content) {
 	prepareGeometryChange();
 	const bool sameStation = content.title == m_content.title;
 	m_content = content;
+	m_groupLines = wrapped(content.waitingGroups, QString());
+	m_totalLines = wrapped(content.totals, QStringLiteral("Since start: "));
 	if (!sameStation)
 		m_scrollOffset = 0.0;
 	layout();
@@ -122,8 +144,14 @@ void StationCalloutItem::setScrollOffset(qreal offset) {
 	update();
 }
 
+// The title, the subtitle, the held line and the lines of the waiting groups and the totals, with the paddings around them.
+qreal StationCalloutItem::headerHeight() const {
+	const qreal lines = 1.0 + (m_content.held.isEmpty() ? 0.0 : 1.0) + static_cast<qreal>(m_groupLines.size() + m_totalLines.size());
+	return kTopPadding + kTitleHeight + kSubtitleHeight * lines + kHeaderGap;
+}
+
 qreal StationCalloutItem::fixedHeight() const {
-	qreal height = kTopPadding + kTitleHeight + kSubtitleHeight + (m_content.held.isEmpty() ? 0.0 : kSubtitleHeight) + kHeaderGap;
+	qreal height = headerHeight();
 	if (m_content.nobodyWaiting || m_content.destinationHeader) {
 		height += kSectionHeadingHeight;
 		if (m_content.nobodyWaiting)
@@ -170,8 +198,7 @@ QRectF StationCalloutItem::destinationsRect() const {
 	if (m_destinationsHeight <= 0.0)
 		return {};
 	const QRectF card = cardRect();
-	const qreal top = card.top() + kTopPadding + kTitleHeight + kSubtitleHeight
-		+ (m_content.held.isEmpty() ? 0.0 : kSubtitleHeight) + kHeaderGap + kSectionHeadingHeight;
+	const qreal top = card.top() + headerHeight() + kSectionHeadingHeight;
 	return QRectF(card.left(), top, CardWidth, m_destinationsHeight);
 }
 
@@ -224,7 +251,7 @@ QRectF StationCalloutItem::listRect() const {
 	if (!onListPassengers || m_content.nobodyWaiting || !m_content.destinationHeader)
 		return {};
 	const QRectF card = cardRect();
-	const qreal top = card.top() + kTopPadding + kTitleHeight + kSubtitleHeight + (m_content.held.isEmpty() ? 0.0 : kSubtitleHeight) + kHeaderGap;
+	const qreal top = card.top() + headerHeight();
 	const qreal width = QFontMetricsF(pixelFont(11)).horizontalAdvance(kListText) + 4.0;
 	return QRectF(card.right() - kPadding - width, top, width, kSectionHeadingHeight);
 }
@@ -278,6 +305,17 @@ void StationCalloutItem::paint(QPainter* painter, const QStyleOptionGraphicsItem
 		painter->setFont(pixelFont(11, true));
 		painter->setPen(PassengerItem::crowdingColour(PlatformCrowding::Over));
 		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, m_content.held);
+		y += kSubtitleHeight;
+	}
+	painter->setFont(pixelFont(11));
+	painter->setPen(kText);
+	for (const QString& line : std::as_const(m_groupLines)) {
+		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, line);
+		y += kSubtitleHeight;
+	}
+	painter->setPen(kMuted);
+	for (const QString& line : std::as_const(m_totalLines)) {
+		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, line);
 		y += kSubtitleHeight;
 	}
 	y += kHeaderGap;

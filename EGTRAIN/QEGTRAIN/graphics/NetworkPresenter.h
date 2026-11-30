@@ -51,6 +51,7 @@ class RuntimeGeometrySource;
 class Section;
 class SignalItem;
 class StationCalloutItem;
+struct StationCalloutContent;
 class StationOverlayItem;
 class TrackLineItem;
 class TrainBadgeItem;
@@ -692,10 +693,8 @@ private:
 	// m_previewHasSelectedTrack.
 	void placeSelectionMark(const SceneModel& sceneModel, const PreviewOptions& options);
 
-	// The figure of a passenger on a platform for each PlatformCrowding, in the order of the enumerators.
-	std::array<QPixmap, 3> m_passengerFigures;
-	// The figure of a passenger who waits with no train to its destination, whatever the crowding.
-	QPixmap m_noServiceFigure;
+	/// Platform figures indexed by crowding and waiting group.
+	std::array<std::array<QPixmap, PassengerWait::NoService + 1>, 3> m_passengerFigures;
 
 	// The station layer is shown.
 	bool m_stationLayerVisible = true;
@@ -907,6 +906,10 @@ private:
 	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay);
 	void checkVCouplingMsg(TrainItemGroup* trainItem, const GuiTrainState& train, const GuiSimulationSnapshot& snapshot, int t);
 };
+
+/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why they last planned and by
+/// their final destination, the totals of the station since the start of the run and the latest calls of trains.
+StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot);
 
 /// The details of a passenger in the snapshot; only the id is known when the snapshot is null or does not list the passenger.
 GuiPassengerState passengerStateIn(const GuiSimulationSnapshot* snapshot, const std::string& id);

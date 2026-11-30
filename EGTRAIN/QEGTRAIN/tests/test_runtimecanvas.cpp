@@ -810,6 +810,7 @@ private slots:
 	void zoomSwitchesCountAndFigures();
 	void stationShowsWaitingCountInFarLook();
 	void stationPillCountsPlatformWithTwoNodesOnce();
+	void waitingFiguresWearTheBadgeOfTheirGroup();
 	void stationCalloutListsDestinationsAndCalls();
 	void stationCalloutOpensFromClicksAndCloses();
 	void stationCountAndBarOpenTheMenuOfTheirStation();
@@ -1717,10 +1718,35 @@ void TestRuntimeCanvas::stationPillCountsPlatformWithTwoNodesOnce() {
 	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40)");
 	// The passengers with no train to their destination count among them, and the tooltip names how many they are.
 	snapshot.timestep = 11;
-	snapshot.platforms[0].noServiceCount = 12;
+	snapshot.platforms[0].waitingGroups[PassengerWait::NoService] = 12;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(counts[0].waiting, 30);
 	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40), 12 with no service");
+}
+
+// The figure of a waiting passenger shows the group of the passenger: plain on the first plan, with a badge otherwise.
+void TestRuntimeCanvas::waitingFiguresWearTheBadgeOfTheirGroup() {
+	RunFixture f;
+	NetworkPresenter& presenter = f.presenter;
+	f.source->passengers = true;
+	presenter.showRuntime(f.model);
+	GuiSimulationSnapshot snapshot;
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2", "p3", "p4", "p5"})};
+	const PassengerWait::Group groups[] = {
+		PassengerWait::FirstPlan, PassengerWait::LeftBehind, PassengerWait::MissedTrain, PassengerWait::NewRoute, PassengerWait::NoService};
+	for (std::size_t i = 0; i < std::size(groups); ++i)
+		snapshot.platforms[0].passengers[i].group = groups[i];
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	const PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
+	QVERIFY(platform);
+	QCOMPARE(platform->passengerIcons.size(), qsizetype(5));
+	for (std::size_t i = 0; i < std::size(groups); ++i) {
+		const QImage figure = PassengerItem::figure(PlatformCrowding::Normal, groups[i]).toImage();
+		QCOMPARE(platform->passengerIcons[static_cast<qsizetype>(i)]->pixmap().toImage(), figure);
+		// each group has a figure of its own
+		if (i > 0)
+			QCOMPARE_NE(figure, PassengerItem::figure(PlatformCrowding::Normal, groups[i - 1]).toImage());
+	}
 }
 
 // The passengers `ids` as the platform lists them, each going to the destination that destinations gives at its place.
@@ -1822,10 +1848,25 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].destinations = {{"A", 200}, {"B", 60}, {"C", 9}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
-	snapshot.platforms[0].noServiceCount = 12;
+	QVERIFY(card->content().waitingGroups.isEmpty());
+	QVERIFY(card->content().totals.isEmpty());
+	// Under the count, the waiting passengers by why they last planned, without the empty groups, and the totals of the
+	// station since the start; the card grows by their lines.
+	const qreal plainHeight = card->fullHeight();
+	snapshot.platforms[0].waitingGroups = {250, 4, 2, 0, 13};
+	snapshot.stationPlanTotals = {{"A", {7, 7, 7}}, {"B", {10, 1, 25}}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 12 with no service \u00b7 capacity 40 on platform P1"));
-	snapshot.platforms[0].noServiceCount = 0;
+	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
+	QCOMPARE(card->content().waitingGroups, QStringList({"250 first plan", "4 left behind", "2 missed train", "13 no service"}));
+	QCOMPARE(card->content().totals, QStringList({"10 left behind", "1 connection missed", "25 planned again"}));
+	QCOMPARE_GE(card->fullHeight(), plainHeight + 2 * 16.0);
+	snapshot.stationPlanTotals[1].totals.missedConnections = 2;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->content().totals[1], QString("2 connections missed"));
+	snapshot.platforms[0].waitingGroups = {};
+	snapshot.stationPlanTotals.clear();
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->fullHeight(), plainHeight);
 	QVERIFY(card->content().held.isEmpty());
 	// passengers held at the entrance show on the station card while held > 0
 	snapshot.platforms[0].passengerCount = 40;

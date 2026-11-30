@@ -68,6 +68,9 @@ json platformState(const GuiPlatformState& platform) {
 	state["station_id"] = platform.stationId;
 	state["platform_id"] = platform.platformId;
 	state["waiting"] = platform.passengerCount;
+	const auto& groups = platform.waitingGroups;
+	state["waiting_groups"] = {{"first_plan", groups[PassengerWait::FirstPlan]}, {"left_behind", groups[PassengerWait::LeftBehind]},
+		{"missed_train", groups[PassengerWait::MissedTrain]}, {"new_route", groups[PassengerWait::NewRoute]}, {"no_service", groups[PassengerWait::NoService]}};
 	// The snapshot holds -1 for a platform whose capacity the run does not set.
 	state["capacity"] = platform.maxVolume >= 0 ? json(platform.maxVolume) : json(nullptr);
 	return state;
@@ -120,6 +123,11 @@ json makeStateFrame(const LiveRunInfo& run, std::uint64_t seq, const GuiSimulati
 		json platforms = json::array();
 		for (const GuiPlatformState& platform : snapshot.platforms) platforms.push_back(platformState(platform));
 		frame["platforms"] = std::move(platforms);
+		json totals = json::array();
+		for (const auto& station : snapshot.stationPlanTotals)
+			totals.push_back({{"station_id", station.station}, {"left_behind", station.totals.leftBehind},
+				{"missed_connections", station.totals.missedConnections}, {"planned_again", station.totals.replanned}});
+		frame["station_plan_totals"] = std::move(totals);
 	}
 	if (includeSignals) {
 		json entries = json::array();

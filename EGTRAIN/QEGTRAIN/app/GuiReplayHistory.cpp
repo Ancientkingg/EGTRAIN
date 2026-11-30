@@ -11,7 +11,7 @@ namespace {
 constexpr std::int32_t kSectionPrepared = 1;
 constexpr std::int32_t kSectionBlocked = 2;
 // Values that a listed passenger takes: the string numbers of id, status, waiting platform, next train, next destination and
-// final destination, and 1 or 0 for whether it waits with no train.
+// final destination, and the waiting group.
 constexpr std::size_t kStringsPerEntry = 7;
 // Entries of the table of handed-out snapshots at which expired ones are removed.
 constexpr std::size_t kHandedOutLimit = 32;
@@ -42,8 +42,12 @@ bool sameStatic(const GuiSectionState& a, const GuiSectionState& b) {
 }
 
 bool sameStatic(const GuiPlatformState& a, const GuiPlatformState& b) {
-	[[maybe_unused]] const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, noServiceCount, passengers, destinations] = a;
+	[[maybe_unused]] const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, waitingGroups, passengers, destinations] = a;
 	return stationId == b.stationId && platformId == b.platformId && maxVolume == b.maxVolume;
+}
+
+bool sameStatic(const GuiStationPlanTotals& a, const GuiStationPlanTotals& b) {
+	return a.station == b.station;
 }
 
 template <class T> bool sameStaticList(const std::vector<T>& a, const std::vector<T>& b) {
@@ -84,9 +88,13 @@ void resetChanging(GuiSectionState& section) {
 void resetChanging(GuiPlatformState& platform) {
 	platform.passengerCount = 0;
 	platform.heldCount = 0;
-	platform.noServiceCount = 0;
+	platform.waitingGroups = {};
 	release(platform.passengers);
 	release(platform.destinations);
+}
+
+void resetChanging(GuiStationPlanTotals& station) {
+	station.totals = {};
 }
 
 template <class T> std::vector<T> prototypes(const std::vector<T>& states) {
@@ -308,18 +316,19 @@ int GuiReplayHistory::lastTime() const {
 
 bool GuiReplayHistory::sameCounts(const Layout& layout, const GuiSimulationSnapshot& snapshot) {
 	return layout.trains.size() == snapshot.trains.size() && layout.signalStates.size() == snapshot.signalStates.size()
-		&& layout.sectionStates.size() == snapshot.sectionStates.size() && layout.platforms.size() == snapshot.platforms.size();
+		&& layout.sectionStates.size() == snapshot.sectionStates.size() && layout.platforms.size() == snapshot.platforms.size() && layout.stations.size() == snapshot.stationPlanTotals.size();
 }
 
 bool GuiReplayHistory::sameStatic(const Layout& layout, const GuiSimulationSnapshot& snapshot) {
 	return layout.totalTimesteps == snapshot.totalTimesteps && sameStaticList(layout.trains, snapshot.trains)
 		&& sameStaticList(layout.signalStates, snapshot.signalStates) && sameStaticList(layout.sectionStates, snapshot.sectionStates)
-		&& sameStaticList(layout.platforms, snapshot.platforms);
+		&& sameStaticList(layout.platforms, snapshot.platforms) && sameStaticList(layout.stations, snapshot.stationPlanTotals);
 }
 
 std::size_t GuiReplayHistory::layoutPayload(const Layout& layout) {
 	std::size_t bytes = sizeof(layout);
-	bytes += arrayBytes(layout.trains) + arrayBytes(layout.signalStates) + arrayBytes(layout.sectionStates) + arrayBytes(layout.platforms);
+	bytes += arrayBytes(layout.trains) + arrayBytes(layout.signalStates) + arrayBytes(layout.sectionStates) + arrayBytes(layout.platforms) + arrayBytes(layout.stations);
+	for (const auto& station : layout.stations) bytes += textBytes(station.station);
 	for (const GuiTrainState& train : layout.trains)
 		bytes += textBytes(train.type) + textBytes(train.description) + textBytes(train.operatingCode) + textBytes(train.serviceId);
 	for (const GuiSignalState& signal : layout.signalStates) bytes += textBytes(signal.sectionId);
@@ -364,7 +373,7 @@ void GuiReplayHistory::internEntries(const std::vector<GuiPassengerState>& liste
 		entries.push_back(intern(passenger.nextTrain));
 		entries.push_back(intern(passenger.nextDestination));
 		entries.push_back(intern(passenger.finalDestination));
-		entries.push_back(passenger.noService ? 1 : 0);
+		entries.push_back(passenger.group);
 	}
 }
 
@@ -397,7 +406,7 @@ bool GuiReplayHistory::sameEntries(const std::vector<GuiPassengerState>& listed,
 		const std::uint32_t* at = &entries[i * kStringsPerEntry];
 		if (strings_[at[0]] != passenger.id || strings_[at[1]] != passenger.status || strings_[at[2]] != passenger.waitingPlatform
 			|| strings_[at[3]] != passenger.nextTrain || strings_[at[4]] != passenger.nextDestination
-			|| strings_[at[5]] != passenger.finalDestination || (at[6] != 0) != passenger.noService)
+			|| strings_[at[5]] != passenger.finalDestination || at[6] != passenger.group)
 			return false;
 	}
 	return true;
@@ -408,6 +417,7 @@ void GuiReplayHistory::makeLayout(const GuiSimulationSnapshot& snapshot) {
 	layout_.signalStates = prototypes(snapshot.signalStates);
 	layout_.sectionStates = prototypes(snapshot.sectionStates);
 	layout_.platforms = prototypes(snapshot.platforms);
+	layout_.stations = prototypes(snapshot.stationPlanTotals);
 	layout_.totalTimesteps = snapshot.totalTimesteps;
 	layoutBytes_ = layoutPayload(layout_);
 	const std::size_t signals = layout_.signalStates.size();
@@ -424,8 +434,9 @@ void GuiReplayHistory::makeLayout(const GuiSimulationSnapshot& snapshot) {
 	slots_.platformCount = slots_.platformList + layout_.platforms.size();
 	slots_.platformHeld = slots_.platformCount + layout_.platforms.size();
 	slots_.platformDestinations = slots_.platformHeld + layout_.platforms.size();
-	slots_.platformNoService = slots_.platformDestinations + layout_.platforms.size();
-	slots_.total = slots_.platformNoService + layout_.platforms.size();
+	slots_.platformGroups = slots_.platformDestinations + layout_.platforms.size();
+	slots_.stationTotals = slots_.platformGroups + PassengerWait::Counts{}.size() * layout_.platforms.size();
+	slots_.total = slots_.stationTotals + 3 * layout_.stations.size();
 }
 
 std::int32_t GuiReplayHistory::addArcList(Interval& interval, const std::vector<GuiOccupiedArc>& arcs) {
@@ -493,8 +504,8 @@ void GuiReplayHistory::startInterval(const GuiSimulationSnapshot& snapshot) {
 		current_[slots_.platformList + i] = addPlatformList(interval, currentPlatforms_[i]);
 		current_[slots_.platformCount + i] = snapshot.platforms[i].passengerCount;
 		current_[slots_.platformHeld + i] = snapshot.platforms[i].heldCount;
-		current_[slots_.platformNoService + i] = snapshot.platforms[i].noServiceCount;
 	}
+	recordPlanCounts(snapshot, true);
 	interval.keyframe = current_;
 	intervals_.push_back(std::move(interval));
 	refreshBytes();
@@ -505,6 +516,24 @@ void GuiReplayHistory::putValue(std::size_t slot, std::int32_t value) {
 		return;
 	current_[slot] = value;
 	intervals_.back().changes.push_back({static_cast<std::uint32_t>(slot), value});
+}
+
+void GuiReplayHistory::recordPlanCounts(const GuiSimulationSnapshot& snapshot, bool keyframe) {
+	const auto write = [this, keyframe](std::size_t slot, int value) {
+		if (keyframe)
+			current_[slot] = value;
+		else
+			putValue(slot, value);
+	};
+	std::size_t slot = slots_.platformGroups;
+	for (const auto& platform : snapshot.platforms)
+		for (int count : platform.waitingGroups)
+			write(slot++, count);
+	for (const auto& station : snapshot.stationPlanTotals) {
+		write(slot++, station.totals.leftBehind);
+		write(slot++, station.totals.missedConnections);
+		write(slot++, station.totals.replanned);
+	}
 }
 
 // Appends the difference between `snapshot` and the state of the second before to the last interval.
@@ -541,13 +570,13 @@ void GuiReplayHistory::addChanges(const GuiSimulationSnapshot& snapshot) {
 		}
 		putValue(slots_.platformCount + i, snapshot.platforms[i].passengerCount);
 		putValue(slots_.platformHeld + i, snapshot.platforms[i].heldCount);
-		putValue(slots_.platformNoService + i, snapshot.platforms[i].noServiceCount);
 		std::vector<std::uint32_t>& counts = currentDestinations_[i];
 		if (!sameDestinations(snapshot.platforms[i].destinations, counts)) {
 			internDestinations(snapshot.platforms[i].destinations, counts);
 			putValue(slots_.platformDestinations + i, addDestinationList(interval, counts));
 		}
 	}
+	recordPlanCounts(snapshot, false);
 	interval.secondEnds.push_back(static_cast<std::uint32_t>(interval.changes.size()));
 	refreshBytes();
 }
@@ -670,6 +699,13 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		section.blocked = (values[slots_.sectionFlags + i] & kSectionBlocked) != 0;
 	}
 
+	snapshot->stationPlanTotals = layout_.stations;
+	std::size_t stationSlot = slots_.stationTotals;
+	for (auto& station : snapshot->stationPlanTotals) {
+		station.totals.leftBehind = values[stationSlot++];
+		station.totals.missedConnections = values[stationSlot++];
+		station.totals.replanned = values[stationSlot++];
+	}
 	snapshot->platforms = layout_.platforms;
 	for (std::size_t i = 0; i < snapshot->platforms.size(); ++i) {
 		const auto list = static_cast<std::size_t>(values[slots_.platformList + i]);
@@ -677,7 +713,8 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		GuiPlatformState& platform = snapshot->platforms[i];
 		platform.passengerCount = values[slots_.platformCount + i];
 		platform.heldCount = values[slots_.platformHeld + i];
-		platform.noServiceCount = values[slots_.platformNoService + i];
+		for (std::size_t group = 0; group < platform.waitingGroups.size(); ++group)
+			platform.waitingGroups[group] = values[slots_.platformGroups + i * platform.waitingGroups.size() + group];
 		const auto counts = static_cast<std::size_t>(values[slots_.platformDestinations + i]);
 		const std::size_t countsFrom = counts == 0 ? 0 : interval.destinationEnds[counts - 1];
 		for (std::size_t k = countsFrom; k < interval.destinationEnds[counts]; k += 2)
@@ -686,7 +723,7 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		platform.passengers.reserve((to - from) / kStringsPerEntry);
 		for (std::size_t k = from; k < to; k += kStringsPerEntry) {
 			const std::uint32_t* at = &interval.platformEntries[k];
-			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], at[6] != 0});
+			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], static_cast<PassengerWait::Group>(at[6])});
 		}
 	}
 
