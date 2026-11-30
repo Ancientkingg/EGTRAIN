@@ -5,9 +5,9 @@ usage: home_page.py PAGES [--feed URL]
 
 PAGES holds the published site: dev/, latest/ and a folder X.Y.Z for each released version. The script writes
 PAGES/index.html, the home page, and the pages support/ (Report a problem), contact/ and privacy/, each as index.html
-in a folder of its own, and replaces PAGES/assets/ with the font Archivo with its licence, the picture of the README
-and docs/site/legacy/site.css, the style of the earlier layout, which the release pages published with that layout
-load. Every page is a part of docs/site/ put into docs/site/layout.html, with the style docs/site/site.css in its head.
+in a folder of its own, and replaces PAGES/assets/ with the font Archivo with its licence, the picture of the README,
+the pictures of what is new in the release and docs/site/legacy/site.css, the style of the earlier layout, which the
+release pages published with that layout load. Every page is a part of docs/site/ put into docs/site/layout.html, with the style docs/site/site.css in its head.
 The script also writes docs/site/source.html as it is to source/index.html, which sends the visitor to the home page:
 Help > About of EGTRAIN 1.0.5 links source/, and publishing the folder replaces the page that was there. The other
 files of PAGES, such as the version folders or a CNAME file, stay as they are.
@@ -46,7 +46,8 @@ STYLE = SITE / "site.css"
 PAGE = SITE / "index.html"
 DATA = SITE / "home-data.json"
 ASSETS = (SITE / "fonts/archivo-latin-wdth-wght.woff2", SITE / "fonts/Archivo-OFL.txt", ROOT / "docs/images/readme-main-window.png",
-          ROOT / "docs/images/how-to-passengers.png",
+          ROOT / "docs/images/scenarios-track-closure.png",
+          ROOT / "docs/images/how-to-passenger-monitor.png",
           SITE / "legacy/site.css")
 DESCRIPTION = ("EGTRAIN is a desktop application for microscopic railway simulation. Download it for macOS, Windows or Linux, "
                "and read the documentation of every version.")
