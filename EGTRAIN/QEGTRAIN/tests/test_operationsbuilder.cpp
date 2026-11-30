@@ -153,6 +153,7 @@ private slots:
 	void commandLineBufferAndRecoveryStay();
 	void passengerHistoryFollowsTheSceneUnlessOverridden();
 	void sceneDwellSettingsReachTheDwellModel();
+	void routeChoiceWeightsReachTheRunSettings();
 	void steppedOperatingCodesReachOccurrences();
 	void serviceCapAndPerformanceApplyPerTrain();
 	void occurrenceSelectionOmitsExcludedJourneys();
@@ -1120,6 +1121,36 @@ void TestOperationsBuilder::passengerHistoryFollowsTheSceneUnlessOverridden() {
 }
 
 // The dwell settings of the scene reach the trains and the run settings, and the run settings drive the dwell model.
+// The route choice weights of the scene reach the run settings; a build of a scene without them gives the defaults.
+void TestOperationsBuilder::routeChoiceWeightsReachTheRunSettings() {
+	const auto restoreSettings = qScopeGuard([] {
+		defaultRun().settings = InitialParameters(0);
+		defaultRun().numberGenerator = NumberGenerator(kDefaultRandomSeed);
+	});
+	const auto build = [](const SceneModel& scene) {
+		buildInfrastructureAndSignallingFromScene(defaultRun(), scene);
+		return buildOperationsFromScene(defaultRun(), scene, "scenario.selected");
+	};
+	SceneModel weighted = completeScene();
+	weighted.settings.passengerInVehicleWeight = 1.5;
+	weighted.settings.passengerWaitingWeight = 2.0;
+	weighted.settings.passengerWalkingWeight = 0.5;
+	weighted.settings.passengerTransferPenaltySeconds = 300.0;
+	weighted.settings.passengerCrowdingWeight = 3.0;
+	QVERIFY(!hasErrors(build(weighted)));
+	QCOMPARE_EQ(initial_variables.passengerInVehicleWeight, 1.5);
+	QCOMPARE_EQ(initial_variables.passengerWaitingWeight, 2.0);
+	QCOMPARE_EQ(initial_variables.passengerWalkingWeight, 0.5);
+	QCOMPARE_EQ(initial_variables.passengerTransferPenaltySeconds, 300.0);
+	QCOMPARE_EQ(initial_variables.passengerCrowdingWeight, 3.0);
+	QVERIFY(!hasErrors(build(completeScene())));
+	QCOMPARE_EQ(initial_variables.passengerInVehicleWeight, 1.0);
+	QCOMPARE_EQ(initial_variables.passengerWaitingWeight, 1.0);
+	QCOMPARE_EQ(initial_variables.passengerWalkingWeight, 1.0);
+	QCOMPARE_EQ(initial_variables.passengerTransferPenaltySeconds, 0.0);
+	QCOMPARE_EQ(initial_variables.passengerCrowdingWeight, 1.0);
+}
+
 void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 	const auto restoreSettings = qScopeGuard([] {
 		defaultRun().settings = InitialParameters(0);

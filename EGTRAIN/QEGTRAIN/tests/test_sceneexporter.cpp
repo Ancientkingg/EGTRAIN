@@ -226,6 +226,14 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"connection_holding":true})"), 1);
 	QCOMPARE(warningCount(R"({"connection_hold_max_s":240})"), 0);
 	QCOMPARE(warningCount(R"({"connection_hold_min_passengers":2})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_in_vehicle_weight":1,"passenger_waiting_weight":1,"passenger_walking_weight":1,)"
+						  R"("passenger_transfer_penalty_seconds":0,"passenger_crowding_weight":1})"),
+		0);
+	QCOMPARE(warningCount(R"({"passenger_in_vehicle_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_waiting_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_walking_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_transfer_penalty_seconds":300})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_crowding_weight":2})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_dwell_coefficients":[7,0.32,18.23,0.564,4.838,22.24,0.04,0.562]})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_platform_crowding_threshold":0.5})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_onboard_crowding_threshold":0.5})"), 1);

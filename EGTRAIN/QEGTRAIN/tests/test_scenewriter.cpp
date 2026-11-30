@@ -730,6 +730,7 @@ private slots:
 	void writesConnectionHoldingOnlyWhenSet();
 	/// Checks omitted defaults and saved dwell control settings.
 	void writesDwellControlSettingsOnlyWhenNotDefault();
+	void writesRouteChoiceWeightsOnlyWhenNotDefault();
 	void writesPassengerDwellSettingsOnlyWhenSet();
 	void writesVirtualCouplingSettingsOnlyWhenNotDefault();
 	void keepsUnchosenSignallingLevel();
@@ -1206,6 +1207,47 @@ void TestSceneWriter::writesDwellControlSettingsOnlyWhenNotDefault() {
 	QCOMPARE_EQ(reloaded.settings.dwellControlMaxHoldSeconds, 90.0);
 	QCOMPARE_EQ(reloaded.settings.dwellControlHeadwayFraction, 0.75);
 	QCOMPARE_EQ(reloaded.settings.dwellControlLateThresholdSeconds, 45.0);
+}
+
+// The route choice weights are written only when they are not the defaults, and a scene without the keys loads the defaults.
+void TestSceneWriter::writesRouteChoiceWeightsOnlyWhenNotDefault() {
+	const char* const keys[] = {"passenger_in_vehicle_weight", "passenger_waiting_weight", "passenger_walking_weight",
+		"passenger_transfer_penalty_seconds", "passenger_crowding_weight"};
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path defaultPath = temp.path / "default-weights";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with the default weights saves");
+	json written;
+	{
+		std::ifstream input(defaultPath / "scene.json");
+		input >> written;
+	}
+	for (const char* key : keys)
+		QVERIFY2(!written["simulation_settings"].contains(key), key);
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(defaultPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerTransferPenaltySeconds, kDefaultPassengerTransferPenaltySeconds);
+	QCOMPARE_EQ(reloaded.settings.passengerCrowdingWeight, kDefaultPassengerCrowdingWeight);
+
+	scene.settings.passengerInVehicleWeight = 1.25;
+	scene.settings.passengerWaitingWeight = 2.0;
+	scene.settings.passengerWalkingWeight = 0.0;
+	scene.settings.passengerTransferPenaltySeconds = 300.0;
+	scene.settings.passengerCrowdingWeight = 1.5;
+	const fs::path setPath = temp.path / "set-weights";
+	QVERIFY2(saveScene(scene, setPath.string()).success(), "scene with weights saves");
+	{
+		std::ifstream input(setPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE(written["simulation_settings"].value("passenger_walking_weight", -1.0), 0.0);
+	QCOMPARE(written["simulation_settings"].value("passenger_transfer_penalty_seconds", -1.0), 300.0);
+	QVERIFY(loadHasNoErrors(setPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerInVehicleWeight, 1.25);
+	QCOMPARE_EQ(reloaded.settings.passengerWaitingWeight, 2.0);
+	QCOMPARE_EQ(reloaded.settings.passengerWalkingWeight, 0.0);
+	QCOMPARE_EQ(reloaded.settings.passengerTransferPenaltySeconds, 300.0);
+	QCOMPARE_EQ(reloaded.settings.passengerCrowdingWeight, 1.5);
 }
 
 // The dwell settings are written when the scene sets them and left out otherwise, so that existing files stay as they are.

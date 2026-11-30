@@ -3,16 +3,18 @@
 
 #include <cstddef>
 #include <limits>
+#include <utility>
 #include <vector>
 
-/// Earliest-arrival routing of passengers over the timetable of the trains of a run.
+/// Routing of passengers over the timetable of the trains of a run.
 ///
 /// Stations and trains are indices; the caller maps them to the IDs of the run. Times are seconds on one clock of the
 /// caller's choice. A search starts at an origin station at a time and finds, for every station, the earliest arrival
 /// with at most a given number of transfers, and among the earliest arrivals the one with the fewest trains, and then the one
 /// whose last train leaves earlier. It works in
 /// rounds: round k holds the best arrivals that use k trains (round-based public transit routing, without the grouping of
-/// trains into routes).
+/// trains into routes). A router with other than the default CostWeights finds the least generalised cost instead (see
+/// CostWeights and Router::search).
 namespace passenger_routing {
 
 /// A time that is not reached.
@@ -58,6 +60,9 @@ struct TrainState {
 	bool late = false;
 	/// True while a speed limit applies to the train, so that the times are predicted. The search does not read it.
 	bool slowed = false;
+	/// True when the train is crowded: its passengers on board are above the on-board crowding threshold of its capacity. Only a
+	/// search with a crowding weight (CostWeights::crowding) reads it.
+	bool crowded = false;
 
 	/// The arrival at stop that a search uses: the predicted one, or the planned one of train when there are none.
 	double arrival(const TrainTimetable& train, std::size_t stop) const { return arrivals.empty() ? train.stops[stop].arrival : arrivals[stop]; }
@@ -140,12 +145,36 @@ struct Plan {
 	bool reached() const { return arrival != kUnreached; }
 };
 
+/// The weights of the generalised cost by which passengers compare routes. The cost of a route from the time a passenger is ready
+/// on a platform is the sum of the seconds of walking to each train times walking, of waiting for it on the platform times waiting,
+/// of riding it, from its departure where the passenger boards to its arrival where the passenger leaves it, times inVehicle, and
+/// transferSeconds for each train after the first of the journey. On a crowded train (TrainState::crowded) the seconds of riding
+/// count crowding times inVehicle. Every weight is 0 or more and crowding 1 or more.
+///
+/// With the defaults the cost of a route is its travel time, and a search finds the earliest arrival as before.
+struct CostWeights {
+	double inVehicle = 1.0;		  ///< Weight of a second on board of a train.
+	double waiting = 1.0;		  ///< Weight of a second of waiting on a platform.
+	double walking = 1.0;		  ///< Weight of a second of walking between two platforms.
+	double transferSeconds = 0.0; ///< Cost of each train after the first of the journey, in seconds.
+	double crowding = 1.0;		  ///< Factor on inVehicle on a crowded train.
+
+	/// True when every weight has its default, so that a search finds the earliest arrival.
+	bool isDefault() const {
+		return inVehicle == 1.0 && waiting == 1.0 && walking == 1.0 && transferSeconds == 0.0 && crowding == 1.0;
+	}
+	/// The weight of a second on board of a train in this state: inVehicle, times crowding when it is crowded.
+	double ride(const TrainState& state) const { return state.crowded ? inVehicle * crowding : inVehicle; }
+};
+
 /// The result of one search from an origin: the best arrival at every station in every round.
 class Search {
 public:
-	/// The earliest arrival at station with at most maxTransfers transfers; kUnreached when none.
+	/// The earliest arrival at station with at most maxTransfers transfers; kUnreached when none. With weights that are not the
+	/// defaults, the arrival of the plan with the least cost.
 	double arrival(std::size_t station) const;
-	/// The rides of the earliest arrival at station, with the fewest trains among the earliest.
+	/// The rides of the earliest arrival at station, with the fewest trains among the earliest. With weights that are not the
+	/// defaults, the rides of the least cost (see Router::search).
 	Plan plan(std::size_t station) const;
 
 private:
@@ -157,18 +186,37 @@ private:
 		std::size_t boardStop = 0;
 		std::size_t alightStop = 0;
 	};
+	/// An arrival at a station of a search by cost: one of the arrivals at the station that no other one beats (see Router::search).
+	struct CostLabel {
+		double arrival = kUnreached; ///< When the passenger is at the station.
+		double cost = 0.0;			 ///< The cost from the origin to here.
+		int platformNumber = 0;		 ///< The platform where the passenger is.
+		std::size_t train = 0;		 ///< The train that brought the passenger here; unused in round 0.
+		std::size_t boardStop = 0;	 ///< The stop of the train where the passenger boarded it.
+		std::size_t alightStop = 0;	 ///< The stop of the train where the passenger left it.
+		std::size_t previous = 0;	 ///< The label in the round before from which the train was boarded.
+		double departure = 0.0;		 ///< The departure of the train where it was boarded.
+		/// What the train that the passenger left here could still save over boarding it again from here, which the passenger
+		/// cannot do: added to the cost when this label is compared with an arrival that can board that train.
+		double lock = 0.0;
+	};
 	const std::vector<TrainTimetable>* trains_ = nullptr;
 	const std::vector<TrainState>* states_ = nullptr;
 	std::vector<std::vector<Label>> rounds_; ///< rounds_[k][station]: the best arrival with exactly k trains; round 0 is the origin.
 	std::vector<double> best_;				 ///< The best arrival at each station over all rounds.
+	/// costRounds_[k]: the labels of a search by cost that round k made, with exactly k trains; round 0 holds the origin.
+	std::vector<std::vector<CostLabel>> costRounds_;
+	/// For each station the round and index of the label of least cost in costRounds_; empty in a search by arrival.
+	std::vector<std::pair<std::size_t, std::size_t>> chosen_;
 };
 
 /// The trains of a run, with an index from stations to the trains that stop there.
 class Router {
 public:
 	/// Keeps the timetables. A stop with a station outside stationCount is ignored. A transfer walks secondsPerPlatform per
-	/// platform number of difference (see walkingSeconds).
-	Router(std::vector<TrainTimetable> trains, std::size_t stationCount, double walkingSecondsPerPlatform = kDefaultWalkingSecondsPerPlatform);
+	/// platform number of difference (see walkingSeconds). The searches compare routes by weights.
+	Router(std::vector<TrainTimetable> trains, std::size_t stationCount, double walkingSecondsPerPlatform = kDefaultWalkingSecondsPerPlatform,
+		CostWeights weights = {});
 
 	/// The number of trains.
 	std::size_t trainCount() const { return trains_.size(); }
@@ -176,21 +224,54 @@ public:
 	std::size_t stationCount() const { return stationCount_; }
 	/// The timetables of the trains, in the order they were given.
 	const std::vector<TrainTimetable>& trains() const { return trains_; }
+	/// The weights by which the searches compare routes.
+	const CostWeights& weights() const { return weights_; }
 
 	/// Searches from origin, where the passenger is ready at readyTime, with at most maxTransfers transfers. states holds
 	/// one TrainState per train, whose predicted times are empty or one per stop, and must outlive the result, like the
 	/// router; other states reach nothing. A transfer needs walkingSeconds between the
 	/// platform of the arrival and that of the departure. The first boarding needs walkingSeconds from originPlatformNumber,
 	/// the platform where the passenger stands; 0, the default, for a passenger who just entered the station.
+	///
+	/// With weights that are not the defaults the search finds, for every station, the plan of least cost (CostWeights) with at
+	/// most maxTransfers transfers, and among plans of equal cost the earliest arrival, then the fewest trains and then the
+	/// last train that leaves earlier. A passenger does not leave a train to board it again at once, boards a train at its first
+	/// call at the station and platform that the passenger is in time for, and leaves it at its first call with an arrival at a
+	/// station after boarding, as the passenger who follows the plan does. Each round keeps, at each station, every arrival that
+	/// no arrival of that round or of an earlier one beats: an arrival on the same platform that is no later and costs no more,
+	/// once its waiting from its arrival to the later one is counted, beats it, as it reaches every train the later one reaches
+	/// at no more cost. An arrival beats none other at a station where a train departs twice from the same platform, as the
+	/// earlier one may have to board that train at its first call there, nor when it comes from a train that calls at a station
+	/// twice, as a passenger who rides that train on may not be able to leave it where one who boards it again can.
 	Search search(std::size_t origin, double readyTime, int maxTransfers, const std::vector<TrainState>& states,
 		int originPlatformNumber = 0) const;
 
+	/// The generalised cost of plan (CostWeights) for a passenger ready at readyTime on the platform with platformNumber, on the
+	/// times of the legs and the crowding of states, one per train. The journey has ridden `ridden` trains before the plan, so
+	/// that each train of the plan after the first of the journey costs a transfer. With onBoard the passenger is on board of the
+	/// train of the first leg at readyTime and stays on it: that leg has no walking, waiting or transfer, and its ride counts
+	/// from readyTime. A passenger boards a leg at its departure or, when the departure is unknown or already past, once the
+	/// walk there ends. kUnreached when the plan is not reached or names a train or stop that does not exist.
+	double cost(const Plan& plan, double readyTime, int platformNumber, const std::vector<TrainState>& states, std::size_t ridden,
+		bool onBoard = false) const;
+
 private:
+	/// Router::search with weights that are not the defaults.
+	Search searchByCost(std::size_t origin, double readyTime, int maxTransfers, const std::vector<TrainState>& states,
+		int originPlatformNumber) const;
+
 	std::vector<TrainTimetable> trains_;
 	std::size_t stationCount_;
 	double walkingSecondsPerPlatform_;
+	CostWeights weights_;
 	/// For each station, the pairs of train and stop index where a train departs from it.
 	std::vector<std::vector<std::pair<std::size_t, std::size_t>>> departures_;
+	/// For each train and each of its stops, the stop before it where the train calls at the same station; npos (-1) when there is
+	/// none. A passenger leaves a train at the first call at a station after boarding and boards it at the first call in time,
+	/// which a search by cost has to follow.
+	std::vector<std::vector<std::size_t>> previousCall_;
+	/// The trains that call at a station more than once.
+	std::vector<std::size_t> revisitingTrains_;
 };
 
 } // namespace passenger_routing

@@ -734,6 +734,16 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["connection_hold_max_s"] = scene.settings.connectionHoldMaxSeconds;
 		settings["connection_hold_min_passengers"] = scene.settings.connectionHoldMinPassengers;
 	}
+	if (scene.settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight)
+		settings["passenger_in_vehicle_weight"] = scene.settings.passengerInVehicleWeight;
+	if (scene.settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight)
+		settings["passenger_waiting_weight"] = scene.settings.passengerWaitingWeight;
+	if (scene.settings.passengerWalkingWeight != kDefaultPassengerWalkingWeight)
+		settings["passenger_walking_weight"] = scene.settings.passengerWalkingWeight;
+	if (scene.settings.passengerTransferPenaltySeconds != kDefaultPassengerTransferPenaltySeconds)
+		settings["passenger_transfer_penalty_seconds"] = scene.settings.passengerTransferPenaltySeconds;
+	if (scene.settings.passengerCrowdingWeight != kDefaultPassengerCrowdingWeight)
+		settings["passenger_crowding_weight"] = scene.settings.passengerCrowdingWeight;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)

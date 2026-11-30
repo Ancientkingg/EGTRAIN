@@ -45,6 +45,24 @@ inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
 inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
 /// The largest value of simulation_settings.passenger_no_route_wait_seconds.
 inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
+/// The weight of a second on board of a train in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerInVehicleWeight = 1.0;
+/// The weight of a second of waiting on a platform in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerWaitingWeight = 1.0;
+/// The weight of a second of walking between two platforms in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerWalkingWeight = 1.0;
+/// The largest value of simulation_settings.passenger_in_vehicle_weight, passenger_waiting_weight and passenger_walking_weight.
+inline constexpr double kMaxPassengerTimeWeight = 10.0;
+/// The cost in seconds of a transfer in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerTransferPenaltySeconds = 0.0;
+/// The largest value of simulation_settings.passenger_transfer_penalty_seconds.
+inline constexpr double kMaxPassengerTransferPenaltySeconds = 3600.0;
+/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerCrowdingWeight = 1.0;
+/// The smallest value of simulation_settings.passenger_crowding_weight.
+inline constexpr double kMinPassengerCrowdingWeight = 1.0;
+/// The largest value of simulation_settings.passenger_crowding_weight.
+inline constexpr double kMaxPassengerCrowdingWeight = 10.0;
 
 /// The coupling distance of virtual coupling in metres when the scene gives no value.
 inline constexpr double kDefaultVirtualCouplingDistanceM = 30.0;
@@ -132,6 +150,21 @@ struct SceneSimulationSettings {
 	/// Whether a run records what each passenger does and writes PassengerEvents.txt (passenger_history, "on" or "off"). Always
 	/// counts; the scene file holds it only when it differs from the default.
 	std::string passengerHistory = kDefaultPassengerHistory;
+	/// The weight of a second on board of a train in the generalised cost by which passengers choose a route
+	/// (passenger_in_vehicle_weight, 0 to 10). Always counts; the scene file holds it only when it differs from the default.
+	double passengerInVehicleWeight = kDefaultPassengerInVehicleWeight;
+	/// The weight of a second of waiting on a platform in the generalised cost (passenger_waiting_weight, 0 to 10). Always counts;
+	/// the scene file holds it only when it differs from the default.
+	double passengerWaitingWeight = kDefaultPassengerWaitingWeight;
+	/// The weight of a second of walking between two platforms in the generalised cost (passenger_walking_weight, 0 to 10). Always
+	/// counts; the scene file holds it only when it differs from the default.
+	double passengerWalkingWeight = kDefaultPassengerWalkingWeight;
+	/// The cost in seconds of each transfer in the generalised cost (passenger_transfer_penalty_seconds, 0 to 3600). Always counts;
+	/// the scene file holds it only when it differs from the default.
+	double passengerTransferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
+	/// The factor on the in-vehicle weight on a train whose on-board occupancy is above the on-board crowding threshold
+	/// (passenger_crowding_weight, 1 to 10). Always counts; the scene file holds it only when it differs from the default.
+	double passengerCrowdingWeight = kDefaultPassengerCrowdingWeight;
 	/// The coefficients beta0 to beta7 of the passenger dwell model (passenger_dwell_coefficients). Empty uses
 	/// kDefaultPassengerDwellCoefficients. The validator wants exactly kPassengerDwellCoefficientCount values.
 	std::optional<std::vector<double>> passengerDwellCoefficients;

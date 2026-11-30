@@ -20,7 +20,7 @@ enum class PassengerEventKind : std::uint8_t {
 	Refused,   ///< A full train, or a train whose dwell control shortened its dwell, refused the passenger.
 	Missed,	   ///< The train that the passenger waited for left without the passenger, or no longer calls at the platform.
 	Replanned, ///< Planned again because the plan could not be followed; the reason says why and the legs are the new plan.
-	Switched,  ///< Took another plan that reaches the destination earlier; the reason says why and the legs are the new plan.
+	Switched,  ///< Took another plan that reaches the destination earlier, or with route choice weights costs less; the reason says why and the legs are the new plan.
 	Boarded,   ///< Boarded a train.
 	Alighted,  ///< Left a train before the end of the leg to take an earlier plan.
 	Changed,   ///< Left a train at the end of a leg to change to the train of the next leg.
@@ -37,11 +37,11 @@ enum class PassengerEventReason : std::uint8_t {
 	TrainFull,		///< The train was full.
 	DwellShortened, ///< Dwell control shortened the dwell of the train, and its doors closed before the passenger boarded.
 	MissedTrain,	///< The train left the platform without the passenger: a missed train, or a missed connection after a ride.
-	TrainLate,		///< The train was late or slowed, and another plan reaches the destination earlier.
+	TrainLate,		///< The train was late or slowed, and another plan reaches the destination earlier (with route choice weights: costs less).
 	TrainEnded,		///< The train ended its run before the stop where the passenger was to leave it, or a breakdown ended it before the boarding stop.
 	TrainCancelled, ///< A measure cancelled the train, or ended its run before the stop where the passenger was to board or leave it.
 	NoLongerCalls,	///< The train no longer calls at the platform where the passenger waits.
-	DirectTrain,	///< A train that stands at the platform goes to the destination directly, no later than the plan.
+	DirectTrain,	///< A train that stands at the platform goes to the destination directly, no later than the plan (with route choice weights: at no more cost).
 	NoRoute			///< No train can take the passenger to the destination.
 };
 

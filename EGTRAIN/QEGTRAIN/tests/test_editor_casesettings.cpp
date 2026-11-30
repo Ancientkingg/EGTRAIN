@@ -127,6 +127,7 @@ private slots:
 	void editsConnectionHolding();
 	/// Edits the dwell control settings of a case.
 	void editsDwellControl();
+	void editsRouteChoiceWeights();
 };
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
@@ -522,6 +523,50 @@ void TestCaseSettingsPanel::editsDwellControl() {
 	QCOMPARE_EQ(f.document.model().settings.dwellControlMinSeconds, 15.0);
 }
 
+// The five numbers of the group "Route choice" show their defaults and their ranges, each edit is one Undo step, and an edit of
+// another field keeps them.
+void TestCaseSettingsPanel::editsRouteChoiceWeights() {
+	CaseFixture f(caseScene("Case R", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseRouteChoiceGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Route choice");
+	QCOMPARE(group->title(), "Route choice");
+	for (QDoubleSpinBox* edit : {f.panel.inVehicleWeightEdit(), f.panel.waitingWeightEdit(), f.panel.walkingWeightEdit(),
+			 f.panel.transferPenaltyEdit(), f.panel.crowdingWeightEdit()})
+		QVERIFY(group->isAncestorOf(edit));
+	QCOMPARE_EQ(f.panel.inVehicleWeightEdit()->value(), kDefaultPassengerInVehicleWeight);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->value(), kDefaultPassengerWaitingWeight);
+	QCOMPARE_EQ(f.panel.walkingWeightEdit()->value(), kDefaultPassengerWalkingWeight);
+	QCOMPARE_EQ(f.panel.transferPenaltyEdit()->value(), kDefaultPassengerTransferPenaltySeconds);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->value(), kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->minimum(), 0.0);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->maximum(), kMaxPassengerTimeWeight);
+	QCOMPARE_EQ(f.panel.transferPenaltyEdit()->maximum(), kMaxPassengerTransferPenaltySeconds);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->minimum(), kMinPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->maximum(), kMaxPassengerCrowdingWeight);
+
+	const quint64 revision = f.document.revision();
+	f.panel.transferPenaltyEdit()->setValue(300.0);
+	QCOMPARE_EQ(f.document.model().settings.passengerTransferPenaltySeconds, 300.0);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	f.panel.waitingWeightEdit()->setValue(1.5);
+	f.panel.crowdingWeightEdit()->setValue(2.0);
+	QCOMPARE(f.document.revision(), revision + 3);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
+	QCOMPARE_EQ(f.document.model().settings.passengerCrowdingWeight, 2.0);
+	QCOMPARE_EQ(f.document.model().settings.passengerTransferPenaltySeconds, 300.0);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.passengerCrowdingWeight, kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->value(), kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -533,6 +578,7 @@ void TestCaseSettingsPanel::namesFields() {
 	QVERIFY(!labels.contains("Duration / horizon (s)"));
 	QVERIFY(labels.contains("Demand arrivals"));
 	QVERIFY(labels.contains("Passenger history"));
+	QVERIFY(labels.contains("Transfer penalty (s)"));
 	QVERIFY2(panel.baseTimeEdit()->placeholderText() == "HH:MM:SS", "the base time field shows the format it expects");
 }
 
