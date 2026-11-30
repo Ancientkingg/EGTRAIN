@@ -610,6 +610,7 @@ private slots:
 	void limitsConnectionHoldSettings();
 	void limitsPassengerNoRouteWait();
 	void warnsAboutDemandWithoutService();
+	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
@@ -1315,6 +1316,43 @@ void TestSceneValidator::warnsAboutDemandWithoutService() {
 	QVERIFY(found[0].message.rfind("12 origin-destination pairs", 0) == 0);
 	QVERIFY(found[0].message.find("station-1 to island-9 and 2 more") != std::string::npos);
 	QVERIFY(found[0].message.find("island-10") == std::string::npos);
+}
+
+// The time weights take 0 to 10, the transfer penalty 0 to 3600 s and the crowding weight 1 to 10; other values and values that
+// are not numbers are rejected at the path of the key.
+void TestSceneValidator::limitsRouteChoiceWeights() {
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	struct Limit {
+		double SceneSimulationSettings::* field;
+		const char* code;
+		const char* path;
+		std::vector<double> allowed;
+		std::vector<double> refused;
+	};
+	const std::vector<Limit> limits{
+		{&SceneSimulationSettings::passengerInVehicleWeight, "scene.passenger.route_weight.invalid",
+			"simulation_settings.passenger_in_vehicle_weight", {0.0, 1.0, 10.0}, {-0.1, 10.5, nan}},
+		{&SceneSimulationSettings::passengerWaitingWeight, "scene.passenger.route_weight.invalid", "simulation_settings.passenger_waiting_weight",
+			{0.0, 2.5, 10.0}, {-1.0, 11.0, nan}},
+		{&SceneSimulationSettings::passengerWalkingWeight, "scene.passenger.route_weight.invalid", "simulation_settings.passenger_walking_weight",
+			{0.0, 10.0}, {-1.0, 10.1, nan}},
+		{&SceneSimulationSettings::passengerTransferPenaltySeconds, "scene.passenger.transfer_penalty.invalid",
+			"simulation_settings.passenger_transfer_penalty_seconds", {0.0, 300.0, 3600.0}, {-1.0, 3601.0, nan}},
+		{&SceneSimulationSettings::passengerCrowdingWeight, "scene.passenger.crowding_weight.invalid", "simulation_settings.passenger_crowding_weight",
+			{1.0, 2.0, 10.0}, {0.5, 10.5, nan}},
+	};
+	for (const Limit& limit : limits) {
+		for (const double value : limit.allowed) {
+			SceneModel scene = completeScene();
+			scene.settings.*limit.field = value;
+			QVERIFY2(!hasCodeAndPath(validateScene(scene), limit.code, limit.path), limit.path);
+		}
+		for (const double value : limit.refused) {
+			SceneModel scene = completeScene();
+			scene.settings.*limit.field = value;
+			QVERIFY2(hasCodeAndPath(validateScene(scene), limit.code, limit.path), limit.path);
+		}
+	}
 }
 
 void TestSceneValidator::limitsVirtualCouplingSettings_data() {

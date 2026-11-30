@@ -5,7 +5,9 @@
 
 #include <QString>
 
+#include <array>
 #include <optional>
+#include <utility>
 
 class QCheckBox;
 class QComboBox;
@@ -16,7 +18,8 @@ class QListWidget;
 class QSpinBox;
 
 /// The scene-level values: name, description, base time (HH:MM:SS), duration and buffer time in seconds, recovery time in
-/// percent, the passenger settings and, in the group "Virtual coupling", the settings of levels 3 and 4. Opening the panel never
+/// percent, the passenger settings, in the group "Route choice" the weights by which passengers choose a route, and, in the group
+/// "Virtual coupling", the settings of levels 3 and 4. Opening the panel never
 /// changes the model, and every edit takes the same path through commit().
 class CaseSettingsPanel : public SceneEditorPanel {
 	Q_OBJECT
@@ -66,6 +69,16 @@ public:
 	QSpinBox* lateThresholdEdit() const { return m_lateThresholdEdit; }
 	/// The field of the seconds that a passenger with no train to its destination waits before it leaves, 0 to 86400.
 	QSpinBox* noRouteWaitEdit() const { return m_noRouteWaitEdit; }
+	/// The field of the weight of a second on board of a train in the route choice of passengers, 0 to 10.
+	QDoubleSpinBox* inVehicleWeightEdit() const { return m_inVehicleWeightEdit; }
+	/// The field of the weight of a second of waiting on a platform in the route choice of passengers, 0 to 10.
+	QDoubleSpinBox* waitingWeightEdit() const { return m_waitingWeightEdit; }
+	/// The field of the weight of a second of walking between two platforms in the route choice of passengers, 0 to 10.
+	QDoubleSpinBox* walkingWeightEdit() const { return m_walkingWeightEdit; }
+	/// The field of the cost in seconds of a transfer in the route choice of passengers, 0 to 3600.
+	QDoubleSpinBox* transferPenaltyEdit() const { return m_transferPenaltyEdit; }
+	/// The field of the factor on the in-vehicle weight on a crowded train in the route choice of passengers, 1 to 10.
+	QDoubleSpinBox* crowdingWeightEdit() const { return m_crowdingWeightEdit; }
 	/// The field of the virtual coupling distance in metres, 1 to 500.
 	QDoubleSpinBox* couplingDistanceEdit() const { return m_couplingDistanceEdit; }
 	/// The field of the virtual coupling speed tolerance in m/s, 0.01 to 10.
@@ -114,6 +127,8 @@ private:
 	/// shows the model, so commit() and commitPendingEditors() never take it, and an edit of another panel, such as the
 	/// rename of a service, is not undone by the list.
 	void commitCouplingServices();
+	/// The number fields of the group "Route choice", each with the setting of the case that it shows.
+	std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> routeFields() const;
 
 	QLabel* m_overrideNotice = nullptr;
 	QLineEdit* m_nameEdit = nullptr;
@@ -126,6 +141,11 @@ private:
 	QSpinBox* m_walkingSecondsEdit = nullptr;
 	QSpinBox* m_lateThresholdEdit = nullptr;
 	QSpinBox* m_noRouteWaitEdit = nullptr;
+	QDoubleSpinBox* m_inVehicleWeightEdit = nullptr;
+	QDoubleSpinBox* m_waitingWeightEdit = nullptr;
+	QDoubleSpinBox* m_walkingWeightEdit = nullptr;
+	QDoubleSpinBox* m_transferPenaltyEdit = nullptr;
+	QDoubleSpinBox* m_crowdingWeightEdit = nullptr;
 	QDoubleSpinBox* m_couplingDistanceEdit = nullptr;
 	QDoubleSpinBox* m_couplingSpeedToleranceEdit = nullptr;
 	QDoubleSpinBox* m_authorityMarginEdit = nullptr;

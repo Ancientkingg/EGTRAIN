@@ -15,7 +15,9 @@
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -149,6 +151,34 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	dwellControlLayout->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
 	layout->addRow(dwellControlGroup);
 
+	QGroupBox* routeChoice = new QGroupBox("Route choice", this);
+	routeChoice->setObjectName("caseRouteChoiceGroup");
+	QFormLayout* routeLayout = new QFormLayout(routeChoice);
+	const auto routeNumber = [routeChoice](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, routeChoice);
+		edit->setRange(minimum, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	m_inVehicleWeightEdit = routeNumber("caseInVehicleWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second on board of a train counts when a passenger compares routes");
+	routeLayout->addRow("In-vehicle weight", m_inVehicleWeightEdit);
+	m_waitingWeightEdit = routeNumber("caseWaitingWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second of waiting on a platform counts when a passenger compares routes");
+	routeLayout->addRow("Waiting weight", m_waitingWeightEdit);
+	m_walkingWeightEdit = routeNumber("caseWalkingWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second of walking between two platforms counts when a passenger compares routes");
+	routeLayout->addRow("Walking weight", m_walkingWeightEdit);
+	m_transferPenaltyEdit = routeNumber("caseTransferPenaltyEdit", 0.0, kMaxPassengerTransferPenaltySeconds, 60.0,
+		"The seconds that each transfer adds when a passenger compares routes, as if the journey took that much longer");
+	routeLayout->addRow("Transfer penalty (s)", m_transferPenaltyEdit);
+	m_crowdingWeightEdit = routeNumber("caseCrowdingWeightEdit", kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight, 0.1,
+		"The factor on the in-vehicle weight on a train whose passengers on board are above the on-board crowding threshold when the "
+		"passenger plans");
+	routeLayout->addRow("Crowding weight", m_crowdingWeightEdit);
+	layout->addRow(routeChoice);
+
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
 	QFormLayout* couplingLayout = new QFormLayout(coupling);
@@ -185,7 +215,8 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_baseTimeEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
 			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit})
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit})
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
@@ -209,7 +240,8 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
 		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
 		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
-		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_couplingDistanceEdit,
+		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+		m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_couplingDistanceEdit,
 		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
@@ -295,6 +327,11 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_demandArrivalsCombo);
 		m_demandArrivalsCombo->setCurrentIndex(model.settings.passengerDemandArrivals == "random" ? 1 : 0);
 		m_demandArrivalsCombo->setEnabled(loaded);
+	}
+	for (const auto& [edit, value] : routeFields()) {
+		const QSignalBlocker blocker(edit);
+		edit->setValue(model.settings.*value);
+		edit->setEnabled(loaded);
 	}
 	{
 		const QSignalBlocker blocker(m_platformCapacityLimitCheck);
@@ -395,7 +432,8 @@ void CaseSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
 			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit}) {
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit}) {
 		if (hasEditorFocus(edit))
 			edit->interpretText();
 	}
@@ -468,10 +506,16 @@ void CaseSettingsPanel::commit() {
 	const double authorityMargin = m_authorityMarginEdit->value();
 	const bool authorityMarginEdited = shownValue(m_authorityMarginEdit, model.settings.endOfAuthorityMarginM) != authorityMargin;
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
+	// The route choice weights that differ from what their fields show of the model.
+	const auto routes = routeFields();
+	std::vector<bool> routeEdited(routes.size());
+	for (std::size_t field = 0; field < routes.size(); ++field)
+		routeEdited[field] = shownValue(routes[field].first, model.settings.*routes[field].second) != routes[field].first->value();
+	const bool anyRouteEdited = std::find(routeEdited.begin(), routeEdited.end(), true) != routeEdited.end();
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
 		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
 		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !dwellControlAnyEdited
-		&& !couplingEdited)
+		&& !couplingEdited && !anyRouteEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -498,6 +542,9 @@ void CaseSettingsPanel::commit() {
 				edited.settings.passengerLateThresholdSeconds = lateThreshold;
 			if (noRouteWaitEdited)
 				edited.settings.passengerNoRouteWaitSeconds = noRouteWait;
+			for (std::size_t field = 0; field < routes.size(); ++field)
+				if (routeEdited[field])
+					edited.settings.*routes[field].second = routes[field].first->value();
 			if (couplingDistanceEdited)
 				edited.settings.virtualCouplingDistanceM = couplingDistance;
 			if (speedToleranceEdited)
@@ -531,6 +578,14 @@ void CaseSettingsPanel::commit() {
 		}))
 		return;
 	emit changed();
+}
+
+std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> CaseSettingsPanel::routeFields() const {
+	return {{{m_inVehicleWeightEdit, &SceneSimulationSettings::passengerInVehicleWeight},
+		{m_waitingWeightEdit, &SceneSimulationSettings::passengerWaitingWeight},
+		{m_walkingWeightEdit, &SceneSimulationSettings::passengerWalkingWeight},
+		{m_transferPenaltyEdit, &SceneSimulationSettings::passengerTransferPenaltySeconds},
+		{m_crowdingWeightEdit, &SceneSimulationSettings::passengerCrowdingWeight}}};
 }
 
 void CaseSettingsPanel::commitCouplingServices() {

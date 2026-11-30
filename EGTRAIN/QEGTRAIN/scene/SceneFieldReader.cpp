@@ -416,6 +416,11 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.numberField(values, "dwell_control_max_hold_s", "simulation_settings", settings.dwellControlMaxHoldSeconds, false);
 	reader.numberField(values, "dwell_control_headway_fraction", "simulation_settings", settings.dwellControlHeadwayFraction, false);
 	reader.numberField(values, "dwell_control_late_threshold_s", "simulation_settings", settings.dwellControlLateThresholdSeconds, false);
+	reader.numberField(values, "passenger_in_vehicle_weight", "simulation_settings", settings.passengerInVehicleWeight, false);
+	reader.numberField(values, "passenger_waiting_weight", "simulation_settings", settings.passengerWaitingWeight, false);
+	reader.numberField(values, "passenger_walking_weight", "simulation_settings", settings.passengerWalkingWeight, false);
+	reader.numberField(values, "passenger_transfer_penalty_seconds", "simulation_settings", settings.passengerTransferPenaltySeconds, false);
+	reader.numberField(values, "passenger_crowding_weight", "simulation_settings", settings.passengerCrowdingWeight, false);
 	decodeDwellSettings(reader, values, settings);
 	decodeVirtualCouplingSettings(reader, values, settings);
 }

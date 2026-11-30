@@ -1037,6 +1037,15 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	stagedParameters.connectionHolding = scene.settings.connectionHolding;
 	stagedParameters.connectionHoldMaxSeconds = std::clamp(scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
 	stagedParameters.connectionHoldMinPassengers = std::clamp(scene.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers);
+	// Not a number takes the default, as the validator refuses it.
+	const auto limited = [](double value, double low, double high, double fallback) { return std::isnan(value) ? fallback : std::clamp(value, low, high); };
+	stagedParameters.passengerInVehicleWeight = limited(scene.settings.passengerInVehicleWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerInVehicleWeight);
+	stagedParameters.passengerWaitingWeight = limited(scene.settings.passengerWaitingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWaitingWeight);
+	stagedParameters.passengerWalkingWeight = limited(scene.settings.passengerWalkingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWalkingWeight);
+	stagedParameters.passengerTransferPenaltySeconds = limited(scene.settings.passengerTransferPenaltySeconds, 0.0, kMaxPassengerTransferPenaltySeconds,
+		kDefaultPassengerTransferPenaltySeconds);
+	stagedParameters.passengerCrowdingWeight = limited(scene.settings.passengerCrowdingWeight, kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight,
+		kDefaultPassengerCrowdingWeight);
 	stagedParameters.passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	if (scene.settings.passengerDwellCoefficients && scene.settings.passengerDwellCoefficients->size() == kPassengerDwellCoefficientCount)
 		std::copy_n(scene.settings.passengerDwellCoefficients->begin(), kPassengerDwellCoefficientCount,

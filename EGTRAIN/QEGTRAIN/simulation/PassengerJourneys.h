@@ -82,7 +82,12 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// A plan is the earliest arrival at the destination from the station where the passenger is now, with at most
 /// SimulationRun::settings.passengerMaxTransfers transfers in the whole journey (below), on the times of the trains that liveTrainState gives: the planned times
 /// of a train that is at most SimulationRun::settings.passengerLateThresholdSeconds late and has no speed limit, and the predicted
-/// times of any other. Its rides become the trips of the journey, named <journey>.live<n>, with the
+/// times of any other. When the cost weights of the settings (passengerInVehicleWeight, passengerWaitingWeight,
+/// passengerWalkingWeight, passengerTransferPenaltySeconds and passengerCrowdingWeight) are not the defaults, a plan is the one of
+/// least generalised cost instead (passenger_routing::CostWeights), and every rule below that compares arrivals compares that
+/// cost from where the passenger plans from (planValue). A train is crowded when its passengers on board are above
+/// SimulationRun::settings.passengerOnboardCrowdingThreshold of its capacity when the states of the trains are brought up to date,
+/// once in each phase (below). Its rides become the trips of the journey, named <journey>.live<n>, with the
 /// stations and platforms exactly as the stops of the train name them, so that boarding and alighting treat them like trips from
 /// the scene. A passenger plans again from the station where it is when it misses its train (the train left, or cannot call
 /// there any more), after a boarding refusal, when the train ends its service before the stop where the passenger leaves it, when a
@@ -92,16 +97,20 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 ///
 /// A passenger who has a plan boards another train that stands at the platform where the passenger waits and reaches the
 /// destination without a change no later than the plan does (on the times that liveTrainState gives for both trains, and
-/// when it has room); the plan becomes that train. It is looked at when the passenger comes to wait there (the start of a journey
+/// when it has room), or with cost weights at no more cost than the plan; the plan becomes that train. A standing train wins a
+/// tie with the plan, and of standing trains that tie the one that arrives first wins. It is looked at when the passenger comes to wait there (the start of a journey
 /// with legs, or a transfer) for the trains that stand then, and when a train arrives for the passengers who wait there. The
-/// train that the passenger has just left is not another train.
+/// train that the passenger has just left is not another train. With cost weights, a passenger whose plan can no longer be
+/// followed (planFails) plans again at those moments instead, and that search sees the trains that stand there. The history
+/// records that new plan as replanned for a missed train (PassengerEventReason::MissedTrain), since the plan can no longer make
+/// one of its connections in time; it is not a missed train of the history and does not count in Journey::MissedConnections.
 ///
 /// A passenger who waits for a train that is late or slowed (passenger_routing::TrainState::late and slowed) plans again from where
 /// it is each time the prediction of that train changes (predictionSignature): when the train becomes late or slowed, and then
 /// whenever its predicted lateness ahead moves to another whole minute, as a departure board shows a delay. A
 /// passenger who comes to wait for such a train (the start of a journey with legs, or a transfer) plans again then. The passenger
 /// takes the new plan only when it reaches the destination more than kSwitchMarginSeconds before the plan the passenger has, on the
-/// same times and boarding and leaving the trains as a search would (tripsArrival); a plan with a train that can no longer be
+/// same times and boarding and leaving the trains as a search would (tripsPlan); a plan with a train that can no longer be
 /// boarded in time does not reach it, and a plan whose times are not known is kept. Otherwise the passenger keeps waiting. A
 /// passenger who waits for a train that is at most the late threshold late and not slowed is not planned again, because the plans
 /// use the planned times of that train. The passengers whose train changed in a step plan in the order of the passenger list.
@@ -109,7 +118,7 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// A passenger on board of a train that is late or slowed looks for an earlier plan at each stop where the train stands and that
 /// is not its last (nor the stop where a dispatching measure ends its run): once when the train comes to a stand there, and again whenever its prediction changes while it stands there,
 /// also while a breakdown or a signal holds it. The plan the passenger has is to stay on board to where the trip leaves the train
-/// and then follow the rest of the plan (tripsArrival), which a train that a measure ends before that stop does not make; the new plan starts on the platform of the train now and counts the train
+/// and then follow the rest of the plan (tripsPlan), which a train that a measure ends before that stop does not make; the new plan starts on the platform of the train now and counts the train
 /// as ridden. The rule is that of a waiting passenger: the passenger takes the new plan only when it reaches the destination more
 /// than kSwitchMarginSeconds earlier, and then alights at this call, counted with the passengers who alight there, and waits for
 /// the new plan (switchOnBoard). A new plan that rides the same train on from here is not taken: the passenger stays on board
@@ -247,9 +256,18 @@ private:
 	std::vector<PassengerLegRecord> historyLegs(SimulationRun& run, const Journey& journey, std::size_t from, int t);
 	/// The direct ride of the earliest train that stands at the platform of the passenger and beats the plan (see the rule above),
 	/// or none; with onlyTrain at least 0, only that train. A passenger who alighted just now is ready after the walk from the
-	/// platform of the train that was left.
+	/// platform of the train that was left. With cost weights, the cheapest such ride that costs no more than the plan (planValue
+	/// of both from where replanWaiting would start a new plan), and none when the plan cannot be followed (planFails) or its times
+	/// are not known. A ride wins a tie with the plan, and of rides that tie the earliest arrival wins.
 	std::optional<passenger_routing::Plan> standingDirectPlan(const SimulationRun& run, const Passenger& passenger, const Journey& journey,
 		const Trip& current, int t, std::optional<int> alightedAtPlatform, int onlyTrain = -1) const;
+	/// With cost weights, whether the plan of the passenger from the trip `current` on can no longer be followed (tripsPlan reaches
+	/// nothing from where replanWaiting would start a new plan, even when every train that the passenger changes to holds the
+	/// connection as long as the run allows). Such a plan is planned again rather than compared with a train that stands at the
+	/// platform: a plan that reaches nothing would lose to any standing train, however crowded or slow. A connection that a train
+	/// may still hold is kept until the train holds it or leaves, as with the default weights.
+	bool planFails(const SimulationRun& run, const Passenger& passenger, const Journey& journey, const Trip& current, int t,
+		std::optional<int> alightedAtPlatform) const;
 	void flushLeftStops(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	/// True when the train still takes the passenger, who waits for it, from the station and platform where the passenger waits to the
 	/// arrival station of the trip: always for a train that runs its whole route, otherwise only from a stop before the one where a
@@ -285,23 +303,32 @@ private:
 	/// (Train::MAX_OnBoard_Passengers).
 	bool hasRoomToBoard(const SimulationRun& run, const PassengerFlow& flow, const passenger_routing::Leg& leg) const;
 	/// The plan from origin, for a passenger ready at readyAt on the platform with platformNumber after riding `ridden` trains
-	/// (planFrom), when it reaches the destination more than kSwitchMarginSeconds before `planned`, the arrival of the plan the
-	/// passenger has (tripsArrival); none otherwise, and none when `planned` is below 0, a plan whose times are not known.
+	/// (planFrom), when it reaches the destination more than kSwitchMarginSeconds before `planned`, the plan the passenger has
+	/// (tripsPlan), or with cost weights costs more than kSwitchMarginSeconds less than it, both from readyAt on that platform
+	/// (planValue; with plannedOnBoard the passenger rides the first train of `planned` on from there); none otherwise, and none
+	/// when the arrival of `planned` is below 0, a plan whose times are not known. The one comparison of the switching rule.
 	std::optional<passenger_routing::Plan> earlierPlan(const SimulationRun& run, const Journey& journey, const std::string& origin, int t, int readyAt,
-		int platformNumber, std::size_t ridden, double planned);
-	/// When the trips of the journey from index `from` on reach its destination on the times of states_, for a passenger who is
+		int platformNumber, std::size_t ridden, const passenger_routing::Plan& planned, bool plannedOnBoard);
+	/// The value by which plans are compared: the arrival of plan with the default cost weights, otherwise its cost
+	/// (passenger_routing::Router::cost) for a passenger ready at readyAt on the platform with platformNumber after riding `ridden`
+	/// trains, on states_, and with onBoard on board of its first train.
+	double planValue(const passenger_routing::Plan& plan, double readyAt, int platformNumber, std::size_t ridden, bool onBoard) const;
+	/// The rides of the trips of the journey from index `from` on and when they reach its destination on the times of states_, for a passenger who is
 	/// ready at readyAt (seconds of the day) on the platform with platformNumber, and who boards the first of them at platformId.
 	/// Each trip boards at the first call of its train at its station and platform, from TrainState::firstStop on, that the passenger
 	/// reaches by TrainState::boardingDeadline (a call without times is reached), and leaves the train at the first later call at its
 	/// arrival station that has an arrival, at TrainState::alightingTime: the rules of a search, which also cover a trip that boards
-	/// where the timetable has no departure. passenger_routing::kUnreached when a train cannot be boarded in time or does not call
-	/// where the trip says; below 0 when the trip leaves the train only where it has no arrival, so that the time is not known.
+	/// where the timetable has no departure. Each leg departs at its boarding deadline. The arrival is
+	/// passenger_routing::kUnreached, with no legs, when a train cannot be boarded in time or does not call where the trip says;
+	/// below 0, with no legs, when the trip leaves the train only where it has no arrival, so that the time is not known.
 	/// `passenger` is the place of the passenger in SimulationRun::passengerFlow (Passenger::ListIndex): a train that holds a
 	/// connection for the passenger at a call can be boarded there until the hold ends (connectionHoldBoardingDeadline), whatever
-	/// its predicted departure. With onBoardAt at least 0 the passenger is on board of the train of the first trip, which stands
-	/// at that stop, and stays on it from there.
-	double tripsArrival(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
-		const std::string& platformId, int passenger, int onBoardAt = -1) const;
+	/// its predicted departure, and the leg then departs when the hold ends. With possibleHolds and the connection holding of the
+	/// run on, a train of any trip but the first of the journey can be boarded up to SimulationRun::settings.connectionHoldMaxSeconds
+	/// after its boarding deadline, as a hold might allow. With onBoardAt at least 0 the passenger is on board of the train of the
+	/// first trip, which stands at that stop, and stays on it from there.
+	passenger_routing::Plan tripsPlan(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
+		const std::string& platformId, int passenger, int onBoardAt = -1, bool possibleHolds = false) const;
 	/// True when an incident of the run began or ended in step t, that is when the incidents that apply (from the start second up
 	/// to the end second; a signal failure or a track closure also in its end second) differ from those of the step of the call before.
 	bool incidentsChanged(const SimulationRun& run, int t);

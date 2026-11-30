@@ -277,6 +277,9 @@ struct CaseSpec {
 	std::string passengers = "";
 	bool paxGui = false;
 	int capacity = 0;
+	// The transfer penalty in seconds and the crowding weight of the route choice of the passengers.
+	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
+	double crowdingWeight = kDefaultPassengerCrowdingWeight;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -519,6 +522,9 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
 		{"dwell-control-off", {"D1", "D2", "D3", "D4"}, 0},
 		{"dwell-control-on", {"D1", "D2", "D3", "D4"}, 0},
+		{"hold-weighted", {"Q1", "Q3", "Q4"}, 0},
+		{"live-transfer-penalty", {"Q1", "Q2"}, 0},
+		{"live-crowded", {"Q1", "Q2"}, 4},
 	};
 	for (const auto& live : livePassengers) {
 		const bool dwellCase = std::string(live.set) == "dwell-control-off" || std::string(live.set) == "dwell-control-on";
@@ -528,6 +534,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.missedConnections = live.missedConnections;
 		if (spec.name == "pax-platform-limit")
 			spec.paxGui = true;
+		// The route choice cases weigh transfers or crowding.
+		if (spec.passengers == "live-transfer-penalty")
+			spec.transferPenaltySeconds = 300.0;
+		if (spec.passengers == "live-crowded")
+			spec.crowdingWeight = 2.0;
+		if (spec.passengers == "hold-weighted")
+			spec.transferPenaltySeconds = 60.0;
 		cases.push_back(spec);
 		// The passenger GUI boards from platform lists: replanned passengers must board in the same step there too.
 		if (spec.name == "pax-live-full" || spec.name == "pax-live-missed") {
@@ -1509,7 +1522,8 @@ void addStationP(SceneModel& scene) {
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
 	// The hold sets run the trains and the passenger of live-missed with the connection holding on.
-	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-late-threshold" || set == "hold-late-train";
+	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-late-threshold" || set == "hold-late-train"
+		|| set == "hold-weighted";
 	const bool liveMissed = set == "live-missed" || holdSet;
 	const bool transfer = set == "transfer" || set == "live-transfer" || set == "live-full" || set == "fixed-missed" || liveMissed
 		|| set == "signal-failure-change";
@@ -1547,7 +1561,11 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			train.stops.push_back({"C", "C.platform.1", true, false, arrivalC, 0, 60});
 		return train;
 	};
-	scene.services.push_back(service("Q1", 60, 820, 1250, true, platformB1, 760, transfer && !shortQ1));
+	// live-transfer-penalty has Q1 stand at B until 1100 and reach C at 1550, after Q2.
+	if (set == "live-transfer-penalty")
+		scene.services.push_back(service("Q1", 60, 1100, 1550, true, platformB1, 760, false));
+	else
+		scene.services.push_back(service("Q1", 60, 820, 1250, true, platformB1, 760, transfer && !shortQ1));
 	// live-onboard adds station M at 12 km, where Q1 calls and Q2 does not.
 	if (set == "live-onboard") {
 		SceneStation m;
@@ -1563,7 +1581,7 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
 		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b"
-		|| set == "noroute-opens")
+		|| set == "noroute-opens" || set == "live-transfer-penalty" || set == "live-crowded")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
@@ -1629,10 +1647,11 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		scene.settings.connectionHolding = true;
 		scene.settings.connectionHoldMaxSeconds = 300;
 		scene.settings.connectionHoldMinPassengers = 1;
+		// hold-weighted is hold-late-threshold with a transfer penalty of 60 s, so that passengers compare plans by their cost.
 		// hold-late-threshold is hold-connection with a late threshold of 60 s, which Q3 passes while it holds and t1 still walks.
 		// In hold-late-train the threshold is 30 s and Q1 is held at P until 784 s: Q3 holds from 961 s and is late from 991 s,
 		// before t1 alights at B at 1001 s.
-		if (set == "hold-late-threshold")
+		if (set == "hold-late-threshold" || set == "hold-weighted")
 			scene.settings.passengerLateThresholdSeconds = 60;
 		if (set == "hold-late-train")
 			scene.settings.passengerLateThresholdSeconds = 30;
@@ -1710,6 +1729,20 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// reaches C before Q4 is planned to, and c2 takes it.
 		scene.passengers.push_back({"c1", {journey("c1.1", 150, 1450, "P", "C", {})}});
 		scene.passengers.push_back({"c2", {journey("c2.1", 980, 1450, "B", "C", {})}});
+	} else if (set == "live-transfer-penalty") {
+		// Q1 runs from P to C direct and is planned to reach C at 1550. Changing at B to Q2, which leaves B at 1000 on the same
+		// platform, reaches C at 1400. p1 takes the change on the earliest arrival, but with a transfer penalty of 300 s the
+		// change costs 150 s more than the direct train on the timetable, and p1 stays on Q1.
+		scene.passengers.push_back({"p1", {journey("p1.1", 150, 1550, "P", "C", {})}});
+	} else if (set == "live-crowded") {
+		// Every train has 4 seats. r1 to r3 ride Q1 from P to C on their legs, so Q1 has 3 passengers on board when it leaves P,
+		// above the on-board crowding threshold of 0.7. k1 appears at B at 600 and goes to C: Q1 leaves B at 820 and reaches C at
+		// 1250, Q2 stands at the same platform until 1000 and reaches C at 1400. On the earliest arrival k1 waits for Q1, which
+		// has a seat left; with a crowding weight of 2 the ride on Q1 costs 860 s and the wait for it 220 s, against 400 s of
+		// waiting and 400 s of riding on Q2, so k1 boards Q2 at once.
+		for (const char* id : {"r1", "r2", "r3"})
+			scene.passengers.push_back({id, {journey(std::string(id) + ".1", 150, 1250, "P", "C", {"Q1"})}});
+		scene.passengers.push_back({"k1", {journey("k1.1", 600, 1400, "B", "C", {})}});
 	} else if (set == "live-transfer") {
 		// P to C is only possible by changing at B: Q1 to B, then Q2 on the same platform. t2 starts at B and takes Q2 direct.
 		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
@@ -2216,7 +2249,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addService("Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
 		scene.settings.durationSeconds = 2000.0;
 	}
-	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-late-threshold")
+	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-late-threshold"
+		|| spec.passengers == "hold-weighted")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 738.0});
 	if (spec.passengers == "hold-late-feeder")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 800.0});
@@ -2365,6 +2399,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
 		addPassengerSet(loaded.scene, spec.passengers);
+	loaded.scene.settings.passengerTransferPenaltySeconds = spec.transferPenaltySeconds;
+	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
@@ -2761,6 +2797,8 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ (spec.borderKm == kNoBorder ? std::string()
 									  : " border_km=" + formatReal(spec.borderKm) + " level_after=" + std::to_string(spec.secondLevel))
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
+		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
+		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))
 		+ " horizon=" + std::to_string(horizon);
 }
 
@@ -3453,6 +3491,37 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:16:41 waiting - B Q3-1 -",
 				"07:18:11 boarded - B Q3-1 -",
 				"07:21:49 arrived - C Q3-1 -",
+			}},
+		// As pax-hold-late-threshold, with a transfer penalty: the passenger keeps the plan by cost, whose connection the train may
+		// still hold, and then the held train, which is late.
+		{"pax-hold-weighted", "t1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>B 07:07:40-07:12:40|Q3-1:B>C 07:16:00-07:24:10",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:15:55 changed - B Q1-1 -",
+				"07:15:55 waiting - B Q3-1 -",
+				"07:17:25 boarded - B Q3-1 -",
+				"07:21:03 arrived - C Q3-1 -",
+			}},
+		// The plan by cost takes the direct train instead of the change that arrives first.
+		{"pax-live-transfer-penalty", "p1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>C 07:07:40-07:25:50",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:22:54 arrived - C Q1-1 -",
+			}},
+		// The plan by cost takes the train that stands at the platform instead of waiting for the crowded one.
+		{"pax-live-crowded", "k1",
+			{
+				"07:10:00 entered - B - -",
+				"07:10:00 planned first_plan B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:10:00 waiting - B Q2-1 -",
+				"07:10:00 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
 			}},
 		// A change of trains on the given legs. The transfer cases give Q1 no arrival time at B, so the first leg has none.
 		{"pax-transfer-gui0", "x1",

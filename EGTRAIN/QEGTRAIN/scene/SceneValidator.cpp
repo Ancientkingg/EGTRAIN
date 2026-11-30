@@ -939,6 +939,24 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	}
 	// Not a number is outside every range.
 	const auto outside = [](double value, double low, double high) { return !(value >= low && value <= high); };
+	const auto checkWeight = [&](double value, const char* key) {
+		if (outside(value, 0.0, kMaxPassengerTimeWeight)) {
+			diagnostics.error("scene.passenger.route_weight.invalid", std::string("The value of ") + key + " must be from 0 to 10",
+				"scene.json", "scene", "", std::string("simulation_settings.") + key, "", "Use a weight from 0 to 10");
+		}
+	};
+	checkWeight(scene.settings.passengerInVehicleWeight, "passenger_in_vehicle_weight");
+	checkWeight(scene.settings.passengerWaitingWeight, "passenger_waiting_weight");
+	checkWeight(scene.settings.passengerWalkingWeight, "passenger_walking_weight");
+	if (outside(scene.settings.passengerTransferPenaltySeconds, 0.0, kMaxPassengerTransferPenaltySeconds)) {
+		diagnostics.error("scene.passenger.transfer_penalty.invalid", "The passenger transfer penalty must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.passenger_transfer_penalty_seconds", "",
+			"Use a number of seconds from 0 to 3600");
+	}
+	if (outside(scene.settings.passengerCrowdingWeight, kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight)) {
+		diagnostics.error("scene.passenger.crowding_weight.invalid", "The passenger crowding weight must be from 1 to 10",
+			"scene.json", "scene", "", "simulation_settings.passenger_crowding_weight", "", "Use a factor from 1 to 10");
+	}
 	if (outside(scene.settings.virtualCouplingDistanceM, kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM)) {
 		diagnostics.error("scene.virtual_coupling.distance.invalid", "The virtual coupling distance must be from 1 to 500 m",
 			"scene.json", "scene", "", "simulation_settings.virtual_coupling_distance_m", "",

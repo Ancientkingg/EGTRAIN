@@ -70,6 +70,18 @@ public:
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains
 	/// (simulation_settings.dwell_control).
 	bool dwellControl = false;
+	/// The weight of a second on board of a train in the route choice of passengers (simulation_settings.passenger_in_vehicle_weight).
+	double passengerInVehicleWeight = 1.0;
+	/// The weight of a second of waiting on a platform in the route choice of passengers (simulation_settings.passenger_waiting_weight).
+	double passengerWaitingWeight = 1.0;
+	/// The weight of a second of walking between two platforms in the route choice of passengers
+	/// (simulation_settings.passenger_walking_weight).
+	double passengerWalkingWeight = 1.0;
+	/// The cost in seconds of each transfer in the route choice of passengers (simulation_settings.passenger_transfer_penalty_seconds).
+	double passengerTransferPenaltySeconds = 0.0;
+	/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers
+	/// (simulation_settings.passenger_crowding_weight).
+	double passengerCrowdingWeight = 1.0;
 	/// The coefficients beta0 to beta7 of the passenger dwell model of every train (simulation_settings.passenger_dwell_coefficients).
 	std::array<double, kPassengerDwellCoefficientCount> passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	/// The platform occupancy rate above which the dwell model counts the platform as crowded

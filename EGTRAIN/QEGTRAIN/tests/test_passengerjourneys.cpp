@@ -340,14 +340,49 @@ struct StandingTrainRun {
 };
 
 // A run at step 500 at station B: passenger `waiter` has stood on platform 2 since 400 for T4, planned to reach C at 1060. T3 arrives
-// at platform 2 in this step (its first step there) and reaches C at `thirdAtC`, with no room when `full`.
+// at platform 2 in this step (its first step there) and reaches C at `thirdAtC`, with no room when `full`. With a crowding weight
+// above 1, T3 has 80 passengers on board of 100, above the on-board crowding threshold, and the case has that crowding weight.
+// The options (Options) change the run.
 struct ArrivingTrainRun {
+	/// What a run changes from the one above.
+	struct Options {
+		/// T3 has no room.
+		bool full = false;
+		/// The crowding weight of the case.
+		double crowdingWeight = 1.0;
+		/// T4 runs to X instead, reached at 1060, and the plan changes there to T5, which leaves X at 970 for C.
+		bool connectionGone = false;
+		/// With connectionGone, T6 leaves X at 1100 and reaches C at 1240.
+		bool laterFromX = false;
+		/// The waiting weight of the case.
+		double waitingWeight = 1.0;
+		/// The in-vehicle weight of the case.
+		double inVehicleWeight = 1.0;
+		/// When at least 0, T7 also stands at platform 2, leaves at 530 and reaches C then; T3 and T7 have stood there since 450,
+		/// so that no train arrives in step 500.
+		double seventhAtC = -1.0;
+	};
+
 	SimulationRun run;
 
-	explicit ArrivingTrainRun(double thirdAtC, bool full = false) {
+	explicit ArrivingTrainRun(double thirdAtC, bool full = false, double crowdingWeight = 1.0) : ArrivingTrainRun(thirdAtC, [&] {
+																									 Options options;
+																									 options.full = full;
+																									 options.crowdingWeight = crowdingWeight;
+																									 return options;
+																								 }()) {}
+
+	ArrivingTrainRun(double thirdAtC, const Options& options) {
+		const bool full = options.full;
+		const double crowdingWeight = options.crowdingWeight;
+		const bool connectionGone = options.connectionGone;
+		const bool standing = options.seventhAtC >= 0.0;
 		run.settings.startingSimulationTime = 0;
-		const auto standAtB = [](Train& train, int arrival) {
-			train.Stations[0].StepStopped = 1;
+		run.settings.passengerCrowdingWeight = crowdingWeight;
+		run.settings.passengerWaitingWeight = options.waitingWeight;
+		run.settings.passengerInVehicleWeight = options.inVehicleWeight;
+		const auto standAtB = [standing](Train& train, int arrival) {
+			train.Stations[0].StepStopped = standing ? 50 : 1;
 			train.StationArrivals[0] = arrival;
 			train.StoppedForServiceStop = true;
 			train.CurrentServiceStop = "B";
@@ -357,10 +392,33 @@ struct ArrivingTrainRun {
 		};
 		Train arriving = trainFromB("T3", 2, thirdAtC - 160);
 		arriving.ScheduledDepartures[0] = 510;
-		standAtB(arriving, 499);
-		arriving.Current_OnBoard_Passengers = full ? 100 : 0;
+		standAtB(arriving, standing ? 450 : 499);
+		arriving.Current_OnBoard_Passengers = full ? 100 : (crowdingWeight > 1.0 ? 80 : 0);
 		run.trains.push_back(arriving);
-		run.trains.push_back(trainFromB("T4", 2, 900));
+		if (standing) {
+			Train seventh = trainFromB("T7", 2, options.seventhAtC - 160);
+			seventh.ScheduledDepartures[0] = 530;
+			standAtB(seventh, 450);
+			run.trains.push_back(seventh);
+		}
+		Train fourth = trainFromB("T4", 2, 900);
+		if (connectionGone) {
+			fourth.Stations[1].stationName = "X";
+			fourth.Stations[1].stationPlatformId = "X.platform.1";
+			Train fifth = trainFromB("T5", 1, 950);
+			fifth.Stations[0].stationName = "X";
+			fifth.Stations[0].stationPlatformId = "X.platform.1";
+			run.trains.push_back(fourth);
+			run.trains.push_back(fifth);
+			if (options.laterFromX) {
+				Train sixth = trainFromB("T6", 1, 1080);
+				sixth.Stations[0].stationName = "X";
+				sixth.Stations[0].stationPlatformId = "X.platform.1";
+				run.trains.push_back(sixth);
+			}
+		} else {
+			run.trains.push_back(fourth);
+		}
 		run.numTrains = static_cast<int>(run.trains.size());
 
 		Trip onward;
@@ -379,7 +437,20 @@ struct ArrivingTrainRun {
 		waiting.Dep_Station_ID = "B";
 		waiting.Arr_Station_ID = "C";
 		waiting.Trips = {onward};
-		waiting.N_Trips = 1;
+		if (connectionGone) {
+			waiting.Trips.front().Arr_Station_ID = "X";
+			Trip last;
+			last.TripID = "w.2";
+			last.JourneyID = "w";
+			last.Dep_Station_ID = "X";
+			last.Arr_Station_ID = "C";
+			last.Dep_Station_Platform_ID = "X.platform.1";
+			last.depPlatformNumber = 1;
+			last.TrainServiceDescription = "T5";
+			last.Planned_Arrival_Time = 1110;
+			waiting.Trips.push_back(last);
+		}
+		waiting.N_Trips = static_cast<int>(waiting.Trips.size());
 		waiting.IsJourneyStarted = true;
 		Passenger waiter;
 		waiter.ID = "waiter";
@@ -767,8 +838,13 @@ private slots:
 	void waitingPassengerSwitchesToTrainThatArrivesAndGoesDirect();
 	void waitingPassengerKeepsPlanWhenTheDirectTrainArrivesLater();
 	void waitingPassengerIgnoresFullStandingTrain();
+	void waitingPassengerComparesTheArrivingTrainByCost();
+	void waitingPassengerTakesTheArrivingTrainWhenThePlanFails();
+	void waitingPassengerPlansAgainWhenThePlanFails();
+	void waitingPassengerTakesTheEarlierOfTwoEqualStandingTrains();
 	void passengerLeavesLateTrainForAnEarlierOne();
 	void passengerKeepsLateTrainWithinTheMargin();
+	void passengerKeepsLateTrainWhenTheEarlierOneCostsMore();
 	void passengerKeepsTrainLateUpToTheThreshold();
 	void passengerPlansAgainOnlyWhenThePredictionChanges();
 	void passengerWhoComesToWaitForALateTrainTakesAnEarlierOne();
@@ -1538,6 +1614,65 @@ void TestPassengerJourneys::waitingPassengerIgnoresFullStandingTrain() {
 	QCOMPARE(arrived.waiter().Current_Train_To_Wait, std::string("T4"));
 }
 
+// With a crowding weight T3 is compared by cost from 500 s: crowded, it costs 10 s of waiting and 140 s of riding at the weight,
+// against 420 s of waiting and 140 s of riding on T4. At a weight of 10 the passenger keeps T4; at 2 the passenger takes T3.
+void TestPassengerJourneys::waitingPassengerComparesTheArrivingTrainByCost() {
+	const ArrivingTrainRun heavy(650, false, 10.0);
+	QCOMPARE(heavy.waiter().Current_Train_To_Wait, std::string("T4"));
+	QVERIFY(!heavy.waiter().Journeys.front().IsReplanned);
+	const ArrivingTrainRun light(650, false, 2.0);
+	QCOMPARE(light.waiter().Current_Train_To_Wait, std::string("T3"));
+	QVERIFY(light.waiter().Journeys.front().IsReplanned);
+}
+
+// With a crowding weight the plan through T4 cannot be followed, for T5 leaves X before T4 comes, and costs as much as no route:
+// the passenger takes T3, which reaches C later than T4 reaches X.
+void TestPassengerJourneys::waitingPassengerTakesTheArrivingTrainWhenThePlanFails() {
+	ArrivingTrainRun::Options options;
+	options.crowdingWeight = 2.0;
+	options.connectionGone = true;
+	const ArrivingTrainRun arrived(1500, options);
+	QCOMPARE(arrived.waiter().Current_Train_To_Wait, std::string("T3"));
+	QVERIFY(arrived.waiter().Journeys.front().IsReplanned);
+}
+
+// With a crowding weight of 10 the plan through T4 and T5 cannot be followed, but T4 and T6 from X reach C at 1240. T3, crowded,
+// reaches C at 4000: the passenger plans again and keeps T4, with T6 from X. The history records the new plan as replanned for a
+// missed train, without a missed train of its own.
+void TestPassengerJourneys::waitingPassengerPlansAgainWhenThePlanFails() {
+	ArrivingTrainRun::Options options;
+	options.crowdingWeight = 10.0;
+	options.connectionGone = true;
+	options.laterFromX = true;
+	const ArrivingTrainRun arrived(4000, options);
+	QCOMPARE(arrived.waiter().Current_Train_To_Wait, std::string("T4"));
+	const Journey& journey = arrived.waiter().Journeys.front();
+	QCOMPARE(journey.Trips.back().TrainServiceDescription, std::string("T6"));
+	QVERIFY(journey.IsReplanned);
+	int replanned = 0;
+	for (const PassengerEvent& event : arrived.run.passengerHistory.eventsOf(0, std::numeric_limits<int>::max())) {
+		QVERIFY(event.kind != PassengerEventKind::Missed);
+		if (event.kind == PassengerEventKind::Replanned) {
+			QCOMPARE(event.reason, PassengerEventReason::MissedTrain);
+			++replanned;
+		}
+	}
+	QCOMPARE(replanned, 1);
+}
+
+// Of two standing trains that cost the same the passenger takes the one that arrives first. A wait costs 3 and a ride 2: T3 leaves
+// at 510 and reaches C at 650 (310), T7 leaves at 530 and reaches C at 640 (310), and T4 costs 1520.
+void TestPassengerJourneys::waitingPassengerTakesTheEarlierOfTwoEqualStandingTrains() {
+	ArrivingTrainRun::Options options;
+	options.waitingWeight = 3.0;
+	options.inVehicleWeight = 2.0;
+	options.seventhAtC = 640.0;
+	ArrivingTrainRun standing(650, options);
+	QCOMPARE(standing.waiter().Current_Train_To_Wait, std::string("T4"));
+	standing.run.passengerJourneys.checkWaiting(standing.run, standing.run.passengers.front(), 500);
+	QCOMPARE(standing.waiter().Current_Train_To_Wait, std::string("T7"));
+}
+
 // At 800 s T1 has not come to B, where it was due at 400 s: it is 400 s late and predicted at C at 1,400 s. T2 leaves B at 810 s and
 // reaches C at 950 s, so the passenger takes it. The journey counts as planned again, keeps the arrival of its first plan and the
 // wait for T1, and the wait for T2 starts now.
@@ -1569,6 +1704,24 @@ void TestPassengerJourneys::passengerKeepsLateTrainWithinTheMargin() {
 	LateTrainRun beyond(1170);
 	beyond.settle(800);
 	QCOMPARE(beyond.waiter().Current_Train_To_Wait, std::string("T2"));
+}
+
+// As passengerLeavesLateTrainForAnEarlierOne, but T2 is crowded and the crowding weight is 10. From 800 s, T1 costs 20 s of
+// waiting and 580 s of riding, 600; T2 costs 10 s of waiting and 140 s of riding at ten times the weight, 1,410. The plan of least
+// cost is T1 itself, so the passenger keeps waiting for it although T2 arrives first.
+void TestPassengerJourneys::passengerKeepsLateTrainWhenTheEarlierOneCostsMore() {
+	LateTrainRun late(790);
+	late.run.settings.passengerCrowdingWeight = 10.0;
+	late.run.trains[1].MAX_OnBoard_Passengers = 10;
+	late.run.trains[1].Current_OnBoard_Passengers = 8;
+	late.settle(800);
+	QCOMPARE(late.waiter().Current_Train_To_Wait, std::string("T1"));
+	QVERIFY(!late.journey().IsReplanned);
+	// With T2 not crowded it costs 150 and the passenger takes it.
+	LateTrainRun empty(790);
+	empty.run.settings.passengerCrowdingWeight = 10.0;
+	empty.settle(800);
+	QCOMPARE(empty.waiter().Current_Train_To_Wait, std::string("T2"));
 }
 
 // At 650 s T1 is 250 s late, within the late threshold. The plans use its planned times, so the passenger is not planned again,

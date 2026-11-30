@@ -121,7 +121,11 @@ writer includes all three when holding is enabled), the optional dwell
 control settings (`dwell_control`, `dwell_control_min_s`,
 `dwell_control_max_hold_s`, `dwell_control_headway_fraction`,
 `dwell_control_late_threshold_s`), which the writer leaves out while they have
-their defaults (off, 20 s, 60 s, 0.8 and 60 s), the optional passenger dwell keys
+their defaults (off, 20 s, 60 s, 0.8 and 60 s), the optional weights of the
+route choice of passengers (`passenger_in_vehicle_weight`,
+`passenger_waiting_weight`, `passenger_walking_weight`,
+`passenger_transfer_penalty_seconds` and `passenger_crowding_weight`, which the
+writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the optional passenger dwell keys
 (`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
@@ -131,6 +135,16 @@ empty list). The operations builder copies them into `InitialParameters`, so a r
 reads them from `SimulationRun::settings` and not from the scene. Legacy case
 counts, GUI flags, output paths, and network feature flags are not scene-model
 settings.
+
+With weights other than the defaults a passenger compares routes by their cost
+(`passenger_routing::CostWeights`), and a waiting passenger changes to a new
+plan when a prediction changes and the new plan costs more than 60 s less
+(`PassengerJourneys::kSwitchMarginSeconds`). With
+a waiting weight above the walking weight, walking to another platform for a
+train that leaves later can cost less than waiting for the planned train, so a
+waiting passenger may walk to another platform and walk back when the
+predictions change again. Under those weights each walk is the cheaper choice,
+and the router does not prevent it.
 
 Services keep physical and traction provenance explicit. A train unit's
 `source.data_file` and `source.traction_file` are independent relationships;

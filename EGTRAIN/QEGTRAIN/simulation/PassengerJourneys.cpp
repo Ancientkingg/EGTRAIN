@@ -439,7 +439,14 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 		}
 		timetables.push_back(std::move(timetable));
 	}
-	router_ = make_unique<passenger_routing::Router>(std::move(timetables), stationIndices_.size(), run.settings.passengerWalkingSecondsPerPlatform);
+	passenger_routing::CostWeights weights;
+	weights.inVehicle = run.settings.passengerInVehicleWeight;
+	weights.waiting = run.settings.passengerWaitingWeight;
+	weights.walking = run.settings.passengerWalkingWeight;
+	weights.transferSeconds = run.settings.passengerTransferPenaltySeconds;
+	weights.crowding = run.settings.passengerCrowdingWeight;
+	router_ = make_unique<passenger_routing::Router>(std::move(timetables), stationIndices_.size(), run.settings.passengerWalkingSecondsPerPlatform,
+		weights);
 	watches_.assign(static_cast<size_t>(run.numTrains), Watch());
 }
 
@@ -451,7 +458,9 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
 		const Train& train = run.trains[static_cast<size_t>(n)];
 		watch.firstStop = advanceFirstStop(train, watch.firstStop);
-		states_[static_cast<size_t>(n)] = liveTrainState(run, train, router_->trains()[static_cast<size_t>(n)], watch.firstStop, t);
+		TrainState& state = states_[static_cast<size_t>(n)];
+		state = liveTrainState(run, train, router_->trains()[static_cast<size_t>(n)], watch.firstStop, t);
+		state.crowded = passengerOccupancyRatio(train.Current_OnBoard_Passengers, train.MAX_OnBoard_Passengers) > run.settings.passengerOnboardCrowdingThreshold;
 	}
 	statesFresh_ = true;
 	statesTime_ = t;
@@ -537,7 +546,7 @@ vector<PassengerLegRecord> PassengerJourneys::historyLegs(SimulationRun& run, co
 	ensureStates(run, t);
 	for (auto trip = next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(from, journey.Trips.size()))); trip != journey.Trips.end(); ++trip) {
 		// The first call that the train still makes where it halts at the station and platform of the trip, and the first later call
-		// at its arrival station that has an arrival, where a search leaves the train (tripsArrival); else the first later call there.
+		// at its arrival station that has an arrival, where a search leaves the train (tripsPlan); else the first later call there.
 		const int train = trainIndex(trip->TrainServiceDescription);
 		int board = -1;
 		int alight = -1;
@@ -751,7 +760,20 @@ optional<Plan> PassengerJourneys::standingDirectPlan(const SimulationRun& run, c
 		}
 	if (planArrival == passenger_routing::kUnreached)
 		return nullopt;
+	// With cost weights the plan and a standing train are compared by their cost from where the passenger plans from now.
+	const bool byCost = !router_->weights().isDefault();
+	const size_t kept = tripsBefore(journey, current.TripID);
+	const auto [costFrom, costPlatform] = replanStart(&current, t + run.settings.startingSimulationTime, alightedAtPlatform);
+	double planCost = passenger_routing::kUnreached;
+	if (byCost) {
+		// A plan that cannot be followed is planned again instead (planFails).
+		const Plan held = tripsPlan(run, journey, kept, costFrom, costPlatform, platformId, static_cast<int>(passenger.ListIndex));
+		if (!held.reached() || held.arrival < 0)
+			return nullopt;
+		planCost = planValue(held, costFrom, costPlatform, kept, false);
+	}
 	optional<Plan> best;
+	double bestCost = passenger_routing::kUnreached;
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& T = run.trains[static_cast<size_t>(n)];
 		// Only a train that stands at the platform now.
@@ -778,12 +800,30 @@ optional<Plan> PassengerJourneys::standingDirectPlan(const SimulationRun& run, c
 			if (T.Stations[s].stationName != journey.Arr_Station_ID || timetable.stops[s].arrival < 0)
 				continue;
 			const double arrival = state.arrival(timetable, s);
-			if (arrival <= planArrival && (!best || arrival < best->arrival))
-				best = Plan{{Leg{static_cast<size_t>(n), board, s, departure, arrival}}, arrival};
+			const Plan direct{{Leg{static_cast<size_t>(n), board, s, departure, arrival}}, arrival};
+			if (byCost) {
+				const double cost = planValue(direct, costFrom, costPlatform, kept, false);
+				if (cost <= planCost && (!best || cost < bestCost || (cost == bestCost && arrival < best->arrival))) {
+					best = direct;
+					bestCost = cost;
+				}
+			} else if (arrival <= planArrival && (!best || arrival < best->arrival)) {
+				best = direct;
+			}
 			break;
 		}
 	}
 	return best;
+}
+
+bool PassengerJourneys::planFails(const SimulationRun& run, const Passenger& passenger, const Journey& journey, const Trip& current, int t,
+	optional<int> alightedAtPlatform) const {
+	if (router_->weights().isDefault())
+		return false;
+	const auto [from, platform] = replanStart(&current, t + run.settings.startingSimulationTime, alightedAtPlatform);
+	const Plan plan = tripsPlan(run, journey, tripsBefore(journey, current.TripID), from, platform, passenger.Current_WaitingStationPlatformID,
+		static_cast<int>(passenger.ListIndex), -1, true);
+	return !plan.reached();
 }
 
 void PassengerJourneys::startJourney(SimulationRun& run, Passenger& passenger, int t) {
@@ -825,6 +865,9 @@ void PassengerJourneys::checkWaiting(SimulationRun& run, Passenger& passenger, i
 		// A measure or a breakdown ended the run of the train before the stop where the passenger would leave it: not a missed
 		// connection.
 		replanWaiting(run, passenger, t, runEndReason(run.trains[static_cast<size_t>(train)]), alightedAtPlatform);
+	} else if (planFails(run, passenger, *journey, *trip, t, alightedAtPlatform)) {
+		// The search of the new plan sees the trains that stand here. The plan can no longer make one of its connections in time.
+		replanWaiting(run, passenger, t, PassengerEventReason::MissedTrain, alightedAtPlatform);
 	} else if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, alightedAtPlatform)) {
 		// A train that stands here and goes direct to the destination in time is taken instead of the plan.
 		replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, alightedAtPlatform, &*direct);
@@ -856,7 +899,10 @@ void PassengerJourneys::offerStandingTrain(SimulationRun& run, PassengerFlow& fl
 			[&passenger](const Trip& candidate) { return candidate.TripID == passenger.current_TripID; });
 		if (trip == journey->Trips.end())
 			continue;
-		if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, nullopt, train)) {
+		if (planFails(run, passenger, *journey, *trip, t, nullopt)) {
+			replanWaiting(run, passenger, t, PassengerEventReason::MissedTrain);
+			flow.alighted(position);
+		} else if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, nullopt, train)) {
 			replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, nullopt, &*direct);
 			flow.alighted(position);
 		}
@@ -1030,8 +1076,9 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 	call.loadAfter = T.Current_OnBoard_Passengers;
 }
 
-double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& journey, size_t from, double readyAt, int platformNumber,
-	const string& platformId, int passenger, int onBoardAt) const {
+Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journey, size_t from, double readyAt, int platformNumber,
+	const string& platformId, int passenger, int onBoardAt, bool possibleHolds) const {
+	Plan plan;
 	double at = readyAt;
 	int platform = platformNumber;
 	const auto first = next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(from, journey.Trips.size())));
@@ -1039,13 +1086,20 @@ double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& 
 		const string& boardPlatform = trip == first ? platformId : trip->Dep_Station_Platform_ID;
 		const int train = trainIndex(trip->TrainServiceDescription);
 		if (train < 0)
-			return passenger_routing::kUnreached;
+			return Plan();
 		const Train& T = run.trains[static_cast<size_t>(train)];
 		const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(train)];
 		const TrainState& state = states_[static_cast<size_t>(train)];
 		const size_t count = timetable.stops.size();
 		const size_t boardable = min(count, static_cast<size_t>(boardableStopCount(T)));
 		const size_t served = min(count, static_cast<size_t>(servedStopCount(T)));
+		// A train that holds the connection for the passenger waits for the passenger until the hold ends. With possibleHolds, a
+		// train that the passenger changes to may still hold for the passenger, up to the longest hold.
+		const double holdSlack = possibleHolds && run.settings.connectionHolding && trip != journey.Trips.begin() ? run.settings.connectionHoldMaxSeconds : 0.0;
+		const auto deadlineAt = [&](size_t stop) {
+			const double timetabled = state.boardingDeadline(timetable, stop);
+			return max(timetabled < 0 ? timetabled : timetabled + holdSlack, connectionHoldBoardingDeadline(run, T, static_cast<int>(stop), passenger));
+		};
 		// The first call that the train still makes at the station and platform of the trip and that the passenger reaches in time,
 		// as the router judges it (TrainState::boardingDeadline). A call without times is reached.
 		// A passenger on board stays on the train from the stop where it stands.
@@ -1056,15 +1110,13 @@ double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& 
 			if (node.stationName != trip->Dep_Station_ID || (!isNoneId(boardPlatform) && node.stationPlatformId != boardPlatform)
 				|| !haltsAtStop(T, static_cast<int>(board)))
 				continue;
-			// A train that holds the connection for the passenger waits for the passenger until the hold ends.
-			const double deadline = max(state.boardingDeadline(timetable, board),
-				connectionHoldBoardingDeadline(run, T, static_cast<int>(board), passenger));
+			const double deadline = deadlineAt(board);
 			const double walking = passenger_routing::walkingSeconds(platform, timetable.stops[board].platformNumber, run.settings.passengerWalkingSecondsPerPlatform);
 			if (deadline < 0 || at + walking <= deadline)
 				break;
 		}
 		if (board >= boardable)
-			return passenger_routing::kUnreached;
+			return Plan();
 		// The first later call at the arrival station where a search leaves the train (TrainState::alightingTime). A call there
 		// without an arrival leaves the time unknown.
 		size_t alight = board + 1;
@@ -1076,12 +1128,23 @@ double PassengerJourneys::tripsArrival(const SimulationRun& run, const Journey& 
 				break;
 			callWithoutArrival = true;
 		}
-		if (alight >= served)
-			return callWithoutArrival ? -1.0 : passenger_routing::kUnreached;
+		if (alight >= served) {
+			plan.legs.clear();
+			plan.arrival = callWithoutArrival ? -1.0 : passenger_routing::kUnreached;
+			return plan;
+		}
 		at = state.alightingTime(timetable, alight);
 		platform = timetable.stops[alight].platformNumber;
+		plan.legs.push_back({static_cast<size_t>(train), board, alight, deadlineAt(board), at});
 	}
-	return at;
+	plan.arrival = at;
+	return plan;
+}
+
+double PassengerJourneys::planValue(const Plan& plan, double readyAt, int platformNumber, size_t ridden, bool onBoard) const {
+	if (router_->weights().isDefault())
+		return plan.arrival;
+	return router_->cost(plan, readyAt, platformNumber, states_, ridden, onBoard);
 }
 
 bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform) {
@@ -1096,13 +1159,13 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 	// The plan the passenger has starts on the platform of its first train, once the walk there is over. A plan whose times are
 	// not known is kept.
 	const auto [waitFrom, waitPlatform] = replanStart(&current, now, nullopt);
-	const double planned = tripsArrival(run, *journey, kept, waitFrom, waitPlatform, passenger.Current_WaitingStationPlatformID,
+	const Plan planned = tripsPlan(run, *journey, kept, waitFrom, waitPlatform, passenger.Current_WaitingStationPlatformID,
 		static_cast<int>(passenger.ListIndex));
-	if (planned < 0)
+	if (planned.arrival < 0)
 		return false;
 	// A new plan starts where replanWaiting starts it.
 	const auto [readyAt, platformNumber] = replanStart(&current, now, alightedAtPlatform);
-	const optional<Plan> plan = earlierPlan(run, *journey, passenger.Current_WaitingStationID, t, readyAt, platformNumber, kept, planned);
+	const optional<Plan> plan = earlierPlan(run, *journey, passenger.Current_WaitingStationID, t, readyAt, platformNumber, kept, planned, false);
 	if (!plan)
 		return false;
 	replanWaiting(run, passenger, t, PassengerEventReason::TrainLate, alightedAtPlatform, &*plan);
@@ -1110,11 +1173,13 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 }
 
 optional<Plan> PassengerJourneys::earlierPlan(const SimulationRun& run, const Journey& journey, const string& origin, int t, int readyAt,
-	int platformNumber, size_t ridden, double planned) {
-	if (planned < 0)
+	int platformNumber, size_t ridden, const Plan& planned, bool plannedOnBoard) {
+	if (planned.arrival < 0)
 		return nullopt;
 	Plan plan = planFrom(run, journey, origin, t, readyAt, platformNumber, ridden);
-	if (!plan.reached() || plan.legs.empty() || plan.arrival + kSwitchMarginSeconds >= planned)
+	if (!plan.reached() || plan.legs.empty()
+		|| planValue(plan, readyAt, platformNumber, ridden, false) + kSwitchMarginSeconds
+			>= planValue(planned, readyAt, platformNumber, ridden, plannedOnBoard))
 		return nullopt;
 	return plan;
 }
@@ -1144,8 +1209,8 @@ bool PassengerJourneys::switchOnBoard(SimulationRun& run, PassengerFlow& flow, P
 	const int now = t + run.settings.startingSimulationTime;
 	const int platformNumber = T.currentServiceStopPlatformNumber;
 	// Staying on board, and the rest of the plan, against a plan from the platform of the train now that counts the train as ridden.
-	const double planned = tripsArrival(run, *journey, kept, now, platformNumber, node.stationPlatformId, static_cast<int>(passenger.ListIndex), stop);
-	const optional<Plan> plan = earlierPlan(run, *journey, node.stationName, t, now, platformNumber, kept + 1, planned);
+	const Plan planned = tripsPlan(run, *journey, kept, now, platformNumber, node.stationPlatformId, static_cast<int>(passenger.ListIndex), stop);
+	const optional<Plan> plan = earlierPlan(run, *journey, node.stationName, t, now, platformNumber, kept + 1, planned, true);
 	// A plan that rides this train on from here changes further on: the passenger stays on board and looks again there. A passenger
 	// does not leave the train for one that has no room.
 	if (!plan || plan->legs.front().train == static_cast<size_t>(train) || !hasRoomToBoard(run, flow, plan->legs.front()))
