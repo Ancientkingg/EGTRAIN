@@ -510,6 +510,7 @@ MainWindow::MainWindow(QWidget* parent) : QMainWindow(parent),
 	// setup info dock widget
 	m_inspector = new InspectorPanel(this, scene.data(), *m_presenter, *this);
 	setupRunResultsDock();
+	setupPassengerMonitor();
 
 	connectNetworkView();
 	connectUiActions();
@@ -733,7 +734,11 @@ void MainWindow::setupNetworkScene() {
 	scene = new NetworkScene(networkView);
 	m_presenter = std::make_unique<NetworkPresenter>(scene.data(), networkView);
 	m_presenter->setGeometrySource(makeRuntimeGeometryFromRun(simulation));
-	m_presenter->setPassengerJourneyLookup([this](const std::string& id) { return passengerJourney(id); }, [] { simulation.watchPassenger({}); });
+	m_presenter->setPassengerJourneyLookup([this](const std::string& id) { return passengerJourney(id); },
+		[this] {
+			m_calloutPassenger.clear();
+			updateWatchedPassengers();
+		});
 	m_presenter->setFrameHost(this);
 	networkView->setScene(scene);
 }
@@ -994,6 +999,8 @@ void MainWindow::setupLayersDock() {
 		// until the next run finished.
 		if (m_runResultsPanel)
 			addViewDockAction(m_runResultsPanel->dock());
+		if (m_passengerMonitor)
+			addViewDockAction(m_passengerMonitor->dock());
 	}
 	// A secondary layer shows only with its parent layer, so its box is disabled while the parent is off and keeps its
 	// tick for when the parent comes back on.
@@ -1551,6 +1558,8 @@ void MainWindow::connectSceneSession() {
 void MainWindow::sceneWillBeReplaced() {
 	// The result windows and the traction curves show the case that is going.
 	m_resultViews->closeAll();
+	// The teardown releases Follow.
+	m_passengerMonitor->clear();
 	teardownGUI();
 	simulation.resetState();
 	m_runSelection.includeAll();
@@ -1719,6 +1728,8 @@ bool MainWindow::startupTimingHoldsRun(bool identityOk) {
 
 void MainWindow::runStarting() {
 	clearReplay();
+	// Preparing the run forgot the passengers that the run copies.
+	updateWatchedPassengers();
 	m_byHandMeasureCount = 0;
 	progressBar->show();
 }
@@ -1792,6 +1803,12 @@ void MainWindow::runEnded() {
 	runPanelsChanged();
 	updateSelectedClosureOverlay();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
+	// A search that the run did not answer before it ended is done in the completed run.
+	if (m_pendingPassengerSearch) {
+		const std::pair<PassengerQuery, int> pending = *m_pendingPassengerSearch;
+		runPassengerSearch(pending.first, pending.second);
+	}
+	updatePassengerMonitor();
 }
 
 void MainWindow::delayBaselineChanged() {
@@ -2309,6 +2326,7 @@ void MainWindow::invalidateRunResults() {
 			renderTrackPreview(m_document->model()); // Teardown clears history and graphics together.
 		}
 		clearReplay();
+		forgetPassengerRun();
 	}
 	m_runController->discardResults();
 	if (m_runResultsPanel)
@@ -2648,6 +2666,7 @@ void MainWindow::updateInspectorIncidentAction() {
 	// A train of a run, not of the preview, can be cancelled while the run goes on.
 	const int trainIndex = m_inspector->selectedTrainIndex();
 	m_inspector->showCancelServiceAction(selected == "train" && !m_showingTrackPreview && trainIndex >= 0, cancelServiceBlocked(trainIndex));
+	m_inspector->showPassengersOnBoardAction(selected == "train" && !m_showingTrackPreview && trainIndex >= 0 && passengerGui());
 }
 
 QString MainWindow::cancelServiceBlocked(int trainIndex) const {
@@ -3117,6 +3136,7 @@ void MainWindow::setFollowTrain(int trainIndex) {
 		updateFollowAvailability();
 		if (wasFollowing)
 			statusBar()->showMessage("Follow off", 3000);
+		reconcilePassengerFollow();
 		return;
 	}
 
@@ -3148,6 +3168,13 @@ void MainWindow::setFollowTrain(int trainIndex) {
 
 	const FollowAvailability following = updateFollowAvailability();
 	cutToFollowedTrain(following);
+	reconcilePassengerFollow();
+}
+
+void MainWindow::reconcilePassengerFollow() {
+	// A train that the user follows or stops following, while paused or in a replay as well, can end Follow of the passenger.
+	if (!m_movingPassengerFollow && m_passengerMonitor && m_passengerMonitor->following())
+		followMonitoredPassenger();
 }
 
 // The menus are shown with popup() and delete themselves when they close, so this function returns while a menu is open.
@@ -3397,6 +3424,8 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 			if (resolvePassengerItem(passengerId) && QApplication::clipboard())
 				QApplication::clipboard()->setText(QString::fromStdString(passengerId));
 		});
+		QAction* monitor = menu->addAction("Open in Passenger Monitor");
+		connect(monitor, &QAction::triggered, this, [this, passengerId]() { m_passengerMonitor->showPassenger(passengerId, true); });
 		openMenu();
 		return;
 	}
@@ -3689,6 +3718,7 @@ void MainWindow::teardownGUI() {
 	clearReplay();
 	progressBar->hide();
 
+	forgetPassengerRun();
 	// The presenter stops the movement of the trains, deletes all items of the scene and drops the pointers to them.
 	m_presenter->clear();
 	m_inspector->clearSelectedStation();
@@ -3771,7 +3801,7 @@ GuiPassengerState MainWindow::passengerState(const std::string& id) const {
 	return passengerStateIn(m_snapshot.get(), id);
 }
 
-std::optional<PassengerJourneyNote> MainWindow::passengerJourney(const std::string& id) const {
+std::optional<PassengerJourneyNote> MainWindow::passengerJourney(const std::string& id) {
 	if (!m_snapshot)
 		return std::nullopt;
 	if (!m_runController->running()) {
@@ -3782,11 +3812,227 @@ std::optional<PassengerJourneyNote> MainWindow::passengerJourney(const std::stri
 		return passengerJourneyNote(completed->passengerHistory.eventsOf(id, clock));
 	}
 	// The thread of the run owns the history while it runs: the next snapshot brings the events of the passenger, also while the
-	// run is paused (DispatchController::republishForWatchedPassenger).
-	simulation.watchPassenger(id);
-	if (m_snapshot->watchedPassenger.id != id || m_snapshot->watchedPassenger.events.empty())
+	// run is paused (DispatchController::republishForWatchedPassengers).
+	if (m_calloutPassenger != id) {
+		m_calloutPassenger = id;
+		updateWatchedPassengers();
+	}
+	const auto& watched = m_snapshot->watchedPassengers;
+	const auto found = std::find_if(watched.begin(), watched.end(), [&id](const MonitoredPassenger& passenger) { return passenger.id == id; });
+	if (found == watched.end() || found->events.empty())
 		return std::nullopt;
-	return passengerJourneyNote(m_snapshot->watchedPassenger.events);
+	return passengerJourneyNote(found->events);
+}
+
+// Creates the Passenger Monitor dock. It reads nothing itself: the window gives it the passengers from the snapshots of the run
+// or from the completed run, and does its searches.
+void MainWindow::setupPassengerMonitor() {
+	m_passengerMonitor = new PassengerMonitorDock(this);
+	m_passengerMonitorTimer = new QTimer(this);
+	m_passengerMonitorTimer->setSingleShot(true);
+	m_passengerMonitorTimer->setInterval(200);
+	connect(m_passengerMonitorTimer, &QTimer::timeout, this, &MainWindow::updatePassengerMonitor);
+	m_passengerMonitor->dock()->setProperty("manualSection", QStringLiteral("passenger-monitor"));
+	connect(m_passengerMonitor, &PassengerMonitorDock::watchedChanged, this, [this] {
+		updateWatchedPassengers();
+		updatePassengerMonitor();
+	});
+	connect(m_passengerMonitor->dock(), &QDockWidget::visibilityChanged, this, [this] {
+		updateWatchedPassengers();
+		updatePassengerMonitor();
+	});
+	connect(m_passengerMonitor, &PassengerMonitorDock::searchRequested, this, &MainWindow::runPassengerSearch);
+	connect(m_passengerMonitor, &PassengerMonitorDock::followChanged, this, [this](bool on) {
+		if (on) {
+			// The passenger takes over from a train that the user followed.
+			if (m_followTrainIndex >= 0)
+				setFollowTrain(-1);
+			updateWatchedPassengers();
+			followMonitoredPassenger();
+		} else {
+			releasePassengerFollow();
+			updateWatchedPassengers();
+		}
+	});
+	connect(m_passengerMonitor, &PassengerMonitorDock::exportRequested, this, &MainWindow::exportPassengerHistory);
+	// The run answers a search on its own thread, between two steps.
+	connect(&simulation, &DispatchController::passengerSearchReady, this, [this] {
+		std::optional<PassengerSearchResult> result = simulation.takePassengerSearch();
+		if (!result)
+			return;
+		if (m_pendingPassengerSearch && m_pendingPassengerSearch->second == result->request)
+			m_pendingPassengerSearch.reset();
+		m_passengerMonitor->showSearchResult(*result);
+	});
+	// A click on a passenger shows it in the open dock; the menu of the passenger also opens the dock.
+	connect(scene.data(), &NetworkScene::MousePressedOnPassenger, this, [this](PassengerItem* passenger) {
+		if (passenger && m_passengerMonitor->dock()->isVisible())
+			m_passengerMonitor->showPassenger(passenger->passengerId, false);
+	});
+	m_presenter->setStationPassengerList([this](const std::string& station) {
+		PassengerQuery query;
+		query.kind = PassengerQuery::Kind::Station;
+		query.text = station;
+		m_passengerMonitor->listPassengers(query, QStringLiteral("Waiting at %1").arg(StationOverlayItem::displayName(QString::fromStdString(station))));
+	});
+	connect(m_inspector, &InspectorPanel::passengersOnBoardRequested, this, [this] {
+		const int train = m_inspector->selectedTrainIndex();
+		if (train < 0)
+			return;
+		QString name = QStringLiteral("the train");
+		if (m_snapshot)
+			for (const GuiTrainState& state : m_snapshot->trains)
+				if (state.index == train)
+					name = QString::fromStdString(state.description);
+		PassengerQuery query;
+		query.kind = PassengerQuery::Kind::Train;
+		query.train = train;
+		m_passengerMonitor->listPassengers(query, QStringLiteral("On board %1").arg(name));
+	});
+}
+
+void MainWindow::updateWatchedPassengers() {
+	std::vector<std::string> watched;
+	if (m_passengerMonitor && (m_passengerMonitor->dock()->isVisible() || m_passengerMonitor->following()))
+		watched = m_passengerMonitor->watchedPassengers();
+	if (!m_calloutPassenger.empty() && std::find(watched.begin(), watched.end(), m_calloutPassenger) == watched.end())
+		watched.push_back(m_calloutPassenger);
+	if (watched != simulation.watchedPassengers())
+		simulation.watchPassengers(watched);
+}
+
+void MainWindow::updatePassengerMonitor() {
+	if (!m_passengerMonitor || (!m_passengerMonitor->dock()->isVisible() && !m_passengerMonitor->following()))
+		return;
+	const std::vector<std::string> ids = m_passengerMonitor->watchedPassengers();
+	std::vector<MonitoredPassenger> passengers;
+	QString status;
+	const int clock = m_snapshot ? m_snapshot->timestep + m_runController->startOffsetSeconds() : -1;
+	const QString time = QString::fromStdString(passengerClockText(clock));
+	if (!m_snapshot) {
+		status = QStringLiteral("Start a run to follow passengers");
+	} else if (m_runController->running()) {
+		passengers = m_snapshot->watchedPassengers;
+		const SimulationWorker* worker = m_runController->worker();
+		status = (worker && worker->isPauseRequested() ? QStringLiteral("Paused at %1") : QStringLiteral("Run at %1")).arg(time);
+	} else if (const std::shared_ptr<const CompletedRunData>& completed = m_runController->completedRun(); completed) {
+		const int completedClock = m_snapshot->timestep + static_cast<int>(completed->settings.startOffsetSeconds);
+		for (const std::string& id : ids)
+			passengers.push_back(monitoredPassenger(completed->passengerHistory, id, completedClock));
+		status = (m_replayActive ? QStringLiteral("Replay at %1") : QStringLiteral("End of the run, %1")).arg(time);
+		if (!completed->passengerHistory.history.enabled())
+			status += QStringLiteral(": the run kept no passenger history");
+	} else {
+		status = QStringLiteral("No run results to show");
+	}
+	m_passengerMonitor->setPassengers(passengers, status);
+	followMonitoredPassenger();
+}
+
+void MainWindow::runPassengerSearch(const PassengerQuery& query, int request) {
+	if (m_runController->running()) {
+		m_pendingPassengerSearch = std::make_pair(query, request);
+		simulation.requestPassengerSearch(query, request);
+		return;
+	}
+	m_pendingPassengerSearch.reset();
+	const std::shared_ptr<const CompletedRunData>& completed = m_runController->completedRun();
+	if (!completed || !m_snapshot) {
+		m_passengerMonitor->showSearchUnavailable(QStringLiteral("Start a run to find passengers"));
+		return;
+	}
+	const int clock = m_snapshot->timestep + static_cast<int>(completed->settings.startOffsetSeconds);
+	PassengerSearchResult result = findPassengers(completed->passengerHistory, query, clock);
+	result.request = request;
+	m_passengerMonitor->showSearchResult(result);
+}
+
+void MainWindow::followMonitoredPassenger() {
+	const QScopedValueRollback<bool> moving(m_movingPassengerFollow, true);
+	const MonitoredPassenger* passenger = m_passengerMonitor->following() ? m_passengerMonitor->shownData() : nullptr;
+	if (m_passengerFollowTrain >= 0 && m_followTrainIndex != m_passengerFollowTrain) {
+		// The user stopped following the train that the passenger rides, or followed another one: Follow of the passenger ends
+		// with it. A train that the passenger has left releases it without that.
+		const bool stillOnBoard = passenger && passenger->where == PassengerWhere::OnBoard;
+		m_passengerFollowTrain = -1;
+		if (stillOnBoard) {
+			m_passengerMonitor->stopFollowing();
+			releasePassengerFollow();
+			return;
+		}
+	} else if (passenger && m_passengerFollowTrain < 0 && m_followTrainIndex >= 0) {
+		// The user followed a train while the passenger waited.
+		m_passengerMonitor->stopFollowing();
+		releasePassengerFollow();
+		return;
+	}
+	if (!passenger) {
+		releasePassengerFollow();
+		return;
+	}
+	int train = -1;
+	if (passenger->where == PassengerWhere::OnBoard && m_snapshot)
+		for (const GuiTrainState& state : m_snapshot->trains)
+			if (state.description == passenger->train)
+				train = state.index;
+	if (train >= 0) {
+		m_presenter->markPassenger({}, {}, {});
+		m_passengerCameraOn = false;
+		if (m_passengerFollowTrain != train) {
+			m_passengerFollowTrain = train;
+			setFollowTrain(train);
+			if (m_followTrainIndex != train) {
+				m_passengerFollowTrain = -1;
+				m_passengerMonitor->stopFollowing();
+			}
+		}
+		return;
+	}
+	if (m_passengerFollowTrain >= 0) {
+		m_passengerFollowTrain = -1;
+		setFollowTrain(-1);
+	}
+	const std::optional<QPointF> center = m_presenter->markPassenger(passenger->id, passenger->station, passenger->platform);
+	if (center) {
+		m_followCamera->follow(*center, !m_passengerCameraOn);
+		m_passengerCameraOn = true;
+	} else if (m_passengerCameraOn) {
+		m_followCamera->stop();
+		m_passengerCameraOn = false;
+	}
+}
+
+void MainWindow::releasePassengerFollow() {
+	const QScopedValueRollback<bool> moving(m_movingPassengerFollow, true);
+	if (m_passengerFollowTrain >= 0 && m_followTrainIndex == m_passengerFollowTrain)
+		setFollowTrain(-1);
+	m_passengerFollowTrain = -1;
+	m_presenter->markPassenger({}, {}, {});
+	// The camera follows the ring of the passenger, unless the user has just followed a train with it.
+	if (m_passengerCameraOn && m_followTrainIndex < 0)
+		m_followCamera->stop();
+	m_passengerCameraOn = false;
+}
+
+void MainWindow::forgetPassengerRun() {
+	if (!m_passengerMonitor)
+		return;
+	m_passengerMonitorTimer->stop();
+	m_pendingPassengerSearch.reset();
+	releasePassengerFollow();
+	m_passengerMonitor->forgetRun();
+}
+
+void MainWindow::exportPassengerHistory() {
+	const MonitoredPassenger* passenger = m_passengerMonitor->shownData();
+	const MonitoredPassenger shown = passenger ? *passenger : MonitoredPassenger();
+	const QString name = QString::fromStdString(passengerHistoryFileName(shown.id));
+	const auto provider = [shown] { return shown.events.empty() ? std::string() : passengerHistoryCsv(shown); };
+	// After a run the file carries the provenance of the run, as the other exports do.
+	const std::shared_ptr<const CompletedRunData> run = m_runController->running() ? nullptr : m_runController->completedRun();
+	saveCsvInteractive(this, m_resultViews->prompts(), name, captureTelemetryOperation(), provider, [run](const QString& path, const std::string& bytes) {
+		return QString::fromStdString(writeRunArtifactWithProvenance(path.toStdString(), "csv", bytes, run ? run->provenance : RunProvenance()));
+	});
 }
 
 bool MainWindow::showingTrackPreview() const {
@@ -3994,6 +4240,8 @@ void MainWindow::showReplaySecond(int requestedTime, int glideMs) {
 void MainWindow::renderSnapshot(bool historical) {
 	if (!m_snapshot) return;
 	m_presenter->apply(*m_snapshot, historical ? NetworkPresenter::Playback::Replay : NetworkPresenter::Playback::Live);
+	if ((m_passengerMonitor->dock()->isVisible() || m_passengerMonitor->following()) && !m_passengerMonitorTimer->isActive())
+		m_passengerMonitorTimer->start();
 
 	if (const auto frameRendered = mainWindowTestHooks().frameRendered)
 		frameRendered(*this, historical);

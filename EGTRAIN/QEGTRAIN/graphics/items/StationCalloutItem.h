@@ -113,6 +113,11 @@ public:
 	QString shownSubtitle() const;
 	/// The call that a click on the × makes.
 	std::function<void()> onClose;
+	/// The area of the link "List passengers" at the right of the heading of the waiting passengers, in item coordinates, or an
+	/// empty rectangle while the card has no such link: without onListPassengers, and while nobody waits.
+	QRectF listRect() const;
+	/// The call that a click on "List passengers" makes.
+	std::function<void()> onListPassengers;
 
 	/// The distance in pixels between the origin and the edge of the card.
 	static constexpr qreal Gap = 8.0;
@@ -128,8 +133,8 @@ public:
 	static QColor leftBehindColour() { return QColor(0xe5, 0x53, 0x4b); }
 
 protected:
-	/// A press on the × calls onClose(); a press on the scroll bar starts dragging it; a press elsewhere on the card is
-	/// taken so that it does not reach the canvas.
+	/// A press on the × calls onClose(), and one on "List passengers" calls onListPassengers(); a press on the scroll bar starts
+	/// dragging it; a press elsewhere on the card is taken so that it does not reach the canvas.
 	void mousePressEvent(QGraphicsSceneMouseEvent* event) override;
 	/// Updates the scroll position while the scroll bar is dragged.
 	void mouseMoveEvent(QGraphicsSceneMouseEvent* event) override;

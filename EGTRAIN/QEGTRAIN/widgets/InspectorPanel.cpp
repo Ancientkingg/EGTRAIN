@@ -226,6 +226,11 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	m_cancelServiceButton = new QPushButton("Cancel service...", infoWidget);
 	m_cancelServiceButton->setObjectName("inspectorCancelServiceButton");
 	connect(m_cancelServiceButton, &QPushButton::clicked, this, &InspectorPanel::cancelServiceRequested);
+	// The button under the form of a train that lists its passengers in the Passenger Monitor.
+	m_passengersOnBoardButton = new QPushButton("Passengers on board...", infoWidget);
+	m_passengersOnBoardButton->setObjectName("inspectorPassengersOnBoardButton");
+	m_passengersOnBoardButton->setToolTip("List the passengers on board in the Passenger Monitor");
+	connect(m_passengersOnBoardButton, &QPushButton::clicked, this, &InspectorPanel::passengersOnBoardRequested);
 
 	// main layout
 	auto* infoWidgetMainLayout = new QVBoxLayout();
@@ -236,6 +241,7 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	infoWidgetMainLayout->addWidget(m_trainInfoWidget);
 	infoWidgetMainLayout->addWidget(m_incidentButton, 0, Qt::AlignLeft);
 	infoWidgetMainLayout->addWidget(m_cancelServiceButton, 0, Qt::AlignLeft);
+	infoWidgetMainLayout->addWidget(m_passengersOnBoardButton, 0, Qt::AlignLeft);
 	infoWidgetMainLayout->addStretch();
 	infoWidget->setLayout(infoWidgetMainLayout);
 	for (QFormLayout* form : {arcFormLayout, nodeFormLayout, connectionFormLayout,
@@ -273,6 +279,7 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	m_trainInfoWidget->hide();
 	m_incidentButton->hide();
 	m_cancelServiceButton->hide();
+	m_passengersOnBoardButton->hide();
 
 	connect(m_infoDockWidget, &InfoDockWidget::closed, this, &InspectorPanel::handleCloseInfoDockWidget);
 }
@@ -348,6 +355,7 @@ void InspectorPanel::handleCloseInfoDockWidget() {
 	m_trainInfoWidget->hide();
 	m_incidentButton->hide();
 	m_cancelServiceButton->hide();
+	m_passengersOnBoardButton->hide();
 	m_presenter->removeTrainPaxInfoIcon();
 	m_presenter->clearSelectedTrain(); // Explicitly dismissed or replaced train inspection.
 	m_presenter->removePaxInfoIcon();
@@ -384,6 +392,10 @@ void InspectorPanel::showCancelServiceAction(bool shown, const QString& blocked)
 	m_cancelServiceButton->setEnabled(blocked.isEmpty());
 	m_cancelServiceButton->setToolTip(blocked);
 	m_cancelServiceButton->setVisible(shown);
+}
+
+void InspectorPanel::showPassengersOnBoardAction(bool shown) {
+	m_passengersOnBoardButton->setVisible(shown);
 }
 
 void InspectorPanel::clearPreviewInspection() {

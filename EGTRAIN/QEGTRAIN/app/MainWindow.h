@@ -29,6 +29,7 @@
 #include "app/FollowAvailability.h"
 #include "app/GuiReplayHistory.h"
 #include "app/ResultViews.h"
+#include "app/PassengerMonitorDock.h"
 #include "app/RunResultsDock.h"
 #include "app/RunController.h"
 #include "app/RunSelection.h"
@@ -148,6 +149,27 @@ public:
 
 	/// Creates the result views and the Run Results dock.
 	void setupRunResultsDock();
+	/// Creates the Passenger Monitor dock and connects it to the run, the canvas and the inspector.
+	void setupPassengerMonitor();
+	/// Tells the run which passengers to copy into its snapshots: those of the Passenger Monitor while it is open or follows
+	/// one, and the one whose details show on the canvas.
+	void updateWatchedPassengers();
+	/// Gives the Passenger Monitor what the displayed snapshot or the completed run has of its passengers, and moves Follow.
+	void updatePassengerMonitor();
+	/// Does a search of the Passenger Monitor: in the run while it goes on, else in the completed run at the displayed time.
+	void runPassengerSearch(const PassengerQuery& query, int request);
+	/// Keeps the passenger that the Passenger Monitor follows marked and in view: the train it rides, else its ring.
+	void followMonitoredPassenger();
+	/// Ends Follow of the Passenger Monitor: releases the train that it followed, removes the ring and stops the camera.
+	void releasePassengerFollow();
+	/// Ends Follow of the Passenger Monitor when the user followed another train or stopped following the one of the passenger;
+	/// setFollowTrain calls it, so that the two agree while paused and in a replay too.
+	void reconcilePassengerFollow();
+	/// Lets the Passenger Monitor forget the run that goes, with a new run or an edit of the case: its data, its search
+	/// results and Follow, with the ring and the train that Follow followed.
+	void forgetPassengerRun();
+	/// Asks for a file and writes the history of the passenger that the Passenger Monitor shows as CSV.
+	void exportPassengerHistory();
 	/// Writes the Run Results table of the completed run and shows the dock.
 	void refreshRunResults();
 
@@ -219,6 +241,21 @@ private:
 	// The windows of the result views, and the dock that opens them.
 	ResultViews* m_resultViews = nullptr;
 	std::unique_ptr<RunResultsDock> m_runResultsPanel;
+	/// The Passenger Monitor dock, closed until the user opens it.
+	PassengerMonitorDock* m_passengerMonitor = nullptr;
+	/// The passenger whose details show on the canvas, which the run copies besides those of the Passenger Monitor.
+	std::string m_calloutPassenger;
+	/// The train that Follow of the Passenger Monitor follows because the passenger rides it, or -1.
+	int m_passengerFollowTrain = -1;
+	/// The camera of the window follows the ring of the passenger that the Passenger Monitor follows.
+	bool m_passengerCameraOn = false;
+	/// followMonitoredPassenger or releasePassengerFollow is moving the train Follow, which must not end Follow of the passenger.
+	bool m_movingPassengerFollow = false;
+	/// Updates the Passenger Monitor 200 ms after a frame, so that it follows a run five times a second however fast the frames
+	/// come, and shows the last frame too.
+	QTimer* m_passengerMonitorTimer = nullptr;
+	/// The search of the Passenger Monitor and its number that the run has not answered yet.
+	std::optional<std::pair<PassengerQuery, int>> m_pendingPassengerSearch;
 
 	// Set only for the close() that follows a stopped run. The question about unsaved changes
 	// was answered when the close was requested.
@@ -584,7 +621,7 @@ private:
 	bool replayActive() const override;
 	// What the events of the passenger say about its journey at the displayed step: from the completed run when no run goes on,
 	// else from the snapshot, after asking the run for the passenger. None when the run keeps no history.
-	std::optional<PassengerJourneyNote> passengerJourney(const std::string& id) const;
+	std::optional<PassengerJourneyNote> passengerJourney(const std::string& id);
 	void closeSceneContextMenu() override;
 	void inspectionChanged() override;
 	void signalInspected() override;

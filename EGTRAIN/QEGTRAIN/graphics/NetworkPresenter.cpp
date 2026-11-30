@@ -26,6 +26,7 @@
 #include "graphics/items/NodeItem.h"
 #include "graphics/items/PassengerItem.h"
 #include "graphics/items/PlatformItem.h"
+#include "graphics/items/SelectionCueItem.h"
 #include "graphics/items/StationCalloutItem.h"
 #include "graphics/items/SignalItem.h"
 #include "graphics/items/StationNodeItem.h"
@@ -634,6 +635,12 @@ void NetworkPresenter::clear() {
 		m_passengerJourneyClosed();
 	paxIconInfoItem = nullptr;
 	paxIconItem = nullptr;
+	m_passengerMark = nullptr;
+	m_passengerMarkCasing = nullptr;
+	// The marked passenger belongs to the canvas that goes; the next one marks nobody until it is asked to.
+	m_markedPassenger.clear();
+	m_markedStation.clear();
+	m_markedPlatform.clear();
 	effect = nullptr;
 	m_selectionMark = nullptr;
 	m_runSectionMark = nullptr;
@@ -743,6 +750,8 @@ void NetworkPresenter::setPassengerLayerVisible(bool visible) {
 		trainPaxInfoItem->setVisible(visible);
 	if (!visible)
 		closeStationCallouts();
+	// The mark of a followed passenger goes and comes back with the layer.
+	updatePassengerMark();
 }
 
 void NetworkPresenter::updateViewOverlays(const std::function<bool(const StationOverlayItem*)>& selected,
@@ -783,6 +792,7 @@ void NetworkPresenter::updateViewOverlays(const std::function<bool(const Station
 	}
 	if (m_selectedClosureOverlay)
 		m_selectedClosureOverlay->setViewScale(viewScale);
+	updatePassengerMark();
 	for (TrainItemGroup* train : std::as_const(allTrains))
 		if (train)
 			train->applyViewScale(viewScale);
@@ -830,6 +840,69 @@ void NetworkPresenter::setHighlight(QGraphicsItem* item) {
 		effect = new HighlightEffect(Qt::blue, 1);
 	}
 	item->setGraphicsEffect(effect);
+}
+
+std::optional<QPointF> NetworkPresenter::markPassenger(const std::string& id, const std::string& station, const std::string& platform) {
+	m_markedPassenger = id;
+	m_markedStation = station;
+	m_markedPlatform = platform;
+	return updatePassengerMark();
+}
+
+std::optional<QPointF> NetworkPresenter::updatePassengerMark() {
+	// The figure of the passenger on its platform while the figures show, else the bar of the platform, else the mark of the
+	// station, which keeps its size on the screen.
+	std::optional<QRectF> target;
+	if (!m_markedPassenger.empty() && m_scene && m_view && m_passengerLayerVisible) {
+		const auto platforms = m_platformsById.find({m_markedStation, m_markedPlatform});
+		if (platforms != m_platformsById.end())
+			for (const PlatformItem* platform : platforms->second) {
+				for (const PassengerItem* figure : platform->passengerIcons)
+					if (figure->passengerId == m_markedPassenger && figure->isVisible())
+						target = figure->sceneBoundingRect();
+				if (!target && platform->isVisible())
+					target = platform->sceneBoundingRect();
+			}
+		if (!target)
+			if (const StationOverlayItem* overlay = stationOverlay(m_markedStation, true))
+				target = QRectF(overlay->stableAnchor(), QSizeF());
+	}
+	if (!target) {
+		if (m_passengerMark)
+			m_passengerMark->setVisible(false);
+		return std::nullopt;
+	}
+	if (!m_passengerMark) {
+		// a ring with a dark casing on both sides, as the selection cue draws it
+		QPen ring(kSelectionCueColor, SelectionCueItem::RingPixels);
+		ring.setCosmetic(true);
+		QPen casing(QColor(0x0b, 0x24, 0x30), SelectionCueItem::RingPixels + 2.0 * SelectionCueItem::CasingPixels);
+		casing.setCosmetic(true);
+		m_passengerMark = new QGraphicsPathItem;
+		m_passengerMark->setPen(ring);
+		m_passengerMark->setZValue(StationCalloutItem::CardZValue - 0.1);
+		m_passengerMark->setAcceptedMouseButtons(Qt::NoButton);
+		m_passengerMarkCasing = new QGraphicsPathItem(m_passengerMark);
+		m_passengerMarkCasing->setPen(casing);
+		m_passengerMarkCasing->setFlag(QGraphicsItem::ItemStacksBehindParent);
+		m_passengerMarkCasing->setAcceptedMouseButtons(Qt::NoButton);
+		m_scene->addItem(m_passengerMark);
+	}
+	const qreal scale = std::max(std::abs(m_view->transform().m11()), 1e-9);
+	const qreal padding = SelectionCueItem::PaddingPixels / scale;
+	const qreal minimum = SelectionCueItem::MinPixels / scale;
+	QRectF ring = target->adjusted(-padding, -padding, padding, padding);
+	if (ring.width() < minimum)
+		ring.adjust(-(minimum - ring.width()) / 2.0, 0.0, (minimum - ring.width()) / 2.0, 0.0);
+	if (ring.height() < minimum)
+		ring.adjust(0.0, -(minimum - ring.height()) / 2.0, 0.0, (minimum - ring.height()) / 2.0);
+	QPainterPath path;
+	const qreal radius = std::min(ring.width(), ring.height()) / 2.0;
+	path.addRoundedRect(ring, radius, radius);
+	m_passengerMark->setPath(path);
+	m_passengerMarkCasing->setPath(path);
+	m_passengerMark->setVisible(true);
+	return ring.center();
 }
 
 void NetworkPresenter::clearHighlight() {
@@ -3696,6 +3769,7 @@ void NetworkPresenter::apply(const GuiSimulationSnapshot& snapshot, Playback pla
 		}
 		updateStationCallouts(snapshot);
 	}
+	updatePassengerMark();
 }
 
 void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
@@ -3992,6 +4066,8 @@ void NetworkPresenter::openStationCallout(const QString& stationName, const GuiS
 	if (found == m_stationCallouts.end()) {
 		auto* item = new StationCalloutItem;
 		item->onClose = [this, stationName] { closeStationCallout(stationName); };
+		if (m_stationPassengerList)
+			item->onListPassengers = [this, station] { m_stationPassengerList(station); };
 		m_scene->addItem(item);
 		m_stationCallouts.push_back({station, item});
 		found = std::prev(m_stationCallouts.end());

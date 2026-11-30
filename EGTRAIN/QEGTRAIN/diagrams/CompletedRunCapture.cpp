@@ -2,6 +2,7 @@
 
 #include "diagrams/SimulationHeaders.h"
 #include "simulation/DispatchMeasures.h"
+#include "simulation/PassengerMonitor.h"
 #include "simulation/SimulationRun.h"
 #include "scene/SceneModel.h"
 #include "scene/SectionInventory.h"
@@ -252,9 +253,26 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 		data.originDestinations = summariseOriginDestinations(run.passengers);
 		if (run.passengerHistory.enabled()) {
 			data.passengerHistory.history = run.passengerHistory;
-			data.passengerHistory.passengerIds.reserve(run.passengers.size());
-			for (const Passenger& passenger : run.passengers)
-				data.passengerHistory.passengerIds.push_back(passenger.ID);
+			CompletedPassengerHistory& kept = data.passengerHistory;
+			kept.passengerIds.reserve(run.passengers.size());
+			kept.firstJourney.reserve(run.passengers.size() + 1);
+			// Each station and activity is kept once, and a journey refers to them by index.
+			std::unordered_map<std::string, std::int32_t> nameIndex;
+			const auto indexOf = [&kept, &nameIndex](const std::string& name) -> std::int32_t {
+				if (name.empty() || isNoneId(name))
+					return -1;
+				const auto added = nameIndex.try_emplace(name, static_cast<std::int32_t>(kept.names.size()));
+				if (added.second)
+					kept.names.push_back(name);
+				return added.first->second;
+			};
+			for (const Passenger& passenger : run.passengers) {
+				kept.passengerIds.push_back(passenger.ID);
+				kept.firstJourney.push_back(static_cast<std::uint32_t>(kept.journeys.size()));
+				for (const Journey& journey : passenger.Journeys)
+					kept.journeys.push_back({indexOf(journey.Dep_Station_ID), indexOf(journey.Arr_Station_ID), indexOf(passengerActivityWords(journey.Activity))});
+			}
+			kept.firstJourney.push_back(static_cast<std::uint32_t>(kept.journeys.size()));
 			for (int n = 0; n < run.numTrains; ++n)
 				data.passengerHistory.trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
 			data.passengerHistory.index();
