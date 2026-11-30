@@ -821,8 +821,9 @@ bool PassengerJourneys::planFails(const SimulationRun& run, const Passenger& pas
 	if (router_->weights().isDefault())
 		return false;
 	const auto [from, platform] = replanStart(&current, t + run.settings.startingSimulationTime, alightedAtPlatform);
-	return !tripsPlan(run, journey, tripsBefore(journey, current.TripID), from, platform, passenger.Current_WaitingStationPlatformID,
-		static_cast<int>(passenger.ListIndex)).reached();
+	const Plan plan = tripsPlan(run, journey, tripsBefore(journey, current.TripID), from, platform, passenger.Current_WaitingStationPlatformID,
+		static_cast<int>(passenger.ListIndex), -1, true);
+	return !plan.reached();
 }
 
 void PassengerJourneys::startJourney(SimulationRun& run, Passenger& passenger, int t) {
@@ -1076,7 +1077,7 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 }
 
 Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journey, size_t from, double readyAt, int platformNumber,
-	const string& platformId, int passenger, int onBoardAt) const {
+	const string& platformId, int passenger, int onBoardAt, bool possibleHolds) const {
 	Plan plan;
 	double at = readyAt;
 	int platform = platformNumber;
@@ -1092,9 +1093,12 @@ Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journ
 		const size_t count = timetable.stops.size();
 		const size_t boardable = min(count, static_cast<size_t>(boardableStopCount(T)));
 		const size_t served = min(count, static_cast<size_t>(servedStopCount(T)));
-		// A train that holds the connection for the passenger waits for the passenger until the hold ends.
+		// A train that holds the connection for the passenger waits for the passenger until the hold ends. With possibleHolds, a
+		// train that the passenger changes to may still hold for the passenger, up to the longest hold.
+		const double holdSlack = possibleHolds && run.settings.connectionHolding && trip != journey.Trips.begin() ? run.settings.connectionHoldMaxSeconds : 0.0;
 		const auto deadlineAt = [&](size_t stop) {
-			return max(state.boardingDeadline(timetable, stop), connectionHoldBoardingDeadline(run, T, static_cast<int>(stop), passenger));
+			const double timetabled = state.boardingDeadline(timetable, stop);
+			return max(timetabled < 0 ? timetabled : timetabled + holdSlack, connectionHoldBoardingDeadline(run, T, static_cast<int>(stop), passenger));
 		};
 		// The first call that the train still makes at the station and platform of the trip and that the passenger reaches in time,
 		// as the router judges it (TrainState::boardingDeadline). A call without times is reached.

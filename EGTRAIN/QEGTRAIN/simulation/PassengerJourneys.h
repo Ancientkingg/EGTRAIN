@@ -262,8 +262,10 @@ private:
 	std::optional<passenger_routing::Plan> standingDirectPlan(const SimulationRun& run, const Passenger& passenger, const Journey& journey,
 		const Trip& current, int t, std::optional<int> alightedAtPlatform, int onlyTrain = -1) const;
 	/// With cost weights, whether the plan of the passenger from the trip `current` on can no longer be followed (tripsPlan reaches
-	/// nothing from where replanWaiting would start a new plan). Such a plan is planned again rather than compared with a train
-	/// that stands at the platform: a plan that reaches nothing would lose to any standing train, however crowded or slow.
+	/// nothing from where replanWaiting would start a new plan, even when every train that the passenger changes to holds the
+	/// connection as long as the run allows). Such a plan is planned again rather than compared with a train that stands at the
+	/// platform: a plan that reaches nothing would lose to any standing train, however crowded or slow. A connection that a train
+	/// may still hold is kept until the train holds it or leaves, as with the default weights.
 	bool planFails(const SimulationRun& run, const Passenger& passenger, const Journey& journey, const Trip& current, int t,
 		std::optional<int> alightedAtPlatform) const;
 	void flushLeftStops(SimulationRun& run, PassengerFlow& flow, int train, int t);
@@ -321,10 +323,12 @@ private:
 	/// below 0, with no legs, when the trip leaves the train only where it has no arrival, so that the time is not known.
 	/// `passenger` is the place of the passenger in SimulationRun::passengerFlow (Passenger::ListIndex): a train that holds a
 	/// connection for the passenger at a call can be boarded there until the hold ends (connectionHoldBoardingDeadline), whatever
-	/// its predicted departure, and the leg then departs when the hold ends. With onBoardAt at least 0 the passenger is on board
-	/// of the train of the first trip, which stands at that stop, and stays on it from there.
+	/// its predicted departure, and the leg then departs when the hold ends. With possibleHolds and the connection holding of the
+	/// run on, a train of any trip but the first of the journey can be boarded up to SimulationRun::settings.connectionHoldMaxSeconds
+	/// after its boarding deadline, as a hold might allow. With onBoardAt at least 0 the passenger is on board of the train of the
+	/// first trip, which stands at that stop, and stays on it from there.
 	passenger_routing::Plan tripsPlan(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
-		const std::string& platformId, int passenger, int onBoardAt = -1) const;
+		const std::string& platformId, int passenger, int onBoardAt = -1, bool possibleHolds = false) const;
 	/// True when an incident of the run began or ended in step t, that is when the incidents that apply (from the start second up
 	/// to the end second; a signal failure or a track closure also in its end second) differ from those of the step of the call before.
 	bool incidentsChanged(const SimulationRun& run, int t);

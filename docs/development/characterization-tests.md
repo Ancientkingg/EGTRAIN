@@ -368,12 +368,16 @@ earlier plan, a breakdown, a breakdown that ends the run at a station, a
 cancelled service, a wait at the entrance of a full platform, a journey without
 a route that leaves at once, a wait with no train that ends when the passenger
 gives up (`pax-noroute-wait`), one that ends when a route opens
-(`pax-noroute-opens`) and a held connection. Two cases run only
+(`pax-noroute-opens`), a held connection and the plans by cost of
+`pax-live-transfer-penalty` and `pax-live-crowded`. Three cases run only
 there, without a golden file: `pax-hold-late-threshold` is `pax-hold-connection`
 with a late threshold of 60 s, which `Q3` passes while `t1` still walks to it,
 and `pax-hold-late-train` has a late threshold of 30 s and `Q1` held at P until
 784 s, so that `Q3` is late when `t1` alights from `Q1`. In both `t1` keeps its
-plan and boards the held `Q3`.
+plan and boards the held `Q3`. `pax-hold-weighted` is `pax-hold-late-threshold`
+with a transfer penalty of 60 s, so that `t1` compares plans by
+their cost: it keeps the plan, whose connection `Q3` may still hold when `t1`
+alights from `Q1`, and boards the held `Q3` after it is late.
 
 Passenger traces store the first snapshot and print only later changes, in step
 order. Passenger windows have equal ends, so no golden depends on the seed.
