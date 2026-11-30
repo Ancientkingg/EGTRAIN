@@ -277,6 +277,9 @@ struct CaseSpec {
 	std::string passengers = "";
 	bool paxGui = false;
 	int capacity = 0;
+	// The transfer penalty in seconds and the crowding weight of the route choice of the passengers.
+	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
+	double crowdingWeight = kDefaultPassengerCrowdingWeight;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -519,6 +522,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
 		{"dwell-control-off", {"D1", "D2", "D3", "D4"}, 0},
 		{"dwell-control-on", {"D1", "D2", "D3", "D4"}, 0},
+		{"live-transfer-penalty", {"Q1", "Q2"}, 0},
+		{"live-crowded", {"Q1", "Q2"}, 4},
 	};
 	for (const auto& live : livePassengers) {
 		const bool dwellCase = std::string(live.set) == "dwell-control-off" || std::string(live.set) == "dwell-control-on";
@@ -528,6 +533,11 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.missedConnections = live.missedConnections;
 		if (spec.name == "pax-platform-limit")
 			spec.paxGui = true;
+		// The route choice cases weigh transfers or crowding.
+		if (spec.passengers == "live-transfer-penalty")
+			spec.transferPenaltySeconds = 300.0;
+		if (spec.passengers == "live-crowded")
+			spec.crowdingWeight = 2.0;
 		cases.push_back(spec);
 		// The passenger GUI boards from platform lists: replanned passengers must board in the same step there too.
 		if (spec.name == "pax-live-full" || spec.name == "pax-live-missed") {
@@ -1547,7 +1557,11 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			train.stops.push_back({"C", "C.platform.1", true, false, arrivalC, 0, 60});
 		return train;
 	};
-	scene.services.push_back(service("Q1", 60, 820, 1250, true, platformB1, 760, transfer && !shortQ1));
+	// live-transfer-penalty has Q1 stand at B until 1100 and reach C at 1550, after Q2.
+	if (set == "live-transfer-penalty")
+		scene.services.push_back(service("Q1", 60, 1100, 1550, true, platformB1, 760, false));
+	else
+		scene.services.push_back(service("Q1", 60, 820, 1250, true, platformB1, 760, transfer && !shortQ1));
 	// live-onboard adds station M at 12 km, where Q1 calls and Q2 does not.
 	if (set == "live-onboard") {
 		SceneStation m;
@@ -1563,7 +1577,7 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
 		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b"
-		|| set == "noroute-opens")
+		|| set == "noroute-opens" || set == "live-transfer-penalty" || set == "live-crowded")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
@@ -1710,6 +1724,20 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// reaches C before Q4 is planned to, and c2 takes it.
 		scene.passengers.push_back({"c1", {journey("c1.1", 150, 1450, "P", "C", {})}});
 		scene.passengers.push_back({"c2", {journey("c2.1", 980, 1450, "B", "C", {})}});
+	} else if (set == "live-transfer-penalty") {
+		// Q1 runs from P to C direct and is planned to reach C at 1550. Changing at B to Q2, which leaves B at 1000 on the same
+		// platform, reaches C at 1400. p1 takes the change on the earliest arrival, but with a transfer penalty of 300 s the
+		// change costs 150 s more than the direct train on the timetable, and p1 stays on Q1.
+		scene.passengers.push_back({"p1", {journey("p1.1", 150, 1550, "P", "C", {})}});
+	} else if (set == "live-crowded") {
+		// Every train has 4 seats. r1 to r3 ride Q1 from P to C on their legs, so Q1 has 3 passengers on board when it leaves P,
+		// above the on-board crowding threshold of 0.7. k1 appears at B at 600 and goes to C: Q1 leaves B at 820 and reaches C at
+		// 1250, Q2 stands at the same platform until 1000 and reaches C at 1400. On the earliest arrival k1 waits for Q1, which
+		// has a seat left; with a crowding weight of 2 the ride on Q1 costs 860 s and the wait for it 220 s, against 400 s of
+		// waiting and 400 s of riding on Q2, so k1 boards Q2 at once.
+		for (const char* id : {"r1", "r2", "r3"})
+			scene.passengers.push_back({id, {journey(std::string(id) + ".1", 150, 1250, "P", "C", {"Q1"})}});
+		scene.passengers.push_back({"k1", {journey("k1.1", 600, 1400, "B", "C", {})}});
 	} else if (set == "live-transfer") {
 		// P to C is only possible by changing at B: Q1 to B, then Q2 on the same platform. t2 starts at B and takes Q2 direct.
 		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
@@ -2365,6 +2393,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
 		addPassengerSet(loaded.scene, spec.passengers);
+	loaded.scene.settings.passengerTransferPenaltySeconds = spec.transferPenaltySeconds;
+	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
@@ -2761,6 +2791,8 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ (spec.borderKm == kNoBorder ? std::string()
 									  : " border_km=" + formatReal(spec.borderKm) + " level_after=" + std::to_string(spec.secondLevel))
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
+		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
+		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))
 		+ " horizon=" + std::to_string(horizon);
 }
 
