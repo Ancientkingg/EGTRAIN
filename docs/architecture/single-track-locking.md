@@ -42,7 +42,11 @@ A train asks for the zone when its next movement could take away its last
 chance to brake for the zone entry (`Train::needsSingleTrackReservation`). A
 train that is due at its entry asks too. A granted request is kept until the
 train has passed the zone, has ended its run, or has a changed route, destination
-or entry.
+or entry. A train whose run ends at a stop, through a cancellation or a
+breakdown, does not ask for a zone that begins at that stop or after it, and a
+reservation of such a zone lapses (`Train::runEndRouteMetres`). While it stands
+there it still holds a zone that it is in. The entry checks of a waiting train
+do not count on such a train passing a point beyond its run end either.
 
 Of the trains of one direction on one track before a zone, only the first asks
 for it. A train whose way to the zone entry passes the head of another train of

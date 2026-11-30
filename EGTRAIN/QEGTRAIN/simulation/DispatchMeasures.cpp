@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <map>
 
 namespace {
@@ -21,7 +22,9 @@ int endableStopFrom(const Train& train, int from) {
 	return -1;
 }
 
-MeasureEffect cancelTrain(Train& train, const std::string& fromStation) {
+} // namespace
+
+MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 	MeasureEffect effect;
 	effect.trainDescription = train.trainDescription;
 	if (train.OutOfSimulation) {
@@ -70,6 +73,7 @@ MeasureEffect cancelTrain(Train& train, const std::string& fromStation) {
 	return effect;
 }
 
+namespace {
 // "1 transferring passenger", "2 transferring passengers".
 std::string transferringText(std::size_t count) {
 	return std::to_string(count) + (count == 1 ? " transferring passenger" : " transferring passengers");
@@ -265,7 +269,7 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 			continue;
 		switch (measure.type) {
 			case MeasureType::CancelService:
-				applied.effects.push_back(cancelTrain(train, measure.fromStation));
+				applied.effects.push_back(endTrainRun(train, measure.fromStation));
 				break;
 			case MeasureType::HoldConnection:
 				applied.effects.push_back(holdTrain(run, train, measure, static_cast<int>(run.appliedMeasures.size()), t));
@@ -330,6 +334,40 @@ std::string connectionHoldText(const AppliedMeasure& applied) {
 void applyDueMeasures(SimulationRun& run, int t) {
 	while (run.nextMeasure < run.measures.size() && run.measures[run.nextMeasure].timeSeconds <= t)
 		applyMeasure(run, run.measures[run.nextMeasure++], t);
+}
+
+void applyBreakdownRunEnds(SimulationRun& run, int t) {
+	for (std::size_t i = 0; i < run.incidents.size(); ++i) {
+		const SimulationIncident& incident = run.incidents[i];
+		if (incident.type != IncidentType::TrainBreakdown || !incident.endsRun)
+			continue;
+		// The breakdown acts on the trains that are in the network in one of its steps: those that run in step t, and those that
+		// entered in step t - 1, the last step in which they moved.
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		const auto active = [&](int step) { return step >= incident.startSeconds && (!hasEnd || step < incident.endSeconds); };
+		if (!active(t) && !active(t - 1))
+			continue;
+		for (std::size_t k = 0; k < run.trains.size(); ++k) {
+			Train& train = run.trains[k];
+			if (!train.CanEnter || train.OutOfSimulation || train.serviceId != incident.target
+				|| (incident.hasOccurrence && train.serviceOccurrence != incident.occurrence))
+				continue;
+			const std::pair<std::size_t, std::size_t> applied(i, k);
+			if (std::find(run.breakdownRunEnds.begin(), run.breakdownRunEnds.end(), applied) != run.breakdownRunEnds.end())
+				continue;
+			run.breakdownRunEnds.push_back(applied);
+			const MeasureEffect effect = endTrainRun(train, incident.endStation);
+			if (train.runEndStop >= 0) {
+				train.runEndStandUntil = std::max(train.runEndStandUntil, hasEnd ? incident.endSeconds : std::numeric_limits<double>::infinity());
+				train.recordDirectIncident(incident, t * timestep,
+					t > 0 && t - 1 < static_cast<int>(train.instant_spatial_position.size())
+						? train.instant_spatial_position[static_cast<std::size_t>(t - 1)]
+						: train.Start_Node_X * 1000);
+			}
+			EG_LOG(SimEvents, Info) << "At time instant " << t << " breakdown " << incident.id << " ends the run of train " << effect.trainDescription
+									<< ": it " << measureEffectText(effect) << "\n";
+		}
+	}
 }
 
 std::string measureEffectText(const MeasureEffect& effect) {

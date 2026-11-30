@@ -107,6 +107,9 @@ public:
 	void removeClosureSection();
 	/// Takes the from/to node pair from fromNodeCombo() and toNodeCombo() for the selected track closure.
 	void commitClosureNodes();
+	/// Takes where a breakdown ends the run of the train from the item at index of its combo: nowhere, the next station or a stop
+	/// of the service. An end at a station drops the terminate-at-destination request, which cannot go with it.
+	void commitEndAtStation(int index);
 
 	/// The selected incident, or null when none is selected or the scene cannot be edited.
 	const SceneIncident* selectedIncident() const;
@@ -150,8 +153,11 @@ public:
 	QCheckBox* hasReducedSpeedCheck() const { return m_hasReducedSpeedCheck; }
 	/// The speed cap of a breakdown in km/h.
 	QDoubleSpinBox* reducedSpeedKmhEdit() const { return m_reducedSpeedKmhEdit; }
-	/// The terminate-at-destination request of a breakdown.
+	/// The terminate-at-destination request of a breakdown. It is disabled while the breakdown ends the run at a station.
 	QCheckBox* terminateAtDestinationCheck() const { return m_terminateAtDestinationCheck; }
+	/// Where a breakdown ends the run of the train. The data of an item is the stored value: empty for nowhere, "next" for the next
+	/// station where the train calls, or the id of a stop of the service.
+	QComboBox* endAtStationCombo() const { return m_endAtStationCombo; }
 	/// The message above the fields while no incident is selected; hidden otherwise.
 	QLabel* emptyStateLabel() const { return m_emptyStateLabel; }
 	/// The button of addIncident().
@@ -228,6 +234,7 @@ private:
 	QCheckBox* m_hasReducedSpeedCheck = nullptr;
 	QDoubleSpinBox* m_reducedSpeedKmhEdit = nullptr;
 	QCheckBox* m_terminateAtDestinationCheck = nullptr;
+	QComboBox* m_endAtStationCombo = nullptr;
 	QLabel* m_emptyStateLabel = nullptr;
 };
 

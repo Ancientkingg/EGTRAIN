@@ -733,6 +733,7 @@ private slots:
 	void writesServiceFields();
 	void writesScenarios();
 	void writesMeasuresWithSchemaTwo();
+	void writesBreakdownEndAtStationWithSchemaTwo();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1320,6 +1321,37 @@ void TestSceneWriter::writesMeasuresWithSchemaTwo() {
 	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the case saves without measures");
 	QVERIFY(readJsonFile(second.path / "scene.json")["schema_version"] == 1);
 	QVERIFY(!readJsonFile(second.path / "scenarios.json")["scenarios"][0].contains("measures"));
+}
+
+// A breakdown that ends the run of a train at a station is written as schema 2 too, so that releases that read only schema 1
+// refuse the case instead of dropping the key. It reads back, and without it the case is schema 1 again.
+void TestSceneWriter::writesBreakdownEndAtStationWithSchemaTwo() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	source.scenarios[1].incidents[0].terminateAtDestination = false;
+	source.scenarios[1].incidents[0].endAtStation = "station-2";
+	SceneIncident next{"breakdown-3", IncidentType::TrainBreakdown, "service-1", 100.0, 0.0};
+	next.endAtStation = kEndAtNextStation;
+	source.scenarios[1].incidents.push_back(next);
+	QVERIFY2(saveScene(source, temp.path.string()).success(), "a case with an end at a station saves");
+	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == 2);
+	const json incidents = readJsonFile(temp.path / "scenarios.json")["scenarios"][1]["incidents"];
+	QVERIFY(incidents[0]["end_at_station"] == "station-2");
+	QVERIFY2(incidents[1] == json({{"id", "breakdown-3"}, {"type", "train_breakdown"}, {"target", "service-1"}, {"start_seconds", 100.0}, {"end_at_station", "next"}}),
+		incidents[1].dump().c_str());
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	QCOMPARE(loaded.schemaVersion, 2);
+	QCOMPARE(loaded.scenarios[1].incidents[0].endAtStation, std::string("station-2"));
+	QCOMPARE(loaded.scenarios[1].incidents[1].endAtStation, std::string("next"));
+
+	for (SceneIncident& incident : loaded.scenarios[1].incidents)
+		incident.endAtStation.clear();
+	TempDir second;
+	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the case saves without an end at a station");
+	QVERIFY(readJsonFile(second.path / "scene.json")["schema_version"] == 1);
+	QVERIFY(!readJsonFile(second.path / "scenarios.json")["scenarios"][1]["incidents"][0].contains("end_at_station"));
 }
 
 // A scenario saved on its own holds only scenario data, reads back, and is replaced by the next save.

@@ -251,6 +251,10 @@ QString incidentLine(const SceneIncident& incident) {
 		line += QStringLiteral(", reduced speed %1 km/h").arg(QString::number(incident.reducedSpeedKmh, 'g', 12));
 	if (incident.terminateAtDestination)
 		line += QStringLiteral(", ends its run at the destination");
+	if (incident.endAtStation == kEndAtNextStation)
+		line += QStringLiteral(", ends its run at the next station");
+	else if (!incident.endAtStation.empty())
+		line += QStringLiteral(", ends its run at %1").arg(QString::fromStdString(incident.endAtStation));
 	return line;
 }
 

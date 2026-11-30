@@ -183,6 +183,11 @@ public:
 	/// Returns a negative time when the train has no timed arrival there.
 	double predictedArrival(const SimulationRun& run, int train, const std::string& station, int elapsed);
 
+	/// The train stands at `t` at the stop where a breakdown ends its run and keeps it (Train::runEndStandUntil above 0): everyone
+	/// still on board alights there and plans again from its platform, as when a train leaves the network before their stop.
+	/// Returns the number who alighted; the caller counts them with the passengers who alight at this call. 0 for any other train.
+	int setDownAtRunEnd(SimulationRun& run, PassengerFlow& flow, int train, int t);
+
 private:
 	struct Watch {
 		int firstStop = 0; ///< advanceFirstStop of the train.
@@ -233,10 +238,13 @@ private:
 	/// arrival station of the trip: always for a train that runs its whole route, otherwise only from a stop before the one where a
 	/// dispatching measure ends its run (Train::runEndStop) to that stop or one before it.
 	bool takesToTripEnd(const SimulationRun& run, int train, const Passenger& passenger, const Trip& trip) const;
-	/// A dispatching measure has just ended the run of the train early: the passengers who wait for it at its stops and whose trip it
-	/// no longer makes (takesToTripEnd) plan again, in the order of the passenger list.
+	/// A dispatching measure or a breakdown has just ended the run of the train early: the passengers who wait for it at its stops
+	/// and whose trip it no longer makes (takesToTripEnd) plan again, in the order of the passenger list.
 	void replanCutTrips(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	void setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t);
+	/// Everyone on board of the train alights at `stop` now and plans the rest of the journey from there (setDownEarly), recorded
+	/// as set down for the reason. Returns the number who alighted; the counts of the call are left to the caller.
+	int setDownAll(SimulationRun& run, PassengerFlow& flow, int train, int stop, int t, PassengerEventReason reason);
 	/// The passenger leaves the train at `stop` now, before the end of the trip, and plans the rest of the journey from its platform:
 	/// with `given` that plan, otherwise the earliest arrival from the station. The history records it as a set-down for the reason,
 	/// or as an alighting for TrainLate, the passenger's own choice.

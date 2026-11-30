@@ -1151,6 +1151,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				station.id, path + ".id", station.id);
 		}
 		rejectFieldSeparators(diagnostics, station.id, "stations.json", "station", path + ".id");
+		if (station.id == kEndAtNextStation)
+			diagnostics.error("scene.id.reserved", "Station ID next is reserved", "stations.json", "station", station.id, path + ".id",
+				station.id, "Rename the station: next names the next station of a train in a breakdown that ends its run");
 		if (!station.id.empty())
 			stations[station.id] = &station;
 		if (station.hasPosition && !std::isfinite(station.positionKm))
@@ -1770,16 +1773,36 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					&& (!std::isfinite(incident.reducedSpeedKmh) || incident.reducedSpeedKmh <= 0.0))
 					diagnostics.error("scene.incident.speed", "Reduced speed must be above 0",
 						"scenarios.json", "incident", incident.id, path + ".reduced_speed_kmh");
-				if (!hasReducedSpeed && !hasEnd)
+				const bool endsRun = !incident.endAtStation.empty();
+				if (!hasReducedSpeed && !hasEnd && !endsRun)
 					diagnostics.error("scene.incident.window", "A breakdown without a reduced speed needs an end time",
-						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+						"scenarios.json", "incident", incident.id, path + ".end_seconds", "",
+						"Give it an end time, a reduced speed or a station where the train ends its run");
+				if (endsRun && incident.terminateAtDestination)
+					diagnostics.error("scene.incident.fields", "A breakdown cannot end the run of the train both at a station and at its destination",
+						"scenarios.json", "incident", incident.id, path + ".end_at_station", incident.endAtStation,
+						"Remove end_at_station or terminate_at_destination");
+				if (endsRun && incident.endAtStation != kEndAtNextStation) {
+					const auto service = services.find(incident.target);
+					if (!hasId(stationIds, incident.endAtStation))
+						diagnostics.unresolved(incident.endAtStation, "Incident " + incident.id, "end_at_station",
+							"Breakdown ends the run at an unknown station", "scenarios.json", "incident", incident.id,
+							path + ".end_at_station");
+					else if (service != services.end()
+						&& std::none_of(service->second->stops.begin(), service->second->stops.end(),
+							[&incident](const SceneStop& stop) { return stop.stationId == incident.endAtStation; }))
+						diagnostics.error("scene.incident.station", "Breakdown station is not a stop of the service", "scenarios.json",
+							"incident", incident.id, path + ".end_at_station", incident.endAtStation,
+							"Choose a stop of the service, or next for the next station where the train calls");
+				}
 				if (hasClosureFields)
 					diagnostics.error("scene.incident.fields", "A train breakdown cannot have track closure sections or nodes",
 						"scenarios.json", "incident", incident.id, path);
 			} else if (incident.type == IncidentType::TrackClosure) {
-				if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination)
+				if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+					|| !incident.endAtStation.empty())
 					diagnostics.error("scene.incident.fields",
-						"A track closure cannot have a target, an occurrence, a reduced speed or a stop at the destination",
+						"A track closure cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
 						"scenarios.json", "incident", incident.id, path);
 				const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, incident);
 				switch (resolution.status) {
@@ -1851,8 +1874,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				diagnostics.error("scene.incident.window", "Incident start must be 0 or more",
 					"scenarios.json", "incident", incident.id, path + ".start_seconds");
 			if (incident.type == IncidentType::SignalFailure) {
-				if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination)
-					diagnostics.error("scene.incident.fields", "A signal failure cannot have an occurrence, a reduced speed or a stop at the destination",
+				if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination || !incident.endAtStation.empty())
+					diagnostics.error("scene.incident.fields", "A signal failure cannot have an occurrence, a reduced speed or an end of the run of a train",
 						"scenarios.json", "incident", incident.id, path);
 				if (!hasEnd || !std::isfinite(incident.endSeconds)
 					|| incident.endSeconds <= incident.startSeconds)

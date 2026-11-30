@@ -516,9 +516,12 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
-	const bool hasMeasures = std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
-		[](const SceneScenario& scenario) { return !scenario.measures.empty(); });
-	return hasMeasures ? kCurrentSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
+	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {
+			return !incident.endAtStation.empty();
+		});
+	});
+	return needsSchema2 ? kCurrentSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
 }
 
 SceneLoadResult loadScene(const std::string& sceneDir) {

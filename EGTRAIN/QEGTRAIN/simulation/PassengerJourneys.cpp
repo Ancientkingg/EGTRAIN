@@ -29,6 +29,12 @@ int boardableStopCount(const Train& train) {
 	return train.runEndStop >= 0 ? min(stopCount(train), train.runEndStop) : stopCount(train);
 }
 
+// Why the train no longer serves the stops after the one where its run ends (Train::runEndStop): a breakdown that keeps it there
+// (Train::runEndStandUntil above 0) ended its run, a dispatching measure cancelled it.
+PassengerEventReason runEndReason(const Train& train) {
+	return train.runEndStandUntil > 0.0 ? PassengerEventReason::TrainEnded : PassengerEventReason::TrainCancelled;
+}
+
 // The last stop where the train stood (Node::StepStopped), or -1.
 int lastStoodAt(const Train& train) {
 	int last = -1;
@@ -479,10 +485,10 @@ PassengerEventReason PassengerJourneys::missedReason(const SimulationRun& run, i
 	for (int s = 0; s < first; ++s)
 		if (haltsAtStop(T, s) && T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
 			return PassengerEventReason::MissedTrain;
-	// A measure that ended the run of the train before this platform cancelled the call.
+	// A measure or a breakdown that ended the run of the train before this platform cut the call.
 	for (int s = boardableStopCount(T); T.runEndStop >= 0 && s < stopCount(T); ++s)
 		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
-			return PassengerEventReason::TrainCancelled;
+			return runEndReason(T);
 	return PassengerEventReason::NoLongerCalls;
 }
 
@@ -808,8 +814,9 @@ void PassengerJourneys::checkWaiting(SimulationRun& run, Passenger& passenger, i
 	if (!callsAt(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID)) {
 		missedTrain(run, passenger, t, missedReason(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID), alightedAtPlatform);
 	} else if (!takesToTripEnd(run, train, passenger, *trip)) {
-		// A measure ended the run of the train before the stop where the passenger would leave it: not a missed connection.
-		replanWaiting(run, passenger, t, PassengerEventReason::TrainCancelled, alightedAtPlatform);
+		// A measure or a breakdown ended the run of the train before the stop where the passenger would leave it: not a missed
+		// connection.
+		replanWaiting(run, passenger, t, runEndReason(run.trains[static_cast<size_t>(train)]), alightedAtPlatform);
 	} else if (const optional<Plan> direct = standingDirectPlan(run, passenger, *journey, *trip, t, alightedAtPlatform)) {
 		// A train that stands here and goes direct to the destination in time is taken instead of the plan.
 		replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, alightedAtPlatform, &*direct);
@@ -858,8 +865,8 @@ void PassengerJourneys::flushLeftStops(SimulationRun& run, PassengerFlow& flow, 
 	const int now = t + run.settings.startingSimulationTime;
 	for (; watch.handled < watch.firstStop; ++watch.handled) {
 		const Node& stop = T.Stations[static_cast<size_t>(watch.handled)];
-		// A stop after the one where a measure ended the run of the train was never called at: the train was cancelled there.
-		const PassengerEventReason reason = T.runEndStop >= 0 && watch.handled > T.runEndStop ? PassengerEventReason::TrainCancelled : PassengerEventReason::MissedTrain;
+		// A stop after the one where a measure or a breakdown ended the run of the train was never called at.
+		const PassengerEventReason reason = T.runEndStop >= 0 && watch.handled > T.runEndStop ? runEndReason(T) : PassengerEventReason::MissedTrain;
 		for (const int position : flow.waitingFor(flow.platformNumber(stop.stationName, stop.stationPlatformId), trainId)) {
 			Passenger& passenger = flow.passenger(position);
 			const bool wasHeld = passenger.CurrentStatus == PassengerStatus::HeldAtEntrance;
@@ -923,10 +930,10 @@ void PassengerJourneys::replanCutTrips(SimulationRun& run, PassengerFlow& flow, 
 		// As in checkWaiting: a train that no longer calls here is a missed train, one that ends before the stop where the
 		// passenger would leave it is not. A passenger held at the entrance stays held, or queues again, as in flushLeftStops.
 		if (!callsAt(run, train, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID)) {
-			missedTrain(run, passenger, t, PassengerEventReason::TrainCancelled);
+			missedTrain(run, passenger, t, runEndReason(T));
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 		} else if (!takesToTripEnd(run, train, passenger, *trip)) {
-			replanWaiting(run, passenger, t, PassengerEventReason::TrainCancelled);
+			replanWaiting(run, passenger, t, runEndReason(T));
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 		}
 	}
@@ -971,10 +978,27 @@ void PassengerJourneys::setDownEarly(SimulationRun& run, Passenger& passenger, c
 	planInto(run, passenger, *journey, tripIndex + 1, t, now, train.stationPlatformNumber[static_cast<size_t>(stop)], reason, given);
 }
 
-void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+int PassengerJourneys::setDownAll(SimulationRun& run, PassengerFlow& flow, int train, int stop, int t, PassengerEventReason reason) {
 	Train& T = run.trains[static_cast<size_t>(train)];
 	const vector<int> onBoard = flow.takeAllOnBoard(T.trainDescription);
-	if (onBoard.empty())
+	for (const int position : onBoard) {
+		--T.Current_OnBoard_Passengers;
+		setDownEarly(run, flow.passenger(position), T, stop, t, reason);
+		flow.alighted(position);
+	}
+	return static_cast<int>(onBoard.size());
+}
+
+int PassengerJourneys::setDownAtRunEnd(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+	const Train& T = run.trains[static_cast<size_t>(train)];
+	if (T.runEndStop < 0 || T.runEndStandUntil <= 0.0 || !T.StoppedForServiceStop || T.serviceStopOf(T.CurrentServiceStop) != T.runEndStop)
+		return 0;
+	return setDownAll(run, flow, train, T.runEndStop, t, PassengerEventReason::TrainEnded);
+}
+
+void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t) {
+	Train& T = run.trains[static_cast<size_t>(train)];
+	if (flow.onBoard(T.trainDescription).empty())
 		return;
 	// The train ended at the last stop where it stood.
 	int stop = stopCount(T) - 1;
@@ -982,16 +1006,12 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 		--stop;
 	if (stop < 0)
 		return;
-	// A train that a measure took off the network at its end stop was cancelled from there; one that ran out of route ended its run.
-	const PassengerEventReason reason = T.leftNetworkAtStop ? PassengerEventReason::TrainCancelled : PassengerEventReason::TrainEnded;
+	// A train that left the network at its end stop was cancelled there or ended there by a breakdown (runEndReason); one that ran
+	// out of route ended its run.
+	const PassengerEventReason reason = T.leftNetworkAtStop ? runEndReason(T) : PassengerEventReason::TrainEnded;
 	// They alight at that stop, so the counts of its call have them.
 	StopCallCounts& call = run.stopCalls.at(train, stop);
-	for (const int position : onBoard) {
-		--T.Current_OnBoard_Passengers;
-		++call.alighted;
-		setDownEarly(run, flow.passenger(position), T, stop, t, reason);
-		flow.alighted(position);
-	}
+	call.alighted += setDownAll(run, flow, train, stop, t, reason);
 	call.loadAfter = T.Current_OnBoard_Passengers;
 }
 

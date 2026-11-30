@@ -101,7 +101,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
 		egtrainTime, romaTime, infrastructure] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
@@ -119,6 +119,7 @@ Description describe(const SimulationRun& run) {
 		{"measures", std::to_string(measures.size())},
 		{"nextMeasure", std::to_string(nextMeasure)},
 		{"appliedMeasures", std::to_string(appliedMeasures.size())},
+		{"breakdownRunEnds", std::to_string(breakdownRunEnds.size())},
 		{"vcMsgTimestep", std::to_string(vcTimesteps.size())},
 		{"vcMsgTrain", std::to_string(vcTrains.size())},
 		{"vcMsgText", std::to_string(vcTexts.size())},
@@ -189,7 +190,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
 		infrastructure] = run;
 	(void)passengerJourneys;
@@ -207,6 +208,7 @@ void fill(SimulationRun& run) {
 	measures.emplace_back();
 	nextMeasure = 1;
 	appliedMeasures.emplace_back();
+	breakdownRunEnds.emplace_back(0, 0);
 	vcTimesteps.push_back(7);
 	vcTrains.push_back("T1-1");
 	vcTexts.push_back("Train is now decoupled");

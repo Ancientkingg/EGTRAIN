@@ -745,6 +745,7 @@ private slots:
 	void reducedBreakdownSpeedMustBePositive();
 	void breakdownEndMustFollowStart();
 	void signalFailureRejectsBreakdownFields();
+	void breakdownEndAtStationRules();
 	void expandsRepeatedService();
 	void namesOccurrencesWithoutStep();
 	void allowsNegativeArcGradient();
@@ -2983,6 +2984,47 @@ void TestSceneValidator::signalFailureRejectsBreakdownFields() {
 	invalidBreakdown.scenarios[0].incidents[0].target = "signal-1";
 	QVERIFY2(hasCode(validateRunnableScene(invalidBreakdown), "scene.incident.fields"),
 		"signal failures reject breakdown-only fields");
+}
+
+// A breakdown that ends the run at a station needs no end time; a named station must be a stop of the service, and it cannot go
+// with terminate_at_destination.
+void TestSceneValidator::breakdownEndAtStationRules() {
+	SceneModel scene = reducedBreakdownScene();
+	SceneIncident& incident = scene.scenarios[0].incidents[0];
+	incident.hasReducedSpeed = false;
+	incident.reducedSpeedKmh = 0.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.window"));
+	incident.endAtStation = kEndAtNextStation;
+	QVERIFY2(validateRunnableScene(scene).empty(), "an end at the next station needs no end time");
+	incident.endAtStation = "station-2";
+	QVERIFY2(validateRunnableScene(scene).empty(), "an end at a stop of the service is valid");
+	incident.endAtStation = "nowhere";
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.ref.unresolved"));
+	SceneStation other;
+	other.id = other.name = "station-3";
+	scene.stations.push_back(other);
+	incident.endAtStation = "station-3";
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.station"));
+	// next names the next station, so no station may have it as its id.
+	scene.stations.back().id = kEndAtNextStation;
+	incident.endAtStation = kEndAtNextStation;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.id.reserved"));
+	scene.stations.pop_back();
+	incident.terminateAtDestination = true;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.terminateAtDestination = false;
+	incident.type = IncidentType::SignalFailure;
+	incident.target = "signal-1";
+	incident.hasOccurrence = false;
+	incident.hasEndSeconds = true;
+	incident.endSeconds = 600.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.type = IncidentType::TrackClosure;
+	incident.target.clear();
+	incident.sections = {"block-1"};
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.endAtStation.clear();
+	QVERIFY2(validateRunnableScene(scene).empty(), "the same track closure without end_at_station is valid");
 }
 
 void TestSceneValidator::expandsRepeatedService() {

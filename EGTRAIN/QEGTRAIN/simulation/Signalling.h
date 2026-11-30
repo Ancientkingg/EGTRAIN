@@ -40,13 +40,18 @@ struct SimulationIncident {
 	double reducedSpeedKmh = 0.0;					 ///< Speed cap of the breakdown in km/h.
 	bool terminateAtDestination = false;			 ///< True when the broken-down train is marked as terminated at the end of its route.
 	bool hasEndSeconds = false;						 ///< True when the incident has an end; without one a speed cap lasts to the end of the route.
+	/// True when the breakdown ends the run of the train at a station (Train::runEndStop) instead of holding it: endStation, or the
+	/// next station where it calls when endStation is empty. The train stays there until the end of the breakdown.
+	bool endsRun = false;
+	std::string endStation; ///< The station, by its name in the run (Node::stationName), where the breakdown ends the run.
 };
 
-/// True while a train_breakdown incident without a reduced speed holds the train trainDesc ("<service>-<occurrence>") in step
-/// timestepIndex.
+/// True while a train_breakdown incident without a reduced speed and without an end of the run (SimulationIncident::endsRun) holds
+/// the train trainDesc ("<service>-<occurrence>") in step timestepIndex.
 bool Incident_Holds_Train(const SimulationRun& run, const std::string& trainDesc, int timestepIndex);
 /// The train_breakdown incident of run.incidents that applies to the train trainDesc in step timestepIndex, from its start second up to
-/// its end second, or nullptr. A breakdown that stops the train comes first; of the speed caps the lowest reducedSpeedKmh wins.
+/// its end second, or nullptr. A breakdown that stops the train comes first; of the speed caps the lowest reducedSpeedKmh wins; a
+/// breakdown that only ends the run of the train comes last.
 const SimulationIncident* Active_Train_Breakdown(const SimulationRun& run, const std::string& trainDesc, int timestepIndex);
 /// Every train_breakdown incident of run.incidents that applies to the train trainDesc in step timestepIndex, holds and speed caps,
 /// in the order of run.incidents. Active_Train_Breakdown picks one of them.

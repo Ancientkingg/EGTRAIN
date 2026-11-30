@@ -293,6 +293,9 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 				return true;
 			if (head - approaching.train_length >= exit.end_node.X * 1000)
 				continue;
+			// A train that ends its run before the crossover does not run through it.
+			if (approaching.runEndRouteMetres() <= first.start_node.X * 1000)
+				continue;
 			if (approaching.needsSingleTrackReservation(head, speed, first.start_node.X * 1000,
 					route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
@@ -336,8 +339,9 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			if (position > behind && position - other.train_length < behind + train_length)
 				return true;
 			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
+			// A train that ends its run before that point does not pass it.
 			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			if (position < limit
+			if (position < limit && other.runEndRouteMetres() > limit
 				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
 			break;
@@ -413,6 +417,8 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 			? train.instant_train_speed[index]
 			: 0.0;
 		const bool dwelling = !waiting && train.dwellsAtServiceStop(step);
+		// A train whose run ends at a stop does not ask for, or keep, a zone that begins at that stop or after it.
+		const double runEnd = train.runEndRouteMetres();
 		active.push_back({k, train.indexOfRoute, waiting, dwelling, head, tail, speed, std::vector<char>(limits, 0)});
 		std::vector<char>& holds = active.back().holds;
 		activeOf[k] = static_cast<int>(active.size()) - 1;
@@ -429,7 +435,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				}
 			}
 			for (const auto& interval : intervals) {
-				if (tail >= interval.second || dwelling)
+				if (tail >= interval.second || dwelling || interval.first >= runEnd)
 					continue;
 				const auto& pending = infra.singleTrackReservations[l];
 				const bool retained = std::any_of(pending.begin(), pending.end(), [&](const SingleTrackReservation& owner) {
@@ -807,7 +813,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 					continue;
 				const double from = sectionStart(train.route, start), to = sectionStart(train.route, zone.first);
 				const bool on = !train.waiting && train.head > from;
-				bool committed = !on && !train.waiting && !train.dwelling
+				bool committed = !on && !train.waiting && !train.dwelling && from < run.trains[train.index].runEndRouteMetres()
 					&& run.trains[train.index].needsSingleTrackReservation(train.head, train.speed, from, route.sequence_of_block_sections.data(), route.N_Block_Sections);
 				for (std::size_t m = 0; m < limits && !on && !committed; ++m)
 					for (std::size_t q = 0; q < requests[m].size(); ++q) {

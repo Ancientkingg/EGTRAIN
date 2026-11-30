@@ -1714,10 +1714,10 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 		return json({{"default_scenario_id", "s"}, {"scenarios", json::array({scenario})}});
 	};
 	const json wrongTypes = {{"id", "i"}, {"type", 5}, {"target", 6}, {"start_seconds", "a"}, {"end_seconds", "b"},
-		{"occurrence", 1.5}, {"reduced_speed_kmh", true}, {"terminate_at_destination", "c"}};
+		{"occurrence", 1.5}, {"reduced_speed_kmh", true}, {"terminate_at_destination", "c"}, {"end_at_station", 8}};
 	// The keys of wrongTypes that are reported, in the order of the schema.
 	const std::vector<const char*> wrongTypeKeys = {"type", "target", "start_seconds", "end_seconds", "occurrence",
-		"reduced_speed_kmh", "terminate_at_destination"};
+		"reduced_speed_kmh", "terminate_at_destination", "end_at_station"};
 	const json wrongDelay = {{"service", 3}, {"occurrence", "x"}, {"delay_seconds", "d"}};
 	const std::string notObject = "scene.item.invalid ";
 
@@ -1742,10 +1742,11 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 	QCOMPARE(loaded.scene.scenarios[0].incidents[0].occurrence, 1);
 	QVERIFY(!loaded.scene.scenarios[0].incidents[0].hasReducedSpeed);
 	QVERIFY(!loaded.scene.scenarios[0].incidents[0].terminateAtDestination);
+	QVERIFY(loaded.scene.scenarios[0].incidents[0].endAtStation.empty());
 	QCOMPARE(loaded.scene.scenarios[0].entranceDelays.size(), std::size_t(2));
 
 	// An item that is not an object is reported once by every field that is read from it.
-	expected.assign(7, notObject + "scenarios[0].incidents[0]: Array item must be an object");
+	expected.assign(8, notObject + "scenarios[0].incidents[0]: Array item must be an object");
 	expected.insert(expected.end(), 4, notObject + "scenarios[0].entrance_delays[0]: Array item must be an object");
 	loaded = load("scenarios.json", scenarioFile(json::array({7}), json::array({7})));
 	// An incident and an entrance delay that are not objects are reported once per field.
@@ -1764,7 +1765,7 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 
 	expected.clear();
 	append(expected, fieldErrors("incidents[0]", "Invalid", wrongTypeKeys));
-	expected.insert(expected.end(), 7, notObject + "incidents[1]: Array item must be an object");
+	expected.insert(expected.end(), 8, notObject + "incidents[1]: Array item must be an object");
 	loaded = load("incidents.json", json({{"incidents", json::array({wrongTypes, 7})}}));
 	// Malformed incidents of the legacy incidents file are reported with root paths.
 	QCOMPARE(errorsIn(loaded.diagnostics, "incidents.json"), expected);

@@ -284,7 +284,8 @@ block, or that a `block_dependencies` entry adds to it). The widening is one
 way: closing a switch or crossover section closes only that section, not the
 main-line blocks it connects. Releases up to 1.1 refuse unknown incident
 types on load, so a `track_closure` incident needs no schema version bump
-(`schema_version` stays 1 unless the case also has measures). Legacy export
+(`schema_version` stays 1 unless the case also has measures or a breakdown
+with `end_at_station`). Legacy export
 writes each plain closed section of a track closure as a `signal_failure` row
 in `Incidents.txt` with a `scene.export.compatibility` warning, skipping
 compound switch sections. Passenger journeys and legs are built in memory, including journeys
@@ -417,7 +418,8 @@ legacy trees are not duplicated.
 Every release up to 1.1 wrote `schema_version` 1, and `bundle_version` 1 in a
 bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
 `loadSceneBundle` in `SceneBundle.cpp`), so no older version number exists.
-From 1.2 a case with a dispatching measure in any scenario is written as
+From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
+that ends the run of a train at a station (`end_at_station`), is written as
 `schema_version` 2 (`sceneSchemaVersionToWrite`); every other case is still
 written as `schema_version` 1. The loader reads 1 and 2 as current, with no
 migration, and the bundle version stays 1. The older scenes that exist differ from today's in
@@ -425,8 +427,9 @@ layout, not in number. The format has grown only by optional keys and optional
 files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 `signalling.json`, the service keys `category` and `visualization_color`, and
 `double_switch` in the track views of `views.json`. None of them changed a
-number. The `measures` list of a scenario is the one optional key that did,
-for the reason given after the table.
+number. The `measures` list of a scenario and the `end_at_station` key of a
+breakdown are the only optional keys that did, for the reason given after the
+table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -455,7 +458,7 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, or 2 for a case with measures, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 or 2 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, or 2 for a case with measures or with a breakdown that ends a run at a station, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 or 2 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
 | Newer | `schema_version` above 2 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
@@ -475,7 +478,9 @@ keys when they save it. Had the `measures` list been added to schema 1, such a
 release would open a case with measures, run it without them and lose them on
 the next save, without a message. Written as schema 2, the same case is refused
 there as a newer case ("Newer Case"), so the measures are never lost silently.
-A case without measures stays schema 1 and still opens in those releases. An
+The same holds for `end_at_station`: such a release would run the train to the
+end of its route. A case without either stays schema 1 and still opens in those
+releases. An
 optional key that an older release would drop on save, and whose loss changes
 what a run does, therefore raises the schema of the cases that use it.
 `test_sceneversions` enforces the rule: raising `schema_version` or
@@ -516,6 +521,33 @@ times of the sections that it occupied or approached end when it leaves
 the train then ends has ridden nothing, so that trip is dropped and planned
 again. A train that has
 not entered and is cancelled completely, or from its first stop, never enters.
+A breakdown with `end_at_station` ends the run of its train through the same
+path. The value `next` names the next station where the train calls, so the
+validator reserves `next` as a station ID, and a station rename never turns a
+named end into `next`. It acts on each train that it targets and that is in the network while
+the breakdown is active: `applyBreakdownRunEnds` calls `endTrainRun`, which a
+cancellation uses too, in the first step of the breakdown for a train that runs
+then, and in the step after it enters for a train that enters later in the
+breakdown. A train that enters after the breakdown has ended runs its whole
+route, so a breakdown of every occurrence of a repeated service cuts only the
+runs that are in the network during it; without an end the breakdown lasts to
+the end of the run and cuts every later run too. `endTrainRun` sets
+`Train::runEndStop` to the first call at the named station, or to the next stop
+where the train calls, and `Train::runEndStandUntil` to the end of the
+breakdown, or infinity without one. When a cancellation and such a breakdown
+both end the run of a train, in either order, it ends at the earlier of their
+stops and stands there until the breakdown ends: the train is broken wherever
+its run ends, and its passengers alight when it arrives.
+Such a breakdown does not hold the train (`Incident_Holds_Train`): it runs to
+that stop, at the reduced speed when the breakdown has one, and stands there on
+its track until `runEndStandUntil`, so that it blocks the line, and then leaves
+the network as a cancelled train does. Everyone on board alights when it
+arrives (`PassengerJourneys::setDownAtRunEnd`), and the passengers who wait for
+it at its later stops plan again in the first step of the breakdown, as for a
+cancellation. A train whose run ends at a stop does not ask for a single-track
+zone that begins at that stop or after it, and the entry checks of other trains
+(`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
+on it passing a point beyond that stop.
 Connection holding is off by default. With `connection_holding` on, a departing
 train can wait up to `connection_hold_max_s` (default 180 s) for at least
 `connection_hold_min_passengers` transfers from one feeder (default 5).

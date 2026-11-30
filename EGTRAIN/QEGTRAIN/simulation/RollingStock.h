@@ -370,9 +370,14 @@ public:
 	double firstDirectIncidentLocation = -1.0;	  ///< Position in metres where the first direct incident acted; -1 when there is none.
 	bool destinationTerminationRequested = false; ///< True when a breakdown asks to mark the train terminated at the end of its route.
 	bool destinationTerminated = false;			  ///< True once such a train has reached the end of its route.
-	/// The stop at which a dispatching measure ends the run of the train (applyMeasure), or -1 while it runs its whole route. The
-	/// train calls there, dwells and leaves the network (leaveNetworkAtStop); it does not call at the later stops.
+	/// The stop at which a dispatching measure (applyMeasure) or a breakdown (applyBreakdownRunEnds) ends the run of the train, or -1
+	/// while it runs its whole route. The train calls there, dwells, stands until runEndStandUntil and leaves the network
+	/// (leaveNetworkAtStop); it does not call at the later stops.
 	int runEndStop = -1;
+	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
+	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
+	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
+	double runEndStandUntil = 0.0;
 	/// True once the train has left the network at runEndStop (leaveNetworkAtStop). Its blocking times then end when it left.
 	bool leftNetworkAtStop = false;
 	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
@@ -736,6 +741,10 @@ public:
 	/// longer are not looked at.
 	bool dwellsAtServiceStop(int step) const;
 
+	/// The position along the route, in metres, of the stop runEndStop where the train ends its run; infinity while it runs its
+	/// whole route. The train does not run past it.
+	double runEndRouteMetres() const;
+
 	/// True when the train at head (m) and speed (m/s) could pass in its next step the last point where it can still stop at entry
 	/// (m). With approachTargets it must also still meet the lower speed or the stop that fixed-block levels 0 and 5 ask at the
 	/// sections before entry, as needsSingleTrackReservation does.
@@ -837,7 +846,8 @@ public:
 	/// Takes the train off its route in step time_seconds, once its head was at the end of the route in the step before: sets
 	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the last section of the route.
 	void leaveRouteAtEnd(int time_seconds);
-	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time: sets End_Time and
+	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
+	/// runEndStandUntil: sets End_Time and
 	/// OutOfSimulation, writes -9999 as its position and power, releases the sections under it as leaveRouteAtEnd releases the
 	/// last one, and ends a virtual coupling to the train ahead.
 	void leaveNetworkAtStop(int time_seconds);

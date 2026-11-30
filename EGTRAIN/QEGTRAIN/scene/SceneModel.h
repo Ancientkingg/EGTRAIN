@@ -12,10 +12,11 @@
 #include <vector>
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 2 is schema 1 with the measures of
-/// scenarios, which releases that read only schema 1 would drop without a message.
+/// scenarios and the end_at_station of breakdowns, which releases that read only schema 1 would drop without a message.
 inline constexpr int kCurrentSceneSchemaVersion = 2;
-/// The oldest schema_version that this application reads as current. It writes this version for a case without measures, so that
-/// older releases still open every case that they can keep whole.
+/// The oldest schema_version that this application reads as current. It writes this version for a case without measures and
+/// without a breakdown that ends the run of a train at a station, so that older releases still open every case that they can keep
+/// whole.
 inline constexpr int kOldestCurrentSceneSchemaVersion = 1;
 
 /// True for a schema_version from kOldestCurrentSceneSchemaVersion to kCurrentSceneSchemaVersion.
@@ -432,7 +433,14 @@ struct SceneIncident {
 	std::string fromNodeId = {};
 	/// End node id of a track closure between two nodes ("to_node"). Empty when the closure lists sections directly.
 	std::string toNodeId = {};
+	/// Where a breakdown ends the run of the train: empty when it does not, kEndAtNextStation for the next station where the train
+	/// calls after the start of the breakdown, or otherwise the id of a station on its route. The train runs there, stops and
+	/// stays on its track until endSeconds, or to the end of the run without an end, and then leaves the network.
+	std::string endAtStation{};
 };
+
+/// The value of end_at_station that ends the run of the train at the next station where it calls after the breakdown starts.
+inline constexpr const char* kEndAtNextStation = "next";
 
 /// The kind of a dispatching measure: an answer to a disruption that helps the timetable recover, not a disruption itself.
 enum class MeasureType {
@@ -729,8 +737,8 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a scenario has measures, otherwise
-/// kOldestCurrentSceneSchemaVersion.
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a scenario has measures or a breakdown that
+/// ends the run of a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 
 #endif // SCENEMODEL_H

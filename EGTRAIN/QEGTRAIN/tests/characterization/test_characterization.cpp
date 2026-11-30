@@ -513,6 +513,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-threshold", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-train", {"Q1", "Q3", "Q4"}, 0},
+		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
 	};
 	for (const auto& live : livePassengers) {
 		CaseSpec spec{std::string("pax-") + live.set, "baseline", live.services, kNoSignallingArea, ""};
@@ -586,6 +587,19 @@ std::vector<CaseSpec> buildCaseTable() {
 			spec.couplingLines = true;
 			cases.push_back(spec);
 		}
+	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
+	// there until 700 s, when it leaves the network, and F2 waits behind it until then.
+	cases.push_back({"breakdown-end-at-b-level-0", "baseline", {"F1", "F2"}, 0, ""});
+	// F1 repeats every 350 s, three times, and a breakdown of every occurrence from 200 s to 700 s ends the run at the next
+	// station: F1-1, which runs then, and F1-2, which enters at 410 s, end their runs at B, and F1-3, which enters at 760 s,
+	// after the breakdown, calls at B and runs on to C.
+	cases.push_back({"breakdown-end-repeat-level-0", "baseline", {"F1"}, 0, ""});
+	// A breakdown from 200 s to 1300 s ends the run of F1 at B, just before a restriction from B to C, while R1 runs from C to B
+	// from 800 s: F1 stands at B past its timetabled departure, but does not ask for the restriction, so R1 crosses it before F1
+	// leaves the network.
+	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
+	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
+	cases.push_back(runEndBefore);
 	return cases;
 }
 
@@ -1386,6 +1400,14 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		if (crossed < 0.0 || left < 0.0 || crossed >= left)
 			fail("R1 does not cross the restriction while F1 stands at B");
 	}
+	if (spec.name == "breakdown-end-before-zone-level-0") {
+		double crossed = -1.0;
+		for (const TimetableResultRow& row : rows)
+			if (row.trainId == "R1-1" && row.stationId == "B" && row.simulatedArrivalSeconds.available)
+				crossed = row.simulatedArrivalSeconds.value;
+		if (crossed < 0.0 || crossed >= 1300.0)
+			fail("R1 does not cross the restriction while F1 stands at B at the end of its run");
+	}
 	if (spec.stub && !waived) {
 		// Each route lies completely inside the stub, so opposing trains are never active together.
 		for (size_t i = 0; i < tracks.size(); ++i)
@@ -1529,7 +1551,7 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete")
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
@@ -1654,6 +1676,13 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		scene.passengers.push_back({"x2", {journey("x2.1", 400, 1400, "B", "C", {})}});
 		scene.passengers.push_back({"x3", {journey("x3.1", 640, 1400, "B", "C", {})}});
 		scene.passengers.push_back({"x4", {journey("x4.1", 150, 760, "P", "B", {})}});
+	} else if (set == "breakdown-end-at-b") {
+		// A breakdown at 500 s, while Q1 runs from P to B, slows Q1 to 40 km/h and ends its run at its next station, B, where it
+		// stands until 1100 s (see the incident of the case). y1 rides Q1 from P to C, alights at B when Q1 arrives there and takes
+		// Q2. y2 waits at B for Q1 to C and plans Q2 when the breakdown starts. y3 rides Q1 from P to B as planned.
+		scene.passengers.push_back({"y1", {journey("y1.1", 150, 1400, "P", "C", {})}});
+		scene.passengers.push_back({"y2", {journey("y2.1", 400, 1400, "B", "C", {})}});
+		scene.passengers.push_back({"y3", {journey("y3.1", 150, 760, "P", "B", {})}});
 	} else if (set == "cancel-complete") {
 		// A measure cancels Q1 completely at 300 s, while it stands at P after its dwell (see the measure of the case): Q1 ends its
 		// run there at once. z1 boards Q1 at P for B, is set down at P with no trip ridden and finds no route, as Q2 does not call at P. z2 waits at B
@@ -2212,6 +2241,57 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.name.find("vc-signal-failure-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"fail-5", IncidentType::SignalFailure, "5-B0", 420.0, 600.0});
+	if (spec.name == "breakdown-end-at-b-level-0") {
+		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 700.0};
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
+	if (spec.passengers == "breakdown-end-at-b") {
+		SceneIncident end{"end-q1", IncidentType::TrainBreakdown, "Q1", 500.0, 1100.0};
+		end.hasReducedSpeed = true;
+		end.reducedSpeedKmh = 40.0;
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
+	if (spec.name == "breakdown-end-repeat-level-0") {
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F1") {
+				service.hasRepeat = true;
+				service.headwaySeconds = 350.0;
+				service.hasRepeatCount = true;
+				service.repeatCount = 3;
+			}
+		loaded.scene.scenarios[0].incidents.push_back({"end-all", IncidentType::TrainBreakdown, "F1", 200.0, 700.0});
+		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
+	}
+	if (spec.name == "breakdown-end-before-zone-level-0") {
+		SceneRoute route;
+		route.id = "routeCB";
+		route.blocks = {"7-B0", "6-B0", "5-B0", "4-B0"};
+		loaded.scene.routes.push_back(route);
+		SceneService r1;
+		r1.id = r1.operatingCode = "R1";
+		r1.composition = "SLT_Sprinter";
+		r1.route = route.id;
+		r1.hasEntryTime = true;
+		r1.entryTimeSeconds = 800.0;
+		SceneStop c;
+		c.stationId = "C";
+		c.platformId = "C.platform.1";
+		c.hasPlannedDeparture = true;
+		c.plannedDepartureSeconds = 810.0;
+		SceneStop b;
+		b.stationId = "B";
+		b.platformId = "B.platform.1";
+		b.hasPlannedArrival = true;
+		b.plannedArrivalSeconds = 1100.0;
+		r1.stops = {c, b};
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "R1")
+				service = r1;
+		loaded.scene.scenarios[0].incidents.push_back({"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 1300.0});
+		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
+	}
 	if (spec.singleTrack)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
@@ -2219,6 +2299,9 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
+	if (spec.name == "breakdown-end-repeat-level-0")
+		for (int occurrence = 2; occurrence <= 3; ++occurrence)
+			selection.insert({"F1", occurrence});
 
 	std::unique_ptr<QTemporaryDir> temporaryDir;
 	std::string outputDir = keptOutputDir;
@@ -3185,7 +3268,8 @@ std::string eventLine(const PassengerEventView& event) {
 }
 
 // The events of chosen passengers of the passenger cases, through a refusal, a missed train and a missed connection, a change of
-// trains, the switches to an earlier plan, a cancelled train, a full platform and a held connection, must be these.
+// trains, the switches to an earlier plan, a cancelled train, a breakdown that ends the run at a station, a full platform and a
+// held connection, must be these.
 int runPassengerEventsMode(const std::string& fixture) {
 	struct Expected {
 		const char* caseName;
@@ -3358,6 +3442,32 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:05:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
 				"07:05:00 waiting - B Q2-1 -",
 				"07:05:00 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A breakdown ends the run of the train at its next station before the destination of the passenger: set down there when the
+		// train arrives, planned again.
+		{"pax-breakdown-end-at-b", "y1",
+			{
+				"07:02:30 entered - P - -",
+				"07:02:30 planned first_plan P - Q1-1:P>C 07:07:40-07:20:50",
+				"07:02:30 waiting - P Q1-1 -",
+				"07:03:41 boarded - P Q1-1 -",
+				"07:13:21 set_down train_ended B Q1-1 -",
+				"07:13:21 replanned train_ended B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:13:21 waiting - B Q2-1 -",
+				"07:13:21 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A breakdown ends the run of the awaited train before it reaches the platform: planned again when the breakdown starts.
+		{"pax-breakdown-end-at-b", "y2",
+			{
+				"07:06:40 entered - B - -",
+				"07:06:40 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:06:40 waiting - B Q1-1 -",
+				"07:08:20 missed train_ended B Q1-1 -",
+				"07:08:20 replanned train_ended B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:08:20 waiting - B Q2-1 -",
+				"07:08:20 boarded - B Q2-1 -",
 				"07:21:14 arrived - C Q2-1 -",
 			}},
 		// The platform is full: the passenger waits at the station entrance and is let in once there is room.

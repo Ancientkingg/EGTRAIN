@@ -264,6 +264,7 @@ private slots:
 	void editsTrackClosure();
 	void trackClosureScopeDerivedPerIncident();
 	void fieldsGrowInFormOfMacOs();
+	void endsRunAtStation();
 };
 
 void TestIncidentPanel::initTestCase() {
@@ -495,7 +496,9 @@ void TestIncidentPanel::endTipFitsType() {
 	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(), "A signal failure needs an end.");
 	panel.listWidget()->setCurrentRow(1);
 	QCOMPARE(panel.typeCombo()->currentData().toString(), "train_breakdown");
-	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(), "Leave off to keep a slowed train slow until its destination.");
+	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(),
+		"Leave off to keep a slowed train slow until its destination, or a train that ends its run at a station there to the end of the "
+		"run.");
 }
 
 // The start and end of an incident say that they count from the base time of the case.
@@ -1649,6 +1652,51 @@ void TestIncidentPanel::fieldsGrowInFormOfMacOs() {
 	QVERIFY(!signalTip.isEmpty());
 	QVERIFY(!signalTip.contains("service", Qt::CaseInsensitive));
 	QVERIFY(!signalTip.contains("train", Qt::CaseInsensitive));
+}
+
+// A breakdown can end the run of its train at the next station or at a stop of its service. Such an end drops the request to
+// terminate at the destination, which cannot go with it, and another service or a signal failure drops the station.
+void TestIncidentPanel::endsRunAtStation() {
+	SceneModel scene = incidentScene();
+	SceneStop first;
+	first.stationId = "A";
+	SceneStop second;
+	second.stationId = "B";
+	scene.services[0].stops = {first, second, first};
+	scene.scenarios[0].incidents[1].terminateAtDestination = true;
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	const SceneIncident& incident = f.document.model().scenarios[0].incidents[1];
+	panel.listWidget()->setCurrentRow(0);
+	QVERIFY(!panel.endAtStationCombo()->isEnabled());
+	panel.listWidget()->setCurrentRow(1);
+	QVERIFY(panel.endAtStationCombo()->isEnabled());
+	QCOMPARE(choices(panel.endAtStationCombo()), QStringList({"(runs on)", "Next station", "A", "B"}));
+	QCOMPARE(panel.endAtStationCombo()->currentIndex(), 0);
+	QVERIFY(panel.terminateAtDestinationCheck()->isEnabled());
+	panel.endAtStationCombo()->setCurrentIndex(3);
+	QCOMPARE(incident.endAtStation, std::string("B"));
+	QVERIFY(!incident.terminateAtDestination);
+	QVERIFY(!panel.terminateAtDestinationCheck()->isEnabled());
+	QCOMPARE(f.events.log, edit);
+	QCOMPARE(panel.listWidget()->item(1)->text(), "i2: Train breakdown #2, 30 km/h, ends at B");
+	// Another service keeps the next station and drops a named one.
+	panel.targetCombo()->setCurrentIndex(choice(panel.targetCombo(), "s2", 1));
+	QVERIFY(incident.endAtStation.empty());
+	QCOMPARE(choices(panel.endAtStationCombo()), QStringList({"(runs on)", "Next station"}));
+	panel.endAtStationCombo()->setCurrentIndex(1);
+	QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+	panel.targetCombo()->setCurrentIndex(choice(panel.targetCombo(), "s1", 1));
+	QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+	// Any other type clears the end of the run and disables the choice.
+	for (const char* type : {"signal_failure", "track_closure"}) {
+		panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("train_breakdown"));
+		panel.endAtStationCombo()->setCurrentIndex(1);
+		QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+		panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData(type));
+		QVERIFY(incident.endAtStation.empty());
+		QVERIFY(!panel.endAtStationCombo()->isEnabled());
+	}
 }
 
 QTEST_MAIN(TestIncidentPanel)
