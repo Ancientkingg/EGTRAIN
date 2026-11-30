@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from a download to a finished run of the Paimpol case, its results and two exported files. Paimpol is a small line with 6 tracks, 10 stations and 2 services, and it runs in seconds. You need only the downloaded program, not a build of your own or the command line.
+This page takes you from a download to a finished run of the Paimpol case, its results and two exported files. Paimpol is a small single-track line with 6 tracks, 10 stations and 8 services, and it runs in seconds. You need only the downloaded program, not a build of your own or the command line.
 
 The steps use the labels of the window. A label such as **Run** is a menu entry or a button, and a name such as `Paimpol` is a case. On macOS the key Ctrl in a shortcut is the Command key, and [Keyboard shortcuts](keyboard-shortcuts.md) lists every shortcut.
 
@@ -45,7 +45,7 @@ When Paimpol has loaded:
 - The dock **Case and Layers** on the left names the case. When validation finds an error, the line under the name shows the first error and **Run** is disabled. The check boxes under **Layers** switch parts of the picture on and off: **Stations and platforms**, **Station names**, **Trains**, **Train speed labels**, **Signals** and **Passengers**. **View > Map Key** explains the symbols. **Passengers** is off at the first start and is the same switch as **View > Passengers**. Turning it on shows the waiting passengers as gauges, counts and figures at the stations, the passengers on board of each train and the station cards from the next run, and turning it off hides them at once ([read the passengers on the network](how-to.md#read-the-passengers-on-the-network)). The platform bars belong to the stations: they show whenever you zoom in on a station, with or without passengers. A case without passengers draws no passenger markers and shows both controls off and disabled; the choice comes back in a case with passengers. `-pax 1` ([the option](command-line.md#options)) starts with passengers on, and the program remembers the last choice.
 - The toolbar holds **Open Case**, **Run**, **Pause**, **Stop**, a speed slider with the current speed next to it, **Follow** with the list of trains, the zoom buttons and **Fit**.
 
-![The main window with Paimpol loaded and not yet run, at the full view. The toolbar, the dock Case and Layers with Passengers off and the map key, the line of stations and the status bar Opened Paimpol are visible.](../images/getting-started-main-window.png)
+![The main window with Paimpol loaded and not yet run, at Fit. Run is enabled, Pause, Stop and Follow are dimmed, and the train list reads Run the case first. The dock Case and Layers has Passengers off and the map key open. The line runs from Guingamp through Tregonneau_Squiffiec, Brelidy-Plouec, Pontrieaux, Frynaudour and Lancerf to Paimpol, and the status bar reads Opened Paimpol and Zoom: Fit.](../images/getting-started-main-window.png)
 
 The editors, **Case Validation**, **Loaded Data** and **Log** are hidden when the window opens. The menu **Editors** opens the editors, and the menu **View** opens the other docks.
 
@@ -58,16 +58,16 @@ To see the findings, choose **View > Case Validation** (Ctrl+Shift+V). The table
 ## 4. Run the simulation
 
 1. Click **Run** in the toolbar, or choose **Simulation > Run** (Ctrl+R). Both do the same.
-2. The dialog **Run simulation** reviews the run before it starts. Under the name of the case and the scenario (`Paimpol / baseline`) it shows **Trains** (2: both services enter during the run), **Start time** (07:10:40) and **Duration** (`2:30:00, until 09:40:40`). **Incidents** shows only when the scenario has any, and a line under the facts shows only when something needs your attention, for example `No selected trains start in this period.` **Run details** shows more.
+2. The dialog **Run simulation** reviews the run before it starts. Under the name of the case and the scenario (`Paimpol / baseline`) it shows **Trains** (8: every service enters during the run, and two of them do not reach their end before 09:40:40), **Start time** (07:10:40) and **Duration** (`2:30:00, until 09:40:40`). **Incidents** shows only when the scenario has any, and a line under the facts shows only when something needs your attention, for example `No selected trains start in this period.` **Run details** shows more.
 
-   ![The dialog Run simulation for Paimpol / baseline before a run: Trains 2, Start time 07:10:40 and Duration 2:30:00, until 09:40:40, with Run details closed and the buttons Cancel and Run simulation.](../images/getting-started-run-simulation.png)
+   ![The dialog Run simulation for Paimpol / baseline before a run: Trains 8, Start time 07:10:40 and Duration 2:30:00, until 09:40:40, with Run details closed and the buttons Cancel and Run simulation.](../images/getting-started-run-simulation.png)
 3. Click **Run simulation**. **Cancel** returns to the window without a run.
 
 While the run is active:
 
 - The progress bar under the network shows the clock time and the end time, such as `07:51:31 of 09:40:40`; its tooltip gives the step (`Step n of m`). The status bar reads `Running`, and the trains move on the network view. On this long line they are small at the full view: choose a train in the list next to **Follow**, or zoom in on a station, to see one. The track of the section that a train occupies is red. From a zoom of 3x the speed of each train is written beside it, and that of a selected or followed train at any zoom.
 
-  ![The main window during a run of Paimpol, zoomed in to 25x with Follow on Guin-Paim-EXPRESS-1-1 between its signals. The progress bar reads 07:51:31 of 09:40:40, and Run is dimmed while Pause and Stop are enabled.](../images/getting-started-run-in-progress.png)
+  ![The main window during a run of Paimpol, zoomed in to 25x with Follow on Guin-Paim-EXPRESS-1-1, which runs at 51 km/h between its signals. The progress bar reads 07:51:31 of 09:40:40. Run is dimmed while Pause and Stop are enabled, and the status bar reads Running and Following Guin-Paim-EXPRESS-1-1.](../images/getting-started-run-in-progress.png)
 - Move the speed slider to the right to play faster or to the left to play slower. It starts at the fastest setting. **Pause** (Ctrl+.) stops the clock: the button then reads **Resume** and the status bar `Paused`. **Stop** (Ctrl+Esc) ends the run, and a stopped run leaves no results.
 - To keep a train in view, choose it in the list next to **Follow** and click **Follow**. Zooming and dragging still work.
 - The menu **Editors** still opens every editor, but the contents of **Services**, **Passengers**, **Infrastructure** and **Scenarios** are disabled, and so are **Edit > Undo**, **Edit > Redo** and **Simulation > Set Output Folder...**. The editors **Case Settings**, **Rolling Stock Units** and **Compositions** stay usable, but an edit there discards the results of that run, so wait for the run to end first.
@@ -80,7 +80,7 @@ The **Replay** row has the icon buttons **Start**, **Play** and **End**, a slide
 
 ## 6. Read the results
 
-The dock **Run Results** names the run in the lines at its top, for example `Run: Paimpol / baseline`, `Occurrences: 2/2 selected` and `Status: Completed`. When some ticked occurrences enter outside the run period, the line `Occurrences` also gives the number inside it, as in `Occurrences: 196/196 selected, 185 in the run period`; that number is the **Trains** of the dialog **Run simulation**. Its table has one row for each train and a last row, **Network total**. The trains of Paimpol are `Guin-Paim-ALL-STOPS-1-1` and `Guin-Paim-EXPRESS-1-1`. The columns are **Train**, **Operating code**, **Performance (%)**, **Maximum speed (km/h)**, **Start time (hh:mm:ss)**, **End time (hh:mm:ss)**, **Travel time (h:mm:ss)**, four energy columns in kWh, and **Max load (passengers)** and **Average load (passengers)**, which hold `-` in a run without passengers.
+The dock **Run Results** names the run in the lines at its top, for example `Run: Paimpol / baseline`, `Occurrences: 8/8 selected` and `Status: Completed`. When some ticked occurrences enter outside the run period, the line `Occurrences` also gives the number inside it, as in `Occurrences: 196/196 selected, 185 in the run period`; that number is the **Trains** of the dialog **Run simulation**. Its table has one row for each train and a last row, **Network total**. Paimpol has eight trains, such as `Guin-Paim-EXPRESS-1-1` and `Guin-Paim-ALL-STOPS-1-1` from Guingamp to Paimpol and `Paim-Guin-EXPRESS-2-1` back. The columns are **Train**, **Operating code**, **Performance (%)**, **Maximum speed (km/h)**, **Start time (hh:mm:ss)**, **End time (hh:mm:ss)**, **Travel time (h:mm:ss)**, four energy columns in kWh, and **Max load (passengers)** and **Average load (passengers)**, which hold `-` in a run without passengers. Paimpol has passengers, so a passenger summary follows the table: the number of journeys, how many completed, the delay of the completed journeys and the passengers left behind. [Results and exports](how-to.md#results-and-exports) describes it.
 
 To open a result window, click **Open result view...** in the dock and choose an entry, or use the menu **Diagrams**. Two to try first:
 
@@ -89,14 +89,14 @@ To open a result window, click **Open result view...** in the dock and choose an
 
 The other entries are listed in [View a graph of a run](how-to.md#view-a-graph-of-a-run). The entries stay disabled until a run has ended.
 
-![The window after a completed run of Paimpol / baseline, with the menu Open result view... of the dock Run Results open above its button. It lists twelve views in three groups of four: timetable and delays, speed and distance, and train paths and capacity; the views that ask for input end in an ellipsis. Beside and below it are the Replay row with its speed box at 10x, the buttons Open result view..., Export CSV... and Export PNG..., the results table, and at the bottom Set delay baseline and Compare delays.](../images/getting-started-run-results.png)
+![The window after a completed run of Paimpol / baseline, with the menu of Open result view... open above its button. It lists twelve views in three groups of four: Timetable, Timetable graph..., Delays... and Delay analysis; Speed / distance, Speed / time, Time / distance and Tractive effort / distance; Train paths..., Blocking time..., Capacity... and Capacity by area.... Beside it are the network and the Replay row with its speed box at 10x, and below it the buttons Export CSV..., Export PNG... and Export passenger CSV..., the results table, and the passenger summary: 5050 journeys (4330 completed, 720 not reached), the delay of the completed journeys and the line Disruption. At the bottom Delay comparison reads No baseline set, Set delay baseline is enabled, and Compare delays and Compare passengers are dimmed.](../images/getting-started-run-results.png)
 
 ## 7. Export one CSV and one PNG
 
-1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**.
+1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**. When dwell control is on in **Case Settings**, the table has two more columns, **Dwell won (s)** and **Dwell added (s)**, and the file has them as `Dwell won[s]` and `Dwell added[s]`.
 2. Click **Export PNG...**. The dialog **Export Table** suggests `run_summary.png`. Save it. The picture shows the whole table, with every row and column, also those the dock has to scroll to.
 
-Each chart window and the window **Timetable** have **CSV...** and **PNG...** in their panel, for the data and the picture of that window. **Delay analysis**, **Capacity** and **Capacity by area** have only **CSV...**. Every export writes a second file with the same name plus `.provenance.json`, which records the run that produced it. Keep the two files together.
+Each chart window and the window **Timetable** have **CSV...** and **PNG...** in their panel, for the data and the picture of that window. **Delay analysis**, **Capacity**, **Capacity by area** and **Passenger comparison** have only **CSV...**. Every export writes a second file with the same name plus `.provenance.json`, which records the run that produced it. Keep the two files together.
 
 An export dialog starts in your Documents folder, or in your home folder when there is none. Exports are not written to the output folder below.
 

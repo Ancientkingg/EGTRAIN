@@ -8,7 +8,8 @@ The archive is a transport container only: it loads into the existing V1
 [`SceneModel`] and does not introduce a second scene representation.
 
 The name V2 refers to the container. The container's own number is
-`bundle_version` 1, and the data inside has `schema_version` 1. A higher
+`bundle_version` 1, and the data inside has `schema_version` 1, or 2 for a case
+with measures or a breakdown with `end_at_station`. A higher
 version needs a newer EGTRAIN.
 
 A case folder is the editable source of truth. A case file packages
@@ -40,7 +41,8 @@ passthrough files are not part of `bundle_version` 1.
 
 ## Manifest
 
-The bundled `scene.json` keeps the V1 `schema_version: 1` and adds:
+The bundled `scene.json` keeps the `schema_version` of the case (1, or 2 for a
+case with measures or a breakdown with `end_at_station`) and adds:
 
 ```json
 {

@@ -32,7 +32,7 @@ Changes for EGTRAIN:
 
 Source: the France case input, the single-track line from Guingamp to Paimpol supplied by the infrastructure manager SNCF. Some files differ from the deposit (timetable, train, route and passenger files, among others). They are a later version by the dataset authors, also under CC0 1.0 Universal.
 
-Changes for EGTRAIN: three of the six traction rows of the Draisy train unit are not in the case. The reason is not recorded.
+Changes for EGTRAIN: three of the six traction rows of the Draisy train unit are not in the case. The reason is not recorded. Since release 1.2.0 the case runs all eight services of the legacy timetable, four in each direction; earlier releases ran two. The route from Paimpol to Guingamp (`route13`) has the 124 blocks of the legacy route file again; it had started at Tregonneau_Squiffiec. The four single-track restrictions are one block longer at each end, so that they also hold the main-track block under the switch of each loop; with the narrower stretches two trains could meet head to head next to a loop.
 
 ## Netherlands
 

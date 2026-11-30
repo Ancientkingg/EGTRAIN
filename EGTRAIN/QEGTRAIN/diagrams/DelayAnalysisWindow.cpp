@@ -793,7 +793,7 @@ void DelayAnalysisWindow::fillBaseline() {
 	m_baselineDiagnostics->setVisible(m_baseline && !m_shownBaseline.compatible);
 	if (!m_baseline) {
 		DialogLayout::setStatus(m_baselineNote, DialogLayout::Severity::Neutral,
-			"No baseline is set. In Run Results, click Set delay baseline after a run without incidents or entrance delays.");
+			"No baseline is set. In Run Results, click Set delay baseline after a run without incidents, measures or entrance delays.");
 		return;
 	}
 	if (!compatible) {

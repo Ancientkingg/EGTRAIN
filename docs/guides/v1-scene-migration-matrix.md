@@ -33,7 +33,7 @@ without guessing.
 | planned timetable arrival, departure, dwell, repetition | canonical | Native operations expands repeats as `ceil(duration/headway)` when `repeat.count` is omitted, or as the explicit positive total count (including the base). Entry and stop offsets remain `(occurrence-1)*headway`; absent arrival/departure values remain runtime `-1`, including repeats. Finite negative planned values remain valid for pre-horizon timetable rows; route-external rows remain inert without an invented platform. A nonzero `operating_code_step` requires a decimal base and yields stepped occurrence codes; without one, repeated codes use a readable base-plus-occurrence form. `departure_time` is set to the scheduled entry time of the occurrence, or earlier when the train stands at its first stop; it is not canonical input. |
 | service performance and speed controls | canonical | `performance_percent` defaults to 100% and is limited to finite `1..100`; `maximum_speed_kmh` is an optional positive finite service cap. Native runtime applies `min(composition max, service cap)` first, then performance once; 100% preserves the raw path. Braking, mass, shared compositions, buffer, and recovery remain unchanged. Each `Train` and `TrainRunResult` retains operating code, service/occurrence identity, performance, configured cap, composition maximum, and applied maximum-speed provenance. |
 | run occurrence selection | derived/runtime | `SceneRunSelection` is a set of `(service id, occurrence)` identities. Empty means all; a non-empty selection is validated, limits capacity to selected trains, and omits delays/passenger legs for excluded occurrences while leaving `SceneModel` untouched. `DispatchController::prepareScene` and the native operations builder share this selection boundary. |
-| flat `Incidents.txt` / historical `incidents.json` | canonical compatibility | Import places flat incidents in the baseline and copies them into each imported rollout scenario where the source relationship is explicit. Preferred persistence and native execution use `scenarios.json`. |
+| flat `Incidents.txt` / historical `incidents.json` | canonical compatibility | Import places flat incidents in the baseline and copies them into each imported rollout scenario where the source relationship is explicit. Preferred persistence and native execution use `scenarios.json`. The legacy export writes signal failures and full-hold breakdowns to `Incidents.txt`, and a track closure as `signal_failure` rows of its plain sections without its switch sections. It skips enhanced breakdowns, speed restrictions and measures, which the four columns cannot hold, with a `scene.export.compatibility` warning. |
 | `Rollout_<n>.txt` entrance delays | canonical when resolvable | Native operations maps canonical service/occurrence/station delays, preserves absent timetable values as errors rather than numbers, and applies only the selected scenario. Positional rollout files are importer input only. |
 | DAS plus RouteChoice passenger CSVs | canonical | Native operations maps canonical windows and ordered service/occurrence legs directly to existing `Passenger`, `Journey`, and `Trip` objects, including legless journeys; actual planned times are sampled in memory. The CSV pair is read only during explicit import. |
 | generated `TrackandStations`, `VisualizeConnections`, `ShowElements`, `List_of_Blocks` | derived/output | Infrastructure and signalling produce these display and route-authoring aids from topology. They are not additional authoritative case inputs. |
@@ -63,8 +63,17 @@ without guessing.
   `Tregonneau_Squiffiec`, and `Guin-Paim_EXPRESS-1-1` maps to service
   `Guin-Paim-EXPRESS-1`, occurrence 1. Two reverse-service tokens have no active
   service definition; their legs are omitted, the journeys remain, and the import
-  report records two unresolved references. The bundled result contains 12
-  resolved legs.
+  report records two unresolved references. The bundled `passengers.json`
+  contains 9 resolved legs. It was not converted again when release 1.2.0 added
+  the six other services of the legacy timetable to the case.
+- Release 1.2.0 runs the eight services of the legacy Paimpol timetable instead
+  of two. `route13`, from Paimpol to Guingamp, has the 124 blocks of the legacy
+  `Routes/Route13.txt` again; the earlier case had kept 38 blocks from
+  Tregonneau_Squiffiec. The `import_report` of the case still records the 38
+  blocks of the original conversion. The four single-track restrictions are one
+  block longer at each end than `GUI/singleTrackLimits.txt`, so that each also
+  holds the main-track block under the switch of its loop; their protected blocks
+  are unchanged.
 - Six Netherlands `virtual*Link` station markers have no exact platform-node
   anchor. They are retained as stations without platforms and reported; no service
   stop refers to them.

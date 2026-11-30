@@ -42,7 +42,7 @@ QString pageOf(const QString& section) {
 		{QStringLiteral("services-editor"), QStringLiteral("guides/how-to.html#add-a-service")},
 		{QStringLiteral("scenarios-editor"), QStringLiteral("guides/how-to.html#add-an-incident-or-an-entrance-delay")},
 		{QStringLiteral("run-results"), QStringLiteral("guides/getting-started.html#read-the-results")},
-		{QStringLiteral("passenger-monitor"), QStringLiteral("guides/how-to.html#read-the-passengers-on-the-network")},
+		{QStringLiteral("passenger-monitor"), QStringLiteral("guides/how-to.html#follow-a-passenger")},
 		{QStringLiteral("train-diagram"), QStringLiteral("guides/how-to.html#results-and-exports")},
 		{QStringLiteral("timetable-results"), QStringLiteral("guides/delay-analysis.html#where-delays-are-calculated")},
 		{QStringLiteral("delay-analysis"), QStringLiteral("guides/delay-analysis.html#the-delay-analysis-window")},

@@ -113,16 +113,25 @@ written. Text that is not a time restores the field and shows an error. A journe
 without legs is live: when the passenger appears on the platform, the run plans
 the earliest route on the timetable of the moment, with at most the number of
 transfers of **Passenger transfers** in **Case Settings**. It plans again when the
-passenger misses a train or finds it full. A journey with legs follows them until
-one cannot be taken, and is then planned in the same way. A journey for which no
-train reaches the destination ends with the outcome `no_route`
-([run output](run-output.md)). Case Validation reports nothing for a journey
-without legs.
+passenger misses a train or finds it full, and when the train the passenger waits
+for, or rides, runs late or slowed and another route arrives clearly earlier
+(rule 5). A journey with legs follows them until one cannot be taken or rule 5
+finds an earlier route, and is then planned in the same way. A passenger for whom
+no train reaches the destination waits for one for up to **Passenger wait with no
+train (s)**, plans again whenever the network changes, and then leaves with the
+outcome `no_route` ([run output](run-output.md)). Case Validation reports nothing
+for a journey without legs.
 
-**Passenger transfers** in the dock **Case Settings** is the most transfers that
-such a passenger plans. It takes 0 to 10 and shows 2 for a case that does not set
-it; in `scene.json` it is `passenger_max_transfers` under `simulation_settings`.
-A change is one step of **Edit > Undo**.
+The dock **Case Settings** holds the passenger settings below. Each takes effect
+at the next run, and each change is one step of **Edit > Undo**. The key of each
+setting in `scene.json` is in the
+[scene schema](scene-schema.md#simulation-settings).
+
+**Passenger transfers** is the most transfers of a live journey. When the
+passenger plans again on the way, the trains already ridden count, and a passenger
+who has used them all may still take one more train. It takes 0 to 10 and shows 2
+for a case that does not set it; in `scene.json` it is `passenger_max_transfers`
+under `simulation_settings`.
 
 **Passenger walking (s per platform)** is the walking time at a transfer: the seconds
 for each platform number of difference between the platform of the arriving train and
@@ -133,19 +142,96 @@ is no walk on the same platform, or when one of the platform numbers is unknown.
 `simulation_settings`. The plans use it to see whether a passenger reaches the next
 train in time, and the run counts the walk as walking time.
 
-Three rules decide the plan of a passenger:
+**Passenger late threshold (s)** is the delay up to which passengers plan on the
+planned times of a train. It takes 0 to 3600 and shows 300 for a case that does not
+set it (`passenger_late_threshold_seconds`).
+
+**Passenger wait with no train (s)** is how long a passenger with no train to its
+destination waits before it leaves the network. It takes 0 to 86400 and shows 3600
+for a case that does not set it; 0 lets the passenger leave at once
+(`passenger_no_route_wait_seconds`).
+
+**Demand arrivals** chooses whether the passengers of a demand slice appear evenly
+spread over the period of their slice (**Even**, the default) or at independent
+random times (**Random**), drawn with the random seed of the run
+(`passenger_demand_arrivals`).
+
+**Platform capacity limit**, with the check box **Keep passengers off a full
+platform**, keeps a passenger who enters a station whose platform is at its
+capacity at the station entrance until there is room. Passengers who arrive by
+train are never held. The held time counts as waiting time, and the run writes it
+in the column `Held` of `PassengerJourneys.txt`
+(`passenger_platform_capacity_limit`).
+
+**Passenger history** decides whether a run records what each passenger does:
+entering, each plan and why it was made, waiting, refusals, missed trains,
+boarding, changing trains and arriving. The run writes it to
+`PassengerStatus/PassengerEvents.txt` ([run output](run-output.md)), and the
+details of a passenger in the network view and the dock **Passenger Monitor** use
+it, also in a replay. It shows **On** for a case that does not set it; **Off**
+saves memory in runs with very many passengers (`passenger_history`).
+
+**Connection holding**, with the check box **Hold a train for transferring
+passengers**, lets a train that is due to leave wait for a late train that brings
+passengers who change to it. **Longest connection hold (s)** (0 to 3600, 180 by
+default) is the longest wait, and **Fewest transferring passengers** (1 to 100000,
+5 by default) is the fewest passengers for whom a train waits. Both fields are
+enabled only while holding is on. Each hold is a measure: the dock **Run Results**
+lists it under **Measures**, and a held train shows "Holding for" the train it waits
+for, with the number of transferring passengers, such as `Holding for Q1-1 (5
+transferring passengers)`, in the inspector and in the follow status at the right
+of the status bar.
+
+The group **Dwell control**, with the check box **Shorten or extend dwells to keep
+headways even**, shortens the dwell of a train that arrives more than **Late
+threshold (s)** late, down to **Minimum dwell (s)** or its planned dwell, and holds a
+train that would leave less than **Target headway fraction** of its planned headway
+after the train ahead of it, for at most **Maximum hold (s)** after the model dwell.
+Passengers who cannot board in a shortened dwell are left behind and plan again.
+With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
+added (s)** and a line with the totals, and `StationStops.txt` has the columns
+`DwellWon` and `DwellAdded`. The rules are in the
+[scene schema](scene-schema.md#simulation-settings).
+
+The group **Route choice** has **In-vehicle weight**, **Waiting weight** and
+**Walking weight** (0 to 10, 1 by default), **Transfer penalty (s)** (0 to 3600, 0 by
+default) and **Crowding weight** (1 to 10, 1 by default). With every field at its
+default, the plans follow rules 1 and 2 below. Otherwise a plan takes the least
+generalised cost: each second on board, waiting and walking counts with its weight,
+each train after the first adds the transfer penalty, and a second on board of a
+crowded train counts the in-vehicle weight times the crowding weight. Rules 2 and 5
+then compare plans by that cost instead of by their arrival.
+
+Five rules decide the plan of a passenger:
 
 1. A plan takes the earliest arrival, and among the same arrivals the fewest trains.
    When arrival and number of trains are equal, the train that leaves earlier is taken.
 2. A passenger who has a plan and waits on a platform boards another train that stands
    there and goes to the destination without a change no later than the plan, if it has
-   room. The plan becomes that train. The arrival of that train counts with the delay it
-   has at that moment, as in the other plans. This is checked when a train arrives, for
-   the passengers who already wait on its platform, and when a passenger comes to wait
-   on a platform (the start of a journey with legs, or a transfer), for the trains that
-   stand there then. Other trains are not looked at, and neither is the train that the
-   passenger has just left.
+   room. The plan becomes that train. The arrival of that train counts on the times the
+   plans use (rule 4). This is checked when a train arrives, for the passengers who
+   already wait on its platform, and when a passenger comes to wait on a platform (the
+   start of a journey with legs, or a transfer), for the trains that stand there then.
+   Other trains are not looked at, and neither is the train that the passenger has just
+   left.
 3. The walking time between platforms is the setting above.
+4. The plans use the planned times of a train while it is at most **Passenger late
+   threshold (s)** late. A train that is later is planned on its planned times plus its
+   current delay: a train 10 minutes late at A that was due at B at 10:00 is planned at
+   B at 10:10. A train that has not reached its next stop is at least as late as the
+   time since it was due there, so a train that is held between two stations gets
+   later while it waits. A train under the speed cap of a breakdown or a speed
+   restriction is planned on predicted times, and the time lost carries over to the
+   later stops. A train that stands at the platform can be boarded there whatever its
+   delay.
+5. A passenger who waits for, or rides, a train that is more than **Passenger late
+   threshold (s)** late, or that runs under a speed cap, plans again when the train
+   becomes late or slowed, and then each time its predicted delay at a later stop moves
+   to another whole minute. The passenger takes the new route only when it reaches the
+   destination more than 60 s before the train, on the predicted times, and otherwise
+   keeps waiting or stays on board. A passenger on board alights at the stop where the
+   new route starts, when its first train has room there. The journey counts as
+   planned again, and its delay stays measured against its first plan.
 
 The model of the passenger-dependent dwell
 time has no field: its coefficients and the three crowding thresholds are optional
@@ -175,8 +261,19 @@ is hatched and cannot be edited. **Import CSV...** replaces the matrix of the se
 slice from the supervisor's matrix format, and **Export CSV...** writes it; both dialogs
 start in the folder of the case. Each change is one undo step.
 
-Named-scenario selection, entrance delays, incidents, and passengers execute
-from canonical data. The runtime applies only the selected/default scenario.
+**Import day...** and **Export day...** read and write the demand of a whole day as one
+CSV table, with a row for each origin, destination and period ([the
+format](scene-schema.md#passengersjson)). Before it changes the case, **Import day...**
+shows the slices that it will create, with their start, end and number of passengers,
+the totals, and the station names that it does not know, with the rows and passengers
+that it skips for each. Accepting replaces all demand slices of the case in one undo
+step. A file that would create no slice is refused, so an import never only deletes the
+demand. After an export, the message line at the top of the tab says when the file leaves out slices
+without passengers or counts for stations that are not in the case, or rounds a slice
+time to whole seconds.
+
+Named-scenario selection, entrance delays, incidents, measures and passengers
+execute from canonical data. The runtime applies only the selected/default scenario.
 
 ## Validation
 
@@ -218,4 +315,10 @@ one with a comma, tab or line break, and about the tracks that `views.json` draw
 as double switches, because the text files cannot hold them. It also warns
 about a service without an entry time: the legacy files cannot start its train
 at its first stop, so they give it the planned departure of that stop as its
-entry time at the start of its route.
+entry time at the start of its route. It warns when a simulation setting that the original program
+does not know has a value other than its default, or when the case sets one of
+the four dwell model keys at all: the original program ignores
+it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import
+reads it back. A track closure goes to `Incidents.txt` as signal failures of its
+plain sections, without its switch sections; speed restrictions and measures are
+left out. Each of these gets a warning.

@@ -72,25 +72,25 @@ diff -r ~/Paimpol.before /Applications/QEGTRAIN.app/Contents/Resources/Scenes/Pa
 
 ## 6. Run the edited copy
 
-Choose **Run** and **Run simulation** again. The dock **Run Results** now shows a **Performance (%)** of 80.0 for the express and 100.0 for the other train. In **Open result view... > Timetable**, `Guin-Paim-EXPRESS-1-1` is later than in step 2. The run without a window gave:
+Choose **Run** and **Run simulation** again. The dock **Run Results** now shows a **Performance (%)** of 80.0 for the express and 100.0 for the other trains. In **Open result view... > Timetable**, `Guin-Paim-EXPRESS-1-1` is later than in step 2. The run without a window gave:
 
 | Station | Arrival delay | Departure delay |
 | --- | --- | --- |
-| Pontrieaux | +61 s | +181 s |
-| Paimpol | +167 s | none planned |
+| Pontrieaux | +255 s | +375 s |
+| Paimpol | +719 s | none planned |
 
-The other train, `Guin-Paim-ALL-STOPS-1-1`, has the same times as before.
+The other trains change too. Paimpol is a single-track line, and the trains that cross the express at a loop wait longer for it: `Paim-Guin-ALL-STOPS-2-1`, for example, reaches Guingamp 308 s later than in step 2.
 
 ## 7. Add an incident scenario and compare delays
 
-A comparison needs two runs of the same case: a baseline without incidents or entrance delays, and a scenario that has them. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
+A comparison needs two runs of the same case: a baseline without incidents, entrance delays or measures, and a scenario that has them. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
 
 1. Open the dock **Scenarios** (**Editors > Scenarios**). The list **Scenarios** has one row, for the scenario `baseline` (named Baseline), with the marker `default`. With it selected, choose **Duplicate** (**New** makes an empty scenario instead). The new scenario `baseline_copy` is selected. Replace **Name** with `Express breakdown`.
-2. Open the tab **Incidents** of the dock and choose **Add Incident**. Set **Type** to `Train breakdown` and **Target** to `Guin-Paim-EXPRESS-1-1 (route route6, +10 s)`. Enter `900` in **Start (s)**. Leave **End (s)** ticked and enter `1200` in the field below it, leave **Reduced speed** unticked, and press Enter after each number. The train stops at 900 s and recovers at 1200 s. For a signal failure, the icon button **Pick** beside **Target** takes the block of the signal head that you click on the network view.
+2. Open the tab **Incidents** of the dock and choose **Add Incident**. Set **Type** to `Train breakdown` and **Target** to `Guin-Paim-EXPRESS-1-1 (route route6, +10 s)`. Enter `900` in **Start (s)**. Leave **End (s)** ticked and enter `1200` in the field below it, leave **Reduced speed** unticked, and press Enter after each number. The train brakes to a stand from 900 s, stands until 1200 s and then runs on. For a signal failure, the icon button **Pick** beside **Target** takes the block of the signal head that you click on the network view.
 3. Choose **File > Save**. The list marks the scenario `modified` until you save. Saving does not clear results or the baseline.
 4. Choose `Baseline` (`baseline`) in the list. Choosing a scenario is not an edit. Choose **Run** and check that the dialog **Run simulation** has no **Incidents** row and names the scenario `baseline`. After "Simulation complete", choose **Set delay baseline** in the dock **Run Results**. The line under **Delay comparison** now starts with `Baseline: Paimpol practice / baseline`.
 5. Choose `Express breakdown` (`baseline_copy`) in the list. The results are cleared, so the dock **Run Results** and the **Replay** row close, and the baseline stays. The entry of the menu **View** that starts with Run Results opens the dock again, as in the picture below. Choose **Run**; the dialog now says **Incidents** 1. After "Simulation complete", choose **Compare delays**.
-6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 343 s: the arrival at Paimpol moves from 2866 s to 3209 s. `Guin-Paim-ALL-STOPS-1` is Same. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
+6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 145 s: the arrival at Paimpol moves from 3418 s to 3563 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 165 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
 
    ![The dock Scenarios on its tab Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
 
@@ -107,8 +107,8 @@ Results are the Run Results table, the result windows opened from it and the rep
 | Starting a run | Replaced by the new run | Kept |
 | A run that you stop | None kept | Kept |
 | **File > Save**, **Save As...** | Kept | Kept |
-| Opening a case (also from **Recent Cases**), **New Case...**, **Import Legacy Case...**, recovering unsaved work | Cleared | Cleared |
-| Opening a result window, **Export CSV...**, **Compare delays** | Kept | Kept |
+| Opening a case (also from **Recent Cases**), **New Case...**, **Import Legacy Case...**, **Import railML...**, recovering unsaved work | Cleared | Cleared |
+| Opening a result window, **Export CSV...**, **Compare delays**, **Compare passengers** | Kept | Kept |
 | Quitting EGTRAIN | Lost | Lost |
 
 ## 8. Quit, relaunch and confirm that the edits persisted
@@ -161,7 +161,7 @@ The first command prints the diagnostics and exits with 0 when there is no error
 ## If something does not work
 
 - **Run** is disabled: the dock **Case and Layers** names the first error. Fix it in the dock **Case Validation** or take the last edit back with **Edit > Undo**.
-- **Compare delays** is disabled: the tooltip says what is missing. Set the baseline from a run with no incidents and no entrance delays, then run a scenario that has them, without editing in between. After an edit, run both again.
+- **Compare delays** is disabled: the tooltip says what is missing. Set the baseline from a run with no incidents, no entrance delays and no measures, then run a scenario that has them, without editing in between. After an edit, run both again.
 - The numbers differ from the tables: check that the dwell is 180, the performance is 80, and that you ran the scenarios named in the steps.
 
 For the other tasks see [How-to recipes](how-to.md), and to build a case from nothing see [Tutorial: the smallest useful case](tutorial-minimal-scene.md).

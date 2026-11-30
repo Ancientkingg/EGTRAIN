@@ -2,6 +2,7 @@
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "app/MainWindowTestHooks.h"
+#include "app/PassengerMonitorDock.h"
 #include "diagrams/DiagramWindow.h"
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
@@ -17,6 +18,7 @@
 #include "graphics/NetworkView.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/PlatformItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 #include "graphics/items/TrainBodyItem.h"
 #include "graphics/items/TrainItemGroup.h"
 #include "simulation/SimulationWorker.h"
@@ -53,6 +55,8 @@
 #include <QPointF>
 #include <QPointer>
 #include <QPushButton>
+#include <QRadioButton>
+#include <QRectF>
 #include <QRgb>
 #include <QScrollArea>
 #include <QSize>
@@ -91,6 +95,23 @@ constexpr double kArcZoom = 20.0;
 constexpr int kPassengerReplaySecond = 1560;
 constexpr double kPassengerZoom = 50.0;
 constexpr double kPassengerBarsMargin = 12.0;
+// The second of the replay of Paimpol whose context menu of a train the how-to shows, 08:10:20, while
+// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux_Halte.
+constexpr int kReplayMenuSecond = 3580;
+// The second of the replay of Paimpol that the picture of the Passenger Monitor shows, 08:20:40, the width of the dock, and
+// the zoom of the view at which the passengers of a platform show as figures in the narrower view.
+constexpr int kMonitorReplaySecond = 4200;
+constexpr int kMonitorDockWidth = 430;
+constexpr double kMonitorZoom = 100.0;
+// The track works of the pictures of scenarios.md: three sections of B0 next to Guingamp, closed or restricted to
+// kRestrictionKmh from 08:30:00 to 09:30:00 (4760 s to 8360 s of the run, which starts at 07:10:40). The pictures show the
+// replay at kTrackWorksSecond, 08:44:40, zoomed in on the stretch, where a train then runs at 40 km/h under the restriction.
+const std::array<const char*, 3> kTrackWorksSections = {"B0 0.230 to 0.310 km", "B0 0.310 to 0.610 km", "B0 0.610 to 0.910 km"};
+constexpr double kTrackWorksStart = 4760.0;
+constexpr double kTrackWorksEnd = 8360.0;
+constexpr double kRestrictionKmh = 40.0;
+constexpr int kTrackWorksSecond = 5640;
+constexpr double kTrackWorksZoom = 30.0;
 // The pause between two steps, and between two looks at a step that waits.
 constexpr int kStepPauseMs = 300;
 constexpr int kPollMs = 50;
@@ -316,10 +337,10 @@ int rowWithText(const QTableWidget* table, int column, const QString& text) {
 // Takes the pictures of docs/images into the folder that QEGTRAIN_E2E_CAPTURES names, with captures.json, which lists for
 // each its case, its state, its size and the version of the program. The run starts with Netherlands loaded, opens
 // Paimpol from Open a Case, runs it, edits it as the tutorial on modifying a case does, then opens and runs Milano_Brescia,
-// builds the case of the tutorial on the smallest scene, and opens, runs and edits Paimpol again as the recipes of the
-// how-to page do. Nothing is saved to a case. With QEGTRAIN_E2E_CAPTURE_COMPARE it compares the pictures with the ones
-// of that folder afterwards. The run prints E2E_CAPTURES_OK and exits with 0, or prints E2E_CAPTURE_FAIL with the reason
-// and exits with 2.
+// builds the case of the tutorial on the smallest scene, opens, runs and edits Paimpol again as the recipes of the how-to
+// page do, and opens it a third time to run the track works of the scenarios page. Nothing is saved to a case. With
+// QEGTRAIN_E2E_CAPTURE_COMPARE it compares the pictures with the ones of that folder afterwards. The run prints
+// E2E_CAPTURES_OK and exits with 0, or prints E2E_CAPTURE_FAIL with the reason and exits with 2.
 void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	captureRun.folder = qEnvironmentVariable("QEGTRAIN_E2E_CAPTURES");
 	if (!QDir().mkpath(captureRun.folder)) {
@@ -499,9 +520,19 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	});
 	steps.push_back(runEnded);
 
-	// The results: the menu Open result view of Run Results, and the context menu of a train in the replay at 3500 s.
+	// The results: the menu Open result view of Run Results, and the context menu of a train in the replay at
+	// kReplayMenuSecond.
 	steps.push_back([&w, showOnly] {
-		showOnly({w.m_runResultsPanel->dock()});
+		QDockWidget* results = w.m_runResultsPanel->dock();
+		showOnly({results});
+		// The dock grows until it shows all its parts, the passenger summary and the buttons under it among them, with one
+		// row of the table.
+		if (const auto* scroll = qobject_cast<const QScrollArea*>(results->widget())) {
+			const int missing = scroll->widget()->minimumSizeHint().height() - scroll->viewport()->height();
+			if (missing > 0)
+				w.resizeDocks({results}, {results->height() + missing}, Qt::Vertical);
+			settle();
+		}
 		w.fitView();
 		auto* button = w.findChild<QToolButton*>(QStringLiteral("runResultsViewsButton"));
 		if (!button || !button->menu())
@@ -516,20 +547,20 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return saved;
 	});
 	steps.push_back([&w, followTrain] {
-		w.m_replaySlider->setValue(3500);
+		w.m_replaySlider->setValue(kReplayMenuSecond);
 		settle();
-		return followTrain(QStringLiteral("ALL-STOPS")) || failCaptures(QStringLiteral("Follow does not offer the stopping train"));
+		return followTrain(QStringLiteral("ALL-STOPS-1-1")) || failCaptures(QStringLiteral("Follow does not offer the stopping train"));
 	});
 	steps.push_back([&w] {
 		const TrainBodyItem* body = nullptr;
 		for (const TrainItemGroup* train : w.m_presenter->runTrains())
 			if (train && train->isVisible() && train->trainPolygonItemList
-				&& QString::fromStdString(train->trainDescription).contains(QStringLiteral("ALL-STOPS")))
+				&& QString::fromStdString(train->trainDescription).contains(QStringLiteral("ALL-STOPS-1-1")))
 				for (const TrainBodyItem* candidate : *train->trainPolygonItemList)
 					if (!body && candidate->isVisible())
 						body = candidate;
 		if (!body)
-			return failCaptures(QStringLiteral("the stopping train of Paimpol is not drawn at 3500 s of the replay"));
+			return failCaptures(QStringLiteral("the stopping train of Paimpol is not drawn at %1 s of the replay").arg(kReplayMenuSecond));
 		const QPointF center = body->sceneBoundingRect().center();
 		QGraphicsSceneContextMenuEvent event(QEvent::GraphicsSceneContextMenu);
 		event.setReason(QGraphicsSceneContextMenuEvent::Mouse);
@@ -544,7 +575,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			return failCaptures(QStringLiteral("the stopping train has no context menu"));
 		const bool saved = saveCapture(withMenu(w, *w.m_sceneContextMenu, w.networkView->viewport()->mapTo(&w, below)),
 			QStringLiteral("how-to-replay-menu.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("replay at 3500 s, context menu of the stopping train open"));
+			QStringLiteral("replay at %1 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux_Halte, its context menu open").arg(kReplayMenuSecond));
 		w.m_sceneContextMenu->close();
 		return saved;
 	});
@@ -586,6 +617,42 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		const bool saved = saveCapture(windowShot(), QStringLiteral("how-to-passengers.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("replay at 07:36:40 with Passengers on, zoomed in on Guingamp, its station card open"));
 		w.m_presenter->closeStationCallouts();
+		w.fitView();
+		settle();
+		return saved;
+	});
+	// Follow a passenger: the Passenger Monitor in the replay at kMonitorReplaySecond, with the first passenger that the
+	// search for left behind finds and its History.
+	steps.push_back([&w, showOnly, windowShot] {
+		PassengerMonitorDock* monitor = w.m_passengerMonitor;
+		w.m_replaySlider->setValue(kMonitorReplaySecond);
+		showOnly({monitor->dock()});
+		w.resizeDocks({monitor->dock()}, {kMonitorDockWidth}, Qt::Horizontal);
+		w.fitView();
+		settle();
+		monitor->searchEdit()->setText(QStringLiteral("left behind"));
+		QMetaObject::invokeMethod(monitor->searchEdit(), "returnPressed", Qt::DirectConnection);
+		settle();
+		if (monitor->matchesTable()->rowCount() == 0)
+			return failCaptures(QStringLiteral("the Passenger Monitor finds nobody left behind at second %1 of the replay").arg(kMonitorReplaySecond));
+		monitor->matchesTable()->selectRow(0);
+		settle();
+		showTab(monitor->dock(), QStringLiteral("History"));
+		// Follow keeps the view on the ring of the passenger once the view is zoomed in from Fit.
+		w.networkView->zoomBy(kMonitorZoom / w.networkView->zoomRatio());
+		monitor->followCheck()->setChecked(true);
+		settle();
+		if (!monitor->following())
+			return failCaptures(QStringLiteral("the Passenger Monitor does not follow the passenger"));
+		return true;
+	});
+	steps.push_back([&w, windowShot] {
+		PassengerMonitorDock* monitor = w.m_passengerMonitor;
+		const bool saved = saveCapture(windowShot(), QStringLiteral("how-to-passenger-monitor.png"), QStringLiteral("Paimpol"),
+			QStringLiteral("replay at 08:20:40 with Passengers on, Passenger Monitor 430 px wide on the first passenger found for "
+						   "left behind, its History open, Follow on"));
+		monitor->followCheck()->setChecked(false);
+		monitor->dock()->hide();
 		w.m_passengerLayerCheck->setChecked(false);
 		w.fitView();
 		settle();
@@ -833,8 +900,18 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		const QList<int> sizes = splitter->sizes();
 		splitter->setSizes({sizes[0] - wider, sizes[1] + wider});
 		settle();
-		const bool saved = saveCapture(diagram->grab(), QStringLiteral("how-to-train-paths.png"), QStringLiteral("Paimpol"),
+		bool saved = saveCapture(diagram->grab(), QStringLiteral("how-to-train-paths.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("Train paths after a run of baseline, on the first route of the run"));
+		// The same chart in the display mode Passenger load.
+		auto* load = diagram->findChild<QRadioButton*>(QStringLiteral("diagramMode_load"));
+		if (saved && (!load || !load->isEnabled()))
+			saved = failCaptures(QStringLiteral("Train paths offers no Passenger load"));
+		if (saved) {
+			load->setChecked(true);
+			settle();
+			saved = saveCapture(diagram->grab(), QStringLiteral("diagram-train-paths-passenger-load.png"), QStringLiteral("Paimpol"),
+				QStringLiteral("Train paths after a run of baseline, on the first route of the run, Display on Passenger load"));
+		}
 		diagram->close();
 		return saved;
 	});
@@ -930,6 +1007,81 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return ok ? saveCapture(windowShot(), QStringLiteral("how-to-add-an-incident.png"), QStringLiteral("Paimpol"),
 						QStringLiteral("a train breakdown of the express from 900 s to 1200 s in Express breakdown, Scenarios on Incidents"))
 				  : failCaptures(QStringLiteral("the incident of Express breakdown could not be entered"));
+	});
+
+	// Scenarios: Paimpol as it is committed, with a copy of baseline whose incident closes three sections of B0 and then
+	// restricts their speed. Each is run, and the replay shows the stretch during the works with the map key.
+	steps.push_back([&w, scenes] {
+		w.m_document->markSaved();
+		return w.openSceneDirectory(QDir(scenes).filePath(QStringLiteral("Paimpol"))) || failCaptures(QStringLiteral("cannot open Paimpol a third time"));
+	});
+	steps.push_back([&w, caseIs] { return caseIs("Paimpol") && scenarioPanel(w)->listWidget()->count() == 1; });
+	steps.push_back([&w, showOnly] {
+		showOnly({incidentDock(w)});
+		w.revealEditorDock(incidentDock(w));
+		scenarioPanel(w)->listWidget()->setCurrentRow(0);
+		scenarioPanel(w)->duplicateButton()->click();
+		settle();
+		bool ok = editLine(scenarioPanel(w)->nameEdit(), QStringLiteral("Track works"));
+		showTab(incidentDock(w), QStringLiteral("Incidents"));
+		incidentPanel(w)->addButton()->click();
+		settle();
+		ok = ok && chooseText(incidentPanel(w)->typeCombo(), QStringLiteral("Track closure"));
+		for (const char* section : kTrackWorksSections) {
+			ok = ok && chooseText(incidentPanel(w)->closureSectionAddCombo(), QString::fromLatin1(section));
+			incidentPanel(w)->addClosureSectionButton()->click();
+			settle();
+		}
+		ok = ok && incidentPanel(w)->closureSectionsList()->count() == static_cast<int>(kTrackWorksSections.size())
+			&& editNumber(incidentPanel(w)->startSecondsEdit(), kTrackWorksStart);
+		incidentPanel(w)->hasEndSecondsCheck()->setChecked(true);
+		ok = ok && editNumber(incidentPanel(w)->endSecondsEdit(), kTrackWorksEnd);
+		if (!ok)
+			return failCaptures(QStringLiteral("the track closure of Track works could not be entered"));
+		w.m_runController->runCurrent();
+		return true;
+	});
+	// The replay at kTrackWorksSecond, zoomed in on the stretch of the incident, with Case and Layers alone beside it.
+	const auto trackWorksShot = [&w, showOnly, windowShot](TrackOverlayStyle style, const QString& name, const QString& state) {
+		showOnly({});
+		w.fitView();
+		w.m_replaySlider->setValue(kTrackWorksSecond);
+		settle();
+		QRectF stretch;
+		for (const TrackOverlayItem* band : w.m_presenter->trackOverlays(style))
+			stretch = stretch.united(band->sceneBoundingRect());
+		if (stretch.isNull())
+			return failCaptures(name + QStringLiteral(" has no track works on the view"));
+		w.networkView->zoomBy(kTrackWorksZoom / w.networkView->zoomRatio());
+		w.networkView->centerOn(stretch.center());
+		return saveCapture(windowShot(), name, QStringLiteral("Paimpol"), state);
+	};
+	steps.push_back(runEnded);
+	steps.push_back([trackWorksShot] {
+		return trackWorksShot(TrackOverlayStyle::TrackClosure, QStringLiteral("scenarios-track-closure.png"),
+			QStringLiteral("replay of Track works at 08:44:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
+	});
+	steps.push_back([&w, showOnly] {
+		showOnly({incidentDock(w)});
+		w.revealEditorDock(incidentDock(w));
+		showTab(incidentDock(w), QStringLiteral("Incidents"));
+		incidentPanel(w)->listWidget()->setCurrentRow(0);
+		settle();
+		const bool ok = chooseText(incidentPanel(w)->typeCombo(), QStringLiteral("Speed restriction"))
+			&& incidentPanel(w)->closureSectionsList()->count() == static_cast<int>(kTrackWorksSections.size())
+			&& editNumber(incidentPanel(w)->reducedSpeedKmhEdit(), kRestrictionKmh);
+		if (!ok)
+			return failCaptures(QStringLiteral("the track closure of Track works could not be made a speed restriction"));
+		w.m_runController->runCurrent();
+		return true;
+	});
+	steps.push_back(runEnded);
+	steps.push_back([&w, trackWorksShot] {
+		const bool saved = trackWorksShot(TrackOverlayStyle::SpeedRestriction, QStringLiteral("scenarios-speed-restriction.png"),
+			QStringLiteral("replay of Track works at 08:44:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
+						   "map key open"));
+		w.m_document->markSaved();
+		return saved;
 	});
 
 	advanceCaptures(w);
