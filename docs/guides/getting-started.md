@@ -1,6 +1,6 @@
 # Getting started
 
-This page takes you from a download to a finished run of the Paimpol case, its results and two exported files. Paimpol is a small line with 6 tracks, 10 stations and 2 services, and it runs in seconds. You need only the downloaded program, not a build of your own or the command line.
+This page takes you from a download to a finished run of the Paimpol case, its results and two exported files. Paimpol is a small single-track line with 6 tracks, 10 stations and 8 services, and it runs in seconds. You need only the downloaded program, not a build of your own or the command line.
 
 The steps use the labels of the window. A label such as **Run** is a menu entry or a button, and a name such as `Paimpol` is a case. On macOS the key Ctrl in a shortcut is the Command key, and [Keyboard shortcuts](keyboard-shortcuts.md) lists every shortcut.
 
@@ -58,9 +58,9 @@ To see the findings, choose **View > Case Validation** (Ctrl+Shift+V). The table
 ## 4. Run the simulation
 
 1. Click **Run** in the toolbar, or choose **Simulation > Run** (Ctrl+R). Both do the same.
-2. The dialog **Run simulation** reviews the run before it starts. Under the name of the case and the scenario (`Paimpol / baseline`) it shows **Trains** (2: both services enter during the run), **Start time** (07:10:40) and **Duration** (`2:30:00, until 09:40:40`). **Incidents** shows only when the scenario has any, and a line under the facts shows only when something needs your attention, for example `No selected trains start in this period.` **Run details** shows more.
+2. The dialog **Run simulation** reviews the run before it starts. Under the name of the case and the scenario (`Paimpol / baseline`) it shows **Trains** (8: every service enters during the run, and two of them do not reach their end before 09:40:40), **Start time** (07:10:40) and **Duration** (`2:30:00, until 09:40:40`). **Incidents** shows only when the scenario has any, and a line under the facts shows only when something needs your attention, for example `No selected trains start in this period.` **Run details** shows more.
 
-   ![The dialog Run simulation for Paimpol / baseline before a run: Trains 2, Start time 07:10:40 and Duration 2:30:00, until 09:40:40, with Run details closed and the buttons Cancel and Run simulation.](../images/getting-started-run-simulation.png)
+   ![The dialog Run simulation for Paimpol / baseline before a run: Trains 8, Start time 07:10:40 and Duration 2:30:00, until 09:40:40, with Run details closed and the buttons Cancel and Run simulation.](../images/getting-started-run-simulation.png)
 3. Click **Run simulation**. **Cancel** returns to the window without a run.
 
 While the run is active:
@@ -80,7 +80,7 @@ The **Replay** row has the icon buttons **Start**, **Play** and **End**, a slide
 
 ## 6. Read the results
 
-The dock **Run Results** names the run in the lines at its top, for example `Run: Paimpol / baseline`, `Occurrences: 2/2 selected` and `Status: Completed`. When some ticked occurrences enter outside the run period, the line `Occurrences` also gives the number inside it, as in `Occurrences: 196/196 selected, 185 in the run period`; that number is the **Trains** of the dialog **Run simulation**. Its table has one row for each train and a last row, **Network total**. The trains of Paimpol are `Guin-Paim-ALL-STOPS-1-1` and `Guin-Paim-EXPRESS-1-1`. The columns are **Train**, **Operating code**, **Performance (%)**, **Maximum speed (km/h)**, **Start time (hh:mm:ss)**, **End time (hh:mm:ss)**, **Travel time (h:mm:ss)**, four energy columns in kWh, and **Max load (passengers)** and **Average load (passengers)**, which hold `-` in a run without passengers.
+The dock **Run Results** names the run in the lines at its top, for example `Run: Paimpol / baseline`, `Occurrences: 8/8 selected` and `Status: Completed`. When some ticked occurrences enter outside the run period, the line `Occurrences` also gives the number inside it, as in `Occurrences: 196/196 selected, 185 in the run period`; that number is the **Trains** of the dialog **Run simulation**. Its table has one row for each train and a last row, **Network total**. Paimpol has eight trains, such as `Guin-Paim-EXPRESS-1-1` and `Guin-Paim-ALL-STOPS-1-1` from Guingamp to Paimpol and `Paim-Guin-EXPRESS-2-1` back. The columns are **Train**, **Operating code**, **Performance (%)**, **Maximum speed (km/h)**, **Start time (hh:mm:ss)**, **End time (hh:mm:ss)**, **Travel time (h:mm:ss)**, four energy columns in kWh, and **Max load (passengers)** and **Average load (passengers)**, which hold `-` in a run without passengers. Paimpol has passengers, so a passenger summary follows the table: the number of journeys, how many completed, the delay of the completed journeys and the passengers left behind. [Results and exports](how-to.md#results-and-exports) describes it.
 
 To open a result window, click **Open result view...** in the dock and choose an entry, or use the menu **Diagrams**. Two to try first:
 
@@ -89,14 +89,14 @@ To open a result window, click **Open result view...** in the dock and choose an
 
 The other entries are listed in [View a graph of a run](how-to.md#view-a-graph-of-a-run). The entries stay disabled until a run has ended.
 
-![The window after a completed run of Paimpol / baseline, with the menu Open result view... of the dock Run Results open above its button. It lists twelve views in three groups of four: timetable and delays, speed and distance, and train paths and capacity; the views that ask for input end in an ellipsis. Beside and below it are the Replay row with its speed box at 10x, the buttons Open result view..., Export CSV... and Export PNG..., the results table, and at the bottom Set delay baseline and Compare delays.](../images/getting-started-run-results.png)
+![The window after a completed run of Paimpol / baseline, with the menu Open result view... of the dock Run Results open above its button. It lists twelve views in three groups of four: timetable and delays, speed and distance, and train paths and capacity; the views that ask for input end in an ellipsis. Beside and below it are the Replay row with its speed box at 10x, the buttons Open result view..., Export CSV... and Export PNG..., the results table, the passenger summary with Export passenger CSV... and Compare passengers, and at the bottom Set delay baseline and Compare delays.](../images/getting-started-run-results.png)
 
 ## 7. Export one CSV and one PNG
 
-1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**.
+1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**. When dwell control is on in **Case Settings**, it has the two more columns of the table, **Dwell won (s)** and **Dwell added (s)**.
 2. Click **Export PNG...**. The dialog **Export Table** suggests `run_summary.png`. Save it. The picture shows the whole table, with every row and column, also those the dock has to scroll to.
 
-Each chart window and the window **Timetable** have **CSV...** and **PNG...** in their panel, for the data and the picture of that window. **Delay analysis**, **Capacity** and **Capacity by area** have only **CSV...**. Every export writes a second file with the same name plus `.provenance.json`, which records the run that produced it. Keep the two files together.
+Each chart window and the window **Timetable** have **CSV...** and **PNG...** in their panel, for the data and the picture of that window. **Delay analysis**, **Capacity**, **Capacity by area** and **Passenger comparison** have only **CSV...**. Every export writes a second file with the same name plus `.provenance.json`, which records the run that produced it. Keep the two files together.
 
 An export dialog starts in your Documents folder, or in your home folder when there is none. Exports are not written to the output folder below.
 

@@ -17,15 +17,17 @@ On Windows the program prints nothing in a terminal, and PowerShell does not wai
 | `-pax` | 0 or 1 | the last choice of **View > Passengers**, 0 at the first start | Read only when `-g` is 1. In the window, a run that starts with 1 keeps the waiting passengers of the platforms for the gauges, figures, counts and station cards, while the platform bars are drawn either way; **View > Passengers** (the same switch as the Passengers check box in the Case and Layers dock) changes it while the program runs: off hides them at once, on shows them from the next run; the list of passengers waiting at a platform is updated at every time step in a run that starts with 1 and at the boarding step of a train in one that starts with 0; a case without passengers runs with 0; the provenance file records the value of the run as `pax_mode`. |
 | `--interactive` (also `-interactive`) | none | off | Restores the legacy questions: asks on standard input for each of `-n`, `-g` and `-pax` that the command line leaves out; `-pax` is asked only when the window is on. An answer is read as the value of its option: an answer for `-g` or `-pax` that is not 0 or 1 stops the start with exit code 1 and the error of the option, such as `ERROR: -g requires 0 or 1.`, and an answer for `-n` that is not a valid id stops it as `-n` does. Without `--interactive` the defaults of this table apply. |
 | `--detailed-trajectories` | none | off | Also writes the per-train files in `TEMP` and `TrainTrajectories/TrainPathDiagram.txt`; see [Run output](run-output.md#detailed-trajectories). |
+| `--passenger-history` | `on` or `off` | `simulation_settings.passenger_history` of the case, `on` when the case does not set it | Whether a run records what each passenger does and writes `PassengerStatus/PassengerEvents.txt`; see [Run output](run-output.md). Any other value stops the start with exit code 1 and `ERROR: --passenger-history requires on or off.` |
 | `--live` | a port from 0 to 65535 | off | Publishes the state of every run of the process to a ZeroMQ socket on `127.0.0.1`; 0 takes a free port. The endpoints go to `live-endpoint.json` in the [output folder](#output-folder), and the start prints them on standard error. The program removes the file when it exits. A value that is not a port stops the start with exit code 1, and a port that is in use stops it with exit code 2. |
 | `--live-every` | a whole number from 1 | 1 | With `--live`: a state frame for every N-th step. Without `--live` it stops the start with exit code 1. |
 | `--live-commands` | none | off | With `--live`: also binds the command socket and writes the access token to `live-endpoint.json`. A client can then pause, resume and stop the run and set its step delay; a run without a window that a client stops ends with exit code 3. Without this option, `command` and `token` in the file are `null`. Without `--live` it stops the start with exit code 1. |
 | `--seed` | a whole number from 1 to 2147483646 | 789350715 | Sets the seed of the random draws; see [Random seed](#random-seed). Any other value stops the start with `ERROR: --seed requires a whole number from 1 to 2147483646.` and exit code 1. |
+| `--signalling-level-override` | `3to4` or `4to3` | off | Runs every level 3 signalling area at level 4, or every level 4 area at level 3, for every run of the session; the case is not changed. The provenance file records it as `signalling_level_override`, and the result windows add `(level 3 run as 4)` or `(level 4 run as 3)` to the name of the run. Any other value stops the start with `ERROR: --signalling-level-override requires 3to4 or 4to3.` and exit code 1. |
 | `--help` | none | off | Prints every option with its default and exits with code 0, without opening a window. On Windows the text reaches a terminal only when the output is redirected, as the start of this page describes. |
 
 The values of `-n`, `-h`, `-g`, `-pax`, `--live` and `--live-every` are read as whole numbers, those of `-b` and `-c` as finite decimal numbers. A missing value of `-h`, `-b`, `-c`, `-g` or `-pax`, one that is not such a number, or one outside the range in the table, which is the range that a case allows for the same setting, stops the start with exit code 1 and a message that names what the option needs, such as `ERROR: -h requires a whole number of 1 or more seconds.` or `ERROR: -b requires a number of 0 or more seconds.` `-pax` is checked only when it is read. An option that is not in this table prints `ERROR: Unknown option <name>. Run QEGTRAIN --help to list the options.` and stops the start with exit code 1. The removed options `-TSM` and `-RC` stop the start with exit code 1 and an error that names `--live`. In a launch with a window, the options of Qt, such as `-platform` and `-style`, are accepted as well.
 
-`-h`, `-b` and `-c` apply to every run of the session, also to the runs of cases opened later, until the program exits; the case keeps its own values. With a window, **Editors > Case Settings** shows a line that names them, such as `This session uses -h 600, -b 30 and -c 7 from the command line instead of the values of the case, for every run and every case it opens.`
+`-h`, `-b` and `-c` apply to every run of the session, also to the runs of cases opened later, until the program exits; the case keeps its own values. With a window, **Editors > Case Settings** shows a line that names them, such as `This session uses -h 600, -b 30 and -c 7 from the command line instead of the values of the case, for every run and every case it opens.` `--passenger-history` also applies to every run of the session, but that line does not name it.
 
 A file name without an option opens that file, as `--scene` does. Exactly one `.egscene` file is accepted. A file of another kind, a file that does not exist, a directory and several files are reported and not opened: a window launch shows the message **Cannot Open Case**, and a headless launch prints `ERROR: Cannot open ...` and exits with 1. A case file that does not load is reported the same way in a window launch; a headless launch prints the diagnostics of the case and exits with 1, as it does for `--scene`. A window launch then starts as it does without a file name. When `--scene` is also given, `--scene` wins and the file name is ignored; a file name that opens wins over `-n`. The message box is not shown when `QEGTRAIN_DISABLE_UPDATES` or a test variable such as `QEGTRAIN_AUTOSTART` is set, but the `ERROR` line on standard error is always printed. A file name that starts with `-` is read as an option.
 
@@ -39,6 +41,8 @@ QEGTRAIN --interactive
 QEGTRAIN --seed 789350715
 QEGTRAIN -n 2 -g 0 --detailed-trajectories
 QEGTRAIN -n 2 -g 0 --live 0 --live-every 10
+QEGTRAIN --scene path/to/case -g 0 --passenger-history off
+QEGTRAIN --scene path/to/case -g 0 --signalling-level-override 3to4
 ```
 
 ## Bundled case numbers
@@ -65,7 +69,7 @@ A launch whose only argument is a `.egscene` file, as when the system opens a fi
 
 ## Random seed
 
-`--seed` sets the seed of the random draws of a run: the passenger time windows and the passenger-dependent dwell times. Runs of the same case with the same seed give the same results. The seed is recorded as `random_seed` in the provenance file that is saved next to exported results, named `<exported file>.provenance.json`.
+`--seed` sets the seed of the random draws of a run: the passenger time windows, the random demand arrivals and the passenger-dependent dwell times. Runs of the same case with the same seed give the same results. The seed is recorded as `random_seed` in the provenance file that is saved next to exported results, named `<exported file>.provenance.json`.
 
 ## Output folder
 
@@ -112,6 +116,7 @@ The Log dock (**View > Log**, Ctrl+Shift+L) shows a message with its level and c
 ```text
 Usage:
   scene_tool import <legacyDir> <sceneDir> [sceneName]
+  scene_tool import-railml <file> <sceneDir> [sceneName] [--operating-period id]
   scene_tool pack <scene-directory> <output.egscene>
   scene_tool unpack <input.egscene> <output-directory>
   scene_tool export <scene-path> <outDir>
@@ -121,6 +126,7 @@ Usage:
 | Command | Effect |
 | --- | --- |
 | `import` | Converts the legacy case in `<legacyDir>` into the case folder `<sceneDir>`. Without `[sceneName]`, the name is the last part of `<legacyDir>`. |
+| `import-railml` | Converts the railML 2 file `<file>` into the case folder `<sceneDir>`; see [Import a railML file](how-to.md#import-a-railml-file). Without `[sceneName]`, the name is the file name without its extension. `--operating-period id` imports the train parts of that operating period instead of the period that most train parts use. |
 | `pack` | Writes a case folder as an `.egscene` file. |
 | `unpack` | Writes the contents of an `.egscene` file to a directory. |
 | `export` | Writes legacy files for a case into `<outDir>`. |

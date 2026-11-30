@@ -5,18 +5,19 @@ This page describes the scenario library, the student loop of a case, and what t
 ## Scenarios
 
 Open the **Scenarios** dock to choose the default or another named scenario.
-The dock has the tabs **Scenario**, **Incidents** and **Entrance delays**, and a
+The dock has the tabs **Scenario**, **Incidents**, **Entrance delays** and
+**Measures**, and a
 line above them names the selected scenario. Each row of the library on the
 **Scenario** tab shows the name of a scenario, marked "default" for the default
 scenario and "modified" for one with unsaved edits. A second line gives the
-number of incidents and entrance delays when it is not zero, and "has errors"
+number of incidents, entrance delays and measures when it is not zero, and "has errors"
 when the scenario has validation errors. Advanced mode also shows "has
 warnings". The tooltip shows the ID and the description. When two scenarios
 have the same name, the row and the line above the tabs add the ID.
 **New** and **Duplicate** create isolated scenarios; editing incidents, names, or
 descriptions changes only the selected scenario. **Import...** and
 **Export...** use the standalone scenario object documented in the schema
-reference. Imports retain entrance delays, validate references against the
+reference. Imports retain entrance delays and measures, validate references against the
 open case, and report any adjusted ID rather than replacing an existing
 scenario or incident.
 
@@ -36,11 +37,48 @@ The **Replay** row that appears under the network after a run is described in [R
 
 ## Incidents and Follow
 
-The incident editor exposes occurrence, reduced-speed cap, recovery end (or
-until-destination), and destination termination directly; these are not hidden
-JSON-only settings. During playback, choose a train in the list next to **Follow** in the toolbar and
+The incident editor has the types **Signal failure**, **Train breakdown**,
+**Track closure** and **Speed restriction**. For a breakdown it exposes
+occurrence, reduced-speed cap, recovery end (or until-destination), destination
+termination and **End run at** directly; these are not hidden JSON-only
+settings. For a track closure or a speed restriction it names the track under
+**Closed track** or **Restricted track**, as a list of **Sections** or
+**Between nodes**, and a line under the fields says which sections the incident
+covers, or why it covers none. A speed restriction has **Maximum speed** in km/h.
+
+While a track closure is in effect, the network view draws the closed track as
+a hatched amber band with a barrier at its middle. While a speed restriction is
+in effect, it draws the stretch in magenta with the limit, such as `40 km/h`, on
+a plate. The tooltip names the incident, its period and its sections, and the
+map key has the rows **Closed track** and **Speed restriction**. Both are drawn
+in the replay too. During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
 while paused.
+
+## Measures
+
+A measure is a dispatching answer to a disruption, not an incident. The tab
+**Measures** lists the measures of the selected scenario. **Add** cancels every
+occurrence of the first service completely at 0 s. Choose the service in
+**Cancel service**, tick **Every occurrence** or enter an **Occurrence**, enter
+**From time (s)**, and choose **From station**: **(complete)** cancels the
+service completely, so that a train that has not entered does not enter and a
+train that runs ends its run at its next stop. A station lets the train run to it
+as timetabled; its passengers alight there and the train leaves the network.
+Passengers who waited for the train at later stops plan again.
+
+During a run you can also cancel a train by hand: right-click it and choose
+**Cancel service...**, or select it and click **Cancel service...** in its
+inspector. The dialog **Cancel Service** offers **Completely, from now** and
+**From a station on**; **Cancel Service** applies the measure at the next step
+and **Keep Running** closes the dialog. A replay takes no measure. After the
+run, Run Results lists the applied measures under **Measures**, and **Save
+measures to scenario** adds the ones taken by hand to the scenario of the run,
+so that running it again repeats them. **Edit > Undo** takes that edit back.
+
+Connection holding and dwell control of **Case Settings** also record their
+actions as measures in that list. A run in which a measure changed a train
+cannot be the delay baseline.
 
 ## Follow in detail
 
@@ -133,8 +171,8 @@ the direction and the place of the head, as in `Proceed, facing right` over
 
 ## Delay baseline
 
-A completed run without incidents or entrance delays can be frozen with **Set
-delay baseline**. The results panel confirms the completed run identity and
+A completed run without incidents, entrance delays or measures can be frozen
+with **Set delay baseline**. The results panel confirms the completed run identity and
 places the next action or disabled reason beside the baseline controls.
 Selecting another scenario keeps the baseline, discards the results, closes
 the dock **Run Results** and shows the case on the network view without the run. Opened again from the menu **View**, the dock reads
@@ -142,9 +180,14 @@ the dock **Run Results** and shows the case on the network view without the run.
 baseline, and the line then reads `Baseline cleared: the case changed`; **File > New Case...**
 gives `Baseline cleared: a new case was created` and opening another case gives
 `Baseline cleared: another case was opened`. A new run without
-incidents or entrance delays can then be set as the baseline. **Compare delays** requires a run with incidents or
-entrance delays that matches the baseline, and opens the delay analysis window
+incidents, entrance delays or measures can then be set as the baseline. **Compare
+delays** requires a run with incidents, entrance delays or measures that matches
+the baseline, and opens the delay analysis window
 on its tab Against baseline. The window reports the difference and the recorded
 direct incident evidence, and never states a cause. What it shows, how to read
 it and what it does not cover are in
 [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
+
+When the baseline and the run both have passengers, **Compare passengers** opens
+the window **Passenger comparison** against the same baseline, whether or not the
+run has incidents ([compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
