@@ -3,6 +3,7 @@
 
 #include "scene/SignallingLevel.h"
 #include "simulation/NoneId.h"
+#include "simulation/PassengerHistory.h"
 #include "simulation/PassengerMonitor.h"
 
 #include <algorithm>
@@ -225,8 +226,8 @@ struct GuiPassengerState {
 	/// The arrival station of the current journey of the passenger, which is where the passenger is going in the end, or
 	/// empty when the passenger has none.
 	std::string finalDestination = {};
-	/// True while the passenger waits with no train to its final destination (Passenger::waitsWithoutService).
-	bool noService = false;
+	/// Why the passenger waits on the platform (Passenger::waitingGroup), which its figure shows.
+	PassengerWait::Group group = PassengerWait::FirstPlan;
 };
 
 /// How many passengers wait for one destination.
@@ -245,14 +246,21 @@ struct GuiPlatformState {
 	int passengerCount = 0;
 	/// Passengers held at the station entrance because the platform is at capacity.
 	int heldCount = 0;
-	/// How many of those passengers wait with no train to their destination; 0 when the run keeps no passenger flow.
-	int noServiceCount = 0;
+	/// The passengers waiting on the platform by their group, all of them and not only those listed, so they add up to
+	/// passengerCount.
+	PassengerWait::Counts waitingGroups{};
 	/// The first kGuiPlatformPassengerIcons of those passengers, in the order in which they board.
 	std::vector<GuiPassengerState> passengers;
 	/// The passengers waiting on the platform by their final destination, all of them and not only those listed, the most
 	/// first and the destinations of a count in the order of their names. Empty without passenger lists, and when nobody
 	/// waits.
 	std::vector<GuiDestinationCount> destinations;
+};
+
+/// The passenger totals of a station since the start of the run, for its card.
+struct GuiStationPlanTotals {
+	std::string station;	  ///< The name of the station, as the stationId of its platforms.
+	StationPlanTotals totals; ///< The totals at this step.
 };
 
 /// The most calls of one station that a snapshot lists.
@@ -330,6 +338,9 @@ struct GuiSimulationSnapshot {
 	std::vector<MonitoredPassenger> watchedPassengers;
 	/// Track closures and speed restrictions active in this step, in the order of the scenario.
 	std::vector<GuiTrackClosure> trackClosures;
+	/// The passenger totals of each station of the run since its start, in the order of the stations of the infrastructure;
+	/// empty in a run without passengers.
+	std::vector<GuiStationPlanTotals> stationPlanTotals;
 };
 
 /// Hands the latest snapshot from the thread that steps the run to the window. It holds one snapshot: a newer one

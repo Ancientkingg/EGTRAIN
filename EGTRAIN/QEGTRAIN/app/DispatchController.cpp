@@ -233,7 +233,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 				state.nextDestination = trip->Arr_Station_ID;
 			state.finalDestination = journey->Arr_Station_ID;
 		}
-		state.noService = passenger.waitsWithoutService();
+		state.group = passenger.waitingGroup();
 		return state;
 	};
 
@@ -252,7 +252,8 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		state.heldCount = flowCounts
 			? run.passengerFlow.heldCount(platform.StationID, platform.ID)
 			: platform.Current_N_Held;
-		state.noServiceCount = flowCounts ? run.passengerFlow.noServiceCount(platform.StationID, platform.ID) : 0;
+		if (flowCounts)
+			state.waitingGroups = run.passengerFlow.waitingGroups(platform.StationID, platform.ID);
 		const std::size_t listed = std::min(waitingCount, static_cast<std::size_t>(kGuiPlatformPassengerIcons));
 		state.passengers.reserve(listed);
 		for (const auto& waiting : platform.Current_List_Pax_On_Platform) {
@@ -262,7 +263,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			if (passenger)
 				state.passengers.push_back(listPassenger(*passenger));
 			else
-				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}, {}, false});
+				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}, {}});
 		}
 		// every passenger who waits, by the destination of the journey, for the card of the station
 		if (run.settings.PAX_GUI && flowCounts) {
@@ -272,6 +273,9 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			std::map<std::string_view, int> byDestination;
 			for (const auto& waiting : platform.Current_List_Pax_On_Platform) {
 				const Passenger* passenger = passengerOf(waiting.first);
+				// without a passenger flow the list holds every waiting passenger
+				if (!flowCounts)
+					++state.waitingGroups[passenger ? passenger->waitingGroup() : PassengerWait::FirstPlan];
 				if (!passenger)
 					continue;
 				const auto journey = std::find_if(passenger->Journeys.begin(), passenger->Journeys.end(),
@@ -288,8 +292,13 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		snapshot.platforms.push_back(std::move(state));
 	}
 
-	if (!run.passengers.empty())
+	if (!run.passengers.empty()) {
 		snapshot.stationCalls = latestStationCalls(run, step);
+		for (const Stations& station : run.infra.stations) {
+			const auto found = run.stationPlanTotals.find(station.stationName);
+			snapshot.stationPlanTotals.push_back({station.stationName, found == run.stationPlanTotals.end() ? StationPlanTotals{} : found->second});
+		}
+	}
 
 	if (!watchedPassengers.empty()) {
 		std::vector<std::string> trainNames;

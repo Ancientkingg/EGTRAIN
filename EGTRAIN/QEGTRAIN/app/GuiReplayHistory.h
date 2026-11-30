@@ -153,13 +153,14 @@ public:
 	std::shared_ptr<const GuiSimulationSnapshot> at(int time) const;
 
 private:
-	// The data of a run that does not change. The fields of a train, signal, section and platform that
+	// The data of a run that does not change. The fields of a train, signal, section, platform and station that
 	// change hold their default values here.
 	struct Layout {
 		std::vector<GuiTrainState> trains;
 		std::vector<GuiSignalState> signalStates;
 		std::vector<GuiSectionState> sectionStates;
 		std::vector<GuiPlatformState> platforms;
+		std::vector<GuiStationPlanTotals> stations;
 		int totalTimesteps = 0;
 	};
 
@@ -180,8 +181,8 @@ private:
 		std::vector<GuiOccupiedArc> arcs;
 		std::vector<std::uint32_t> arcEnds;
 		// The passengers that the platforms list, seven values each: the string numbers of id, status, waiting platform, next
-		// train, next destination and final destination, and 1 when the passenger waits with no train, else 0. List number k
-		// holds the entries [ends[k - 1], ends[k]) of the values, counted in values.
+		// train, next destination and final destination, and the waiting group. List number k holds the entries
+		// [ends[k - 1], ends[k]) of the values, counted in values.
 		std::vector<std::uint32_t> platformEntries;
 		std::vector<std::uint32_t> platformEnds;
 		// The destinations that the platforms list, two values each: string number and count. List number k holds the values
@@ -194,8 +195,8 @@ private:
 	// First slot of each group of values, in the order of the layout.
 	struct Slots {
 		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainArcs = 0,
-					trainHold = 0, platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformNoService = 0,
-					total = 0;
+					trainHold = 0, platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformGroups = 0,
+					stationTotals = 0, total = 0;
 	};
 
 	static bool sameCounts(const Layout& layout, const GuiSimulationSnapshot& snapshot);
@@ -209,6 +210,8 @@ private:
 	bool sameEntries(const std::vector<GuiPassengerState>& listed, const std::vector<std::uint32_t>& entries) const;
 	void makeLayout(const GuiSimulationSnapshot& snapshot);
 	void startInterval(const GuiSimulationSnapshot& snapshot);
+	// Puts the waiting groups of the platforms and the totals of the stations into the keyframe, or into the changes.
+	void recordPlanCounts(const GuiSimulationSnapshot& snapshot, bool keyframe);
 	void addChanges(const GuiSimulationSnapshot& snapshot);
 	void putValue(std::size_t slot, std::int32_t value);
 	std::int32_t addArcList(Interval& interval, const std::vector<GuiOccupiedArc>& arcs);

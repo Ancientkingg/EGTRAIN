@@ -103,7 +103,8 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// there any more), after a boarding refusal, when the train ends its service before the stop where the passenger leaves it, when a
 /// dispatching measure ends the run of the train it waits for before the stop where it would leave the train (the plans of the router
 /// then end there too, passenger_routing::TrainState::servedStops), and when the train it waits for, or rides, runs late (below).
-/// A missed train after the passenger has ridden a train of the journey is a missed connection (Journey::MissedConnections).
+/// A missed train after the passenger has ridden a train of the journey is a missed connection (Journey::MissedConnections), unless
+/// a measure or a breakdown cut the call of the train.
 ///
 /// A passenger who has a plan boards another train that stands at the platform where the passenger waits and reaches the
 /// destination without a change no later than the plan does (on the times that liveTrainState gives for both trains, and
@@ -248,13 +249,15 @@ private:
 	/// Plans again, for the reason, for a passenger who waits for a train (see planInto).
 	void replanWaiting(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, std::optional<int> alightedAtPlatform = std::nullopt,
 		const passenger_routing::Plan* given = nullptr);
-	/// The train of the leg that the passenger waits for left the stop without the passenger (reason MissedTrain), or no longer calls
-	/// at the platform (NoLongerCalls): counts a missed connection when the passenger has ridden a train of the journey
-	/// (Journey::MissedConnections), records the missed train in the history, and plans again. The one place where a missed train
+	/// The train of the leg that the passenger waits for left the stop without the passenger (reason MissedTrain), no longer calls
+	/// at the platform (NoLongerCalls), or a measure or a breakdown cut its call there (TrainCancelled, TrainEnded): counts a missed
+	/// connection when the train was not cut and the passenger has ridden a train of the journey (Journey::MissedConnections),
+	/// records the missed train in the history, and plans again. The one place where a missed train
 	/// is handled.
 	void missedTrain(SimulationRun& run, Passenger& passenger, int t, PassengerEventReason reason, std::optional<int> alightedAtPlatform = std::nullopt);
-	/// Why the train no longer calls at the platform: MissedTrain when it halted there at a stop that it has left, TrainCancelled
-	/// when a measure ended its run before a call there (Train::runEndStop), NoLongerCalls otherwise.
+	/// Why the train no longer calls at the platform: MissedTrain when it halted there at a stop that it has left where it could be
+	/// boarded, the reason of the end of its run (TrainCancelled or TrainEnded) when a measure or a breakdown ended its run before
+	/// a call there (Train::runEndStop) or a measure cancelled it before it entered, NoLongerCalls otherwise.
 	PassengerEventReason missedReason(const SimulationRun& run, int train, const std::string& station, const std::string& platformId) const;
 	/// A leg of the train from boardStop to alightStop for the history, with its times in the timetable and the predicted ones.
 	PassengerLegRecord historyLeg(SimulationRun& run, int train, int boardStop, int alightStop, double predictedDeparture, double predictedArrival);

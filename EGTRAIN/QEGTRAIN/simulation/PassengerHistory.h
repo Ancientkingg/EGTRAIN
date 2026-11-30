@@ -1,6 +1,7 @@
 #ifndef PASSENGERHISTORY_H
 #define PASSENGERHISTORY_H
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <deque>
@@ -43,6 +44,27 @@ enum class PassengerEventReason : std::uint8_t {
 	NoLongerCalls,	///< The train no longer calls at the platform where the passenger waits.
 	DirectTrain,	///< A train that stands at the platform goes to the destination directly, no later than the plan (with route choice weights: at no more cost).
 	NoRoute			///< No train can take the passenger to the destination.
+};
+
+/// Why a passenger waits on a platform, by the reason of the latest plan of its journey. Each waiting passenger is in one group.
+namespace PassengerWait {
+/// A group of waiting passengers; the values index Counts.
+enum Group : std::uint8_t {
+	FirstPlan,	 ///< Waits for the train of the first plan.
+	LeftBehind,	 ///< Planned again after a full train or a shortened dwell left the passenger behind (TrainFull, DwellShortened).
+	MissedTrain, ///< Planned again after the train or connection left without the passenger (PassengerEventReason::MissedTrain).
+	NewRoute,	 ///< Planned again for another reason, such as a late or cancelled train, or after waiting with no service.
+	NoService	 ///< Waits with no train to the destination (Journey::waitsWithoutService).
+};
+/// A count for each group, indexed by Group.
+using Counts = std::array<int, NoService + 1>;
+} // namespace PassengerWait
+
+/// Passenger events at one station since the start of the run, for the station card.
+struct StationPlanTotals {
+	int leftBehind = 0;		   ///< Passengers that a full train or a shortened dwell left behind here, counted once per refusal.
+	int missedConnections = 0; ///< Trains missed here by a passenger who had ridden a train of the journey (Journey::MissedConnections).
+	int replanned = 0;		   ///< Plans made here other than first plans: planned again or switched.
 };
 
 /// The name of a kind as PassengerEvents.txt writes it, such as "boarded" or "set_down".

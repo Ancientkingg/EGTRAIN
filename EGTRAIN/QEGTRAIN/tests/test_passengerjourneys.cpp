@@ -1,6 +1,9 @@
 // The train state that passenger journeys are planned on (simulation/PassengerJourneys.h): how far a train has come in its stops, and
 // the delay it is known to have.
 
+#include "app/DispatchController.h"
+#include "graphics/NetworkPresenter.h"
+#include "graphics/items/StationCalloutItem.h"
 #include "simulation/PassengerFlow.h"
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerResults.h"
@@ -150,11 +153,17 @@ Train trainFromB(const std::string& description, int platformNumber, double arri
 // - T2 called at platform 8 and has left, and passenger `waiter` has stood on platform 8 for it since 00:00:00;
 // - T3 is planned to leave platform 2 at 560 s and T4 at 920 s, both for C.
 // Platforms 2 and 8 are a walk of 180 s apart.
+// With a cut, T2 has not left B: a measure cancelled it before it entered the network, or cancelled it from B, where it stood
+// and has left the network.
 struct MissedChangeRun {
+	enum class Cut { None,
+		BeforeEntry,
+		AtB };
 	SimulationRun run;
 	static constexpr int kStep = 500;
 
-	MissedChangeRun() {
+	explicit MissedChangeRun(bool history = true, Cut cut = Cut::None) {
+		run.settings.passengerHistory = history;
 		run.settings.startingSimulationTime = 0;
 		Train arriving = namedTrain("T1", 400);
 		arriving.numStations = 2;
@@ -178,6 +187,16 @@ struct MissedChangeRun {
 		gone.Stations[0].StepStopped = 10;
 		gone.StationArrivals[0] = 380;
 		gone.StationDepartures[0] = 400;
+		if (cut == Cut::BeforeEntry) {
+			gone.Stations[0].StepStopped = 0;
+			gone.StationArrivals[0] = gone.StationDepartures[0] = -1;
+			gone.OutOfSimulation = true;
+		} else if (cut == Cut::AtB) {
+			gone.CanEnter = true;
+			gone.runEndStop = 0;
+			gone.leftNetworkAtStop = true;
+			gone.OutOfSimulation = true;
+		}
 		run.trains.push_back(gone);
 		run.trains.push_back(trainFromB("T3", 2, 540));
 		run.trains.push_back(trainFromB("T4", 2, 900));
@@ -860,6 +879,8 @@ private slots:
 	void heldTrainHasANewPredictionOnceAMinute();
 	void cappedTrainHeldBetweenStopsHasANewPredictionOnceAMinute();
 	void onlyATrainMissedAfterARideIsAMissedConnection();
+	void stationCardCountsMissesAndRefusals();
+	void trainCutBeforeItLeftIsNotMissed();
 	void lateTrainsKeepTheMissedConnectionRule();
 	void passengerOnALateTrainLeavesItForAnEarlierRoute();
 	void passengerStaysOnALateTrainThatStillArrivesFirst();
@@ -1945,6 +1966,78 @@ void TestPassengerJourneys::onlyATrainMissedAfterARideIsAMissedConnection() {
 	const StandingTrainRun standing(650);
 	QVERIFY(standing.rider().Journeys.front().IsReplanned);
 	QCOMPARE(standing.rider().Journeys.front().MissedConnections, std::uint16_t(0));
+}
+
+// A train that a measure cancelled before it entered the network, or cancelled from the stop where the passengers wait for it, did
+// not leave them behind: both passengers plan again because the train was cancelled, the rider has missed no connection, and the
+// card counts them as on a new route.
+void TestPassengerJourneys::trainCutBeforeItLeftIsNotMissed() {
+	for (const MissedChangeRun::Cut cut : {MissedChangeRun::Cut::BeforeEntry, MissedChangeRun::Cut::AtB}) {
+		const MissedChangeRun fixture(true, cut);
+		const SimulationRun& run = fixture.run;
+		for (const char* id : {"rider", "waiter"}) {
+			const Passenger& passenger = fixture.passenger(id);
+			const Journey& journey = passenger.Journeys.front();
+			QVERIFY(journey.IsReplanned);
+			QCOMPARE(journey.latestPlanReason, PassengerEventReason::TrainCancelled);
+			QCOMPARE(journey.MissedConnections, std::uint16_t(0));
+			QCOMPARE(passenger.waitingGroup(), PassengerWait::NewRoute);
+		}
+		int missed = 0;
+		for (const PassengerEvent& event : run.passengerHistory.events())
+			if (event.kind == PassengerEventKind::Missed) {
+				++missed;
+				QCOMPARE(event.reason, PassengerEventReason::TrainCancelled);
+			}
+		QCOMPARE(missed, 2);
+		const auto totals = run.stationPlanTotals.find("B");
+		QVERIFY(totals != run.stationPlanTotals.end());
+		QCOMPARE(totals->second.missedConnections, 0);
+		QCOMPARE(totals->second.replanned, 2);
+	}
+}
+
+// The card of station B splits its waiting passengers by why they last planned and gives the totals of the station, from what
+// the run keeps whether or not it records the passenger history; with the history, the totals are those of its events at B.
+// - At 500 s the rider has missed the connection to T2 and the waiter, who never rode, has missed T2 at its origin: both plan
+//   again, for T3 and T4, and count as missed train.
+// - At 540 s T3 stands at platform 2 full: it leaves the rider behind, who plans again for T4, while the waiter is still walking.
+void TestPassengerJourneys::stationCardCountsMissesAndRefusals() {
+	for (const bool history : {false, true}) {
+		MissedChangeRun fixture(history);
+		SimulationRun& run = fixture.run;
+		run.infra.stations.resize(1);
+		run.infra.stations.front().stationName = "B";
+		StationPlatform& platform = run.platforms.emplace_back();
+		platform.StationID = "B";
+		platform.ID = "B.platform.2";
+		StationCalloutContent card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, MissedChangeRun::kStep));
+		QCOMPARE(card.waitingGroups, QStringList({"2 missed train"}));
+		QCOMPARE(card.totals, QStringList({"0 left behind", "1 connection missed", "2 planned again"}));
+
+		Train& full = run.trains[2];
+		standAt(full, 0, 540);
+		full.CurrentServiceStop = "B";
+		full.CurrentServiceStopPlatform = platform.ID;
+		full.Current_OnBoard_Passengers = full.MAX_OnBoard_Passengers = 1;
+		simulateTrainPassengerInteractions(run, 540);
+		QCOMPARE(run.passengerHistory.enabled(), history);
+		card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, 540));
+		QCOMPARE(card.waitingGroups, QStringList({"1 left behind", "1 missed train"}));
+		QCOMPARE(card.totals, QStringList({"1 left behind", "1 connection missed", "3 planned again"}));
+		if (!history)
+			continue;
+		int refused = 0;
+		int planned = 0;
+		for (const PassengerEvent& event : run.passengerHistory.events()) {
+			if (event.place < 0 || run.passengerHistory.place(event.place).station != "B")
+				continue;
+			refused += event.kind == PassengerEventKind::Refused ? 1 : 0;
+			planned += event.kind == PassengerEventKind::Replanned || event.kind == PassengerEventKind::Switched ? 1 : 0;
+		}
+		QCOMPARE(refused, 1);
+		QCOMPARE(planned, 3);
+	}
 }
 
 // With late trains the rule stays: a passenger who leaves a late train for an earlier route has missed nothing, while a train that

@@ -3,6 +3,7 @@
 
 #include "simulation/Infrastructure.h"
 #include "simulation/RollingStock.h"
+#include "simulation/PassengerHistory.h"
 #include <cstdint>
 #include <list>
 #include <string>
@@ -113,7 +114,10 @@ public:
 	/// Destination station.
 
 	PassengerActivity Activity = PassengerActivity::None; ///< Activity of the journey, such as work or leisure.
-	JourneyMode Mode = JourneyMode::Assigned;			  ///< Whether the scene gives the legs or the run plans them.
+	/// Why the latest plan of the journey was made, as the passenger history records it; it sets the group in which a waiting
+	/// passenger counts (Passenger::waitingGroup), also when the run keeps no history.
+	PassengerEventReason latestPlanReason = PassengerEventReason::FirstPlan;
+	JourneyMode Mode = JourneyMode::Assigned; ///< Whether the scene gives the legs or the run plans them.
 
 	/// Not set by the operations builder, so "None".
 	std::string Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< Not set by the operations builder, so "None".
@@ -240,6 +244,9 @@ public:
 
 	/// True while the passenger waits on a platform with no train to the destination of its journey (Journey::waitsWithoutService).
 	bool waitsWithoutService() const;
+	/// Why the passenger waits on a platform, from the latest plan of its journey: no service while it waits with no train to the
+	/// destination, else from Journey::latestPlanReason. FirstPlan for a passenger that does not wait on a platform.
+	PassengerWait::Group waitingGroup() const;
 
 	/// While the passenger is outside the network, starts each uncompleted journey whose drawn departure time has come and
 	/// puts the passenger on the departure platform of its first leg. t is the time in seconds since midnight.

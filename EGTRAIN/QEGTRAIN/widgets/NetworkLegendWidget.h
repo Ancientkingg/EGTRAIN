@@ -2,6 +2,7 @@
 #define NETWORKLEGENDWIDGET_H
 
 #include "graphics/VisualPolish.h"
+#include "simulation/PassengerHistory.h"
 #include "graphics/items/TrackOverlayItem.h"
 
 #include <QVector>
@@ -14,7 +15,7 @@ enum class NetworkLegendEntryKind { Track, ///< A line in the colour and style o
 	Station,							   ///< The mark of a station class.
 	Signal,								   ///< A signal head.
 	Passenger,							   ///< A passenger figure beside a platform gauge.
-	NoServicePassenger };				   ///< The figure of a passenger who waits with no train to its destination.
+	WaitingGroup };						   ///< The figure of a waiting passenger of a group other than the first plan, with its badge.
 
 /// How a signal row draws its head: a lit lamp, an empty ring or a crossed lamp.
 enum class NetworkLegendSignalLook { Lamp, ///< A lamp filled with color, with the mark of signalCue.
@@ -37,6 +38,7 @@ struct NetworkLegendEntry {
 	StationClass stationClass = StationClass::Station;					///< The mark of a station.
 	StationMarkStyle stationMarkStyle = StationMarkStyle::MapPin;		///< The style of the mark of a station.
 	TrackOverlayStyle overlayStyle = TrackOverlayStyle::TrackClosure;	///< The style of a track overlay row.
+	PassengerWait::Group waitingGroup = PassengerWait::FirstPlan;		///< The group of a waiting passenger row, whose figure it shows.
 	QString iconResource;												///< The Qt resource path of the icon of a signal row; empty for none.
 };
 
@@ -59,7 +61,7 @@ struct NetworkLegendContent {
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.
 	QVector<StationVisual> stationVisuals; ///< One row per station class that occurs.
 	bool hasSignals = false;			   ///< Adds the rows of the stop, caution, proceed, unavailable and failed signal.
-	bool hasPassengers = false;			   ///< Adds the passenger count row and the row of passengers with no train.
+	bool hasPassengers = false;			   ///< Adds the passenger count row and the rows of the passenger badges.
 };
 
 class QToolButton;

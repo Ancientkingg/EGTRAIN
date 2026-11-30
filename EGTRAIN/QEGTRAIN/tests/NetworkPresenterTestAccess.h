@@ -59,7 +59,7 @@ public:
 	template <typename Presenter>
 	static auto& view(Presenter& presenter) { return presenter.m_view; }
 	template <typename Presenter>
-	static auto& passengerPixmap(Presenter& presenter) { return presenter.m_passengerFigures[0]; }
+	static auto& passengerPixmap(Presenter& presenter) { return presenter.m_passengerFigures[0][PassengerWait::FirstPlan]; }
 	template <typename Presenter>
 	static auto& stationLayerVisible(Presenter& presenter) { return presenter.m_stationLayerVisible; }
 	template <typename Presenter>

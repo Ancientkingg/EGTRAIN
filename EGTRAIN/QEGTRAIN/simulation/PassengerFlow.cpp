@@ -157,7 +157,9 @@ void PassengerFlow::registerState(int position) {
 		registration.kind = Kind::Waiting;
 		registration.first = platformKey(p.Current_WaitingStationID, p.Current_WaitingStationPlatformID);
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
-		if (p.waitsWithoutService()) {
+		registration.group = p.waitingGroup();
+		++queue.groups[registration.group];
+		if (registration.group == PassengerWait::NoService) {
 			registerWithoutService(position, registration, queue);
 			return;
 		}
@@ -198,7 +200,6 @@ void PassengerFlow::registerState(int position) {
 
 void PassengerFlow::registerWithoutService(int position, Registration& registration, PlatformQueues& queue) {
 	const Passenger& p = *passengers_[static_cast<std::size_t>(position)];
-	registration.noService = true;
 	registration.destination = destinationOf(p);
 	int leg = 0;
 	forEachWaitingTrip(p, [&](double since) {
@@ -206,7 +207,6 @@ void PassengerFlow::registerWithoutService(int position, Registration& registrat
 		queue.noService.insert(registration.waiters.back());
 	});
 	queue.count++;
-	queue.noServiceCount++;
 	if (registration.destination >= 0 && !registration.waiters.empty())
 		queue.byDestination[registration.destination] += static_cast<int>(registration.waiters.size());
 	noService_.insert(position);
@@ -218,16 +218,16 @@ void PassengerFlow::unregister(int position) {
 	if (registration.kind == Kind::Waiting) {
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
 		queue.count--;
+		--queue.groups[registration.group];
 		if (registration.destination >= 0 && !registration.waiters.empty()) {
 			const auto going = queue.byDestination.find(registration.destination);
 			going->second -= static_cast<int>(registration.waiters.size());
 			if (going->second <= 0)
 				queue.byDestination.erase(going);
 		}
-		if (registration.noService) {
+		if (registration.group == PassengerWait::NoService) {
 			for (const Waiter& waiter : registration.waiters)
 				queue.noService.erase(waiter);
-			queue.noServiceCount--;
 			noService_.erase(position);
 			markDirty(registration.first);
 			registration = Registration();
@@ -344,9 +344,9 @@ std::vector<int> PassengerFlow::platformsWithHeld() const {
 	return result;
 }
 
-int PassengerFlow::noServiceCount(const string& stationId, const string& platformId) const {
+PassengerWait::Counts PassengerFlow::waitingGroups(const string& stationId, const string& platformId) const {
 	const int key = findPlatformKey(stationId, platformId);
-	return key < 0 ? 0 : queues_[static_cast<std::size_t>(key)].noServiceCount;
+	return key < 0 ? PassengerWait::Counts{} : queues_[static_cast<std::size_t>(key)].groups;
 }
 
 std::vector<int> PassengerFlow::waitingWithoutService() const {
@@ -974,6 +974,7 @@ PassengerFlow& flowOfRun(SimulationRun& run, int now) {
 		run.passengerFlow.build(run.passengers);
 		run.passengerJourneys.clear();
 		run.stopCalls.clear();
+		run.stationPlanTotals.clear();
 		run.passengerHistory.start(run.passengers.size(), run.settings.passengerHistory);
 	}
 	return run.passengerFlow;

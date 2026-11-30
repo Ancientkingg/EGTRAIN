@@ -344,8 +344,10 @@ one fact: some key words, then `name=value` fields.
   waiting station and platform, awaited and boarded trains, and arrival station.
 - `gui_platform <station> <platform>`: changes in the ordered passenger IDs sent
   to the window; `-` means empty. `count` follows when the number of waiting
-  passengers differs from the list, and `no_service` when some of them wait with
-  no train to their destination.
+  passengers differs from the list. `left_behind`, `missed_train`, `new_route`
+  and `no_service` follow when some of them wait because a full train or a
+  shortened dwell left them behind, because they missed their train, on a new
+  route, or with no train to their destination.
 - `gui_passenger <id>`: changes in status, waiting platform, next train and next
   destination sent to the window, and `no_service=1` while the passenger waits
   with no train.

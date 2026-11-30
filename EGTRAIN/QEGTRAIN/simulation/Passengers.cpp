@@ -151,12 +151,26 @@ int platformNumber(const string& platformId) {
 }
 
 bool Passenger::waitsWithoutService() const {
-	if (!IsIntheNetwork || CurrentStatus != PassengerStatus::OnPlatform)
-		return false;
-	for (const Journey& journey : Journeys)
-		if (journey.ID == current_JourneyID && !journey.isFinished())
-			return journey.waitsWithoutService();
-	return false;
+	return waitingGroup() == PassengerWait::NoService;
+}
+
+PassengerWait::Group Passenger::waitingGroup() const {
+	if (IsIntheNetwork && CurrentStatus == PassengerStatus::OnPlatform) {
+		for (const Journey& journey : Journeys) {
+			if (journey.ID != current_JourneyID || journey.isFinished())
+				continue;
+			if (journey.waitsWithoutService())
+				return PassengerWait::NoService;
+			switch (journey.latestPlanReason) {
+				case PassengerEventReason::FirstPlan: return PassengerWait::FirstPlan;
+				case PassengerEventReason::TrainFull:
+				case PassengerEventReason::DwellShortened: return PassengerWait::LeftBehind;
+				case PassengerEventReason::MissedTrain: return PassengerWait::MissedTrain;
+				default: return PassengerWait::NewRoute;
+			}
+		}
+	}
+	return PassengerWait::FirstPlan;
 }
 
 // When using this function it is necessary that the list of passengers is ordered by entrance time on the network, i.e. by the starting time of the currently selected journey

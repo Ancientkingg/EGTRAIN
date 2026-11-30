@@ -143,7 +143,7 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 			const int id = (step + k) % 7;
 			platform.passengers.push_back({"pax " + std::to_string(id), statuses[(step + k) % 3], "platform " + std::to_string(k % 2),
 				k == 1 ? std::string() : "train " + std::to_string(k), "station " + std::to_string((step + k) % 2),
-				k == 2 ? std::string() : "final " + std::to_string((step + k) % 3), (step + k) % 5 == 0});
+				k == 2 ? std::string() : "final " + std::to_string((step + k) % 3), static_cast<PassengerWait::Group>((step + k) % 5)});
 		}
 		// the destinations change at some steps only, as they do in a run
 		for (int d = 0; d < (step / 5 + p) % 3; ++d)
@@ -151,8 +151,10 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		// Some of the passengers have no entry in the list.
 		platform.passengerCount = static_cast<int>(platform.passengers.size()) + (step % 3 == 0 ? 2 : 0);
 		platform.heldCount = (step + p) % 5 == 0 ? (step % 7 + 1) : 0;
-		// Some of them wait with no train, a number that changes at other steps than the list.
-		platform.noServiceCount = std::min(platform.passengerCount, (step / 4 + p) % 3);
+		// They wait in groups whose counts change at other steps than the list, as do the totals of the station.
+		for (int k = 0; k < platform.passengerCount; ++k)
+			++platform.waitingGroups[static_cast<std::size_t>((step / 4 + p + k) % 5)];
+		snapshot.stationPlanTotals.push_back({platform.stationId, {step / 3 + p, step / 4 + p, step / 2 + p}});
 		snapshot.platforms.push_back(std::move(platform));
 	}
 	if (step % 3 == 0) {

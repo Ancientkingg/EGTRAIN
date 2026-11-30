@@ -6,6 +6,7 @@
 #include <QList>
 #include <QRectF>
 #include <QString>
+#include <QStringList>
 #include <functional>
 #include <tuple>
 
@@ -36,20 +37,23 @@ struct StationCalloutContent {
 	QString title;					 ///< The name of the station.
 	QString subtitle;				 ///< The passengers waiting and the capacity of the platforms.
 	QString held;					 ///< Passengers held at the station entrance, empty when none are held.
+	QStringList waitingGroups;		 ///< The waiting passengers by why they last planned, such as "3 left behind"; empty groups are left out.
+	QStringList totals;				 ///< The totals of the station since the start of the run; empty in a run without passengers.
 	bool nobodyWaiting = false;		 ///< No passenger waits: the card says so instead of listing destinations.
 	bool destinationHeader = false;	 ///< The card has the section of destinations, under the heading "Waiting, by destination".
 	QList<Destination> destinations; ///< The destinations of the waiting passengers, the largest first.
 	QList<Call> calls;				 ///< The latest calls, newest first.
 	/// True when every field is the same. A field added above has to be added here too.
 	bool operator==(const StationCalloutContent& other) const {
-		return std::tie(title, subtitle, held, nobodyWaiting, destinationHeader, destinations, calls)
-			== std::tie(other.title, other.subtitle, other.held, other.nobodyWaiting, other.destinationHeader, other.destinations, other.calls);
+		return std::tie(title, subtitle, held, waitingGroups, totals, nobodyWaiting, destinationHeader, destinations, calls)
+			== std::tie(other.title, other.subtitle, other.held, other.waitingGroups, other.totals, other.nobodyWaiting, other.destinationHeader,
+				other.destinations, other.calls);
 	}
 };
 
-/// The card that a click on a station opens on the canvas: a dark box with the passengers waiting at the station by
-/// destination and its latest calls, joined to the station by a short pointer. It keeps its size on the screen whatever
-/// the zoom: not through ItemIgnoresTransformations, which would leave the scene index with the card at its size in scene
+/// The card that a click on a station opens on the canvas: a dark box with the passengers waiting at the station by why
+/// they last planned and by destination, the totals of the station since the start of the run and its latest calls, joined
+/// to the station by a short pointer. It keeps its size on the screen whatever the zoom: not through ItemIgnoresTransformations, which would leave the scene index with the card at its size in scene
 /// units and so unfound over most of what it covers, but through setPixelScale(), which makes its scene extent the real one. The origin of the item is the point of the pointer; the card stands above it, or below it when setBelow()
 /// says so. The × at the top right closes the card through onClose().
 class StationCalloutItem : public QGraphicsItem {
@@ -151,7 +155,10 @@ private:
 	QRectF scrollBarHitRect() const;
 	void scrollToThumbTop(qreal thumbTop);
 	void layout();
+	qreal headerHeight() const;
 	StationCalloutContent m_content;
+	QStringList m_groupLines; // the waiting groups, wrapped to the width of the card
+	QStringList m_totalLines; // the totals of the station, wrapped to the width of the card
 	bool m_below = false;
 	qreal m_shift = 0.0;
 	qreal m_pixelScale = 1.0;

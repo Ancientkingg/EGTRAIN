@@ -312,7 +312,7 @@ pax p21 state t=532 in=1 status=OnPlatform journey=p21.1 trip=p21.1.live2 waitin
 pax p22 state t=532 in=1 status=OnPlatform journey=p22.1 trip=p22.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p23 state t=532 in=1 status=OnPlatform journey=p23.1 trip=p23.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p24 state t=532 in=1 status=OnPlatform journey=p24.1 trip=p24.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=532 ids=- count=16
+gui_platform B B.platform.1 t=532 ids=- count=16 new_route=11
 onboard D1-1 t=532 n=28 max=300
 pax p9 state t=551 in=1 status=OnPlatform journey=p9.1 trip=p9.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p10 state t=551 in=1 status=OnPlatform journey=p10.1 trip=p10.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
@@ -330,26 +330,27 @@ pax p21 state t=551 in=1 status=OnPlatform journey=p21.1 trip=p21.1.live3 waitin
 pax p22 state t=551 in=1 status=OnPlatform journey=p22.1 trip=p22.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p23 state t=551 in=1 status=OnPlatform journey=p23.1 trip=p23.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p24 state t=551 in=1 status=OnPlatform journey=p24.1 trip=p24.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
+gui_platform B B.platform.1 t=551 ids=- count=16 left_behind=16
 pax p25 state t=560 in=1 status=OnPlatform journey=p25.1 trip=p25.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=560 ids=- count=17
+gui_platform B B.platform.1 t=560 ids=- count=17 left_behind=16
 pax p26 state t=590 in=1 status=OnPlatform journey=p26.1 trip=p26.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=590 ids=- count=18
+gui_platform B B.platform.1 t=590 ids=- count=18 left_behind=16
 pax p27 state t=620 in=1 status=OnPlatform journey=p27.1 trip=p27.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=620 ids=- count=19
+gui_platform B B.platform.1 t=620 ids=- count=19 left_behind=16
 pax p28 state t=650 in=1 status=OnPlatform journey=p28.1 trip=p28.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=650 ids=- count=20
+gui_platform B B.platform.1 t=650 ids=- count=20 left_behind=16
 pax p29 state t=680 in=1 status=OnPlatform journey=p29.1 trip=p29.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=680 ids=- count=21
+gui_platform B B.platform.1 t=680 ids=- count=21 left_behind=16
 pax p30 state t=710 in=1 status=OnPlatform journey=p30.1 trip=p30.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=710 ids=- count=22
+gui_platform B B.platform.1 t=710 ids=- count=22 left_behind=16
 pax p31 state t=730 in=1 status=OnPlatform journey=p31.1 trip=p31.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=730 ids=- count=23
+gui_platform B B.platform.1 t=730 ids=- count=23 left_behind=16
 pax p32 state t=740 in=1 status=OnPlatform journey=p32.1 trip=p32.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=740 ids=- count=24
+gui_platform B B.platform.1 t=740 ids=- count=24 left_behind=16
 pax p33 state t=750 in=1 status=OnPlatform journey=p33.1 trip=p33.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=750 ids=- count=25
+gui_platform B B.platform.1 t=750 ids=- count=25 left_behind=16
 pax p34 state t=760 in=1 status=OnPlatform journey=p34.1 trip=p34.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=760 ids=- count=26
+gui_platform B B.platform.1 t=760 ids=- count=26 left_behind=16
 pax p9 state t=772 in=1 status=OnBoard journey=p9.1 trip=p9.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 pax p10 state t=772 in=1 status=OnBoard journey=p10.1 trip=p10.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 pax p11 state t=772 in=1 status=OnBoard journey=p11.1 trip=p11.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C

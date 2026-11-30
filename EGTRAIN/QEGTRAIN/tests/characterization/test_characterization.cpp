@@ -805,8 +805,11 @@ public:
 				line.fields.push_back(integerField("count", platform.passengerCount));
 			if (platform.heldCount > 0)
 				line.fields.push_back(integerField("held", platform.heldCount));
-			if (platform.noServiceCount > 0)
-				line.fields.push_back(integerField("no_service", platform.noServiceCount));
+			const std::pair<PassengerWait::Group, const char*> groups[] = {{PassengerWait::LeftBehind, "left_behind"},
+				{PassengerWait::MissedTrain, "missed_train"}, {PassengerWait::NewRoute, "new_route"}, {PassengerWait::NoService, "no_service"}};
+			for (const auto& [group, name] : groups)
+				if (platform.waitingGroups[group] > 0)
+					line.fields.push_back(integerField(name, platform.waitingGroups[group]));
 			observe(std::move(line));
 		}
 		// The passengers that a platform lists, in the order of the run.
@@ -818,7 +821,7 @@ public:
 			Line line{"gui_passenger " + p.id,
 				{textField("status", p.status), textField("platform", p.waitingPlatform), textField("next_train", p.nextTrain),
 					textField("next_destination", p.nextDestination)}};
-			if (p.noService)
+			if (p.group == PassengerWait::NoService)
 				line.fields.push_back(integerField("no_service", 1));
 			observe(std::move(line));
 		}
@@ -1231,7 +1234,8 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 }
 
 // The journeys for which the passenger history records another number of missed trains after a ride than Journey::MissedConnections
-// counts, as journey=events/counted, or empty. Both come from PassengerJourneys::missedTrain.
+// counts, as journey=events/counted, or empty. Both come from PassengerJourneys::missedTrain; a train whose call a measure or a
+// breakdown cut is not a missed connection.
 std::string missedEventMismatches(const SimulationRun& run) {
 	std::string mismatches;
 	if (!run.passengerHistory.enabled())
@@ -1246,7 +1250,8 @@ std::string missedEventMismatches(const SimulationRun& run) {
 				if (event.journey != number)
 					continue;
 				rode = rode || event.kind == PassengerEventKind::Boarded;
-				if (rode && event.kind == PassengerEventKind::Missed)
+				const bool cut = event.reason == PassengerEventReason::TrainCancelled || event.reason == PassengerEventReason::TrainEnded;
+				if (rode && event.kind == PassengerEventKind::Missed && !cut)
 					++missed;
 			}
 			if (missed != journey.MissedConnections)
