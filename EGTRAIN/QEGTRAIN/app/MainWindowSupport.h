@@ -121,11 +121,11 @@ inline std::string terminationOutcome(bool requested, bool terminated) {
 
 /// Run summary: per-train start, end, travel time, and energy totals, plus a
 /// network totals row. Times are seconds, energy kWh, the incident location metres, and the units are in the column
-/// names. Empty when the run has no trains.
-inline std::string buildRunSummaryCsv(const RunResults& results) {
+/// names. When includeDwellControl is true, appends Dwell won[s] and Dwell added[s]. Empty when the run has no trains.
+inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwellControl = false) {
 	std::vector<std::vector<std::string>> rows;
 	for (const TrainRunResult& t : results.trains) {
-		rows.push_back({t.trainId,
+		std::vector<std::string> row = {t.trainId,
 			t.operatingCode,
 			csv::formatDouble(t.performancePercent),
 			csv::formatDouble(t.appliedMaximumSpeedKmh),
@@ -141,9 +141,14 @@ inline std::string buildRunSummaryCsv(const RunResults& results) {
 			csvValue(t.firstDirectIncidentLocation),
 			terminationOutcome(t.destinationTerminationRequested, t.destinationTerminated),
 			csvValue(t.peakOnBoardPassengers),
-			csvValue(t.averageOnBoardPassengers)});
+			csvValue(t.averageOnBoardPassengers)};
+		if (includeDwellControl) {
+			row.push_back(csv::formatDouble(t.dwellWonSeconds));
+			row.push_back(csv::formatDouble(t.dwellAddedSeconds));
+		}
+		rows.push_back(std::move(row));
 	}
-	rows.push_back({"Network total",
+	std::vector<std::string> totalRow = {"Network total",
 		std::string(csv::kMissingValue),
 		std::string(csv::kMissingValue),
 		std::string(csv::kMissingValue),
@@ -159,13 +164,21 @@ inline std::string buildRunSummaryCsv(const RunResults& results) {
 		std::string(csv::kMissingValue),
 		std::string(csv::kMissingValue),
 		std::string(csv::kMissingValue),
-		std::string(csv::kMissingValue)});
+		std::string(csv::kMissingValue)};
+	if (includeDwellControl) {
+		totalRow.push_back(csv::formatDouble(results.totalDwellWonSeconds));
+		totalRow.push_back(csv::formatDouble(results.totalDwellAddedSeconds));
+	}
+	rows.push_back(std::move(totalRow));
 	if (results.trains.empty())
 		return std::string();
-	return csv::makeDocument(
-		{"Train", "Operating code", "Performance [%]", "Applied maximum speed [km/h]", "Start[s]", "End[s]", "Travel time[s]", "Energy consumed[kWh]",
-			"Energy with regen[kWh]", "Substation[kWh]", "Substation with regen[kWh]", "Incident IDs",
-			"First direct time[s]", "First direct location[m]", "Termination outcome", "Peak passengers on board",
-			"Average passengers on board"},
-		rows);
+	std::vector<std::string> headers = {"Train", "Operating code", "Performance [%]", "Applied maximum speed [km/h]", "Start[s]", "End[s]", "Travel time[s]", "Energy consumed[kWh]",
+		"Energy with regen[kWh]", "Substation[kWh]", "Substation with regen[kWh]", "Incident IDs",
+		"First direct time[s]", "First direct location[m]", "Termination outcome", "Peak passengers on board",
+		"Average passengers on board"};
+	if (includeDwellControl) {
+		headers.emplace_back("Dwell won[s]");
+		headers.emplace_back("Dwell added[s]");
+	}
+	return csv::makeDocument(headers, rows);
 }

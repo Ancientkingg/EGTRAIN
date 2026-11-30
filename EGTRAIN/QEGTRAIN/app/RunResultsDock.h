@@ -74,6 +74,8 @@ public:
 	QLabel* summaryLabel() const { return m_summaryLabel; }
 	/// The lines that summarise the passengers of the run; hidden when the run had no passengers.
 	QLabel* passengerSummaryLabel() const { return m_passengerSummaryLabel; }
+	/// The totals of dwell time won and added by dwell control; hidden when dwell control was off.
+	QLabel* dwellControlSummaryLabel() const { return m_dwellControlSummaryLabel; }
 	/// The text about the delay baseline (RunController::DelayBaselineState::feedback).
 	QLabel* delayFeedbackLabel() const { return m_delayFeedbackLabel; }
 	/// The button that exports the passenger summary as CSV; hidden when the run had no passengers.
@@ -117,6 +119,8 @@ private:
 	QTableWidget* m_table = nullptr;
 	QLabel* m_summaryLabel = nullptr;
 	QLabel* m_passengerSummaryLabel = nullptr;
+	/// Network dwell totals for a completed run with dwell control.
+	QLabel* m_dwellControlSummaryLabel = nullptr;
 	QLabel* m_delayFeedbackLabel = nullptr;
 	QPushButton* m_exportPassengerCsvButton = nullptr;
 	QPushButton* m_setDelayBaselineButton = nullptr;

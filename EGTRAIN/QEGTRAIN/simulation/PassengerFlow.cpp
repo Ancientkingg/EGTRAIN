@@ -1,4 +1,5 @@
 #include "simulation/PassengerFlow.h"
+#include "simulation/DispatchMeasures.h"
 #include "simulation/GuiSimulationSnapshot.h"
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerRouting.h"
@@ -10,6 +11,7 @@
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <set>
 
 using namespace std;
 
@@ -687,14 +689,14 @@ enum class Boarding { Nothing,
 	Boarded,
 	Refused };
 
-// Lets the passenger p board the train T when the passenger waits for it and the train has room. N_BoardedPax counts the passengers
-// who boarded at the current service stop, the call at stop `call` of T.
-Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationStartingTime, int& N_BoardedPax) {
+// Lets the passenger p board the train T when the passenger waits for it, the train has room and boarding is not closed early.
+// N_BoardedPax counts the passengers who boarded at the current service stop, the call at stop `call` of T.
+Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationStartingTime, int& N_BoardedPax, bool boardingClosed) {
 	Boarding result = Boarding::Nothing;
 	if ((p->CurrentStatus == PassengerStatus::OnPlatform) && (p->Current_Train_To_Wait == T.trainDescription) && (p->Current_WaitingStationID == T.CurrentServiceStop)) {
 		// Let the passenger having as train to wait the current train T and Waiting station the currentService Stop board the train
-		// passengers can board only if the number of onboard passengers is lower than the max capacity
-		if (T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers) {
+		// passengers can board only if the number of onboard passengers is lower than the max capacity and boarding is open
+		if (!boardingClosed && T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers) {
 			N_BoardedPax++;
 			result = Boarding::Boarded;
 			T.Current_OnBoard_Passengers++;
@@ -726,11 +728,15 @@ Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationS
 		}
 
 		else if (p->TrainThatRefusedBoarding != T.trainDescription || p->StopThatRefusedBoarding != call) {
-			// The train is full. The passenger keeps waiting for it; the refusal is logged once per call of the train.
+			// The train is full or its shortened dwell closed boarding early. The refusal is logged once per call of the train.
+			const bool fullTrain = T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
 			p->TrainThatRefusedBoarding = T.trainDescription;
 			p->StopThatRefusedBoarding = call;
 			result = Boarding::Refused;
-			EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " as it was full\n";
+			if (fullTrain)
+				EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " as it was full\n";
+			else
+				EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " before its shortened dwell ended\n";
 		}
 	}
 	return result;
@@ -767,8 +773,9 @@ StopCallCounts* currentCall(SimulationRun& run, int train) {
 }
 
 // The boarding procedure follows the order at which passengers arrived at the platform where the train stops.
+// When boardingLimit is 0 or more, at most that many passengers may board in this call; the rest are refused.
 int boardPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, const StationPlatform& stop, int t, int SimulationStartingTime,
-	StopCallCounts* counts) {
+	StopCallCounts* counts, int boardingLimit) {
 	int N_BoardedPax = 0;
 	const int now = t + SimulationStartingTime;
 	const int call = T.serviceStopOf(T.CurrentServiceStop);
@@ -779,13 +786,16 @@ int boardPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, const Sta
 	flow.beginCall(platform, train, call);
 	std::optional<PassengerFlow::Waiter> last;
 	while (true) {
-		// A full train only refuses the passengers who were not refused yet.
-		const bool full = T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
+		// Once the train is full or boarding is closed, only passengers who were not refused yet are visited.
+		const bool closed = boardingLimit >= 0 && N_BoardedPax >= boardingLimit;
+		if (closed && T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers && t + 1 < T.StationStandStarts[call] + T.Stations[call].StopTime)
+			break;
+		const bool full = closed || T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
 		last = flow.nextWaiter(platform, train, last, full);
 		if (!last || last->since > now)
 			break; // the waiters are in order of time, so the rest still walk
 		settleBoarding(flow, run, T, t, last->position,
-			boardPassenger(&flow.passenger(last->position), T, call, t, SimulationStartingTime, N_BoardedPax), counts);
+			boardPassenger(&flow.passenger(last->position), T, call, t, SimulationStartingTime, N_BoardedPax, closed), counts);
 	}
 	return N_BoardedPax;
 }
@@ -810,6 +820,119 @@ void applyPassengerDependentDwellTime(Train& T, int N_BoardedPax, int N_AlightPa
 	}
 }
 
+// Arrival lateness in seconds at stop `stop` when the train comes to a stand at step standStart.
+double stopArrivalLateness(const Train& train, int stop, int standStart) {
+	if (stop < 0 || stop >= Train::kMaxTimetableStations || stop >= static_cast<int>(train.Stations.size()))
+		return 0.0;
+	if (train.ScheduledArrivals[stop] >= 0.0)
+		return standStart * timestep - train.ScheduledArrivals[stop];
+	if (train.ScheduledDepartures[stop] >= 0.0)
+		return standStart * timestep - (train.ScheduledDepartures[stop] - train.Stations[static_cast<size_t>(stop)].dwellTime);
+	return 0.0;
+}
+
+// The seconds that dwell control held the train at its stops before `stop`.
+double heldBefore(const Train& train, int stop) {
+	double held = 0.0;
+	for (int s = 0; s < stop && s < Train::kMaxTimetableStations; ++s)
+		held += max(0.0, train.StationDwellControlSeconds[s]);
+	return held;
+}
+
+// Earliest departure meeting the target gap to the last train that departed this station on the same route.
+double headwayDeparture(const SimulationRun& run, const Train& train, int call, int t) {
+	const double planned = train.ScheduledDepartures[call];
+	if (planned < 0 || call + 1 == train.numStations || call == train.runEndStop || run.settings.dwellControlHeadwayFraction == 0)
+		return 0.0;
+	double latest = -1.0;
+	double target = 0.0;
+	for (const Train& other : run.trains) {
+		if (&other == &train || other.indexOfRoute != train.indexOfRoute)
+			continue;
+		for (int i = 0; i + 1 < other.numStations && i != other.runEndStop; ++i) {
+			const double departed = other.StationDepartures[i];
+			if (departed < 0 || departed > t || departed <= latest || other.Stations[i].stationName != train.Stations[call].stationName)
+				continue;
+			latest = departed;
+			const double priorPlan = other.ScheduledDepartures[i];
+			target = priorPlan >= 0 && priorPlan < planned ? ceil(departed + run.settings.dwellControlHeadwayFraction * (planned - priorPlan)) : 0.0;
+		}
+	}
+	return target;
+}
+
+// Movement counts whole steps and departs strictly after the scheduled departure.
+double departureStep(const Train& train, int call, double dwell) {
+	const double earliest = train.StationStandStarts[call] + max(1.0, floor(dwell));
+	return call == train.runEndStop ? earliest : max(earliest, floor(train.ScheduledDepartures[call]) + 1.0);
+}
+
+// Counts passengers currently on `stop` waiting for `train` who are ready to board by `now` (seconds since midnight).
+int countReadyWaiters(const PassengerFlow& flow, const StationPlatform& stop, const Train& train, int now) {
+	const int platform = flow.platformNumber(stop.StationID, stop.ID);
+	const int trainId = flow.trainNumber(train.trainDescription);
+	const int room = train.MAX_OnBoard_Passengers - train.Current_OnBoard_Passengers;
+	std::set<int> passengers;
+	std::optional<PassengerFlow::Waiter> cursor;
+	while (static_cast<int>(passengers.size()) < room) {
+		cursor = flow.nextWaiter(platform, trainId, cursor, false);
+		if (!cursor || cursor->since > now)
+			break;
+		passengers.insert(cursor->position);
+	}
+	return static_cast<int>(passengers.size());
+}
+
+// Dwell control for the call at stop `call`. When the train arrives it sets the model dwell from the passengers ready to board,
+// as the model does after boarding without dwell control. It then holds the train after that dwell, by up to the maximum hold,
+// while its departure would come less than the headway fraction of the planned headway after the train ahead left; a train
+// that did not hold on arrival is checked once more in the last step of its dwell. A train later than the late threshold that
+// need not hold closes its doors after max(minimum dwell, planned dwell) instead, when that is shorter and does not bring it
+// closer than the target to the train ahead. Its lateness leaves out the time that dwell control held it at earlier stops, so
+// a hold never leads to a shortened dwell. Each change is recorded once per call. Returns the number of passengers who can
+// board a shortened call, 0 in its later steps, or -1 for ordinary boarding.
+int controlledBoardingLimit(PassengerFlow& flow, SimulationRun& run, Train& train, int call, const StationPlatform* platform,
+	int t, int now, int alighting, double occupancy) {
+	if (call < 0)
+		return -1;
+	Node& node = train.Stations[call];
+	const double start = train.StationStandStarts[call];
+	const bool arriving = t == start;
+	const double previous = train.StationDwellControlSeconds[call];
+	if (previous != 0.0)
+		return previous < 0 ? 0 : -1;
+	// A leader can depart during this dwell. Check again just before the follower would leave.
+	if (!arriving && t + 1 != departureStep(train, call, node.StopTime))
+		return -1;
+	// The planned dwell rounds down to whole steps as in the model; a fractional minimum dwell rounds up, so the dwell never
+	// falls below it.
+	const double minimum = max(node.StopTime, ceil(run.settings.dwellControlMinSeconds));
+	const double shortened = departureStep(train, call, minimum);
+	int places = 0;
+	if (arriving) {
+		const int ready = platform ? countReadyWaiters(flow, *platform, train, now) : 0;
+		const float* beta = train.GibsonDwellTimeParameters;
+		const double model = train.computePaxDependentDwellTimeAtStations(ready, alighting, occupancy,
+			beta[0], beta[1], beta[2], beta[3], beta[4], beta[5], beta[6], beta[7], shortened - start, &places);
+		node.StopTime = max(node.StopTime, model);
+	}
+	const double baseline = departureStep(train, call, node.StopTime);
+	const double target = headwayDeparture(run, train, call, t);
+	double delta = 0.0;
+	if (baseline < target) {
+		const double lastHoldStep = start + max(1.0, floor(node.StopTime)) + floor(run.settings.dwellControlMaxHoldSeconds);
+		delta = max(0.0, min(target, lastHoldStep) - baseline);
+	} else if (arriving && call + 1 < train.numStations && call != train.runEndStop && shortened >= target && shortened < baseline
+		&& stopArrivalLateness(train, call, t) - heldBefore(train, call) > run.settings.dwellControlLateThresholdSeconds)
+		delta = shortened - baseline;
+	if (delta != 0.0) {
+		node.StopTime = baseline + delta - start;
+		train.StationDwellControlSeconds[call] = delta;
+		recordDwellControlMeasure(run, train, call, t, delta);
+	}
+	return delta < 0 ? places : -1;
+}
+
 // The passenger step of train number `train` of the run in step t, for the passengers that the flow describes.
 void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int SimulationStartingTime, int train) {
 	Train& T = run.trains[static_cast<size_t>(train)];
@@ -830,13 +953,17 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 	// At the stop where a breakdown ends the run of the train, everyone else alights too.
 	N_AlightPax += run.passengerJourneys.setDownAtRunEnd(run, flow, train, t);
 	const double CurrentPlatformOccupationRate = stop != nullptr ? passengerOccupancyRatio(waitingBefore + N_AlightPax, stop->Max_Passenger_Volume) : 0.0;
-	const int N_BoardedPax = stop != nullptr ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts) : 0;
+	const int limit = run.settings.dwellControl
+		? controlledBoardingLimit(flow, run, T, call, stop, t, t + SimulationStartingTime, N_AlightPax, CurrentPlatformOccupationRate)
+		: -1;
+	const int N_BoardedPax = stop ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts, limit) : 0;
 	if (counts != nullptr) {
 		counts->alighted += N_AlightPax;
 		counts->boarded += N_BoardedPax;
 		counts->loadAfter = T.Current_OnBoard_Passengers;
 	}
-	applyPassengerDependentDwellTime(T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
+	if (!run.settings.dwellControl)
+		applyPassengerDependentDwellTime(T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
 }
 
 // The flow of the run, built again when it does not describe the passengers of the run or the time went back.

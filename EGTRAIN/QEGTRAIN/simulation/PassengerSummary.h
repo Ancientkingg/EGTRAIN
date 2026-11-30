@@ -57,9 +57,9 @@ struct PassengerRunSummary {
 	/// Journeys with at least one missed connection (Journey::MissedConnections above 0). No result file has this figure;
 	/// the passenger step counts the missed connections during the run.
 	int missedConnectionJourneys = 0;
-	/// Total boarding refusals by full trains across all calls where a train stood (sum of LeftBehind in StationStops.txt).
+	/// Total boarding refusals by trains across all calls where a train stood (sum of LeftBehind in StationStops.txt).
 	int leftBehindEvents = 0;
-	/// Distinct passengers refused boarding at least once because a train was full (from Passenger::TrainThatRefusedBoarding,
+	/// Distinct passengers refused boarding at least once (from Passenger::TrainThatRefusedBoarding,
 	/// Passenger::StopThatRefusedBoarding and Journey::RefusedBy).
 	int refusedPassengers = 0;
 

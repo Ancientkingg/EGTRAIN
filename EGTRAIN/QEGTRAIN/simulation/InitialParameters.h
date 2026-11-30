@@ -67,6 +67,9 @@ public:
 	/// The fewest transferring passengers on a feeder train for whom a train holds a connection
 	/// (simulation_settings.connection_hold_min_passengers, 1 to 100000).
 	int connectionHoldMinPassengers = 5;
+	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains
+	/// (simulation_settings.dwell_control).
+	bool dwellControl = false;
 	/// The coefficients beta0 to beta7 of the passenger dwell model of every train (simulation_settings.passenger_dwell_coefficients).
 	std::array<double, kPassengerDwellCoefficientCount> passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	/// The platform occupancy rate above which the dwell model counts the platform as crowded
@@ -89,6 +92,18 @@ public:
 	/// The services whose trains may couple virtually, sorted and without repeats (simulation_settings.virtual_coupling_services).
 	/// Empty lets every train couple.
 	std::vector<std::string> virtualCouplingServices;
+	/// Minimum dwell time in seconds when dwell control shortens a late train's dwell
+	/// (simulation_settings.dwell_control_min_s).
+	double dwellControlMinSeconds = 20.0;
+	/// Maximum hold time in seconds added after the model dwell when dwell control extends a dwell
+	/// (simulation_settings.dwell_control_max_hold_s).
+	double dwellControlMaxHoldSeconds = 60.0;
+	/// Fraction of the scheduled headway below which dwell control holds a train
+	/// (simulation_settings.dwell_control_headway_fraction).
+	double dwellControlHeadwayFraction = 0.8;
+	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell
+	/// (simulation_settings.dwell_control_late_threshold_s).
+	double dwellControlLateThresholdSeconds = 60.0;
 	/// A folder of legacy input files. main clears it before a run, and nothing in the program reads it.
 	std::string InputMainFolder;
 	/// Folder that a run writes its output files to. prepareScene sets it to the folder chosen in the window, if any, and to

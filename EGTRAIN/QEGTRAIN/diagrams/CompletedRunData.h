@@ -33,6 +33,7 @@ struct CompletedRunSettings {
 	double passengerOnboardCrowdingThreshold = kDefaultPassengerOnboardCrowdingThreshold; ///< On-board occupancy rate above which a train is crowded
 	bool connectionHolding = false;														  ///< Whether the Run Results dock shows the connection hold totals.
 	bool hasPassengers = false;															  ///< True when the run simulated passengers
+	bool dwellControl = false;															  ///< True when automatic dwell control was enabled for the run
 
 	/// Length of the run in seconds.
 	double horizonSeconds() const { return horizonSteps * timestepSeconds; }
@@ -79,7 +80,7 @@ struct CompletedStop {
 	bool hasStopCall = false;				///< True when the passenger step recorded counts for this stop
 	int boarded = 0;						///< Passengers who boarded during the call
 	int alighted = 0;						///< Passengers who alighted during the call
-	int leftBehind = 0;						///< Passengers refused during the call because the train was full
+	int leftBehind = 0;						///< Passengers refused during the call
 	int loadAfter = 0;						///< Passengers on board after the call, the load on the section after it
 	std::vector<std::string> routeBlockIds; ///< Ids of the route's block sections that hold the station
 

@@ -168,6 +168,8 @@ private slots:
 	void appliedMeasureTextNamesTimeSourceAndEffects();
 	void stopThatCannotEndTheRunGivesTheNextStop();
 	void onlyEffectsThatChangeATrainCount();
+	/// Keeps dwell changes in the run record.
+	void recordsDwellControlActions();
 	void closedQueueRefusesMeasures();
 	void holdKeepsATrainThatStandsAtTheStation();
 	void holdWaitsForAPassengerWhoWalksToTheTrain();
@@ -403,7 +405,7 @@ void TestDispatchMeasures::stopThatCannotEndTheRunGivesTheNextStop() {
 void TestDispatchMeasures::onlyEffectsThatChangeATrainCount() {
 	MeasureEffect effect;
 	for (const MeasureOutcome changed : {MeasureOutcome::NotEntered, MeasureOutcome::EndsAtStop, MeasureOutcome::EndsAtNextStop,
-			 MeasureOutcome::StationBehind, MeasureOutcome::CannotEndThere}) {
+			 MeasureOutcome::StationBehind, MeasureOutcome::CannotEndThere, MeasureOutcome::DwellShortened, MeasureOutcome::DwellExtended}) {
 		effect.outcome = changed;
 		QVERIFY(measureChangedTrain(effect));
 	}
@@ -411,6 +413,25 @@ void TestDispatchMeasures::onlyEffectsThatChangeATrainCount() {
 		effect.outcome = unchanged;
 		QVERIFY(!measureChangedTrain(effect));
 	}
+}
+
+void TestDispatchMeasures::recordsDwellControlActions() {
+	SimulationRun run = twoTrains();
+	const AppliedMeasure shortened = recordDwellControlMeasure(run, run.trains[0], 1, 600, -25.0);
+	QVERIFY(shortened.measure.source == MeasureSource::DwellControl);
+	QCOMPARE(shortened.effects.size(), std::size_t{1});
+	QVERIFY(shortened.effects[0].outcome == MeasureOutcome::DwellShortened);
+	QCOMPARE(appliedMeasureText(shortened, 8 * 3600),
+		std::string("08:10:00 dwell-control (dwell control): s-1 dwell shortened by 25 s at B"));
+
+	const AppliedMeasure extended = recordDwellControlMeasure(run, run.trains[1], 1, 720, 40.0);
+	QVERIFY(extended.effects[0].outcome == MeasureOutcome::DwellExtended);
+	QCOMPARE(appliedMeasureText(extended, 8 * 3600),
+		std::string("08:12:00 dwell-control (dwell control): s-2 dwell extended by 40 s at B"));
+
+	// Dwell control records are automatic and never exported as by-hand scenario measures.
+	SceneModel scene;
+	QVERIFY(byHandSceneMeasures(scene, run.appliedMeasures).empty());
 }
 
 void TestDispatchMeasures::closedQueueRefusesMeasures() {

@@ -132,8 +132,7 @@ public:
 	std::list<Trip> Trips;							   ///< The legs in travel order.
 	/// True once the passenger has entered the network for this journey.
 	bool IsJourneyStarted, IsJourneyCompleted; ///< True once the passenger has reached the destination.
-	/// True once the legs after the first plan of the journey were replaced: the passenger missed a train, was refused by a
-	/// full one, was set down early by a train that ended its service, took a standing train that reaches the destination
+	/// True once the legs after the first plan of the journey were replaced: the passenger missed a train, was refused boarding, was set down early by a train that ended its service, took a standing train that reaches the destination
 	/// directly in time, or left a late or slowed train for a plan that arrives earlier.
 	bool IsReplanned = false;
 	JourneyOutcome Outcome = JourneyOutcome::InProgress; ///< Set when the journey completes or finds no route.
@@ -143,7 +142,7 @@ public:
 	/// that ends its service early, a switch to a standing train and a missed train at the origin do not count. It stops at its
 	/// largest value.
 	std::uint16_t MissedConnections = 0;
-	/// The trains that refused the passenger because they were full, as trainDescription and station. A later plan from that
+	/// The trains that refused the passenger, as trainDescription and station. A later plan from that
 	/// station leaves out the train while it stands there.
 	std::vector<std::pair<std::string, std::string>> RefusedBy;
 	double Walkingtime;			  ///< Total walking time between platforms at transfers in seconds.
@@ -222,7 +221,7 @@ public:
 	std::string StationExitedTheNetworkID;
 	/// Platform where the passenger left the network.
 	std::string PlatformExitedTheNetworkID;
-	/// trainDescription of the last train that was full when the passenger wanted to board it; "None" before that. The
+	/// trainDescription of the last train that refused the passenger; "None" before that. The
 	/// refusal is logged once per call of that train, not at every step of its stop.
 	std::string TrainThatRefusedBoarding = kNoneId;
 	/// Index of the stop of that train (Train::Stations) at which the refusal happened; -1 before that. A later call of the

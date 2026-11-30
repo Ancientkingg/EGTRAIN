@@ -14,7 +14,7 @@ struct SimulationRun;
 struct StopCallCounts {
 	int boarded = 0;	///< Passengers who boarded.
 	int alighted = 0;	///< Passengers who alighted.
-	int leftBehind = 0; ///< Passengers who were refused because the train was full.
+	int leftBehind = 0; ///< Passengers who were refused.
 	int loadAfter = 0;	///< Passengers on board after the latest step of the call; the load at departure.
 };
 
@@ -71,7 +71,8 @@ std::string passengerJourneysText(const std::list<Passenger>& passengers, bool i
 std::string passengerEventsText(const SimulationRun& run);
 
 /// The text of StationStops.txt: a header row and a tab-separated row for every stop where a train of the run stood. Arrival and
-/// departure are the first and the last step of the train at the stand, in seconds since midnight.
+/// departure are the first and the last step of the train at the stand, in seconds since midnight. When
+/// SimulationRun::settings.dwellControl is on, appends DwellWon and DwellAdded columns in seconds.
 std::string stationStopsText(const SimulationRun& run);
 
 /// The text of ODSummary.txt: a header row and a tab-separated row for every origin-destination pair with journeys.

@@ -248,6 +248,8 @@ class TestPassengerComparison : public QObject {
 
 private slots:
 	void summaryShownOnlyWhenRunHasPassengers();
+	/// Shows dwell totals only for the completed run that used control.
+	void dwellTotalsFollowCompletedRun();
 	void comparePassengersButtonStateAndOpensWindow();
 	void comparisonWindowShowsFiguresAndDifferences();
 	void windowOpensWideEnoughForTheSummary();
@@ -301,6 +303,28 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	QVERIFY(fixture.dock.comparePassengersButton()->isVisible());
 	QVERIFY(!fixture.dock.comparePassengersButton()->isEnabled());
 	QCOMPARE(fixture.dock.comparePassengersButton()->toolTip(), QStringLiteral("Set a baseline first"));
+}
+
+void TestPassengerComparison::dwellTotalsFollowCompletedRun() {
+	DockFixture fixture;
+	CompletedRunData run = makeRunData("baseline", false);
+	run.settings.dwellControl = true;
+	run.results.trains[0].dwellWonSeconds = run.results.totalDwellWonSeconds = 15;
+	run.results.trains[0].dwellAddedSeconds = run.results.totalDwellAddedSeconds = 40;
+	run.results.totalDwellShortenedStops = run.results.totalDwellExtendedStops = 1;
+	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(run));
+	fixture.dock.refresh();
+	QVERIFY(fixture.dock.dwellControlSummaryLabel()->isVisible());
+	QCOMPARE(fixture.dock.dwellControlSummaryLabel()->text(), QStringLiteral("Dwell control: 15 s won (1 stop), 40 s added (1 stop)"));
+	for (int row : {0, 1}) {
+		QCOMPARE(cell(fixture.dock.table(), row, 13), QStringLiteral("15"));
+		QCOMPARE(cell(fixture.dock.table(), row, 14), QStringLiteral("40"));
+	}
+
+	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(makeRunData("baseline", false)));
+	fixture.dock.refresh();
+	QVERIFY(!fixture.dock.dwellControlSummaryLabel()->isVisible());
+	QCOMPARE(fixture.dock.table()->columnCount(), 13);
 }
 
 void TestPassengerComparison::comparePassengersButtonStateAndOpensWindow() {

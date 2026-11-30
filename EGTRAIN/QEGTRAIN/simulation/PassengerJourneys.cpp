@@ -863,12 +863,14 @@ void PassengerJourneys::offerStandingTrain(SimulationRun& run, PassengerFlow& fl
 	}
 }
 
-void PassengerJourneys::replanRefused(SimulationRun& run, Passenger& passenger, const Train& full, int t) {
+void PassengerJourneys::replanRefused(SimulationRun& run, Passenger& passenger, const Train& train, int t) {
 	ensureBuilt(run);
 	if (Journey* journey = activeJourney(passenger))
-		journey->RefusedBy.emplace_back(full.trainDescription, passenger.Current_WaitingStationID);
-	run.passengerHistory.record(passenger, PassengerEventKind::Refused, PassengerEventReason::TrainFull, t + run.settings.startingSimulationTime, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, trainIndex(full.trainDescription));
-	replanWaiting(run, passenger, t, PassengerEventReason::TrainFull);
+		journey->RefusedBy.emplace_back(train.trainDescription, passenger.Current_WaitingStationID);
+	// A train with room refused the passenger because dwell control shortened its dwell.
+	const PassengerEventReason reason = train.Current_OnBoard_Passengers >= train.MAX_OnBoard_Passengers ? PassengerEventReason::TrainFull : PassengerEventReason::DwellShortened;
+	run.passengerHistory.record(passenger, PassengerEventKind::Refused, reason, t + run.settings.startingSimulationTime, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, trainIndex(train.trainDescription));
+	replanWaiting(run, passenger, t, reason);
 }
 
 void PassengerJourneys::flushLeftStops(SimulationRun& run, PassengerFlow& flow, int train, int t) {

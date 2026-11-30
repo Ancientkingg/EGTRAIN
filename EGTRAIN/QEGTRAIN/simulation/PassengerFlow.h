@@ -107,10 +107,10 @@ public:
 	/// The number that the flow gives the train, or -1 when nobody ever waited for it or was on it.
 	int trainNumber(const std::string& train) const { return findId(train); }
 	/// The first passenger in boarding order after `after` (the first of all when it is empty) who waits at the platform for the
-	/// train, or none. With onlyNotRefused it skips the passengers who were refused because the train was full, who stay in line
+	/// train, or none. With onlyNotRefused it skips the passengers who were refused, who stay in line
 	/// but only matter when the train has room.
 	std::optional<Waiter> nextWaiter(int platform, int train, const std::optional<Waiter>& after, bool onlyNotRefused) const;
-	/// Notes that the passenger at this place was refused boarding because the train was full.
+	/// Notes that the passenger at this place was refused boarding.
 	void refused(int position);
 	/// Notes that the train makes its call at stop `call` (an index of Train::Stations) at the platform. The passengers who were
 	/// refused at an earlier call count as not refused again, so that this call refuses them in turn.

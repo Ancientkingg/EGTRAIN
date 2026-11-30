@@ -266,7 +266,7 @@ struct GuiStationCall {
 	int clock = 0;		 ///< The time of the arrival, in seconds since midnight.
 	int boarded = 0;	 ///< Passengers who boarded.
 	int alighted = 0;	 ///< Passengers who alighted.
-	int leftBehind = 0;	 ///< Passengers refused because the train was full.
+	int leftBehind = 0;	 ///< Passengers refused.
 	int load = 0;		 ///< Passengers on board after the latest step of the call.
 	bool counted = true; ///< The counts are those of the step: false for a call that a replay shows while it stands.
 };

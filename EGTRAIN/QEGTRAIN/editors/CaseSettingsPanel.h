@@ -89,6 +89,16 @@ public:
 	QSpinBox* connectionHoldMaxEdit() const { return m_connectionHoldMaxEdit; }
 	/// The field of the fewest transferring passengers for whom a train holds a connection, 1 to 100000.
 	QSpinBox* connectionHoldMinPassengersEdit() const { return m_connectionHoldMinPassengersEdit; }
+	/// The check box that enables automatic dwell control.
+	QCheckBox* dwellControlCheck() const { return m_dwellControlCheck; }
+	/// The field of the minimum dwell time in seconds when dwell control shortens a dwell, 0 to 3600.
+	QDoubleSpinBox* dwellControlMinEdit() const { return m_dwellControlMinEdit; }
+	/// The field of the maximum hold time in seconds when dwell control extends a dwell, 0 to 3600.
+	QDoubleSpinBox* dwellControlMaxHoldEdit() const { return m_dwellControlMaxHoldEdit; }
+	/// The field of the target headway fraction below which dwell control holds a train, 0 to 1.
+	QDoubleSpinBox* dwellControlHeadwayFractionEdit() const { return m_dwellControlHeadwayFractionEdit; }
+	/// The field of the arrival lateness in seconds above which dwell control may shorten a dwell, 0 to 3600.
+	QDoubleSpinBox* dwellControlLateThresholdEdit() const { return m_dwellControlLateThresholdEdit; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -130,6 +140,16 @@ private:
 	QSpinBox* m_connectionHoldMaxEdit = nullptr;
 	/// Minimum number of transfers from one feeder.
 	QSpinBox* m_connectionHoldMinPassengersEdit = nullptr;
+	/// Enables dwell control for this case.
+	QCheckBox* m_dwellControlCheck = nullptr;
+	/// Minimum shortened dwell in seconds.
+	QDoubleSpinBox* m_dwellControlMinEdit = nullptr;
+	/// Maximum headway hold in seconds.
+	QDoubleSpinBox* m_dwellControlMaxHoldEdit = nullptr;
+	/// Target fraction of the planned headway.
+	QDoubleSpinBox* m_dwellControlHeadwayFractionEdit = nullptr;
+	/// Arrival lateness that permits shortening, in seconds.
+	QDoubleSpinBox* m_dwellControlLateThresholdEdit = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H

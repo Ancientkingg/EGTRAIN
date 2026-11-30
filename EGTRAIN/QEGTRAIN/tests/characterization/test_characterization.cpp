@@ -53,6 +53,7 @@
 #include "scene/SignallingLevel.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/Infrastructure.h"
+#include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
 #include "simulation/Signalling.h"
@@ -516,9 +517,12 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"hold-late-threshold", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-train", {"Q1", "Q3", "Q4"}, 0},
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
+		{"dwell-control-off", {"D1", "D2", "D3", "D4"}, 0},
+		{"dwell-control-on", {"D1", "D2", "D3", "D4"}, 0},
 	};
 	for (const auto& live : livePassengers) {
-		CaseSpec spec{std::string("pax-") + live.set, "baseline", live.services, kNoSignallingArea, ""};
+		const bool dwellCase = std::string(live.set) == "dwell-control-off" || std::string(live.set) == "dwell-control-on";
+		CaseSpec spec{std::string("pax-") + live.set, "baseline", live.services, dwellCase ? 0 : kNoSignallingArea, ""};
 		spec.passengers = live.set;
 		spec.capacity = live.capacity;
 		spec.missedConnections = live.missedConnections;
@@ -1748,6 +1752,41 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// has no route. r1 waits there with no train until the limit ends. Q1 is then not late, so its prediction is the
 		// timetable again, r1 plans again, rides Q1 to B and changes to Q2.
 		scene.passengers.push_back({"r1", {journey("r1.1", 150, 1400, "P", "C", {})}});
+	} else if (set == "dwell-control-off" || set == "dwell-control-on") {
+		scene.settings.durationSeconds = 2200.0;
+		scene.settings.dwellControl = set == "dwell-control-on";
+		for (int k = 0; k < 4; ++k) {
+			const double offset = k * 300.0;
+			SceneService train;
+			train.id = train.operatingCode = "D" + std::to_string(k + 1);
+			train.composition = "SLT_Sprinter";
+			train.route = "route0";
+			train.hasEntryTime = true;
+			train.entryTimeSeconds = 60.0 + offset;
+			train.stops.push_back({"A", "A.platform.1", false, true, 0.0, 120.0 + offset, 0.0});
+			train.stops.push_back({"P", "P.platform.1", true, true, 220.0 + offset, 240.0 + offset, 20.0});
+			train.stops.push_back({"B", "B.platform.1", true, true, 400.0 + offset, 420.0 + offset, 20.0});
+			train.stops.push_back({"C", "C.platform.1", true, false, 700.0 + offset, 0.0, 20.0});
+			scene.services.push_back(std::move(train));
+		}
+		int paxIndex = 0;
+		const auto addPax = [&](int entrySec) {
+			const std::string id = "p" + std::to_string(++paxIndex);
+			scene.passengers.push_back({id, {journey(id + ".1", entrySec, entrySec + 400, "B", "C", {})}});
+		};
+		for (int s = 300; s <= 530; s += 10)
+			addPax(s);
+		for (int s = 560; s <= 710; s += 30)
+			addPax(s);
+		for (int s = 730; s <= 760; s += 10)
+			addPax(s);
+		for (int s = 850; s <= 1000; s += 50)
+			addPax(s);
+		// Twenty passengers board D1 at P for C, planned to arrive with it at 700 s; they gain what a shortened dwell at B wins.
+		for (int i = 0; i < 20; ++i) {
+			const std::string id = "r" + std::to_string(i + 1);
+			scene.passengers.push_back({id, {journey(id + ".1", 140 + i * 4, 700, "P", "C", {})}});
+		}
 	} else {
 		// x1 transfers to Q2; x2 boards Q3 on Platform_4; the change from B.platform.1 has no walk, as that platform has no number.
 		scene.passengers.push_back({"x1", {journey("x1.1", 150, 1400, "P", "C", {"Q1", "Q2"})}});
@@ -2320,6 +2359,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 1300.0});
 		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
 	}
+	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on")
+		loaded.scene.scenarios[0].incidents.push_back({"hold-d1", IncidentType::TrainBreakdown, "D1", 230.0, 370.0});
 	if (spec.singleTrack)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
@@ -2524,6 +2565,29 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				resultField("arr_delay", row.arrivalDelaySeconds),
 				resultField("dep_delay", row.departureDelaySeconds)});
 
+	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on") {
+		std::vector<double> gaps;
+		for (size_t i = 1; i < trains.size(); ++i)
+			gaps.push_back(trains[i]->StationDepartures[2] - trains[i - 1]->StationDepartures[2]);
+		const auto bounds = std::minmax_element(gaps.begin(), gaps.end());
+		// The departures from B: the spread of the headways, and the delays, travel times and refusals of the passengers. The
+		// delay of a journey that was planned again counts from its new plan, so the travel time from appearance to arrival
+		// compares the runs better.
+		const PassengerRunSummary paxSummary = summarisePassengerRun(simulation.run());
+		double travelSum = 0.0;
+		int travelCount = 0;
+		for (const Passenger& p : simulation.run().passengers)
+			for (const Journey& j : p.Journeys)
+				if (j.IsJourneyCompleted) {
+					travelSum += j.Actual_Arrival_Time - j.Actual_Departure_Time;
+					++travelCount;
+				}
+		add("departures B",
+			{realField("min_gap", *bounds.first), realField("max_gap", *bounds.second), realField("spread", *bounds.second - *bounds.first),
+				realField("mean_passenger_delay", paxSummary.meanDelaySeconds),
+				realField("mean_travel", travelCount > 0 ? travelSum / travelCount : 0.0), integerField("completed", paxSummary.completedJourneys),
+				integerField("refusals", paxSummary.leftBehindEvents), integerField("refused_passengers", paxSummary.refusedPassengers)});
+	}
 	const RunResults results = buildRunResults(trains, timestep);
 	for (const TrainRunResult& result : results.trains)
 		add("run_result " + result.trainId,

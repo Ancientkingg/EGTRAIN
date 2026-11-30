@@ -438,7 +438,9 @@ public:
 	/// Delay at each stop in seconds without the entrance delay and the dwell disturbances of the earlier stops; -1 when
 	/// there is none.
 	double StationConsecDelay[kMaxTimetableStations];
-	double StationDisturbance[kMaxTimetableStations];	  ///< Disturbance of the dwell at each stop in seconds; 0, since nothing sets it.
+	double StationDisturbance[kMaxTimetableStations]; ///< Disturbance of the dwell at each stop in seconds; 0, since nothing sets it.
+	/// Dwell change applied by dwell control at each stop in seconds: negative when shortened (won), positive when extended (added), 0 when unchanged.
+	double StationDwellControlSeconds[kMaxTimetableStations] = {};
 	double ScheduledArrivals[kMaxTimetableStations] = {}; ///< Planned arrival at each stop in seconds from the start of the run; -1 when the stop has none.
 	/// Planned departure at each stop in seconds from the start of the run, moved by an entrance delay at that stop; -1 when
 	/// the stop has none. The train does not leave a stop before it.
@@ -593,7 +595,10 @@ public:
 	/// Passenger-dependent dwell time (s) by the Fernandez et al. (2007) extension of Gibson et al. (1989), with passengers spread over
 	/// the doors at random; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
 	/// (passengerPlatformCrowdingThreshold, passengerOnboardCrowdingThreshold and passengerCarBoardingThreshold).
-	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7);
+	/// Before boarding, pass places to count how many of the N_BoardPax passengers fit within boardingWindow seconds; the on-board
+	/// load then counts them as on board already, as it does after boarding when places is null.
+	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7,
+		double boardingWindow = 0.0, int* places = nullptr);
 
 	/// True when the aspect of the block section is restrictive: red, or red-red at level 5.
 	bool isAspectRestrictive(const Section& BS) const;

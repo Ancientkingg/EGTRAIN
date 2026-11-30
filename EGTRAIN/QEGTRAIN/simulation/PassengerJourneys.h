@@ -85,7 +85,7 @@ std::vector<int> predictionSignature(const passenger_routing::TrainTimetable& ti
 /// times of any other. Its rides become the trips of the journey, named <journey>.live<n>, with the
 /// stations and platforms exactly as the stops of the train name them, so that boarding and alighting treat them like trips from
 /// the scene. A passenger plans again from the station where it is when it misses its train (the train left, or cannot call
-/// there any more), when the train is full, when the train ends its service before the stop where the passenger leaves it, when a
+/// there any more), after a boarding refusal, when the train ends its service before the stop where the passenger leaves it, when a
 /// dispatching measure ends the run of the train it waits for before the stop where it would leave the train (the plans of the router
 /// then end there too, passenger_routing::TrainState::servedStops), and when the train it waits for, or rides, runs late (below).
 /// A missed train after the passenger has ridden a train of the journey is a missed connection (Journey::MissedConnections).
@@ -170,9 +170,9 @@ public:
 	/// the passenger with the flow afterwards.
 	void checkWaiting(SimulationRun& run, Passenger& passenger, int t, std::optional<int> alightedAtPlatform = std::nullopt);
 
-	/// The train was full: the passenger plans again from this station without the train. The caller registers the passenger
-	/// with the flow afterwards.
-	void replanRefused(SimulationRun& run, Passenger& passenger, const Train& full, int t);
+	/// After a boarding refusal, because the train was full or dwell control shortened its dwell (PassengerEventReason), the
+	/// passenger plans again from this station without the train. The caller registers the passenger with the flow afterwards.
+	void replanRefused(SimulationRun& run, Passenger& passenger, const Train& train, int t);
 
 
 	/// The train has just arrived at its stop at `t`: the passengers who wait at that station with no train, on any platform or held

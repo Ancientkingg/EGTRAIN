@@ -117,8 +117,12 @@ The scene-level simulation settings are deliberately small: `base_time`,
 records what each passenger does and writes `PassengerEvents.txt`, or `off`, which
 also removes the `PassengerEvents.txt` of an earlier run from the output folder; the
 writer leaves it out while `on`), the optional connection holding keys (the
-writer includes all three when holding is enabled), the optional passenger dwell
-keys (`passenger_dwell_coefficients` and the three crowding thresholds), which
+writer includes all three when holding is enabled), the optional dwell
+control settings (`dwell_control`, `dwell_control_min_s`,
+`dwell_control_max_hold_s`, `dwell_control_headway_fraction`,
+`dwell_control_late_threshold_s`), which the writer leaves out while they have
+their defaults (off, 20 s, 60 s, 0.8 and 60 s), the optional passenger dwell keys
+(`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
 `end_of_authority_margin_m` and the list `virtual_coupling_services`, which the
@@ -581,6 +585,18 @@ transferring passengers)", for the status bar, the inspector and the canvas.
 Run Results lists each hold, its duration and its boarding count, after a line
 with the connections held and the passengers who made them
 (`countConnectionHolds`). Scenario files accept only `cancel_service`.
+
+Dwell control (`simulation_settings.dwell_control`) is an automatic strategy of
+the passenger step (`controlledBoardingLimit` in `simulation/PassengerFlow.cpp`),
+not a queued measure. Each dwell that it shortens or extends is recorded in the
+same list, with the source `MeasureSource::DwellControl` and the outcome
+`DwellShortened` or `DwellExtended`, and in `Train::StationDwellControlSeconds`,
+from which `StationStops.txt` and the Run Results take the time won or added
+per stop and per train. It does not act at the stop where a measure or a
+breakdown ends the run of the train. When the run ends at the stop where dwell
+control holds the train, the hold ends: the train leaves once the dwell without
+the hold is over, and the added time and its record keep only the seconds it was
+already held.
 
 Each native [`Train`] carries operating code,
 service ID, occurrence, performance, configured cap, composition maximum, and

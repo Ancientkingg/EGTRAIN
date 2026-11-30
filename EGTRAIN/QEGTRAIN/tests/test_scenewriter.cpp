@@ -728,6 +728,8 @@ private slots:
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
 	void writesConnectionHoldingOnlyWhenSet();
+	/// Checks omitted defaults and saved dwell control settings.
+	void writesDwellControlSettingsOnlyWhenNotDefault();
 	void writesPassengerDwellSettingsOnlyWhenSet();
 	void writesVirtualCouplingSettingsOnlyWhenNotDefault();
 	void keepsUnchosenSignallingLevel();
@@ -1156,6 +1158,54 @@ void TestSceneWriter::writesConnectionHoldingOnlyWhenSet() {
 	QVERIFY(reloaded.settings.connectionHolding);
 	QCOMPARE(reloaded.settings.connectionHoldMaxSeconds, 240);
 	QCOMPARE(reloaded.settings.connectionHoldMinPassengers, 12);
+}
+
+// Dwell control settings are omitted while at their defaults and written and loaded back when changed.
+void TestSceneWriter::writesDwellControlSettingsOnlyWhenNotDefault() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path defaultPath = temp.path / "dwell-control-default";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with default dwell control saves");
+	json written;
+	{
+		std::ifstream input(defaultPath / "scene.json");
+		input >> written;
+	}
+	for (const char* key : {"dwell_control", "dwell_control_min_s", "dwell_control_max_hold_s",
+			 "dwell_control_headway_fraction", "dwell_control_late_threshold_s"}) {
+		const bool hasKey = written.contains("simulation_settings") && written["simulation_settings"].contains(key);
+		QVERIFY2(!hasKey, key);
+	}
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(defaultPath, reloaded));
+	QVERIFY(!reloaded.settings.dwellControl);
+	QCOMPARE_EQ(reloaded.settings.dwellControlMinSeconds, kDefaultDwellControlMinSeconds);
+	QCOMPARE_EQ(reloaded.settings.dwellControlMaxHoldSeconds, kDefaultDwellControlMaxHoldSeconds);
+	QCOMPARE_EQ(reloaded.settings.dwellControlHeadwayFraction, kDefaultDwellControlHeadwayFraction);
+	QCOMPARE_EQ(reloaded.settings.dwellControlLateThresholdSeconds, kDefaultDwellControlLateThresholdSeconds);
+
+	scene.settings.dwellControl = true;
+	scene.settings.dwellControlMinSeconds = 15.0;
+	scene.settings.dwellControlMaxHoldSeconds = 90.0;
+	scene.settings.dwellControlHeadwayFraction = 0.75;
+	scene.settings.dwellControlLateThresholdSeconds = 45.0;
+	const fs::path setPath = temp.path / "dwell-control-set";
+	QVERIFY2(saveScene(scene, setPath.string()).success(), "scene with dwell control settings saves");
+	{
+		std::ifstream input(setPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE(written["simulation_settings"].value("dwell_control", false), true);
+	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_min_s", -1.0), 15.0);
+	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_max_hold_s", -1.0), 90.0);
+	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_headway_fraction", -1.0), 0.75);
+	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_late_threshold_s", -1.0), 45.0);
+	QVERIFY(loadHasNoErrors(setPath, reloaded));
+	QVERIFY(reloaded.settings.dwellControl);
+	QCOMPARE_EQ(reloaded.settings.dwellControlMinSeconds, 15.0);
+	QCOMPARE_EQ(reloaded.settings.dwellControlMaxHoldSeconds, 90.0);
+	QCOMPARE_EQ(reloaded.settings.dwellControlHeadwayFraction, 0.75);
+	QCOMPARE_EQ(reloaded.settings.dwellControlLateThresholdSeconds, 45.0);
 }
 
 // The dwell settings are written when the scene sets them and left out otherwise, so that existing files stay as they are.

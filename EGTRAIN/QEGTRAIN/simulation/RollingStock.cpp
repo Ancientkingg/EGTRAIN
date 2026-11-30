@@ -101,7 +101,9 @@ double passengerOccupancyRatio(int passengers, int capacity) {
 // Function to compute dwell times based on the interaction with passengers
 // By default the dwell time is computed based on the microscopic dwell time model by Fernandez et al. (2007) which extends the model by Gibson et al. (1989)
 // The dwell is 0 when nobody boards or alights, so the planned dwell of the stop applies.
-double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7) {
+double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7, double boardingWindow, int* places) {
+	if (places)
+		*places = 0;
 	if (N_BoardPax <= 0 && N_AlightPax <= 0)
 		return 0.0;
 
@@ -114,7 +116,7 @@ double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_Aligh
 		delta1 = 1;
 
 	// delta 3 measures the degree of congestion on board of the train. It becomes 1 if the onboard occupancy rate is larger than the on-board crowding threshold (0.7 by default)
-	double OnboardOccupancyrate = passengerOccupancyRatio(this->Current_OnBoard_Passengers, this->MAX_OnBoard_Passengers);
+	double OnboardOccupancyrate = passengerOccupancyRatio(Current_OnBoard_Passengers + (places ? N_BoardPax : 0), MAX_OnBoard_Passengers);
 
 	if (OnboardOccupancyrate > settings.passengerOnboardCrowdingThreshold)
 		delta3 = 1;
@@ -209,6 +211,12 @@ double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_Aligh
 			AlightProcessTime = (*A_Pax_Door) * (beta5 * exp(-beta6 * (*A_Pax_Door))) + beta7 * delta3;
 
 		double Door_a_b_time = BoardProcessTime + AlightProcessTime;
+
+		if (places && *B_Pax_Door > 0) {
+			const double available = boardingWindow - beta0 - beta1 * delta1 - AlightProcessTime - beta3 * delta1 - beta4 * delta2;
+			if (available >= 0.0)
+				*places += beta2 > 0 ? static_cast<int>(min<double>(*B_Pax_Door, floor(available / beta2))) : *B_Pax_Door;
+		}
 
 		Door_alight_board_time.push_back(Door_a_b_time);
 		B_Pax_Door++; // Advancing the iterator over the boarding doors of one element

@@ -750,6 +750,16 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["end_of_authority_margin_m"] = scene.settings.endOfAuthorityMarginM;
 	if (!scene.settings.virtualCouplingServices.empty())
 		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
+	if (scene.settings.dwellControl)
+		settings["dwell_control"] = true;
+	if (scene.settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds)
+		settings["dwell_control_min_s"] = scene.settings.dwellControlMinSeconds;
+	if (scene.settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds)
+		settings["dwell_control_max_hold_s"] = scene.settings.dwellControlMaxHoldSeconds;
+	if (scene.settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction)
+		settings["dwell_control_headway_fraction"] = scene.settings.dwellControlHeadwayFraction;
+	if (scene.settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds)
+		settings["dwell_control_late_threshold_s"] = scene.settings.dwellControlLateThresholdSeconds;
 	if (!settings.empty())
 		metadata["simulation_settings"] = settings;
 	if (!scene.importReport.empty()) {

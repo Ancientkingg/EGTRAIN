@@ -125,6 +125,8 @@ private slots:
 	void editsPlatformCapacityLimit();
 	void editsPassengerHistory();
 	void editsConnectionHolding();
+	/// Edits the dwell control settings of a case.
+	void editsDwellControl();
 };
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
@@ -486,6 +488,38 @@ void TestCaseSettingsPanel::editsConnectionHolding() {
 	typeAndLeave(f.panel.nameEdit(), "Renamed");
 	QVERIFY(f.document.model().settings.connectionHolding);
 	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
+}
+
+// Dwell control defaults off with its parameter defaults, edits as Undo steps and survives unrelated edits.
+void TestCaseSettingsPanel::editsDwellControl() {
+	SceneModel scene = caseScene("Case D", "08:00:00");
+	CaseFixture f(scene);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseDwellControlGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Dwell control");
+	QCOMPARE(group->title(), "Dwell control");
+	QVERIFY(group->isAncestorOf(f.panel.dwellControlCheck()));
+	QVERIFY(!f.panel.dwellControlCheck()->isChecked());
+	QCOMPARE_EQ(f.panel.dwellControlMinEdit()->value(), kDefaultDwellControlMinSeconds);
+	QCOMPARE_EQ(f.panel.dwellControlMaxHoldEdit()->value(), kDefaultDwellControlMaxHoldSeconds);
+	QCOMPARE_EQ(f.panel.dwellControlHeadwayFractionEdit()->value(), kDefaultDwellControlHeadwayFraction);
+	QCOMPARE_EQ(f.panel.dwellControlLateThresholdEdit()->value(), kDefaultDwellControlLateThresholdSeconds);
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellControlCheck()->setChecked(true);
+	QVERIFY(f.document.model().settings.dwellControl);
+	f.panel.dwellControlMinEdit()->setValue(15.0);
+	f.panel.dwellControlMaxHoldEdit()->setValue(90.0);
+	f.panel.dwellControlHeadwayFractionEdit()->setValue(0.75);
+	f.panel.dwellControlLateThresholdEdit()->setValue(45.0);
+	QCOMPARE(f.document.revision(), revision + 5);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMinSeconds, 15.0);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMaxHoldSeconds, 90.0);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlHeadwayFraction, 0.75);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlLateThresholdSeconds, 45.0);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QVERIFY(f.document.model().settings.dwellControl);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMinSeconds, 15.0);
 }
 
 void TestCaseSettingsPanel::namesFields() {
