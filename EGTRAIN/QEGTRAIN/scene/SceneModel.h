@@ -470,9 +470,18 @@ enum class IncidentType {
 	SignalFailure,	///< A signal or section fails; the scene file and the legacy file spell it "signal_failure".
 	TrainBreakdown, ///< A train breaks down; the scene file and the legacy file spell it "train_breakdown".
 	TrackClosure,	///< One or more sections, or the track between two nodes, are closed; the scene file spells it "track_closure".
+	/// A maximum speed on one or more sections, or on the track between two nodes, for a period; the scene file spells it
+	/// "speed_restriction". Legacy files have no such incident.
+	SpeedRestriction,
 };
 
-/// The spelling of an incident type in scene files: "signal_failure", "train_breakdown" or "track_closure".
+/// True for the types that apply to sections or to the track between two nodes, instead of to a target: track_closure and
+/// speed_restriction.
+constexpr bool isTrackIncident(IncidentType type) {
+	return type == IncidentType::TrackClosure || type == IncidentType::SpeedRestriction;
+}
+
+/// The spelling of an incident type in scene files: "signal_failure", "train_breakdown", "track_closure" or "speed_restriction".
 const char* incidentTypeName(IncidentType type);
 
 /// Reads the spelling of an incident type into type. False, with type unchanged, for any other text.
@@ -482,7 +491,8 @@ bool incidentTypeFromName(const std::string& name, IncidentType& type);
 struct SceneIncident {
 	std::string id;									 ///< Unique id of the incident.
 	IncidentType type = IncidentType::SignalFailure; ///< The kind of incident.
-	/// A signal id or section reference for a signal failure, a service id for a breakdown. Empty for a track closure.
+	/// A signal id or section reference for a signal failure, a service id for a breakdown. Empty for a track closure and a
+	/// speed restriction.
 	std::string target;
 	double startSeconds = 0.0; ///< Start in seconds after the base time.
 	/// End in seconds after the base time; the incident lasts from startSeconds up to it.
@@ -497,16 +507,21 @@ struct SceneIncident {
 	double reducedSpeedKmh = 0.0;
 	bool terminateAtDestination = false; ///< True when the train is to end its run at its route end.
 	bool hasEndSeconds = false;			 ///< True when end_seconds is given. A nonzero endSeconds also counts as an end.
-	/// Section references closed by a track closure ("sections"). Empty when the closure uses fromNodeId and toNodeId.
+	/// Section references closed by a track closure or restricted by a speed restriction ("sections"). Empty when the incident
+	/// uses fromNodeId and toNodeId.
 	std::vector<std::string> sections = {};
-	/// Start node id of a track closure between two nodes ("from_node"). Empty when the closure lists sections directly.
+	/// Start node id of a track closure or speed restriction between two nodes ("from_node"). Empty when the incident lists
+	/// sections directly.
 	std::string fromNodeId = {};
-	/// End node id of a track closure between two nodes ("to_node"). Empty when the closure lists sections directly.
+	/// End node id of a track closure or speed restriction between two nodes ("to_node"). Empty when the incident lists
+	/// sections directly.
 	std::string toNodeId = {};
 	/// Where a breakdown ends the run of the train: empty when it does not, kEndAtNextStation for the next station where the train
 	/// calls after the start of the breakdown, or otherwise the id of a station on its route. The train runs there, stops and
 	/// stays on its track until endSeconds, or to the end of the run without an end, and then leaves the network.
 	std::string endAtStation{};
+	/// The maximum speed in km/h of a speed restriction ("max_speed_kmh"); not set for the other types.
+	std::optional<double> maxSpeedKmh{};
 };
 
 /// The value of end_at_station that ends the run of the train at the next station where it calls after the breakdown starts.

@@ -222,11 +222,9 @@ namespace {
 // One line of the run details for an incident, such as "Incident i1: train breakdown of svc.a #2, from 100 s, no end,
 // reduced speed 40 km/h".
 QString incidentLine(const SceneIncident& incident) {
-	const QString type = incident.type == IncidentType::SignalFailure ? QStringLiteral("signal failure")
-		: incident.type == IncidentType::TrackClosure				  ? QStringLiteral("track closure")
-																	  : QStringLiteral("train breakdown");
+	const QString type = QString::fromLatin1(incidentTypeName(incident.type)).replace('_', ' ');
 	QString target;
-	if (incident.type == IncidentType::TrackClosure) {
+	if (isTrackIncident(incident.type)) {
 		if (!incident.sections.empty()) {
 			QStringList items;
 			for (const std::string& section : incident.sections)
@@ -247,6 +245,8 @@ QString incidentLine(const SceneIncident& incident) {
 		+ (incident.hasEndSeconds || incident.endSeconds != 0.0
 				? QStringLiteral("%1 to %2 s").arg(start, QString::number(incident.endSeconds, 'g', 12))
 				: QStringLiteral("from %1 s, no end").arg(start));
+	if (incident.maxSpeedKmh)
+		line += QStringLiteral(", maximum speed %1 km/h").arg(QString::number(*incident.maxSpeedKmh, 'g', 12));
 	if (incident.hasReducedSpeed)
 		line += QStringLiteral(", reduced speed %1 km/h").arg(QString::number(incident.reducedSpeedKmh, 'g', 12));
 	if (incident.terminateAtDestination)

@@ -263,6 +263,7 @@ private slots:
 	void choicesNameRepeatedTexts();
 	void editsTrackClosure();
 	void trackClosureScopeDerivedPerIncident();
+	void editsSpeedRestriction();
 	void fieldsGrowInFormOfMacOs();
 	void endsRunAtStation();
 };
@@ -334,10 +335,11 @@ void TestIncidentPanel::namesTypes() {
 	IncidentPanel& panel = f.panel;
 	QComboBox* type = panel.typeCombo();
 	// The types are shown by name, with the type of the file as data.
-	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown", "Track closure"}));
+	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown", "Track closure", "Speed restriction"}));
 	QCOMPARE(type->itemData(0).toString(), "signal_failure");
 	QCOMPARE(type->itemData(1).toString(), "train_breakdown");
 	QCOMPARE(type->itemData(2).toString(), "track_closure");
+	QCOMPARE(type->itemData(3).toString(), "speed_restriction");
 	QCOMPARE(type->currentText(), "Signal failure");
 	const nlohmann::json before = encodeScenarios(document.model());
 	type->setCurrentIndex(type->findText("Train breakdown"));
@@ -1577,6 +1579,57 @@ void TestIncidentPanel::editsTrackClosure() {
 	QVERIFY(inc.sections.empty());
 	QVERIFY(inc.fromNodeId.empty());
 	QVERIFY(inc.toNodeId.empty());
+}
+
+// A speed restriction takes the track of a track closure and a maximum speed, 40 km/h to start from, in the speed field.
+void TestIncidentPanel::editsSpeedRestriction() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}};
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	panel.listWidget()->setCurrentRow(0);
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("speed_restriction"));
+	const SceneIncident& inc = f.document.model().scenarios[0].incidents[0];
+	QCOMPARE(inc.type, IncidentType::SpeedRestriction);
+	QVERIFY(inc.target.empty());
+	QVERIFY(inc.maxSpeedKmh.has_value());
+	QCOMPARE(*inc.maxSpeedKmh, 40.0);
+	QVERIFY(!panel.targetCombo()->isEnabled());
+	QVERIFY(panel.closureScopeCombo()->isEnabled());
+	QCOMPARE(panel.hasReducedSpeedCheck()->text(), QStringLiteral("Maximum speed"));
+	QVERIFY(panel.hasReducedSpeedCheck()->isChecked());
+	QVERIFY(!panel.hasReducedSpeedCheck()->isEnabled());
+	QVERIFY(panel.reducedSpeedKmhEdit()->isEnabled());
+	QCOMPARE_EQ(panel.reducedSpeedKmhEdit()->value(), 40.0);
+
+	panel.reducedSpeedKmhEdit()->setValue(60.0);
+	panel.commitReducedSpeed();
+	QCOMPARE(*inc.maxSpeedKmh, 60.0);
+	QVERIFY(!inc.hasReducedSpeed);
+	const int added = panel.closureSectionAddCombo()->findData(QStringLiteral("@blk1@"));
+	QVERIFY(added > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(added);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@"}));
+	QVERIFY(panel.closureSummaryLabel()->text().startsWith(QStringLiteral("Restricts 1 section")));
+
+	// A maximum speed that is missing or not valid takes the one shown when it is confirmed, also the default.
+	for (const std::optional<double> stored : {std::optional<double>(), std::optional<double>(0.0)}) {
+		f.document.edit(SceneDocument::Scenarios, "Break the maximum speed", [&stored](SceneModel& model) { model.scenarios[0].incidents[0].maxSpeedKmh = stored; });
+		panel.refresh();
+		panel.commitReducedSpeed();
+		QVERIFY(inc.maxSpeedKmh.has_value());
+		QCOMPARE(*inc.maxSpeedKmh, panel.reducedSpeedKmhEdit()->value());
+	}
+
+	// Another type drops the maximum speed.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("track_closure"));
+	QCOMPARE(inc.type, IncidentType::TrackClosure);
+	QVERIFY(!inc.maxSpeedKmh.has_value());
+	QCOMPARE(panel.hasReducedSpeedCheck()->text(), QStringLiteral("Reduced speed"));
 }
 
 void TestIncidentPanel::trackClosureScopeDerivedPerIncident() {

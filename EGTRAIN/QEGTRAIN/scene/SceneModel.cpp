@@ -674,6 +674,8 @@ const char* incidentTypeName(IncidentType type) {
 			return "signal_failure";
 		case IncidentType::TrainBreakdown:
 			return "train_breakdown";
+		case IncidentType::SpeedRestriction:
+			return "speed_restriction";
 		case IncidentType::TrackClosure:
 			return "track_closure";
 	}
@@ -685,6 +687,8 @@ bool incidentTypeFromName(const std::string& name, IncidentType& type) {
 		type = IncidentType::SignalFailure;
 	else if (name == "train_breakdown")
 		type = IncidentType::TrainBreakdown;
+	else if (name == "speed_restriction")
+		type = IncidentType::SpeedRestriction;
 	else if (name == "track_closure")
 		type = IncidentType::TrackClosure;
 	else

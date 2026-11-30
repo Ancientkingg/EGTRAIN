@@ -123,6 +123,7 @@ private slots:
 	void noTrainsGiveNoTrainRows();
 	void wrappedTextFitsRail();
 	void closedTrackRowShowsWhenActive();
+	void speedRestrictionRowShowsWhenActive();
 };
 
 void TestNetworkLegend::startsExpanded() {
@@ -731,6 +732,27 @@ void TestNetworkLegend::closedTrackRowShowsWhenActive() {
 	const QImage image = swatch->grab().toImage();
 	const TrackOverlayVisual visual = trackOverlayVisual(TrackOverlayStyle::TrackClosure);
 	QVERIFY(containsColor(image, visual.primary));
+}
+
+// The speed restriction row follows the closed track row, with a swatch in its own colour.
+void TestNetworkLegend::speedRestrictionRowShowsWhenActive() {
+	NetworkLegendWidget legend;
+	NetworkLegendContent content = caseContent();
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains("Speed restriction"));
+
+	content.hasClosedTrack = true;
+	content.hasSpeedRestriction = true;
+	legend.setCaseContent(content);
+	legend.show();
+	QApplication::processEvents();
+	const int row = legend.entryLabels().indexOf("Speed restriction");
+	QCOMPARE(row, legend.entryLabels().indexOf("Closed track") + 1);
+	QCOMPARE(legend.entries().at(row).kind, NetworkLegendEntryKind::TrackOverlay);
+	QCOMPARE(legend.entries().at(row).overlayStyle, TrackOverlayStyle::SpeedRestriction);
+	auto* swatch = legend.findChild<QWidget*>(QString("mapKeySwatch%1").arg(row));
+	QVERIFY(swatch != nullptr);
+	QVERIFY(containsColor(swatch->grab().toImage(), trackOverlayVisual(TrackOverlayStyle::SpeedRestriction).primary));
 }
 
 QTEST_MAIN(TestNetworkLegend)

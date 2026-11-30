@@ -307,7 +307,31 @@ types on load, so a `track_closure` incident needs no schema version bump
 with `end_at_station`). Legacy export
 writes each plain closed section of a track closure as a `signal_failure` row
 in `Incidents.txt` with a `scene.export.compatibility` warning, skipping
-compound switch sections. Passenger journeys and legs are built in memory, including journeys
+compound switch sections. A speed restriction (`type` `"speed_restriction"`)
+takes the `sections` or `from_node`/`to_node` of a track closure, resolved and
+widened the same way, a `max_speed_kmh` above 0 and a bounded period whose
+start lies before the end of the run. The builder gives each route copy of a
+restricted section a `RouteSpeedRestriction` (`Route::speedRestrictions`) with
+its entry and exit in metres along the route, the period and the limit in m/s.
+From its start up to its end, every train keeps to the lower of the line speed
+and the limit from where its head enters the section to where its tail leaves
+it: the braking target of the last arc before the section takes the limit
+(`Train::arcEndTargetSpeed`), and the speed limit of each step does as well
+(`Train::speedRestrictionLimit`), which records the restriction as a direct
+incident of the train when it lowers its speed. A restriction is not foreseen
+before it starts; a train that cannot brake to the limit before the section
+enters it faster and brakes at its service rate until it reaches the limit.
+The limit is not scaled by the service performance of the run. For the
+passenger prediction, `liveTrainProgress` gives every run still to make that
+crosses a restriction a `RestrictionPassage`: when the head reaches the
+stretch and the tail leaves it, counted from the start of the run, and the
+seconds the restriction adds. `predictTrainState` adds those seconds to the
+run only when the train, on its predicted times, passes the stretch while the
+restriction is in effect, and the train is then slowed; otherwise the
+restriction changes nothing. Releases up to 1.1 refuse the type on
+load, so it needs no schema version bump either. Legacy export skips a speed
+restriction with a `scene.export.compatibility` warning, as legacy files have
+no temporary speed restriction. Passenger journeys and legs are built in memory, including journeys
 with no legs, and their actual planned times are sampled from the canonical
 windows using the existing random-number behavior. Platform stopping lists are
 populated from the resolved occurrence stops without invoking the

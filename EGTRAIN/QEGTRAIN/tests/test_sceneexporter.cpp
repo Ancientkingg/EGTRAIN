@@ -150,6 +150,7 @@ private slots:
 	void warnsWhenExportFolderFlushFails_data();
 	void warnsWhenExportFolderFlushFails();
 	void exportsTrackClosureAsSignalFailures();
+	void skipsSpeedRestrictionWithWarning();
 };
 
 // The minimal fixture scene does not export.
@@ -1480,9 +1481,8 @@ void TestSceneExporter::warnsWhenExportFolderFlushFails() {
 	QVERIFY(!fs::exists(out / "Routes" / "Route1.txt"));
 }
 
-void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
-	TempDir sceneDir, outDir;
-	fs::path scene(sceneDir.dir);
+// A scene on two tracks with a switch section between them and route0 over all of it, whose baseline scenario has the incident.
+static void writeTrackIncidentScene(const fs::path& scene, const std::string& incident) {
 	std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Track Closure Export"})" << "\n";
 	std::ofstream(scene / "infrastructure.json")
 		<< R"({"tracks":[{"id":"B0"},{"id":"B1"}],"nodes":[{"id":"n0","track":"B0","x_km":0,"y_km":0},{"id":"n1","track":"B0","x_km":1,"y_km":0},{"id":"n2","track":"B0","x_km":2,"y_km":0},{"id":"m0","track":"B1","x_km":3,"y_km":1},{"id":"m1","track":"B1","x_km":4,"y_km":1}],"arcs":[{"id":"a0","track":"B0","from":"n0","to":"n1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a1","track":"B0","from":"n1","to":"n2","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a2","track":"B1","from":"m0","to":"m1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20}],"blocks":[{"id":"b0","track":"B0","length_km":1},{"id":"b1","track":"B0","length_km":1},{"id":"b2","track":"B1","length_km":1}],"connections":[{"id":"sw","from":"n2","to":"m0"}]})"
@@ -1498,8 +1498,13 @@ void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
 		<< R"({"services":[{"id":"svc1","composition":"c1","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
 		<< "\n";
 	std::ofstream(scene / "scenarios.json")
-		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[{"id":"close-1","type":"track_closure","sections":["b0","b1","@b1@-2.000000/@b2@-3.000000"],"start_seconds":300,"end_seconds":900}]}]})"
-		<< "\n";
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[)" << incident << "]}]}\n";
+}
+
+void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
+	TempDir sceneDir, outDir;
+	writeTrackIncidentScene(sceneDir.dir,
+		R"({"id":"close-1","type":"track_closure","sections":["b0","b1","@b1@-2.000000/@b2@-3.000000"],"start_seconds":300,"end_seconds":900})");
 
 	const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
 	printErrors(res.diagnostics, "Track closure export");
@@ -1513,6 +1518,28 @@ void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
 		if (!line.empty())
 			lines.push_back(line);
 	QCOMPARE(lines, std::vector<std::string>({"signal_failure\t0-B0\t300\t900", "signal_failure\t1-B0\t300\t900"}));
+}
+
+// Legacy files have no temporary speed restriction: the export leaves it out of Incidents.txt and says so.
+void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
+	TempDir sceneDir, outDir;
+	writeTrackIncidentScene(sceneDir.dir,
+		R"({"id":"slow-1","type":"speed_restriction","sections":["b0"],"start_seconds":300,"end_seconds":900,"max_speed_kmh":40})");
+
+	const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+	printErrors(res.diagnostics, "Speed restriction export");
+	QVERIFY(res.success());
+	const auto warning = std::find_if(res.diagnostics.begin(), res.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.export.compatibility" && diagnostic.severity == SceneSeverity::Warning;
+	});
+	QVERIFY(warning != res.diagnostics.end());
+	QCOMPARE(warning->message,
+		std::string("Speed restriction slow-1 was skipped because legacy files have no temporary speed restriction"));
+	std::ifstream inf(fs::path(outDir.dir) / "Incidents.txt");
+	std::string line;
+	while (inf.good() && line.empty() && std::getline(inf, line)) {
+	}
+	QVERIFY2(line.empty(), line.c_str());
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

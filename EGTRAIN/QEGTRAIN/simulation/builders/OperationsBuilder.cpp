@@ -645,6 +645,14 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence, bool hasReducedSpeed, bool hasEnd,
 	const std::unordered_map<std::string, int>& repeatCounts, std::vector<SceneDiagnostic>& diagnostics) {
 	bool valid = true;
+	const bool restriction = incident.type == IncidentType::SpeedRestriction;
+	if (restriction ? !incident.maxSpeedKmh || !nativeFinite(*incident.maxSpeedKmh) || *incident.maxSpeedKmh <= 0.0
+					: incident.maxSpeedKmh.has_value()) {
+		addNativeDiagnostic(diagnostics, "scene.native.incident.speed",
+			restriction ? "A speed restriction needs a maximum speed above 0" : "Only a speed restriction has a maximum speed",
+			"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].max_speed_kmh");
+		valid = false;
+	}
 	if (!nativeFinite(incident.startSeconds) || incident.startSeconds < 0.0) {
 		addNativeDiagnostic(diagnostics, "scene.native.incident.time",
 			"Incident start must be 0 or more", "scenarios.json", "incident",
@@ -667,11 +675,12 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 				"incidents[" + incident.id + "].end_seconds");
 			valid = false;
 		}
-	} else if (incident.type == IncidentType::TrackClosure) {
+	} else if (isTrackIncident(incident.type)) {
 		if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
 			|| !incident.endAtStation.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
-				"A track closure cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
+				std::string(restriction ? "A speed restriction" : "A track closure")
+					+ " cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
 				"scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "]");
 			valid = false;
@@ -679,7 +688,7 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 		if (!hasEnd || !nativeFinite(incident.endSeconds)
 			|| incident.endSeconds <= incident.startSeconds) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.time",
-				"Track closure needs an end after its start", "scenarios.json", "incident", incident.id,
+				std::string(restriction ? "Speed restriction" : "Track closure") + " needs an end after its start", "scenarios.json", "incident", incident.id,
 				"incidents[" + incident.id + "].end_seconds");
 			valid = false;
 		}
@@ -761,15 +770,16 @@ bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, con
 	return valid;
 }
 
-// Adds to sectionIds the runtime sections a track closure closes (resolveClosedTrackSections: its listed sections or the
-// unique path between its nodes, and the switch sections over its blocks). False, with a diagnostic, when the closure
-// cannot be resolved to built runtime sections.
+// Adds to sectionIds the runtime sections a track closure closes, or a speed restriction restricts (resolveClosedTrackSections:
+// its listed sections or the unique path between its nodes, and the switch sections over its blocks). False, with a
+// diagnostic, when the incident cannot be resolved to built runtime sections.
 bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
 	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
+	const std::string kind = incident.type == IncidentType::SpeedRestriction ? "Speed restriction" : "Track closure";
 	const SceneTrackClosureResolution resolution = resolveClosedTrackSections(scene, sectionInventory, incident);
 	if (resolution.status != SceneTrackClosureStatus::Resolved) {
 		addNativeDiagnostic(diagnostics, "scene.native.incident.target",
-			"Track closure sections could not be resolved", "scenarios.json", "incident", incident.id,
+			kind + " sections could not be resolved", "scenarios.json", "incident", incident.id,
 			"incidents[" + incident.id + "]", resolution.failedReference);
 		return false;
 	}
@@ -780,7 +790,7 @@ bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, con
 			sectionIds.push_back(run.infra.sections[sectionIndex].ID);
 		} else {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.target",
-				"Track closure section matches no built section", "scenarios.json", "incident", incident.id,
+				kind + " section matches no built section", "scenarios.json", "incident", incident.id,
 				"incidents[" + incident.id + "].sections", resolvedId);
 			valid = false;
 		}
@@ -1410,6 +1420,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			SimulationIncident runtimeIncident;
 			runtimeIncident.id = incident.id;
 			runtimeIncident.type = incident.type;
+			runtimeIncident.maxSpeedKmh = incident.maxSpeedKmh.value_or(0.0);
 			runtimeIncident.target = incident.target;
 			runtimeIncident.hasOccurrence = hasOccurrence;
 			runtimeIncident.occurrence = incident.occurrence;
@@ -1424,7 +1435,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			if (incident.type == IncidentType::SignalFailure) {
 				if (!nativeSignalFailureSection(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
-			} else if (incident.type == IncidentType::TrackClosure) {
+			} else if (isTrackIncident(incident.type)) {
 				if (!nativeTrackClosureSections(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
 			} else if (service == serviceById.end()) {
@@ -1587,6 +1598,21 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.platformIndex.build(run.platforms);
 	run.passengerIndex.build(run.passengers);
 	run.incidents = std::move(stagedIncidents);
+	// Each speed restriction applies to the copies of its sections on every route.
+	for (Route& route : run.infra.routes) {
+		route.speedRestrictions.clear();
+		for (std::size_t index = 0; index < run.incidents.size(); ++index) {
+			const SimulationIncident& incident = run.incidents[index];
+			if (incident.type != IncidentType::SpeedRestriction)
+				continue;
+			for (int section = 0; section < route.N_Block_Sections; ++section) {
+				const Section& copy = route.sequence_of_block_sections[static_cast<std::size_t>(section)];
+				if (std::find(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end(), copy.ID) != incident.resolvedSectionIDs.end())
+					route.speedRestrictions.push_back({index, section, copy.start_node.X * 1000, copy.end_node.X * 1000, incident.startSeconds,
+						incident.endSeconds, incident.maxSpeedKmh / 3.6});
+			}
+		}
+	}
 	run.measures = std::move(stagedMeasures);
 	run.nextMeasure = 0;
 	run.appliedMeasures.clear();

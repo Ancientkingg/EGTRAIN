@@ -5,6 +5,7 @@
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/RollingStock.h"
+#include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
 
 #include <QTest>
@@ -813,6 +814,9 @@ private slots:
 	void trainWithoutSpeedCapIsNotLimited();
 	void capThatEndsBeforeTheTrainSetsOffDoesNotDelayIt();
 	void capThatLastsLongerTakesOver();
+	void speedRestrictionAheadLimitsTheTrain();
+	void speedRestrictionThatEndsBeforeTheTrainPassesDoesNotDelayIt();
+	void speedRestrictionThatStartsBeforeTheTrainPassesDelaysIt();
 	void runsPassOverStopsOffTheRoute();
 	void departureDelayCountsOnceTheTrainLeft();
 	void timeMadeUpAtAStopCounts();
@@ -2711,4 +2715,172 @@ void TestPassengerJourneys::heldPassengerSwitchWithWalkDoesNotOverlapHeldTime() 
 }
 
 QTEST_APPLESS_MAIN(TestPassengerJourneys)
+// A speed restriction of 20 m/s on the section from 1 to 3 km of the route of S-1 makes the run from its second stop to its third
+// 100 s instead of the planned 70 s when S-1 passes the section while it is in effect: S-1 leaves its second stop at 230 s and
+// would leave the section at 296.7 s. S-1 runs at 500 m at 150 s. A restriction that it passes outside its period, that the
+// tail of the train has left or that lies past the stop where its run ends does not slow it.
+void TestPassengerJourneys::speedRestrictionAheadLimitsTheTrain() {
+	LimitedRun limited(false);
+	limited.runAt500Metres();
+	RouteSpeedRestriction restriction;
+	restriction.entryM = 1000.0;
+	restriction.exitM = 3000.0;
+	restriction.startSeconds = 0.0;
+	restriction.endSeconds = 1000.0;
+	restriction.speedMs = 20.0;
+	std::vector<RouteSpeedRestriction>& restrictions = limited.run.infra.routes[0].speedRestrictions;
+	restrictions = {restriction};
+	const passenger_routing::TrainTimetable timetable{{{0, 0, 100.0, 130.0}, {1, 0, 200.0, 230.0}, {2, 0, 300.0, -1.0}}};
+	const auto arrivalAtThird = [&limited, &timetable] {
+		return liveTrainState(limited.run, limited.train(), timetable, 1, 151).arrival(timetable, 2);
+	};
+
+	const passenger_routing::TrainProgress progress = liveTrainProgress(limited.run, limited.train(), 1, 151);
+	QVERIFY(!progress.limited);
+	QVERIFY(progress.limits.empty());
+	QCOMPARE(progress.passages.size(), std::size_t(1));
+	QCOMPARE(progress.passages[0].from, std::size_t(1));
+	QVERIFY(!progress.passages[0].current);
+	QCOMPARE(progress.passages[0].reaches, 0.0);
+	QCOMPARE(progress.passages[0].clears, 2000.0 / 30.0);
+	QCOMPARE(progress.passages[0].lostSeconds, 2000.0 / 20.0 - 2000.0 / 30.0);
+	const passenger_routing::TrainState state = liveTrainState(limited.run, limited.train(), timetable, 1, 151);
+	QVERIFY(state.slowed);
+	QCOMPARE(state.arrival(timetable, 1), 200.0);
+	QCOMPARE(state.arrival(timetable, 2), 330.0);
+
+	// Starting before S-1 leaves the section, at 220 s or at 290 s, the restriction delays it; starting at 300 s or ending at
+	// 225 s, before S-1 sets off, it does not.
+	restrictions[0].startSeconds = 220.0;
+	QCOMPARE(arrivalAtThird(), 330.0);
+	restrictions[0].startSeconds = 290.0;
+	QCOMPARE(arrivalAtThird(), 330.0);
+	restrictions[0].startSeconds = 300.0;
+	QCOMPARE(arrivalAtThird(), 300.0);
+	QVERIFY(!liveTrainState(limited.run, limited.train(), timetable, 1, 151).slowed);
+	restrictions[0].startSeconds = 0.0;
+	restrictions[0].endSeconds = 225.0;
+	QCOMPARE(arrivalAtThird(), 300.0);
+	QVERIFY(!liveTrainState(limited.run, limited.train(), timetable, 1, 151).slowed);
+	restrictions[0].endSeconds = 1000.0;
+
+	// The run of S-1 ends at its second stop: it never runs on to the section.
+	limited.train().runEndStop = 1;
+	QVERIFY(liveTrainProgress(limited.run, limited.train(), 1, 151).passages.empty());
+	QVERIFY(!liveTrainState(limited.run, limited.train(), timetable, 1, 151).slowed);
+	limited.train().runEndStop = -1;
+
+	restrictions[0].entryM = 0.0;
+	restrictions[0].exitM = 400.0;
+	QVERIFY(liveTrainProgress(limited.run, limited.train(), 1, 151).passages.empty());
+	QVERIFY(!liveTrainState(limited.run, limited.train(), timetable, 1, 151).slowed);
+}
+
+namespace {
+// T-1 on a route of 20 km at 20 m/s from A, at 0 km, to B, at 20 km, planned to leave A at departure and to reach B 1000 s later,
+// with a speed restriction of 5 m/s from 15 to 20 km from start to end. Under the restriction the run takes 1750 s.
+struct RestrictedLine {
+	SimulationRun run;
+
+	RestrictedLine(double departure, double start, double end) {
+		Section section;
+		Arc arc;
+		arc.startNode.X = 0.0;
+		arc.endNode.X = 20.0;
+		arc.speedLimit = 20.0;
+		section.arcs_in_signalling_block_section.push_back(arc);
+		section.total_arcs = 1;
+		Route route;
+		route.sequence_of_block_sections.push_back(section);
+		route.N_Block_Sections = 1;
+		RouteSpeedRestriction restriction;
+		restriction.entryM = 15000.0;
+		restriction.exitM = 20000.0;
+		restriction.startSeconds = start;
+		restriction.endSeconds = end;
+		restriction.speedMs = 5.0;
+		route.speedRestrictions.push_back(restriction);
+		run.infra.routes.push_back(route);
+		run.infra.numRoutes = 1;
+		Train train;
+		train.trainDescription = "T-1";
+		train.indexOfRoute = 0;
+		train.max_train_speed = 50.0;
+		train.numStations = 2;
+		train.Stations.resize(2);
+		for (int stop = 0; stop < 2; ++stop) {
+			train.Stations[static_cast<std::size_t>(stop)].X = 20.0 * stop;
+			train.Stations[static_cast<std::size_t>(stop)].StepStopped = 0;
+			train.stationBlockSection[stop] = 0;
+			train.StationArrivals[stop] = -1;
+		}
+		train.ScheduledArrivals[0] = -1;
+		train.ScheduledDepartures[0] = departure;
+		train.ScheduledArrivals[1] = departure + 1000.0;
+		train.ScheduledDepartures[1] = -1;
+		train.StoppedForServiceStop = false;
+		train.OutOfSimulation = false;
+		run.trains.push_back(train);
+		run.numTrains = 1;
+	}
+
+	Train& train() { return run.trains.front(); }
+
+	// T-1 stands at A, ready to leave at its planned departure.
+	void standAtA() {
+		train().Stations[0].StepStopped = 1;
+		train().StationArrivals[0] = 0.0;
+		train().StoppedForServiceStop = true;
+	}
+
+	// T-1 left A at 0 s and runs with its head at 6 km at the step before elapsed.
+	void runAt6Km(int elapsed) {
+		train().Stations[0].StepStopped = 10;
+		train().StationArrivals[0] = 0.0;
+		train().StationDepartures[0] = 0.0;
+		train().CanEnter = true;
+		train().earliestActiveTrajectoryIndex = 0;
+		train().instant_spatial_position.assign(static_cast<std::size_t>(elapsed), 0.0);
+		train().instant_spatial_position[static_cast<std::size_t>(elapsed - 1)] = 6000.0;
+	}
+};
+} // namespace
+
+// A restriction from 0 s to 500 s on 15 to 20 km: T-1 leaves A at 400 s and reaches 15 km at 1150 s, after it has ended, so it is
+// predicted on time at B at 1400 s and is not slowed.
+void TestPassengerJourneys::speedRestrictionThatEndsBeforeTheTrainPassesDoesNotDelayIt() {
+	RestrictedLine line(400.0, 0.0, 500.0);
+	line.standAtA();
+	const passenger_routing::TrainTimetable timetable{{{0, 0, -1.0, 400.0}, {1, 0, 1400.0, -1.0}}};
+	const passenger_routing::TrainProgress progress = liveTrainProgress(line.run, line.train(), 0, 400);
+	QCOMPARE(progress.passages.size(), std::size_t(1));
+	QCOMPARE(progress.passages[0].reaches, 750.0);
+	QCOMPARE(progress.passages[0].lostSeconds, 750.0);
+	const passenger_routing::TrainState state = liveTrainState(line.run, line.train(), timetable, 0, 400);
+	QVERIFY(!state.slowed);
+	QCOMPARE(state.arrival(timetable, 1), 1400.0);
+}
+
+// A restriction from 600 s to 2000 s on 15 to 20 km: T-1 leaves A at 0 s and reaches 15 km at 750 s, while it is in effect, so it
+// is predicted 750 s late at B already before the restriction starts: standing at A at 0 s, and running at 6 km at 300 s.
+void TestPassengerJourneys::speedRestrictionThatStartsBeforeTheTrainPassesDelaysIt() {
+	const passenger_routing::TrainTimetable timetable{{{0, 0, -1.0, 0.0}, {1, 0, 1000.0, -1.0}}};
+	RestrictedLine standing(0.0, 600.0, 2000.0);
+	standing.standAtA();
+	const passenger_routing::TrainState atA = liveTrainState(standing.run, standing.train(), timetable, 0, 0);
+	QVERIFY(atA.slowed);
+	QCOMPARE(atA.arrival(timetable, 1), 1750.0);
+
+	RestrictedLine running(0.0, 600.0, 2000.0);
+	running.runAt6Km(300);
+	const passenger_routing::TrainProgress progress = liveTrainProgress(running.run, running.train(), 1, 300);
+	QCOMPARE(progress.passages.size(), std::size_t(1));
+	QVERIFY(progress.passages[0].current);
+	QCOMPARE(progress.passages[0].setOff, 299.0);
+	QCOMPARE(progress.passages[0].reaches, 450.0);
+	const passenger_routing::TrainState onTheWay = liveTrainState(running.run, running.train(), timetable, 1, 300);
+	QVERIFY(onTheWay.slowed);
+	QCOMPARE(onTheWay.arrival(timetable, 1), 299.0 + 700.0 + 750.0);
+}
+
 #include "test_passengerjourneys.moc"

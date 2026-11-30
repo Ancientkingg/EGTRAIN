@@ -239,7 +239,8 @@ bool haltsAtStop(const Train& train, int stop) {
 	return std::fabs(train.Stations[static_cast<size_t>(stop)].X - train.Start_Node_X) >= kEntryToleranceKm;
 }
 
-vector<double> limitedRunningSeconds(const SimulationRun& run, const Train& train, const vector<double>& positions, double limitMs) {
+vector<double> limitedRunningSeconds(const SimulationRun& run, const Train& train, const vector<double>& positions, double limitMs,
+	const vector<const RouteSpeedRestriction*>& restrictions) {
 	using passenger_routing::limitedStretchSeconds;
 	vector<double> seconds(positions.size(), 0.0);
 	if (positions.empty())
@@ -248,17 +249,32 @@ vector<double> limitedRunningSeconds(const SimulationRun& run, const Train& trai
 	// The stretch from positions.front() up to here is counted, and positions before next are recorded.
 	double counted = positions.front();
 	size_t next = 1;
-	// Counts the stretch from counted up to `to` at speed and records the positions on it.
+	// Counts the stretch from counted up to `to` at speed, each piece under the limit and the restrictions that cover it: a
+	// restriction from the head reaching its section until the tail leaves it.
+	const auto advance = [&](double to, double speed) {
+		while (counted < to) {
+			double until = to;
+			double limit = limitMs;
+			for (const RouteSpeedRestriction* restriction : restrictions) {
+				const double cleared = restriction->exitM + train.train_length;
+				if (counted < restriction->entryM) {
+					until = min(until, restriction->entryM);
+				} else if (counted < cleared) {
+					until = min(until, cleared);
+					limit = min(limit, restriction->speedMs);
+				}
+			}
+			total += limitedStretchSeconds(until - counted, speed, limit);
+			counted = until;
+		}
+	};
+	// Counts the stretch up to `to` at speed and records the positions on it.
 	const auto runTo = [&](double to, double speed) {
 		while (next < positions.size() && positions[next] <= to) {
-			total += limitedStretchSeconds(positions[next] - counted, speed, limitMs);
-			counted = positions[next];
+			advance(positions[next], speed);
 			seconds[next++] = total;
 		}
-		if (to > counted) {
-			total += limitedStretchSeconds(to - counted, speed, limitMs);
-			counted = to;
-		}
+		advance(to, speed);
 	};
 	if (train.indexOfRoute >= 0 && static_cast<size_t>(train.indexOfRoute) < run.infra.routes.size()) {
 		for (const Section& section : run.infra.routes[static_cast<size_t>(train.indexOfRoute)].sequence_of_block_sections)
@@ -351,9 +367,17 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 		return incident != nullptr && incident->hasReducedSpeed && incident->reducedSpeedKmh > 0.0 && std::isfinite(incident->reducedSpeedKmh);
 	};
 	const SimulationIncident* cap = train.OutOfSimulation ? nullptr : Active_Train_Breakdown(run, train.trainDescription, elapsed);
-	if (!isCap(cap))
+	// The speed restrictions on the route of the train that have not ended yet and that its tail has not left.
+	vector<const RouteSpeedRestriction*> restrictions;
+	if (!train.OutOfSimulation && train.indexOfRoute >= 0 && static_cast<size_t>(train.indexOfRoute) < run.infra.routes.size()) {
+		const double from = progress.standing ? position(firstStop) : head;
+		for (const RouteSpeedRestriction& restriction : run.infra.routes[static_cast<size_t>(train.indexOfRoute)].speedRestrictions)
+			if (start + restriction.endSeconds > progress.now && restriction.exitM + train.train_length > from)
+				restrictions.push_back(&restriction);
+	}
+	if (!isCap(cap) && restrictions.empty())
 		return progress;
-	progress.limited = true;
+	progress.limited = isCap(cap);
 	// Where the train sets off from when it does not stand at a stop, then the stops ahead on its route as far as they follow each
 	// other along it.
 	vector<double> positions;
@@ -373,10 +397,11 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 	// The caps that apply now, as (end, limit in m/s), by end. Between two ends the lowest cap of those that still apply limits the
 	// train, as the simulator takes the lowest cap at every step. A cap that starts later is not foreseen.
 	vector<pair<double, double>> caps;
-	for (const SimulationIncident* incident : Active_Train_Breakdowns(run, train.trainDescription, elapsed))
-		if (isCap(incident))
-			caps.emplace_back(incident->hasEndSeconds || incident->endSeconds != 0.0 ? start + incident->endSeconds : passenger_routing::kUnreached,
-				incident->reducedSpeedKmh / 3.6);
+	if (isCap(cap))
+		for (const SimulationIncident* incident : Active_Train_Breakdowns(run, train.trainDescription, elapsed))
+			if (isCap(incident))
+				caps.emplace_back(incident->hasEndSeconds || incident->endSeconds != 0.0 ? start + incident->endSeconds : passenger_routing::kUnreached,
+					incident->reducedSpeedKmh / 3.6);
 	sort(caps.begin(), caps.end());
 	for (size_t c = caps.size(); c-- > 1;)
 		caps[c - 1].second = min(caps[c - 1].second, caps[c].second);
@@ -396,6 +421,40 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 		if (offset > 0 && !ahead.empty() && progress.nextArrival < 0.0 && setOff < period.ends)
 			progress.nextArrival = setOff + seconds[offset];
 		progress.limits.push_back(std::move(period));
+	}
+	// Each restriction on a run still to make, as far as the train serves the stops: when the head reaches the stretch and when the
+	// tail leaves it, counted from the start of the run, and the seconds the restriction adds, all under the cap that applies now.
+	const double capNow = caps.empty() ? passenger_routing::kUnreached : caps.front().second;
+	const int served = servedStopCount(train);
+	for (size_t i = 0; i < ahead.size(); ++i) {
+		if (ahead[i] >= served)
+			break;
+		// The run that ends at stop ahead[i]: from where the train is now, or from the stop before when it follows on the route.
+		const bool current = i == 0;
+		if (current ? offset == 0 : ahead[i] != ahead[i - 1] + 1)
+			continue;
+		const double from = positions[offset + i - 1];
+		const double to = positions[offset + i];
+		for (const RouteSpeedRestriction* restriction : restrictions) {
+			const double entry = max(from, restriction->entryM);
+			const double cleared = min(to, restriction->exitM + train.train_length);
+			if (entry >= cleared)
+				continue;
+			const vector<double> free = limitedRunningSeconds(run, train, {from, entry, cleared, to}, capNow);
+			const vector<double> slowed = limitedRunningSeconds(run, train, {from, to}, capNow, {restriction});
+			passenger_routing::RestrictionPassage passage;
+			passage.from = current ? static_cast<size_t>(next) : static_cast<size_t>(ahead[i - 1]);
+			passage.current = current;
+			passage.setOff = current ? setOff : -1.0;
+			passage.runSeconds = free[3];
+			passage.reaches = free[1];
+			passage.clears = free[2];
+			passage.starts = start + restriction->startSeconds;
+			passage.ends = start + restriction->endSeconds;
+			passage.lostSeconds = slowed[1] - free[3];
+			if (passage.lostSeconds > 0.0)
+				progress.passages.push_back(passage);
+		}
 	}
 	return progress;
 }

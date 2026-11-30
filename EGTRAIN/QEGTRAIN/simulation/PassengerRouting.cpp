@@ -35,6 +35,22 @@ double limitedRun(const TrainProgress& progress, std::size_t from, double leave)
 	return -1.0;
 }
 
+// The seconds that the speed restrictions of progress add to a run that starts at leave: the current run, or the run from stop
+// `from`. runSeconds becomes the running time of the run without them, and setOff when the current run starts.
+double restrictionLoss(const TrainProgress& progress, bool current, std::size_t from, double leave, double& runSeconds, double& setOff) {
+	double lost = 0.0;
+	for (const RestrictionPassage& passage : progress.passages) {
+		if (passage.current != current || (!current && passage.from != from))
+			continue;
+		if (!passage.appliesTo(current ? passage.setOff : leave))
+			continue;
+		lost += passage.lostSeconds;
+		runSeconds = passage.runSeconds;
+		setOff = passage.setOff;
+	}
+	return lost;
+}
+
 // True when the state has no predicted times, or one of each per stop of the train.
 bool fits(const TrainState& state, const TrainTimetable& train) {
 	return (state.arrivals.empty() && state.departures.empty())
@@ -53,12 +69,16 @@ double limitedStretchSeconds(double lengthMetres, double speedMs, double limitMs
 	return lengthMetres / speed;
 }
 
-TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds) {
+namespace {
+// predictTrainState, with the train slowed or not. metRestriction, when given, becomes true when a speed restriction lengthens a
+// run.
+TrainState predictedState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds, bool slowed,
+	bool* metRestriction) {
 	TrainState state;
 	state.firstStop = progress.firstStop;
 	state.delay = progress.delay;
 	state.late = progress.delay > lateThresholdSeconds;
-	state.slowed = progress.limited;
+	state.slowed = slowed;
 	const std::vector<Stop>& stops = timetable.stops;
 	const std::size_t count = stops.size();
 	// The lateness that the train carries from stop to stop: the delay when the times are predicted, at least the time it stands
@@ -82,6 +102,14 @@ TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgres
 		double reached = -1.0;
 		if (stop == progress.nextStop) {
 			reached = progress.nextArrival;
+			double runSeconds = 0.0;
+			double setOff = -1.0;
+			const double lost = restrictionLoss(progress, true, stop, -1.0, runSeconds, setOff);
+			if (lost > 0.0) {
+				reached = (reached >= 0.0 ? reached : setOff + runSeconds) + lost;
+				if (metRestriction)
+					*metRestriction = true;
+			}
 		} else if (atBefore >= 0.0) {
 			// The longer of the run under the limit that applies when the train leaves and the planned running time, where both
 			// planned times are known; a train never reaches a stop before it leaves the one before.
@@ -89,7 +117,16 @@ TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgres
 			const double planned = plannedLeave(stops[from]) >= 0.0 && plannedReach(stops[stop]) >= 0.0
 				? plannedReach(stops[stop]) - plannedLeave(stops[from])
 				: 0.0;
-			reached = atBefore + std::max({limitedRun(progress, from, atBefore), planned, 0.0});
+			double run = limitedRun(progress, from, atBefore);
+			double runSeconds = 0.0;
+			double setOff = -1.0;
+			const double lost = restrictionLoss(progress, false, from, atBefore, runSeconds, setOff);
+			if (lost > 0.0) {
+				run = (run >= 0.0 ? run : runSeconds) + lost;
+				if (metRestriction)
+					*metRestriction = true;
+			}
+			reached = atBefore + std::max({run, planned, 0.0});
 		}
 		// The lateness only grows, so the predicted times never decrease along the stops.
 		if (reached >= 0.0 && plannedReach(stops[stop]) >= 0.0)
@@ -106,6 +143,18 @@ TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgres
 			atBefore = std::max(atBefore, progress.now);
 	}
 	return state;
+}
+} // namespace
+
+TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds) {
+	// A train that only passes speed restrictions is slowed when one of them lengthens a run on its predicted times.
+	if (!progress.limited && !progress.passages.empty()) {
+		bool met = false;
+		TrainState slowed = predictedState(timetable, progress, lateThresholdSeconds, true, &met);
+		if (met)
+			return slowed;
+	}
+	return predictedState(timetable, progress, lateThresholdSeconds, progress.limited, nullptr);
 }
 
 double Search::arrival(std::size_t station) const {

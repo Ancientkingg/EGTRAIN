@@ -87,8 +87,8 @@ inline auto fields(const GuiVirtualCouplingState& v) {
 
 /// The fields of an active track closure, in declaration order.
 inline auto fields(const GuiTrackClosure& v) {
-	const auto& [id, startSeconds, endSeconds, sections] = v;
-	return std::make_tuple(id, startSeconds, endSeconds, sections);
+	const auto& [id, startSeconds, endSeconds, sections, maxSpeedKmh] = v;
+	return std::make_tuple(id, startSeconds, endSeconds, sections, maxSpeedKmh);
 }
 
 /// The two lists have the same length and equal fields in every element.
@@ -129,7 +129,7 @@ inline const std::array<const char*, 2> destinationNames{"destination", "count"}
 inline const std::array<const char*, 7> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
 	"noService"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
-inline const std::array<const char*, 4> trackClosureNames{"id", "startSeconds", "endSeconds", "sections"};
+inline const std::array<const char*, 5> trackClosureNames{"id", "startSeconds", "endSeconds", "sections", "maxSpeedKmh"};
 
 template <class T> std::string show(const T& value) {
 	std::ostringstream text;

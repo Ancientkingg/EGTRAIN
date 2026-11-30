@@ -91,7 +91,8 @@ public:
 	/// Takes the end from its field, in whole seconds, and marks that the incident has one; text that is no number
 	/// counts as 0.
 	void commitEndSeconds();
-	/// Takes the reduced speed in km/h from its field and marks that the incident has one.
+	/// Takes the reduced speed in km/h from its field and marks that the incident has one; for a speed restriction it takes the
+	/// maximum speed.
 	void commitReducedSpeed();
 	/// Gives the incident the reduced speed of the field, or none (0 km/h) when `checked` is false.
 	void commitHasReducedSpeed(bool checked);
@@ -99,7 +100,8 @@ public:
 	void commitHasEndSeconds(bool checked);
 	/// Sets the terminate-at-destination request of a breakdown (see the scene schema).
 	void commitTerminateAtDestination(bool checked);
-	/// Switches how a track closure selects its track: false for an explicit section list, true for between two nodes.
+	/// Switches how a track closure or speed restriction selects its track: false for an explicit section list, true for between
+	/// two nodes.
 	void commitClosureScope(bool betweenNodes);
 	/// Adds the section selected in closureSectionAddCombo() to the selected track closure.
 	void addClosureSection();
@@ -118,7 +120,7 @@ public:
 	QListWidget* listWidget() const { return m_listWidget; }
 	/// The field of the id of the selected incident.
 	QLineEdit* idEdit() const { return m_idEdit; }
-	/// The type: "Signal failure", "Train breakdown" or "Track closure", with the stored type name as item data.
+	/// The type: "Signal failure", "Train breakdown", "Track closure" or "Speed restriction", with the stored type name as item data.
 	QComboBox* typeCombo() const { return m_typeCombo; }
 	/// The targets for the type. The data of an item is the target id, and its data in role Qt::UserRole + 1 the
 	/// occurrence, 0 for all occurrences of a service.

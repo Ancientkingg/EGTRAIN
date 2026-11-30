@@ -579,6 +579,11 @@ std::vector<CaseSpec> buildCaseTable() {
 		trackClosure.delayLines = true;
 		cases.push_back(trackClosure);
 	}
+	// A speed restriction of 40 km/h on 4-B0..5-B0, just past B, for the whole run: F1 and F2 keep to it until their tails have
+	// left 5-B0 and reach C later, with the restriction recorded on F1 and F2 delayed behind it.
+	CaseSpec speedRestriction{"speed-restriction-level-0", "baseline", {"F1", "F2"}, 0, ""};
+	speedRestriction.delayLines = true;
+	cases.push_back(speedRestriction);
 	// A measure cancels F1 completely at 30 s, before it is due to enter at 60 s: it never enters, and F2 runs alone.
 	cases.push_back({"cancel-before-entry-level-0", "baseline", {"F1", "F2"}, 0, ""});
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
@@ -2327,6 +2332,17 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		closure.endSeconds = 1000.0;
 		closure.hasEndSeconds = true;
 		loaded.scene.scenarios[0].incidents.push_back(closure);
+	}
+	if (spec.name == "speed-restriction-level-0") {
+		SceneIncident restriction;
+		restriction.id = "slow-mid";
+		restriction.type = IncidentType::SpeedRestriction;
+		restriction.sections = {"4-B0", "5-B0"};
+		restriction.startSeconds = 0.0;
+		restriction.endSeconds = 1500.0;
+		restriction.hasEndSeconds = true;
+		restriction.maxSpeedKmh = 40.0;
+		loaded.scene.scenarios[0].incidents.push_back(restriction);
 	}
 	if (spec.passengers == "cancel-from-b")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", false, 1, 500.0, "B"});

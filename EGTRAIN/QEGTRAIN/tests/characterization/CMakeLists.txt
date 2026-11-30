@@ -193,6 +193,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-merge-level-4
 	track-closure-level-0
 	track-closure-level-4
+	speed-restriction-level-0
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
 	breakdown-end-before-zone-level-0)

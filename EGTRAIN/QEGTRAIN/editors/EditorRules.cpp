@@ -142,7 +142,7 @@ IncidentTargetChoices incidentTargetChoices(const SceneModel& model, const Scene
 	};
 	add(QStringLiteral("Choose target"), QString());
 	int current = 0;
-	if (incident && incident->type == IncidentType::TrackClosure) {
+	if (incident && isTrackIncident(incident->type)) {
 		choices.current = 0;
 		return choices;
 	}

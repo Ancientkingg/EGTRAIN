@@ -537,9 +537,10 @@ public:
 	double trackSpeedLimit(const Arc& arc) const;
 
 	/// Speed in m/s this train has to reach at the end of arc arc of route section section of the Blocks sections BS: the
-	/// speedInBraking of the arc, at most the track speed limit of the next arc for this train. The last arc of the route is its
-	/// own next arc, as in setInfraSpeedLimits.
-	double arcEndTargetSpeed(const Section* BS, int Blocks, int section, int arc) const;
+	/// speedInBraking of the arc, at most the track speed limit of the next arc for this train, and at most the speed of a
+	/// speed restriction of the route of the train that applies to the section of the next arc in step step
+	/// (Route::speedRestrictions). The last arc of the route is its own next arc, as in setInfraSpeedLimits.
+	double arcEndTargetSpeed(const Section* BS, int Blocks, int section, int arc, int step) const;
 
 	/// Braking force in N after T seconds of braking: it grows with Jerk until the deceleration reaches max_train_decelaration.
 	double brakingEffort(double T);
@@ -834,6 +835,10 @@ public:
 	/// The lower of candidate (m/s) and the reduced speed of an active breakdown of this train in step timestepIndex. A cap that applies
 	/// is recorded as a direct incident.
 	double effectiveIncidentSpeedLimit(double candidate, int timestepIndex);
+	/// The lower of candidate (m/s) and the speed of every speed restriction of the route of this train that applies in step
+	/// timestepIndex to a section that the train covers from its head at head (metres) back to its tail. A restriction that
+	/// lowers the speed is recorded as a direct incident.
+	double speedRestrictionLimit(double candidate, int timestepIndex, double head);
 
 	/// Computes step time_seconds of the train from step time_seconds - 1; stepBranch labels the branch taken. It first moves the target that the call before kept (currentXob and currentVob) to
 	/// previousXob and previousVob, so each call is for the step after that of the call before.

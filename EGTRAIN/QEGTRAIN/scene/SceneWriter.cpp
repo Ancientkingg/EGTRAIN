@@ -440,7 +440,7 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 			{"type", incidentTypeName(incident.type)},
 			{"start_seconds", incident.startSeconds},
 		};
-		if (incident.type != IncidentType::TrackClosure || !incident.target.empty())
+		if (!isTrackIncident(incident.type) || !incident.target.empty())
 			incidentValue["target"] = incident.target;
 		// Keep the historical five-field shape byte-for-byte in behavior while
 		// allowing reduced-speed incidents to run until the destination, and an
@@ -451,6 +451,8 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 			incidentValue["occurrence"] = incident.occurrence;
 		if (hasReducedSpeed)
 			incidentValue["reduced_speed_kmh"] = incident.reducedSpeedKmh;
+		if (incident.maxSpeedKmh)
+			incidentValue["max_speed_kmh"] = *incident.maxSpeedKmh;
 		if (incident.terminateAtDestination)
 			incidentValue["terminate_at_destination"] = true;
 		if (!incident.sections.empty())

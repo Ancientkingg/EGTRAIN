@@ -1,5 +1,7 @@
 #include "graphics/items/TrackOverlayItem.h"
 
+#include <QFont>
+#include <QFontMetricsF>
 #include <QLineF>
 #include <QPainter>
 #include <QPainterPathStroker>
@@ -38,12 +40,33 @@ void paintHazardBar(QPainter* painter, const QRectF& rect, const TrackOverlayVis
 	painter->restore();
 }
 
+// The font of the label on the plate of a speed restriction, in logical pixels.
+QFont plateFont() {
+	QFont font;
+	font.setPixelSize(11);
+	font.setBold(true);
+	return font;
+}
+
+// Padding in logical pixels around the label on the plate of a speed restriction.
+constexpr qreal kPlatePaddingX = 5.0;
+constexpr qreal kPlatePaddingY = 2.0;
+
 } // namespace
 
 TrackOverlayVisual trackOverlayVisual(TrackOverlayStyle style) {
 	switch (style) {
 		case TrackOverlayStyle::TrackClosure:
 			break;
+		case TrackOverlayStyle::SpeedRestriction:
+			return {
+				QColor(214, 82, 168, 240),
+				QColor(255, 236, 246, 220),
+				QColor(28, 12, 24, 220),
+				7.0,
+				2.0,
+				9.0,
+			};
 	}
 	return {
 		QColor(240, 140, 28, 240),
@@ -59,6 +82,15 @@ void paintTrackOverlayMarker(QPainter* painter, const QRectF& area, TrackOverlay
 	const TrackOverlayVisual visual = trackOverlayVisual(style);
 	painter->save();
 	painter->setRenderHint(QPainter::Antialiasing, true);
+
+	if (style == TrackOverlayStyle::SpeedRestriction) {
+		// A white plate with a rim in the colour of the band, as the speed boards along the line.
+		painter->setPen(QPen(visual.primary, 2.0));
+		painter->setBrush(QColor(250, 250, 250));
+		painter->drawRoundedRect(area.adjusted(1.0, 1.0, -1.0, -1.0), 3.0, 3.0);
+		painter->restore();
+		return;
+	}
 
 	// Trestle barrier of our own design: two short dark-cased legs supporting a diagonal-striped warning rail.
 	const qreal w = area.width();
@@ -129,6 +161,12 @@ TrackOverlayMarkerItem::TrackOverlayMarkerItem(TrackOverlayStyle style, const QS
 }
 
 QRectF TrackOverlayMarkerItem::boundingRect() const {
+	if (m_style == TrackOverlayStyle::SpeedRestriction) {
+		const QFontMetricsF metrics(plateFont());
+		const qreal width = metrics.horizontalAdvance(m_label) + 2.0 * kPlatePaddingX + 2.0;
+		const qreal height = metrics.height() + 2.0 * kPlatePaddingY + 2.0;
+		return QRectF(-width / 2.0, -height / 2.0, width, height);
+	}
 	return QRectF(-WidthPixels / 2.0 - 2.0, -HeightPixels / 2.0 - 2.0, WidthPixels + 4.0, HeightPixels + 4.0);
 }
 
@@ -139,6 +177,16 @@ QPainterPath TrackOverlayMarkerItem::shape() const {
 }
 
 void TrackOverlayMarkerItem::paint(QPainter* painter, const QStyleOptionGraphicsItem*, QWidget*) {
+	if (m_style == TrackOverlayStyle::SpeedRestriction) {
+		const QRectF plate = boundingRect();
+		paintTrackOverlayMarker(painter, plate, m_style);
+		painter->save();
+		painter->setPen(QColor(20, 20, 20));
+		painter->setFont(plateFont());
+		painter->drawText(plate, Qt::AlignCenter, m_label);
+		painter->restore();
+		return;
+	}
 	const QRectF frame(-WidthPixels / 2.0, -HeightPixels / 2.0, WidthPixels, HeightPixels);
 	paintTrackOverlayMarker(painter, frame, m_style);
 }

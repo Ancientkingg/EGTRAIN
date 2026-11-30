@@ -58,6 +58,10 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		const SceneSectionDescriptor* section = inventory.resolve(reference);
 		return section && (section->sourceBlockId == id || section->firstBlockId == id || section->secondBlockId == id);
 	};
+	// The words that name a track closure or speed restriction before its id.
+	const auto trackIncident = [](const SceneIncident& incident) {
+		return std::string(incident.type == IncidentType::TrackClosure ? "track-closure incident " : "speed-restriction incident ");
+	};
 	const auto sectionUsesConnection = [](const SceneSectionInventory& inventory, const std::string& connectionId,
 										   const std::string& reference) {
 		const SceneSectionDescriptor* section = inventory.resolve(reference);
@@ -90,9 +94,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 					add("platform " + quoted(platform.id) + " at station " + quoted(station.id));
 		for (const auto& scenario : model.scenarios)
 			for (const auto& incident : scenario.incidents)
-				if (incident.type == IncidentType::TrackClosure
+				if (isTrackIncident(incident.type)
 					&& (incident.fromNodeId == id || incident.toNodeId == id))
-					add("track-closure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+					add(trackIncident(incident) + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 	} else if (facet == "blocks" || facet == "connections") {
 		const SceneSectionInventory inventory = buildSceneSectionInventory(model);
 		const auto usesSection = [&](const std::string& reference) {
@@ -112,9 +116,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& incident : scenario.incidents) {
 				if (incident.type == IncidentType::SignalFailure && usesSection(incident.target))
 					add("signal-failure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
-				if (incident.type == IncidentType::TrackClosure
+				if (isTrackIncident(incident.type)
 					&& std::any_of(incident.sections.begin(), incident.sections.end(), usesSection))
-					add("track-closure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+					add(trackIncident(incident) + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 			}
 		for (const auto& dependency : model.blockDependencies)
 			if (usesSection(dependency.block) || usesSection(dependency.dependsOn))
@@ -230,7 +234,7 @@ void sceneRewriteNodeReferences(SceneModel& model, const std::string& oldId, con
 				replaceId(nodeId, oldId, newId);
 	for (auto& scenario : model.scenarios)
 		for (auto& incident : scenario.incidents)
-			if (incident.type == IncidentType::TrackClosure) {
+			if (isTrackIncident(incident.type)) {
 				replaceId(incident.fromNodeId, oldId, newId);
 				replaceId(incident.toNodeId, oldId, newId);
 			}
@@ -262,7 +266,7 @@ void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, co
 		for (auto& incident : scenario.incidents) {
 			if (incident.type == IncidentType::SignalFailure)
 				rewrite(incident.target);
-			else if (incident.type == IncidentType::TrackClosure)
+			else if (isTrackIncident(incident.type))
 				for (auto& sectionRef : incident.sections)
 					rewrite(sectionRef);
 		}

@@ -202,12 +202,13 @@ struct GuiSectionState {
 	bool blocked = false; ///< A signal_failure or track_closure incident covers the section in this step.
 };
 
-/// One track_closure incident active in this step, as the canvas draws it.
+/// One track closure or speed restriction active in this step, as the canvas draws it.
 struct GuiTrackClosure {
 	std::string id;					   ///< The ID of the incident.
-	double startSeconds = 0.0;		   ///< Start of the closure in seconds after the base time.
-	double endSeconds = 0.0;		   ///< End of the closure in seconds after the base time.
-	std::vector<std::string> sections; ///< Runtime section IDs closed by the incident.
+	double startSeconds = 0.0;		   ///< Start of the incident in seconds after the base time.
+	double endSeconds = 0.0;		   ///< End of the incident in seconds after the base time.
+	std::vector<std::string> sections; ///< Runtime section IDs closed or restricted by the incident.
+	double maxSpeedKmh = 0.0;		   ///< The maximum speed in km/h of a speed restriction; 0 for a track closure.
 };
 
 /// The most passengers that a platform state lists. A platform with more passengers lists the first ones and counts all.
@@ -327,7 +328,7 @@ struct GuiSimulationSnapshot {
 	/// plan and events up to the step; a passenger that the run does not know is Unknown. The replay does not keep them, and the
 	/// live stream does not send them.
 	std::vector<MonitoredPassenger> watchedPassengers;
-	/// Track closures active in this step, in the order of the scenario.
+	/// Track closures and speed restrictions active in this step, in the order of the scenario.
 	std::vector<GuiTrackClosure> trackClosures;
 };
 

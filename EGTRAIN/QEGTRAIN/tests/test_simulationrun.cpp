@@ -497,6 +497,9 @@ private slots:
 	void platformCountsWaitingWithoutPassengerGui();
 	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
 	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
+	void speedRestrictionHoldsFromHeadToTail();
+	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
+	void lowestSpeedRestrictionIsRecorded();
 
 private:
 	SceneModel m_line;
@@ -1519,6 +1522,112 @@ void TestSimulationRun::closedTrackWidensFromBlocksToSwitchSectionsOnly() {
 	QCOMPARE(crossover.status, SceneTrackClosureStatus::Resolved);
 	QCOMPARE(crossover.sectionIds, std::vector<std::string>({switchId}));
 	QCOMPARE(stagedSections(closure), crossover.sectionIds);
+}
+
+namespace {
+// The line with a speed restriction "slow-6" of 40 km/h on 6-B0, from 12 to 14 km, from start to end.
+SceneModel lineWithSpeedRestriction(const SceneModel& line, double start, double end) {
+	SceneModel scene = movingBlockLine(line);
+	scene.signallingAreas[0].level = 0;
+	SceneIncident restriction;
+	restriction.id = "slow-6";
+	restriction.type = IncidentType::SpeedRestriction;
+	restriction.sections = {"6-B0"};
+	restriction.startSeconds = start;
+	restriction.endSeconds = end;
+	restriction.hasEndSeconds = true;
+	restriction.maxSpeedKmh = 40.0;
+	scene.scenarios.front().incidents = {restriction};
+	return scene;
+}
+} // namespace
+
+// T1 runs from B at 660 s at up to 130 km/h. Under a restriction of 40 km/h on 6-B0 for the whole run it brakes to 40 km/h
+// before its head enters the section, keeps to it until its tail has left it, then speeds up again, and reaches C later.
+void TestSimulationRun::speedRestrictionHoldsFromHeadToTail() {
+	const std::unique_ptr<SimulationRun> unrestricted = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1.0), {{"T1", 1}}, 1500);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1500.0), {{"T1", 1}}, 1500);
+	if (unrestricted == nullptr || run == nullptr || run->numTrains != 1)
+		QFAIL("the runs are not built");
+	const Regional& train = run->trains[0];
+	const Route& route = run->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	QCOMPARE(route.speedRestrictions.size(), std::size_t(1));
+	const RouteSpeedRestriction& restriction = route.speedRestrictions.front();
+	QCOMPARE(route.sequence_of_block_sections[static_cast<std::size_t>(restriction.section)].ID, std::string("@6-B0@"));
+	QCOMPARE(restriction.entryM, 12000.0);
+	QCOMPARE(restriction.exitM, 14000.0);
+
+	const double limit = 40.0 / 3.6;
+	double fastestInside = 0.0;
+	double fastestAfter = 0.0;
+	bool heldPastExit = false;
+	for (int t = 661; t < 1500; ++t) {
+		const double head = train.instant_spatial_position[t];
+		const double speed = train.instant_train_speed[t];
+		if (head >= restriction.entryM && head - train.train_length < restriction.exitM) {
+			fastestInside = std::max(fastestInside, speed);
+			heldPastExit = heldPastExit || head > restriction.exitM;
+		} else if (head >= restriction.exitM) {
+			fastestAfter = std::max(fastestAfter, speed);
+		}
+	}
+	QVERIFY2(fastestInside <= limit + 1e-9, std::to_string(fastestInside).c_str());
+	QVERIFY2(fastestInside > limit - 0.01, "T1 runs at the limit in the section");
+	QVERIFY2(heldPastExit, "T1 keeps the limit while its tail is in the section");
+	QVERIFY2(fastestAfter > limit + 5.0, "T1 speeds up once its tail has left the section");
+	QVERIFY(train.StationArrivals[2] > unrestricted->trains[0].StationArrivals[2] + 60.0);
+	QCOMPARE(train.directIncidentIds, std::vector<std::string>({"slow-6"}));
+	QVERIFY(unrestricted->trains[0].directIncidentIds.empty());
+}
+
+// A restriction that starts while T1 runs through 6-B0 at line speed applies from that step: T1 cannot reach 40 km/h before it
+// is in the section, so it brakes there at its usual deceleration, without a jump in speed, and keeps to the limit once it has
+// reached it.
+void TestSimulationRun::speedRestrictionStartingAheadOfTrainBrakesItAsUsual() {
+	const std::unique_ptr<SimulationRun> unrestricted = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1.0), {{"T1", 1}}, 1500);
+	if (unrestricted == nullptr)
+		QFAIL("the run is not built");
+	const Regional& baseline = unrestricted->trains[0];
+	int start = 661;
+	while (start < 1500 && baseline.instant_spatial_position[start] < 12400.0)
+		++start;
+	QVERIFY(start < 1500);
+	QVERIFY(baseline.instant_train_speed[start] > 35.0);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithSpeedRestriction(m_line, start, 1500.0), {{"T1", 1}}, 1500);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	QCOMPARE(train.instant_spatial_position[start - 1], baseline.instant_spatial_position[start - 1]);
+	const double limit = 40.0 / 3.6;
+	bool reached = false;
+	for (int t = start; t < 1500; ++t) {
+		const double head = train.instant_spatial_position[t];
+		if (head - train.train_length >= 14000.0)
+			break;
+		const double speed = train.instant_train_speed[t];
+		QVERIFY2(train.instant_train_speed[t - 1] - speed <= 1.0, ("T1 brakes too hard at t=" + std::to_string(t)).c_str());
+		if (reached)
+			QVERIFY2(speed <= limit + 1e-9, ("T1 runs above the limit at t=" + std::to_string(t)).c_str());
+		reached = reached || speed <= limit;
+	}
+	QVERIFY2(reached, "T1 reaches the limit before its tail leaves the section");
+	QVERIFY(train.instant_train_speed[start + 5] < baseline.instant_train_speed[start + 5] - 2.0);
+}
+
+// Two restrictions on 6-B0, of 80 km/h and then 40 km/h: the lower one governs T1 and is its only direct incident, in either order.
+void TestSimulationRun::lowestSpeedRestrictionIsRecorded() {
+	for (const bool lowerFirst : {false, true}) {
+		SceneModel scene = lineWithSpeedRestriction(m_line, 0.0, 1500.0);
+		SceneIncident looser = scene.scenarios.front().incidents.front();
+		looser.id = "slow-80";
+		looser.maxSpeedKmh = 80.0;
+		std::vector<SceneIncident>& incidents = scene.scenarios.front().incidents;
+		incidents.insert(lowerFirst ? incidents.end() : incidents.begin(), looser);
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 1500);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		QCOMPARE(run->trains[0].directIncidentIds, std::vector<std::string>({"slow-6"}));
+	}
 }
 
 #include "test_simulationrun.moc"
