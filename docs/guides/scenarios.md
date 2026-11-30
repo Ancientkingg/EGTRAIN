@@ -51,7 +51,13 @@ a hatched amber band with a barrier at its middle. While a speed restriction is
 in effect, it draws the stretch in magenta with the limit, such as `40 km/h`, on
 a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
-in the replay too. During playback, choose a train in the list next to **Follow** in the toolbar and
+in the replay too.
+
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:44:40 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:44:40 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+
+During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
 while paused.
 

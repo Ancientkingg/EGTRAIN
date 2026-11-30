@@ -48,6 +48,8 @@ same reference-route distance axis, but show different data:
   picture `train_load.png`. The choice is disabled for a run without
   passengers.
 
+![The window Train paths after a run of Paimpol, headed Paimpol / baseline · route2, with Passenger load chosen under Display. Each stretch of the eight trains has a colour from light blue for an empty train through dark blue to orange and dark red for a full one, and the crowded stretches are thicker. The Key reads On-board load (% of capacity) on a scale from 0% through 70% to 100%, and Crowded above 70% (thicker line).](../images/diagram-train-paths-passenger-load.png)
+
 Both ask for a reference route in a list of the routes used in the run, and so does **Delays**. Each row
 shows the route id and the stations the route passes in travel order, for
 example `route0 --> Gvc - Gdg - Ut`. The list uses station ids; hover a row for
