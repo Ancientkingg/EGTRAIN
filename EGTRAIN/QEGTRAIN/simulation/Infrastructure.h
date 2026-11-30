@@ -126,11 +126,11 @@ public:
 	Node startNode, endNode; ///< Node at the end of the arc.
 	/// Length of the arc. Metres for the arcs of a track (arcLength). The arcs of a section hold the difference of the X of
 	/// their nodes, in kilometres.
-	double length, curvature, gradient, speedLimit; ///< Speed limit of the track in m/s.
-	/// \var Arc::curvature
-	/// Radius of curvature in metres; 0 means straight.
-	/// \var Arc::gradient
+	double length;
+	double curvature; ///< Radius of curvature in metres; 0 means straight.
 	/// Rise per length: 0.01 is a 1 % slope, although the scene field is called gradientPercent.
+	double gradient;
+	double speedLimit; ///< Speed limit of the track in m/s.
 
 	/// Position of the end node in metres, X * 1000.
 	double fs, brakingDistance, speedInBraking; ///< Speed in m/s to reach at the end of the arc, which the signalling sets.
