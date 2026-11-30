@@ -1126,7 +1126,7 @@ void TestDelayAnalysisWindow::saysThatNoBaselineIsSet() {
 	showTab(window, 3);
 	// without a baseline the tab says so
 	QCOMPARE(labelText(window, "delayBaselineNote"),
-		"No baseline is set. In Run Results, click Set delay baseline after a run without incidents or entrance delays.");
+		"No baseline is set. In Run Results, click Set delay baseline after a run without incidents, measures or entrance delays.");
 	QVERIFY(!table(window, "delayBaselineDiagnostics")->isVisible());
 	QVERIFY(!window.findChild<QWidget*>("delayBaselineOccurrences")->isVisible());
 	QVERIFY2(!exportButton(window)->isEnabled(), "there is nothing to export on the baseline tab");
