@@ -10,6 +10,14 @@
     },
     {
       "case": "Paimpol",
+      "file": "diagram-train-paths-passenger-load.png",
+      "height": 750,
+      "state": "Train paths after a run of baseline, on the first route of the run, Display on Passenger load",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
       "file": "getting-started-main-window.png",
       "height": 750,
       "state": "loaded and not run, whole network in view",
@@ -82,6 +90,14 @@
     },
     {
       "case": "Paimpol",
+      "file": "how-to-passenger-monitor.png",
+      "height": 750,
+      "state": "replay at 08:20:40 with Passengers on, Passenger Monitor 430 px wide on the first passenger found for left behind, its History open, Follow on",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
       "file": "how-to-passengers.png",
       "height": 750,
       "state": "replay at 07:36:40 with Passengers on, zoomed in on Guingamp, its station card open",
@@ -92,7 +108,7 @@
       "case": "Paimpol",
       "file": "how-to-replay-menu.png",
       "height": 750,
-      "state": "replay at 3500 s, context menu of the stopping train open",
+      "state": "replay at 3580 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux_Halte, its context menu open",
       "version": "1.0.0",
       "width": 1200
     },
@@ -118,6 +134,22 @@
       "height": 750,
       "manual": "Taken by hand on macOS with a screen at a device pixel ratio of 1: open Milano_Brescia, drag the bottom-right corner of the maximized window until its content is 1200 by 750 points, drag the speed slider near its right end and press Left or Right on the focused slider until it reads 100x, click Run and Run simulation, Pause before 06:45:40 (the case runs at about 75x, so this takes a few Resume and Pause steps), click Zoom In 13 times from Fit for 6.2x and drag the view about 801 points right and 8 up so that Treviglio Ovest is near the centre, drag the slider to its left end (2.0x) and click Resume and Pause until the clock shows 06:45:40, click the knob of the slider and press Left or Right until it reads 100x while paused, so that the slider keeps the focus without its hover colour, and save the window without its title bar.",
       "state": "run of baseline paused at 06:45:40 after stepping at 2.0x, speed slider set back to 100x with the keys while paused and focused, zoomed in to 6.2x with Treviglio Ovest near the centre, dock Case and Layers with its map key on the left",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "scenarios-speed-restriction.png",
+      "height": 750,
+      "state": "replay of Track works at 08:44:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, map key open",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "scenarios-track-closure.png",
+      "height": 750,
+      "state": "replay of Track works at 08:44:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open",
       "version": "1.0.0",
       "width": 1200
     },

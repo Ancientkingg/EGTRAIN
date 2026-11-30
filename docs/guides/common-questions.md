@@ -48,7 +48,7 @@ No. The network view has no drawing tools. You add and change tracks, nodes, arc
 
 ## How do I see a time-distance graph of the trains?
 
-Run the case to its end and choose **Diagrams > Train paths...**. In the dialog **Reference route**, choose the route to measure the distance along and click **OK**. The window draws every train on that route, with the distance across and the time downward. **Diagrams > Time / distance** draws, for each train, the distance it has covered against the time, without a reference route.
+Run the case to its end and choose **Diagrams > Train paths...**. In the dialog **Reference route**, choose the route to measure the distance along and click **OK**. The window draws every train on that route, with the distance across and the time downward. **Diagrams > Time / distance** draws, for each train, the distance it has covered against the time, without a reference route. For a run with passengers, choose **Passenger load** under **Display** in the panel of **Train paths** to colour each train by its passengers on board.
 
 [View a graph of a run](how-to.md#view-a-graph-of-a-run) lists every view, and [Inspecting diagrams](diagram-navigation.md#timetable-graphs-and-train-paths) explains how to read and move the chart.
 
@@ -56,10 +56,12 @@ Run the case to its end and choose **Diagrams > Train paths...**. In the dialog 
 
 **Compare delays** compares a run with a delay baseline, so it needs both:
 
-1. A baseline. After a completed run of a scenario without incidents and entrance delays, such as `baseline`, click **Set delay baseline** in the dock **Run Results**.
-2. A completed run of a scenario that has at least one incident or entrance delay.
+1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which connection holding or dwell control acted counts as a run with measures.
+2. A completed run of a scenario that has at least one incident, entrance delay or measure.
 
-Any edit of the case clears the baseline, so build the scenario before you run the baseline. The tooltip of **Compare delays** and the line above the buttons say what is missing ([Compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
+**Compare passengers** uses the same baseline. It needs only that the baseline and the run both have passengers.
+
+Any edit of the case clears the baseline, so build the scenario before you run the baseline. The tooltip of **Compare delays** says what is missing ([Compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
 
 ## What should I attach to a bug report?
 

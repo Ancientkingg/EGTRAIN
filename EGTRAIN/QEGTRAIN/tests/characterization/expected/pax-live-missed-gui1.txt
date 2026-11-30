@@ -129,6 +129,7 @@ gui_platform B Platform_4 t=955 ids=t1
 gui_passenger t1 t=955 status=OnPlatform platform=Platform_4 next_train=Q3-1 next_destination=C
 onboard Q1-1 t=955 n=0 max=300
 pax t1 state t=961 in=1 status=OnPlatform journey=t1.1 trip=t1.1.live3 waiting=B/Platform_4 to_wait=Q4-1 boarded=None arrival=C
+gui_platform B Platform_4 t=961 ids=t1 missed_train=1
 gui_passenger t1 t=961 status=OnPlatform platform=Platform_4 next_train=Q4-1 next_destination=C
 pax t1 state t=1045 in=1 status=OnBoard journey=t1.1 trip=t1.1.live3 waiting=None/None to_wait=None boarded=Q4-1 arrival=C
 gui_platform B Platform_4 t=1045 ids=-
@@ -150,5 +151,5 @@ file StationStops.txt Q3-1 B Platform_4 26027 26161 0 0 0 0 300 0.000
 file StationStops.txt Q3-1 C C.platform.1 26378 26438 0 0 0 0 300 0.000
 file StationStops.txt Q4-1 B Platform_4 26067 26301 1 0 0 1 300 0.003
 file StationStops.txt Q4-1 C C.platform.1 26518 26578 0 1 0 0 300 0.000
-file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay
-file ODSummary.txt P C 1 1 0 71.000 71 1168.000 -132.000
+file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay NoRouteWait MeanNoRouteWait
+file ODSummary.txt P C 1 1 0 71.000 71 1168.000 -132.000 0 -

@@ -72,12 +72,25 @@ public:
 	QTableWidget* table() const { return m_table; }
 	/// The lines that say which run the table shows.
 	QLabel* summaryLabel() const { return m_summaryLabel; }
+	/// The lines that summarise the passengers of the run; hidden when the run had no passengers.
+	QLabel* passengerSummaryLabel() const { return m_passengerSummaryLabel; }
+	/// The totals of dwell time won and added by dwell control; hidden when dwell control was off.
+	QLabel* dwellControlSummaryLabel() const { return m_dwellControlSummaryLabel; }
 	/// The text about the delay baseline (RunController::DelayBaselineState::feedback).
 	QLabel* delayFeedbackLabel() const { return m_delayFeedbackLabel; }
+	/// The button that exports the passenger summary as CSV; hidden when the run had no passengers.
+	QPushButton* exportPassengerCsvButton() const { return m_exportPassengerCsvButton; }
 	/// The button that makes the completed run the delay baseline.
 	QPushButton* setDelayBaselineButton() const { return m_setDelayBaselineButton; }
 	/// The button that compares the completed run with the delay baseline.
 	QPushButton* compareDelayButton() const { return m_compareDelayButton; }
+	/// The button that compares the passengers of the completed run with the baseline; hidden when the run had no passengers.
+	QPushButton* comparePassengersButton() const { return m_comparePassengersButton; }
+	/// The dispatching measures that the completed run applied, one line each (appliedMeasureText), after a line with the connections
+	/// held when connection holding was enabled; hidden without any.
+	QLabel* measuresLabel() const { return m_measuresLabel; }
+	/// The button that adds the measures taken by hand during the run to the scenario of the run.
+	QPushButton* saveMeasuresButton() const { return m_saveMeasuresButton; }
 
 	/// Writes the table and the summary of the completed run and shows the dock, a third of the window high when it opens at
 	/// the bottom. Does nothing without trains in the results.
@@ -94,6 +107,8 @@ public:
 signals:
 	/// The table of a completed run has been written and the dock is shown.
 	void refreshed();
+	/// The user asked to add the measures taken by hand during the run to its scenario.
+	void saveMeasuresRequested();
 
 private:
 	QMainWindow* const m_window;
@@ -103,9 +118,17 @@ private:
 	QDockWidget* m_dock = nullptr;
 	QTableWidget* m_table = nullptr;
 	QLabel* m_summaryLabel = nullptr;
+	QLabel* m_passengerSummaryLabel = nullptr;
+	/// Network dwell totals for a completed run with dwell control.
+	QLabel* m_dwellControlSummaryLabel = nullptr;
 	QLabel* m_delayFeedbackLabel = nullptr;
+	QPushButton* m_exportPassengerCsvButton = nullptr;
 	QPushButton* m_setDelayBaselineButton = nullptr;
 	QPushButton* m_compareDelayButton = nullptr;
+	QPushButton* m_comparePassengersButton = nullptr;
+	QLabel* m_measuresCaption = nullptr;
+	QLabel* m_measuresLabel = nullptr;
+	QPushButton* m_saveMeasuresButton = nullptr;
 };
 
 #endif // RUNRESULTSDOCK_H

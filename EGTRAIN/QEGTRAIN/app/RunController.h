@@ -24,12 +24,14 @@
 #include <vector>
 
 class DelayAnalysisWindow;
+class PassengerComparisonWindow;
 class QMainWindow;
 class SceneDocument;
 class SceneSession;
 
 /// The run of a scene named by its case and scenario, for titles and messages: "case / scenario", one of the two when the
-/// other is empty, or "(none)" when both are.
+/// other is empty, or "(none)" when both are, with " (level 3 run as 4)" or " (level 4 run as 3)" after it for a run with
+/// --signalling-level-override (runContextText).
 QString completedRunContext(const RunProvenance& provenance);
 
 /// The run of the scene that the window holds. The controller asks the user to review the run, prepares the scene in the
@@ -61,11 +63,14 @@ public:
 
 	/// What the Run Results dock shows about the delay baseline.
 	struct DelayBaselineState {
-		/// The results are shown and the completed run has a scenario with no incidents and no entrance delays, so it
-		/// can become the baseline.
+		/// The results are shown and the completed run has a scenario with no incidents and no entrance delays and no measure
+		/// that changed a train, so it can become the baseline.
 		bool canSet = false;
-		/// The results are shown, a baseline exists, and the completed run has incidents or entrance delays to compare.
+		/// The results are shown, a baseline exists, and the completed run has incidents, entrance delays or measures to
+		/// compare.
 		bool canCompare = false;
+		/// The results are shown, a baseline exists, and both the baseline and the completed run simulated passengers.
+		bool canComparePassengers = false;
 		/// One line on the baseline: "Baseline: <run>", why it was cleared, or "No baseline set".
 		QString feedback;
 	};
@@ -198,6 +203,9 @@ public:
 	/// Opens the delay analysis window for the completed run and the delay baseline. The window deletes itself when it
 	/// closes. Null when there is no run.
 	DelayAnalysisWindow* openDelayAnalysis();
+	/// Opens the passenger comparison window for the completed run and the baseline. The window deletes itself when it
+	/// closes. Null when either run is missing or has no passengers.
+	PassengerComparisonWindow* openPassengerComparison();
 	/// Forgets the delay baseline because the case was replaced, and says why.
 	void clearDelayBaseline(const QString& reason);
 
@@ -269,7 +277,7 @@ public slots:
 	void runScene();
 	/// Asks for the folder that the next runs write to. A run that is going on keeps its folder.
 	void chooseOutputFolder();
-	/// Makes the completed run the delay baseline. It has to have no incidents and no entrance delays.
+	/// Makes the completed run the delay baseline. It has to have no incidents and no entrance delays, and no measure that changed a train.
 	void setDelayBaseline();
 
 private:

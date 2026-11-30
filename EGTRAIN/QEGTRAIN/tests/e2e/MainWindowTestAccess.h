@@ -32,6 +32,8 @@ public:
 	static void runLegacyImport(MainWindow& w);
 	static void runSceneDrop(MainWindow& w);
 	static void runOutputFolder(MainWindow& w);
+	// The selected track closure on the preview, after a run and in its replay, defined in TrackClosure.cpp.
+	static void runTrackClosure(MainWindow& w);
 	static void runCreatorAcceptance(MainWindow& w);
 	// The crash and recovery runs, defined in Recovery.cpp. QEGTRAIN_E2E_RECOVERY names the script.
 	static void runRecovery(MainWindow& w);
@@ -106,6 +108,8 @@ public:
 	static QShortcut* endTargetPickShortcut(MainWindow& w) { return w.m_editorDocks.endTargetPickShortcut(); }
 	/// The Entrance delays tab of the Scenarios dock.
 	static EntranceDelayPanel* entranceDelayPanel(MainWindow& w) { return w.m_editorDocks.entranceDelayPanel(); }
+	/// The Measures tab of the Scenarios dock.
+	static MeasurePanel* measurePanel(MainWindow& w) { return w.m_editorDocks.measurePanel(); }
 	/// The Scenarios dock.
 	static QDockWidget* incidentDock(MainWindow& w) { return w.m_editorDocks.incidentDock(); }
 	/// The Passengers panel.

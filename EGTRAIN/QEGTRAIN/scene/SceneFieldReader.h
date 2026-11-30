@@ -76,6 +76,8 @@ public:
 	// severity says otherwise.
 	void report(const char* code, const std::string& message, const std::string& path,
 		SceneSeverity severity = SceneSeverity::Error, const std::string& suggestedFix = {}) const;
+	/// Reports a field with an invalid type or disallowed value using the reader's invalid-field code.
+	void reportInvalidField(const std::string& message, const std::string& path) const;
 
 private:
 	std::string_view file_;
@@ -85,9 +87,12 @@ private:
 
 // Reads an incident or an entrance delay of a scenario. The reader reports each field that is absent or invalid, in the
 // order of the file schema, and the result keeps the defaults of the fields that it could not read. An incident type that
-// is not one of the two is reported as scene.incident.type and gives no incident.
+// is not known is reported as scene.incident.type and gives no incident.
 std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, const nlohmann::json& value, const std::string& path);
 SceneEntranceDelay decodeEntranceDelay(const SceneFieldReader& reader, const nlohmann::json& value, const std::string& path);
+// Reads a dispatching measure of a scenario, reporting fields as decodeIncident does. A measure type that this version does
+// not know is reported as scene.measure.type and gives no measure.
+std::optional<SceneMeasure> decodeMeasure(const SceneFieldReader& reader, const nlohmann::json& value, const std::string& path);
 
 // Reads the scenario file: one scenario object. A name that the file does not allow is an error. The reader must belong to
 // that file and use kScenarioFileFieldCodes.
@@ -98,6 +103,10 @@ SceneSignallingArea decodeSignallingArea(const SceneFieldReader& reader, const n
 
 // Whether an input file must not carry this key because it names a simulation result.
 bool isSimulationResultField(const std::string& name);
+
+/// Reads the optional simulation_settings object of root into settings, every key that it may hold. scene.json and the
+/// EGTRAINInitialParameters.json of a legacy export both use it. The validator checks the values.
+void decodeSimulationSettings(const SceneFieldReader& reader, const nlohmann::json& root, SceneSimulationSettings& settings);
 
 // The decoders of the scene files, one for each file. SceneWriter.cpp has an encoder for each file that it writes.
 // loadScene calls them in the order of this list. Each reads the root object of its file into scene, and its reader must

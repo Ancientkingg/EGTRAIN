@@ -2,6 +2,7 @@
 #define RUNRESULTS_H
 
 #include "simulation/InitialParameters.h"
+#include "simulation/PassengerSummary.h"
 
 #include <string>
 #include <vector>
@@ -39,6 +40,8 @@ struct RunProvenance {
 	double recoveryPercent = 0.0;				   ///< Running time recovery in percent
 	int paxMode = 0;							   ///< 1 when InitialParameters::PAX_GUI was set, else 0
 	unsigned long randomSeed = kDefaultRandomSeed; ///< Seed of the passenger sampling
+	/// The change of the moving-block levels that the run applied to the signalling areas of the scene (--signalling-level-override)
+	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
 	/// The trains of the run, in run order.
 	std::vector<RunOccurrenceProvenance> selectedOccurrences;
 };
@@ -103,11 +106,18 @@ struct TrainRunResult {
 	bool destinationTerminationRequested = false;
 	/// True when the request was set and the train reached the end of its route.
 	bool destinationTerminated = false;
+	/// True when a dispatching measure cancelled the train before it entered the network: it has no times, and the network
+	/// totals leave it out.
+	bool cancelledBeforeEntry = false;
 	/// Entrance delay the scenario applied to this train, in seconds.  Zero with an empty station when none was
 	/// applied.  The station uses the same names as TimetableResultRow::stationId; its planned departure already
 	/// contains the delay.
 	double entranceDelaySeconds = 0.0;
 	std::string entranceDelayStationId; ///< Station of the entrance delay, empty for none
+	double dwellWonSeconds = 0.0;		///< Total dwell time shortened by dwell control across the train's stops, in seconds
+	double dwellAddedSeconds = 0.0;		///< Total dwell time extended by dwell control across the train's stops, in seconds
+	int dwellShortenedStops = 0;		///< Number of stops where dwell control shortened this train's dwell
+	int dwellExtendedStops = 0;			///< Number of stops where dwell control extended this train's dwell
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only
@@ -142,28 +152,37 @@ struct TimetableResultRow {
 
 /// The Run Results table: one row for each train and the totals of the network.
 struct RunResults {
-	std::vector<TrainRunResult> trains;	   ///< In run order
-	RunResultValue networkStartSeconds;	   ///< Earliest startSeconds; unavailable unless every train has its times
-	RunResultValue networkEndSeconds;	   ///< Latest endSeconds; unavailable unless every train has its times
+	std::vector<TrainRunResult> trains; ///< In run order
+	/// Earliest startSeconds; unavailable unless every train has its times. A train cancelled before it entered does not count.
+	RunResultValue networkStartSeconds;
+	RunResultValue networkEndSeconds;	   ///< Latest endSeconds; unavailable as networkStartSeconds is
 	RunResultValue networkTravelSeconds;   ///< networkEndSeconds minus networkStartSeconds
 	RunResultValue energyConsumedKWh;	   ///< Sum over the trains in kWh; unavailable unless every train has it
 	RunResultValue energyWithRegenKWh;	   ///< Sum over the trains in kWh; unavailable unless every train has it
 	RunResultValue substationKWh;		   ///< Sum over the trains in kWh; unavailable unless every train has it
 	RunResultValue substationWithRegenKWh; ///< Sum over the trains in kWh; unavailable unless every train has it
+	double totalDwellWonSeconds = 0.0;	   ///< Total dwell time shortened by dwell control across all trains, in seconds
+	double totalDwellAddedSeconds = 0.0;   ///< Total dwell time extended by dwell control across all trains, in seconds
+	int totalDwellShortenedStops = 0;	   ///< Total stops shortened by dwell control across all trains
+	int totalDwellExtendedStops = 0;	   ///< Total stops extended by dwell control across all trains
 };
 
 /// One completed run as values for the delay analysis. It holds no pointer into the simulation, so it outlives the run.
 struct DelayRunSnapshot {
-	std::string caseRevision;				   ///< Revision of the scene document at the run, as text
-	std::string scenarioId;					   ///< Id of the applied scenario, empty for none
-	double baseTimeSeconds = 0.0;			   ///< Base time of the scene, in seconds since midnight
-	double durationSeconds = 0.0;			   ///< CompletedRunSettings::horizonSteps; seconds with the 1 s timestep
-	double timestep = 0.0;					   ///< Length of one step in seconds
-	bool hasIncidents = false;				   ///< True when the applied scenario has an incident
-	bool hasEntranceDelays = false;			   ///< True when the applied scenario has an entrance delay
-	RunProvenance provenance;				   ///< Inputs and settings of the run
-	RunResults run;							   ///< Run Results of the run
-	std::vector<TimetableResultRow> timetable; ///< Planned and simulated times of the run
+	std::string caseRevision;								  ///< Revision of the scene document at the run, as text
+	std::string scenarioId;									  ///< Id of the applied scenario, empty for none
+	double baseTimeSeconds = 0.0;							  ///< Base time of the scene, in seconds since midnight
+	double durationSeconds = 0.0;							  ///< CompletedRunSettings::horizonSteps; seconds with the 1 s timestep
+	double timestep = 0.0;									  ///< Length of one step in seconds
+	bool hasIncidents = false;								  ///< True when the applied scenario has an incident
+	bool hasEntranceDelays = false;							  ///< True when the applied scenario has an entrance delay
+	bool hasMeasures = false;								  ///< True when a dispatching measure of the run, from its scenario or by hand, changed a train
+	RunProvenance provenance;								  ///< Inputs and settings of the run
+	RunResults run;											  ///< Run Results of the run
+	std::vector<TimetableResultRow> timetable;				  ///< Planned and simulated times of the run
+	bool hasPassengers = false;								  ///< True when the run simulated passengers
+	PassengerRunSummary passengerSummary;					  ///< Aggregate passenger figures of the run
+	std::vector<OriginDestinationSummary> originDestinations; ///< Per-OD passenger statistics of the run
 };
 
 /// Factor from MJ to kWh that the text outputs and the run results use: 1 / 3.6 rounded to five decimals.

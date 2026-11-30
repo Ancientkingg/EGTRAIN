@@ -31,7 +31,7 @@ every build.
 | `signalling.json` | signals, routes, signalling areas, dependencies, single-track restrictions, and station boundaries | required |
 | `rolling_stock.json` | train units, physical data, traction curves, and compositions | required |
 | `services.json` | services, explicit route/composition links, stops, planned times, dwell, and repetition | required |
-| `scenarios.json` | default scenario, named scenarios, incidents, and entrance delays | optional on load; always written by `SceneWriter` |
+| `scenarios.json` | default scenario, named scenarios, incidents, entrance delays, and dispatching measures | optional on load; always written by `SceneWriter` |
 | `passengers.json` | passenger journeys and legs | optional |
 | `views.json` | optional track levels, double switch drawing and station display geometry; consumed only by preview/runtime layout | optional |
 
@@ -67,7 +67,11 @@ as `saveScene` does, so an imported scene has the form of a saved one. Unlike a
 save, it replaces a folder at the destination with everything in it and keeps
 the default mode of a new folder.
 The exporter writes the items of its area sidecar with `encodeSignallingArea`,
-and the importer reads them with `decodeSignallingArea`.
+and the importer reads them with `decodeSignallingArea`. The settings sidecar
+holds `base_time` and `simulation_settings` as `encodeSceneMetadata` writes
+them, and the importer reads its settings with `decodeSimulationSettings`, the
+decoder that `decodeSceneMetadata` uses for `scene.json`, so both read every
+setting.
 
 `test_scene_codec_contract` (`tools/e2e/test_scene_codec_contract.py`) fails when
 a key of the scene files is written outside `SceneWriter.cpp`, is read outside
@@ -76,15 +80,18 @@ header of `simulation/`. It lists its exceptions with their reasons:
 `SceneBundle.cpp` and `SceneCompatibility.cpp` read `schema_version` and
 `saved_with_app_version` before the loader runs, and `SceneExporter.cpp` and
 `SceneImporter.cpp` handle `signalling_areas` as the top-level key of the area
-sidecar of a legacy folder and `base_time` and `simulation_settings` (with its
-three settings) as the keys of the settings sidecar. The limits of the native runtime, which the validator
+sidecar of a legacy folder and `base_time` as a key of the settings sidecar. The limits of the native runtime, which the validator
 and the builders check against, are in `scene/RuntimeLimits.h`.
 
 ## Model ownership
 
 `SceneModel` owns the canonical values, not a second flat copy of legacy
-incidents. Incidents belong to a [`SceneScenario`]; the selected scenario is
-identified by `default_scenario_id`. `sourceFiles`, the scene files present at
+incidents. Incidents, entrance delays and dispatching measures belong to a
+[`SceneScenario`]; the selected scenario is identified by `default_scenario_id`.
+A measure (`SceneMeasure`) is not an incident: it is an answer to a disruption,
+such as the cancellation of a service from a time, completely or from a station
+on, and it has its own `measures` list next to `incidents`. The writer leaves
+the list out of a scenario that has none. `sourceFiles`, the scene files present at
 load or save, is derived and not saved. The Loaded Data tree is not part of the
 model: `buildLoadedDataSummary` in `scene/LoadedDataSummary.h` derives its rows
 from the model, its source files and the diagnostics of validation, and
@@ -101,10 +108,43 @@ The scene-level simulation settings are deliberately small: `base_time`,
 `simulation_settings.buffer_time_seconds`, and
 `simulation_settings.recovery_time_percent`, the optional
 `simulation_settings.passenger_max_transfers`, the optional
-`simulation_settings.passenger_walking_seconds_per_platform`, and the optional passenger dwell
-keys (`passenger_dwell_coefficients` and the three crowding thresholds), which
-the writer leaves out while they are absent. Legacy case counts, GUI flags,
-output paths, and network feature flags are not scene-model settings.
+`simulation_settings.passenger_walking_seconds_per_platform`, the optional
+`simulation_settings.passenger_late_threshold_seconds`, the optional
+`simulation_settings.passenger_no_route_wait_seconds`, the optional
+`simulation_settings.passenger_demand_arrivals`, the optional
+`simulation_settings.passenger_platform_capacity_limit`, the optional
+`simulation_settings.passenger_history` (`on` by default, or `off`: whether a run
+records what each passenger does and writes `PassengerEvents.txt`, or `off`, which
+also removes the `PassengerEvents.txt` of an earlier run from the output folder; the
+writer leaves it out while `on`), the optional connection holding keys (the
+writer includes all three when holding is enabled), the optional dwell
+control settings (`dwell_control`, `dwell_control_min_s`,
+`dwell_control_max_hold_s`, `dwell_control_headway_fraction`,
+`dwell_control_late_threshold_s`), which the writer leaves out while they have
+their defaults (off, 20 s, 60 s, 0.8 and 60 s), the optional weights of the
+route choice of passengers (`passenger_in_vehicle_weight`,
+`passenger_waiting_weight`, `passenger_walking_weight`,
+`passenger_transfer_penalty_seconds` and `passenger_crowding_weight`, which the
+writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the optional passenger dwell keys
+(`passenger_dwell_coefficients` and the three crowding thresholds), which
+the writer leaves out while they are absent, and the optional settings of levels 3
+and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
+`end_of_authority_margin_m` and the list `virtual_coupling_services`, which the
+writer leaves out while they have their defaults (30 m, 0.278 m/s, 50 m and an
+empty list). The operations builder copies them into `InitialParameters`, so a run
+reads them from `SimulationRun::settings` and not from the scene. Legacy case
+counts, GUI flags, output paths, and network feature flags are not scene-model
+settings.
+
+With weights other than the defaults a passenger compares routes by their cost
+(`passenger_routing::CostWeights`), and a waiting passenger changes to a new
+plan when a prediction changes and the new plan costs more than 60 s less
+(`PassengerJourneys::kSwitchMarginSeconds`). With
+a waiting weight above the walking weight, walking to another platform for a
+train that leaves later can cost less than waiting for the planned train, so a
+waiting passenger may walk to another platform and walk back when the
+predictions change again. Under those weights each walk is the cheaper choice,
+and the router does not prevent it.
 
 Services keep physical and traction provenance explicit. A train unit's
 `source.data_file` and `source.traction_file` are independent relationships;
@@ -251,7 +291,47 @@ validated, builds only selected trains, and skips delays and passenger legs for
 excluded occurrences without modifying the scene. Capacity checks use the
 selected train set. Scenario entrance delays are resolved by service,
 occurrence, and station; signal failures must resolve to exact runtime
-sections. Passenger journeys and legs are built in memory, including journeys
+sections. Track closures (`type` `"track_closure"`) close either an explicit
+`sections` list or the unique monotonic path between `from_node` and `to_node`
+(`resolveTrackClosureSections` in `scene/SectionInventory.h`) over a bounded
+period (`end_seconds > start_seconds`), and stage through the same section
+blocking path as signal failures. A run closes the sections of
+`resolveClosedTrackSections`, which the Scenarios editor preview and the
+incident summary also draw from: the resolved sections plus every switch
+section over a closed block section (one whose first or second block is that
+block, or that a `block_dependencies` entry adds to it). The widening is one
+way: closing a switch or crossover section closes only that section, not the
+main-line blocks it connects. Releases up to 1.1 refuse unknown incident
+types on load, so a `track_closure` incident needs no schema version bump
+(`schema_version` stays 1 unless the case also has measures or a breakdown
+with `end_at_station`). Legacy export
+writes each plain closed section of a track closure as a `signal_failure` row
+in `Incidents.txt` with a `scene.export.compatibility` warning, skipping
+compound switch sections. A speed restriction (`type` `"speed_restriction"`)
+takes the `sections` or `from_node`/`to_node` of a track closure, resolved and
+widened the same way, a `max_speed_kmh` above 0 and a bounded period whose
+start lies before the end of the run. The builder gives each route copy of a
+restricted section a `RouteSpeedRestriction` (`Route::speedRestrictions`) with
+its entry and exit in metres along the route, the period and the limit in m/s.
+From its start up to its end, every train keeps to the lower of the line speed
+and the limit from where its head enters the section to where its tail leaves
+it: the braking target of the last arc before the section takes the limit
+(`Train::arcEndTargetSpeed`), and the speed limit of each step does as well
+(`Train::speedRestrictionLimit`), which records the restriction as a direct
+incident of the train when it lowers its speed. A restriction is not foreseen
+before it starts; a train that cannot brake to the limit before the section
+enters it faster and brakes at its service rate until it reaches the limit.
+The limit is not scaled by the service performance of the run. For the
+passenger prediction, `liveTrainProgress` gives every run still to make that
+crosses a restriction a `RestrictionPassage`: when the head reaches the
+stretch and the tail leaves it, counted from the start of the run, and the
+seconds the restriction adds. `predictTrainState` adds those seconds to the
+run only when the train, on its predicted times, passes the stretch while the
+restriction is in effect, and the train is then slowed; otherwise the
+restriction changes nothing. Releases up to 1.1 refuse the type on
+load, so it needs no schema version bump either. Legacy export skips a speed
+restriction with a `scene.export.compatibility` warning, as legacy files have
+no temporary speed restriction. Passenger journeys and legs are built in memory, including journeys
 with no legs, and their actual planned times are sampled from the canonical
 windows using the existing random-number behavior. Platform stopping lists are
 populated from the resolved occurrence stops without invoking the
@@ -378,15 +458,21 @@ legacy trees are not duplicated.
 
 ### Scene versions in use
 
-Every build so far has written `schema_version` 1, and `bundle_version` 1 in a
-bundle. The loader has accepted no other value since it was introduced
-(`loadScene` in `SceneModel.cpp`, `loadSceneBundle` in `SceneBundle.cpp`), so no
-older version number exists. The older scenes that exist differ from today's in
+Every release up to 1.1 wrote `schema_version` 1, and `bundle_version` 1 in a
+bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
+`loadSceneBundle` in `SceneBundle.cpp`), so no older version number exists.
+From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
+that ends the run of a train at a station (`end_at_station`), is written as
+`schema_version` 2 (`sceneSchemaVersionToWrite`); every other case is still
+written as `schema_version` 1. The loader reads 1 and 2 as current, with no
+migration, and the bundle version stays 1. The older scenes that exist differ from today's in
 layout, not in number. The format has grown only by optional keys and optional
 files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 `signalling.json`, the service keys `category` and `visualization_color`, and
 `double_switch` in the track views of `views.json`. None of them changed a
-number.
+number. The `measures` list of a scenario and the `end_at_station` key of a
+breakdown are the only optional keys that did, for the reason given after the
+table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -415,20 +501,32 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1 in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, or 2 for a case with measures or with a breakdown that ends a run at a station, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 or 2 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
-| Newer | `schema_version` above 1 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
+| Newer | `schema_version` above 2 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
 | Unreadable | `schema_version` (in a bundle also `bundle_version`) missing, not an integer, or outside the integer range; a `saved_with_app_version` that is not a string; a directory without a readable `scene.json`; in a bundle also a `format` other than `"egscene"`, a bad manifest, a missing `scene.json`, an unsafe archive, and, for `bundle_version` 1, an entry that is not part of the format or another missing required entry. | The scene is not opened. The dialog is "Cannot Open Case". Its text gives the file name and a sentence that the file is damaged or is not an EGTRAIN case (for a folder, that the folder holds no EGTRAIN case or that its `scene.json` is damaged), then the message and fix of each of the first three errors, with the file that it is about when the message does not name it and the path in that file, and "1 more error" or "N more errors" for the rest (`diagnosticsDialogText` in `editors/EditorHelpers.h`). The same title and text are used when a scene passes the probe and the loader then reports errors, so the title alone does not mean that a version is unreadable. A window start with a file name shows the same message. |
-| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has version number 1; neither a migration nor a no-op migration is registered. |
+| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has schema 1 or 2, both read as current; neither a migration nor a no-op migration is registered. |
 
-A scene with one number above 1 and the other below 1 is treated as newer.
+A scene with one number above the newest it reads and the other below 1 is
+treated as newer.
 
 A version number changes only for a change that makes existing scenes
 unreadable. The change that does it registers the migration step for the
 previous number and adds a scene of that number as a test fixture, in the same
 change. Optional keys, optional files and new validation warnings never change
-a number. `test_sceneversions` enforces the rule: raising `schema_version` or
+a number, with one exception. Releases up to 1.1 read the scenarios of a
+schema 1 case without complaint about keys they do not know, and drop those
+keys when they save it. Had the `measures` list been added to schema 1, such a
+release would open a case with measures, run it without them and lose them on
+the next save, without a message. Written as schema 2, the same case is refused
+there as a newer case ("Newer Case"), so the measures are never lost silently.
+The same holds for `end_at_station`: such a release would run the train to the
+end of its route. A case without either stays schema 1 and still opens in those
+releases. An
+optional key that an older release would drop on save, and whose loss changes
+what a run does, therefore raises the schema of the cases that use it.
+`test_sceneversions` enforces the rule: raising `schema_version` or
 `bundle_version` makes it fail until the fixtures in
 `tests/fixtures/scene-versions` are reconsidered. A number below the current one
 passes only with a fixture of that number and either a registered migration for
@@ -445,7 +543,100 @@ The `.egscene` transport container, its manifest, its safety rules and how it is
 The infrastructure/signalling builder accepts an already loaded and validated
 `SceneModel` and populates the run that it is given. The operations builder
 then creates services, train occurrences, the selected scenario, entrance
-delays, and passengers in memory. Each native [`Train`] carries operating code,
+delays, dispatching measures and passengers in memory. Each measure of the
+selected scenario becomes a `DispatchMeasure` (`simulation/DispatchMeasures.h`),
+with the station named as the run names it; the run applies it through
+`applyMeasure` at the start of the step of its time, before passengers plan and
+trains move. A measure taken by hand during a run, and the connection holding
+strategy below, go through the same function: the window queues it with
+`DispatchController::submitMeasure`, and the run applies it at the top of its
+next step (`applyQueuedMeasures`), or refuses it when it has no step left. The run records every applied measure with
+its step, its source and its effect on each train
+(`SimulationRun::appliedMeasures`). The completed run keeps that list
+(`CompletedRunData::appliedMeasures`) for the Run Results dock, and
+`byHandSceneMeasures` turns the measures taken by hand into measures of the
+scenario of the run, with the station by its scene id and the step as their
+time, so that Save measures to scenario can add them in one edit. A cancellation sets `Train::runEndStop`: the
+train runs to that stop as timetabled, dwells and leaves the network there
+(`Train::leaveNetworkAtStop`), releasing the sections under it; the blocking
+times of the sections that it occupied or approached end when it leaves
+(`Train::closeBlockingTimeAtStopEnd`). A passenger who boarded at the stop where
+the train then ends has ridden nothing, so that trip is dropped and planned
+again. A train that has
+not entered and is cancelled completely, or from its first stop, never enters.
+A breakdown with `end_at_station` ends the run of its train through the same
+path. The value `next` names the next station where the train calls, so the
+validator reserves `next` as a station ID, and a station rename never turns a
+named end into `next`. It acts on each train that it targets and that is in the network while
+the breakdown is active: `applyBreakdownRunEnds` calls `endTrainRun`, which a
+cancellation uses too, in the first step of the breakdown for a train that runs
+then, and in the step after it enters for a train that enters later in the
+breakdown. A train that enters after the breakdown has ended runs its whole
+route, so a breakdown of every occurrence of a repeated service cuts only the
+runs that are in the network during it; without an end the breakdown lasts to
+the end of the run and cuts every later run too. `endTrainRun` sets
+`Train::runEndStop` to the first call at the named station, or to the next stop
+where the train calls, and `Train::runEndStandUntil` to the end of the
+breakdown, or infinity without one. When a cancellation and such a breakdown
+both end the run of a train, in either order, it ends at the earlier of their
+stops and stands there until the breakdown ends: the train is broken wherever
+its run ends, and its passengers alight when it arrives.
+Such a breakdown does not hold the train (`Incident_Holds_Train`): it runs to
+that stop, at the reduced speed when the breakdown has one, and stands there on
+its track until `runEndStandUntil`, so that it blocks the line, and then leaves
+the network as a cancelled train does. Everyone on board alights when it
+arrives (`PassengerJourneys::setDownAtRunEnd`), and the passengers who wait for
+it at its later stops plan again in the first step of the breakdown, as for a
+cancellation. A train whose run ends at a stop does not ask for a single-track
+zone that begins at that stop or after it, and the entry checks of other trains
+(`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
+on it passing a point beyond that stop.
+Connection holding is off by default. With `connection_holding` on, a departing
+train can wait up to `connection_hold_max_s` (default 180 s) for at least
+`connection_hold_min_passengers` transfers from one feeder (default 5).
+After each passenger step, `holdConnections` checks trains whose dwell and
+planned departure allow them to leave on the next step. It uses the feeder's
+predicted arrival at the station, including its current delay and speed cap.
+Passengers already walking from a feeder count if they can reach the platform
+before the deadline. The train waits for the largest eligible group. An earlier
+arrival breaks a tie, then train order in the run.
+
+The strategy calls `applyMeasure` with type `hold_connection` and source
+`Automatic`, which sets `Train::connectionHold`; `Train::serviceStopStep` keeps
+the train at the stop while it is set, and `Train::dwellsAtServiceStop` counts
+it as dwell for single-track reservations. A train holds a connection at most
+once at each stop, and only when at least the minimum number of passengers fit on
+it. Once the passengers have boarded, finished their walk or changed plans, the
+train can depart; it departs as well when the feeder is no longer predicted at
+the station before the hold ends (a measure ended its run earlier, or it is too
+late) and its remaining passengers walk past the end. The deadline applies even
+when passengers are still on the feeder or walking. While the train holds, the
+passengers it waits for can board it until the hold ends
+(`connectionHoldBoardingDeadline`), so its predicted departure, which is now once
+it stands past its planned departure, does not make them plan another train;
+other passengers plan on the predicted times as before. The hold adds no event
+to the passenger history: the passengers it waits for change trains, wait and
+board as usual. The hold delay is part of the train delay
+that the results report. While a train is held, its snapshot carries
+`GuiTrainState::holdText` (`connectionHoldText`), such as "Holding for Q1-1 (5
+transferring passengers)", for the status bar, the inspector and the canvas.
+Run Results lists each hold, its duration and its boarding count, after a line
+with the connections held and the passengers who made them
+(`countConnectionHolds`). Scenario files accept only `cancel_service`.
+
+Dwell control (`simulation_settings.dwell_control`) is an automatic strategy of
+the passenger step (`controlledBoardingLimit` in `simulation/PassengerFlow.cpp`),
+not a queued measure. Each dwell that it shortens or extends is recorded in the
+same list, with the source `MeasureSource::DwellControl` and the outcome
+`DwellShortened` or `DwellExtended`, and in `Train::StationDwellControlSeconds`,
+from which `StationStops.txt` and the Run Results take the time won or added
+per stop and per train. It does not act at the stop where a measure or a
+breakdown ends the run of the train. When the run ends at the stop where dwell
+control holds the train, the hold ends: the train leaves once the dwell without
+the hold is over, and the added time and its record keep only the seconds it was
+already held.
+
+Each native [`Train`] carries operating code,
 service ID, occurrence, performance, configured cap, composition maximum, and
 applied maximum-speed provenance. [`RunResults`] copies that provenance to train
 rows and operating code/service identity to timetable rows. `TrackPreview`

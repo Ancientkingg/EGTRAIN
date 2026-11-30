@@ -7,6 +7,7 @@
 class CaseSettingsPanel;
 class CompositionPanel;
 class EntranceDelayPanel;
+class MeasurePanel;
 class IncidentPanel;
 class InfrastructurePanel;
 class PassengerDemandPanel;
@@ -62,6 +63,10 @@ public:
 		virtual void infrastructureDockShown(bool shown) = 0;
 		/// Shows the scenarios, the incidents and the entrance delays again.
 		virtual void refreshIncidentPanel() = 0;
+		/// The selected track closure changed, so the canvas preview of the closure updates.
+		virtual void incidentClosureSelectionChanged() {}
+		/// The Scenarios dock came into view or went out of it.
+		virtual void incidentDockShown(bool shown) { (void)shown; }
 		/// The selected scenario changed, so the results of the last run no longer match the next run.
 		virtual void invalidateRunResults() = 0;
 		/// The window shows the results of a completed run.
@@ -123,6 +128,8 @@ public:
 	QShortcut* endTargetPickShortcut() const { return m_endTargetPickShortcut; }
 	/// The Entrance delays tab of the Scenarios dock: the entrance delays of the selected scenario.
 	EntranceDelayPanel* entranceDelayPanel() const { return m_entranceDelayPanel; }
+	/// The Measures tab of the Scenarios dock: the dispatching measures of the selected scenario.
+	MeasurePanel* measurePanel() const { return m_measurePanel; }
 	/// The Scenarios dock.
 	QDockWidget* incidentDock() const { return m_incidentDock; }
 	/// The Passengers panel: the passengers with their journeys and ordered legs.
@@ -156,6 +163,7 @@ private:
 	IncidentPanel* m_incidentPanel = nullptr;
 	QShortcut* m_endTargetPickShortcut = nullptr;
 	EntranceDelayPanel* m_entranceDelayPanel = nullptr;
+	MeasurePanel* m_measurePanel = nullptr;
 	QDockWidget* m_passengerDock = nullptr;
 	PassengerPanel* m_passengerPanel = nullptr;
 	PassengerDemandPanel* m_demandPanel = nullptr;

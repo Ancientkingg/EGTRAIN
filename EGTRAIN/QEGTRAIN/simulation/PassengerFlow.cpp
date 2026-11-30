@@ -1,4 +1,5 @@
 #include "simulation/PassengerFlow.h"
+#include "simulation/DispatchMeasures.h"
 #include "simulation/GuiSimulationSnapshot.h"
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerRouting.h"
@@ -10,6 +11,7 @@
 #include <cstdlib>
 #include <functional>
 #include <optional>
+#include <set>
 
 using namespace std;
 
@@ -18,13 +20,30 @@ bool isWaitingOnPlatform(const Passenger& p) {
 	return p.IsIntheNetwork && p.CurrentStatus == PassengerStatus::OnPlatform;
 }
 
+bool isHeldAtEntrance(const Passenger& p) {
+	return p.IsIntheNetwork && p.CurrentStatus == PassengerStatus::HeldAtEntrance;
+}
+
+// The journey the passenger is currently on, or null.
+Journey* activeJourneyOf(Passenger& p) {
+	for (Journey& journey : p.Journeys)
+		if (journey.ID == p.current_JourneyID && !journey.isFinished())
+			return &journey;
+	return nullptr;
+}
+
 // Calls emit(departureTime) for each trip that the waiting passenger waits for: the active trip of each journey with the ID of the
-// active journey. It is the time from which the passenger waits for the train of the trip.
+// active journey. It is the time from which the passenger waits for the train of the trip. For a journey that waits with no train
+// to the destination it is the start of that wait.
 template <class Emit>
 void forEachWaitingTrip(const Passenger& p, Emit&& emit) {
 	for (const Journey& journey : p.Journeys) {
 		if (journey.ID != p.current_JourneyID)
 			continue;
+		if (journey.waitsWithoutService()) {
+			emit(static_cast<double>(journey.NoServiceSince));
+			continue;
+		}
 		const auto activetrip = std::find_if(journey.Trips.begin(), journey.Trips.end(),
 			[&p](const Trip& trip) { return trip.TripID == p.current_TripID; });
 		if (activetrip != journey.Trips.end())
@@ -83,8 +102,10 @@ int PassengerFlow::findId(const string& name) const {
 
 int PassengerFlow::platformKey(const string& stationId, const string& platformId) {
 	const auto added = platformKeys_.try_emplace({stationId, platformId}, static_cast<int>(queues_.size()));
-	if (added.second)
+	if (added.second) {
 		queues_.emplace_back();
+		platformIds_.emplace_back(stationId, platformId);
+	}
 	return added.first->second;
 }
 
@@ -102,8 +123,10 @@ void PassengerFlow::build(list<Passenger>& passengers) {
 	source_ = &passengers;
 	count_ = passengers.size();
 	passengers_.reserve(count_);
-	for (Passenger& passenger : passengers)
+	for (Passenger& passenger : passengers) {
+		passenger.ListIndex = static_cast<std::uint32_t>(passengers_.size());
 		passengers_.push_back(&passenger);
+	}
 	registrations_.resize(count_);
 	for (int position = 0; position < static_cast<int>(count_); ++position) {
 		registerState(position);
@@ -133,8 +156,14 @@ void PassengerFlow::registerState(int position) {
 	if (isWaitingOnPlatform(p)) {
 		registration.kind = Kind::Waiting;
 		registration.first = platformKey(p.Current_WaitingStationID, p.Current_WaitingStationPlatformID);
-		registration.second = idOf(p.Current_Train_To_Wait);
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
+		registration.group = p.waitingGroup();
+		++queue.groups[registration.group];
+		if (registration.group == PassengerWait::NoService) {
+			registerWithoutService(position, registration, queue);
+			return;
+		}
+		registration.second = idOf(p.Current_Train_To_Wait);
 		const auto known = queue.byTrain.find(registration.second);
 		registration.refused = p.TrainThatRefusedBoarding == p.Current_Train_To_Wait
 			&& p.StopThatRefusedBoarding == (known == queue.byTrain.end() ? -1 : known->second.call);
@@ -156,7 +185,32 @@ void PassengerFlow::registerState(int position) {
 		registration.first = idOf(p.Current_Train_Boarded);
 		registration.second = idOf(p.Current_Arrival_Station);
 		onBoard_[pairKey(registration.first, registration.second)].push_back(position);
+	} else if (isHeldAtEntrance(p)) {
+		registration.kind = Kind::Held;
+		registration.first = platformKey(p.Current_WaitingStationID, p.Current_WaitingStationPlatformID);
+		registration.second = idOf(p.Current_Train_To_Wait);
+		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
+		queue.held.push_back(position);
+		registration.heldEntry = std::prev(queue.held.end());
+		++totalHeld_;
+		followHeldWithoutService(position);
+		markDirty(registration.first);
 	}
+}
+
+void PassengerFlow::registerWithoutService(int position, Registration& registration, PlatformQueues& queue) {
+	const Passenger& p = *passengers_[static_cast<std::size_t>(position)];
+	registration.destination = destinationOf(p);
+	int leg = 0;
+	forEachWaitingTrip(p, [&](double since) {
+		registration.waiters.push_back({since, position, leg++});
+		queue.noService.insert(registration.waiters.back());
+	});
+	queue.count++;
+	if (registration.destination >= 0 && !registration.waiters.empty())
+		queue.byDestination[registration.destination] += static_cast<int>(registration.waiters.size());
+	noService_.insert(position);
+	markDirty(registration.first);
 }
 
 void PassengerFlow::unregister(int position) {
@@ -164,11 +218,20 @@ void PassengerFlow::unregister(int position) {
 	if (registration.kind == Kind::Waiting) {
 		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
 		queue.count--;
+		--queue.groups[registration.group];
 		if (registration.destination >= 0 && !registration.waiters.empty()) {
 			const auto going = queue.byDestination.find(registration.destination);
 			going->second -= static_cast<int>(registration.waiters.size());
 			if (going->second <= 0)
 				queue.byDestination.erase(going);
+		}
+		if (registration.group == PassengerWait::NoService) {
+			for (const Waiter& waiter : registration.waiters)
+				queue.noService.erase(waiter);
+			noService_.erase(position);
+			markDirty(registration.first);
+			registration = Registration();
+			return;
 		}
 		// A passenger whose journey has no trip for the train is counted on the platform but has no place in a queue.
 		const auto waiting = queue.byTrain.find(registration.second);
@@ -184,6 +247,12 @@ void PassengerFlow::unregister(int position) {
 	} else if (registration.kind == Kind::OnBoard) {
 		std::vector<int>& bucket = onBoard_[pairKey(registration.first, registration.second)];
 		bucket.erase(std::find(bucket.begin(), bucket.end(), position));
+	} else if (registration.kind == Kind::Held) {
+		PlatformQueues& queue = queues_[static_cast<std::size_t>(registration.first)];
+		queue.held.erase(registration.heldEntry);
+		--totalHeld_;
+		noService_.erase(position);
+		markDirty(registration.first);
 	}
 	registration = Registration();
 }
@@ -230,6 +299,76 @@ int PassengerFlow::waitingCount(const string& stationId, const string& platformI
 	return key < 0 ? 0 : queues_[static_cast<std::size_t>(key)].count;
 }
 
+int PassengerFlow::heldCount(const string& stationId, const string& platformId) const {
+	return heldCount(findPlatformKey(stationId, platformId));
+}
+
+int PassengerFlow::heldCount(int platform) const {
+	if (platform < 0 || static_cast<std::size_t>(platform) >= queues_.size())
+		return 0;
+	return static_cast<int>(queues_[static_cast<std::size_t>(platform)].held.size());
+}
+
+std::optional<int> PassengerFlow::nextHeld(int platform) const {
+	if (platform < 0 || static_cast<std::size_t>(platform) >= queues_.size())
+		return std::nullopt;
+	const std::list<int>& held = queues_[static_cast<std::size_t>(platform)].held;
+	return held.empty() ? std::nullopt : std::optional<int>(held.front());
+}
+
+void PassengerFlow::updateHeldTrain(int position) {
+	const Passenger& p = *passengers_[static_cast<std::size_t>(position)];
+	Registration& registration = registrations_[static_cast<std::size_t>(position)];
+	if (registration.kind != Kind::Held)
+		return;
+	registration.second = idOf(p.Current_Train_To_Wait);
+	followHeldWithoutService(position);
+}
+
+void PassengerFlow::followHeldWithoutService(int position) {
+	// A held passenger with no train to the destination waits at the entrance; it plans again and gives up like those on the platform.
+	const Journey* const journey = activeJourneyOf(*passengers_[static_cast<std::size_t>(position)]);
+	if (journey != nullptr && journey->waitsWithoutService())
+		noService_.insert(position);
+	else
+		noService_.erase(position);
+}
+
+std::vector<int> PassengerFlow::platformsWithHeld() const {
+	std::vector<int> result;
+	if (totalHeld_ <= 0)
+		return result;
+	for (std::size_t i = 0; i < queues_.size(); ++i)
+		if (!queues_[i].held.empty())
+			result.push_back(static_cast<int>(i));
+	return result;
+}
+
+PassengerWait::Counts PassengerFlow::waitingGroups(const string& stationId, const string& platformId) const {
+	const int key = findPlatformKey(stationId, platformId);
+	return key < 0 ? PassengerWait::Counts{} : queues_[static_cast<std::size_t>(key)].groups;
+}
+
+std::vector<int> PassengerFlow::waitingWithoutService() const {
+	return std::vector<int>(noService_.begin(), noService_.end());
+}
+
+std::vector<int> PassengerFlow::waitingWithoutServiceAt(const string& stationId) const {
+	std::vector<int> positions;
+	for (std::size_t i = 0; i < queues_.size(); ++i) {
+		if (platformIds_[i].first != stationId)
+			continue;
+		for (const Waiter& waiter : queues_[i].noService)
+			positions.push_back(waiter.position);
+		for (const int position : queues_[i].held)
+			if (noService_.count(position) > 0)
+				positions.push_back(position);
+	}
+	std::sort(positions.begin(), positions.end());
+	positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
+	return positions;
+}
+
 std::optional<PassengerFlow::Waiter> PassengerFlow::nextWaiter(int platform, int train, const std::optional<Waiter>& after, bool onlyNotRefused) const {
 	if (platform < 0 || train < 0)
 		return std::nullopt;
@@ -267,16 +406,19 @@ void PassengerFlow::beginCall(int platform, int train, int call) {
 
 std::vector<int> PassengerFlow::waitingFor(int platform, int train) const {
 	std::vector<int> positions;
-	if (platform < 0 || train < 0)
+	if (platform < 0 || train < 0 || static_cast<std::size_t>(platform) >= queues_.size())
 		return positions;
 	const PlatformQueues& queue = queues_[static_cast<std::size_t>(platform)];
-	const auto line = queue.byTrain.find(train);
-	if (line == queue.byTrain.end())
-		return positions;
 	std::set<int> seen;
-	for (const Waiter& waiter : line->second.all)
-		if (seen.insert(waiter.position).second)
-			positions.push_back(waiter.position);
+	const auto line = queue.byTrain.find(train);
+	if (line != queue.byTrain.end()) {
+		for (const Waiter& waiter : line->second.all)
+			if (seen.insert(waiter.position).second)
+				positions.push_back(waiter.position);
+	}
+	for (const int position : queue.held)
+		if (registrations_[static_cast<std::size_t>(position)].second == train && seen.insert(position).second)
+			positions.push_back(position);
 	return positions;
 }
 
@@ -290,6 +432,23 @@ std::vector<int> PassengerFlow::waitingAt(int platform) const {
 			if (seen.insert(waiter.position).second)
 				positions.push_back(waiter.position);
 	return positions;
+}
+
+std::vector<int> PassengerFlow::onBoard(const string& train) const {
+	std::vector<int> positions;
+	const int trainId = findId(train);
+	if (trainId < 0)
+		return positions;
+	for (const auto& [key, bucket] : onBoard_)
+		if (static_cast<std::uint32_t>(key >> 32) == static_cast<std::uint32_t>(trainId))
+			positions.insert(positions.end(), bucket.begin(), bucket.end());
+	std::sort(positions.begin(), positions.end());
+	return positions;
+}
+
+std::vector<int> PassengerFlow::onBoardArrivingAt(const string& train, const string& station) const {
+	const auto found = onBoard_.find(pairKey(findId(train), findId(station)));
+	return found == onBoard_.end() ? std::vector<int>{} : found->second;
 }
 
 std::vector<int> PassengerFlow::takeAllOnBoard(const string& train) {
@@ -333,11 +492,13 @@ WaitingAtPlatform PassengerFlow::listFor(int platform, std::size_t limit) const 
 	waiting.count = queue.count;
 	// The first `limit` of all are among the first `limit` of each train.
 	std::vector<Waiter> everyone;
-	for (const auto& train : queue.byTrain) {
-		const std::set<Waiter>& line = train.second.all;
+	const auto takeFirst = [&everyone, limit](const std::set<Waiter>& line) {
 		const std::size_t take = std::min(limit, line.size());
 		everyone.insert(everyone.end(), line.begin(), std::next(line.begin(), static_cast<std::ptrdiff_t>(take)));
-	}
+	};
+	for (const auto& train : queue.byTrain)
+		takeFirst(train.second.all);
+	takeFirst(queue.noService);
 	std::sort(everyone.begin(), everyone.end());
 	if (everyone.size() > limit)
 		everyone.resize(limit);
@@ -383,6 +544,7 @@ void PassengerFlow::refreshPlatformLists(list<StationPlatform>& platforms) {
 	const auto assign = [this](StationPlatform& platform, int key) {
 		WaitingAtPlatform waiting = listFor(key, static_cast<std::size_t>(kGuiPlatformPassengerIcons));
 		platform.Current_N_Passengers = waiting.count;
+		platform.Current_N_Held = heldCount(key);
 		platform.Current_List_Pax_On_Platform = std::move(waiting.passengers);
 	};
 	if (allPlatformsStale_) {
@@ -402,10 +564,16 @@ void PassengerFlow::refreshPlatformLists(list<StationPlatform>& platforms) {
 }
 
 namespace {
+// The index of the train in the trains of the run.
+int indexOfTrain(const SimulationRun& run, const Train& T) {
+	return static_cast<int>(&T - run.trains.data());
+}
+
 // The passenger p, who is on board of train T, alights at the service stop of T: the trip ends, and the passenger leaves the
 // network or waits for the next trip.
-void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStartingTime, double walkingSecondsPerPlatform) {
+void alightPassenger(SimulationRun& run, Passenger& passenger, Train& T, int t, int SimulationStartingTime) {
 	Passenger* p = &passenger;
+	const double walkingSecondsPerPlatform = run.settings.passengerWalkingSecondsPerPlatform;
 
 	// Update travel information of the alighted passenger
 	if (p->Journeys.empty() != 1) {
@@ -440,6 +608,7 @@ void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStarti
 
 							j->IsJourneyCompleted = true;
 							j->Outcome = JourneyOutcome::Completed;
+							run.passengerHistory.record(*p, PassengerEventKind::Arrived, PassengerEventReason::None, t + SimulationStartingTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 							p->current_location_ID = T.CurrentServiceStop;
 							p->IsIntheNetwork = false; // The passenger is selected and sent out of the simulation as the journey is ended
 							p->TimeExitedTheNetwork = currenttrip->Actual_Arrival_Time;
@@ -459,6 +628,7 @@ void alightPassenger(Passenger& passenger, Train& T, int t, int SimulationStarti
 							currenttrip->Actual_Arrival_Time = t + SimulationStartingTime;
 							currenttrip->totalArrivalDelay = tripArrivalDelay(*currenttrip);
 							currenttrip->IsTripCompleted = true;
+							run.passengerHistory.record(*p, PassengerEventKind::Changed, PassengerEventReason::None, t + SimulationStartingTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 
 							p->current_TripID = nexttrip->TripID;
 							p->CurrentStatus = PassengerStatus::OnPlatform;
@@ -506,7 +676,7 @@ int alightPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, int t, i
 	const std::vector<int> alighting = flow.takeOnBoardArrivingAt(T.trainDescription, T.CurrentServiceStop);
 	for (const int position : alighting) {
 		T.Current_OnBoard_Passengers--; // the passenger leaves the train
-		alightPassenger(flow.passenger(position), T, t, SimulationStartingTime, run.settings.passengerWalkingSecondsPerPlatform);
+		alightPassenger(run, flow.passenger(position), T, t, SimulationStartingTime);
 		// A passenger who transfers plans again when the train of the next trip is already gone, from the platform of this train.
 		run.passengerJourneys.checkWaiting(run, flow.passenger(position), t, T.currentServiceStopPlatformNumber);
 		flow.alighted(position);
@@ -519,14 +689,14 @@ enum class Boarding { Nothing,
 	Boarded,
 	Refused };
 
-// Lets the passenger p board the train T when the passenger waits for it and the train has room. N_BoardedPax counts the passengers
-// who boarded at the current service stop, the call at stop `call` of T.
-Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationStartingTime, int& N_BoardedPax) {
+// Lets the passenger p board the train T when the passenger waits for it, the train has room and boarding is not closed early.
+// N_BoardedPax counts the passengers who boarded at the current service stop, the call at stop `call` of T.
+Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationStartingTime, int& N_BoardedPax, bool boardingClosed) {
 	Boarding result = Boarding::Nothing;
 	if ((p->CurrentStatus == PassengerStatus::OnPlatform) && (p->Current_Train_To_Wait == T.trainDescription) && (p->Current_WaitingStationID == T.CurrentServiceStop)) {
 		// Let the passenger having as train to wait the current train T and Waiting station the currentService Stop board the train
-		// passengers can board only if the number of onboard passengers is lower than the max capacity
-		if (T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers) {
+		// passengers can board only if the number of onboard passengers is lower than the max capacity and boarding is open
+		if (!boardingClosed && T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers) {
 			N_BoardedPax++;
 			result = Boarding::Boarded;
 			T.Current_OnBoard_Passengers++;
@@ -558,11 +728,15 @@ Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationS
 		}
 
 		else if (p->TrainThatRefusedBoarding != T.trainDescription || p->StopThatRefusedBoarding != call) {
-			// The train is full. The passenger keeps waiting for it; the refusal is logged once per call of the train.
+			// The train is full or its shortened dwell closed boarding early. The refusal is logged once per call of the train.
+			const bool fullTrain = T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
 			p->TrainThatRefusedBoarding = T.trainDescription;
 			p->StopThatRefusedBoarding = call;
 			result = Boarding::Refused;
-			EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " as it was full\n";
+			if (fullTrain)
+				EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " as it was full\n";
+			else
+				EG_LOG(SimPax, Info) << "Passenger " << p->ID << " could not board train " << T.trainDescription << " before its shortened dwell ended\n";
 		}
 	}
 	return result;
@@ -572,6 +746,7 @@ Boarding boardPassenger(Passenger* p, Train& T, int call, int t, int SimulationS
 // A passenger who was refused plans again from this station without the train.
 void settleBoarding(PassengerFlow& flow, SimulationRun& run, Train& T, int t, int position, Boarding result, StopCallCounts* counts) {
 	if (result == Boarding::Boarded) {
+		run.passengerHistory.record(flow.passenger(position), PassengerEventKind::Boarded, PassengerEventReason::None, t + run.settings.startingSimulationTime, T.CurrentServiceStop, T.CurrentServiceStopPlatform, indexOfTrain(run, T));
 		flow.placed(position);
 	} else if (result == Boarding::Refused) {
 		if (counts != nullptr)
@@ -598,8 +773,9 @@ StopCallCounts* currentCall(SimulationRun& run, int train) {
 }
 
 // The boarding procedure follows the order at which passengers arrived at the platform where the train stops.
+// When boardingLimit is 0 or more, at most that many passengers may board in this call; the rest are refused.
 int boardPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, const StationPlatform& stop, int t, int SimulationStartingTime,
-	StopCallCounts* counts) {
+	StopCallCounts* counts, int boardingLimit) {
 	int N_BoardedPax = 0;
 	const int now = t + SimulationStartingTime;
 	const int call = T.serviceStopOf(T.CurrentServiceStop);
@@ -610,13 +786,16 @@ int boardPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, const Sta
 	flow.beginCall(platform, train, call);
 	std::optional<PassengerFlow::Waiter> last;
 	while (true) {
-		// A full train only refuses the passengers who were not refused yet.
-		const bool full = T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
+		// Once the train is full or boarding is closed, only passengers who were not refused yet are visited.
+		const bool closed = boardingLimit >= 0 && N_BoardedPax >= boardingLimit;
+		if (closed && T.Current_OnBoard_Passengers < T.MAX_OnBoard_Passengers && t + 1 < T.StationStandStarts[call] + T.Stations[call].StopTime)
+			break;
+		const bool full = closed || T.Current_OnBoard_Passengers >= T.MAX_OnBoard_Passengers;
 		last = flow.nextWaiter(platform, train, last, full);
 		if (!last || last->since > now)
 			break; // the waiters are in order of time, so the rest still walk
 		settleBoarding(flow, run, T, t, last->position,
-			boardPassenger(&flow.passenger(last->position), T, call, t, SimulationStartingTime, N_BoardedPax), counts);
+			boardPassenger(&flow.passenger(last->position), T, call, t, SimulationStartingTime, N_BoardedPax, closed), counts);
 	}
 	return N_BoardedPax;
 }
@@ -641,6 +820,119 @@ void applyPassengerDependentDwellTime(Train& T, int N_BoardedPax, int N_AlightPa
 	}
 }
 
+// Arrival lateness in seconds at stop `stop` when the train comes to a stand at step standStart.
+double stopArrivalLateness(const Train& train, int stop, int standStart) {
+	if (stop < 0 || stop >= Train::kMaxTimetableStations || stop >= static_cast<int>(train.Stations.size()))
+		return 0.0;
+	if (train.ScheduledArrivals[stop] >= 0.0)
+		return standStart * timestep - train.ScheduledArrivals[stop];
+	if (train.ScheduledDepartures[stop] >= 0.0)
+		return standStart * timestep - (train.ScheduledDepartures[stop] - train.Stations[static_cast<size_t>(stop)].dwellTime);
+	return 0.0;
+}
+
+// The seconds that dwell control held the train at its stops before `stop`.
+double heldBefore(const Train& train, int stop) {
+	double held = 0.0;
+	for (int s = 0; s < stop && s < Train::kMaxTimetableStations; ++s)
+		held += max(0.0, train.StationDwellControlSeconds[s]);
+	return held;
+}
+
+// Earliest departure meeting the target gap to the last train that departed this station on the same route.
+double headwayDeparture(const SimulationRun& run, const Train& train, int call, int t) {
+	const double planned = train.ScheduledDepartures[call];
+	if (planned < 0 || call + 1 == train.numStations || call == train.runEndStop || run.settings.dwellControlHeadwayFraction == 0)
+		return 0.0;
+	double latest = -1.0;
+	double target = 0.0;
+	for (const Train& other : run.trains) {
+		if (&other == &train || other.indexOfRoute != train.indexOfRoute)
+			continue;
+		for (int i = 0; i + 1 < other.numStations && i != other.runEndStop; ++i) {
+			const double departed = other.StationDepartures[i];
+			if (departed < 0 || departed > t || departed <= latest || other.Stations[i].stationName != train.Stations[call].stationName)
+				continue;
+			latest = departed;
+			const double priorPlan = other.ScheduledDepartures[i];
+			target = priorPlan >= 0 && priorPlan < planned ? ceil(departed + run.settings.dwellControlHeadwayFraction * (planned - priorPlan)) : 0.0;
+		}
+	}
+	return target;
+}
+
+// Movement counts whole steps and departs strictly after the scheduled departure.
+double departureStep(const Train& train, int call, double dwell) {
+	const double earliest = train.StationStandStarts[call] + max(1.0, floor(dwell));
+	return call == train.runEndStop ? earliest : max(earliest, floor(train.ScheduledDepartures[call]) + 1.0);
+}
+
+// Counts passengers currently on `stop` waiting for `train` who are ready to board by `now` (seconds since midnight).
+int countReadyWaiters(const PassengerFlow& flow, const StationPlatform& stop, const Train& train, int now) {
+	const int platform = flow.platformNumber(stop.StationID, stop.ID);
+	const int trainId = flow.trainNumber(train.trainDescription);
+	const int room = train.MAX_OnBoard_Passengers - train.Current_OnBoard_Passengers;
+	std::set<int> passengers;
+	std::optional<PassengerFlow::Waiter> cursor;
+	while (static_cast<int>(passengers.size()) < room) {
+		cursor = flow.nextWaiter(platform, trainId, cursor, false);
+		if (!cursor || cursor->since > now)
+			break;
+		passengers.insert(cursor->position);
+	}
+	return static_cast<int>(passengers.size());
+}
+
+// Dwell control for the call at stop `call`. When the train arrives it sets the model dwell from the passengers ready to board,
+// as the model does after boarding without dwell control. It then holds the train after that dwell, by up to the maximum hold,
+// while its departure would come less than the headway fraction of the planned headway after the train ahead left; a train
+// that did not hold on arrival is checked once more in the last step of its dwell. A train later than the late threshold that
+// need not hold closes its doors after max(minimum dwell, planned dwell) instead, when that is shorter and does not bring it
+// closer than the target to the train ahead. Its lateness leaves out the time that dwell control held it at earlier stops, so
+// a hold never leads to a shortened dwell. Each change is recorded once per call. Returns the number of passengers who can
+// board a shortened call, 0 in its later steps, or -1 for ordinary boarding.
+int controlledBoardingLimit(PassengerFlow& flow, SimulationRun& run, Train& train, int call, const StationPlatform* platform,
+	int t, int now, int alighting, double occupancy) {
+	if (call < 0)
+		return -1;
+	Node& node = train.Stations[call];
+	const double start = train.StationStandStarts[call];
+	const bool arriving = t == start;
+	const double previous = train.StationDwellControlSeconds[call];
+	if (previous != 0.0)
+		return previous < 0 ? 0 : -1;
+	// A leader can depart during this dwell. Check again just before the follower would leave.
+	if (!arriving && t + 1 != departureStep(train, call, node.StopTime))
+		return -1;
+	// The planned dwell rounds down to whole steps as in the model; a fractional minimum dwell rounds up, so the dwell never
+	// falls below it.
+	const double minimum = max(node.StopTime, ceil(run.settings.dwellControlMinSeconds));
+	const double shortened = departureStep(train, call, minimum);
+	int places = 0;
+	if (arriving) {
+		const int ready = platform ? countReadyWaiters(flow, *platform, train, now) : 0;
+		const float* beta = train.GibsonDwellTimeParameters;
+		const double model = train.computePaxDependentDwellTimeAtStations(ready, alighting, occupancy,
+			beta[0], beta[1], beta[2], beta[3], beta[4], beta[5], beta[6], beta[7], shortened - start, &places);
+		node.StopTime = max(node.StopTime, model);
+	}
+	const double baseline = departureStep(train, call, node.StopTime);
+	const double target = headwayDeparture(run, train, call, t);
+	double delta = 0.0;
+	if (baseline < target) {
+		const double lastHoldStep = start + max(1.0, floor(node.StopTime)) + floor(run.settings.dwellControlMaxHoldSeconds);
+		delta = max(0.0, min(target, lastHoldStep) - baseline);
+	} else if (arriving && call + 1 < train.numStations && call != train.runEndStop && shortened >= target && shortened < baseline
+		&& stopArrivalLateness(train, call, t) - heldBefore(train, call) > run.settings.dwellControlLateThresholdSeconds)
+		delta = shortened - baseline;
+	if (delta != 0.0) {
+		node.StopTime = baseline + delta - start;
+		train.StationDwellControlSeconds[call] = delta;
+		recordDwellControlMeasure(run, train, call, t, delta);
+	}
+	return delta < 0 ? places : -1;
+}
+
 // The passenger step of train number `train` of the run in step t, for the passengers that the flow describes.
 void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int SimulationStartingTime, int train) {
 	Train& T = run.trains[static_cast<size_t>(train)];
@@ -655,44 +947,114 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 	// The occupation rate of the platform counts the passengers who waited there before the train let anyone off and those who
 	// alight. A passenger who alights and waits there for another train is among the second and not among the first.
 	const int waitingBefore = stop != nullptr ? flow.waitingCount(stop->StationID, stop->ID) : 0;
-	const int N_AlightPax = alightPassengers(flow, run, T, t, SimulationStartingTime);
+	int N_AlightPax = alightPassengers(flow, run, T, t, SimulationStartingTime);
+	// Passengers on board of a late or slowed train may alight here for an earlier plan.
+	N_AlightPax += run.passengerJourneys.offerEarlierPlansOnBoard(run, flow, train, t);
+	// At the stop where a breakdown ends the run of the train, everyone else alights too.
+	N_AlightPax += run.passengerJourneys.setDownAtRunEnd(run, flow, train, t);
 	const double CurrentPlatformOccupationRate = stop != nullptr ? passengerOccupancyRatio(waitingBefore + N_AlightPax, stop->Max_Passenger_Volume) : 0.0;
-	const int N_BoardedPax = stop != nullptr ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts) : 0;
+	const int limit = run.settings.dwellControl
+		? controlledBoardingLimit(flow, run, T, call, stop, t, t + SimulationStartingTime, N_AlightPax, CurrentPlatformOccupationRate)
+		: -1;
+	const int N_BoardedPax = stop ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts, limit) : 0;
 	if (counts != nullptr) {
 		counts->alighted += N_AlightPax;
 		counts->boarded += N_BoardedPax;
 		counts->loadAfter = T.Current_OnBoard_Passengers;
 	}
-	applyPassengerDependentDwellTime(T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
+	if (!run.settings.dwellControl)
+		applyPassengerDependentDwellTime(T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
 }
 
 // The flow of the run, built again when it does not describe the passengers of the run or the time went back.
 PassengerFlow& flowOfRun(SimulationRun& run, int now) {
+	if (!run.platformIndex.covers(run.platforms))
+		run.platformIndex.build(run.platforms);
 	if (!run.passengerFlow.covers(run.passengers) || now < run.passengerFlow.lastTime()) {
 		run.passengerFlow.build(run.passengers);
 		run.passengerJourneys.clear();
 		run.stopCalls.clear();
+		run.stationPlanTotals.clear();
+		run.passengerHistory.start(run.passengers.size(), run.settings.passengerHistory);
 	}
 	return run.passengerFlow;
 }
 } // namespace
 
+void holdIfPlatformFull(SimulationRun& run, const PassengerFlow& flow, Passenger& passenger, int now) {
+	if (!run.settings.passengerPlatformCapacityLimit || !passenger.IsIntheNetwork || passenger.CurrentStatus != PassengerStatus::OnPlatform)
+		return;
+	if (!run.platformIndex.covers(run.platforms))
+		run.platformIndex.build(run.platforms);
+	const StationPlatform* platform = run.platformIndex.find(passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID);
+	if (platform == nullptr || platform->Max_Passenger_Volume <= 0)
+		return;
+	if (flow.waitingCount(platform->StationID, platform->ID) >= platform->Max_Passenger_Volume
+		|| flow.heldCount(platform->StationID, platform->ID) > 0) {
+		passenger.CurrentStatus = PassengerStatus::HeldAtEntrance;
+		run.passengerHistory.record(passenger, PassengerEventKind::Held, PassengerEventReason::None, now, passenger.Current_WaitingStationID, passenger.Current_WaitingStationPlatformID, -1);
+		int holdStart = now;
+		if (const Journey* const journey = activeJourneyOf(passenger)) {
+			const auto trip = std::find_if(journey->Trips.begin(), journey->Trips.end(),
+				[&passenger](const Trip& candidate) { return candidate.TripID == passenger.current_TripID; });
+			if (trip != journey->Trips.end() && trip->Actual_Departure_Time >= 0)
+				holdStart = std::max(now, static_cast<int>(std::ceil(trip->Actual_Departure_Time)));
+		}
+		passenger.HeldSince = holdStart;
+	}
+}
+
+void admitHeldPassengers(SimulationRun& run, PassengerFlow& flow, int now) {
+	if (!run.settings.passengerPlatformCapacityLimit || !flow.hasHeld())
+		return;
+	if (!run.platformIndex.covers(run.platforms))
+		run.platformIndex.build(run.platforms);
+	for (const int platform : flow.platformsWithHeld()) {
+		const auto& id = flow.platformIdOf(platform);
+		const StationPlatform* stop = run.platformIndex.find(id.first, id.second);
+		const int capacity = stop != nullptr ? stop->Max_Passenger_Volume : 0;
+		while (const std::optional<int> next = flow.nextHeld(platform)) {
+			if (capacity > 0 && flow.waitingCount(id.first, id.second) >= capacity)
+				break;
+			Passenger& passenger = flow.passenger(*next);
+			if (passenger.HeldSince > now)
+				break;
+			if (passenger.HeldSince >= 0) {
+				if (Journey* const journey = activeJourneyOf(passenger))
+					if (now > passenger.HeldSince)
+						journey->Heldtime += now - passenger.HeldSince;
+				passenger.HeldSince = -1;
+			}
+			passenger.CurrentStatus = PassengerStatus::OnPlatform;
+			run.passengerHistory.record(passenger, PassengerEventKind::Admitted, PassengerEventReason::None, now, id.first, id.second, -1);
+			flow.placed(*next);
+		}
+	}
+}
+
 void enterPassengersAndRefreshPlatforms(SimulationRun& run, int t) {
-	PassengerFlow& flow = flowOfRun(run, t + run.settings.startingSimulationTime);
+	const int now = t + run.settings.startingSimulationTime;
+	PassengerFlow& flow = flowOfRun(run, now);
 	// Simulate entrance process of passengers on the railway network according to route choice
 	run.passengerJourneys.beginPhase();
-	flow.startDueJourneys(t + run.settings.startingSimulationTime,
-		[&run, &flow, t](int position) { run.passengerJourneys.startJourney(run, flow.passenger(position), t); });
+	flow.startDueJourneys(now, [&run, &flow, t, now](int position) {
+		Passenger& passenger = flow.passenger(position);
+		run.passengerJourneys.startJourney(run, passenger, t);
+		if (run.settings.passengerPlatformCapacityLimit)
+			holdIfPlatformFull(run, flow, passenger, now);
+	});
 	// With the passenger GUI the waiting lists of all platforms of the network are updated at every instant
 	if (run.settings.PAX_GUI)
 		flow.refreshPlatformLists(run.platforms);
 }
 
 void simulateTrainPassengerInteractions(SimulationRun& run, int t) {
-	PassengerFlow& flow = flowOfRun(run, t + run.settings.startingSimulationTime);
+	const int now = t + run.settings.startingSimulationTime;
+	PassengerFlow& flow = flowOfRun(run, now);
 	run.passengerJourneys.settleTrains(run, flow, t);
 	for (int n = 0; n < run.numTrains; n++)
 		interactAtServiceStop(flow, run, t, run.settings.startingSimulationTime, n);
+	admitHeldPassengers(run, flow, now);
 	// With the passenger GUI the waiting lists of the platforms that this step changed are brought up to date for the window.
 	// The trains do not read them.
 	if (run.settings.PAX_GUI)

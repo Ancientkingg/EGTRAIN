@@ -39,6 +39,8 @@ public:
 	int currentOnboardPassengers;
 	/// The passenger capacity of the train, from its number of wagons.
 	int maxOnboardPassengers;
+	/// Why a connection hold keeps the train at its stop (GuiTrainState::holdText); empty while none does.
+	std::string holdText;
 	/// The train has left the network.
 	bool outOfSimulation;
 

@@ -2,16 +2,38 @@
 
 #include "editors/EditorHelpers.h"
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStringList>
 
 #include <algorithm>
+#include <array>
 #include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+// The ids sorted and without repeats, so that two lists of the same services compare equal.
+std::vector<std::string> serviceSet(std::vector<std::string> ids) {
+	std::sort(ids.begin(), ids.end());
+	ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
+	return ids;
+}
+
+// The line under the list of the services that couple, for a list with no service or with some.
+QString couplingNoteText(bool none) {
+	return none ? QStringLiteral("No service is checked, so every train in a level 4 area can couple.")
+				: QStringLiteral("Only trains of checked services couple, and only to each other.");
+}
+} // namespace
 
 CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	setObjectName("caseSettingsPanel");
@@ -51,14 +73,163 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_walkingSecondsEdit->setToolTip("The walking time of a passenger at a transfer, in seconds per platform number of difference "
 									 "between the two platforms; none on the same platform or when a platform number is unknown");
 	layout->addRow("Passenger walking (s per platform)", m_walkingSecondsEdit);
+	m_lateThresholdEdit = new QSpinBox(this);
+	m_lateThresholdEdit->setObjectName("caseLateThresholdEdit");
+	m_lateThresholdEdit->setRange(0, kMaxPassengerLateThresholdSeconds);
+	m_lateThresholdEdit->setKeyboardTracking(false);
+	m_lateThresholdEdit->setToolTip("The delay in seconds up to which passengers plan on the planned times of a train; a train that is "
+									"later, or that runs under a speed limit, is planned on predicted times");
+	layout->addRow("Passenger late threshold (s)", m_lateThresholdEdit);
+	m_noRouteWaitEdit = new QSpinBox(this);
+	m_noRouteWaitEdit->setObjectName("caseNoRouteWaitEdit");
+	m_noRouteWaitEdit->setRange(0, kMaxPassengerNoRouteWaitSeconds);
+	m_noRouteWaitEdit->setKeyboardTracking(false);
+	m_noRouteWaitEdit->setToolTip("How long a passenger with no train to its destination waits on the platform, in seconds, before it "
+								  "leaves the network; it plans again whenever the network changes. 0 leaves at once");
+	layout->addRow("Passenger wait with no train (s)", m_noRouteWaitEdit);
+	m_demandArrivalsCombo = new QComboBox(this);
+	m_demandArrivalsCombo->setObjectName("caseDemandArrivalsCombo");
+	m_demandArrivalsCombo->addItem("Even", QStringLiteral("even"));
+	m_demandArrivalsCombo->addItem("Random", QStringLiteral("random"));
+	m_demandArrivalsCombo->setToolTip("The arrival pattern of demand passengers: even spreads passengers evenly over the period of each "
+									  "slice; random places them at independent random times");
+	layout->addRow("Demand arrivals", m_demandArrivalsCombo);
+	m_platformCapacityLimitCheck = new QCheckBox("Keep passengers off a full platform", this);
+	m_platformCapacityLimitCheck->setObjectName("casePlatformCapacityLimitCheck");
+	m_platformCapacityLimitCheck->setToolTip("When on, passengers who would exceed a platform's capacity wait at the station entrance until room appears");
+	layout->addRow("Platform capacity limit", m_platformCapacityLimitCheck);
+	m_passengerHistoryCombo = new QComboBox(this);
+	m_passengerHistoryCombo->setObjectName("casePassengerHistoryCombo");
+	m_passengerHistoryCombo->addItem("On", QStringLiteral("on"));
+	m_passengerHistoryCombo->addItem("Off", QStringLiteral("off"));
+	m_passengerHistoryCombo->setToolTip("Whether a run records what each passenger does and writes PassengerEvents.txt; off saves "
+										"memory in runs with very many passengers");
+	layout->addRow("Passenger history", m_passengerHistoryCombo);
+	m_connectionHoldingCheck = new QCheckBox("Hold a train for transferring passengers", this);
+	m_connectionHoldingCheck->setObjectName("caseConnectionHoldingCheck");
+	m_connectionHoldingCheck->setToolTip("When on, a train that is due to leave a stop waits for a late train that brings enough "
+										 "passengers who change to it there, up to the longest hold");
+	layout->addRow("Connection holding", m_connectionHoldingCheck);
+	m_connectionHoldMaxEdit = new QSpinBox(this);
+	m_connectionHoldMaxEdit->setObjectName("caseConnectionHoldMaxEdit");
+	m_connectionHoldMaxEdit->setRange(0, kMaxConnectionHoldMaxSeconds);
+	m_connectionHoldMaxEdit->setKeyboardTracking(false);
+	m_connectionHoldMaxEdit->setToolTip("The longest that a train waits for transferring passengers, in seconds");
+	layout->addRow("Longest connection hold (s)", m_connectionHoldMaxEdit);
+	m_connectionHoldMinPassengersEdit = new QSpinBox(this);
+	m_connectionHoldMinPassengersEdit->setObjectName("caseConnectionHoldMinPassengersEdit");
+	m_connectionHoldMinPassengersEdit->setRange(1, kMaxConnectionHoldMinPassengers);
+	m_connectionHoldMinPassengersEdit->setKeyboardTracking(false);
+	m_connectionHoldMinPassengersEdit->setToolTip("Minimum number of passengers changing from the feeder to the waiting train");
+	layout->addRow("Fewest transferring passengers", m_connectionHoldMinPassengersEdit);
+
+	QGroupBox* dwellControlGroup = new QGroupBox("Dwell control", this);
+	dwellControlGroup->setObjectName("caseDwellControlGroup");
+	QFormLayout* dwellControlLayout = new QFormLayout(dwellControlGroup);
+	m_dwellControlCheck = new QCheckBox("Shorten or extend dwells to keep headways even", dwellControlGroup);
+	m_dwellControlCheck->setObjectName("caseDwellControlCheck");
+	m_dwellControlCheck->setToolTip("When on, late trains close their doors earlier than the passenger dwell model gives, and trains too close to the train ahead hold at platforms");
+	dwellControlLayout->addRow(m_dwellControlCheck);
+	const auto dwellControlNumber = [dwellControlGroup](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, dwellControlGroup);
+		edit->setRange(minimum, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	m_dwellControlMinEdit = dwellControlNumber("caseDwellControlMinEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Least dwell time in seconds when dwell control shortens a late train's dwell; the scheduled dwell of the stop still applies");
+	dwellControlLayout->addRow("Minimum dwell (s)", m_dwellControlMinEdit);
+	m_dwellControlMaxHoldEdit = dwellControlNumber("caseDwellControlMaxHoldEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Most extra holding time in seconds added after the model dwell when the train ahead is too close");
+	dwellControlLayout->addRow("Maximum hold (s)", m_dwellControlMaxHoldEdit);
+	m_dwellControlHeadwayFractionEdit = dwellControlNumber("caseDwellControlHeadwayFractionEdit", 0.0, 1.0, 0.05,
+		"Hold a train when its headway behind the previous train on the same route falls below this fraction of the scheduled headway");
+	dwellControlLayout->addRow("Target headway fraction", m_dwellControlHeadwayFractionEdit);
+	m_dwellControlLateThresholdEdit = dwellControlNumber("caseDwellControlLateThresholdEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 10.0,
+		"Arrival lateness in seconds above which dwell control may shorten a train's dwell");
+	dwellControlLayout->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
+	layout->addRow(dwellControlGroup);
+
+	QGroupBox* routeChoice = new QGroupBox("Route choice", this);
+	routeChoice->setObjectName("caseRouteChoiceGroup");
+	QFormLayout* routeLayout = new QFormLayout(routeChoice);
+	const auto routeNumber = [routeChoice](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, routeChoice);
+		edit->setRange(minimum, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	m_inVehicleWeightEdit = routeNumber("caseInVehicleWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second on board of a train counts when a passenger compares routes");
+	routeLayout->addRow("In-vehicle weight", m_inVehicleWeightEdit);
+	m_waitingWeightEdit = routeNumber("caseWaitingWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second of waiting on a platform counts when a passenger compares routes");
+	routeLayout->addRow("Waiting weight", m_waitingWeightEdit);
+	m_walkingWeightEdit = routeNumber("caseWalkingWeightEdit", 0.0, kMaxPassengerTimeWeight, 0.1,
+		"How much a second of walking between two platforms counts when a passenger compares routes");
+	routeLayout->addRow("Walking weight", m_walkingWeightEdit);
+	m_transferPenaltyEdit = routeNumber("caseTransferPenaltyEdit", 0.0, kMaxPassengerTransferPenaltySeconds, 60.0,
+		"The seconds that each transfer adds when a passenger compares routes, as if the journey took that much longer");
+	routeLayout->addRow("Transfer penalty (s)", m_transferPenaltyEdit);
+	m_crowdingWeightEdit = routeNumber("caseCrowdingWeightEdit", kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight, 0.1,
+		"The factor on the in-vehicle weight on a train whose passengers on board are above the on-board crowding threshold when the "
+		"passenger plans");
+	routeLayout->addRow("Crowding weight", m_crowdingWeightEdit);
+	layout->addRow(routeChoice);
+
+	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
+	coupling->setObjectName("caseVirtualCouplingGroup");
+	QFormLayout* couplingLayout = new QFormLayout(coupling);
+	const auto couplingNumber = [coupling](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, coupling);
+		edit->setRange(minimum, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	m_couplingDistanceEdit = couplingNumber("caseCouplingDistanceEdit", kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM, 1.0,
+		"A train couples to the train ahead within this distance of the end of authority that the train ahead reports, and a coupled "
+		"train leaves the following mode when it falls further behind it");
+	couplingLayout->addRow("Coupling distance (m)", m_couplingDistanceEdit);
+	m_couplingSpeedToleranceEdit = couplingNumber("caseCouplingSpeedToleranceEdit", kMinVirtualCouplingSpeedToleranceMs,
+		kMaxVirtualCouplingSpeedToleranceMs, 0.1, "A train couples to the train ahead when their speeds differ by less than this");
+	couplingLayout->addRow("Speed tolerance (m/s)", m_couplingSpeedToleranceEdit);
+	m_authorityMarginEdit = couplingNumber("caseAuthorityMarginEdit", kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM, 1.0,
+		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head");
+	couplingLayout->addRow("Authority margin, levels 3 and 4 (m)", m_authorityMarginEdit);
+	m_couplingServiceList = new QListWidget(coupling);
+	m_couplingServiceList->setObjectName("caseCouplingServiceList");
+	m_couplingServiceList->setToolTip("A train of a checked service couples only to a train of a checked service; the other trains "
+									  "keep their distance as at level 3. With none checked every train can couple");
+	couplingLayout->addRow("Services that couple", m_couplingServiceList);
+	m_couplingServicesNote = new QLabel(coupling);
+	m_couplingServicesNote->setObjectName("caseCouplingServicesNote");
+	m_couplingServicesNote->setWordWrap(true);
+	couplingLayout->addRow(m_couplingServicesNote);
+	layout->addRow(coupling);
 
 	connect(m_nameEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	connect(m_descriptionEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	connect(m_baseTimeEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
-	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit})
+	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit})
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_lateThresholdEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_noRouteWaitEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_couplingServiceList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { commitCouplingServices(); });
+	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
+	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
+	connect(m_passengerHistoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
+	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
+	connect(m_connectionHoldMaxEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_connectionHoldMinPassengersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_dwellControlCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	CaseSettingsPanel::refresh();
 }
 
@@ -66,7 +237,12 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
-		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit};
+		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
+		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
+		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
+		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+		m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_couplingDistanceEdit,
+		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
 }
@@ -137,11 +313,127 @@ void CaseSettingsPanel::refresh() {
 		m_walkingSecondsEdit->setValue(model.settings.passengerWalkingSecondsPerPlatform);
 		m_walkingSecondsEdit->setEnabled(loaded);
 	}
+	{
+		const QSignalBlocker blocker(m_lateThresholdEdit);
+		m_lateThresholdEdit->setValue(model.settings.passengerLateThresholdSeconds);
+		m_lateThresholdEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_noRouteWaitEdit);
+		m_noRouteWaitEdit->setValue(model.settings.passengerNoRouteWaitSeconds);
+		m_noRouteWaitEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_demandArrivalsCombo);
+		m_demandArrivalsCombo->setCurrentIndex(model.settings.passengerDemandArrivals == "random" ? 1 : 0);
+		m_demandArrivalsCombo->setEnabled(loaded);
+	}
+	for (const auto& [edit, value] : routeFields()) {
+		const QSignalBlocker blocker(edit);
+		edit->setValue(model.settings.*value);
+		edit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_platformCapacityLimitCheck);
+		m_platformCapacityLimitCheck->setChecked(model.settings.passengerPlatformCapacityLimit);
+		m_platformCapacityLimitCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_passengerHistoryCombo);
+		m_passengerHistoryCombo->setCurrentIndex(model.settings.passengerHistory == "off" ? 1 : 0);
+		m_passengerHistoryCombo->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_connectionHoldingCheck);
+		m_connectionHoldingCheck->setChecked(model.settings.connectionHolding);
+		m_connectionHoldingCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_connectionHoldMaxEdit);
+		m_connectionHoldMaxEdit->setValue(model.settings.connectionHoldMaxSeconds);
+		m_connectionHoldMaxEdit->setEnabled(loaded && model.settings.connectionHolding);
+	}
+	{
+		const QSignalBlocker blocker(m_connectionHoldMinPassengersEdit);
+		m_connectionHoldMinPassengersEdit->setValue(model.settings.connectionHoldMinPassengers);
+		m_connectionHoldMinPassengersEdit->setEnabled(loaded && model.settings.connectionHolding);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlCheck);
+		m_dwellControlCheck->setChecked(model.settings.dwellControl);
+		m_dwellControlCheck->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlMinEdit);
+		m_dwellControlMinEdit->setValue(model.settings.dwellControlMinSeconds);
+		m_dwellControlMinEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlMaxHoldEdit);
+		m_dwellControlMaxHoldEdit->setValue(model.settings.dwellControlMaxHoldSeconds);
+		m_dwellControlMaxHoldEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlHeadwayFractionEdit);
+		m_dwellControlHeadwayFractionEdit->setValue(model.settings.dwellControlHeadwayFraction);
+		m_dwellControlHeadwayFractionEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_dwellControlLateThresholdEdit);
+		m_dwellControlLateThresholdEdit->setValue(model.settings.dwellControlLateThresholdSeconds);
+		m_dwellControlLateThresholdEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_couplingDistanceEdit);
+		m_couplingDistanceEdit->setValue(model.settings.virtualCouplingDistanceM);
+		m_couplingDistanceEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_couplingSpeedToleranceEdit);
+		m_couplingSpeedToleranceEdit->setValue(model.settings.virtualCouplingSpeedToleranceMs);
+		m_couplingSpeedToleranceEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_authorityMarginEdit);
+		m_authorityMarginEdit->setValue(model.settings.endOfAuthorityMarginM);
+		m_authorityMarginEdit->setEnabled(loaded);
+	}
+	const std::vector<std::string>& listed = model.settings.virtualCouplingServices;
+	{
+		const QSignalBlocker blocker(m_couplingServiceList);
+		m_couplingServiceList->clear();
+		std::vector<std::string> ids;
+		for (const SceneService& service : model.services)
+			ids.push_back(service.id);
+		for (const std::string& id : listed) {
+			if (std::find(ids.begin(), ids.end(), id) == ids.end())
+				ids.push_back(id);
+		}
+		for (const std::string& id : ids) {
+			auto* item = new QListWidgetItem(QString::fromStdString(id), m_couplingServiceList);
+			item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+			item->setCheckState(std::find(listed.begin(), listed.end(), id) != listed.end() ? Qt::Checked : Qt::Unchecked);
+		}
+		m_couplingServiceList->setEnabled(loaded);
+	}
+	m_couplingServicesNote->setText(couplingNoteText(listed.empty()));
+}
+
+void CaseSettingsPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
+	// The panel edits no service, so this is an edit of another panel. The text being typed in a field is taken first, so
+	// that refresh() does not drop it; the list of services that couple is not taken, and refresh() shows it from the model.
+	if (kinds.testFlag(SceneDocument::Services)) {
+		takePendingText();
+		refresh();
+	}
 }
 
 void CaseSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit}) {
+	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
+			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
+			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit}) {
 		if (hasEditorFocus(edit))
 			edit->interpretText();
 	}
@@ -149,6 +441,10 @@ void CaseSettingsPanel::commitPendingEditors() {
 		m_maxTransfersEdit->interpretText();
 	if (hasEditorFocus(m_walkingSecondsEdit))
 		m_walkingSecondsEdit->interpretText();
+	if (hasEditorFocus(m_lateThresholdEdit))
+		m_lateThresholdEdit->interpretText();
+	if (hasEditorFocus(m_noRouteWaitEdit))
+		m_noRouteWaitEdit->interpretText();
 	commit();
 }
 
@@ -171,8 +467,55 @@ void CaseSettingsPanel::commit() {
 	const bool transfersEdited = std::clamp(model.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers) != maxTransfers;
 	const int walkingSeconds = m_walkingSecondsEdit->value();
 	const bool walkingEdited = std::clamp(model.settings.passengerWalkingSecondsPerPlatform, 0, kMaxPassengerWalkingSeconds) != walkingSeconds;
+	const int lateThreshold = m_lateThresholdEdit->value();
+	const bool lateThresholdEdited = std::clamp(model.settings.passengerLateThresholdSeconds, 0, kMaxPassengerLateThresholdSeconds) != lateThreshold;
+	const int noRouteWait = m_noRouteWaitEdit->value();
+	const bool noRouteWaitEdited = std::clamp(model.settings.passengerNoRouteWaitSeconds, 0, kMaxPassengerNoRouteWaitSeconds) != noRouteWait;
+	const std::string demandArrivals = m_demandArrivalsCombo->currentIndex() == 1 ? "random" : "even";
+	const std::string currentArrivals = model.settings.passengerDemandArrivals == "random" ? "random" : "even";
+	const bool demandArrivalsEdited = currentArrivals != demandArrivals;
+	const bool platformCapacityLimit = m_platformCapacityLimitCheck->isChecked();
+	const bool platformCapacityLimitEdited = model.settings.passengerPlatformCapacityLimit != platformCapacityLimit;
+	const std::string passengerHistory = m_passengerHistoryCombo->currentIndex() == 1 ? "off" : "on";
+	const bool passengerHistoryEdited = (model.settings.passengerHistory == "off" ? "off" : "on") != passengerHistory;
+	const bool connectionHolding = m_connectionHoldingCheck->isChecked();
+	const int holdMax = m_connectionHoldMaxEdit->value();
+	const int holdMinPassengers = m_connectionHoldMinPassengersEdit->value();
+	const bool connectionHoldingEdited = model.settings.connectionHolding != connectionHolding;
+	const bool holdMaxEdited = std::clamp(model.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds) != holdMax;
+	const bool holdMinPassengersEdited = std::clamp(model.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers) != holdMinPassengers;
+	const bool holdEdited = connectionHoldingEdited || holdMaxEdited || holdMinPassengersEdited;
+	const bool dwellControl = m_dwellControlCheck->isChecked();
+	const bool dwellControlEdited = model.settings.dwellControl != dwellControl;
+	const double dwellControlMin = m_dwellControlMinEdit->value();
+	const bool dwellControlMinEdited = shownValue(m_dwellControlMinEdit, model.settings.dwellControlMinSeconds) != dwellControlMin;
+	const double dwellControlMaxHold = m_dwellControlMaxHoldEdit->value();
+	const bool dwellControlMaxHoldEdited = shownValue(m_dwellControlMaxHoldEdit, model.settings.dwellControlMaxHoldSeconds) != dwellControlMaxHold;
+	const double dwellControlHeadwayFraction = m_dwellControlHeadwayFractionEdit->value();
+	const bool dwellControlHeadwayFractionEdited =
+		shownValue(m_dwellControlHeadwayFractionEdit, model.settings.dwellControlHeadwayFraction) != dwellControlHeadwayFraction;
+	const double dwellControlLateThreshold = m_dwellControlLateThresholdEdit->value();
+	const bool dwellControlLateThresholdEdited =
+		shownValue(m_dwellControlLateThresholdEdit, model.settings.dwellControlLateThresholdSeconds) != dwellControlLateThreshold;
+	const bool dwellControlAnyEdited = dwellControlEdited || dwellControlMinEdited || dwellControlMaxHoldEdited
+		|| dwellControlHeadwayFractionEdited || dwellControlLateThresholdEdited;
+	const double couplingDistance = m_couplingDistanceEdit->value();
+	const bool couplingDistanceEdited = shownValue(m_couplingDistanceEdit, model.settings.virtualCouplingDistanceM) != couplingDistance;
+	const double speedTolerance = m_couplingSpeedToleranceEdit->value();
+	const bool speedToleranceEdited = shownValue(m_couplingSpeedToleranceEdit, model.settings.virtualCouplingSpeedToleranceMs) != speedTolerance;
+	const double authorityMargin = m_authorityMarginEdit->value();
+	const bool authorityMarginEdited = shownValue(m_authorityMarginEdit, model.settings.endOfAuthorityMarginM) != authorityMargin;
+	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
+	// The route choice weights that differ from what their fields show of the model.
+	const auto routes = routeFields();
+	std::vector<bool> routeEdited(routes.size());
+	for (std::size_t field = 0; field < routes.size(); ++field)
+		routeEdited[field] = shownValue(routes[field].first, model.settings.*routes[field].second) != routes[field].first->value();
+	const bool anyRouteEdited = std::find(routeEdited.begin(), routeEdited.end(), true) != routeEdited.end();
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
-		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited)
+		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
+		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !dwellControlAnyEdited
+		&& !couplingEdited && !anyRouteEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -195,9 +538,71 @@ void CaseSettingsPanel::commit() {
 				edited.settings.passengerMaxTransfers = maxTransfers;
 			if (walkingEdited)
 				edited.settings.passengerWalkingSecondsPerPlatform = walkingSeconds;
+			if (lateThresholdEdited)
+				edited.settings.passengerLateThresholdSeconds = lateThreshold;
+			if (noRouteWaitEdited)
+				edited.settings.passengerNoRouteWaitSeconds = noRouteWait;
+			for (std::size_t field = 0; field < routes.size(); ++field)
+				if (routeEdited[field])
+					edited.settings.*routes[field].second = routes[field].first->value();
+			if (couplingDistanceEdited)
+				edited.settings.virtualCouplingDistanceM = couplingDistance;
+			if (speedToleranceEdited)
+				edited.settings.virtualCouplingSpeedToleranceMs = speedTolerance;
+			if (authorityMarginEdited)
+				edited.settings.endOfAuthorityMarginM = authorityMargin;
+			if (demandArrivalsEdited)
+				edited.settings.passengerDemandArrivals = demandArrivals;
+			if (platformCapacityLimitEdited)
+				edited.settings.passengerPlatformCapacityLimit = platformCapacityLimit;
+			if (passengerHistoryEdited)
+				edited.settings.passengerHistory = passengerHistory;
+			if (connectionHoldingEdited)
+				edited.settings.connectionHolding = connectionHolding;
+			if (holdMaxEdited)
+				edited.settings.connectionHoldMaxSeconds = holdMax;
+			if (holdMinPassengersEdited)
+				edited.settings.connectionHoldMinPassengers = holdMinPassengers;
+			if (dwellControlEdited)
+				edited.settings.dwellControl = dwellControl;
+			if (dwellControlMinEdited)
+				edited.settings.dwellControlMinSeconds = dwellControlMin;
+			if (dwellControlMaxHoldEdited)
+				edited.settings.dwellControlMaxHoldSeconds = dwellControlMaxHold;
+			if (dwellControlHeadwayFractionEdited)
+				edited.settings.dwellControlHeadwayFraction = dwellControlHeadwayFraction;
+			if (dwellControlLateThresholdEdited)
+				edited.settings.dwellControlLateThresholdSeconds = dwellControlLateThreshold;
 			if (baseTimeEdited)
 				emit baseTimeChanged(m_baseTimeEdit->text());
 		}))
 		return;
+	emit changed();
+}
+
+std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> CaseSettingsPanel::routeFields() const {
+	return {{{m_inVehicleWeightEdit, &SceneSimulationSettings::passengerInVehicleWeight},
+		{m_waitingWeightEdit, &SceneSimulationSettings::passengerWaitingWeight},
+		{m_walkingWeightEdit, &SceneSimulationSettings::passengerWalkingWeight},
+		{m_transferPenaltyEdit, &SceneSimulationSettings::passengerTransferPenaltySeconds},
+		{m_crowdingWeightEdit, &SceneSimulationSettings::passengerCrowdingWeight}}};
+}
+
+void CaseSettingsPanel::commitCouplingServices() {
+	if (!hasScene())
+		return;
+	std::vector<std::string> services;
+	for (int row = 0; row < m_couplingServiceList->count(); ++row) {
+		const QListWidgetItem* item = m_couplingServiceList->item(row);
+		if (item->checkState() == Qt::Checked)
+			services.push_back(item->text().toStdString());
+	}
+	// The order of the list in the file is not an edit.
+	if (serviceSet(services) == serviceSet(m_document->model().settings.virtualCouplingServices))
+		return;
+	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings",
+			[&services](SceneModel& edited) { edited.settings.virtualCouplingServices = services; }))
+		return;
+	m_couplingServicesNote->setText(couplingNoteText(services.empty()));
 	emit changed();
 }

@@ -3,6 +3,7 @@
 #include "graphics/VisualPolish.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/StationOverlayItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 
 #include <QApplication>
 #include <QImage>
@@ -121,6 +122,8 @@ private slots:
 	void shortensLongListOfServices();
 	void noTrainsGiveNoTrainRows();
 	void wrappedTextFitsRail();
+	void closedTrackRowShowsWhenActive();
+	void speedRestrictionRowShowsWhenActive();
 };
 
 void TestNetworkLegend::startsExpanded() {
@@ -143,7 +146,7 @@ void TestNetworkLegend::listsCaseEntries() {
 	LegendFixture f;
 	const QVector<NetworkLegendEntry> entries = f.legend.entries();
 	// Case content produces stable deduplicated entries.
-	QCOMPARE(entries.size(), qsizetype(12));
+	QCOMPARE(entries.size(), qsizetype(16));
 	// Speed-class entries use the renderer base styles.
 	QCOMPARE(entries.at(0).color, classifyTrackSpeed(200.0 / 3.6).color);
 	QCOMPARE(entries.at(1).color, classifyTrackSpeed(120.0 / 3.6).color);
@@ -159,7 +162,7 @@ void TestNetworkLegend::listsCaseEntries() {
 		return entry.kind == NetworkLegendEntryKind::Track && entry.trackState != TrackOperationalState::Free;
 	}),
 		"nonvisual operational states have no map-key swatches");
-	// Rows 6 to 8 are the aspects, 9 an unavailable and 10 a failed signal, 11 the passenger count.
+	// Rows 6 to 8 are the aspects, 9 an unavailable and 10 a failed signal, 11 the passenger count and 12 a passenger with no train.
 	// Signal rows follow the station row and precede the passenger row.
 	QCOMPARE(entries.at(6).label, "Stop signal");
 	QCOMPARE(entries.at(7).label, "Caution signal");
@@ -167,6 +170,16 @@ void TestNetworkLegend::listsCaseEntries() {
 	QCOMPARE(entries.at(9).label, "Unavailable signal");
 	QCOMPARE(entries.at(10).label, "Failed signal");
 	QCOMPARE(entries.at(11).label, "Waiting passengers");
+	// The figure of a passenger with no train, and the badges of the other groups that a figure can wear, each explained.
+	const std::pair<const char*, PassengerWait::Group> figures[] = {{"Passenger with no train", PassengerWait::NoService},
+		{"Left behind", PassengerWait::LeftBehind}, {"Missed train", PassengerWait::MissedTrain}, {"New route", PassengerWait::NewRoute}};
+	for (int i = 0; i < 4; ++i) {
+		const NetworkLegendEntry& entry = entries.at(12 + i);
+		QCOMPARE(entry.label, QString(figures[i].first));
+		QVERIFY(entry.kind == NetworkLegendEntryKind::WaitingGroup);
+		QCOMPARE(entry.waitingGroup, figures[i].second);
+		QVERIFY(!entry.toolTip.isEmpty());
+	}
 }
 
 void TestNetworkLegend::drawsSwatches() {
@@ -705,6 +718,49 @@ void TestNetworkLegend::wrappedTextFitsRail() {
 		layout.endLayout();
 	}
 	QVERIFY2(unitWhole, "the high speed row never breaks a line inside km/h");
+}
+
+void TestNetworkLegend::closedTrackRowShowsWhenActive() {
+	NetworkLegendWidget legend;
+	NetworkLegendContent content = caseContent();
+	QVERIFY(!content.hasClosedTrack);
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains("Closed track"));
+
+	content.hasClosedTrack = true;
+	legend.setCaseContent(content);
+	legend.show();
+	QApplication::processEvents();
+	const int row = legend.entryLabels().indexOf("Closed track");
+	QVERIFY(row >= 0);
+	QCOMPARE(legend.entries().at(row).kind, NetworkLegendEntryKind::TrackOverlay);
+	QCOMPARE(legend.entries().at(row).overlayStyle, TrackOverlayStyle::TrackClosure);
+	auto* swatch = legend.findChild<QWidget*>(QString("mapKeySwatch%1").arg(row));
+	QVERIFY(swatch != nullptr);
+	const QImage image = swatch->grab().toImage();
+	const TrackOverlayVisual visual = trackOverlayVisual(TrackOverlayStyle::TrackClosure);
+	QVERIFY(containsColor(image, visual.primary));
+}
+
+// The speed restriction row follows the closed track row, with a swatch in its own colour.
+void TestNetworkLegend::speedRestrictionRowShowsWhenActive() {
+	NetworkLegendWidget legend;
+	NetworkLegendContent content = caseContent();
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains("Speed restriction"));
+
+	content.hasClosedTrack = true;
+	content.hasSpeedRestriction = true;
+	legend.setCaseContent(content);
+	legend.show();
+	QApplication::processEvents();
+	const int row = legend.entryLabels().indexOf("Speed restriction");
+	QCOMPARE(row, legend.entryLabels().indexOf("Closed track") + 1);
+	QCOMPARE(legend.entries().at(row).kind, NetworkLegendEntryKind::TrackOverlay);
+	QCOMPARE(legend.entries().at(row).overlayStyle, TrackOverlayStyle::SpeedRestriction);
+	auto* swatch = legend.findChild<QWidget*>(QString("mapKeySwatch%1").arg(row));
+	QVERIFY(swatch != nullptr);
+	QVERIFY(containsColor(swatch->grab().toImage(), trackOverlayVisual(TrackOverlayStyle::SpeedRestriction).primary));
 }
 
 QTEST_MAIN(TestNetworkLegend)

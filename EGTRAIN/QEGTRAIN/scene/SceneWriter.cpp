@@ -438,19 +438,31 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 		json incidentValue = {
 			{"id", incident.id},
 			{"type", incidentTypeName(incident.type)},
-			{"target", incident.target},
 			{"start_seconds", incident.startSeconds},
 		};
+		if (!isTrackIncident(incident.type) || !incident.target.empty())
+			incidentValue["target"] = incident.target;
 		// Keep the historical five-field shape byte-for-byte in behavior while
-		// allowing reduced-speed incidents to run until the destination.
-		if (!hasReducedSpeed || incident.hasEndSeconds || incident.endSeconds != 0.0)
+		// allowing reduced-speed incidents to run until the destination, and an
+		// end of the run at a station to last to the end of the run.
+		if ((!hasReducedSpeed && incident.endAtStation.empty()) || incident.hasEndSeconds || incident.endSeconds != 0.0)
 			incidentValue["end_seconds"] = incident.endSeconds;
 		if (incident.hasOccurrence || incident.occurrence != 1)
 			incidentValue["occurrence"] = incident.occurrence;
 		if (hasReducedSpeed)
 			incidentValue["reduced_speed_kmh"] = incident.reducedSpeedKmh;
+		if (incident.maxSpeedKmh)
+			incidentValue["max_speed_kmh"] = *incident.maxSpeedKmh;
 		if (incident.terminateAtDestination)
 			incidentValue["terminate_at_destination"] = true;
+		if (!incident.sections.empty())
+			incidentValue["sections"] = incident.sections;
+		if (!incident.fromNodeId.empty())
+			incidentValue["from_node"] = incident.fromNodeId;
+		if (!incident.toNodeId.empty())
+			incidentValue["to_node"] = incident.toNodeId;
+		if (!incident.endAtStation.empty())
+			incidentValue["end_at_station"] = incident.endAtStation;
 		value["incidents"].push_back(std::move(incidentValue));
 	}
 	for (const auto& delay : scenario.entranceDelays) {
@@ -460,6 +472,24 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 			{"station", delay.stationId},
 			{"delay_seconds", delay.delaySeconds},
 		});
+	}
+	// A scenario without measures keeps the shape that older releases read and write.
+	if (!scenario.measures.empty()) {
+		json measures = json::array();
+		for (const SceneMeasure& measure : scenario.measures) {
+			json measureValue = {
+				{"id", measure.id},
+				{"type", measureTypeName(measure.type)},
+				{"service", measure.serviceId},
+				{"time_seconds", measure.timeSeconds},
+			};
+			if (measure.hasOccurrence || measure.occurrence != 1)
+				measureValue["occurrence"] = measure.occurrence;
+			if (!measure.fromStationId.empty())
+				measureValue["from_station"] = measure.fromStationId;
+			measures.push_back(std::move(measureValue));
+		}
+		value["measures"] = std::move(measures);
 	}
 	return value;
 }
@@ -671,7 +701,7 @@ json encodeViews(const SceneModel& scene) {
 
 json encodeSceneMetadata(const SceneModel& scene) {
 	json metadata = {
-		{"schema_version", scene.schemaVersion},
+		{"schema_version", sceneSchemaVersionToWrite(scene)},
 		{"name", scene.name},
 		{"saved_with_app_version", EGTRAIN_APP_VERSION},
 		{"units", {{"distance", "m"}, {"time", "s"}, {"speed", "m/s"}}},
@@ -691,6 +721,31 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_max_transfers"] = scene.settings.passengerMaxTransfers;
 	if (scene.settings.passengerWalkingSecondsPerPlatform != kDefaultPassengerWalkingSeconds)
 		settings["passenger_walking_seconds_per_platform"] = scene.settings.passengerWalkingSecondsPerPlatform;
+	if (scene.settings.passengerLateThresholdSeconds != kDefaultPassengerLateThresholdSeconds)
+		settings["passenger_late_threshold_seconds"] = scene.settings.passengerLateThresholdSeconds;
+	if (scene.settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds)
+		settings["passenger_no_route_wait_seconds"] = scene.settings.passengerNoRouteWaitSeconds;
+	if (scene.settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals)
+		settings["passenger_demand_arrivals"] = scene.settings.passengerDemandArrivals;
+	if (scene.settings.passengerPlatformCapacityLimit)
+		settings["passenger_platform_capacity_limit"] = true;
+	if (scene.settings.passengerHistory != kDefaultPassengerHistory)
+		settings["passenger_history"] = scene.settings.passengerHistory;
+	if (scene.settings.connectionHolding) {
+		settings["connection_holding"] = true;
+		settings["connection_hold_max_s"] = scene.settings.connectionHoldMaxSeconds;
+		settings["connection_hold_min_passengers"] = scene.settings.connectionHoldMinPassengers;
+	}
+	if (scene.settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight)
+		settings["passenger_in_vehicle_weight"] = scene.settings.passengerInVehicleWeight;
+	if (scene.settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight)
+		settings["passenger_waiting_weight"] = scene.settings.passengerWaitingWeight;
+	if (scene.settings.passengerWalkingWeight != kDefaultPassengerWalkingWeight)
+		settings["passenger_walking_weight"] = scene.settings.passengerWalkingWeight;
+	if (scene.settings.passengerTransferPenaltySeconds != kDefaultPassengerTransferPenaltySeconds)
+		settings["passenger_transfer_penalty_seconds"] = scene.settings.passengerTransferPenaltySeconds;
+	if (scene.settings.passengerCrowdingWeight != kDefaultPassengerCrowdingWeight)
+		settings["passenger_crowding_weight"] = scene.settings.passengerCrowdingWeight;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)
@@ -699,6 +754,24 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_onboard_crowding_threshold"] = *scene.settings.passengerOnboardCrowdingThreshold;
 	if (scene.settings.passengerCarBoardingThreshold)
 		settings["passenger_car_boarding_threshold"] = *scene.settings.passengerCarBoardingThreshold;
+	if (scene.settings.virtualCouplingDistanceM != kDefaultVirtualCouplingDistanceM)
+		settings["virtual_coupling_distance_m"] = scene.settings.virtualCouplingDistanceM;
+	if (scene.settings.virtualCouplingSpeedToleranceMs != kDefaultVirtualCouplingSpeedToleranceMs)
+		settings["virtual_coupling_speed_tolerance_ms"] = scene.settings.virtualCouplingSpeedToleranceMs;
+	if (scene.settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM)
+		settings["end_of_authority_margin_m"] = scene.settings.endOfAuthorityMarginM;
+	if (!scene.settings.virtualCouplingServices.empty())
+		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
+	if (scene.settings.dwellControl)
+		settings["dwell_control"] = true;
+	if (scene.settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds)
+		settings["dwell_control_min_s"] = scene.settings.dwellControlMinSeconds;
+	if (scene.settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds)
+		settings["dwell_control_max_hold_s"] = scene.settings.dwellControlMaxHoldSeconds;
+	if (scene.settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction)
+		settings["dwell_control_headway_fraction"] = scene.settings.dwellControlHeadwayFraction;
+	if (scene.settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds)
+		settings["dwell_control_late_threshold_s"] = scene.settings.dwellControlLateThresholdSeconds;
 	if (!settings.empty())
 		metadata["simulation_settings"] = settings;
 	if (!scene.importReport.empty()) {

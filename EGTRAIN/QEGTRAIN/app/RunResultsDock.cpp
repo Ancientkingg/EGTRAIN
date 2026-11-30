@@ -3,7 +3,9 @@
 #include "app/RunResultsDock.h"
 #include "app/MainWindowSupport.h"
 #include "app/ResultViews.h"
+#include "diagrams/PassengerComparison.h"
 #include "diagrams/ResultFrame.h"
+#include "diagrams/ResultTable.h"
 #include "diagrams/RunResults.h"
 #include "util/TimeFormat.h"
 #include "widgets/DialogLayout.h"
@@ -36,6 +38,62 @@ int tableHeight(const QTableWidget& table, int rows) {
 		+ table.horizontalScrollBar()->sizeHint().height() + 2 * table.frameWidth();
 }
 
+// The passenger summary of a run in three lines. The delays count the completed journeys only, and the second line says so. The
+// journeys that found no route say how long their passengers waited with no train before they gave up.
+QString passengerSummaryText(const PassengerRunSummary& summary) {
+	const auto delayText = [&summary](double seconds) {
+		return summary.completedJourneys > 0 ? signedDecimalText(seconds) + QStringLiteral(" s") : QStringLiteral("-");
+	};
+	const QString noRoute = summary.noRouteJourneys > 0
+		? QStringLiteral("%1 no route after waiting %2 s in all, %3 s on average")
+			  .arg(summary.noRouteJourneys)
+			  .arg(decimalText(summary.noRouteWaitSeconds, 0), decimalText(summary.meanNoRouteWaitSeconds(), 0))
+		: QStringLiteral("0 no route");
+	return QStringLiteral("Passengers: %1 journeys (%2 completed, %3 not reached: %4, %5 in progress)\n"
+						  "Delay of the completed journeys: total %6, mean %7, %8 passenger-hours lost\n"
+						  "Disruption: %9 journeys with a missed connection, %10 planned again, %11 left behind (%12 passengers)")
+		.arg(summary.journeys)
+		.arg(summary.completedJourneys)
+		.arg(summary.notReachedJourneys())
+		.arg(noRoute)
+		.arg(summary.inProgressJourneys)
+		.arg(delayText(summary.totalDelaySeconds), delayText(summary.meanDelaySeconds), decimalText(summary.passengerHoursLost, 3))
+		.arg(summary.missedConnectionJourneys)
+		.arg(summary.replannedJourneys)
+		.arg(summary.leftBehindEvents)
+		.arg(summary.refusedPassengers);
+}
+
+QString dwellControlSummaryText(const RunResults& results) {
+	const auto stopsText = [](int count) {
+		return count == 1 ? QStringLiteral("1 stop") : QStringLiteral("%1 stops").arg(count);
+	};
+	return QStringLiteral("Dwell control: %1 s won (%2), %3 s added (%4)")
+		.arg(decimalText(results.totalDwellWonSeconds, 1), stopsText(results.totalDwellShortenedStops),
+			decimalText(results.totalDwellAddedSeconds, 1), stopsText(results.totalDwellExtendedStops));
+}
+
+void setRunResultsTableColumns(QTableWidget* table, bool includeDwellControl) {
+	QStringList headers = {"Train", "Operating code", "Performance (%)", "Maximum speed (km/h)", "Start time (hh:mm:ss)", "End time (hh:mm:ss)", "Travel time (h:mm:ss)",
+		"Energy (kWh)", "Energy with regen (kWh)",
+		"Substation (kWh)", "Substation with regen (kWh)", "Max load (passengers)", "Average load (passengers)"};
+	if (includeDwellControl)
+		headers << "Dwell won (s)" << "Dwell added (s)";
+	table->setColumnCount(headers.size());
+	table->setHorizontalHeaderLabels(headers);
+	table->horizontalHeaderItem(11)->setToolTip("Most passengers on board during the run");
+	table->horizontalHeaderItem(12)->setToolTip("Passengers on board, averaged over the time the train was in the simulation");
+	// The energy headers are short; the tooltip of each gives the full name.
+	const QStringList energyNames{"Energy consumed (kWh)", "Energy consumed with regenerative braking (kWh)", "Substation request (kWh)",
+		"Substation request with regenerative braking (kWh)"};
+	for (int index = 0; index < energyNames.size(); ++index)
+		table->horizontalHeaderItem(7 + index)->setToolTip(energyNames[index]);
+	if (includeDwellControl) {
+		table->horizontalHeaderItem(13)->setToolTip("Total dwell time shortened by dwell control across the train's stops");
+		table->horizontalHeaderItem(14)->setToolTip("Total dwell time added by dwell control across the train's stops");
+	}
+}
+
 } // namespace
 
 RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController, ResultViews* views, Host& host)
@@ -47,17 +105,7 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_table->setObjectName("runResultsTable");
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-	m_table->setColumnCount(13);
-	m_table->setHorizontalHeaderLabels({"Train", "Operating code", "Performance (%)", "Maximum speed (km/h)", "Start time (hh:mm:ss)", "End time (hh:mm:ss)", "Travel time (h:mm:ss)",
-		"Energy (kWh)", "Energy with regen (kWh)",
-		"Substation (kWh)", "Substation with regen (kWh)", "Max load (passengers)", "Average load (passengers)"});
-	m_table->horizontalHeaderItem(11)->setToolTip("Most passengers on board during the run");
-	m_table->horizontalHeaderItem(12)->setToolTip("Passengers on board, averaged over the time the train was in the simulation");
-	// The energy headers are short; the tooltip of each gives the full name.
-	const QStringList energyNames{"Energy consumed (kWh)", "Energy consumed with regenerative braking (kWh)", "Substation request (kWh)",
-		"Substation request with regenerative braking (kWh)"};
-	for (int index = 0; index < energyNames.size(); ++index)
-		m_table->horizontalHeaderItem(7 + index)->setToolTip(energyNames[index]);
+	setRunResultsTableColumns(m_table, false);
 	m_table->setAlternatingRowColors(true);
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	// Tab leaves the table for the buttons after it; the arrow keys move between the cells.
@@ -94,7 +142,7 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 		const std::shared_ptr<const CompletedRunData> run = m_runController->completedRun();
 		saveCsvInteractive(
 			m_window, m_prompts, "run_summary.csv", operation,
-			[run] { return run ? buildRunSummaryCsv(run->results) : std::string(); },
+			[run] { return run ? buildRunSummaryCsv(run->results, run->settings.dwellControl) : std::string(); },
 			[run](const QString& path, const std::string& bytes) {
 				return QString::fromStdString(
 					writeRunArtifactWithProvenance(path.toStdString(), "csv", bytes, run ? run->provenance : RunProvenance()));
@@ -116,6 +164,24 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	});
 	resultViews->addWidget(exportCsvBtn);
 	resultViews->addWidget(exportPngBtn);
+	m_exportPassengerCsvButton = new QPushButton("Export passenger CSV...", container);
+	m_exportPassengerCsvButton->setObjectName("exportPassengerCsvButton");
+	m_exportPassengerCsvButton->setToolTip("Write the passenger summary and the figures of each origin-destination pair to a CSV file");
+	m_exportPassengerCsvButton->hide();
+	QObject::connect(m_exportPassengerCsvButton, &QPushButton::clicked, m_dock, [this]() {
+		const auto operation = m_host.captureTelemetryOperation();
+		const std::shared_ptr<const CompletedRunData> run = m_runController->completedRun();
+		saveCsvInteractive(
+			m_window, m_prompts, "passenger_summary.csv", operation,
+			[run] {
+				return run && run->settings.hasPassengers ? passengerSummaryCsv(run->passengerSummary, run->originDestinations) : std::string();
+			},
+			[run](const QString& path, const std::string& bytes) {
+				return QString::fromStdString(
+					writeRunArtifactWithProvenance(path.toStdString(), "csv", bytes, run ? run->provenance : RunProvenance()));
+			});
+	});
+	resultViews->addWidget(m_exportPassengerCsvButton);
 	resultViews->addStretch();
 	containerLayout->addLayout(resultViews);
 	// The table takes the height that the other lines and buttons leave, at least its header and one row. A lower dock scrolls
@@ -128,7 +194,18 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_table->setMinimumHeight(tableHeight(*m_table, 1));
 	containerLayout->addWidget(m_table, 1);
 	// Tab reaches the buttons above the table before the table.
-	QWidget::setTabOrder(exportPngBtn, m_table);
+	QWidget::setTabOrder(exportPngBtn, m_exportPassengerCsvButton);
+	QWidget::setTabOrder(m_exportPassengerCsvButton, m_table);
+	m_passengerSummaryLabel = EditorLayout::wrappedLabel(QString(), container);
+	m_passengerSummaryLabel->setObjectName("runResultsPassengerSummary");
+	m_passengerSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_passengerSummaryLabel->hide();
+	containerLayout->addWidget(m_passengerSummaryLabel);
+	m_dwellControlSummaryLabel = EditorLayout::wrappedLabel(QString(), container);
+	m_dwellControlSummaryLabel->setObjectName("runResultsDwellControlSummary");
+	m_dwellControlSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_dwellControlSummaryLabel->hide();
+	containerLayout->addWidget(m_dwellControlSummaryLabel);
 	QHBoxLayout* delayRow = new QHBoxLayout();
 	auto* delayCaption = new QLabel(container);
 	delayCaption->setObjectName("delayComparisonCaption");
@@ -147,8 +224,32 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_compareDelayButton->setToolTip("Compare this run with the delay baseline");
 	QObject::connect(m_compareDelayButton, &QPushButton::clicked, views, &ResultViews::showDelayComparison);
 	delayRow->addWidget(m_compareDelayButton);
+	m_comparePassengersButton = new QPushButton("Compare passengers", container);
+	m_comparePassengersButton->setObjectName("comparePassengersButton");
+	m_comparePassengersButton->setToolTip("Compare the passengers of this run with the baseline");
+	m_comparePassengersButton->hide();
+	QObject::connect(m_comparePassengersButton, &QPushButton::clicked, views, &ResultViews::showPassengerComparison);
+	delayRow->addWidget(m_comparePassengersButton);
 	delayRow->addStretch();
 	containerLayout->addLayout(delayRow);
+	m_measuresCaption = new QLabel(container);
+	m_measuresCaption->setObjectName("measuresCaption");
+	DialogLayout::setHelp(m_measuresCaption, "Measures");
+	containerLayout->addWidget(m_measuresCaption);
+	m_measuresLabel = EditorLayout::wrappedLabel(QString(), container);
+	m_measuresLabel->setObjectName("measuresLabel");
+	m_measuresLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	containerLayout->addWidget(m_measuresLabel);
+	QHBoxLayout* measuresRow = new QHBoxLayout();
+	m_saveMeasuresButton = new QPushButton("Save measures to scenario", container);
+	m_saveMeasuresButton->setObjectName("saveMeasuresButton");
+	QObject::connect(m_saveMeasuresButton, &QPushButton::clicked, this, &RunResultsDock::saveMeasuresRequested);
+	measuresRow->addWidget(m_saveMeasuresButton);
+	measuresRow->addStretch();
+	containerLayout->addLayout(measuresRow);
+	m_measuresCaption->hide();
+	m_measuresLabel->hide();
+	m_saveMeasuresButton->hide();
 	auto* scroll = new EditorLayout::VerticalScrollArea(m_dock);
 	scroll->setFocusPolicy(Qt::NoFocus);
 	scroll->setWidget(container);
@@ -165,7 +266,8 @@ void RunResultsDock::refresh() {
 	m_dock->setWindowTitle(QStringLiteral("Run Results"));
 
 	const RunResults& results = run->results;
-	// The headers and their tooltips stay as the constructor set them.
+	const bool showDwellControl = run->settings.dwellControl;
+	setRunResultsTableColumns(m_table, showDwellControl);
 	m_table->clearContents();
 	m_table->setRowCount(static_cast<int>(results.trains.size()) + 1);
 
@@ -202,6 +304,10 @@ void RunResultsDock::refresh() {
 		m_table->setItem(row, 10, new QTableWidgetItem(energyText(result.substationWithRegenKWh)));
 		m_table->setItem(row, 11, new QTableWidgetItem(loadText(result.peakOnBoardPassengers, 0)));
 		m_table->setItem(row, 12, new QTableWidgetItem(loadText(result.averageOnBoardPassengers, 1)));
+		if (showDwellControl) {
+			m_table->setItem(row, 13, new QTableWidgetItem(decimalText(result.dwellWonSeconds, 1)));
+			m_table->setItem(row, 14, new QTableWidgetItem(decimalText(result.dwellAddedSeconds, 1)));
+		}
 	}
 
 	const int totalRow = static_cast<int>(results.trains.size());
@@ -218,6 +324,10 @@ void RunResultsDock::refresh() {
 	m_table->setItem(totalRow, 10, new QTableWidgetItem(energyText(results.substationWithRegenKWh)));
 	m_table->setItem(totalRow, 11, new QTableWidgetItem(QStringLiteral("-")));
 	m_table->setItem(totalRow, 12, new QTableWidgetItem(QStringLiteral("-")));
+	if (showDwellControl) {
+		m_table->setItem(totalRow, 13, new QTableWidgetItem(decimalText(results.totalDwellWonSeconds, 1)));
+		m_table->setItem(totalRow, 14, new QTableWidgetItem(decimalText(results.totalDwellAddedSeconds, 1)));
+	}
 	// Names stay left-aligned; numbers and times are right-aligned, as in every table of results.
 	for (int row = 0; row <= totalRow; ++row)
 		for (int column = 2; column < m_table->columnCount(); ++column)
@@ -233,9 +343,12 @@ void RunResultsDock::refresh() {
 		m_window->layout()->activate();
 		const auto* scroll = static_cast<const QScrollArea*>(m_dock->widget());
 		const int besideTable = m_dock->height() - scroll->viewport()->height() + scroll->widget()->height() - m_table->height();
-		const auto* canvas = m_window->centralWidget()->findChild<QGraphicsView*>(QString(), Qt::FindDirectChildrenOnly);
-		const int half = (m_dock->height() + canvas->height()) / 2;
-		m_window->resizeDocks({m_dock}, {std::min(std::max(m_dock->height(), besideTable + tableHeight(*m_table, 3)), half)}, Qt::Vertical);
+		const auto* central = m_window->centralWidget();
+		const auto* canvas = central ? central->findChild<QGraphicsView*>(QString(), Qt::FindDirectChildrenOnly) : nullptr;
+		if (canvas) {
+			const int half = (m_dock->height() + canvas->height()) / 2;
+			m_window->resizeDocks({m_dock}, {std::min(std::max(m_dock->height(), besideTable + tableHeight(*m_table, 3)), half)}, Qt::Vertical);
+		}
 	}
 	emit refreshed();
 }
@@ -260,6 +373,34 @@ void RunResultsDock::refreshSummary() {
 	if (const auto& baseline = m_runController->delayBaseline())
 		summary += QString("\nDelay baseline: %1").arg(completedRunContext(baseline->provenance));
 	m_summaryLabel->setText(summary);
+	const CompletedRunData& completed = *m_runController->completedRun();
+	if (completed.settings.hasPassengers) {
+		m_passengerSummaryLabel->setText(passengerSummaryText(completed.passengerSummary));
+		m_passengerSummaryLabel->show();
+	} else {
+		m_passengerSummaryLabel->clear();
+		m_passengerSummaryLabel->hide();
+	}
+	if (completed.settings.dwellControl) {
+		m_dwellControlSummaryLabel->setText(dwellControlSummaryText(completed.results));
+		m_dwellControlSummaryLabel->show();
+	} else {
+		m_dwellControlSummaryLabel->clear();
+		m_dwellControlSummaryLabel->hide();
+	}
+
+	QStringList measures;
+	if (completed.settings.connectionHolding)
+		measures << QStringLiteral("Connections held: %1, made by %2 transferring %3")
+						.arg(completed.connectionsHeld)
+						.arg(completed.connectionHoldPassengers)
+						.arg(completed.connectionHoldPassengers == 1 ? QStringLiteral("passenger") : QStringLiteral("passengers"));
+	for (const std::string& line : completed.measureLines)
+		measures << QString::fromStdString(line);
+	m_measuresLabel->setText(measures.join('\n'));
+	m_measuresCaption->setVisible(!measures.isEmpty());
+	m_measuresLabel->setVisible(!measures.isEmpty());
+	m_saveMeasuresButton->setVisible(completed.byHandMeasures != nullptr);
 }
 
 QString RunResultsDock::durationText(long long seconds) {
@@ -269,6 +410,12 @@ QString RunResultsDock::durationText(long long seconds) {
 void RunResultsDock::clear(const QString& summary, const QString& title) {
 	m_table->setRowCount(0);
 	m_summaryLabel->setText(summary);
+	m_passengerSummaryLabel->clear();
+	m_passengerSummaryLabel->hide();
+	m_dwellControlSummaryLabel->clear();
+	m_dwellControlSummaryLabel->hide();
+	m_exportPassengerCsvButton->hide();
+	m_comparePassengersButton->hide();
 	m_dock->setWindowTitle(title);
 	m_dock->hide();
 }
@@ -287,10 +434,28 @@ void RunResultsDock::updateAvailability(bool resultsAvailable) {
 	m_setDelayBaselineButton->setEnabled(delay.canSet);
 	m_setDelayBaselineButton->setToolTip(delay.canSet
 			? QStringLiteral("Use this run as the delay baseline")
-			: QStringLiteral("Needs a completed run without incidents or entrance delays"));
+			: QStringLiteral("Needs a completed run without incidents, entrance delays or measures"));
 	m_compareDelayButton->setEnabled(delay.canCompare);
+	m_saveMeasuresButton->setEnabled(resultsAvailable);
+	m_saveMeasuresButton->setToolTip(resultsAvailable
+			? QStringLiteral("Add the measures taken by hand to the scenario of this run, so that running it again repeats them")
+			: QStringLiteral("Needs the results of a completed run"));
 	m_compareDelayButton->setToolTip(delay.canCompare
 			? QStringLiteral("Compare this run with the delay baseline")
-			: QStringLiteral("Needs a baseline and a run with incidents or entrance delays"));
+			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays or measures"));
+	const bool currentHasPassengers = resultsAvailable && m_runController->completedRun()
+		&& m_runController->completedRun()->settings.hasPassengers;
+	const bool baselineSet = m_runController->delayBaseline().has_value();
+	const bool baselineHasPassengers = baselineSet && m_runController->delayBaseline()->hasPassengers;
+	m_exportPassengerCsvButton->setVisible(currentHasPassengers);
+	m_exportPassengerCsvButton->setEnabled(currentHasPassengers);
+	m_comparePassengersButton->setVisible(currentHasPassengers);
+	m_comparePassengersButton->setEnabled(delay.canComparePassengers);
+	m_comparePassengersButton->setToolTip(delay.canComparePassengers
+			? QStringLiteral("Compare the passengers of this run with the baseline")
+			: !currentHasPassengers	 ? QStringLiteral("Needs a completed run with passengers")
+			: !baselineSet			 ? QStringLiteral("Set a baseline first")
+			: !baselineHasPassengers ? QStringLiteral("The baseline run has no passengers")
+									 : QStringLiteral("Needs a baseline and a run that both have passengers"));
 	m_delayFeedbackLabel->setText(delay.feedback);
 }

@@ -465,6 +465,32 @@ static const FailureCase kFailureCases[] = {
 		 scene.scenarios[0].entranceDelays.push_back({"service-1", 1, "station-1", 20.0});
 	 },
 		"scene.entrance.conflict", "scenarios[0].entrance_delays[1].delay_seconds"},
+	{"measure unknown service", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-x", false, 1, 300.0, ""});
+	 },
+		"scene.ref.unresolved", "scenarios[0].measures[0].service"},
+	{"measure occurrence beyond repeat range", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", true, 2, 300.0, ""});
+	 },
+		"scene.occurrence.invalid", "scenarios[0].measures[0].occurrence"},
+	{"measure station outside service stops", [](SceneModel& scene) {
+		 scene.stations.push_back({"station-3", "Unused", false, 0.0, {}});
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 300.0, "station-3"});
+	 },
+		"scene.measure.station", "scenarios[0].measures[0].from_station"},
+	{"measure after the run", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 3600.0, ""});
+	 },
+		"scene.measure.time", "scenarios[0].measures[0].time_seconds"},
+	{"connection hold measure in a scenario", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::HoldConnection, "service-1", false, 1, 300.0, ""});
+	 },
+		"scene.measure.type", "scenarios[0].measures[0].type"},
+	{"duplicate measure id", [](SceneModel& scene) {
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 300.0, ""});
+		 scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 400.0, "station-2"});
+	 },
+		"scene.id.duplicate", "scenarios[0].measures[1].id"},
 	{"non-finite node coordinate", [](SceneModel& scene) {
 		 scene.nodes[0].xKm = std::numeric_limits<double>::quiet_NaN();
 	 },
@@ -551,6 +577,7 @@ class TestSceneValidator : public QObject {
 
 private slots:
 	void completeSceneValidates();
+	void measuresValidate();
 	void runnableValidationNeedsTrains();
 	void acceptsValidServiceColour_data();
 	void acceptsValidServiceColour();
@@ -579,7 +606,21 @@ private slots:
 	void rejectsNonFinitePassengerWindow();
 	void limitsPassengerTransfers();
 	void limitsPassengerWalkingTime();
+	void limitsPassengerLateThreshold();
+	void limitsConnectionHoldSettings();
+	void limitsPassengerNoRouteWait();
+	void warnsAboutDemandWithoutService();
+	void limitsRouteChoiceWeights();
+	void validatesPassengerDemandArrivals();
+	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
+	void limitsVirtualCouplingSettings_data();
+	void limitsVirtualCouplingSettings();
+	/// Valid and invalid dwell control settings.
+	void limitsDwellControlSettings_data();
+	/// Checks the diagnostic for each setting.
+	void limitsDwellControlSettings();
+	void rejectsUnknownVirtualCouplingService();
 	void limitsPassengerCapacity();
 	void legDestinationIsStopOfService();
 	void rejectsReversePassengerLeg();
@@ -711,6 +752,7 @@ private slots:
 	void reducedBreakdownSpeedMustBePositive();
 	void breakdownEndMustFollowStart();
 	void signalFailureRejectsBreakdownFields();
+	void breakdownEndAtStationRules();
 	void expandsRepeatedService();
 	void namesOccurrencesWithoutStep();
 	void allowsNegativeArcGradient();
@@ -729,6 +771,8 @@ private slots:
 	void reportsMissingSceneDirectory();
 	void formatsDialogText();
 	void namesIncompleteEntries();
+	void validatesTrackClosure();
+	void validatesSpeedRestriction();
 };
 
 void TestSceneValidator::completeSceneValidates() {
@@ -737,6 +781,13 @@ void TestSceneValidator::completeSceneValidates() {
 		"semantic validation does not reject complete topology");
 	QVERIFY2(validateScene(clean).empty(), "complete scene passes semantic validation");
 	QVERIFY2(validateRunnableScene(clean).empty(), "complete scene passes runnable validation");
+}
+
+void TestSceneValidator::measuresValidate() {
+	SceneModel scene = completeScene();
+	scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", true, 1, 0.0, ""});
+	scene.scenarios[0].measures.push_back({"measure-2", MeasureType::CancelService, "service-1", false, 1, 150.0, "station-2"});
+	QVERIFY2(validateRunnableScene(scene).empty(), "a complete cancellation and one from a stop of the service are valid");
 }
 
 void TestSceneValidator::runnableValidationNeedsTrains() {
@@ -1136,6 +1187,290 @@ void TestSceneValidator::limitsPassengerWalkingTime() {
 		scene.settings.passengerWalkingSecondsPerPlatform = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.passenger.walking.invalid", "simulation_settings.passenger_walking_seconds_per_platform"),
 			"other walking times are rejected");
+	}
+}
+
+void TestSceneValidator::limitsPassengerLateThreshold() {
+	const char* const code = "scene.passenger.late_threshold.invalid";
+	const char* const path = "simulation_settings.passenger_late_threshold_seconds";
+	for (const int allowed : {0, 300, 3600}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerLateThresholdSeconds = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "0 to 3600 s are allowed");
+	}
+	for (const int refused : {-1, 3601}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerLateThresholdSeconds = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other thresholds are rejected");
+	}
+}
+
+void TestSceneValidator::limitsConnectionHoldSettings() {
+	const char* const code = "scene.connection_hold.invalid";
+	for (const int allowed : {0, 180, 3600}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMaxSeconds = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_max_s"), "0 to 3600 s are allowed");
+	}
+	for (const int refused : {-1, 3601}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMaxSeconds = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_max_s"), "other holds are rejected");
+	}
+	for (const int allowed : {1, 5, 100000}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMinPassengers = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "1 to 100000 are allowed");
+	}
+	for (const int refused : {0, 100001}) {
+		SceneModel scene = completeScene();
+		scene.settings.connectionHoldMinPassengers = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "other counts are rejected");
+	}
+}
+
+void TestSceneValidator::limitsPassengerNoRouteWait() {
+	const char* const code = "scene.passenger.no_route_wait.invalid";
+	const char* const path = "simulation_settings.passenger_no_route_wait_seconds";
+	for (const int allowed : {0, 3600, 86400}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerNoRouteWaitSeconds = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "0 to 86400 s are allowed");
+	}
+	for (const int refused : {-1, 86401}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerNoRouteWaitSeconds = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other waits are rejected");
+	}
+}
+
+// Demand pairs that no service connects within the transfer limit give one warning that names the first ten, whatever the times.
+void TestSceneValidator::warnsAboutDemandWithoutService() {
+	const auto unconnected = [](const SceneModel& scene) -> std::vector<SceneDiagnostic> {
+		std::vector<SceneDiagnostic> found;
+		for (const SceneDiagnostic& diagnostic : validateScene(scene))
+			if (diagnostic.code == "scene.passenger.demand.unconnected")
+				found.push_back(diagnostic);
+		return found;
+	};
+	SceneModel scene = completeScene();
+	ScenePassengerDemandSlice slice;
+	slice.id = "slice-1";
+	slice.startSeconds = 0.0;
+	slice.endSeconds = 600.0;
+	slice.cells.push_back({"station-1", "station-2", 5});
+	scene.passengerDemand.push_back(slice);
+	QVERIFY(unconnected(scene).empty());
+	// No service runs from station-2 to station-1.
+	scene.passengerDemand[0].cells.push_back({"station-2", "station-1", 3});
+	std::vector<SceneDiagnostic> found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].severity == SceneSeverity::Warning);
+	QCOMPARE(found[0].file, std::string("passengers.json"));
+	QCOMPARE(found[0].message,
+		std::string("1 origin-destination pair of the demand has no service that connects it within 2 transfers: station-2 to station-1"));
+	// A journey with legs is not checked, one without legs is.
+	scene.passengerDemand.clear();
+	QVERIFY(unconnected(scene).empty());
+	scene.passengers[0].journeys[0].legs.clear();
+	QVERIFY(unconnected(scene).empty());
+	std::swap(scene.passengers[0].journeys[0].originStationId, scene.passengers[0].journeys[0].destinationStationId);
+	QCOMPARE(unconnected(scene).size(), std::size_t(1));
+
+	// station-1 to station-3 takes a change at station-2: allowed with one transfer, not with none.
+	scene = completeScene();
+	SceneStation third;
+	third.id = "station-3";
+	third.name = "Third";
+	third.platforms.push_back({"platform-3", {"node-3"}});
+	scene.stations.push_back(third);
+	SceneService onward = scene.services[0];
+	onward.id = "service-2";
+	onward.stops[0].stationId = "station-2";
+	onward.stops[0].platformId = "platform-2";
+	onward.stops[1].stationId = "station-3";
+	onward.stops[1].platformId = "platform-3";
+	scene.services.push_back(onward);
+	slice.cells = {{"station-1", "station-3", 1}};
+	scene.passengerDemand.push_back(slice);
+	scene.settings.passengerMaxTransfers = 1;
+	QVERIFY(unconnected(scene).empty());
+	scene.settings.passengerMaxTransfers = 0;
+	found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].message.find("within 0 transfers: station-1 to station-3") != std::string::npos);
+
+	// Twelve pairs: ten are named and two counted.
+	scene = completeScene();
+	slice.cells.clear();
+	for (int n = 0; n < 12; ++n) {
+		SceneStation island;
+		island.id = "island-" + std::to_string(n);
+		island.name = island.id;
+		island.platforms.push_back({"platform-i" + std::to_string(n), {"node-2"}});
+		scene.stations.push_back(island);
+		slice.cells.push_back({"station-1", island.id, 1});
+	}
+	scene.passengerDemand.push_back(slice);
+	found = unconnected(scene);
+	QCOMPARE(found.size(), std::size_t(1));
+	QVERIFY(found[0].message.rfind("12 origin-destination pairs", 0) == 0);
+	QVERIFY(found[0].message.find("station-1 to island-9 and 2 more") != std::string::npos);
+	QVERIFY(found[0].message.find("island-10") == std::string::npos);
+}
+
+// The time weights take 0 to 10, the transfer penalty 0 to 3600 s and the crowding weight 1 to 10; other values and values that
+// are not numbers are rejected at the path of the key.
+void TestSceneValidator::limitsRouteChoiceWeights() {
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	struct Limit {
+		double SceneSimulationSettings::* field;
+		const char* code;
+		const char* path;
+		std::vector<double> allowed;
+		std::vector<double> refused;
+	};
+	const std::vector<Limit> limits{
+		{&SceneSimulationSettings::passengerInVehicleWeight, "scene.passenger.route_weight.invalid",
+			"simulation_settings.passenger_in_vehicle_weight", {0.0, 1.0, 10.0}, {-0.1, 10.5, nan}},
+		{&SceneSimulationSettings::passengerWaitingWeight, "scene.passenger.route_weight.invalid", "simulation_settings.passenger_waiting_weight",
+			{0.0, 2.5, 10.0}, {-1.0, 11.0, nan}},
+		{&SceneSimulationSettings::passengerWalkingWeight, "scene.passenger.route_weight.invalid", "simulation_settings.passenger_walking_weight",
+			{0.0, 10.0}, {-1.0, 10.1, nan}},
+		{&SceneSimulationSettings::passengerTransferPenaltySeconds, "scene.passenger.transfer_penalty.invalid",
+			"simulation_settings.passenger_transfer_penalty_seconds", {0.0, 300.0, 3600.0}, {-1.0, 3601.0, nan}},
+		{&SceneSimulationSettings::passengerCrowdingWeight, "scene.passenger.crowding_weight.invalid", "simulation_settings.passenger_crowding_weight",
+			{1.0, 2.0, 10.0}, {0.5, 10.5, nan}},
+	};
+	for (const Limit& limit : limits) {
+		for (const double value : limit.allowed) {
+			SceneModel scene = completeScene();
+			scene.settings.*limit.field = value;
+			QVERIFY2(!hasCodeAndPath(validateScene(scene), limit.code, limit.path), limit.path);
+		}
+		for (const double value : limit.refused) {
+			SceneModel scene = completeScene();
+			scene.settings.*limit.field = value;
+			QVERIFY2(hasCodeAndPath(validateScene(scene), limit.code, limit.path), limit.path);
+		}
+	}
+}
+
+void TestSceneValidator::limitsVirtualCouplingSettings_data() {
+	QTest::addColumn<int>("setting");
+	QTest::addColumn<double>("value");
+	QTest::addColumn<bool>("allowed");
+	// The settings: 0 the coupling distance, 1 the speed tolerance, 2 the margin of the ends of authority.
+	QTest::newRow("distance 1") << 0 << 1.0 << true;
+	QTest::newRow("distance 500") << 0 << 500.0 << true;
+	QTest::newRow("distance 0.5") << 0 << 0.5 << false;
+	QTest::newRow("distance 501") << 0 << 501.0 << false;
+	QTest::newRow("distance nan") << 0 << std::numeric_limits<double>::quiet_NaN() << false;
+	QTest::newRow("tolerance 0.01") << 1 << 0.01 << true;
+	QTest::newRow("tolerance 10") << 1 << 10.0 << true;
+	QTest::newRow("tolerance 0") << 1 << 0.0 << false;
+	QTest::newRow("tolerance 10.5") << 1 << 10.5 << false;
+	QTest::newRow("margin 1") << 2 << 1.0 << true;
+	QTest::newRow("margin 500") << 2 << 500.0 << true;
+	QTest::newRow("margin 0") << 2 << 0.0 << false;
+	QTest::newRow("margin infinite") << 2 << std::numeric_limits<double>::infinity() << false;
+}
+
+// Each virtual coupling setting has a range and a code of its own.
+void TestSceneValidator::limitsVirtualCouplingSettings() {
+	QFETCH(int, setting);
+	QFETCH(double, value);
+	QFETCH(bool, allowed);
+	const char* const codes[] = {"scene.virtual_coupling.distance.invalid", "scene.virtual_coupling.speed_tolerance.invalid",
+		"scene.authority.margin.invalid"};
+	const char* const paths[] = {"simulation_settings.virtual_coupling_distance_m",
+		"simulation_settings.virtual_coupling_speed_tolerance_ms", "simulation_settings.end_of_authority_margin_m"};
+	SceneModel scene = completeScene();
+	double* const fields[] = {&scene.settings.virtualCouplingDistanceM, &scene.settings.virtualCouplingSpeedToleranceMs,
+		&scene.settings.endOfAuthorityMarginM};
+	*fields[setting] = value;
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QCOMPARE(hasCodeAndPath(diagnostics, codes[setting], paths[setting]), !allowed);
+	QCOMPARE(hasErrors(diagnostics), !allowed);
+}
+
+void TestSceneValidator::limitsDwellControlSettings_data() {
+	QTest::addColumn<int>("setting");
+	QTest::addColumn<double>("value");
+	QTest::addColumn<bool>("allowed");
+	// 0: min dwell, 1: max hold, 2: headway fraction, 3: late threshold.
+	QTest::newRow("min 0") << 0 << 0.0 << true;
+	QTest::newRow("min 3600") << 0 << 3600.0 << true;
+	QTest::newRow("min -1") << 0 << -1.0 << false;
+	QTest::newRow("min 3601") << 0 << 3601.0 << false;
+	QTest::newRow("max hold 0") << 1 << 0.0 << true;
+	QTest::newRow("max hold -5") << 1 << -5.0 << false;
+	QTest::newRow("max hold nan") << 1 << std::numeric_limits<double>::quiet_NaN() << false;
+	QTest::newRow("fraction 0") << 2 << 0.0 << true;
+	QTest::newRow("fraction 1") << 2 << 1.0 << true;
+	QTest::newRow("fraction -0.1") << 2 << -0.1 << false;
+	QTest::newRow("fraction 1.1") << 2 << 1.1 << false;
+	QTest::newRow("late threshold 0") << 3 << 0.0 << true;
+	QTest::newRow("late threshold 3600") << 3 << 3600.0 << true;
+	QTest::newRow("late threshold -1") << 3 << -1.0 << false;
+	QTest::newRow("late threshold inf") << 3 << std::numeric_limits<double>::infinity() << false;
+}
+
+void TestSceneValidator::limitsDwellControlSettings() {
+	QFETCH(int, setting);
+	QFETCH(double, value);
+	QFETCH(bool, allowed);
+	const char* const codes[] = {"scene.dwell_control.min.invalid", "scene.dwell_control.max_hold.invalid",
+		"scene.dwell_control.headway_fraction.invalid", "scene.dwell_control.late_threshold.invalid"};
+	const char* const paths[] = {"simulation_settings.dwell_control_min_s", "simulation_settings.dwell_control_max_hold_s",
+		"simulation_settings.dwell_control_headway_fraction", "simulation_settings.dwell_control_late_threshold_s"};
+	SceneModel scene = completeScene();
+	double* const fields[] = {&scene.settings.dwellControlMinSeconds, &scene.settings.dwellControlMaxHoldSeconds,
+		&scene.settings.dwellControlHeadwayFraction, &scene.settings.dwellControlLateThresholdSeconds};
+	*fields[setting] = value;
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QCOMPARE(hasCodeAndPath(diagnostics, codes[setting], paths[setting]), !allowed);
+	QCOMPARE(hasErrors(diagnostics), !allowed);
+}
+
+// A listed service must be a service of the case, because a misspelt one would stop the coupling of its trains.
+void TestSceneValidator::rejectsUnknownVirtualCouplingService() {
+	SceneModel scene = completeScene();
+	scene.settings.virtualCouplingServices = {"service-1"};
+	QVERIFY2(!hasErrors(validateScene(scene)), "a service of the case is allowed");
+	scene.settings.virtualCouplingServices = {"service-1", "service-x"};
+	QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.virtual_coupling.service.unknown", "simulation_settings.virtual_coupling_services[1]"),
+		"an unknown service is rejected");
+	QVERIFY2(hasErrors(validateScene(scene)), "an unknown service blocks the run");
+}
+
+void TestSceneValidator::validatesPassengerDemandArrivals() {
+	const char* const code = "scene.passenger.demand_arrivals.invalid";
+	const char* const path = "simulation_settings.passenger_demand_arrivals";
+	for (const char* const allowed : {"even", "random"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerDemandArrivals = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "even and random are allowed");
+	}
+	for (const char* const refused : {"", "poisson", "uniform", "unknown"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerDemandArrivals = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other demand arrivals values are rejected");
+	}
+}
+
+void TestSceneValidator::validatesPassengerHistory() {
+	const char* const code = "scene.passenger.history.invalid";
+	const char* const path = "simulation_settings.passenger_history";
+	for (const char* const allowed : {"on", "off"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerHistory = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "on and off are allowed");
+	}
+	for (const char* const refused : {"", "yes", "true", "On"}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerHistory = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other passenger history values are rejected");
 	}
 }
 
@@ -2825,6 +3160,47 @@ void TestSceneValidator::signalFailureRejectsBreakdownFields() {
 		"signal failures reject breakdown-only fields");
 }
 
+// A breakdown that ends the run at a station needs no end time; a named station must be a stop of the service, and it cannot go
+// with terminate_at_destination.
+void TestSceneValidator::breakdownEndAtStationRules() {
+	SceneModel scene = reducedBreakdownScene();
+	SceneIncident& incident = scene.scenarios[0].incidents[0];
+	incident.hasReducedSpeed = false;
+	incident.reducedSpeedKmh = 0.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.window"));
+	incident.endAtStation = kEndAtNextStation;
+	QVERIFY2(validateRunnableScene(scene).empty(), "an end at the next station needs no end time");
+	incident.endAtStation = "station-2";
+	QVERIFY2(validateRunnableScene(scene).empty(), "an end at a stop of the service is valid");
+	incident.endAtStation = "nowhere";
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.ref.unresolved"));
+	SceneStation other;
+	other.id = other.name = "station-3";
+	scene.stations.push_back(other);
+	incident.endAtStation = "station-3";
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.station"));
+	// next names the next station, so no station may have it as its id.
+	scene.stations.back().id = kEndAtNextStation;
+	incident.endAtStation = kEndAtNextStation;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.id.reserved"));
+	scene.stations.pop_back();
+	incident.terminateAtDestination = true;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.terminateAtDestination = false;
+	incident.type = IncidentType::SignalFailure;
+	incident.target = "signal-1";
+	incident.hasOccurrence = false;
+	incident.hasEndSeconds = true;
+	incident.endSeconds = 600.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.type = IncidentType::TrackClosure;
+	incident.target.clear();
+	incident.sections = {"block-1"};
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.incident.fields"));
+	incident.endAtStation.clear();
+	QVERIFY2(validateRunnableScene(scene).empty(), "the same track closure without end_at_station is valid");
+}
+
 void TestSceneValidator::expandsRepeatedService() {
 	SceneService repeated = completeScene().services[0];
 	repeated.operatingCode = "1723";
@@ -3111,6 +3487,213 @@ void TestSceneValidator::namesIncompleteEntries() {
 	QVERIFY(gone != unknown.end());
 	QCOMPARE(gone->message, "Service refers to unknown composition");
 	QCOMPARE(gone->relatedId, "gone");
+}
+
+void TestSceneValidator::validatesTrackClosure() {
+	// 1. Valid explicit sections list (plain block alias + canonical id).
+	SceneModel scene = completeScene();
+	SceneIncident closure;
+	closure.id = "closure-1";
+	closure.type = IncidentType::TrackClosure;
+	closure.sections = {"block-1", "@block-2@"};
+	closure.startSeconds = 100.0;
+	closure.endSeconds = 400.0;
+	closure.hasEndSeconds = true;
+	scene.scenarios[0].incidents.push_back(closure);
+	QVERIFY2(!hasErrors(validateScene(scene)), "valid sections track_closure passes validation");
+
+	// 2. Valid between-nodes closure in both forward and reverse node order.
+	SceneModel nodePairScene = completeScene();
+	nodePairScene.connections.clear(); // completeScene() has a parallel connection on node-1 -> node-2.
+	SceneIncident nodeClosure;
+	nodeClosure.id = "closure-nodes";
+	nodeClosure.type = IncidentType::TrackClosure;
+	nodeClosure.fromNodeId = "node-1";
+	nodeClosure.toNodeId = "node-3";
+	nodeClosure.startSeconds = 100.0;
+	nodeClosure.endSeconds = 400.0;
+	nodeClosure.hasEndSeconds = true;
+	nodePairScene.scenarios[0].incidents.push_back(nodeClosure);
+	QVERIFY2(!hasErrors(validateScene(nodePairScene)), "forward from_node/to_node track_closure passes");
+	const SceneSectionInventory inv = buildSceneSectionInventory(nodePairScene);
+	const SceneTrackClosureResolution forwardRes = resolveTrackClosureSections(nodePairScene, inv, nodeClosure);
+	QCOMPARE(forwardRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(forwardRes.sectionIds, std::vector<std::string>({"@block-1@", "@block-2@"}));
+
+	nodePairScene.scenarios[0].incidents.back().fromNodeId = "node-3";
+	nodePairScene.scenarios[0].incidents.back().toNodeId = "node-1";
+	QVERIFY2(!hasErrors(validateScene(nodePairScene)), "reverse from_node/to_node track_closure passes");
+	const SceneTrackClosureResolution reverseRes =
+		resolveTrackClosureSections(nodePairScene, inv, nodePairScene.scenarios[0].incidents.back());
+	QCOMPARE(reverseRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(reverseRes.sectionIds, std::vector<std::string>({"@block-1@", "@block-2@"}));
+
+	// 3. Valid between-nodes closure across a connection between two tracks.
+	SceneModel crossTrack = conflictingDerivedAreasScene();
+	crossTrack.signallingAreas.clear();
+	SceneIncident crossClosure;
+	crossClosure.id = "closure-cross";
+	crossClosure.type = IncidentType::TrackClosure;
+	crossClosure.fromNodeId = "node-2";
+	crossClosure.toNodeId = "node-5";
+	crossClosure.startSeconds = 100.0;
+	crossClosure.endSeconds = 300.0;
+	crossClosure.hasEndSeconds = true;
+	crossTrack.scenarios[0].incidents.push_back(crossClosure);
+	const SceneSectionInventory crossInv = buildSceneSectionInventory(crossTrack);
+	const SceneTrackClosureResolution crossRes = resolveTrackClosureSections(crossTrack, crossInv, crossClosure);
+	QCOMPARE(crossRes.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(crossRes.sectionIds.size(), std::size_t(3)); // block-2, switch section, block-3
+
+	// 4. Empty closure is refused.
+	SceneModel emptyClosure = completeScene();
+	SceneIncident emptyInc;
+	emptyInc.id = "closure-empty";
+	emptyInc.type = IncidentType::TrackClosure;
+	emptyInc.startSeconds = 100.0;
+	emptyInc.endSeconds = 200.0;
+	emptyInc.hasEndSeconds = true;
+	emptyClosure.scenarios[0].incidents.push_back(emptyInc);
+	QVERIFY(hasCode(validateScene(emptyClosure), "scene.incident.sections.empty"));
+
+	// 5. Mixed sections and from_node/to_node is refused.
+	SceneModel mixed = completeScene();
+	SceneIncident mixedInc = closure;
+	mixedInc.fromNodeId = "node-1";
+	mixedInc.toNodeId = "node-3";
+	mixed.scenarios[0].incidents.push_back(mixedInc);
+	QVERIFY(hasCode(validateScene(mixed), "scene.incident.fields"));
+
+	// 6. Unknown section, unknown node, same node, missing path, ambiguous path.
+	SceneModel badSection = completeScene();
+	SceneIncident badSecInc = closure;
+	badSecInc.sections = {"no-such-block"};
+	badSection.scenarios[0].incidents.push_back(badSecInc);
+	QVERIFY(hasCode(validateScene(badSection), "scene.ref.unresolved"));
+
+	SceneModel badNodes = completeScene();
+	SceneIncident sameNodeInc = nodeClosure;
+	sameNodeInc.toNodeId = "node-1";
+	badNodes.scenarios[0].incidents.push_back(sameNodeInc);
+	QVERIFY(hasCode(validateScene(badNodes), "scene.incident.path.missing"));
+
+	SceneIncident unknownNodeInc = nodeClosure;
+	unknownNodeInc.id = "closure-unknown-node";
+	unknownNodeInc.toNodeId = "node-999";
+	badNodes.scenarios[0].incidents.back() = unknownNodeInc;
+	QVERIFY(hasCode(validateScene(badNodes), "scene.ref.unresolved"));
+
+	// Disconnected track gives missing path.
+	SceneModel disconnected = completeScene();
+	disconnected.tracks.push_back({"track-2"});
+	disconnected.nodes.push_back({"n2-0", "track-2", 0.0, 1.0});
+	disconnected.nodes.push_back({"n2-1", "track-2", 1.0, 1.0});
+	disconnected.arcs.push_back({"arc-t2", "track-2", "n2-0", "n2-1", 0.0, 0.0, 20.0});
+	disconnected.blocks.push_back({"block-t2", "track-2", 1.0});
+	SceneIncident noPathInc = nodeClosure;
+	noPathInc.fromNodeId = "node-1";
+	noPathInc.toNodeId = "n2-1";
+	disconnected.scenarios[0].incidents.push_back(noPathInc);
+	QVERIFY(hasCode(validateScene(disconnected), "scene.incident.path.missing"));
+
+	// Parallel passing loop gives ambiguous path between loop endpoints.
+	SceneModel loopScene = switchTopologyScene();
+	// In switchTopologyScene: a.1 -> b.0 -> b.1 -> c.0 AND a.1 -> c.0 directly (two monotonic paths from a.0 to c.1).
+	SceneScenario loopScenario;
+	loopScenario.id = "base";
+	SceneIncident ambigPath;
+	ambigPath.id = "closure-ambig";
+	ambigPath.type = IncidentType::TrackClosure;
+	ambigPath.fromNodeId = "a.0";
+	ambigPath.toNodeId = "c.1";
+	ambigPath.startSeconds = 10.0;
+	ambigPath.endSeconds = 50.0;
+	ambigPath.hasEndSeconds = true;
+	loopScenario.incidents.push_back(ambigPath);
+	loopScene.scenarios.push_back(loopScenario);
+	loopScene.defaultScenarioId = "base";
+	QVERIFY(hasCode(validateScene(loopScene), "scene.incident.path.ambiguous"));
+
+	// 7. End <= start or missing end, and forbidden target/breakdown fields.
+	SceneModel badTiming = completeScene();
+	SceneIncident eqTime = closure;
+	eqTime.endSeconds = eqTime.startSeconds;
+	badTiming.scenarios[0].incidents.push_back(eqTime);
+	QVERIFY(hasCode(validateScene(badTiming), "scene.incident.window"));
+
+	SceneModel forbiddenFields = completeScene();
+	SceneIncident badTarget = closure;
+	badTarget.target = "signal-1";
+	badTarget.hasReducedSpeed = true;
+	badTarget.reducedSpeedKmh = 30.0;
+	forbiddenFields.scenarios[0].incidents.push_back(badTarget);
+	const auto badFieldDiags = validateScene(forbiddenFields);
+	QVERIFY(hasCode(badFieldDiags, "scene.incident.fields"));
+
+	// 8. Closure fields on non-closure incident are rejected.
+	SceneModel leakedFields = completeScene();
+	leakedFields.scenarios[0].incidents[0].sections = {"block-1"};
+	leakedFields.scenarios[0].incidents[0].fromNodeId = "node-1";
+	const auto leakedDiags = validateScene(leakedFields);
+	QVERIFY(hasCode(leakedDiags, "scene.incident.fields"));
+}
+
+// A speed restriction takes the sections or the two nodes of a track closure, a maximum speed above 0 and an end after a start
+// that lies before the end of the run; the other types take no maximum speed.
+void TestSceneValidator::validatesSpeedRestriction() {
+	SceneIncident restriction;
+	restriction.id = "slow-1";
+	restriction.type = IncidentType::SpeedRestriction;
+	restriction.sections = {"block-1", "@block-2@"};
+	restriction.startSeconds = 100.0;
+	restriction.endSeconds = 400.0;
+	restriction.hasEndSeconds = true;
+	restriction.maxSpeedKmh = 40.0;
+	const auto withRestriction = [](const SceneIncident& incident) {
+		SceneModel scene = completeScene();
+		scene.scenarios[0].incidents.push_back(incident);
+		return validateScene(scene);
+	};
+	QVERIFY2(!hasErrors(withRestriction(restriction)), "a speed restriction on two sections passes");
+
+	SceneIncident unknownSection = restriction;
+	unknownSection.sections = {"no-such-block"};
+	QVERIFY(hasCodeAndPath(withRestriction(unknownSection), "scene.ref.unresolved", "scenarios[0].incidents[1].sections[0]"));
+	SceneIncident unknownNode = restriction;
+	unknownNode.sections.clear();
+	unknownNode.fromNodeId = "node-1";
+	unknownNode.toNodeId = "node-999";
+	QVERIFY(hasCodeAndPath(withRestriction(unknownNode), "scene.ref.unresolved", "scenarios[0].incidents[1].to_node"));
+
+	for (const double speed : {0.0, -5.0, std::numeric_limits<double>::quiet_NaN()}) {
+		SceneIncident slow = restriction;
+		slow.maxSpeedKmh = speed;
+		QVERIFY(hasCodeAndPath(withRestriction(slow), "scene.incident.speed", "scenarios[0].incidents[1].max_speed_kmh"));
+	}
+	SceneIncident noSpeed = restriction;
+	noSpeed.maxSpeedKmh.reset();
+	QVERIFY(hasCodeAndPath(withRestriction(noSpeed), "scene.incident.speed", "scenarios[0].incidents[1].max_speed_kmh"));
+
+	SceneIncident endBeforeStart = restriction;
+	endBeforeStart.endSeconds = 100.0;
+	QVERIFY(hasCodeAndPath(withRestriction(endBeforeStart), "scene.incident.window", "scenarios[0].incidents[1].end_seconds"));
+	// The run lasts 3600 s: a restriction that starts at its end never applies, one that ends after it lasts to its end.
+	SceneIncident afterRun = restriction;
+	afterRun.startSeconds = 3600.0;
+	afterRun.endSeconds = 4000.0;
+	QVERIFY(hasCodeAndPath(withRestriction(afterRun), "scene.incident.window", "scenarios[0].incidents[1].start_seconds"));
+	SceneIncident pastRun = restriction;
+	pastRun.endSeconds = 5000.0;
+	QVERIFY(!hasErrors(withRestriction(pastRun)));
+
+	SceneIncident breakdownFields = restriction;
+	breakdownFields.target = "service-1";
+	breakdownFields.hasReducedSpeed = true;
+	breakdownFields.reducedSpeedKmh = 30.0;
+	QVERIFY(hasCodeAndPath(withRestriction(breakdownFields), "scene.incident.fields", "scenarios[0].incidents[1]"));
+	SceneModel speedOnFailure = completeScene();
+	speedOnFailure.scenarios[0].incidents[0].maxSpeedKmh = 40.0;
+	QVERIFY(hasCodeAndPath(validateScene(speedOnFailure), "scene.incident.fields", "scenarios[0].incidents[0].max_speed_kmh"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

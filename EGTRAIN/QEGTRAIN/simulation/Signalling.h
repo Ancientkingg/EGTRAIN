@@ -4,6 +4,7 @@
 #define _CRT_SECURE_NO_WARNINGS // NOLINT(bugprone-reserved-identifier): the MSVC macro
 #endif
 
+#include <cstddef>
 #include <tuple>
 #include <map>
 #include <memory>
@@ -32,7 +33,7 @@ struct SimulationIncident {
 	std::string target;								 ///< Signal or section ID of a signal failure; service ID of a breakdown.
 	double startSeconds = 0.0;						 ///< Start of the incident.
 	double endSeconds = 0.0;						 ///< End of the incident; meaningful when hasEndSeconds is true.
-	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure affects.
+	std::vector<std::string> resolvedSectionIDs;	 ///< Runtime section IDs that a signal failure, track closure or speed restriction affects.
 	std::string id;									 ///< ID of the incident.
 	bool hasOccurrence = false;						 ///< True when the breakdown applies to one occurrence of the service only.
 	int occurrence = 1;								 ///< 1-based occurrence of the service when hasOccurrence is true.
@@ -40,14 +41,23 @@ struct SimulationIncident {
 	double reducedSpeedKmh = 0.0;					 ///< Speed cap of the breakdown in km/h.
 	bool terminateAtDestination = false;			 ///< True when the broken-down train is marked as terminated at the end of its route.
 	bool hasEndSeconds = false;						 ///< True when the incident has an end; without one a speed cap lasts to the end of the route.
+	/// True when the breakdown ends the run of the train at a station (Train::runEndStop) instead of holding it: endStation, or the
+	/// next station where it calls when endStation is empty. The train stays there until the end of the breakdown.
+	bool endsRun = false;
+	std::string endStation;	  ///< The station, by its name in the run (Node::stationName), where the breakdown ends the run.
+	double maxSpeedKmh = 0.0; ///< Maximum speed in km/h of a speed_restriction; 0 for the other types.
 };
 
-/// True while a train_breakdown incident without a reduced speed holds the train trainDesc ("<service>-<occurrence>") in step
-/// timestepIndex.
+/// True while a train_breakdown incident without a reduced speed and without an end of the run (SimulationIncident::endsRun) holds
+/// the train trainDesc ("<service>-<occurrence>") in step timestepIndex.
 bool Incident_Holds_Train(const SimulationRun& run, const std::string& trainDesc, int timestepIndex);
 /// The train_breakdown incident of run.incidents that applies to the train trainDesc in step timestepIndex, from its start second up to
-/// its end second, or nullptr. A breakdown that stops the train comes first; of the speed caps the lowest reducedSpeedKmh wins.
+/// its end second, or nullptr. A breakdown that stops the train comes first; of the speed caps the lowest reducedSpeedKmh wins; a
+/// breakdown that only ends the run of the train comes last.
 const SimulationIncident* Active_Train_Breakdown(const SimulationRun& run, const std::string& trainDesc, int timestepIndex);
+/// Every train_breakdown incident of run.incidents that applies to the train trainDesc in step timestepIndex, holds and speed caps,
+/// in the order of run.incidents. Active_Train_Breakdown picks one of them.
+std::vector<const SimulationIncident*> Active_Train_Breakdowns(const SimulationRun& run, const std::string& trainDesc, int timestepIndex);
 /// Applies the signal_failure incidents of step timestepIndex: each failed section joins run.blocksOccupied, and every route that
 /// contains it gets an end of authority in front of it. In the step after a failure ends, its sections go to run.blocksConnected to
 /// be released. See "Common behaviour" in docs/guides/signalling-levels.md.
@@ -295,6 +305,20 @@ void createTds(Section* Blocks, int N_Blocks, int N_TDS_On_Straight_Blocks, std:
 void setGeoCoordinates(Section* BS, int N_BS);
 
 
+/// A speed_restriction incident on one section of a route, in the positions of the route.
+struct RouteSpeedRestriction {
+	std::size_t incident = 0;  ///< Index of the incident in SimulationRun::incidents.
+	int section = 0;		   ///< Index of the section in Route::sequence_of_block_sections.
+	double entryM = 0.0;	   ///< Route position in metres of the start of the section.
+	double exitM = 0.0;		   ///< Route position in metres of the end of the section.
+	double startSeconds = 0.0; ///< First step of the restriction.
+	double endSeconds = 0.0;   ///< First step after the restriction.
+	double speedMs = 0.0;	   ///< Maximum speed in m/s.
+
+	/// True from the start of the restriction up to, but not including, its end.
+	bool activeAt(double step) const { return step >= startSeconds && step < endSeconds; }
+};
+
 /// The route of a train: a sequence of copies of block sections. Positions on a route are X in kilometres along the
 /// sections of the route; a train position in metres is X * 1000.
 class Route {
@@ -316,6 +340,9 @@ public:
 	/// kilometres, and the X at which it happens. {0, 0} when there is no jump.
 	std::pair<double, double> diffRegionsJumpX;
 	std::pair<double, double> diffRegionsJumpX2; ///< Set to {0, 0} and never given another value.
+	/// The speed_restriction incidents of the run on the sections of this route, one per incident and section, in the order of
+	/// the incidents. Built with the operations (buildOperationsFromScene); empty without such incidents.
+	std::vector<RouteSpeedRestriction> speedRestrictions;
 
 	/// An empty route with ID "None" on corridor "A"; OriginalRefReversedRoute is -1.
 	Route();
@@ -384,6 +411,8 @@ public:
 	/// If reversed: measured from BSID end node. If forward: from BSID start node. -1 by default.
 	double EoA_Dist_From_BSID_Beg;
 	TrainEvent TrainInfo; ///< Train info for this EoA: position, speed, description
+	/// For a signal failure type: the index of the only route whose trains obey it, or -1 for every route of its direction.
+	int routeIndex = -1;
 
 	/// Sets BSID to "None" and the positions to -1.
 	MovementAuthority();
@@ -430,6 +459,8 @@ void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, 
 /// Adds to run.etcsMa an end of authority of the given type and typePart for the train at route position S_i (m) on BLS, with its
 /// speed V_i (m/s) and acceleration Acc_i (m/s2), unless the train has one on the same section within 1 mm. A position before the
 /// route is moved to the start of its first section; on a reversed route AbsPosEoA is in the coordinates of the original direction.
+/// A "TrainEnd" end on a section without a diverging switch is also added on each diverging switch section of BLS.IDConnectedBS
+/// that covers its position, the part of BLS before or after the switch.
 void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const std::string& CurrentSectionID, const std::string& NextSectionID, const std::string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart);
 
 /// The form of elaborateRbcMas for the section BS with a diverging switch: adds "TrainEnd" ends of authority at S_i (m) on BS and on
@@ -507,10 +538,31 @@ struct SingleTrackReservation {
 
 /// Where the zone of one limit lies on one route: the intervals of route position [from, to) in metres, with
 /// neighbouring sections merged, and the IDs of its sections in route order. The zone of a limit is every section
-/// between its first and last plain section on a route that has both, plus the two protected sections.
+/// between its first and last plain section on a route that has both, plus the two protected sections, plus every section
+/// that shares track with one of these (Section::IDConnectedBS, in either direction).
+///
+/// The way out of the zone for a route toward a route of the other direction is the stretch just before the zone on the
+/// other route whose sections share track with sections that the first route uses after the zone, or which belong to a
+/// further zone that it passes after this one. A train of the other route waits in front of that stretch, and not on it,
+/// so that a train leaving the zone onto it is not blocked.
 struct SingleTrackZone {
 	std::vector<std::pair<double, double>> intervals; ///< Intervals [from, to) of route position in metres.
 	std::vector<std::string> sectionIDs;			  ///< IDs of the zone sections in route order.
+	int first = -1;									  ///< Index on the route of the first zone section; -1 when the route has none.
+	int last = -1;									  ///< Index on the route of the last zone section; -1 when the route has none.
+	/// By route index, for each route of the other direction that passes the zone: the index on this route of the first
+	/// section of the way out of that route toward this one, or first when it has none. -1 for the other routes.
+	std::vector<int> waitBefore;
+	/// By route index, for each route of the other direction that passes the zone: the index on this route of the last
+	/// section after the zone on its way out toward that route, or last when it has none. -1 for the other routes.
+	std::vector<int> exitUntil;
+	/// The limit whose zone the route passes next after this one, or -1 when it passes none. The sections between the two
+	/// zones are where a train of the route waits for the next zone.
+	int next = -1;
+	/// By route index, for each route of the same direction: the index on that route of its first section on the stretch
+	/// between this zone and next on this route, before it reaches its own zone of next, or -1 when it has none there. Empty
+	/// when next is -1.
+	std::vector<int> nextStretchFrom;
 };
 /// Forgets the held directions and the derived zones. Call it whenever the limits or the routes change.
 void resetSingleTrackLocks(SimulationRun& run);
@@ -519,9 +571,11 @@ void resetSingleTrackLocks(SimulationRun& run);
 const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int routeIndex);
 /// True when the zone of any limit has a section on the route.
 bool singleTrackRouteHasZone(SimulationRun& run, int routeIndex);
-/// Appends the zone sections that the route has to treat as occupied to BlocksOccupied and returns how many were added.
+/// Appends the zone sections that the route has to treat as occupied, and the first sections of the ways out and of the zones
+/// that it must not enter (RunInfrastructure::singleTrackClosures), to BlocksOccupied and returns how many were added.
 std::size_t occupySingleTrackForRoute(SimulationRun& run, int routeIndex);
-/// Updates occupancy and pending entry reservations from the positions of step `step`. Every changed zone is released (RollingStock.cpp).
+/// Updates occupancy, pending entry reservations and the closed ways out from the positions of step `step`. Every changed zone and
+/// closure is released (RollingStock.cpp).
 void updateSingleTrackLocks(SimulationRun& run, int step);
 
 /// The entrance of a station area, which is held while a section of the area ahead is occupied. The pointers point into

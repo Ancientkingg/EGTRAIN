@@ -1,13 +1,19 @@
 #include "editors/CaseSettingsPanel.h"
+#include "scene/SceneReferences.h"
 #include "scene/SceneValidator.h"
 #include "scene/SceneWriter.h"
+#include "support/EditHistory.h"
 #include "widgets/FocusWheel.h"
 
 #include <QAccessible>
 #include <QApplication>
+#include <QCheckBox>
+#include <QComboBox>
 #include <QDoubleSpinBox>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -109,6 +115,19 @@ private slots:
 	void namesCommandLineOverrides();
 	void editsPassengerTransfers();
 	void editsPassengerWalkingTime();
+	void editsPassengerLateThreshold();
+	void editsPassengerNoRouteWait();
+	void editsVirtualCouplingNumbers();
+	void editsVirtualCouplingServices();
+	void keepsRenamedCouplingService_data();
+	void keepsRenamedCouplingService();
+	void editsPassengerDemandArrivals();
+	void editsPlatformCapacityLimit();
+	void editsPassengerHistory();
+	void editsConnectionHolding();
+	/// Edits the dwell control settings of a case.
+	void editsDwellControl();
+	void editsRouteChoiceWeights();
 };
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
@@ -222,6 +241,332 @@ void TestCaseSettingsPanel::editsPassengerWalkingTime() {
 	QCOMPARE(f.document.model().settings.passengerWalkingSecondsPerPlatform, 45);
 }
 
+// The late threshold is shown with its default, edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerLateThreshold() {
+	SceneModel scene = caseScene("Case L", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.lateThresholdEdit()->value(), kDefaultPassengerLateThresholdSeconds);
+	QCOMPARE(f.panel.lateThresholdEdit()->maximum(), kMaxPassengerLateThresholdSeconds);
+	const quint64 revision = f.document.revision();
+	f.panel.lateThresholdEdit()->setValue(600);
+	QCOMPARE(f.document.model().settings.passengerLateThresholdSeconds, 600);
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerLateThresholdSeconds, 600);
+}
+
+// The wait of a passenger with no train is shown with its default, edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerNoRouteWait() {
+	SceneModel scene = caseScene("Case N", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.noRouteWaitEdit()->value(), kDefaultPassengerNoRouteWaitSeconds);
+	QCOMPARE(f.panel.noRouteWaitEdit()->maximum(), kMaxPassengerNoRouteWaitSeconds);
+	const quint64 revision = f.document.revision();
+	f.panel.noRouteWaitEdit()->setValue(0);
+	QCOMPARE(f.document.model().settings.passengerNoRouteWaitSeconds, 0);
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerNoRouteWaitSeconds, 0);
+}
+
+// A case with the services F1, F2 and F3.
+static SceneModel couplingScene() {
+	SceneModel scene = caseScene("Case V", "08:00:00");
+	for (const char* id : {"F1", "F2", "F3"}) {
+		SceneService service;
+		service.id = id;
+		scene.services.push_back(service);
+	}
+	return scene;
+}
+
+// The ids of the checked services of the list.
+static QStringList checkedServices(const QListWidget* list) {
+	QStringList ids;
+	for (int row = 0; row < list->count(); ++row) {
+		if (list->item(row)->checkState() == Qt::Checked)
+			ids << list->item(row)->text();
+	}
+	return ids;
+}
+
+// The three numbers of the group "Virtual coupling" show their defaults and their ranges, and each edit is one Undo step.
+void TestCaseSettingsPanel::editsVirtualCouplingNumbers() {
+	CaseFixture f(couplingScene());
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseVirtualCouplingGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Virtual coupling");
+	QCOMPARE(group->title(), "Virtual coupling");
+	QVERIFY(group->isAncestorOf(f.panel.couplingDistanceEdit()));
+	QVERIFY(group->isAncestorOf(f.panel.authorityMarginEdit()));
+	QCOMPARE_EQ(f.panel.couplingDistanceEdit()->value(), kDefaultVirtualCouplingDistanceM);
+	QCOMPARE_EQ(f.panel.couplingSpeedToleranceEdit()->value(), kDefaultVirtualCouplingSpeedToleranceMs);
+	QCOMPARE_EQ(f.panel.authorityMarginEdit()->value(), kDefaultEndOfAuthorityMarginM);
+	QCOMPARE_EQ(f.panel.couplingDistanceEdit()->minimum(), kMinVirtualCouplingDistanceM);
+	QCOMPARE_EQ(f.panel.couplingSpeedToleranceEdit()->maximum(), kMaxVirtualCouplingSpeedToleranceMs);
+	QCOMPARE_EQ(f.panel.authorityMarginEdit()->maximum(), kMaxEndOfAuthorityMarginM);
+
+	const quint64 revision = f.document.revision();
+	f.panel.couplingDistanceEdit()->setValue(60.0);
+	QCOMPARE_EQ(f.document.model().settings.virtualCouplingDistanceM, 60.0);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	f.panel.couplingSpeedToleranceEdit()->setValue(0.5);
+	f.panel.authorityMarginEdit()->setValue(40.0);
+	QCOMPARE(f.document.revision(), revision + 3);
+	// Another field keeps the numbers.
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE_EQ(f.document.model().settings.endOfAuthorityMarginM, 40.0);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	// Undo takes back one number at a time and shows the restored value.
+	QCOMPARE_EQ(f.document.model().settings.endOfAuthorityMarginM, kDefaultEndOfAuthorityMarginM);
+	QCOMPARE_EQ(f.panel.authorityMarginEdit()->value(), kDefaultEndOfAuthorityMarginM);
+	QCOMPARE_EQ(f.document.model().settings.virtualCouplingSpeedToleranceMs, 0.5);
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.virtualCouplingDistanceM, kDefaultVirtualCouplingDistanceM);
+	QCOMPARE_EQ(f.panel.couplingDistanceEdit()->value(), kDefaultVirtualCouplingDistanceM);
+}
+
+// The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
+void TestCaseSettingsPanel::editsVirtualCouplingServices() {
+	SceneModel scene = couplingScene();
+	// A listed id that names no service of the case is shown checked after the services, so that it can be unchecked.
+	scene.settings.virtualCouplingServices = {"F9"};
+	CaseFixture f(scene);
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QListWidget* list = f.panel.couplingServiceList();
+	QCOMPARE(list->count(), 4);
+	QCOMPARE(list->item(3)->text(), "F9");
+	QCOMPARE(checkedServices(list), QStringList({"F9"}));
+	const QString only = f.panel.couplingServicesNote()->text();
+
+	const quint64 revision = f.document.revision();
+	list->item(3)->setCheckState(Qt::Unchecked);
+	QVERIFY(f.document.model().settings.virtualCouplingServices.empty());
+	QCOMPARE(f.document.revision(), revision + 1);
+	QVERIFY2(f.panel.couplingServicesNote()->text() != only, "the note says that every train may couple");
+	list->item(1)->setCheckState(Qt::Checked);
+	list->item(0)->setCheckState(Qt::Checked);
+	QCOMPARE(f.document.revision(), revision + 3);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	QVERIFY(f.document.model().settings.virtualCouplingServices == std::vector<std::string>({"F1", "F2"}));
+	QCOMPARE(f.panel.couplingServicesNote()->text(), only);
+
+	// Leaving another field unchanged, or listing the same services in another order, edits nothing.
+	QVERIFY(f.document.edit(SceneDocument::CaseSettings, "Reorder", [](SceneModel& edited) { edited.settings.virtualCouplingServices = {"F2", "F1"}; }));
+	const quint64 reordered = f.document.revision();
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), reordered);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	// Undo takes back the last check and shows the list as it was.
+	QVERIFY(f.document.model().settings.virtualCouplingServices == std::vector<std::string>({"F2"}));
+	QCOMPARE(checkedServices(list), QStringList({"F2"}));
+	QCOMPARE(list->count(), 3);
+
+	// A service that another panel adds joins the list.
+	QVERIFY(f.document.edit(SceneDocument::Services, "Add service", [](SceneModel& edited) {
+		SceneService added;
+		added.id = "F4";
+		edited.services.push_back(added);
+	}));
+	QCOMPARE(list->count(), 4);
+	QCOMPARE(list->item(3)->text(), "F4");
+	QCOMPARE(list->item(3)->checkState(), Qt::Unchecked);
+}
+
+void TestCaseSettingsPanel::keepsRenamedCouplingService_data() {
+	QTest::addColumn<bool>("windowFirst");
+	QTest::newRow("panel refreshes first") << false;
+	QTest::newRow("window takes the pending text first") << true;
+}
+
+// Renaming a listed service in the Services panel keeps the new id in the list: the panel makes no edit of its own, also
+// when the window takes the pending text of every panel before the panel shows the renamed service.
+void TestCaseSettingsPanel::keepsRenamedCouplingService() {
+	QFETCH(bool, windowFirst);
+	SceneModel scene = couplingScene();
+	scene.settings.virtualCouplingServices = {"F1"};
+	SceneDocument document;
+	CaseSettingsPanel* window = nullptr;
+	// The window answers changed() by taking the pending text of every panel (MainWindow::commitPendingEditorValues).
+	const auto takeText = [&window](SceneDocument::ChangeKinds) {
+		if (window != nullptr)
+			window->commitPendingEditors();
+	};
+	if (windowFirst)
+		connect(&document, &SceneDocument::changed, this, takeText);
+	CaseSettingsPanel panel;
+	panel.setDocument(&document);
+	document.replace(scene, false);
+	window = &panel;
+	QCOMPARE(checkedServices(panel.couplingServiceList()), QStringList({"F1"}));
+	const quint64 revision = document.revision();
+	// The edit of ServicePanel::commitIdEdit.
+	QVERIFY(document.edit(SceneDocument::Services | SceneDocument::Scenarios | SceneDocument::Passengers, "Rename service",
+		[](SceneModel& edited) {
+			sceneRewriteServiceReferences(edited, "F1", "F1x");
+			edited.services[0].id = "F1x";
+		}));
+	if (!windowFirst)
+		panel.commitPendingEditors();
+	QCOMPARE(document.revision(), revision + 1);
+	QCOMPARE(document.lastChangeLabel(), "Rename service");
+	QVERIFY(document.model().settings.virtualCouplingServices == std::vector<std::string>({"F1x"}));
+	QCOMPARE(checkedServices(panel.couplingServiceList()), QStringList({"F1x"}));
+	QCOMPARE(panel.couplingServiceList()->count(), 3);
+	QVERIFY(!hasCode(validateScene(document.model()), "scene.virtual_coupling.service.unknown"));
+	window = nullptr;
+}
+
+// The demand arrivals setting is shown with its default (Even), edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerDemandArrivals() {
+	SceneModel scene = caseScene("Case D", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.demandArrivalsCombo()->currentIndex(), 0);
+	QCOMPARE(f.panel.demandArrivalsCombo()->currentText(), "Even");
+	const quint64 revision = f.document.revision();
+	f.panel.demandArrivalsCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().settings.passengerDemandArrivals, std::string("random"));
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerDemandArrivals, std::string("random"));
+}
+
+// The platform capacity limit check box defaults off, edits as one Undo step, and stays across other edits.
+void TestCaseSettingsPanel::editsPlatformCapacityLimit() {
+	SceneModel scene = caseScene("Case P", "08:00:00");
+	CaseFixture f(scene);
+	QVERIFY(!f.panel.platformCapacityLimitCheck()->isChecked());
+	QVERIFY(f.panel.platformCapacityLimitCheck()->isEnabled());
+	const quint64 revision = f.document.revision();
+	f.panel.platformCapacityLimitCheck()->setChecked(true);
+	QVERIFY(f.document.model().settings.passengerPlatformCapacityLimit);
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QVERIFY(f.document.model().settings.passengerPlatformCapacityLimit);
+	f.panel.platformCapacityLimitCheck()->setChecked(false);
+	QVERIFY(!f.document.model().settings.passengerPlatformCapacityLimit);
+}
+
+// The passenger history setting is shown with its default (On), edited as one Undo step and kept when another field is edited.
+void TestCaseSettingsPanel::editsPassengerHistory() {
+	SceneModel scene = caseScene("Case H", "08:00:00");
+	CaseFixture f(scene);
+	QCOMPARE(f.panel.passengerHistoryCombo()->currentIndex(), 0);
+	QCOMPARE(f.panel.passengerHistoryCombo()->currentText(), "On");
+	const quint64 revision = f.document.revision();
+	f.panel.passengerHistoryCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().settings.passengerHistory, std::string("off"));
+	QCOMPARE(f.document.revision(), revision + 1);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.passengerHistory, std::string("off"));
+}
+
+// The connection holding check box and its two numbers edit one Undo step each and keep their defaults until edited.
+void TestCaseSettingsPanel::editsConnectionHolding() {
+	SceneModel scene = caseScene("Case H", "08:00:00");
+	CaseFixture f(scene);
+	QVERIFY(!f.panel.connectionHoldingCheck()->isChecked());
+	QCOMPARE(f.panel.connectionHoldMaxEdit()->value(), kDefaultConnectionHoldMaxSeconds);
+	QCOMPARE(f.panel.connectionHoldMinPassengersEdit()->value(), kDefaultConnectionHoldMinPassengers);
+	const quint64 revision = f.document.revision();
+	f.panel.connectionHoldingCheck()->setChecked(true);
+	QVERIFY(f.document.model().settings.connectionHolding);
+	QCOMPARE(f.document.revision(), revision + 1);
+	f.panel.connectionHoldMaxEdit()->setValue(240);
+	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
+	f.panel.connectionHoldMinPassengersEdit()->setValue(12);
+	QCOMPARE(f.document.model().settings.connectionHoldMinPassengers, 12);
+	QCOMPARE(f.document.revision(), revision + 3);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QVERIFY(f.document.model().settings.connectionHolding);
+	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
+}
+
+// Dwell control defaults off with its parameter defaults, edits as Undo steps and survives unrelated edits.
+void TestCaseSettingsPanel::editsDwellControl() {
+	SceneModel scene = caseScene("Case D", "08:00:00");
+	CaseFixture f(scene);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseDwellControlGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Dwell control");
+	QCOMPARE(group->title(), "Dwell control");
+	QVERIFY(group->isAncestorOf(f.panel.dwellControlCheck()));
+	QVERIFY(!f.panel.dwellControlCheck()->isChecked());
+	QCOMPARE_EQ(f.panel.dwellControlMinEdit()->value(), kDefaultDwellControlMinSeconds);
+	QCOMPARE_EQ(f.panel.dwellControlMaxHoldEdit()->value(), kDefaultDwellControlMaxHoldSeconds);
+	QCOMPARE_EQ(f.panel.dwellControlHeadwayFractionEdit()->value(), kDefaultDwellControlHeadwayFraction);
+	QCOMPARE_EQ(f.panel.dwellControlLateThresholdEdit()->value(), kDefaultDwellControlLateThresholdSeconds);
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellControlCheck()->setChecked(true);
+	QVERIFY(f.document.model().settings.dwellControl);
+	f.panel.dwellControlMinEdit()->setValue(15.0);
+	f.panel.dwellControlMaxHoldEdit()->setValue(90.0);
+	f.panel.dwellControlHeadwayFractionEdit()->setValue(0.75);
+	f.panel.dwellControlLateThresholdEdit()->setValue(45.0);
+	QCOMPARE(f.document.revision(), revision + 5);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMinSeconds, 15.0);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMaxHoldSeconds, 90.0);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlHeadwayFraction, 0.75);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlLateThresholdSeconds, 45.0);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QVERIFY(f.document.model().settings.dwellControl);
+	QCOMPARE_EQ(f.document.model().settings.dwellControlMinSeconds, 15.0);
+}
+
+// The five numbers of the group "Route choice" show their defaults and their ranges, each edit is one Undo step, and an edit of
+// another field keeps them.
+void TestCaseSettingsPanel::editsRouteChoiceWeights() {
+	CaseFixture f(caseScene("Case R", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseRouteChoiceGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Route choice");
+	QCOMPARE(group->title(), "Route choice");
+	for (QDoubleSpinBox* edit : {f.panel.inVehicleWeightEdit(), f.panel.waitingWeightEdit(), f.panel.walkingWeightEdit(),
+			 f.panel.transferPenaltyEdit(), f.panel.crowdingWeightEdit()})
+		QVERIFY(group->isAncestorOf(edit));
+	QCOMPARE_EQ(f.panel.inVehicleWeightEdit()->value(), kDefaultPassengerInVehicleWeight);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->value(), kDefaultPassengerWaitingWeight);
+	QCOMPARE_EQ(f.panel.walkingWeightEdit()->value(), kDefaultPassengerWalkingWeight);
+	QCOMPARE_EQ(f.panel.transferPenaltyEdit()->value(), kDefaultPassengerTransferPenaltySeconds);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->value(), kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->minimum(), 0.0);
+	QCOMPARE_EQ(f.panel.waitingWeightEdit()->maximum(), kMaxPassengerTimeWeight);
+	QCOMPARE_EQ(f.panel.transferPenaltyEdit()->maximum(), kMaxPassengerTransferPenaltySeconds);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->minimum(), kMinPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->maximum(), kMaxPassengerCrowdingWeight);
+
+	const quint64 revision = f.document.revision();
+	f.panel.transferPenaltyEdit()->setValue(300.0);
+	QCOMPARE_EQ(f.document.model().settings.passengerTransferPenaltySeconds, 300.0);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	f.panel.waitingWeightEdit()->setValue(1.5);
+	f.panel.crowdingWeightEdit()->setValue(2.0);
+	QCOMPARE(f.document.revision(), revision + 3);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
+	QCOMPARE_EQ(f.document.model().settings.passengerCrowdingWeight, 2.0);
+	QCOMPARE_EQ(f.document.model().settings.passengerTransferPenaltySeconds, 300.0);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.passengerCrowdingWeight, kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.panel.crowdingWeightEdit()->value(), kDefaultPassengerCrowdingWeight);
+	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -231,6 +576,9 @@ void TestCaseSettingsPanel::namesFields() {
 	QVERIFY(!panel.findChild<QLabel*>("caseSettingsNote"));
 	QVERIFY(labels.contains("Duration (s)"));
 	QVERIFY(!labels.contains("Duration / horizon (s)"));
+	QVERIFY(labels.contains("Demand arrivals"));
+	QVERIFY(labels.contains("Passenger history"));
+	QVERIFY(labels.contains("Transfer penalty (s)"));
 	QVERIFY2(panel.baseTimeEdit()->placeholderText() == "HH:MM:SS", "the base time field shows the format it expects");
 }
 
@@ -241,6 +589,11 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.nameEdit()->isEnabled());
 	QVERIFY(!panel.baseTimeEdit()->isEnabled());
 	QVERIFY(!panel.durationSecondsEdit()->isEnabled());
+	QVERIFY(!panel.demandArrivalsCombo()->isEnabled());
+	QVERIFY(!panel.platformCapacityLimitCheck()->isEnabled());
+	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
+	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
+	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.

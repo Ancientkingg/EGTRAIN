@@ -36,6 +36,18 @@ PassengerImportMerge mergeImportedPassengers(const SceneModel& model, const Scen
 /// The signals and then the blocks of the scene, each id once: what a signal failure can have as its target.
 std::vector<std::string> signalFailureTargets(const SceneModel& model);
 
+/// A display label and canonical reference id offered when authoring a track closure.
+struct TrackClosureChoice {
+	QString text; ///< Human-readable label shown in the combo.
+	QString id;	  ///< Canonical section or node id stored on the incident.
+};
+
+/// All block and switch sections of `model`, each once, labelled for the track closure editor.
+std::vector<TrackClosureChoice> trackClosureSectionChoices(const SceneModel& model);
+
+/// All nodes of `model`, labelled with station name (when any) and position for the track closure editor.
+std::vector<TrackClosureChoice> trackClosureNodeChoices(const SceneModel& model);
+
 /// One entry of the target combo of an incident.
 struct IncidentTargetChoice {
 	QString text;				   ///< The text of the entry.
@@ -59,7 +71,7 @@ IncidentTargetChoices incidentTargetChoices(const SceneModel& model, const Scene
 
 /// A scenario read from a file, made ready to be added to a scene.
 struct ScenarioImport {
-	/// The scenario, with an id and incident ids that the scene does not use yet.
+	/// The scenario, with an id and incident and measure ids that the scene does not use yet.
 	SceneScenario scenario;
 	/// The id that the file gave the scenario.
 	std::string requestedId;
@@ -67,10 +79,12 @@ struct ScenarioImport {
 	bool idTaken = false;
 	/// The number of incidents that got another id.
 	int renamedIncidents = 0;
+	/// The number of measures that got another id.
+	int renamedMeasures = 0;
 	/// The errors that validateScene() finds in the scenario once it is added. The scenario can be added only without
 	/// them; errors elsewhere in the scene do not count.
 	std::vector<SceneDiagnostic> errors;
 };
 
-/// Gives `scenario` an id and incident ids that `model` does not use yet, and checks it as the last scenario of the scene.
+/// Gives `scenario` an id and incident and measure ids that `model` does not use yet, and checks it as the last scenario of the scene.
 ScenarioImport prepareScenarioImport(const SceneModel& model, SceneScenario scenario);

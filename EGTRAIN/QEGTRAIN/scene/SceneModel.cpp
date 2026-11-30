@@ -266,7 +266,7 @@ double scenePlatformCapacity(double lengthM, double widthM) {
 
 SceneModel makeNewSceneModel() {
 	SceneModel scene;
-	scene.schemaVersion = kCurrentSceneSchemaVersion;
+	scene.schemaVersion = kOldestCurrentSceneSchemaVersion;
 	scene.name = "Untitled case";
 	scene.baseTime = "08:00:00";
 	scene.settings.hasDuration = true;
@@ -512,6 +512,16 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 		else
 			scene.sourceFiles.erase(file.name);
 	}
+	scene.schemaVersion = sceneSchemaVersionToWrite(scene);
+}
+
+int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {
+			return !incident.endAtStation.empty();
+		});
+	});
+	return needsSchema2 ? kCurrentSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
 }
 
 SceneLoadResult loadScene(const std::string& sceneDir) {
@@ -659,7 +669,17 @@ SceneLoadResult loadScene(const std::string& sceneDir) {
 }
 
 const char* incidentTypeName(IncidentType type) {
-	return type == IncidentType::TrainBreakdown ? "train_breakdown" : "signal_failure";
+	switch (type) {
+		case IncidentType::SignalFailure:
+			return "signal_failure";
+		case IncidentType::TrainBreakdown:
+			return "train_breakdown";
+		case IncidentType::SpeedRestriction:
+			return "speed_restriction";
+		case IncidentType::TrackClosure:
+			return "track_closure";
+	}
+	return "signal_failure";
 }
 
 bool incidentTypeFromName(const std::string& name, IncidentType& type) {
@@ -667,8 +687,29 @@ bool incidentTypeFromName(const std::string& name, IncidentType& type) {
 		type = IncidentType::SignalFailure;
 	else if (name == "train_breakdown")
 		type = IncidentType::TrainBreakdown;
+	else if (name == "speed_restriction")
+		type = IncidentType::SpeedRestriction;
+	else if (name == "track_closure")
+		type = IncidentType::TrackClosure;
 	else
 		return false;
+	return true;
+}
+
+const char* measureTypeName(MeasureType type) {
+	switch (type) {
+		case MeasureType::CancelService:
+			break;
+		case MeasureType::HoldConnection:
+			return "hold_connection";
+	}
+	return "cancel_service";
+}
+
+bool measureTypeFromName(const std::string& name, MeasureType& type) {
+	if (name != "cancel_service")
+		return false;
+	type = MeasureType::CancelService;
 	return true;
 }
 

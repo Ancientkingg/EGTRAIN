@@ -212,12 +212,25 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	trainFormLayout->addRow("Type", m_trainTypeText);
 	trainFormLayout->addRow("Length (m)", m_trainLengthText);
 	trainFormLayout->addRow("Wagons", m_trainWagonsText);
+	m_trainHoldText = new QLabel(m_trainInfoWidget);
+	m_trainHoldText->setTextFormat(Qt::PlainText);
+	m_trainHoldText->setWordWrap(true);
+	trainFormLayout->addRow(m_trainHoldText);
 	m_trainInfoWidget->setLayout(trainFormLayout);
 
 	// The button under the form of a signal or a train that adds an incident for it.
 	m_incidentButton = new QPushButton(infoWidget);
 	m_incidentButton->setObjectName("inspectorIncidentButton");
 	connect(m_incidentButton, &QPushButton::clicked, this, &InspectorPanel::incidentRequested);
+	// The button under the form of a train that cancels it during a run.
+	m_cancelServiceButton = new QPushButton("Cancel service...", infoWidget);
+	m_cancelServiceButton->setObjectName("inspectorCancelServiceButton");
+	connect(m_cancelServiceButton, &QPushButton::clicked, this, &InspectorPanel::cancelServiceRequested);
+	// The button under the form of a train that lists its passengers in the Passenger Monitor.
+	m_passengersOnBoardButton = new QPushButton("Passengers on board...", infoWidget);
+	m_passengersOnBoardButton->setObjectName("inspectorPassengersOnBoardButton");
+	m_passengersOnBoardButton->setToolTip("List the passengers on board in the Passenger Monitor");
+	connect(m_passengersOnBoardButton, &QPushButton::clicked, this, &InspectorPanel::passengersOnBoardRequested);
 
 	// main layout
 	auto* infoWidgetMainLayout = new QVBoxLayout();
@@ -227,6 +240,8 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	infoWidgetMainLayout->addWidget(m_signallingInfoWidget);
 	infoWidgetMainLayout->addWidget(m_trainInfoWidget);
 	infoWidgetMainLayout->addWidget(m_incidentButton, 0, Qt::AlignLeft);
+	infoWidgetMainLayout->addWidget(m_cancelServiceButton, 0, Qt::AlignLeft);
+	infoWidgetMainLayout->addWidget(m_passengersOnBoardButton, 0, Qt::AlignLeft);
 	infoWidgetMainLayout->addStretch();
 	infoWidget->setLayout(infoWidgetMainLayout);
 	for (QFormLayout* form : {arcFormLayout, nodeFormLayout, connectionFormLayout,
@@ -263,6 +278,8 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	m_signallingInfoWidget->hide();
 	m_trainInfoWidget->hide();
 	m_incidentButton->hide();
+	m_cancelServiceButton->hide();
+	m_passengersOnBoardButton->hide();
 
 	connect(m_infoDockWidget, &InfoDockWidget::closed, this, &InspectorPanel::handleCloseInfoDockWidget);
 }
@@ -286,6 +303,15 @@ void InspectorPanel::clearSelectedStation() {
 
 void InspectorPanel::clearSelectedTrain() {
 	m_selectedTrainIndex = -1;
+}
+
+void InspectorPanel::refreshTrainHold() {
+	if (m_selectedTrainIndex < 0)
+		return;
+	const TrainItemGroup* train = m_presenter->trainGroup(m_selectedTrainIndex);
+	const QString reason = train ? QString::fromStdString(train->holdText) : QString();
+	m_trainHoldText->setText(reason);
+	m_trainHoldText->setVisible(!reason.isEmpty());
 }
 
 void InspectorPanel::refreshInspectedSignal() {
@@ -328,6 +354,8 @@ void InspectorPanel::handleCloseInfoDockWidget() {
 	m_signallingInfoWidget->hide();
 	m_trainInfoWidget->hide();
 	m_incidentButton->hide();
+	m_cancelServiceButton->hide();
+	m_passengersOnBoardButton->hide();
 	m_presenter->removeTrainPaxInfoIcon();
 	m_presenter->clearSelectedTrain(); // Explicitly dismissed or replaced train inspection.
 	m_presenter->removePaxInfoIcon();
@@ -358,6 +386,16 @@ void InspectorPanel::showIncidentAction(const QString& text, const QString& bloc
 	m_incidentButton->setEnabled(blocked.isEmpty());
 	m_incidentButton->setToolTip(blocked);
 	m_incidentButton->setVisible(!text.isEmpty());
+}
+
+void InspectorPanel::showCancelServiceAction(bool shown, const QString& blocked) {
+	m_cancelServiceButton->setEnabled(blocked.isEmpty());
+	m_cancelServiceButton->setToolTip(blocked);
+	m_cancelServiceButton->setVisible(shown);
+}
+
+void InspectorPanel::showPassengersOnBoardAction(bool shown) {
+	m_passengersOnBoardButton->setVisible(shown);
 }
 
 void InspectorPanel::clearPreviewInspection() {
@@ -742,6 +780,7 @@ void InspectorPanel::displayTrainDetails(TrainBodyItem* trainItem, bool changeFo
 		return;
 	handleCloseInfoDockWidget();
 	m_selectedTrainIndex = trainItem->index;
+	refreshTrainHold();
 	m_trainNameText->setText(QString::fromStdString(followTrainName(groupItem->trainDescription, groupItem->index)));
 	m_trainIDText->setText(QString::fromStdString(toStringPrecision(groupItem->trainId, 0)));
 	m_trainTypeText->setText(QString::fromStdString(groupItem->trainType));

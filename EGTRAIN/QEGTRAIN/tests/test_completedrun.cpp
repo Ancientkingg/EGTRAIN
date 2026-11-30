@@ -22,6 +22,7 @@
 #include "diagrams/RunCsv.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/Infrastructure.h"
+#include "simulation/PassengerResults.h"
 #include "simulation/RollingStock.h"
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
@@ -216,6 +217,26 @@ std::string describe(const std::optional<RouteDiagramData>& d) {
 	return d ? describe(*d) : std::string("no diagram\n");
 }
 
+// Every figure of the passenger summary, one per line.
+std::string describe(const PassengerRunSummary& s) {
+	std::ostringstream text;
+	text << "journeys " << s.journeys << "\ncompleted " << s.completedJourneys << "\nno route " << s.noRouteJourneys << "\nin progress "
+		 << s.inProgressJourneys << "\nnot reached " << s.notReachedJourneys() << "\ntotal delay " << num(s.totalDelaySeconds)
+		 << "\nmean delay " << num(s.meanDelaySeconds) << "\npassenger-hours lost " << num(s.passengerHoursLost) << "\nreplanned "
+		 << s.replannedJourneys << "\nmissed connection " << s.missedConnectionJourneys << "\nleft behind " << s.leftBehindEvents
+		 << "\nrefused passengers " << s.refusedPassengers << '\n';
+	return text.str();
+}
+
+// Every field of each origin-destination pair, one pair per line.
+std::string describe(const std::vector<OriginDestinationSummary>& pairs) {
+	std::ostringstream text;
+	for (const OriginDestinationSummary& p : pairs)
+		text << p.origin << '|' << p.destination << '|' << p.journeys << '|' << p.completed << '|' << p.noRoute << '|' << num(p.meanWait) << '|'
+			 << num(p.p95Wait) << '|' << num(p.meanTravel) << '|' << num(p.meanDelay) << '|' << num(p.passengerHoursLost) << '\n';
+	return text.str();
+}
+
 // --- Running a scene ---
 
 // The scenes of the test, in the order in which they run.
@@ -279,6 +300,31 @@ void compareCapture(const CapturedRun& run) {
 	QVERIFY2(data.settings.horizonSteps == initial_variables.times, (scene + ": horizon").c_str());
 	QVERIFY2(data.settings.horizonSeconds() == initial_variables.times * timestep, (scene + ": horizon in seconds").c_str());
 	QVERIFY2(data.settings.startOffsetSeconds == initial_variables.startingSimulationTime, (scene + ": start offset").c_str());
+	QVERIFY2(data.settings.passengerOnboardCrowdingThreshold == simulation.run().settings.passengerOnboardCrowdingThreshold,
+		(scene + ": onboard crowding threshold").c_str());
+	QVERIFY2(data.settings.hasPassengers == !simulation.run().passengers.empty(), (scene + ": has passengers").c_str());
+	if (data.settings.hasPassengers) {
+		checkSame(scene + ": passenger summary", describe(summarisePassengerRun(simulation.run())), describe(data.passengerSummary));
+		QVERIFY2(data.passengerSummary.journeys > 0, (scene + ": passenger journeys").c_str());
+		checkSame(scene + ": origin-destination summaries", describe(summariseOriginDestinations(simulation.run().passengers)),
+			describe(data.originDestinations));
+		// The completed run keeps the passenger history with the names it refers to, and finds a passenger by its ID.
+		const PassengerHistory& history = simulation.run().passengerHistory;
+		QVERIFY2(data.passengerHistory.history.enabled() == history.enabled(), (scene + ": passenger history kept").c_str());
+		QVERIFY2(data.passengerHistory.history.events().size() == history.events().size(), (scene + ": passenger events").c_str());
+		QVERIFY2(data.passengerHistory.passengerIds.size() == simulation.run().passengers.size(), (scene + ": passenger IDs").c_str());
+		if (history.enabled() && !history.events().empty()) {
+			const Passenger& first = simulation.run().passengers.front();
+			QVERIFY2(data.passengerHistory.eventsOf(first.ID, std::numeric_limits<int>::max()).size()
+					== history.eventsOf(first.ListIndex, std::numeric_limits<int>::max()).size(),
+				(scene + ": events of the first passenger").c_str());
+		}
+	} else {
+		checkSame(scene + ": empty passenger summary", describe(PassengerRunSummary()), describe(data.passengerSummary));
+		QVERIFY2(data.originDestinations.empty(), (scene + ": no origin-destination summaries").c_str());
+	}
+	if (QTest::currentTestFailed())
+		return;
 	const std::string caseName = scene + ": case name";
 	QVERIFY2(data.settings.caseName == run.loaded.scene.name, caseName.c_str());
 	QVERIFY2(data.provenance.caseName == run.loaded.scene.name, caseName.c_str());
@@ -324,6 +370,7 @@ void compareCapture(const CapturedRun& run) {
 		QVERIFY2(captured.routeId == train.TrainRouteID, identity.c_str());
 		QVERIFY2(captured.scheduledDepartureTime == train.scheduled_departure_time, identity.c_str());
 		QVERIFY2(captured.runStartTime == train.RunStartTime, identity.c_str());
+		QVERIFY2(captured.passengerCapacity == train.MAX_OnBoard_Passengers, identity.c_str());
 
 		QVERIFY2(captured.blockTimes.size() == static_cast<std::size_t>(train.N_BlockSections), (who + ": block time count").c_str());
 		for (int b = 0; b < train.N_BlockSections && b < static_cast<int>(captured.blockTimes.size()); ++b) {
@@ -367,6 +414,14 @@ void compareCapture(const CapturedRun& run) {
 			QVERIFY2(stop.routeX == train.Stations[s].X, fields.c_str());
 			QVERIFY2(stop.scheduledArrival == train.ScheduledArrivals[s], fields.c_str());
 			QVERIFY2(stop.scheduledDeparture == train.ScheduledDepartures[s], fields.c_str());
+			QVERIFY2(stop.stopped == (train.Stations[s].StepStopped > 0), fields.c_str());
+			QVERIFY2(stop.standStartSeconds == train.StationStandStarts[s], fields.c_str());
+			const StopCallCounts* counts = simulation.run().stopCalls.find(i, s);
+			QVERIFY2(stop.hasStopCall == (counts != nullptr), fields.c_str());
+			QVERIFY2(stop.loadAfter == (counts != nullptr ? counts->loadAfter : 0), fields.c_str());
+			QVERIFY2(stop.boarded == (counts != nullptr ? counts->boarded : 0), fields.c_str());
+			QVERIFY2(stop.alighted == (counts != nullptr ? counts->alighted : 0), fields.c_str());
+			QVERIFY2(stop.leftBehind == (counts != nullptr ? counts->leftBehind : 0), fields.c_str());
 			QVERIFY2(stop.routePositionMeters == train.stationRoutePositionMeters(s), (at + ": route position").c_str());
 			for (const auto& allowed : allowedSets)
 				if (stop.onRoute(allowed) != train.stationIsOnRoute(s, allowed))
@@ -1423,17 +1478,17 @@ void TestCompletedRun::choosesStretchesByStations() {
 		QFAIL("the scene runs");
 	const CompletedRunData& data = paimpol->run.data;
 	const int route0 = routeIndexOf(data, "route0");
-	const int route13 = routeIndexOf(data, "route13");
+	const int route14 = routeIndexOf(data, "route14");
 	const QStringList stations = {"Guingamp", "Gourland", "Tregonneau_Squiffiec", "Brelidy-Plouec", "Pontrieaux_Halte", "Pontrieaux",
 		"Frynaudour", "Traou_Nez", "Lancerf", "Paimpol"};
 	BlockingTimeScope scope = defaultBlockingTimeScopeFrom(data);
-	askScope(blockingTimeScopeChoicesFrom(data), scope, [route0, route13, &stations](QDialog& dialog) {
+	askScope(blockingTimeScopeChoicesFrom(data), scope, [route0, route14, &stations](QDialog& dialog) {
 		const StretchRows rows = stretchRows(dialog, "blockingTime");
 		if (!rows.complete())
 			QFAIL("Paimpol: the Blocking time dialog has the rows of the stretch");
 		// Paimpol: the Blocking time dialog names the routes by their end stations, with their ids and corridors
 		QCOMPARE(rows.route->itemText(rows.route->findData(route0)), "route0: Guingamp to Paimpol  (A)");
-		QCOMPARE(rows.route->itemText(rows.route->findData(route13)), "route13: Tregonneau_Squiffiec to Guingamp  (A)");
+		QCOMPARE(rows.route->itemText(rows.route->findData(route14)), "route14: Tregonneau_Squiffiec to Guingamp  (A)");
 		rows.route->setCurrentIndex(rows.route->findData(route0));
 		// Paimpol: route0 lists its stations in route order, from the first to the last
 		QVERIFY(rows.stations->isChecked());

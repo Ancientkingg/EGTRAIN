@@ -1,6 +1,8 @@
 #include "diagrams/CompletedRunData.h"
 
 #include "diagrams/SimulationHeaders.h"
+#include "simulation/DispatchMeasures.h"
+#include "simulation/PassengerMonitor.h"
 #include "simulation/SimulationRun.h"
 #include "scene/SceneModel.h"
 #include "scene/SectionInventory.h"
@@ -186,7 +188,7 @@ private:
 	std::map<std::pair<int, std::string>, std::vector<std::string>> m_cache;
 };
 
-std::vector<CompletedStop> captureStops(const Train& train, StationSections& sections) {
+std::vector<CompletedStop> captureStops(const Train& train, int trainIndex, const StopCallLog& stopCalls, StationSections& sections) {
 	std::vector<CompletedStop> stops;
 	const int count = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
 		static_cast<int>(train.Stations.size())});
@@ -200,6 +202,15 @@ std::vector<CompletedStop> captureStops(const Train& train, StationSections& sec
 		stop.routePositionMeters = train.stationRoutePositionMeters(index);
 		stop.scheduledArrival = train.ScheduledArrivals[index];
 		stop.scheduledDeparture = train.ScheduledDepartures[index];
+		stop.stopped = node.StepStopped > 0;
+		stop.standStartSeconds = train.StationStandStarts[index];
+		if (const StopCallCounts* counts = stopCalls.find(trainIndex, index)) {
+			stop.hasStopCall = true;
+			stop.boarded = counts->boarded;
+			stop.alighted = counts->alighted;
+			stop.leftBehind = counts->leftBehind;
+			stop.loadAfter = counts->loadAfter;
+		}
 		if (onKnownRoute)
 			stop.routeBlockIds = sections.of(train.indexOfRoute, node.stationName);
 		stops.push_back(std::move(stop));
@@ -207,7 +218,8 @@ std::vector<CompletedStop> captureStops(const Train& train, StationSections& sec
 	return stops;
 }
 
-CompletedTrain captureTrain(const Train& source, BlockNameTable& blocks, StationSections& sections) {
+CompletedTrain captureTrain(const Train& source, int trainIndex, const StopCallLog& stopCalls, BlockNameTable& blocks,
+	StationSections& sections) {
 	CompletedTrain train;
 	train.trainId = source.trainDescription;
 	train.operatingCode = source.operatingCode;
@@ -217,8 +229,9 @@ CompletedTrain captureTrain(const Train& source, BlockNameTable& blocks, Station
 	train.routeId = source.TrainRouteID;
 	train.scheduledDepartureTime = source.scheduled_departure_time;
 	train.runStartTime = source.RunStartTime;
+	train.passengerCapacity = source.MAX_OnBoard_Passengers;
 	train.blockTimes = convertBlockTimes(source);
-	train.stops = captureStops(source, sections);
+	train.stops = captureStops(source, trainIndex, stopCalls, sections);
 	train.trajectory = captureTrajectory(source, blocks);
 	return train;
 }
@@ -232,6 +245,40 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	data.settings.horizonSteps = run.settings.times;
 	data.settings.startOffsetSeconds = startOffsetSeconds;
 	data.settings.caseName = provenance.caseName;
+	data.settings.passengerOnboardCrowdingThreshold = run.settings.passengerOnboardCrowdingThreshold;
+	data.settings.connectionHolding = run.settings.connectionHolding;
+	data.settings.hasPassengers = !run.passengers.empty();
+	data.settings.dwellControl = run.settings.dwellControl;
+	if (data.settings.hasPassengers) {
+		data.passengerSummary = summarisePassengerRun(run);
+		data.originDestinations = summariseOriginDestinations(run.passengers);
+		if (run.passengerHistory.enabled()) {
+			data.passengerHistory.history = run.passengerHistory;
+			CompletedPassengerHistory& kept = data.passengerHistory;
+			kept.passengerIds.reserve(run.passengers.size());
+			kept.firstJourney.reserve(run.passengers.size() + 1);
+			// Each station and activity is kept once, and a journey refers to them by index.
+			std::unordered_map<std::string, std::int32_t> nameIndex;
+			const auto indexOf = [&kept, &nameIndex](const std::string& name) -> std::int32_t {
+				if (name.empty() || isNoneId(name))
+					return -1;
+				const auto added = nameIndex.try_emplace(name, static_cast<std::int32_t>(kept.names.size()));
+				if (added.second)
+					kept.names.push_back(name);
+				return added.first->second;
+			};
+			for (const Passenger& passenger : run.passengers) {
+				kept.passengerIds.push_back(passenger.ID);
+				kept.firstJourney.push_back(static_cast<std::uint32_t>(kept.journeys.size()));
+				for (const Journey& journey : passenger.Journeys)
+					kept.journeys.push_back({indexOf(journey.Dep_Station_ID), indexOf(journey.Arr_Station_ID), indexOf(passengerActivityWords(journey.Activity))});
+			}
+			kept.firstJourney.push_back(static_cast<std::uint32_t>(kept.journeys.size()));
+			for (int n = 0; n < run.numTrains; ++n)
+				data.passengerHistory.trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
+			data.passengerHistory.index();
+		}
+	}
 	data.provenance = provenance;
 	if (scene)
 		data.sectionLabels = sceneSectionLabels(buildSceneSectionInventory(*scene));
@@ -239,12 +286,25 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	const std::vector<const Train*> trains = runResultTrainPointers(run);
 	data.results = buildRunResults(trains, timestep);
 	data.timetable = buildTimetableResults(trains);
+	for (const AppliedMeasure& applied : run.appliedMeasures) {
+		data.measureLines.push_back(appliedMeasureText(applied, startOffsetSeconds));
+		data.measuresChangedATrain = data.measuresChangedATrain
+			|| std::any_of(applied.effects.begin(), applied.effects.end(), measureChangedTrain);
+	}
+	const ConnectionHoldCount holds = countConnectionHolds(run.appliedMeasures);
+	data.connectionsHeld = holds.held;
+	data.connectionHoldPassengers = holds.passengers;
+	if (scene) {
+		std::vector<SceneMeasure> byHand = byHandSceneMeasures(*scene, run.appliedMeasures);
+		if (!byHand.empty())
+			data.byHandMeasures = std::make_shared<const std::vector<SceneMeasure>>(std::move(byHand));
+	}
 
 	BlockNameTable blocks(data.blockNames);
 	StationSections sections(run.infra.routes);
 	data.trains.reserve(trains.size());
-	for (const Train* train : trains)
-		data.trains.push_back(captureTrain(*train, blocks, sections));
+	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex)
+		data.trains.push_back(captureTrain(*trains[trainIndex], static_cast<int>(trainIndex), run.stopCalls, blocks, sections));
 
 	data.routes.reserve(run.infra.routes.size());
 	for (const Route& route : run.infra.routes) {

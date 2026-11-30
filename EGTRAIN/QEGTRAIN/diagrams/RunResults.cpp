@@ -90,6 +90,7 @@ QJsonObject runJson(const RunProvenance& run) {
 	result.insert(QStringLiteral("recovery_percent"), finiteJsonNumber(run.recoveryPercent));
 	result.insert(QStringLiteral("pax_mode"), run.paxMode);
 	result.insert(QStringLiteral("random_seed"), static_cast<qint64>(run.randomSeed));
+	result.insert(QStringLiteral("signalling_level_override"), QString::fromLatin1(signallingLevelOverrideName(run.signallingLevelOverride)));
 	result.insert(QStringLiteral("selected_occurrences"), selected);
 	return result;
 }
@@ -349,8 +350,22 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		}
 		row.destinationTerminationRequested = train.destinationTerminationRequested;
 		row.destinationTerminated = train.destinationTerminated;
+		// Only a dispatching measure takes a train out of the run before it enters (applyMeasure).
+		row.cancelledBeforeEntry = train.OutOfSimulation && train.earliestActiveTrajectoryIndex < 0;
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
+		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
+			static_cast<int>(train.Stations.size())});
+		for (int stopIndex = 0; stopIndex < stopCount; ++stopIndex) {
+			const double delta = train.StationDwellControlSeconds[stopIndex];
+			if (delta < 0.0) {
+				row.dwellWonSeconds += -delta;
+				++row.dwellShortenedStops;
+			} else if (delta > 0.0) {
+				row.dwellAddedSeconds += delta;
+				++row.dwellExtendedStops;
+			}
+		}
 
 		const bool boundsInPositionSeries = train.earliestActiveTrajectoryIndex >= 0
 			&& train.End_Time >= train.earliestActiveTrajectoryIndex
@@ -387,12 +402,15 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 	double substationWithRegen = 0.0;
 	double networkStart = std::numeric_limits<double>::infinity();
 	double networkEnd = -std::numeric_limits<double>::infinity();
-	bool networkTimesComplete = !results.trains.empty();
+	bool networkTimesComplete = std::any_of(results.trains.begin(), results.trains.end(),
+		[](const TrainRunResult& row) { return !row.cancelledBeforeEntry; });
 	bool energyConsumedComplete = true;
 	bool energyWithRegenComplete = true;
 	bool substationComplete = true;
 	bool substationWithRegenComplete = true;
 	for (const TrainRunResult& row : results.trains) {
+		if (row.cancelledBeforeEntry)
+			continue;
 		if (!row.startSeconds.available || !row.endSeconds.available || !row.travelSeconds.available) {
 			networkTimesComplete = false;
 		} else {
@@ -404,6 +422,10 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		addTotal(row.substationKWh, substation, substationComplete);
 		addTotal(row.substationWithRegenKWh, substationWithRegen,
 			substationWithRegenComplete);
+		results.totalDwellWonSeconds += row.dwellWonSeconds;
+		results.totalDwellAddedSeconds += row.dwellAddedSeconds;
+		results.totalDwellShortenedStops += row.dwellShortenedStops;
+		results.totalDwellExtendedStops += row.dwellExtendedStops;
 	}
 	if (networkTimesComplete) {
 		results.networkStartSeconds = availableValue(networkStart);

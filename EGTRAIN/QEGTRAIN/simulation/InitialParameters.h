@@ -2,9 +2,11 @@
 #define INITIALPARAMETERS_H
 
 #include "scene/PassengerDwellModel.h"
+#include "scene/SignallingLevel.h"
 
 #include <array>
 #include <string>
+#include <vector>
 
 /// The default seed of the run generator.
 constexpr unsigned long kDefaultRandomSeed = 789350715;
@@ -43,6 +45,43 @@ public:
 	/// Walking time in seconds per platform number of difference between two platforms of a station
 	/// (simulation_settings.passenger_walking_seconds_per_platform, 0 to 600).
 	int passengerWalkingSecondsPerPlatform = 30;
+	/// The delay in seconds up to which passengers plan on the planned times of a train without a speed limit
+	/// (simulation_settings.passenger_late_threshold_seconds, 0 to 3600).
+	int passengerLateThresholdSeconds = 300;
+	/// The seconds that a passenger with no train to its destination waits on the platform before it leaves the network
+	/// (simulation_settings.passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once.
+	int passengerNoRouteWaitSeconds = 3600;
+	/// The arrival pattern of demand passengers (simulation_settings.passenger_demand_arrivals, "even" or "random").
+	std::string passengerDemandArrivals = "even";
+	/// Whether platform passenger capacity holds arriving passengers at the station entrance
+	/// (simulation_settings.passenger_platform_capacity_limit).
+	bool passengerPlatformCapacityLimit = false;
+	/// Records the events of every passenger and writes PassengerEvents.txt (simulation_settings.passenger_history "on", or
+	/// --passenger-history).
+	bool passengerHistory = true;
+	/// Whether a train that is due to leave a stop waits for a late feeder train with passengers who change to it there
+	/// (simulation_settings.connection_holding, holdConnections in simulation/DispatchMeasures.h).
+	bool connectionHolding = false;
+	/// The longest that a train holds a connection, in seconds (simulation_settings.connection_hold_max_s, 0 to 3600).
+	int connectionHoldMaxSeconds = 180;
+	/// The fewest transferring passengers on a feeder train for whom a train holds a connection
+	/// (simulation_settings.connection_hold_min_passengers, 1 to 100000).
+	int connectionHoldMinPassengers = 5;
+	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains
+	/// (simulation_settings.dwell_control).
+	bool dwellControl = false;
+	/// The weight of a second on board of a train in the route choice of passengers (simulation_settings.passenger_in_vehicle_weight).
+	double passengerInVehicleWeight = 1.0;
+	/// The weight of a second of waiting on a platform in the route choice of passengers (simulation_settings.passenger_waiting_weight).
+	double passengerWaitingWeight = 1.0;
+	/// The weight of a second of walking between two platforms in the route choice of passengers
+	/// (simulation_settings.passenger_walking_weight).
+	double passengerWalkingWeight = 1.0;
+	/// The cost in seconds of each transfer in the route choice of passengers (simulation_settings.passenger_transfer_penalty_seconds).
+	double passengerTransferPenaltySeconds = 0.0;
+	/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers
+	/// (simulation_settings.passenger_crowding_weight).
+	double passengerCrowdingWeight = 1.0;
 	/// The coefficients beta0 to beta7 of the passenger dwell model of every train (simulation_settings.passenger_dwell_coefficients).
 	std::array<double, kPassengerDwellCoefficientCount> passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	/// The platform occupancy rate above which the dwell model counts the platform as crowded
@@ -54,6 +93,29 @@ public:
 	/// The boarding passengers of a car above which the dwell model counts the car as crowded
 	/// (simulation_settings.passenger_car_boarding_threshold).
 	int passengerCarBoardingThreshold = kDefaultPassengerCarBoardingThreshold;
+	/// The distance in metres to the end of authority of the train ahead within which a train couples virtually, and the lead
+	/// beyond which a coupled train leaves the following mode (simulation_settings.virtual_coupling_distance_m).
+	double virtualCouplingDistanceM = 30;
+	/// The difference in speed in m/s below which a train couples virtually (simulation_settings.virtual_coupling_speed_tolerance_ms).
+	double virtualCouplingSpeedToleranceMs = 0.278;
+	/// The margin in metres of the ends of authority that the trains report at levels 3 and 4
+	/// (simulation_settings.end_of_authority_margin_m).
+	double endOfAuthorityMarginM = 50;
+	/// The services whose trains may couple virtually, sorted and without repeats (simulation_settings.virtual_coupling_services).
+	/// Empty lets every train couple.
+	std::vector<std::string> virtualCouplingServices;
+	/// Minimum dwell time in seconds when dwell control shortens a late train's dwell
+	/// (simulation_settings.dwell_control_min_s).
+	double dwellControlMinSeconds = 20.0;
+	/// Maximum hold time in seconds added after the model dwell when dwell control extends a dwell
+	/// (simulation_settings.dwell_control_max_hold_s).
+	double dwellControlMaxHoldSeconds = 60.0;
+	/// Fraction of the scheduled headway below which dwell control holds a train
+	/// (simulation_settings.dwell_control_headway_fraction).
+	double dwellControlHeadwayFraction = 0.8;
+	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell
+	/// (simulation_settings.dwell_control_late_threshold_s).
+	double dwellControlLateThresholdSeconds = 60.0;
 	/// A folder of legacy input files. main clears it before a run, and nothing in the program reads it.
 	std::string InputMainFolder;
 	/// Folder that a run writes its output files to. prepareScene sets it to the folder chosen in the window, if any, and to
@@ -68,6 +130,8 @@ public:
 	bool bufferTimeOverride = false;
 	/// True when -c gave recoveryTimePercentage. The operations builder then keeps it.
 	bool recoveryTimeOverride = false;
+	/// True when --passenger-history gave passengerHistory. The operations builder then keeps it.
+	bool passengerHistoryOverride = false;
 	/// Nothing reads this flag.
 	bool enabled_log = true;
 	/// Nothing reads this flag.
@@ -76,6 +140,9 @@ public:
 	bool exportDetailedTrajectories = false;
 	/// Seeds the passenger sampling of a run (--seed, 1 to kMaxRandomSeed). Equal seeds give equal runs.
 	unsigned long randomSeed = kDefaultRandomSeed;
+	/// The change of the moving-block levels that prepareScene applies to the signalling areas of every run it builds
+	/// (--signalling-level-override). The scene keeps its own levels.
+	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
 	/// The live stream (--live): the port of its state socket, 0 for a free port, or -1 when the stream is off.
 	int livePort = -1;
 	/// A state frame for every liveEvery-th step (--live-every).

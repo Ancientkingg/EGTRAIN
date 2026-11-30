@@ -58,6 +58,10 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		const SceneSectionDescriptor* section = inventory.resolve(reference);
 		return section && (section->sourceBlockId == id || section->firstBlockId == id || section->secondBlockId == id);
 	};
+	// The words that name a track closure or speed restriction before its id.
+	const auto trackIncident = [](const SceneIncident& incident) {
+		return std::string(incident.type == IncidentType::TrackClosure ? "track-closure incident " : "speed-restriction incident ");
+	};
 	const auto sectionUsesConnection = [](const SceneSectionInventory& inventory, const std::string& connectionId,
 										   const std::string& reference) {
 		const SceneSectionDescriptor* section = inventory.resolve(reference);
@@ -88,6 +92,11 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& platform : station.platforms)
 				if (std::find(platform.nodeIds.begin(), platform.nodeIds.end(), id) != platform.nodeIds.end())
 					add("platform " + quoted(platform.id) + " at station " + quoted(station.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& incident : scenario.incidents)
+				if (isTrackIncident(incident.type)
+					&& (incident.fromNodeId == id || incident.toNodeId == id))
+					add(trackIncident(incident) + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 	} else if (facet == "blocks" || facet == "connections") {
 		const SceneSectionInventory inventory = buildSceneSectionInventory(model);
 		const auto usesSection = [&](const std::string& reference) {
@@ -104,9 +113,13 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			if (usesSection(signal.protectedSection))
 				add("signal " + quoted(signal.id) + " protected section " + quoted(signal.protectedSection));
 		for (const auto& scenario : model.scenarios)
-			for (const auto& incident : scenario.incidents)
+			for (const auto& incident : scenario.incidents) {
 				if (incident.type == IncidentType::SignalFailure && usesSection(incident.target))
 					add("signal-failure incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+				if (isTrackIncident(incident.type)
+					&& std::any_of(incident.sections.begin(), incident.sections.end(), usesSection))
+					add(trackIncident(incident) + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+			}
 		for (const auto& dependency : model.blockDependencies)
 			if (usesSection(dependency.block) || usesSection(dependency.dependsOn))
 				add("block dependency " + quoted(dependency.block) + " -> " + quoted(dependency.dependsOn));
@@ -126,6 +139,14 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& delay : scenario.entranceDelays)
 				if (delay.stationId == id)
 					add("entrance delay for service " + quoted(delay.serviceId) + " in scenario " + quoted(scenario.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& measure : scenario.measures)
+				if (measure.fromStationId == id)
+					add("measure " + quoted(measure.id) + " in scenario " + quoted(scenario.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& incident : scenario.incidents)
+				if (incident.endAtStation == id && incident.endAtStation != kEndAtNextStation)
+					add("breakdown incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys) {
 				if (journey.originStationId == id || journey.destinationStationId == id)
@@ -169,12 +190,18 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& delay : scenario.entranceDelays)
 				if (delay.serviceId == id)
 					add("entrance delay in scenario " + quoted(scenario.id));
+			for (const auto& measure : scenario.measures)
+				if (measure.serviceId == id)
+					add("measure " + quoted(measure.id) + " in scenario " + quoted(scenario.id));
 		}
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys)
 				for (const auto& leg : journey.legs)
 					if (leg.serviceId == id)
 						add("passenger " + quoted(passenger.id) + " leg " + quoted(leg.id));
+		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
+		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
+			add("the services that couple in Case Settings");
 	}
 	return consumers;
 }
@@ -205,6 +232,12 @@ void sceneRewriteNodeReferences(SceneModel& model, const std::string& oldId, con
 		for (auto& platform : station.platforms)
 			for (auto& nodeId : platform.nodeIds)
 				replaceId(nodeId, oldId, newId);
+	for (auto& scenario : model.scenarios)
+		for (auto& incident : scenario.incidents)
+			if (isTrackIncident(incident.type)) {
+				replaceId(incident.fromNodeId, oldId, newId);
+				replaceId(incident.toNodeId, oldId, newId);
+			}
 }
 
 void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {
@@ -230,9 +263,13 @@ void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, co
 			rewrite(boundary.exitBlock);
 	}
 	for (auto& scenario : model.scenarios)
-		for (auto& incident : scenario.incidents)
+		for (auto& incident : scenario.incidents) {
 			if (incident.type == IncidentType::SignalFailure)
 				rewrite(incident.target);
+			else if (isTrackIncident(incident.type))
+				for (auto& sectionRef : incident.sections)
+					rewrite(sectionRef);
+		}
 	for (auto& signal : model.signals)
 		if (!signal.protectedSection.empty())
 			rewrite(signal.protectedSection);
@@ -242,9 +279,16 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 	for (auto& service : model.services)
 		for (auto& stop : service.stops)
 			replaceId(stop.stationId, oldId, newId);
-	for (auto& scenario : model.scenarios)
+	for (auto& scenario : model.scenarios) {
 		for (auto& delay : scenario.entranceDelays)
 			replaceId(delay.stationId, oldId, newId);
+		for (auto& measure : scenario.measures)
+			replaceId(measure.fromStationId, oldId, newId);
+		// A named end never becomes next, which names the next station; the validator reports the station instead.
+		for (auto& incident : scenario.incidents)
+			if (incident.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
+				replaceId(incident.endAtStation, oldId, newId);
+	}
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys) {
 			replaceId(journey.originStationId, oldId, newId);
@@ -307,11 +351,15 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 		for (auto& incident : scenario.incidents)
 			if (incident.type == IncidentType::TrainBreakdown)
 				replaceId(incident.target, oldId, newId);
+		for (auto& measure : scenario.measures)
+			replaceId(measure.serviceId, oldId, newId);
 	}
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys)
 			for (auto& leg : journey.legs)
 				replaceId(leg.serviceId, oldId, newId);
+	for (auto& service : model.settings.virtualCouplingServices)
+		replaceId(service, oldId, newId);
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

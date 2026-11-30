@@ -402,6 +402,7 @@ private slots:
 	void showsMissingCall();
 	void listsEveryIncompatibility();
 	void saysThatNoBaselineIsSet();
+	void namesSignallingLevelOverride();
 	void opensOnCallsTab();
 	void describesReasonsStatusesAndTotals();
 	void exportsEveryTab();
@@ -1125,7 +1126,7 @@ void TestDelayAnalysisWindow::saysThatNoBaselineIsSet() {
 	showTab(window, 3);
 	// without a baseline the tab says so
 	QCOMPARE(labelText(window, "delayBaselineNote"),
-		"No baseline is set. In Run Results, click Set delay baseline after a run without incidents or entrance delays.");
+		"No baseline is set. In Run Results, click Set delay baseline after a run without incidents, measures or entrance delays.");
 	QVERIFY(!table(window, "delayBaselineDiagnostics")->isVisible());
 	QVERIFY(!window.findChild<QWidget*>("delayBaselineOccurrences")->isVisible());
 	QVERIFY2(!exportButton(window)->isEnabled(), "there is nothing to export on the baseline tab");
@@ -1419,6 +1420,17 @@ void TestDelayAnalysisWindow::asksForCsvFileOnExport() {
 	// a file that cannot be written is named as the person reads it, with the reason
 	QVERIFY(!writeFailure(path).isEmpty());
 	QCOMPARE(shown.warnings, QStringList(expected));
+}
+
+// The header of the window names the run and its delay baseline. A run with --signalling-level-override says so, so that the
+// window shows that the levels of the run are not those of the scene.
+void TestDelayAnalysisWindow::namesSignallingLevelOverride() {
+	DelayRunSnapshot run = lineSnapshot("follow-level-3", kFollowLevel0);
+	QCOMPARE(runContextText(run.provenance), QStringLiteral("Case A / follow-level-3"));
+	run.provenance.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+	QCOMPARE(runContextText(run.provenance), QStringLiteral("Case A / follow-level-3 (level 3 run as 4)"));
+	run.provenance.signallingLevelOverride = SignallingLevelOverride::Level4To3;
+	QCOMPARE(runContextText(run.provenance), QStringLiteral("Case A / follow-level-3 (level 4 run as 3)"));
 }
 
 QTEST_MAIN(TestDelayAnalysisWindow)

@@ -1,15 +1,19 @@
 // Virtual coupling (signalling level 4) on the line fixture.
 //
-//   test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--split]]
+//   test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--both-stop-at-b] [--split]
+//                         [--coupling-distance M] [--coupling-services A,B]]
 //
 // A slow leader runs ahead of a faster follower on the one route of the fixture, without stops. At level 4 the follower has to
-// catch up, couple, follow the leader at a bounded gap and never overlap it. At level 3 the same scenario is the control: fixed
-// blocks never put a train in following mode. The checks cover the cruise of the leader, up to the step in which it starts to
-// brake for the end of the route. With --trace the run prints one line per step of the follower; --trace-level N prints it for
-// level N, and --leader sets the speed limit of the leader in km/h. --stop-at-b makes the leader stop at B, and --split puts the
-// follower on a route that leaves the route of the leader at B.
+// catch up, couple, follow the leader at a bounded gap and never come closer to its tail than the safety margin. At level 3 the
+// same scenario is the control: fixed blocks never put a train in following mode. The checks cover the cruise of the leader, up to
+// the step in which it starts to brake for the end of the route. With --trace the run prints one line per step of the follower;
+// --trace-level N prints it for level N, and --leader sets the speed limit of the leader in km/h. --stop-at-b makes the leader stop
+// at B, --both-stop-at-b makes the follower stop there too, and --split puts the follower on a route that leaves the route of the
+// leader at B. --coupling-distance M sets virtual_coupling_distance_m and --coupling-services A,B sets virtual_coupling_services of
+// the traced run.
 
 #include "app/DispatchController.h"
+#include "scene/SceneModel.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/Infrastructure.h"
 #include "simulation/RollingStock.h"
@@ -40,9 +44,13 @@ constexpr double kSlowLeaderKmh = 43.2;
 constexpr double kFastLeaderKmh = 72.0;
 // The leader has started to brake for the end of the route when its speed is under this share of its cruising speed.
 constexpr double kLeaderBrakingShare = 0.999;
-// Documented thresholds of level 4: the speed difference to couple and the distance to the authority (docs/guides/signalling-levels.md).
-constexpr double kCouplingSpeedDifference = 0.278;
-constexpr double kCouplingDistance = 30.0;
+// A leader at 108 km/h (30 m/s) leads a follower that has matched its speed by about the 30 m of the default coupling distance, so
+// the follower does not couple while both run; a coupling distance of 60 m lets it couple (docs/guides/signalling-levels.md).
+constexpr double kWindowLeaderKmh = 108.0;
+constexpr double kWideCouplingDistance = 60.0;
+// The follower keeps its braking distance to the point where the leader would stop, so it closes the last metres to a leader at
+// 108 km/h slowly and couples about a minute before the leader brakes for the end of the route.
+constexpr int kWideSettledSteps = 50;
 // A coupled follower may differ in speed from the leader by this much, for the few steps after the reported authority jumps to the
 // start of the next section.
 constexpr double kFollowingSpeedTolerance = 5.0;
@@ -52,8 +60,6 @@ constexpr double kSettledSpeedTolerance = 1.5;
 constexpr int kSettledSteps = 100;
 // The gap between the tail of the leader and the head of the follower stays under this while they cruise.
 constexpr double kMaximumCruiseGap = 150.0;
-// The authority that a leader reports lies this far behind its tail (m).
-constexpr double kAuthorityMargin = 50.0;
 
 struct Step {
 	double leaderPosition = 0.0;
@@ -74,13 +80,27 @@ struct Outcome {
 	double leaderLength = 0.0;
 	double leaderCruise = 0.0; // Highest speed of the leader.
 	int cruiseLast = -1;	   // Last step before the leader brakes for the end of the route.
+	// The settings of the run: the speed difference and the distance to the authority within which a train couples, and the
+	// distance of the authority that a leader reports behind its tail (m).
+	double couplingSpeedDifference = 0.0;
+	double couplingDistance = 0.0;
+	double authorityMargin = 0.0;
+	// The positions and speeds of the leader and the follower in every step, as the run left them.
+	std::vector<double> leaderPositions;
+	std::vector<double> leaderSpeeds;
+	std::vector<double> positions;
+	std::vector<double> speeds;
 };
 
 // What differs between the scenarios besides the level and the speed of the leader.
 struct Variant {
-	bool leaderStopsAtB = false; // The leader keeps its stop at B, 8 km from the start; the follower never stops there.
-	bool split = false;			 // The follower runs on a route that leaves the route of the leader at B.
-	double leaderLengthM = 0.0;	 // When above 0, the length of the leader in m; the unit of the fixture otherwise.
+	bool leaderStopsAtB = false;   // The leader keeps its stop at B, 8 km from the start.
+	bool followerStopsAtB = false; // The follower keeps its stop at B too; otherwise it never stops there.
+	bool split = false;			   // The follower runs on a route that leaves the route of the leader at B.
+	double leaderLengthM = 0.0;	   // When above 0, the length of the leader in m; the unit of the fixture otherwise.
+	// virtual_coupling_distance_m and virtual_coupling_services of the scene.
+	double couplingDistanceM = kDefaultVirtualCouplingDistanceM;
+	std::vector<std::string> couplingServices;
 };
 
 // Position of the split in m: the end of the last section that the two routes share.
@@ -132,7 +152,7 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 			continue;
 		if (variant.leaderLengthM > 0.0 && service.id == "F1")
 			service.composition = "shortComposition";
-		const bool keepB = variant.leaderStopsAtB && service.id == "F1";
+		const bool keepB = service.id == "F1" ? variant.leaderStopsAtB : variant.followerStopsAtB;
 		const bool dropC = variant.split && service.id == "F2";
 		service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [&](const SceneStop& stop) {
 			return (stop.stationId == "B" && !keepB) || (stop.stationId == "C" && dropC);
@@ -151,6 +171,8 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 	}
 	if (variant.split)
 		addSplitRoute(loaded.scene);
+	loaded.scene.settings.virtualCouplingDistanceM = variant.couplingDistanceM;
+	loaded.scene.settings.virtualCouplingServices = variant.couplingServices;
 	SceneSignallingArea area;
 	area.id = "area.all";
 	area.startKm = 0.0;
@@ -219,6 +241,13 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 		return outcome;
 	}
 	outcome.leaderLength = leader.train_length;
+	outcome.couplingSpeedDifference = simulation.run().settings.virtualCouplingSpeedToleranceMs;
+	outcome.couplingDistance = simulation.run().settings.virtualCouplingDistanceM;
+	outcome.authorityMargin = simulation.run().settings.endOfAuthorityMarginM;
+	outcome.leaderPositions = leader.instant_spatial_position;
+	outcome.leaderSpeeds = leader.instant_train_speed;
+	outcome.positions = follower.instant_spatial_position;
+	outcome.speeds = follower.instant_train_speed;
 	const auto lastStep = [](const Train& train) {
 		const int available = static_cast<int>(std::min(train.instant_spatial_position.size(), train.instant_train_speed.size()));
 		return std::min(train.End_Time, available - 1);
@@ -243,6 +272,12 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 double gapAt(const Outcome& outcome, int t) {
 	const Step& step = outcome.steps[static_cast<std::size_t>(t)];
 	return step.leaderPosition - outcome.leaderLength - step.position;
+}
+
+// True when the follower is closer to the tail of the leader than the safety margin in step t. The braking curve of the follower
+// ends 0.002 m before its target, so a follower that stops at the authority keeps the margin.
+bool insideMargin(const Outcome& outcome, int t) {
+	return gapAt(outcome, t) < outcome.authorityMargin;
 }
 
 void printTrace(const Outcome& outcome) {
@@ -271,19 +306,19 @@ int firstCruiseStep(const Outcome& outcome) {
 }
 
 // The first step in which the follower and the leader are both in the network and the leader cruises, to the last cruising step.
-void checkNoOverlap(const std::string& assertion, const Outcome& outcome, std::vector<std::string>& failures) {
+void checkMargin(const std::string& assertion, const Outcome& outcome, std::vector<std::string>& failures) {
 	for (int t = firstCruiseStep(outcome); t <= outcome.cruiseLast; ++t)
-		if (gapAt(outcome, t) < 0.0) {
-			failures.push_back(assertion + ": the follower overlaps the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
+		if (insideMargin(outcome, t)) {
+			failures.push_back(assertion + ": the follower comes within the safety margin of the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
 			return;
 		}
 }
 
-// The follower never overlaps the leader in a step in which both run.
-void checkNoOverlapUntilEnd(const std::string& assertion, const Outcome& outcome, std::vector<std::string>& failures) {
+// The follower keeps the safety margin behind the leader in every step in which both run.
+void checkMarginUntilEnd(const std::string& assertion, const Outcome& outcome, std::vector<std::string>& failures) {
 	for (int t = firstCruiseStep(outcome); t <= outcome.bothLast; ++t)
-		if (gapAt(outcome, t) < 0.0) {
-			failures.push_back(assertion + ": the follower overlaps the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
+		if (insideMargin(outcome, t)) {
+			failures.push_back(assertion + ": the follower comes within the safety margin of the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
 			return;
 		}
 }
@@ -300,7 +335,7 @@ void checkBlockLevel(const std::string& fixture, int level, std::vector<std::str
 		failures.push_back(assertion + ": the leader never cruises with the follower in the network");
 		return;
 	}
-	checkNoOverlap(assertion, outcome, failures);
+	checkMargin(assertion, outcome, failures);
 	for (int t = outcome.bothFirst; t <= outcome.bothLast; ++t) {
 		const Step& step = outcome.steps[static_cast<std::size_t>(t)];
 		if (step.following || step.coupling || step.unintentional || step.leading != "None") {
@@ -311,7 +346,7 @@ void checkBlockLevel(const std::string& fixture, int level, std::vector<std::str
 }
 
 // A follower that is faster than its leader catches up, couples, follows it at a bounded gap and couples again after an
-// unintentional decoupling, without ever overlapping it.
+// unintentional decoupling, without ever coming closer to its tail than the safety margin.
 void checkCoupling(const std::string& fixture, bool trace, std::vector<std::string>& failures) {
 	const std::string assertion = "level 4, leader at " + number(kSlowLeaderKmh) + " km/h";
 	const Outcome outcome = runScenario(fixture, 4, kSlowLeaderKmh);
@@ -326,7 +361,7 @@ void checkCoupling(const std::string& fixture, bool trace, std::vector<std::stri
 		failures.push_back(assertion + ": the leader never cruises with the follower in the network");
 		return;
 	}
-	checkNoOverlap(assertion, outcome, failures);
+	checkMargin(assertion, outcome, failures);
 
 	int firstFollowing = -1;
 	int followingSteps = 0;
@@ -362,18 +397,18 @@ void checkCoupling(const std::string& fixture, bool trace, std::vector<std::stri
 		failures.push_back(assertion + ": the follower is in following mode in only " + std::to_string(followingSteps) + " steps");
 	if (largestSpeedDifference > kFollowingSpeedTolerance)
 		failures.push_back(assertion + ": the follower differs " + number(largestSpeedDifference) + " m/s from the leader while following");
-	if (smallestGap < 0.0 || largestGap > kMaximumCruiseGap)
+	if (smallestGap < outcome.authorityMargin || largestGap > kMaximumCruiseGap)
 		failures.push_back(assertion + ": the gap while following ranges from " + number(smallestGap) + " m to " + number(largestGap) + " m");
 	// The follower is faster than the leader before it couples, and it couples at nearly the speed of the leader.
 	const Step& coupled = outcome.steps[static_cast<std::size_t>(firstFollowing)];
-	if (std::fabs(coupled.speed - coupled.leaderSpeed) > kCouplingSpeedDifference + 1e-6)
+	if (std::fabs(coupled.speed - coupled.leaderSpeed) > outcome.couplingSpeedDifference + 1e-6)
 		failures.push_back(assertion + ": the follower couples at step " + std::to_string(firstFollowing) + " with a speed difference of "
 			+ number(std::fabs(coupled.speed - coupled.leaderSpeed)) + " m/s");
 	if (outcome.steps[static_cast<std::size_t>(from)].speed > outcome.steps[static_cast<std::size_t>(from)].leaderSpeed
 		&& firstFollowing <= from)
 		failures.push_back(assertion + ": the follower is faster than the leader in the first cruising step and already follows");
-	// The follower holds the gap: it stays coupled for the whole cruise and, with the reported authority 50 m behind the tail,
-	// within the 30 m window of the authority.
+	// The follower holds the gap: it stays coupled for the whole cruise and, with the reported authority the margin behind the
+	// tail, within the coupling distance of the authority.
 	int uncoupled = -1;
 	for (int t = firstFollowing; t <= outcome.cruiseLast; ++t)
 		if (!outcome.steps[static_cast<std::size_t>(t)].following) {
@@ -382,8 +417,9 @@ void checkCoupling(const std::string& fixture, bool trace, std::vector<std::stri
 		}
 	if (uncoupled >= 0)
 		failures.push_back(assertion + ": the follower leaves following mode at step " + std::to_string(uncoupled));
-	if (largestGap > kCouplingDistance + kAuthorityMargin)
-		failures.push_back(assertion + ": the gap while following reaches " + number(largestGap) + " m, more than " + number(kCouplingDistance + kAuthorityMargin) + " m");
+	if (largestGap > outcome.couplingDistance + outcome.authorityMargin)
+		failures.push_back(assertion + ": the gap while following reaches " + number(largestGap) + " m, more than "
+			+ number(outcome.couplingDistance + outcome.authorityMargin) + " m");
 	// Late in the cruise the follower is settled behind the leader.
 	double settledDifference = 0.0;
 	for (int t = std::max(from, outcome.cruiseLast - kSettledSteps); t <= outcome.cruiseLast; ++t)
@@ -395,20 +431,22 @@ void checkCoupling(const std::string& fixture, bool trace, std::vector<std::stri
 			  << ", speed difference up to " << number(largestSpeedDifference) << " m/s, gap " << number(smallestGap) << " to " << number(largestGap) << " m\n";
 }
 
-// A leader at the given speed: the follower catches up and couples while both run, holds the speed of the leader, and does not run through it.
-void checkCouplesWhileRunning(const std::string& fixture, double leaderKmh, std::vector<std::string>& failures) {
-	const std::string assertion = "level 4, leader at " + number(leaderKmh) + " km/h";
-	const Outcome outcome = runScenario(fixture, 4, leaderKmh);
+// A leader at the given speed: the follower catches up and couples while both run, holds the speed of the leader, and does not run
+// through it. It is coupled and settled in the last settledSteps steps of the cruise.
+void checkCouplesWhileRunning(const std::string& fixture, double leaderKmh, std::vector<std::string>& failures, const Variant& variant = {},
+	const std::string& what = "", int settledSteps = kSettledSteps) {
+	const std::string assertion = "level 4, leader at " + number(leaderKmh) + " km/h" + what;
+	const Outcome outcome = runScenario(fixture, 4, leaderKmh, variant);
 	for (const std::string& problem : outcome.problems)
 		failures.push_back(assertion + ": " + problem);
 	if (!outcome.problems.empty())
 		return;
 	const int from = firstCruiseStep(outcome);
-	if (outcome.cruiseLast <= from + kSettledSteps) {
+	if (outcome.cruiseLast <= from + settledSteps) {
 		failures.push_back(assertion + ": the leader cruises with the follower in the network for too few steps");
 		return;
 	}
-	checkNoOverlap(assertion, outcome, failures);
+	checkMargin(assertion, outcome, failures);
 	int firstFollowing = -1;
 	for (int t = from; t <= outcome.cruiseLast && firstFollowing < 0; ++t)
 		if (outcome.steps[static_cast<std::size_t>(t)].following)
@@ -416,14 +454,14 @@ void checkCouplesWhileRunning(const std::string& fixture, double leaderKmh, std:
 	if (firstFollowing < 0)
 		failures.push_back(assertion + ": the follower does not couple while the leader cruises");
 	else if (std::fabs(outcome.steps[static_cast<std::size_t>(firstFollowing)].speed - outcome.steps[static_cast<std::size_t>(firstFollowing)].leaderSpeed)
-		> kCouplingSpeedDifference + 1e-6)
+		> outcome.couplingSpeedDifference + 1e-6)
 		failures.push_back(assertion + ": the follower couples with a speed difference of "
 			+ number(std::fabs(outcome.steps[static_cast<std::size_t>(firstFollowing)].speed - outcome.steps[static_cast<std::size_t>(firstFollowing)].leaderSpeed)) + " m/s");
 	// The follower reached the speed of the leader before the end of the cruise and stays behind it.
 	double settledDifference = 0.0;
 	double smallestGap = 1e9;
 	double largestGap = 0.0;
-	for (int t = outcome.cruiseLast - kSettledSteps; t <= outcome.cruiseLast; ++t) {
+	for (int t = outcome.cruiseLast - settledSteps; t <= outcome.cruiseLast; ++t) {
 		const Step& step = outcome.steps[static_cast<std::size_t>(t)];
 		settledDifference = std::max(settledDifference, std::fabs(step.speed - step.leaderSpeed));
 		smallestGap = std::min(smallestGap, gapAt(outcome, t));
@@ -435,14 +473,15 @@ void checkCouplesWhileRunning(const std::string& fixture, double leaderKmh, std:
 	}
 	if (settledDifference > kSettledSpeedTolerance)
 		failures.push_back(assertion + ": the speed of the follower still differs " + number(settledDifference) + " m/s from the leader at the end of the cruise");
-	if (smallestGap <= 0.0 || largestGap > kMaximumCruiseGap)
+	if (smallestGap < outcome.authorityMargin || largestGap > kMaximumCruiseGap)
 		failures.push_back(assertion + ": the gap at the end of the cruise ranges from " + number(smallestGap) + " m to " + number(largestGap) + " m");
 	std::cout << assertion << ": coupled at step " << firstFollowing << ", speed difference " << number(settledDifference) << " m/s, gap "
 			  << number(smallestGap) << " to " << number(largestGap) << " m at the end of the cruise\n";
 }
 
-// The follower never overlaps the leader in any step in which both run, up to the last stop of the leader at the end of the route.
-void checkNeverOverlaps(const std::string& fixture, double leaderKmh, const Variant& variant, const std::string& what, std::vector<std::string>& failures) {
+// The follower keeps the safety margin behind the leader in every step in which both run, up to the last stop of the leader at the
+// end of the route.
+void checkMarginToLastStop(const std::string& fixture, double leaderKmh, const Variant& variant, const std::string& what, std::vector<std::string>& failures) {
 	const std::string assertion = "level 4, leader at " + number(leaderKmh) + " km/h" + what;
 	const Outcome outcome = runScenario(fixture, 4, leaderKmh, variant);
 	for (const std::string& problem : outcome.problems)
@@ -459,8 +498,8 @@ void checkNeverOverlaps(const std::string& fixture, double leaderKmh, const Vari
 		}
 		following += outcome.steps[static_cast<std::size_t>(t)].following ? 1 : 0;
 	}
-	if (smallestGap < 0.0)
-		failures.push_back(assertion + ": the follower overlaps the leader at step " + std::to_string(smallestStep) + ", gap " + number(smallestGap) + " m");
+	if (smallestGap < outcome.authorityMargin)
+		failures.push_back(assertion + ": the follower comes within the safety margin of the leader at step " + std::to_string(smallestStep) + ", gap " + number(smallestGap) + " m");
 	if (following == 0)
 		failures.push_back(assertion + ": the follower never couples");
 	// The leader that stops at B brakes for it from speed while the follower is coupled.
@@ -496,8 +535,8 @@ void checkSplitRoutes(const std::string& fixture, std::vector<std::string>& fail
 			coupled = t;
 		else if (coupled >= 0 && uncoupled < 0 && !step.following)
 			uncoupled = t;
-		if (atSplit < 0 && gapAt(outcome, t) < 0.0) {
-			failures.push_back(assertion + ": the follower overlaps the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
+		if (atSplit < 0 && insideMargin(outcome, t)) {
+			failures.push_back(assertion + ": the follower comes within the safety margin of the leader at step " + std::to_string(t) + ", gap " + number(gapAt(outcome, t)) + " m");
 			break;
 		}
 	}
@@ -541,7 +580,8 @@ void checkSplitRoutes(const std::string& fixture, std::vector<std::string>& fail
 }
 
 // A leader shorter than the 50 m margin of a front authority runs with the follower coupled close behind it. The follower is
-// no leader for it: the leader keeps cruising at its limit until it is near the end of the route, and the follower never overlaps it.
+// no leader for it: the leader keeps cruising at its limit until it is near the end of the route, and the follower keeps the safety
+// margin behind it.
 void checkShortLeaderCruises(const std::string& fixture, std::vector<std::string>& failures) {
 	constexpr double kLeaderKmh = 54.0;
 	constexpr double kShortLeaderLength = 15.0;
@@ -567,8 +607,97 @@ void checkShortLeaderCruises(const std::string& fixture, std::vector<std::string
 			+ std::to_string(slowedAt) + " although the line ahead of it is free");
 	if (following == 0)
 		failures.push_back(assertion + ": the follower never couples");
-	checkNoOverlapUntilEnd(assertion, outcome, failures);
+	checkMarginUntilEnd(assertion, outcome, failures);
 	std::cout << assertion << ": " << following << " steps coupled, leader slows at step " << slowedAt << "\n";
+}
+
+// The first step of the cruise of the leader in which the follower is coupled, or -1.
+int firstFollowingInCruise(const Outcome& outcome) {
+	for (int t = firstCruiseStep(outcome); t <= outcome.cruiseLast; ++t)
+		if (outcome.steps[static_cast<std::size_t>(t)].following)
+			return t;
+	return -1;
+}
+
+// With the default coupling distance a leader at 108 km/h is not coupled to while it cruises; a wider coupling distance lets the
+// follower couple while both run.
+void checkCouplingDistance(const std::string& fixture, std::vector<std::string>& failures) {
+	const std::string assertion = "level 4, leader at " + number(kWindowLeaderKmh) + " km/h";
+	const Outcome outcome = runScenario(fixture, 4, kWindowLeaderKmh);
+	for (const std::string& problem : outcome.problems)
+		failures.push_back(assertion + ": " + problem);
+	if (!outcome.problems.empty())
+		return;
+	if (outcome.cruiseLast <= firstCruiseStep(outcome) + kSettledSteps)
+		failures.push_back(assertion + ": the leader cruises with the follower in the network for too few steps");
+	const int coupled = firstFollowingInCruise(outcome);
+	if (coupled >= 0)
+		failures.push_back(assertion + ": the follower couples at step " + std::to_string(coupled) + " while the leader cruises, with a coupling distance of "
+			+ number(outcome.couplingDistance) + " m");
+	checkMargin(assertion, outcome, failures);
+	std::cout << assertion << ": no coupling while the leader cruises with a coupling distance of " << number(outcome.couplingDistance) << " m\n";
+	Variant wide;
+	wide.couplingDistanceM = kWideCouplingDistance;
+	checkCouplesWhileRunning(fixture, kWindowLeaderKmh, failures, wide, ", coupling distance " + number(kWideCouplingDistance) + " m", kWideSettledSteps);
+}
+
+// The step from which the two runs differ in a position or a speed of either train, or -1 when they are the same.
+int firstDifference(const Outcome& first, const Outcome& second) {
+	const std::vector<double> Outcome::* const series[] = {&Outcome::leaderPositions, &Outcome::leaderSpeeds, &Outcome::positions, &Outcome::speeds};
+	int difference = -1;
+	for (const auto member : series) {
+		const std::vector<double>& a = first.*member;
+		const std::vector<double>& b = second.*member;
+		const std::size_t length = std::max(a.size(), b.size());
+		for (std::size_t t = 0; t < length; ++t)
+			if (t >= a.size() || t >= b.size() || a[t] != b[t]) {
+				if (difference < 0 || static_cast<int>(t) < difference)
+					difference = static_cast<int>(t);
+				break;
+			}
+	}
+	return difference;
+}
+
+// A follower whose service is not listed in virtual_coupling_services runs at level 4 as at level 3: it never enters a virtual
+// coupling state, and both trains run step for step as at level 3. When both services are listed the run is that of the case
+// without a list, and the follower couples.
+void checkCouplingServices(const std::string& fixture, std::vector<std::string>& failures) {
+	const Outcome blocks = runScenario(fixture, 3, kSlowLeaderKmh);
+	Variant leaderOnly;
+	leaderOnly.couplingServices = {"F1"};
+	const Outcome unlisted = runScenario(fixture, 4, kSlowLeaderKmh, leaderOnly);
+	Variant both;
+	both.couplingServices = {"F2", "F1"};
+	const Outcome listed = runScenario(fixture, 4, kSlowLeaderKmh, both);
+	const Outcome everyTrain = runScenario(fixture, 4, kSlowLeaderKmh);
+	std::vector<std::string> problems;
+	for (const Outcome* outcome : {&blocks, &unlisted, &listed, &everyTrain})
+		problems.insert(problems.end(), outcome->problems.begin(), outcome->problems.end());
+	for (const std::string& problem : problems)
+		failures.push_back("level 4, coupling services: " + problem);
+	if (!problems.empty())
+		return;
+	const std::string unlistedAssertion = "level 4, only F1 couples";
+	for (int t = unlisted.bothFirst; t <= unlisted.bothLast; ++t) {
+		const Step& step = unlisted.steps[static_cast<std::size_t>(t)];
+		if (step.following || step.coupling || step.unintentional || step.leading != "None") {
+			failures.push_back(unlistedAssertion + ": the follower is in virtual coupling state at step " + std::to_string(t));
+			break;
+		}
+	}
+	const int asBlocks = firstDifference(unlisted, blocks);
+	if (asBlocks >= 0)
+		failures.push_back(unlistedAssertion + ": the trains differ from the level 3 run from step " + std::to_string(asBlocks));
+	checkMarginUntilEnd(unlistedAssertion, unlisted, failures);
+	const std::string listedAssertion = "level 4, F1 and F2 couple";
+	const int asEveryTrain = firstDifference(listed, everyTrain);
+	if (asEveryTrain >= 0)
+		failures.push_back(listedAssertion + ": the trains differ from the run without a list from step " + std::to_string(asEveryTrain));
+	const int coupled = firstFollowingInCruise(listed);
+	if (coupled < 0)
+		failures.push_back(listedAssertion + ": the follower never couples while the leader cruises");
+	std::cout << unlistedAssertion << ": runs as at level 3; " << listedAssertion << ": coupled at step " << coupled << "\n";
 }
 
 } // namespace
@@ -591,11 +720,19 @@ int main(int argc, char** argv) {
 			traceLevel = std::atoi(argv[++i]);
 		else if (arg == "--stop-at-b")
 			variant.leaderStopsAtB = true;
+		else if (arg == "--both-stop-at-b")
+			variant.leaderStopsAtB = variant.followerStopsAtB = true;
 		else if (arg == "--split")
 			variant.split = true;
 		else if (arg == "--leader-length" && i + 1 < argc)
 			variant.leaderLengthM = std::atof(argv[++i]);
-		else if (arg == "--trace")
+		else if (arg == "--coupling-distance" && i + 1 < argc)
+			variant.couplingDistanceM = std::atof(argv[++i]);
+		else if (arg == "--coupling-services" && i + 1 < argc) {
+			std::istringstream services(argv[++i]);
+			for (std::string service; std::getline(services, service, ',');)
+				variant.couplingServices.push_back(service);
+		} else if (arg == "--trace")
 			trace = true;
 		else {
 			std::cerr << "unknown argument '" << arg << "'\n";
@@ -603,7 +740,8 @@ int main(int argc, char** argv) {
 		}
 	}
 	if (fixture.empty()) {
-		std::cerr << "usage: test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--split]]\n";
+		std::cerr << "usage: test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--both-stop-at-b] [--split] "
+					 "[--coupling-distance M] [--coupling-services A,B]]\n";
 		return 2;
 	}
 
@@ -616,14 +754,19 @@ int main(int argc, char** argv) {
 	for (const double kmh : {54.0, kFastLeaderKmh, 90.0})
 		checkCouplesWhileRunning(fixture, kmh, failures);
 	for (const double kmh : {kSlowLeaderKmh, 54.0, kFastLeaderKmh, 90.0}) {
-		checkNeverOverlaps(fixture, kmh, {}, ", to its last stop", failures);
+		checkMarginToLastStop(fixture, kmh, {}, ", to its last stop", failures);
 		Variant braking;
 		braking.leaderStopsAtB = true;
-		checkNeverOverlaps(fixture, kmh, braking, ", stopping at B", failures);
+		checkMarginToLastStop(fixture, kmh, braking, ", stopping at B", failures);
+		Variant bothStop;
+		bothStop.leaderStopsAtB = bothStop.followerStopsAtB = true;
+		checkMarginToLastStop(fixture, kmh, bothStop, ", both stopping at B", failures);
 	}
 	checkSplitRoutes(fixture, failures);
 	checkShortLeaderCruises(fixture, failures);
 	checkBlockLevel(fixture, 3, failures);
+	checkCouplingDistance(fixture, failures);
+	checkCouplingServices(fixture, failures);
 	for (const std::string& failure : failures)
 		std::cerr << "FAIL virtual coupling " << failure << "\n";
 	if (!failures.empty())

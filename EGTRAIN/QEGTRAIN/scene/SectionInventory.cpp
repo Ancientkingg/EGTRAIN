@@ -850,3 +850,268 @@ SceneSignallingAnalysis analyzeSignallingAreas(const SceneModel& scene, const Sc
 	}
 	return result;
 }
+
+SceneTrackClosureResolution resolveTrackPathSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const std::string& fromNodeId, const std::string& toNodeId) {
+	SceneTrackClosureResolution result;
+	std::unordered_map<std::string, const SceneNode*> nodesById;
+	for (const SceneNode& node : scene.nodes)
+		if (!node.id.empty())
+			nodesById.emplace(node.id, &node);
+
+	if (fromNodeId.empty() || nodesById.count(fromNodeId) == 0) {
+		result.status = SceneTrackClosureStatus::UnknownFromNode;
+		result.failedReference = fromNodeId;
+		return result;
+	}
+	if (toNodeId.empty() || nodesById.count(toNodeId) == 0) {
+		result.status = SceneTrackClosureStatus::UnknownToNode;
+		result.failedReference = toNodeId;
+		return result;
+	}
+	if (fromNodeId == toNodeId) {
+		result.status = SceneTrackClosureStatus::SameNode;
+		result.failedReference = toNodeId;
+		return result;
+	}
+
+	struct PathEdge {
+		bool isConnection = false;
+		std::size_t sourceIndex = 0;
+		std::string to;
+	};
+	std::unordered_map<std::string, std::vector<PathEdge>> outgoing;
+	for (std::size_t index = 0; index < scene.arcs.size(); ++index) {
+		const SceneArc& arc = scene.arcs[index];
+		if (arc.fromNodeId != arc.toNodeId && nodesById.count(arc.fromNodeId) != 0 && nodesById.count(arc.toNodeId) != 0)
+			outgoing[arc.fromNodeId].push_back({false, index, arc.toNodeId});
+	}
+	for (std::size_t index = 0; index < scene.connections.size(); ++index) {
+		const SceneConnection& connection = scene.connections[index];
+		const auto fromIt = nodesById.find(connection.fromNodeId);
+		const auto toIt = nodesById.find(connection.toNodeId);
+		if (fromIt == nodesById.end() || toIt == nodesById.end())
+			continue;
+		const SceneNode* low = fromIt->second;
+		const SceneNode* high = toIt->second;
+		if (low->xKm > high->xKm)
+			std::swap(low, high);
+		if (low->xKm < high->xKm)
+			outgoing[low->id].push_back({true, index, high->id});
+	}
+
+	// Counts simple directed paths from start to goal, capped at 2. Valid track chains and xKm-increasing connections form a DAG.
+	auto countDirected = [&outgoing](const std::string& start, const std::string& goal,
+							 std::unordered_map<std::string, int>& memo) {
+		memo.clear();
+		auto dfs = [&](auto& self, const std::string& current) -> int {
+			if (current == goal)
+				return 1;
+			const auto found = memo.find(current);
+			if (found != memo.end())
+				return found->second < 0 ? 0 : found->second;
+			memo[current] = -1;
+			int ways = 0;
+			const auto edgeIt = outgoing.find(current);
+			if (edgeIt != outgoing.end()) {
+				for (const PathEdge& edge : edgeIt->second) {
+					ways += self(self, edge.to);
+					if (ways >= 2) {
+						ways = 2;
+						break;
+					}
+				}
+			}
+			memo[current] = ways;
+			return ways;
+		};
+		return dfs(dfs, start);
+	};
+
+	std::unordered_map<std::string, int> fwdMemo;
+	std::unordered_map<std::string, int> revMemo;
+	const int fwdWays = countDirected(fromNodeId, toNodeId, fwdMemo);
+	const int revWays = countDirected(toNodeId, fromNodeId, revMemo);
+	const int totalWays = std::min(2, fwdWays + revWays);
+	if (totalWays == 0) {
+		result.status = SceneTrackClosureStatus::MissingPath;
+		return result;
+	}
+	if (totalWays > 1) {
+		result.status = SceneTrackClosureStatus::AmbiguousPath;
+		return result;
+	}
+
+	const bool useForward = fwdWays == 1;
+	const std::string& startId = useForward ? fromNodeId : toNodeId;
+	const std::string& goalId = useForward ? toNodeId : fromNodeId;
+	const std::unordered_map<std::string, int>& activeMemo = useForward ? fwdMemo : revMemo;
+	std::vector<PathEdge> pathEdges;
+	std::unordered_set<std::string> visited;
+	std::string current = startId;
+	while (current != goalId && visited.insert(current).second) {
+		const auto edgeIt = outgoing.find(current);
+		if (edgeIt == outgoing.end())
+			break;
+		const PathEdge* chosen = nullptr;
+		for (const PathEdge& edge : edgeIt->second) {
+			const bool reachesGoal = edge.to == goalId
+				|| (activeMemo.count(edge.to) != 0 && activeMemo.at(edge.to) == 1);
+			if (reachesGoal) {
+				chosen = &edge;
+				break;
+			}
+		}
+		if (chosen == nullptr)
+			break;
+		pathEdges.push_back(*chosen);
+		current = chosen->to;
+	}
+	if (current != goalId) {
+		result.status = SceneTrackClosureStatus::MissingPath;
+		return result;
+	}
+
+	auto arcSections = [&](const SceneArc& arc) {
+		std::vector<const SceneSectionDescriptor*> matched;
+		const SceneNode* fromNode = nodesById.at(arc.fromNodeId);
+		const SceneNode* toNode = nodesById.at(arc.toNodeId);
+		const double lowKm = std::min(fromNode->xKm, toNode->xKm);
+		const double highKm = std::max(fromNode->xKm, toNode->xKm);
+		const bool positive = highKm > lowKm + kCoordinateTolerance;
+		for (const SceneSectionDescriptor& section : inventory.sections) {
+			if (section.connectionDerived || section.firstTrackId != arc.trackId)
+				continue;
+			const bool covers = positive
+				? (section.endKm > lowKm + kCoordinateTolerance && section.startKm < highKm - kCoordinateTolerance)
+				: (section.startKm <= lowKm + kCoordinateTolerance && section.endKm >= lowKm - kCoordinateTolerance);
+			if (covers)
+				matched.push_back(&section);
+		}
+		return matched;
+	};
+
+	std::unordered_set<std::string> added;
+	auto appendSection = [&result, &added](const std::string& id) {
+		if (!id.empty() && added.insert(id).second)
+			result.sectionIds.push_back(id);
+	};
+
+	for (std::size_t step = 0; step < pathEdges.size(); ++step) {
+		const PathEdge& edge = pathEdges[step];
+		if (!edge.isConnection) {
+			for (const SceneSectionDescriptor* section : arcSections(scene.arcs[edge.sourceIndex]))
+				appendSection(section->id);
+			continue;
+		}
+		const SceneConnection& connection = scene.connections[edge.sourceIndex];
+		std::vector<const SceneSectionDescriptor*> candidates;
+		for (const SceneSectionDescriptor& section : inventory.sections)
+			if (section.connectionDerived && section.sourceConnectionId == connection.id)
+				candidates.push_back(&section);
+		if (candidates.size() == 1) {
+			appendSection(candidates.front()->id);
+		} else if (candidates.size() > 1) {
+			std::unordered_set<std::string> prevBlocks;
+			if (step > 0 && !pathEdges[step - 1].isConnection)
+				for (const SceneSectionDescriptor* section : arcSections(scene.arcs[pathEdges[step - 1].sourceIndex]))
+					prevBlocks.insert(section->sourceBlockId);
+			std::unordered_set<std::string> nextBlocks;
+			if (step + 1 < pathEdges.size() && !pathEdges[step + 1].isConnection)
+				for (const SceneSectionDescriptor* section : arcSections(scene.arcs[pathEdges[step + 1].sourceIndex]))
+					nextBlocks.insert(section->sourceBlockId);
+			bool matchedAny = false;
+			for (const SceneSectionDescriptor* section : candidates) {
+				const bool matchFirst = prevBlocks.empty() || prevBlocks.count(section->firstBlockId) != 0;
+				const bool matchSecond = nextBlocks.empty() || nextBlocks.count(section->secondBlockId) != 0;
+				if (matchFirst && matchSecond) {
+					appendSection(section->id);
+					matchedAny = true;
+				}
+			}
+			if (!matchedAny)
+				for (const SceneSectionDescriptor* section : candidates)
+					appendSection(section->id);
+		}
+	}
+
+	if (result.sectionIds.empty()) {
+		result.status = SceneTrackClosureStatus::NoSectionsOnPath;
+		return result;
+	}
+	result.status = SceneTrackClosureStatus::Resolved;
+	return result;
+}
+
+SceneTrackClosureResolution resolveTrackClosureSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const SceneIncident& incident) {
+	SceneTrackClosureResolution result;
+	const bool hasSections = !incident.sections.empty();
+	const bool hasNodes = !incident.fromNodeId.empty() || !incident.toNodeId.empty();
+	if (!hasSections && !hasNodes) {
+		result.status = SceneTrackClosureStatus::Empty;
+		return result;
+	}
+	if (hasSections && hasNodes) {
+		result.status = SceneTrackClosureStatus::MixedScope;
+		return result;
+	}
+	if (hasNodes)
+		return resolveTrackPathSections(scene, inventory, incident.fromNodeId, incident.toNodeId);
+
+	std::unordered_set<std::string> added;
+	for (std::size_t index = 0; index < incident.sections.size(); ++index) {
+		const std::string& reference = incident.sections[index];
+		if (inventory.ambiguous(reference)) {
+			result.status = SceneTrackClosureStatus::AmbiguousSection;
+			result.failedReference = reference;
+			result.failedIndex = index;
+			result.sectionIds.clear();
+			return result;
+		}
+		const SceneSectionDescriptor* section = inventory.resolve(reference);
+		if (section == nullptr) {
+			result.status = SceneTrackClosureStatus::UnknownSection;
+			result.failedReference = reference;
+			result.failedIndex = index;
+			result.sectionIds.clear();
+			return result;
+		}
+		if (added.insert(section->id).second)
+			result.sectionIds.push_back(section->id);
+	}
+	result.status = SceneTrackClosureStatus::Resolved;
+	return result;
+}
+
+SceneTrackClosureResolution resolveClosedTrackSections(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const SceneIncident& incident) {
+	SceneTrackClosureResolution result = resolveTrackClosureSections(scene, inventory, incident);
+	if (result.status != SceneTrackClosureStatus::Resolved)
+		return result;
+	std::unordered_set<std::string> closedBlocks;
+	std::unordered_set<std::string> added(result.sectionIds.begin(), result.sectionIds.end());
+	for (const std::string& id : result.sectionIds) {
+		const SceneSectionDescriptor* section = inventory.exact(id);
+		if (section != nullptr && !section->connectionDerived)
+			closedBlocks.insert(section->sourceBlockId);
+	}
+	if (closedBlocks.empty())
+		return result;
+	const auto addSwitch = [&](const SceneSectionDescriptor& section) {
+		if (section.connectionDerived && added.insert(section.id).second)
+			result.sectionIds.push_back(section.id);
+	};
+	for (const SceneSectionDescriptor& section : inventory.sections)
+		if (section.connectionDerived
+			&& (closedBlocks.count(section.firstBlockId) > 0 || closedBlocks.count(section.secondBlockId) > 0))
+			addSwitch(section);
+	for (const SceneBlockDependency& dependency : scene.blockDependencies) {
+		const SceneSectionDescriptor* block = inventory.resolve(dependency.block);
+		const SceneSectionDescriptor* dependent = inventory.resolve(dependency.dependsOn);
+		if (block != nullptr && dependent != nullptr && !block->connectionDerived
+			&& closedBlocks.count(block->sourceBlockId) > 0)
+			addSwitch(*dependent);
+	}
+	return result;
+}

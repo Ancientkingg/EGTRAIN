@@ -10,6 +10,7 @@
 #include <atomic>
 #include <filesystem>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <utility>
@@ -25,13 +26,17 @@
 #define signals Q_SIGNALS
 #undef EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #endif
+// After SceneModel.h, which it includes.
+#include "simulation/DispatchMeasures.h"
 
 struct DispatchLive;
 struct SimulationRun;
 
 /// The snapshot of a run at a step. It reads the run and changes nothing. The thread that steps the run builds it, and the
 /// window and the live stream see the run through it.
-GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step);
+/// For each ID of watchedPassengers, the snapshot holds what the Passenger Monitor shows of that passenger at the step
+/// (GuiSimulationSnapshot::watchedPassengers); the other passengers are not read for it.
+GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::vector<std::string>& watchedPassengers = {});
 
 /// Prepares a scene into the run of the process and runs it.
 ///
@@ -49,7 +54,9 @@ public:
 	~DispatchController() override;
 
 	/// Builds the run of the scene apart from the run of the controller and puts it in its place when the scene is
-	/// ready. A scene that is not ready ends the run that was there: the controller then holds a new run.
+	/// ready. A scene that is not ready ends the run that was there: the controller then holds a new run. The run gets the
+	/// signalling areas of the scene with the levels that InitialParameters::signallingLevelOverride gives them; the scene
+	/// itself is not changed.
 	///
 	/// selectedScenarioId names the scenario whose incidents and delays apply; empty takes the default scenario of the scene,
 	/// or its first. selectedOccurrences lists the service occurrences that run; empty runs them all. The run takes a copy of
@@ -109,6 +116,35 @@ public:
 	/// SimulationWorker, or the one that a run without a worker made for itself. Call this on the thread
 	/// that runs the simulation, or after the run has returned.
 	std::shared_ptr<RunControl> runControl() const { return runControl_; }
+	/// Hands a measure that a dispatcher took by hand to the run that goes on, which applies it at the top of its next step
+	/// (applyQueuedMeasures). False when the run has no step left to apply it in, or no run goes on. It may be called from any
+	/// thread.
+	bool submitMeasure(DispatchMeasure measure) { return byHandMeasures_.submit(std::move(measure)); }
+	/// The stations at which the train of the prepared run with this index still calls when its head is at headMetres along its
+	/// route (stopsAhead), from a copy of its stops that prepareScene makes before the run starts, so that the window does not read
+	/// the trains while the run goes on. Empty for an index that the run does not have. Call this on the GUI thread.
+	std::vector<std::string> trainStopsAhead(int trainIndex, double headMetres) const;
+	/// Asks the run about the passengers with these IDs: from the next step on, each snapshot holds their state, plan and events
+	/// (GuiSimulationSnapshot::watchedPassengers). The window calls it on the GUI thread while the run goes on, and the thread of
+	/// the run reads it when it builds a snapshot, so that the window never reads the passengers or the history of a running run.
+	/// Empty asks for none; prepareScene starts each run with none.
+	void watchPassengers(const std::vector<std::string>& ids);
+	/// The IDs that watchPassengers set last. Any thread may call it.
+	std::vector<std::string> watchedPassengers() const;
+	/// While the run is paused at `step` (the last step it ran), publishes a snapshot of that step again for the window when
+	/// watchPassengers changed the IDs since the last snapshot, so that the details of the passengers show without a step. The
+	/// thread of the run calls it while it waits in the pause; it does nothing for a step below 0 or without snapshots.
+	void republishForWatchedPassengers(int step);
+	/// Asks the run to search its passengers (findPassengers) once, at the top of its next step or at once while it is paused,
+	/// and replaces a search that it has not done yet. `request` numbers the search for the window. When the search is done,
+	/// passengerSearchReady is emitted on the thread of the run. Call it on the GUI thread.
+	void requestPassengerSearch(const PassengerQuery& query, int request);
+	/// Takes the result of the latest search that the run did, or nothing when none waits. Call it on the GUI thread after
+	/// passengerSearchReady.
+	std::optional<PassengerSearchResult> takePassengerSearch();
+	/// Does the search that requestPassengerSearch asked for, if one waits, on the run as it is now, and emits
+	/// passengerSearchReady. The thread of the run calls it at the top of each step and while it waits in a pause.
+	void answerPassengerSearch();
 	/// Sets the output folder that prepareScene applies to the run it prepares; empty keeps the folder of initial_variables.
 	/// Call this on the GUI thread; a run keeps the folder it was prepared with.
 	void setNextRunOutputFolder(const std::string& folder) { nextRunOutputFolder_ = folder; }
@@ -137,6 +173,8 @@ public:
 signals:
 	/// A step has published a snapshot and no earlier one waits to be taken. Fetch it with takeSimulationSnapshot.
 	void snapshotAvailable();
+	/// The run has done a search that requestPassengerSearch asked for. Fetch it with takePassengerSearch.
+	void passengerSearchReady();
 	/// Execution-thread observations, independent of GUI result availability: runSimulation turns down a run without trains.
 	void executionRejected();
 	/// Execution-thread observation: runSimulation starts the run.
@@ -169,7 +207,17 @@ private:
 	std::atomic<bool> runCompleted_{false};
 	std::string runError_;
 	std::shared_ptr<RunControl> runControl_ = std::make_shared<RunControl>();
+	MeasureQueue byHandMeasures_;
+	// The stops of each train of the prepared run, copied by prepareScene for trainStopsAhead.
+	std::vector<std::vector<RunStop>> trainStops_;
 	std::string nextRunOutputFolder_;
+	mutable std::mutex watchMutex_;					  ///< Guards watchedPassengers_ and the search, which the GUI thread and the thread of the run share.
+	std::vector<std::string> watchedPassengers_;	  ///< The IDs that watchPassengers set last.
+	std::atomic<bool> watchChanged_{false};			  ///< watchPassengers changed the IDs since republishForWatchedPassengers last looked.
+	std::optional<PassengerQuery> searchQuery_;		  ///< The search that the run has still to do.
+	int searchRequest_ = 0;							  ///< The number of that search.
+	std::atomic<bool> searchWaiting_{false};		  ///< searchQuery_ holds a search, which the thread of the run looks at once a step.
+	std::optional<PassengerSearchResult> searchDone_; ///< The result of the latest search, until the window takes it.
 };
 
 /// The controller of the process. SimulationWorker(QObject*) runs it, and main and the window prepare and read their runs with it.

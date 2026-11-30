@@ -300,6 +300,12 @@ void ResultFrame::installInDialog(QDialog& dialog, const QString& heading, QDial
 	layout->setSpacing(0);
 }
 
+int ResultFrame::widthForMain(int mainWidth) const {
+	const int beside = mainWidth + m_splitter->handleWidth();
+	// The rule of fitPanel: the narrow panel while the window is narrower than kNarrowWindow.
+	return beside + kNarrowPanelWidth < kNarrowWindow ? beside + kNarrowPanelWidth : beside + kPanelWidth;
+}
+
 void ResultFrame::resizeEvent(QResizeEvent* event) {
 	QWidget::resizeEvent(event);
 	fitPanel();
@@ -464,9 +470,16 @@ ExportWriter runProvenanceWriter(RunProvenance provenance) {
 QString runContextText(const RunProvenance& provenance) {
 	const QString caseName = QString::fromStdString(provenance.caseName);
 	const QString scenario = QString::fromStdString(provenance.appliedScenario);
+	QString text;
 	if (caseName.isEmpty())
-		return scenario.isEmpty() ? QStringLiteral("(none)") : scenario;
-	return scenario.isEmpty() ? caseName : QStringLiteral("%1 / %2").arg(caseName, scenario);
+		text = scenario.isEmpty() ? QStringLiteral("(none)") : scenario;
+	else
+		text = scenario.isEmpty() ? caseName : QStringLiteral("%1 / %2").arg(caseName, scenario);
+	if (provenance.signallingLevelOverride == SignallingLevelOverride::Level3To4)
+		text += QStringLiteral(" (level 3 run as 4)");
+	else if (provenance.signallingLevelOverride == SignallingLevelOverride::Level4To3)
+		text += QStringLiteral(" (level 4 run as 3)");
+	return text;
 }
 
 QWidget* resultTableArea(const QList<QWidget*>& widgets) {

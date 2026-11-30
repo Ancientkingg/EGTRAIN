@@ -116,6 +116,8 @@ const char* passengerStatusName(PassengerStatus status) {
 			return "OnPlatform";
 		case PassengerStatus::OnBoard:
 			return "OnBoard";
+		case PassengerStatus::HeldAtEntrance:
+			return "HeldAtEntrance";
 		case PassengerStatus::Outside:
 			break;
 	}
@@ -146,6 +148,29 @@ int platformNumber(const string& platformId) {
 	// The cast is undefined outside this range, and NaN fails both comparisons.
 	const bool fitsInt = value > numeric_limits<int>::min() - 1.0 && value < numeric_limits<int>::max() + 1.0;
 	return fitsInt ? static_cast<int>(value) : 0;
+}
+
+bool Passenger::waitsWithoutService() const {
+	return waitingGroup() == PassengerWait::NoService;
+}
+
+PassengerWait::Group Passenger::waitingGroup() const {
+	if (IsIntheNetwork && CurrentStatus == PassengerStatus::OnPlatform) {
+		for (const Journey& journey : Journeys) {
+			if (journey.ID != current_JourneyID || journey.isFinished())
+				continue;
+			if (journey.waitsWithoutService())
+				return PassengerWait::NoService;
+			switch (journey.latestPlanReason) {
+				case PassengerEventReason::FirstPlan: return PassengerWait::FirstPlan;
+				case PassengerEventReason::TrainFull:
+				case PassengerEventReason::DwellShortened: return PassengerWait::LeftBehind;
+				case PassengerEventReason::MissedTrain: return PassengerWait::MissedTrain;
+				default: return PassengerWait::NewRoute;
+			}
+		}
+	}
+	return PassengerWait::FirstPlan;
 }
 
 // When using this function it is necessary that the list of passengers is ordered by entrance time on the network, i.e. by the starting time of the currently selected journey

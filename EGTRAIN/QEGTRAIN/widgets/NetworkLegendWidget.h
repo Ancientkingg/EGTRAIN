@@ -2,16 +2,20 @@
 #define NETWORKLEGENDWIDGET_H
 
 #include "graphics/VisualPolish.h"
+#include "simulation/PassengerHistory.h"
+#include "graphics/items/TrackOverlayItem.h"
 
 #include <QVector>
 #include <QWidget>
 
 /// What a row of the map key stands for, which decides how its swatch is drawn.
 enum class NetworkLegendEntryKind { Track, ///< A line in the colour and style of a track.
+	TrackOverlay,						   ///< A hatched overlay with a marker, such as closed track.
 	Train,								   ///< A train body in its fill and outline.
 	Station,							   ///< The mark of a station class.
 	Signal,								   ///< A signal head.
-	Passenger };						   ///< A passenger figure beside a platform gauge.
+	Passenger,							   ///< A passenger figure beside a platform gauge.
+	WaitingGroup };						   ///< The figure of a waiting passenger of a group other than the first plan, with its badge.
 
 /// How a signal row draws its head: a lit lamp, an empty ring or a crossed lamp.
 enum class NetworkLegendSignalLook { Lamp, ///< A lamp filled with color, with the mark of signalCue.
@@ -33,6 +37,8 @@ struct NetworkLegendEntry {
 	NetworkLegendSignalLook signalLook = NetworkLegendSignalLook::Lamp; ///< How a signal head is drawn.
 	StationClass stationClass = StationClass::Station;					///< The mark of a station.
 	StationMarkStyle stationMarkStyle = StationMarkStyle::MapPin;		///< The style of the mark of a station.
+	TrackOverlayStyle overlayStyle = TrackOverlayStyle::TrackClosure;	///< The style of a track overlay row.
+	PassengerWait::Group waitingGroup = PassengerWait::FirstPlan;		///< The group of a waiting passenger row, whose figure it shows.
 	QString iconResource;												///< The Qt resource path of the icon of a signal row; empty for none.
 };
 
@@ -48,12 +54,14 @@ struct NetworkLegendContent {
 	bool hasTracks = false; ///< Adds the rows of the high speed, mainline and local tracks.
 	/// Adds the row of the occupied sections, when hasTracks is set. False for the track preview.
 	bool showOperationalTrackStates = true;
+	bool hasClosedTrack = false;		   ///< Adds the row for closed track, when hasTracks is set.
+	bool hasSpeedRestriction = false;	   ///< Adds the row for a speed restriction, when hasTracks is set.
 	bool hasSelectedTrack = false;		   ///< Adds a row for the selected track, when hasTracks is set.
 	bool hasSelectedItem = false;		   ///< Adds a row for the mark of a selected item other than a track, when hasTracks is set.
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.
 	QVector<StationVisual> stationVisuals; ///< One row per station class that occurs.
 	bool hasSignals = false;			   ///< Adds the rows of the stop, caution, proceed, unavailable and failed signal.
-	bool hasPassengers = false;			   ///< Adds the passenger count row.
+	bool hasPassengers = false;			   ///< Adds the passenger count row and the rows of the passenger badges.
 };
 
 class QToolButton;

@@ -105,6 +105,13 @@ set_target_properties(egtrain_miniz PROPERTIES
     C_STANDARD 99 C_STANDARD_REQUIRED ON
     AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
 
+# The railML import reads XML with the vendored pugixml.
+add_library(egtrain_pugixml STATIC
+    ${SRC_DIR}/io/third_party/pugixml.cpp)
+target_include_directories(egtrain_pugixml PUBLIC ${SRC_DIR})
+set_target_properties(egtrain_pugixml PROPERTIES
+    AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
 # Path-qualified includes (e.g. graphics/items/NodeItem.h) resolve against SRC_DIR
 include_directories(${SRC_DIR})
 
@@ -112,7 +119,7 @@ include_directories(${SRC_DIR})
 # ToolsTools defines the qhelpgenerator target that builds the manual.
 find_package(Qt6 COMPONENTS Core Gui Widgets Charts Svg Network Help ToolsTools)
 if(NOT Qt6_FOUND)
-    message(FATAL_ERROR "EGTRAIN needs Qt 6 with the Charts, Svg and Help modules; CI builds with Qt 6.8.3. "
+    message(FATAL_ERROR "EGTRAIN needs Qt 6 with the Charts, Svg and Help modules; CI builds with Qt 6.12.1. "
         "Add the folder of the Qt 6 installation to CMAKE_PREFIX_PATH.")
 endif()
 
@@ -162,6 +169,7 @@ target_link_libraries(egtrain_util PRIVATE nlohmann_json::nlohmann_json)
 add_library(egtrain_scene STATIC
     ${SRC_DIR}/scene/LoadedDataSummary.cpp
     ${SRC_DIR}/scene/PassengerDemandCsv.cpp
+    ${SRC_DIR}/scene/RailmlImporter.cpp
     ${SRC_DIR}/scene/RollingStockLibrary.cpp
     ${SRC_DIR}/scene/SceneBundle.cpp
     ${SRC_DIR}/scene/SceneCompatibility.cpp
@@ -181,7 +189,8 @@ add_library(egtrain_scene STATIC
     ${SRC_DIR}/scene/StopInsertion.cpp
     ${SRC_DIR}/scene/TrackPreview.cpp)
 target_link_libraries(egtrain_scene
-    PUBLIC nlohmann_json::nlohmann_json egtrain_miniz)
+    PUBLIC nlohmann_json::nlohmann_json egtrain_miniz
+    PRIVATE egtrain_util egtrain_pugixml)
 
 # RollingStockTrajectory.cpp follows RollingStock.cpp instead of its alphabetical place. In that place the
 # unchanged braking functions were linked at other alignments and Copenhagen ran about 3.6 percent slower.
@@ -205,9 +214,12 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/SimulationRun.cpp
     ${SRC_DIR}/simulation/builders/InfrastructureBuilder.cpp
     ${SRC_DIR}/simulation/PassengerFlow.cpp
+    ${SRC_DIR}/simulation/PassengerHistory.cpp
+    ${SRC_DIR}/simulation/PassengerMonitor.cpp
     ${SRC_DIR}/simulation/PassengerResults.cpp
     ${SRC_DIR}/simulation/PassengerJourneys.cpp
-    ${SRC_DIR}/simulation/PassengerRouting.cpp)
+    ${SRC_DIR}/simulation/PassengerRouting.cpp
+    ${SRC_DIR}/simulation/DispatchMeasures.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
@@ -248,6 +260,7 @@ add_library(egtrain_graphics STATIC
     ${SRC_DIR}/graphics/items/StationNodeItem.cpp
     ${SRC_DIR}/graphics/items/StationOverlayItem.cpp
     ${SRC_DIR}/graphics/items/TrackLineItem.cpp
+    ${SRC_DIR}/graphics/items/TrackOverlayItem.cpp
     ${SRC_DIR}/graphics/items/TrainBadgeItem.cpp
     ${SRC_DIR}/graphics/items/TrainBodyItem.cpp
     ${SRC_DIR}/graphics/items/TrainItemGroup.cpp
@@ -257,6 +270,7 @@ target_link_libraries(egtrain_graphics
 
 add_library(egtrain_widgets STATIC
     ${SRC_DIR}/widgets/AboutDialog.cpp
+    ${SRC_DIR}/widgets/CancelServiceDialog.cpp
     ${SRC_DIR}/widgets/CaseChooserDialog.cpp
     ${SRC_DIR}/widgets/ColorChoiceButton.cpp
     ${SRC_DIR}/widgets/ConsoleWidget.cpp
@@ -283,6 +297,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/infrastructure/SignalFacets.cpp
     ${SRC_DIR}/editors/infrastructure/StationFacets.cpp
     ${SRC_DIR}/editors/infrastructure/TopologyFacets.cpp
+    ${SRC_DIR}/editors/MeasurePanel.cpp
     ${SRC_DIR}/editors/PassengerDemandPanel.cpp
     ${SRC_DIR}/editors/PassengerPanel.cpp
     ${SRC_DIR}/editors/RollingStockLibraryDialog.cpp
@@ -409,8 +424,11 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/DelayAnalysisWindow.cpp
     ${SRC_DIR}/diagrams/DiagramKey.cpp
     ${SRC_DIR}/diagrams/DiagramWindow.cpp
+    ${SRC_DIR}/diagrams/PassengerComparison.cpp
+    ${SRC_DIR}/diagrams/PassengerComparisonWindow.cpp
     ${SRC_DIR}/diagrams/PositionScale.cpp
     ${SRC_DIR}/diagrams/ResultFrame.cpp
+    ${SRC_DIR}/diagrams/ResultTable.cpp
     ${SRC_DIR}/diagrams/RouteCharts.cpp
     ${SRC_DIR}/diagrams/RouteDiagramCoordinates.cpp
     ${SRC_DIR}/diagrams/RouteDiagramData.cpp
@@ -422,7 +440,8 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/TractionCurve.cpp
     ${SRC_DIR}/diagrams/TrainColors.cpp
     ${SRC_DIR}/diagrams/TrainFilterButton.cpp
-    ${SRC_DIR}/diagrams/TrainKeyList.cpp)
+    ${SRC_DIR}/diagrams/TrainKeyList.cpp
+    ${SRC_DIR}/diagrams/TrainLoadData.cpp)
 target_link_libraries(egtrain_diagrams
     PUBLIC Qt::Core Qt::Gui Qt::Network Qt::Widgets Qt::Charts egtrain_sim)
 if(EGTRAIN_ISOLATED_TELEMETRY_SMOKE)
@@ -445,7 +464,7 @@ endforeach()
 egtrain_target_warnings(egtrain_dispatch STRICT)
 egtrain_target_warnings(egtrain_sim STRICT)
 # No flags:
-#   egtrain_miniz                   vendored code
+#   egtrain_miniz, egtrain_pugixml  vendored code
 #   QEGTRAIN                        98 warning lines, 41 of them in app/MainWindow.cpp and the rest
 #                                   from the simulation headers, until the window is split up;
 #                                   app/main.cpp, app/GuardedApplication.cpp, app/SceneSession.cpp,
@@ -466,6 +485,7 @@ set(EGTRAIN_SOURCES
     ${SRC_DIR}/app/GuardedApplication.cpp
     ${SRC_DIR}/app/MainWindow.cpp
     ${SRC_DIR}/app/EditorDocks.cpp
+    ${SRC_DIR}/app/PassengerMonitorDock.cpp
     ${SRC_DIR}/app/ResultViews.cpp
     ${SRC_DIR}/app/RunController.cpp
     ${SRC_DIR}/app/RunResultsDock.cpp
@@ -493,6 +513,7 @@ set(EGTRAIN_HEADERS
     ${SRC_DIR}/app/GuardedApplication.h
     ${SRC_DIR}/app/MainWindow.h
     ${SRC_DIR}/app/MainWindowTestHooks.h
+    ${SRC_DIR}/app/PassengerMonitorDock.h
     ${SRC_DIR}/app/ResultViews.h
     ${SRC_DIR}/app/RunController.h
     ${SRC_DIR}/app/RunResultsDock.h
@@ -507,6 +528,7 @@ set(EGTRAIN_HEADERS
     ${SRC_DIR}/util/Log.h
     ${SRC_DIR}/util/PlaybackProfiler.h
     ${SRC_DIR}/simulation/Passengers.h
+    ${SRC_DIR}/simulation/PassengerSummary.h
     ${SRC_DIR}/util/portability.h
     ${SRC_DIR}/simulation/RollingStock.h
     ${SRC_DIR}/simulation/Signalling.h

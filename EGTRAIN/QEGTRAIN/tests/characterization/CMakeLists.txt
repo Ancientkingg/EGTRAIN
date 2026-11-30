@@ -62,8 +62,13 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	sf-late-level-0
 	sf-late-level-3
 	sf-retarget-level-0
+	sf-passed-station-level-none
+	sf-passed-station-level-0
+	sf-other-platform-level-none
 	late-leader-level-3
 	late-leader-level-4
+	catch-up-level-3
+	catch-up-level-4
 	skip-stop-level-0
 	single-track-level-none
 	single-track-level-0
@@ -120,6 +125,10 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	running-follower-level-5
 	running-through-level-5
 	stub-zero-level-5
+	stop-before-zone-level-0
+	closure-lift-level-0
+	closure-lift-level-1
+	closure-lift-level-2
 	border-0-2-fwd
 	border-0-2-rev
 	border-2-0-fwd
@@ -140,11 +149,54 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-live-full
 	pax-fixed-missed
 	pax-live-noroute
+	pax-noroute-wait
+	pax-noroute-opens
 	pax-live-missed
 	pax-live-full-gui1
 	pax-live-missed-gui1
+	pax-live-slowed
+	pax-live-breakdown
+	pax-live-late
+	pax-live-onboard
+	pax-breakdown-wait
+	pax-breakdown-terminate
+	pax-signal-failure-change
+	pax-cancel-from-b
+	pax-cancel-complete
+	pax-platform-limit
+	pax-hold-connection
+	pax-hold-late-feeder
+	pax-breakdown-end-at-b
+	pax-dwell-control-off
+	pax-dwell-control-on
+	pax-live-transfer-penalty
+	pax-live-crowded
 	entrance-delay-f2-level-0
-	breakdown-f1-level-0)
+	breakdown-f1-level-0
+	breakdown-line-speed-level-0
+	breakdown-line-speed-level-3
+	breakdown-line-speed-level-4
+	breakdown-pass-station-level-0
+	breakdown-stop-approach-level-0
+	cancel-from-b-level-0
+	cancel-from-b-level-4
+	cancel-before-entry-level-0
+	vc-breakdown-hold-level-3
+	vc-breakdown-hold-level-4
+	vc-breakdown-slow-level-3
+	vc-breakdown-slow-level-4
+	vc-signal-failure-level-3
+	vc-signal-failure-level-4
+	vc-split-level-3
+	vc-split-level-4
+	vc-merge-level-3
+	vc-merge-level-4
+	track-closure-level-0
+	track-closure-level-4
+	speed-restriction-level-0
+	breakdown-end-at-b-level-0
+	breakdown-end-repeat-level-0
+	breakdown-end-before-zone-level-0)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}
@@ -178,6 +230,13 @@ foreach(pair IN LISTS EGTRAIN_CHARACTERIZATION_DELAY_PAIRS)
 		WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
 	list(APPEND EGTRAIN_CHARACTERIZATION_TESTS characterization_delay_pair_${pair_incident})
 endforeach()
+
+# The events that the passenger history records for chosen passengers of the passenger cases. No expected file; the
+# sequences are in the test.
+add_test(NAME characterization_passenger_events
+	COMMAND test_characterization --fixture ${EGTRAIN_CHARACTERIZATION_FIXTURE} --passenger-events
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+list(APPEND EGTRAIN_CHARACTERIZATION_TESTS characterization_passenger_events)
 
 # The same scene sequence runs in one process, the first case again at the end,
 # and both runs of it must be identical.

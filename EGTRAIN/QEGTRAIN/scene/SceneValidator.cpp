@@ -627,6 +627,81 @@ void validatePassengerDemand(const SceneModel& scene, const std::unordered_set<s
 			"passengers.json", "demand_slice", "", "demand");
 }
 
+// Warns about the origin-destination pairs of the demand, the demand cells and the journeys without legs, that no service connects
+// with at most simulation_settings.passenger_max_transfers transfers. The check is static: a service takes a passenger from a station
+// where it calls to every later station where it calls, whatever its times and occurrences. The message names the first
+// kNamedPairs pairs in the order in which they first appear and gives the count of all of them.
+void reportUnconnectedDemand(const SceneModel& scene, DiagnosticBuilder& diagnostics) {
+	constexpr std::size_t kNamedPairs = 10;
+	std::vector<std::pair<std::string_view, std::string_view>> pairs;
+	std::set<std::pair<std::string_view, std::string_view>> seen;
+	const auto addPair = [&](const std::string& origin, const std::string& destination) {
+		if (!origin.empty() && !destination.empty() && origin != destination && seen.emplace(origin, destination).second)
+			pairs.emplace_back(origin, destination);
+	};
+	for (const ScenePassenger& passenger : scene.passengers)
+		for (const ScenePassengerJourney& journey : passenger.journeys)
+			if (journey.legs.empty())
+				addPair(journey.originStationId, journey.destinationStationId);
+	for (const ScenePassengerDemandSlice& slice : scene.passengerDemand)
+		for (const ScenePassengerDemandCell& cell : slice.cells)
+			addPair(cell.originStationId, cell.destinationStationId);
+	if (pairs.empty())
+		return;
+	// The calls of each station: the service and the index of the stop.
+	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> calls;
+	for (std::size_t service = 0; service < scene.services.size(); ++service)
+		for (std::size_t stop = 0; stop < scene.services[service].stops.size(); ++stop)
+			calls[scene.services[service].stops[stop].stationId].emplace_back(service, stop);
+	const int rides = std::clamp(scene.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers) + 1;
+	// The stations that each origin reaches, found once per origin, ride by ride.
+	std::unordered_map<std::string_view, std::unordered_set<std::string_view>> reachedFrom;
+	const auto reached = [&](std::string_view origin) -> const std::unordered_set<std::string_view>& {
+		const auto known = reachedFrom.find(origin);
+		if (known != reachedFrom.end())
+			return known->second;
+		std::unordered_set<std::string_view>& stations = reachedFrom[origin];
+		stations.insert(origin);
+		std::vector<std::string_view> frontier{origin};
+		for (int ride = 0; ride < rides && !frontier.empty(); ++ride) {
+			std::vector<std::string_view> next;
+			for (const std::string_view station : frontier) {
+				const auto here = calls.find(station);
+				if (here == calls.end())
+					continue;
+				for (const auto& [service, stop] : here->second) {
+					const std::vector<SceneStop>& stops = scene.services[service].stops;
+					for (std::size_t later = stop + 1; later < stops.size(); ++later)
+						if (stations.insert(stops[later].stationId).second)
+							next.push_back(stops[later].stationId);
+				}
+			}
+			frontier = std::move(next);
+		}
+		return stations;
+	};
+	std::vector<std::string> unconnected;
+	std::size_t count = 0;
+	for (const auto& [origin, destination] : pairs) {
+		if (reached(origin).count(destination) > 0)
+			continue;
+		if (++count <= kNamedPairs)
+			unconnected.push_back(std::string(origin) + " to " + std::string(destination));
+	}
+	if (count == 0)
+		return;
+	std::string message = std::to_string(count) + (count == 1 ? " origin-destination pair" : " origin-destination pairs")
+		+ " of the demand " + (count == 1 ? "has" : "have") + " no service that connects " + (count == 1 ? "it" : "them")
+		+ " within " + std::to_string(rides - 1) + (rides == 2 ? " transfer: " : " transfers: ");
+	for (std::size_t i = 0; i < unconnected.size(); ++i)
+		message += (i == 0 ? "" : ", ") + unconnected[i];
+	if (count > unconnected.size())
+		message += " and " + std::to_string(count - unconnected.size()) + " more";
+	diagnostics.warning("scene.passenger.demand.unconnected", message, "passengers.json", "scene", scene.name, "", "",
+		"Its passengers wait with no train and leave after simulation_settings.passenger_no_route_wait_seconds; add a service "
+		"or raise passenger_max_transfers to connect them");
+}
+
 // Warns once per route and composition that a service uses when an arc of the
 // route is steeper than the composition can brake on as a descent or start on
 // as an ascent. The limits ignore all resistances except the gradient.
@@ -805,6 +880,37 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.passenger_walking_seconds_per_platform", "",
 			"Use a whole number of seconds from 0 to 600");
 	}
+	if (scene.settings.passengerLateThresholdSeconds < 0
+		|| scene.settings.passengerLateThresholdSeconds > kMaxPassengerLateThresholdSeconds) {
+		diagnostics.error("scene.passenger.late_threshold.invalid", "The passenger late threshold must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.passenger_late_threshold_seconds", "",
+			"Use a whole number of seconds from 0 to 3600");
+	}
+	if (scene.settings.connectionHoldMaxSeconds < 0 || scene.settings.connectionHoldMaxSeconds > kMaxConnectionHoldMaxSeconds) {
+		diagnostics.error("scene.connection_hold.invalid", "The longest connection hold must be from 0 to 3600 s", "scene.json",
+			"scene", "", "simulation_settings.connection_hold_max_s", "", "Use a whole number of seconds from 0 to 3600");
+	}
+	if (scene.settings.connectionHoldMinPassengers < 1 || scene.settings.connectionHoldMinPassengers > kMaxConnectionHoldMinPassengers) {
+		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
+			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
+	}
+	if (scene.settings.passengerNoRouteWaitSeconds < 0
+		|| scene.settings.passengerNoRouteWaitSeconds > kMaxPassengerNoRouteWaitSeconds) {
+		diagnostics.error("scene.passenger.no_route_wait.invalid", "The wait of a passenger with no train must be from 0 to 86400 s",
+			"scene.json", "scene", "", "simulation_settings.passenger_no_route_wait_seconds", "",
+			"Use a whole number of seconds from 0 to 86400");
+	}
+	if (scene.settings.passengerDemandArrivals != "even"
+		&& scene.settings.passengerDemandArrivals != "random") {
+		diagnostics.error("scene.passenger.demand_arrivals.invalid",
+			"The demand arrivals setting must be \"even\" or \"random\"", "scene.json",
+			"scene", "", "simulation_settings.passenger_demand_arrivals", "",
+			"Use \"even\" or \"random\"");
+	}
+	if (scene.settings.passengerHistory != "on" && scene.settings.passengerHistory != "off") {
+		diagnostics.error("scene.passenger.history.invalid", "The passenger history setting must be \"on\" or \"off\"", "scene.json", "scene", "",
+			"simulation_settings.passenger_history", "", "Use \"on\" or \"off\"");
+	}
 	if (scene.settings.passengerDwellCoefficients) {
 		const std::vector<double>& coefficients = *scene.settings.passengerDwellCoefficients;
 		const bool valid = coefficients.size() == kPassengerDwellCoefficientCount
@@ -830,6 +936,61 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		diagnostics.error("scene.passenger.dwell.threshold.invalid", "The value of passenger_car_boarding_threshold cannot be negative",
 			"scene.json", "scene", "", "simulation_settings.passenger_car_boarding_threshold", "",
 			"Use a whole number of 0 or more");
+	}
+	// Not a number is outside every range.
+	const auto outside = [](double value, double low, double high) { return !(value >= low && value <= high); };
+	const auto checkWeight = [&](double value, const char* key) {
+		if (outside(value, 0.0, kMaxPassengerTimeWeight)) {
+			diagnostics.error("scene.passenger.route_weight.invalid", std::string("The value of ") + key + " must be from 0 to 10",
+				"scene.json", "scene", "", std::string("simulation_settings.") + key, "", "Use a weight from 0 to 10");
+		}
+	};
+	checkWeight(scene.settings.passengerInVehicleWeight, "passenger_in_vehicle_weight");
+	checkWeight(scene.settings.passengerWaitingWeight, "passenger_waiting_weight");
+	checkWeight(scene.settings.passengerWalkingWeight, "passenger_walking_weight");
+	if (outside(scene.settings.passengerTransferPenaltySeconds, 0.0, kMaxPassengerTransferPenaltySeconds)) {
+		diagnostics.error("scene.passenger.transfer_penalty.invalid", "The passenger transfer penalty must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.passenger_transfer_penalty_seconds", "",
+			"Use a number of seconds from 0 to 3600");
+	}
+	if (outside(scene.settings.passengerCrowdingWeight, kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight)) {
+		diagnostics.error("scene.passenger.crowding_weight.invalid", "The passenger crowding weight must be from 1 to 10",
+			"scene.json", "scene", "", "simulation_settings.passenger_crowding_weight", "", "Use a factor from 1 to 10");
+	}
+	if (outside(scene.settings.virtualCouplingDistanceM, kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM)) {
+		diagnostics.error("scene.virtual_coupling.distance.invalid", "The virtual coupling distance must be from 1 to 500 m",
+			"scene.json", "scene", "", "simulation_settings.virtual_coupling_distance_m", "",
+			"Use a distance from 1 to 500 m");
+	}
+	if (outside(scene.settings.virtualCouplingSpeedToleranceMs, kMinVirtualCouplingSpeedToleranceMs, kMaxVirtualCouplingSpeedToleranceMs)) {
+		diagnostics.error("scene.virtual_coupling.speed_tolerance.invalid",
+			"The virtual coupling speed tolerance must be from 0.01 to 10 m/s", "scene.json", "scene", "",
+			"simulation_settings.virtual_coupling_speed_tolerance_ms", "", "Use a speed difference from 0.01 to 10 m/s");
+	}
+	if (outside(scene.settings.endOfAuthorityMarginM, kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM)) {
+		diagnostics.error("scene.authority.margin.invalid", "The margin of the ends of authority must be from 1 to 500 m",
+			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
+			"Use a margin from 1 to 500 m");
+	}
+	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_min_s", "",
+			"Use a minimum dwell from 0 to 3600 s");
+	}
+	if (outside(scene.settings.dwellControlMaxHoldSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.max_hold.invalid", "The dwell control maximum hold must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_max_hold_s", "",
+			"Use a maximum hold from 0 to 3600 s");
+	}
+	if (outside(scene.settings.dwellControlHeadwayFraction, 0.0, 1.0)) {
+		diagnostics.error("scene.dwell_control.headway_fraction.invalid", "The dwell control headway fraction must be from 0 to 1",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_headway_fraction", "",
+			"Use a fraction from 0 to 1");
+	}
+	if (outside(scene.settings.dwellControlLateThresholdSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
+		diagnostics.error("scene.dwell_control.late_threshold.invalid", "The dwell control late threshold must be from 0 to 3600 s",
+			"scene.json", "scene", "", "simulation_settings.dwell_control_late_threshold_s", "",
+			"Use a late threshold from 0 to 3600 s");
 	}
 
 	const auto errorCount = [&result]() {
@@ -1109,6 +1270,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				station.id, path + ".id", station.id);
 		}
 		rejectFieldSeparators(diagnostics, station.id, "stations.json", "station", path + ".id");
+		if (station.id == kEndAtNextStation)
+			diagnostics.error("scene.id.reserved", "Station ID next is reserved", "stations.json", "station", station.id, path + ".id",
+				station.id, "Rename the station: next names the next station of a train in a breakdown that ends its run");
 		if (!station.id.empty())
 			stations[station.id] = &station;
 		if (station.hasPosition && !std::isfinite(station.positionKm))
@@ -1479,6 +1643,14 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	std::unordered_map<std::string, const SceneService*> services;
 	std::unordered_map<std::string, int> serviceOccurrences;
 	collectIds(scene.services, "services.json", "service", "services", diagnostics, serviceIds);
+	// A misspelt service would leave its trains, and every train that follows them, uncoupled without a word.
+	for (std::size_t index = 0; index < scene.settings.virtualCouplingServices.size(); ++index) {
+		const std::string& id = scene.settings.virtualCouplingServices[index];
+		if (!hasId(serviceIds, id))
+			diagnostics.error("scene.virtual_coupling.service.unknown", "Virtual coupling lists unknown service " + id, "scene.json",
+				"scene", "", "simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]", id,
+				"Add service " + id + " or remove it from the services that couple");
+	}
 	for (std::size_t index = 0; index < scene.services.size(); ++index) {
 		const SceneService& service = scene.services[index];
 		services.emplace(service.id, &service);
@@ -1659,6 +1831,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;
+	std::unordered_set<std::string> measureIds;
 	for (std::size_t scenarioIndex = 0; scenarioIndex < scene.scenarios.size(); ++scenarioIndex) {
 		const SceneScenario& scenario = scene.scenarios[scenarioIndex];
 		const std::string scenarioPath = "scenarios[" + std::to_string(scenarioIndex) + "]";
@@ -1671,6 +1844,15 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			const bool hasOccurrence = incident.hasOccurrence || incident.occurrence != 1;
 			const bool hasReducedSpeed = incident.hasReducedSpeed || incident.reducedSpeedKmh != 0.0;
 			const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+			if (incident.type == IncidentType::SpeedRestriction) {
+				if (!incident.maxSpeedKmh || !std::isfinite(*incident.maxSpeedKmh) || *incident.maxSpeedKmh <= 0.0)
+					diagnostics.error("scene.incident.speed", "A speed restriction needs a maximum speed above 0",
+						"scenarios.json", "incident", incident.id, path + ".max_speed_kmh", "", "Give max_speed_kmh in km/h");
+			} else if (incident.maxSpeedKmh) {
+				diagnostics.error("scene.incident.fields", "Only a speed restriction has a maximum speed",
+					"scenarios.json", "incident", incident.id, path + ".max_speed_kmh", "", "Remove max_speed_kmh");
+			}
+			const bool hasClosureFields = !incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty();
 			if (!incidentIds.insert(incident.id).second)
 				diagnostics.error("scene.id.duplicate", "Duplicate incident ID", "scenarios.json", "incident",
 					incident.id, path + ".id", incident.id);
@@ -1696,6 +1878,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"Signal failure refers to unknown signal or block", "scenarios.json", "incident", incident.id,
 						path + ".target");
 				}
+				if (hasClosureFields)
+					diagnostics.error("scene.incident.fields", "A signal failure cannot have track closure sections or nodes",
+						"scenarios.json", "incident", incident.id, path);
 			} else if (incident.type == IncidentType::TrainBreakdown) {
 				if (!hasId(serviceIds, incident.target))
 					diagnostics.unresolved(incident.target, "Incident " + incident.id, "target",
@@ -1715,21 +1900,126 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					&& (!std::isfinite(incident.reducedSpeedKmh) || incident.reducedSpeedKmh <= 0.0))
 					diagnostics.error("scene.incident.speed", "Reduced speed must be above 0",
 						"scenarios.json", "incident", incident.id, path + ".reduced_speed_kmh");
-				if (!hasReducedSpeed && !hasEnd)
+				const bool endsRun = !incident.endAtStation.empty();
+				if (!hasReducedSpeed && !hasEnd && !endsRun)
 					diagnostics.error("scene.incident.window", "A breakdown without a reduced speed needs an end time",
-						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+						"scenarios.json", "incident", incident.id, path + ".end_seconds", "",
+						"Give it an end time, a reduced speed or a station where the train ends its run");
+				if (endsRun && incident.terminateAtDestination)
+					diagnostics.error("scene.incident.fields", "A breakdown cannot end the run of the train both at a station and at its destination",
+						"scenarios.json", "incident", incident.id, path + ".end_at_station", incident.endAtStation,
+						"Remove end_at_station or terminate_at_destination");
+				if (endsRun && incident.endAtStation != kEndAtNextStation) {
+					const auto service = services.find(incident.target);
+					if (!hasId(stationIds, incident.endAtStation))
+						diagnostics.unresolved(incident.endAtStation, "Incident " + incident.id, "end_at_station",
+							"Breakdown ends the run at an unknown station", "scenarios.json", "incident", incident.id,
+							path + ".end_at_station");
+					else if (service != services.end()
+						&& std::none_of(service->second->stops.begin(), service->second->stops.end(),
+							[&incident](const SceneStop& stop) { return stop.stationId == incident.endAtStation; }))
+						diagnostics.error("scene.incident.station", "Breakdown station is not a stop of the service", "scenarios.json",
+							"incident", incident.id, path + ".end_at_station", incident.endAtStation,
+							"Choose a stop of the service, or next for the next station where the train calls");
+				}
+				if (hasClosureFields)
+					diagnostics.error("scene.incident.fields", "A train breakdown cannot have track closure sections or nodes",
+						"scenarios.json", "incident", incident.id, path);
+			} else if (isTrackIncident(incident.type)) {
+				const bool closure = incident.type == IncidentType::TrackClosure;
+				const std::string kind = closure ? "Track closure" : "Speed restriction";
+				if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+					|| !incident.endAtStation.empty())
+					diagnostics.error("scene.incident.fields",
+						"A " + std::string(closure ? "track closure" : "speed restriction") + " cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
+						"scenarios.json", "incident", incident.id, path);
+				const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, incident);
+				switch (resolution.status) {
+					case SceneTrackClosureStatus::Resolved:
+						break;
+					case SceneTrackClosureStatus::Empty:
+						diagnostics.error("scene.incident.sections.empty",
+							kind + " must name at least one section or two nodes",
+							"scenarios.json", "incident", incident.id, path + ".sections", "",
+							"Add one or more sections, or choose From node and To node");
+						break;
+					case SceneTrackClosureStatus::MixedScope:
+						diagnostics.error("scene.incident.fields",
+							kind + " cannot have both sections and nodes",
+							"scenarios.json", "incident", incident.id, path, "",
+							"Use either sections or from_node and to_node");
+						break;
+					case SceneTrackClosureStatus::UnknownSection:
+						diagnostics.error("scene.ref.unresolved",
+							kind + " refers to unknown section",
+							"scenarios.json", "incident", incident.id,
+							path + ".sections[" + std::to_string(resolution.failedIndex) + "]",
+							resolution.failedReference, "Choose an existing section");
+						break;
+					case SceneTrackClosureStatus::AmbiguousSection:
+						diagnostics.error("scene.ref.ambiguous",
+							kind + " section reference matches more than one section",
+							"scenarios.json", "incident", incident.id,
+							path + ".sections[" + std::to_string(resolution.failedIndex) + "]",
+							resolution.failedReference, "Use the full runtime section ID");
+						break;
+					case SceneTrackClosureStatus::UnknownFromNode:
+						diagnostics.unresolved(incident.fromNodeId, "Incident " + incident.id, "start node",
+							kind + " refers to unknown start node", "scenarios.json", "incident", incident.id,
+							path + ".from_node");
+						break;
+					case SceneTrackClosureStatus::UnknownToNode:
+						diagnostics.unresolved(incident.toNodeId, "Incident " + incident.id, "end node",
+							kind + " refers to unknown end node", "scenarios.json", "incident", incident.id,
+							path + ".to_node");
+						break;
+					case SceneTrackClosureStatus::SameNode:
+						diagnostics.error("scene.incident.path.missing",
+							kind + " start and end nodes must differ",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose two different nodes");
+						break;
+					case SceneTrackClosureStatus::MissingPath:
+						diagnostics.error("scene.incident.path.missing",
+							"No directed track path connects the start and end nodes of the " + std::string(closure ? "closure" : "speed restriction"),
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose two nodes along one connected track path, or list the sections directly");
+						break;
+					case SceneTrackClosureStatus::AmbiguousPath:
+						diagnostics.error("scene.incident.path.ambiguous",
+							"More than one track path connects the start and end nodes of the " + std::string(closure ? "closure" : "speed restriction"),
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Choose closer nodes on one track, or list the sections directly");
+						break;
+					case SceneTrackClosureStatus::NoSectionsOnPath:
+						diagnostics.error("scene.incident.sections.empty",
+							"The track between the start and end nodes covers no block section",
+							"scenarios.json", "incident", incident.id, path + ".to_node", incident.toNodeId,
+							"Add blocks covering the track or choose other nodes");
+						break;
+				}
 			}
 			if (!std::isfinite(incident.startSeconds) || incident.startSeconds < 0.0)
 				diagnostics.error("scene.incident.window", "Incident start must be 0 or more",
 					"scenarios.json", "incident", incident.id, path + ".start_seconds");
 			if (incident.type == IncidentType::SignalFailure) {
-				if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination)
-					diagnostics.error("scene.incident.fields", "A signal failure cannot have an occurrence, a reduced speed or a stop at the destination",
+				if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination || !incident.endAtStation.empty())
+					diagnostics.error("scene.incident.fields", "A signal failure cannot have an occurrence, a reduced speed or an end of the run of a train",
 						"scenarios.json", "incident", incident.id, path);
 				if (!hasEnd || !std::isfinite(incident.endSeconds)
 					|| incident.endSeconds <= incident.startSeconds)
 					diagnostics.error("scene.incident.window", "Signal failure needs an end after its start",
 						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+			} else if (isTrackIncident(incident.type)) {
+				if (!hasEnd || !std::isfinite(incident.endSeconds)
+					|| incident.endSeconds <= incident.startSeconds)
+					diagnostics.error("scene.incident.window",
+						std::string(incident.type == IncidentType::TrackClosure ? "Track closure" : "Speed restriction") + " needs an end after its start",
+						"scenarios.json", "incident", incident.id, path + ".end_seconds");
+				if (incident.type == IncidentType::SpeedRestriction && scene.settings.hasDuration && std::isfinite(scene.settings.durationSeconds)
+					&& incident.startSeconds >= scene.settings.durationSeconds)
+					diagnostics.error("scene.incident.window", "Speed restriction does not start before the end of the run",
+						"scenarios.json", "incident", incident.id, path + ".start_seconds", "", "Use a start before the duration of the run");
 			} else if (hasEnd && (!std::isfinite(incident.endSeconds) || incident.endSeconds <= incident.startSeconds)) {
 				diagnostics.error("scene.incident.window", "Incident end must be after its start",
 					"scenarios.json", "incident", incident.id, path + ".end_seconds");
@@ -1800,6 +2090,48 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					occurrenceValues.emplace(delay.occurrence, delay.delaySeconds);
 				}
 			}
+		}
+		for (std::size_t measureIndex = 0; measureIndex < scenario.measures.size(); ++measureIndex) {
+			const SceneMeasure& measure = scenario.measures[measureIndex];
+			const std::string path = scenarioPath + ".measures[" + std::to_string(measureIndex) + "]";
+			const std::string entry = "Measure " + measure.id;
+			if (!measureIds.insert(measure.id).second)
+				diagnostics.error("scene.id.duplicate", "Duplicate measure ID", "scenarios.json", "measure", measure.id,
+					path + ".id", measure.id);
+			const auto service = services.find(measure.serviceId);
+			if (service == services.end())
+				diagnostics.unresolved(measure.serviceId, entry, "service", "Measure refers to unknown service", "scenarios.json",
+					"measure", measure.id, path + ".service");
+			if (measure.hasOccurrence || measure.occurrence != 1) {
+				if (measure.occurrence <= 0)
+					diagnostics.error("scene.occurrence.invalid", "Measure occurrence must be positive", "scenarios.json", "measure",
+						measure.id, path + ".occurrence");
+				else if (service != services.end() && measure.occurrence > serviceOccurrences[measure.serviceId])
+					diagnostics.error("scene.occurrence.invalid", "Measure refers to an occurrence that the service does not have",
+						"scenarios.json", "measure", measure.id, path + ".occurrence",
+						measure.serviceId + "-" + std::to_string(measure.occurrence), "Choose an occurrence of the service");
+			}
+			if (!measure.fromStationId.empty()) {
+				if (!hasId(stationIds, measure.fromStationId)) {
+					diagnostics.unresolved(measure.fromStationId, entry, "station", "Measure refers to unknown station",
+						"scenarios.json", "measure", measure.id, path + ".from_station");
+				} else if (service != services.end()
+					&& std::none_of(service->second->stops.begin(), service->second->stops.end(),
+						[&measure](const SceneStop& stop) { return stop.stationId == measure.fromStationId; })) {
+					diagnostics.error("scene.measure.station", "Measure station is not a stop of the service", "scenarios.json",
+						"measure", measure.id, path + ".from_station", measure.fromStationId, "Choose a stop of the service");
+				}
+			}
+			if (measure.type != MeasureType::CancelService)
+				diagnostics.error("scene.measure.type", std::string("A scenario cannot hold the measure type ") + measureTypeName(measure.type),
+					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service");
+			if (!std::isfinite(measure.timeSeconds) || measure.timeSeconds < 0.0)
+				diagnostics.error("scene.measure.time", "Measure time must be 0 or more", "scenarios.json", "measure", measure.id,
+					path + ".time_seconds");
+			else if (scene.settings.hasDuration && std::isfinite(scene.settings.durationSeconds)
+				&& measure.timeSeconds >= scene.settings.durationSeconds)
+				diagnostics.error("scene.measure.time", "Measure time is not before the end of the run", "scenarios.json", "measure",
+					measure.id, path + ".time_seconds", "", "Use a time before the duration of the run");
 		}
 	}
 	if (!scene.defaultScenarioId.empty() && !hasId(scenarioIds, scene.defaultScenarioId))
@@ -1940,6 +2272,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	}
 
 	validatePassengerDemand(scene, stationIds, effectiveDurationSeconds, diagnostics);
+	reportUnconnectedDemand(scene, diagnostics);
 
 	if (infrastructureUsableForRuntimeChecks)
 		reportSteepRouteGradients(scene, sectionInventory, diagnostics);

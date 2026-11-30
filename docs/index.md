@@ -66,6 +66,9 @@ development/documentation-decision
 development/readable-ids-decision
 architecture/source-layout
 architecture/scene-model
+architecture/single-track-locking
+architecture/virtual-coupling
+architecture/railml-import
 architecture/scene-editor-flow
 architecture/external-sharing
 development/live-sharing
@@ -90,6 +93,7 @@ development/windows-installer
 releases/1.1.0
 releases/1.1.1
 releases/1.1.2
+releases/1.2.0
 ```
 
 Each of these pages records one conversion, comparison, rehearsal, check or study. They are not guides for the current release.

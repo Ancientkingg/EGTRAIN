@@ -26,11 +26,13 @@
 #include "graphics/items/NodeItem.h"
 #include "graphics/items/PassengerItem.h"
 #include "graphics/items/PlatformItem.h"
+#include "graphics/items/SelectionCueItem.h"
 #include "graphics/items/StationCalloutItem.h"
 #include "graphics/items/SignalItem.h"
 #include "graphics/items/StationNodeItem.h"
 #include "graphics/items/StationOverlayItem.h"
 #include "graphics/items/TrackLineItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 #include "graphics/items/TrainBadgeItem.h"
 #include "graphics/items/TrainBodyItem.h"
 #include "graphics/items/TrainItemGroup.h"
@@ -85,6 +87,7 @@
 #include <cstdlib>
 #include <limits>
 #include <optional>
+#include <set>
 #include <string_view>
 #include <tuple>
 #include <unordered_map>
@@ -158,22 +161,26 @@ std::string platformWords(const std::string& platformId) {
 	return (parts.station.empty() ? std::string() : parts.station + ", ") + "platform " + parts.platform;
 }
 
-// The most destinations that the card of a station gives a bar.
-constexpr int kCalloutDestinations = 4;
+} // namespace
 
-// What the card of a station shows at this snapshot: the passengers waiting at its platforms by their final destination,
-// and the latest calls of trains.
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot) {
 	StationCalloutContent content;
 	content.title = StationOverlayItem::displayName(station);
 	int waiting = 0;
+	int held = 0;
+	PassengerWait::Counts groups{};
 	QStringList capacities;
 	QStringList platformNames;
 	std::map<std::string, int> byDestination;
+	// A platform bound to several stop nodes has a state for each with the same passengers; the first stands for the platform.
+	std::set<std::string> counted;
 	for (const GuiPlatformState& platform : snapshot.platforms) {
-		if (platform.stationId != station)
+		if (platform.stationId != station || !counted.insert(platform.platformId).second)
 			continue;
 		waiting += platform.passengerCount;
+		held += platform.heldCount;
+		for (std::size_t i = 0; i < groups.size(); ++i)
+			groups[i] += platform.waitingGroups[i];
 		if (platform.maxVolume > 0) {
 			capacities << QString::number(platform.maxVolume);
 			platformNames << platformShortName(platform.platformId);
@@ -187,21 +194,30 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	else if (capacities.size() > 1)
 		subtitle += QStringLiteral(" · capacity ") + capacities.join(QStringLiteral(" · "));
 	content.subtitle = subtitle;
+	if (held > 0)
+		content.held = QStringLiteral("%1 held at the entrance").arg(held);
+	// in the order of PassengerWait::Group
+	const char* const groupNames[] = {"first plan", "left behind", "missed train", "new route", "no service"};
+	for (std::size_t i = 0; i < groups.size(); ++i)
+		if (groups[i] > 0)
+			content.waitingGroups << QStringLiteral("%1 %2").arg(groups[i]).arg(QLatin1String(groupNames[i]));
+	const auto found = std::find_if(snapshot.stationPlanTotals.begin(), snapshot.stationPlanTotals.end(),
+		[&station](const GuiStationPlanTotals& value) { return value.station == station; });
+	if (found != snapshot.stationPlanTotals.end()) {
+		const StationPlanTotals& totals = found->totals;
+		content.totals = {QStringLiteral("%1 left behind").arg(totals.leftBehind),
+			(totals.missedConnections == 1 ? QStringLiteral("%1 connection missed") : QStringLiteral("%1 connections missed")).arg(totals.missedConnections),
+			QStringLiteral("%1 planned again").arg(totals.replanned)};
+	}
 
-	content.nobodyWaiting = waiting <= 0;
+	content.nobodyWaiting = waiting <= 0 && held <= 0;
 	if (!content.nobodyWaiting && !byDestination.empty()) {
 		content.destinationHeader = true;
 		std::vector<std::pair<std::string, int>> ranked(byDestination.begin(), byDestination.end());
 		// the map is in the order of the names, which the stable sort keeps among equal counts
 		std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
-		for (std::size_t i = 0; i < ranked.size(); ++i) {
-			if (static_cast<int>(i) < kCalloutDestinations)
-				content.destinations.push_back({StationOverlayItem::displayName(ranked[i].first), ranked[i].second});
-			else {
-				++content.moreStations;
-				content.moreCount += ranked[i].second;
-			}
-		}
+		for (const auto& entry : ranked)
+			content.destinations.push_back({StationOverlayItem::displayName(entry.first), entry.second});
 	}
 
 	const auto cell = [](const GuiStationCall& call, int value) { return call.counted ? QString::number(value) : QStringLiteral("-"); };
@@ -221,6 +237,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	return content;
 }
 
+namespace {
 // The scene y of the top of the part of the scene that the view shows; minus infinity without a view.
 qreal visibleTop(const QGraphicsView* view) {
 	return view ? view->mapToScene(view->viewport()->rect()).boundingRect().top() : -std::numeric_limits<qreal>::infinity();
@@ -302,9 +319,18 @@ bool hasPlatformBar(const std::string& stationName, const std::string& platformI
 	return hasPlatformId(platformId) && stationName.find("virtual") == std::string::npos;
 }
 
-// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)".
-QString platformCounterText(int waiting, int capacity) {
-	return QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
+// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
+// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
+// when some of those on the platform have no train to their destination.
+QString platformCounterText(int waiting, int capacity, int held, int noService) {
+	const QString text = held > 0 ? QStringLiteral("%1 waiting, %2 held at the entrance (capacity %3)").arg(waiting).arg(held).arg(capacity)
+								  : QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
+	return noService > 0 ? text + QStringLiteral(", %1 with no service").arg(noService) : text;
+}
+
+// The compact count shown above a platform gauge bar: waiting count, plus "+N" when N passengers are held at the entrance.
+QString platformGaugeCountText(int waiting, int held) {
+	return held > 0 ? QStringLiteral("%1 +%2").arg(waiting).arg(held) : QString::number(waiting);
 }
 
 // The font of the count of the passengers on a platform, which the view shows at this size whatever the zoom.
@@ -575,7 +601,8 @@ NetworkPresenter::NetworkPresenter(QGraphicsScene* scene, NetworkView* view)
 #endif
 	});
 	for (const PlatformCrowding crowding : {PlatformCrowding::Normal, PlatformCrowding::Busy, PlatformCrowding::Over})
-		m_passengerFigures[static_cast<std::size_t>(crowding)] = PassengerItem::figure(crowding);
+		for (const auto group : {PassengerWait::FirstPlan, PassengerWait::LeftBehind, PassengerWait::MissedTrain, PassengerWait::NewRoute, PassengerWait::NoService})
+			m_passengerFigures[static_cast<std::size_t>(crowding)][group] = PassengerItem::figure(crowding, group);
 }
 
 NetworkPresenter::~NetworkPresenter() {
@@ -626,11 +653,23 @@ void NetworkPresenter::clear() {
 	m_platformsStale = false;
 	trainPaxInfoItem = nullptr;
 	trainPaxItem = nullptr;
+	if (paxIconInfoItem && m_passengerJourneyClosed)
+		m_passengerJourneyClosed();
 	paxIconInfoItem = nullptr;
 	paxIconItem = nullptr;
+	m_passengerMark = nullptr;
+	m_passengerMarkCasing = nullptr;
+	// The marked passenger belongs to the canvas that goes; the next one marks nobody until it is asked to.
+	m_markedPassenger.clear();
+	m_markedStation.clear();
+	m_markedPlatform.clear();
 	effect = nullptr;
 	m_selectionMark = nullptr;
 	m_runSectionMark = nullptr;
+	m_trackOverlaysByStyle.clear();
+	m_activeClosureIds.clear();
+	m_selectedClosureOverlay = nullptr;
+	m_selectedClosureMarker = nullptr;
 	m_runSections.reset();
 	m_previewNodeItems.clear();
 	m_previewPlatformBars.clear();
@@ -656,8 +695,8 @@ void NetworkPresenter::restorePreviewFit(const PreviewFit& fit) {
 bool NetworkPresenter::hasContent() const {
 	return !allTrains.isEmpty() || !allArcs.isEmpty() || !allSignals.isEmpty() || !allPlatforms.isEmpty()
 		|| !m_stationOverlays.isEmpty() || !m_stationDecorations.isEmpty() || !m_signalDecorations.isEmpty()
-		|| !m_vcMessageItems.isEmpty() || trainsMoving() || !m_tracksBySectionId.empty()
-		|| !m_tracksByOccupiedArc.empty() || !m_activeTrackItems.empty();
+		|| !m_vcMessageItems.isEmpty() || hasTrackOverlays() || trainsMoving()
+		|| !m_tracksBySectionId.empty() || !m_tracksByOccupiedArc.empty() || !m_activeTrackItems.empty();
 }
 
 void NetworkPresenter::setStationLayerVisible(bool visible) {
@@ -733,6 +772,8 @@ void NetworkPresenter::setPassengerLayerVisible(bool visible) {
 		trainPaxInfoItem->setVisible(visible);
 	if (!visible)
 		closeStationCallouts();
+	// The mark of a followed passenger goes and comes back with the layer.
+	updatePassengerMark();
 }
 
 void NetworkPresenter::updateViewOverlays(const std::function<bool(const StationOverlayItem*)>& selected,
@@ -765,6 +806,15 @@ void NetworkPresenter::updateViewOverlays(const std::function<bool(const Station
 	}
 	if (m_runSectionMark)
 		m_runSectionMark->setViewScale(viewScale);
+	for (auto& [style, group] : m_trackOverlaysByStyle) {
+		(void)style;
+		for (TrackOverlayItem* overlay : std::as_const(group.bands))
+			if (overlay)
+				overlay->setViewScale(viewScale);
+	}
+	if (m_selectedClosureOverlay)
+		m_selectedClosureOverlay->setViewScale(viewScale);
+	updatePassengerMark();
 	for (TrainItemGroup* train : std::as_const(allTrains))
 		if (train)
 			train->applyViewScale(viewScale);
@@ -812,6 +862,69 @@ void NetworkPresenter::setHighlight(QGraphicsItem* item) {
 		effect = new HighlightEffect(Qt::blue, 1);
 	}
 	item->setGraphicsEffect(effect);
+}
+
+std::optional<QPointF> NetworkPresenter::markPassenger(const std::string& id, const std::string& station, const std::string& platform) {
+	m_markedPassenger = id;
+	m_markedStation = station;
+	m_markedPlatform = platform;
+	return updatePassengerMark();
+}
+
+std::optional<QPointF> NetworkPresenter::updatePassengerMark() {
+	// The figure of the passenger on its platform while the figures show, else the bar of the platform, else the mark of the
+	// station, which keeps its size on the screen.
+	std::optional<QRectF> target;
+	if (!m_markedPassenger.empty() && m_scene && m_view && m_passengerLayerVisible) {
+		const auto platforms = m_platformsById.find({m_markedStation, m_markedPlatform});
+		if (platforms != m_platformsById.end())
+			for (const PlatformItem* platform : platforms->second) {
+				for (const PassengerItem* figure : platform->passengerIcons)
+					if (figure->passengerId == m_markedPassenger && figure->isVisible())
+						target = figure->sceneBoundingRect();
+				if (!target && platform->isVisible())
+					target = platform->sceneBoundingRect();
+			}
+		if (!target)
+			if (const StationOverlayItem* overlay = stationOverlay(m_markedStation, true))
+				target = QRectF(overlay->stableAnchor(), QSizeF());
+	}
+	if (!target) {
+		if (m_passengerMark)
+			m_passengerMark->setVisible(false);
+		return std::nullopt;
+	}
+	if (!m_passengerMark) {
+		// a ring with a dark casing on both sides, as the selection cue draws it
+		QPen ring(kSelectionCueColor, SelectionCueItem::RingPixels);
+		ring.setCosmetic(true);
+		QPen casing(QColor(0x0b, 0x24, 0x30), SelectionCueItem::RingPixels + 2.0 * SelectionCueItem::CasingPixels);
+		casing.setCosmetic(true);
+		m_passengerMark = new QGraphicsPathItem;
+		m_passengerMark->setPen(ring);
+		m_passengerMark->setZValue(StationCalloutItem::CardZValue - 0.1);
+		m_passengerMark->setAcceptedMouseButtons(Qt::NoButton);
+		m_passengerMarkCasing = new QGraphicsPathItem(m_passengerMark);
+		m_passengerMarkCasing->setPen(casing);
+		m_passengerMarkCasing->setFlag(QGraphicsItem::ItemStacksBehindParent);
+		m_passengerMarkCasing->setAcceptedMouseButtons(Qt::NoButton);
+		m_scene->addItem(m_passengerMark);
+	}
+	const qreal scale = std::max(std::abs(m_view->transform().m11()), 1e-9);
+	const qreal padding = SelectionCueItem::PaddingPixels / scale;
+	const qreal minimum = SelectionCueItem::MinPixels / scale;
+	QRectF ring = target->adjusted(-padding, -padding, padding, padding);
+	if (ring.width() < minimum)
+		ring.adjust(-(minimum - ring.width()) / 2.0, 0.0, (minimum - ring.width()) / 2.0, 0.0);
+	if (ring.height() < minimum)
+		ring.adjust(0.0, -(minimum - ring.height()) / 2.0, 0.0, (minimum - ring.height()) / 2.0);
+	QPainterPath path;
+	const qreal radius = std::min(ring.width(), ring.height()) / 2.0;
+	path.addRoundedRect(ring, radius, radius);
+	m_passengerMark->setPath(path);
+	m_passengerMarkCasing->setPath(path);
+	m_passengerMark->setVisible(true);
+	return ring.center();
 }
 
 void NetworkPresenter::clearHighlight() {
@@ -1410,6 +1523,244 @@ void NetworkPresenter::markRunSections(const QStringList& sectionIds, const QStr
 	m_runSectionMark->setEmphasis(emphasis);
 }
 
+namespace {
+
+bool parseBaseTimeSeconds(const std::string& hhmmss, long long& outSeconds) {
+	if (hhmmss.size() != 8 || hhmmss[2] != ':' || hhmmss[5] != ':')
+		return false;
+	for (const std::size_t idx : {std::size_t(0), std::size_t(1), std::size_t(3), std::size_t(4), std::size_t(6), std::size_t(7)})
+		if (hhmmss[idx] < '0' || hhmmss[idx] > '9')
+			return false;
+	const int hours = (hhmmss[0] - '0') * 10 + (hhmmss[1] - '0');
+	const int minutes = (hhmmss[3] - '0') * 10 + (hhmmss[4] - '0');
+	const int seconds = (hhmmss[6] - '0') * 10 + (hhmmss[7] - '0');
+	if (hours < 0 || hours > 23 || minutes < 0 || minutes > 59 || seconds < 0 || seconds > 59)
+		return false;
+	outSeconds = static_cast<long long>(hours) * 3600 + static_cast<long long>(minutes) * 60 + static_cast<long long>(seconds);
+	return true;
+}
+
+QString formatClockShort(long long simSeconds, long long baseSeconds) {
+	const std::string full = formatSimTime(simSeconds, baseSeconds);
+	if (full.size() == 8 && full.compare(5, 3, ":00") == 0)
+		return QString::fromStdString(full.substr(0, 5));
+	return QString::fromStdString(full);
+}
+
+// A period such as "09:00 to 11:30" on the clock of baseTime ("HH:MM:SS"), or in seconds when baseTime is absent or invalid.
+QString periodText(const std::string& baseTime, double startSeconds, double endSeconds) {
+	long long baseSeconds = 0;
+	if (std::isfinite(startSeconds) && std::isfinite(endSeconds) && parseBaseTimeSeconds(baseTime, baseSeconds)) {
+		const auto startRounded = static_cast<long long>(std::llround(startSeconds));
+		const auto endRounded = static_cast<long long>(std::llround(endSeconds));
+		return QStringLiteral("%1 to %2").arg(formatClockShort(startRounded, baseSeconds), formatClockShort(endRounded, baseSeconds));
+	}
+	return QStringLiteral("%1 s to %2 s").arg(QString::number(startSeconds, 'g', 12), QString::number(endSeconds, 'g', 12));
+}
+} // namespace
+
+QString NetworkPresenter::formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds) {
+	return QStringLiteral("Closed ") + periodText(baseTime, startSeconds, endSeconds);
+}
+
+QString NetworkPresenter::formatSpeedRestrictionLabel(double maxSpeedKmh) {
+	return QStringLiteral("%1 km/h").arg(QString::number(maxSpeedKmh, 'g', 12));
+}
+
+QString NetworkPresenter::formatTrackClosureToolTip(const std::string& id, const std::vector<std::string>& sectionIds,
+	const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds, std::optional<double> maxSpeedKmh) {
+	const bool restriction = maxSpeedKmh.has_value();
+	const QString kind = restriction ? QStringLiteral("Speed restriction") : QStringLiteral("Track closure");
+	QStringList lines;
+	lines << (id.empty() ? kind : QStringLiteral("%1 %2").arg(kind, QString::fromStdString(id)));
+	lines << (restriction ? QStringLiteral("%1 from %2").arg(formatSpeedRestrictionLabel(maxSpeedKmh.value_or(0.0)), periodText(baseTime, startSeconds, endSeconds))
+						  : formatTrackClosurePeriod(baseTime, startSeconds, endSeconds));
+	QStringList shownSections;
+	std::set<std::string> seen;
+	for (const std::string& sectionId : sectionIds) {
+		if (sectionId.empty() || !seen.insert(sectionId).second)
+			continue;
+		shownSections << QString::fromStdString(labels.label(sectionId));
+	}
+	if (!shownSections.isEmpty())
+		lines << QStringLiteral("Sections: %1").arg(shownSections.join(QStringLiteral(", ")));
+	return lines.join(QLatin1Char('\n'));
+}
+
+QList<QPolygonF> NetworkPresenter::resolveSectionCourses(const std::vector<std::string>& sections,
+	const SceneSectionInventory* inventory) const {
+	QList<QPolygonF> courses;
+	const SceneSectionInventory* inv = inventory ? inventory : m_runSections.get();
+	if (!m_cachedTrackPreview.lines.empty() && inv) {
+		for (const std::string& ref : sections) {
+			for (const QPolygonF& course : referenceCourses(m_cachedTrackPreview, *inv, ref))
+				if (course.size() >= 2)
+					courses.append(course);
+		}
+	}
+	if (!courses.isEmpty() || m_tracksBySectionId.empty())
+		return courses;
+	for (const std::string& ref : sections) {
+		std::string key = ref;
+		if (m_tracksBySectionId.find(key) == m_tracksBySectionId.end() && inv) {
+			if (const SceneSectionDescriptor* resolved = inv->resolve(ref))
+				key = resolved->id;
+		}
+		const auto found = m_tracksBySectionId.find(key);
+		if (found == m_tracksBySectionId.end())
+			continue;
+		for (const TrackLineItem* item : found->second) {
+			if (!item)
+				continue;
+			const QLineF seg = item->line();
+			QPolygonF line;
+			line << seg.p1() << seg.p2();
+			courses.append(line);
+		}
+	}
+	return courses;
+}
+
+TrackOverlayItem* NetworkPresenter::drawSectionOverlay(const std::vector<std::string>& sections, TrackOverlayStyle style,
+	const QString& label, const QString& toolTip, const SceneSectionInventory* inventory) {
+	if (!m_scene || sections.empty())
+		return nullptr;
+	const QList<QPolygonF> courses = resolveSectionCourses(sections, inventory);
+	if (courses.isEmpty())
+		return nullptr;
+	const QString tip = toolTip.isEmpty() ? label : toolTip;
+	auto* band = new TrackOverlayItem(style, label, tip);
+	if (m_view)
+		band->setViewScale(std::abs(m_view->transform().m11()));
+	band->setStretches(courses);
+	if (band->isEmpty()) {
+		delete band;
+		return nullptr;
+	}
+	m_scene->addItem(band);
+	TrackOverlayGroup& group = m_trackOverlaysByStyle[style];
+	group.bands.push_back(band);
+	QPointF mid;
+	if (band->midpoint(&mid)) {
+		auto* marker = new TrackOverlayMarkerItem(style, label, tip, mid);
+		m_scene->addItem(marker);
+		group.markers.push_back(marker);
+	}
+	return band;
+}
+
+void NetworkPresenter::clearTrackOverlays(TrackOverlayStyle style) {
+	const auto found = m_trackOverlaysByStyle.find(style);
+	if (found != m_trackOverlaysByStyle.end()) {
+		for (TrackOverlayItem* band : std::as_const(found->second.bands))
+			delete band;
+		for (TrackOverlayMarkerItem* marker : std::as_const(found->second.markers))
+			delete marker;
+		m_trackOverlaysByStyle.erase(found);
+	}
+	m_activeClosureIds.clear();
+}
+
+void NetworkPresenter::setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure) {
+	clearSelectedClosureOverlay();
+	if (!m_scene || !m_previewShown || !closure || !isTrackIncident(closure->type))
+		return;
+	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
+	const SceneTrackClosureResolution resolved = resolveClosedTrackSections(sceneModel, inventory, *closure);
+	const std::vector<std::string>& refs = resolved.status == SceneTrackClosureStatus::Resolved
+		? resolved.sectionIds
+		: closure->sections;
+	if (refs.empty())
+		return;
+	const QList<QPolygonF> courses = resolveSectionCourses(refs, &inventory);
+	if (courses.isEmpty())
+		return;
+	const bool restriction = closure->type == IncidentType::SpeedRestriction;
+	const std::optional<double> maxSpeedKmh = restriction ? std::optional<double>(closure->maxSpeedKmh.value_or(0.0)) : std::nullopt;
+	const TrackOverlayStyle style = restriction ? TrackOverlayStyle::SpeedRestriction : TrackOverlayStyle::TrackClosure;
+	const QString period = restriction ? formatSpeedRestrictionLabel(maxSpeedKmh.value_or(0.0))
+									   : formatTrackClosurePeriod(sceneModel.baseTime, closure->startSeconds, closure->endSeconds);
+	const QString tip = formatTrackClosureToolTip(closure->id, refs, sceneSectionLabels(inventory), sceneModel.baseTime, closure->startSeconds,
+		closure->endSeconds, maxSpeedKmh);
+	auto* band = new TrackOverlayItem(style, period, tip);
+	if (m_view)
+		band->setViewScale(std::abs(m_view->transform().m11()));
+	band->setStretches(courses);
+	if (band->isEmpty()) {
+		delete band;
+		return;
+	}
+	m_scene->addItem(band);
+	m_selectedClosureOverlay = band;
+	QPointF mid;
+	if (band->midpoint(&mid)) {
+		auto* marker = new TrackOverlayMarkerItem(style, period, tip, mid);
+		m_scene->addItem(marker);
+		m_selectedClosureMarker = marker;
+	}
+}
+
+void NetworkPresenter::clearSelectedClosureOverlay() {
+	delete m_selectedClosureOverlay;
+	m_selectedClosureOverlay = nullptr;
+	delete m_selectedClosureMarker;
+	m_selectedClosureMarker = nullptr;
+}
+
+bool NetworkPresenter::hasTrackOverlays() const {
+	if (m_selectedClosureOverlay != nullptr)
+		return true;
+	return std::any_of(m_trackOverlaysByStyle.cbegin(), m_trackOverlaysByStyle.cend(),
+		[](const auto& entry) { return !entry.second.bands.isEmpty(); });
+}
+
+bool NetworkPresenter::hasTrackOverlay(TrackOverlayStyle style) const {
+	if (m_selectedClosureOverlay && style == m_selectedClosureOverlay->overlayStyle())
+		return true;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found != m_trackOverlaysByStyle.end() && !found->second.bands.isEmpty();
+}
+
+const QList<TrackOverlayItem*>& NetworkPresenter::trackOverlays(TrackOverlayStyle style) const {
+	static const QList<TrackOverlayItem*> empty;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found == m_trackOverlaysByStyle.end() ? empty : found->second.bands;
+}
+
+const QList<TrackOverlayMarkerItem*>& NetworkPresenter::trackOverlayMarkers(TrackOverlayStyle style) const {
+	static const QList<TrackOverlayMarkerItem*> empty;
+	const auto found = m_trackOverlaysByStyle.find(style);
+	return found == m_trackOverlaysByStyle.end() ? empty : found->second.markers;
+}
+
+void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot) {
+	std::vector<std::string> nextIds;
+	nextIds.reserve(snapshot.trackClosures.size());
+	for (const GuiTrackClosure& closure : snapshot.trackClosures)
+		nextIds.push_back(closure.id);
+	if (nextIds == m_activeClosureIds)
+		return;
+	const bool hadClosures = hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	const bool hadRestrictions = hasTrackOverlay(TrackOverlayStyle::SpeedRestriction);
+	clearTrackOverlays(TrackOverlayStyle::SpeedRestriction);
+	clearTrackOverlays(TrackOverlayStyle::TrackClosure);
+	m_activeClosureIds = std::move(nextIds);
+	const SceneSectionLabels labels = m_runSections ? sceneSectionLabels(*m_runSections) : SceneSectionLabels();
+	const std::string baseTime = m_runModel ? m_runModel->baseTime : std::string();
+	for (const GuiTrackClosure& closure : snapshot.trackClosures) {
+		const bool restriction = closure.maxSpeedKmh > 0.0;
+		const QString label = restriction ? formatSpeedRestrictionLabel(closure.maxSpeedKmh)
+										  : formatTrackClosurePeriod(baseTime, closure.startSeconds, closure.endSeconds);
+		const QString tip = formatTrackClosureToolTip(closure.id, closure.sections, labels,
+			baseTime, closure.startSeconds, closure.endSeconds, restriction ? std::optional<double>(closure.maxSpeedKmh) : std::nullopt);
+		drawSectionOverlay(closure.sections, restriction ? TrackOverlayStyle::SpeedRestriction : TrackOverlayStyle::TrackClosure, label, tip,
+			m_runSections.get());
+	}
+	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures
+		|| hasTrackOverlay(TrackOverlayStyle::SpeedRestriction) != hadRestrictions)
+		m_host->trackOverlaysChanged();
+}
+
 // Draws the station anchors: one fixed-size marker and name per canonical station.
 void NetworkPresenter::drawPreviewStations(const SceneModel& sceneModel, const PreviewDrawing& drawing) {
 	const TrackPreviewResult& preview = m_cachedTrackPreview;
@@ -1707,8 +2058,10 @@ void NetworkPresenter::updateStationCounts() {
 		if (bars == m_platformsById.end() || bars->second.front() != platform)
 			continue;
 		Total& total = totals[platform->stationId];
-		total.waiting += platform->waiting();
-		const qreal fraction = platform->capacity() > 0 ? static_cast<qreal>(platform->waiting()) / platform->capacity() : 0.0;
+		total.waiting += platform->waiting() + platform->held();
+		const qreal fraction = platform->capacity() > 0
+			? static_cast<qreal>(platform->waiting() + platform->held()) / platform->capacity()
+			: 0.0;
 		if (fraction > total.worst) {
 			total.worst = fraction;
 			total.crowding = platform->crowding();
@@ -1772,9 +2125,11 @@ void NetworkPresenter::applyPlatformPassengerVisibility(PlatformItem* platform) 
 	const bool passengers = platformPassengersVisible();
 	const bool figures = paxFiguresVisible();
 	platform->setGauge(passengers);
-	platform->textIcon->setVisible(passengers && !figures && platform->waiting() > 0);
+	platform->textIcon->setVisible(passengers && !figures && (platform->waiting() > 0 || platform->held() > 0));
 	if (platform->moreIcon)
 		platform->moreIcon->setVisible(figures);
+	if (platform->heldIcon)
+		platform->heldIcon->setVisible(figures);
 	for (PassengerItem* icon : std::as_const(platform->passengerIcons))
 		icon->setVisible(figures);
 }
@@ -1965,6 +2320,10 @@ void NetworkPresenter::showRuntime(const SceneModel& sceneModel) {
 	m_previewShown = false;
 	// The caller has cleared the scene, which took the mark of an earlier run.
 	m_runSectionMark = nullptr;
+	m_trackOverlaysByStyle.clear();
+	m_activeClosureIds.clear();
+	m_selectedClosureOverlay = nullptr;
+	m_selectedClosureMarker = nullptr;
 
 	// The layout of this run, which starts from the authored levels and regions of the source. The track levels, the
 	// station layouts and the stations of each region are renewed together, so that nothing of an earlier call is left.
@@ -2291,13 +2650,14 @@ void NetworkPresenter::paintStationPlatform(QPointF before, QPointF coord, QPoin
 	}
 
 	const int waiting = platform ? platform->Current_N_Passengers : 0;
+	const int held = platform ? platform->Current_N_Held : 0;
 	const int capacity = platform ? platform->Max_Passenger_Volume : 0;
-	platformItem->setCrowding(waiting, capacity, m_source->platformCrowdingThreshold());
-	platformItem->setToolTip(platformCounterText(waiting, capacity));
+	platformItem->setCrowding(waiting, capacity, m_source->platformCrowdingThreshold(), held);
+	platformItem->setToolTip(platformCounterText(waiting, capacity, held, 0));
 	platformItem->setGauge(m_passengerLayerVisible);
 
 	// The count is level and centred above the bar, whatever the direction of the bar, at one size on the screen.
-	auto* textItem = new QGraphicsTextItem(QString::number(waiting));
+	auto* textItem = new QGraphicsTextItem(platformGaugeCountText(waiting, held));
 	textItem->setDefaultTextColor(Qt::white);
 	textItem->setFont(platformCountFont());
 	textItem->document()->setDocumentMargin(1.0);
@@ -2330,10 +2690,13 @@ void NetworkPresenter::paintTrainPassengerInfo(TrainItemGroup* trainItem) {
 		removeTrainPaxInfoIcon();
 		return;
 	}
-	// drawn from the front of the train, where the group is, above it or, at the top edge of the view, below it
-	trainPaxInfoItem = drawCallout(m_scene, trainPaxInfoItem, kTrainPassengersCallout,
-		QStringLiteral("%1 of %2 on board").arg(trainItem->currentOnboardPassengers).arg(trainItem->maxOnboardPassengers),
-		presentationScale(), QRectF(front, front), visibleTop(m_view));
+	// drawn from the front of the train, where the group is, above it or, at the top edge of the view, below it. A train that
+	// holds a connection says for which train it waits.
+	QString text = QStringLiteral("%1 of %2 on board").arg(trainItem->currentOnboardPassengers).arg(trainItem->maxOnboardPassengers);
+	if (!trainItem->holdText.empty())
+		text += QLatin1Char('\n') + QString::fromStdString(trainItem->holdText);
+	trainPaxInfoItem = drawCallout(m_scene, trainPaxInfoItem, kTrainPassengersCallout, text, presentationScale(), QRectF(front, front),
+		visibleTop(m_view));
 	trainPaxInfoItem->setVisible(true);
 }
 
@@ -2342,17 +2705,24 @@ void NetworkPresenter::paintPassengerInfoIcon(PassengerItem* paxItem, const GuiP
 	// The run writes "None" for what it does not have.
 	const auto known = [](const std::string& value) { return !value.empty() && !isNoneId(value); };
 	std::string text = "Passenger " + passenger.id;
+	if (passenger.group == PassengerWait::NoService)
+		text += "\nNo train to " + (known(passenger.finalDestination) ? passenger.finalDestination : std::string("its destination"));
 	if (passenger.status == "OnPlatform")
 		text += known(passenger.waitingPlatform) ? "\nWaiting at " + platformWords(passenger.waitingPlatform) : "\nWaiting";
 	else if (passenger.status == "OnBoard")
 		text += "\nOn board";
 	else if (passenger.status == "None") // outside the network a passenger has an icon only where its journey ended
 		text += "\nArrived";
-	if (known(passenger.nextTrain))
-		text += "\nNext train: " + passenger.nextTrain;
-	if (!passenger.nextDestination.empty())
-		text += "\nNext destination: " + passenger.nextDestination;
-	if (replayActive)
+	const std::optional<PassengerJourneyNote> journey = m_passengerJourney ? m_passengerJourney(passenger.id) : std::nullopt;
+	const std::string nextTrain = known(passenger.nextTrain) || !journey ? passenger.nextTrain : journey->nextTrain;
+	const std::string nextDestination = !passenger.nextDestination.empty() || !journey ? passenger.nextDestination : journey->nextDestination;
+	if (known(nextTrain))
+		text += "\nNext train: " + nextTrain;
+	if (!nextDestination.empty())
+		text += "\nNext destination: " + nextDestination;
+	if (journey && !journey->lastEvent.empty())
+		text += "\nLast: " + journey->lastEvent;
+	else if (replayActive && !journey)
 		text += "\nJourney not shown in the replay";
 
 	// drawn from the top centre of the icon or, at the top edge of the view, from its bottom centre
@@ -2599,6 +2969,7 @@ void NetworkPresenter::paintTrain(const GuiTrainState& train, const SceneModel& 
 	trainPolygonGroup->wagonCount = train.wagonCount;
 	trainPolygonGroup->currentOnboardPassengers = train.currentOnboardPassengers;
 	trainPolygonGroup->maxOnboardPassengers = train.maxOnboardPassengers;
+	trainPolygonGroup->holdText = train.holdText;
 	trainPolygonGroup->outOfSimulation = train.outOfSimulation;
 	trainPolygonGroup->trainPolygonItemList = trainPolygonItemList;
 
@@ -3413,6 +3784,7 @@ void NetworkPresenter::apply(const GuiSimulationSnapshot& snapshot, Playback pla
 			"gui/snapshot_delivery/render_frame");
 		updateSignalling(snapshot);
 	}
+	updateTrackOverlays(snapshot);
 	{
 		QEGTRAIN_PROFILE_SCOPE("gui/snapshot_delivery/render_frame/train_position", "gui",
 			"gui/snapshot_delivery/render_frame");
@@ -3438,6 +3810,7 @@ void NetworkPresenter::apply(const GuiSimulationSnapshot& snapshot, Playback pla
 		}
 		updateStationCallouts(snapshot);
 	}
+	updatePassengerMark();
 }
 
 void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
@@ -3530,16 +3903,59 @@ void NetworkPresenter::updatePlatformMore(PlatformItem* platform, int hidden, in
 	chip->setVisible(paxFiguresVisible());
 }
 
+// The "+N held" chip past the end of the platform bar when passengers wait at the entrance while figures show.
+void NetworkPresenter::updatePlatformHeld(PlatformItem* platform, int held) {
+	if (held <= 0) {
+		delete platform->heldIcon;
+		platform->heldIcon = nullptr;
+		platform->heldLabel = nullptr;
+		return;
+	}
+	constexpr qreal kChipHeight = 22.0;
+	constexpr qreal kChipPadding = 7.0;
+	if (!platform->heldIcon) {
+		auto* chip = new QGraphicsPathItem;
+		chip->setPen(QPen(PassengerItem::troughOutline(), 1.0));
+		chip->setBrush(PassengerItem::crowdingColour(PlatformCrowding::Over));
+		chip->setZValue(3);
+		chip->setAcceptedMouseButtons(Qt::NoButton);
+		auto* label = new QGraphicsSimpleTextItem(chip);
+		label->setBrush(PassengerItem::ink());
+		QFont font;
+		font.setPixelSize(14);
+		font.setBold(true);
+		label->setFont(font);
+		m_scene->addItem(chip);
+		platform->heldIcon = chip;
+		platform->heldLabel = label;
+	}
+	QGraphicsPathItem* chip = platform->heldIcon;
+	QGraphicsSimpleTextItem* label = platform->heldLabel;
+	label->setText(QStringLiteral("+%1 held").arg(held));
+	const QRectF text = label->boundingRect();
+	const qreal width = std::max(text.width() + 2 * kChipPadding, PassengerItem::FigureWidth);
+	QPainterPath shape;
+	shape.addRoundedRect(QRectF(0.0, 0.0, width, kChipHeight), 6.0, 6.0);
+	chip->setPath(shape);
+	label->setPos((width - text.width()) / 2.0, (kChipHeight - text.height()) / 2.0);
+	chip->setScale(presentationScale());
+	const QRectF bounds = platform->boundingRect();
+	const qreal x = (platform->rect().right() + bounds.right()) / 2.0;
+	const QPointF stand = figureStandPoint(*platform, x, 4.0 * presentationScale());
+	chip->setPos(stand - QPointF(width * presentationScale() / 2.0, kChipHeight * presentationScale()));
+	chip->setVisible(paxFiguresVisible());
+}
+
 // The count of a platform, the crowding that its gauge and its figures show, and one figure for each passenger on it that
 // the snapshot lists and that fits along the bar. A figure stays for as long as its passenger is on the platform and
 // moves when the passengers stand differently. The figures that this adds, or that swap places, are listed in restack.
 void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformState& state, std::vector<PassengerItem*>& restack) {
 	const auto& listed = state.passengers;
 
-	platform->setCrowding(state.passengerCount, state.maxVolume, platformCrowdingThreshold());
-	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume);
+	platform->setCrowding(state.passengerCount, state.maxVolume, platformCrowdingThreshold(), state.heldCount);
+	const QString tooltip = platformCounterText(state.passengerCount, state.maxVolume, state.heldCount, state.waitingGroups[PassengerWait::NoService]);
 	platform->setToolTip(tooltip);
-	const QString count = QString::number(state.passengerCount);
+	const QString count = platformGaugeCountText(state.passengerCount, state.heldCount);
 	if (platform->textIcon->toPlainText() != count) {
 		platform->textIcon->setPlainText(count);
 		centreCountAboveAnchor(platform->textIcon);
@@ -3554,9 +3970,10 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const int nListed = static_cast<int>(listed.size());
 	const bool chip = state.passengerCount > nListed || nListed > fit;
 	const int nPaxIcons = chip ? std::min(nListed, std::max(fit - 1, 0)) : nListed;
-	const QPixmap& figure = m_passengerFigures[static_cast<std::size_t>(platform->crowding())];
-	const QSizeF figureSize = figure.deviceIndependentSize() * presentationScale();
+	const auto& figures = m_passengerFigures[static_cast<std::size_t>(platform->crowding())];
+	const QSizeF figureSize = figures.front().deviceIndependentSize() * presentationScale();
 	updatePlatformMore(platform, chip ? std::max(state.passengerCount - nPaxIcons, 1) : 0, nPaxIcons, spacing);
+	updatePlatformHeld(platform, state.heldCount);
 	applyPlatformPassengerVisibility(platform);
 
 	// the figures stay when they belong to the same passengers in the same order
@@ -3578,12 +3995,13 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 	const bool visible = paxFiguresVisible();
 	for (int i = 0; i < nPaxIcons; ++i) {
 		const std::string& paxID = listed[static_cast<std::size_t>(i)].id;
+		const QPixmap& look = figures[listed[static_cast<std::size_t>(i)].group];
 		const QPointF stand = figureStandPoint(*platform, platformRect.left() + spacing * (i + 0.5), 4.0 * presentationScale());
 		const QPointF position = stand - QPointF(figureSize.width() / 2.0, figureSize.height());
 		if (sameIcons) {
 			icons[i]->setPos(position);
-			if (icons[i]->pixmap().cacheKey() != figure.cacheKey())
-				icons[i]->setPixmap(figure);
+			if (icons[i]->pixmap().cacheKey() != look.cacheKey())
+				icons[i]->setPixmap(look);
 			continue;
 		}
 
@@ -3594,13 +4012,13 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 			previousPlace = stays->second.second;
 			staying.erase(stays);
 			icon->setPos(position);
-			if (icon->pixmap().cacheKey() != figure.cacheKey())
-				icon->setPixmap(figure);
+			if (icon->pixmap().cacheKey() != look.cacheKey())
+				icon->setPixmap(look);
 			shown.push_back(icon);
 			continue;
 		}
 
-		auto* item = new PassengerItem(figure);
+		auto* item = new PassengerItem(look);
 		item->setScale(presentationScale());
 		item->setPos(position);
 		item->setTransformationMode(Qt::SmoothTransformation);
@@ -3690,11 +4108,16 @@ void NetworkPresenter::openStationCallout(const QString& stationName, const GuiS
 	if (found == m_stationCallouts.end()) {
 		auto* item = new StationCalloutItem;
 		item->onClose = [this, stationName] { closeStationCallout(stationName); };
+		if (m_stationPassengerList)
+			item->onListPassengers = [this, station] { m_stationPassengerList(station); };
 		m_scene->addItem(item);
 		m_stationCallouts.push_back({station, item});
 		found = std::prev(m_stationCallouts.end());
 	}
+	const bool wasVisible = found->item->isVisible();
 	found->item->setContent(stationCalloutContent(station, *snapshot));
+	if (!wasVisible)
+		found->item->setScrollOffset(0.0);
 	found->item->setVisible(true);
 	placeStationCallouts();
 }
@@ -3741,20 +4164,34 @@ void NetworkPresenter::placeStationCallouts() {
 				if (platform && platform->isVisible() && platform->stationId == callout.station)
 					mark = mark.united(platform->sceneBoundingRect());
 		const QPointF top(centre.x(), mark.top());
-		// below the mark where the card would leave the top of the view
-		const bool below = m_view && m_view->mapFromScene(top).y() - callout.item->cardRect().height() - StationCalloutItem::Gap < 0;
-		// one unit of the card is one pixel of the view
-		callout.item->setPixelScale(m_view ? std::abs(m_view->transform().m11()) : 1.0);
-		callout.item->setBelow(below);
-		callout.item->setPos(below ? QPointF(centre.x(), mark.bottom()) : top);
-		// sideways into the view, the pointer staying at the station
-		if (m_view) {
+		if (m_view && m_view->viewport()->height() > 0) {
 			constexpr qreal kMargin = 8.0;
+			const qreal viewHeight = m_view->viewport()->height();
+			const qreal topY = m_view->mapFromScene(top).y();
+			const qreal bottomY = m_view->mapFromScene(QPointF(centre.x(), mark.bottom())).y();
+			const qreal spaceAbove = topY - StationCalloutItem::Gap - kMargin;
+			const qreal spaceBelow = viewHeight - bottomY - StationCalloutItem::Gap - kMargin;
+			const qreal fullHeight = callout.item->fullHeight();
+			// Above the mark when the full card fits there; otherwise below when it fits there, or on the side with more room.
+			const bool below = fullHeight > spaceAbove && (fullHeight <= spaceBelow || spaceBelow > spaceAbove);
+			const qreal room = below ? spaceBelow : spaceAbove;
+			const qreal maxHeight = std::min(room, viewHeight - 2.0 * kMargin);
+			// one unit of the card is one pixel of the view
+			callout.item->setMaxHeight(std::max<qreal>(1.0, maxHeight));
+			callout.item->setPixelScale(std::abs(m_view->transform().m11()));
+			callout.item->setBelow(below);
+			callout.item->setPos(below ? QPointF(centre.x(), mark.bottom()) : top);
+			// sideways into the view, the pointer staying at the station
 			const qreal half = StationCalloutItem::CardWidth / 2.0;
 			const qreal at = m_view->mapFromScene(centre).x();
 			const qreal low = kMargin + half - at;
 			const qreal high = m_view->viewport()->width() - kMargin - half - at;
 			callout.item->setShift(low > high ? low : std::clamp(0.0, low, high));
+		} else {
+			callout.item->setMaxHeight(0.0);
+			callout.item->setPixelScale(m_view ? std::abs(m_view->transform().m11()) : 1.0);
+			callout.item->setBelow(false);
+			callout.item->setPos(top);
 		}
 	}
 }
@@ -3772,6 +4209,8 @@ void NetworkPresenter::removePaxInfoIcon() {
 		m_scene->removeItem(paxIconInfoItem);
 		delete paxIconInfoItem;
 		paxIconInfoItem = nullptr;
+		if (m_passengerJourneyClosed)
+			m_passengerJourneyClosed();
 	}
 }
 
@@ -3874,6 +4313,7 @@ void NetworkPresenter::updateTrainPosition(const GuiSimulationSnapshot& snapshot
 			trainItem->outOfSimulation = state.outOfSimulation;
 			trainItem->currentOnboardPassengers = state.currentOnboardPassengers;
 			trainItem->maxOnboardPassengers = state.maxOnboardPassengers;
+			trainItem->holdText = state.holdText;
 			const bool hasPosition = guiReplayTrainHasPosition(state, t);
 			trainItem->setVisible(m_trainLayerVisible && (replay ? hasPosition : !state.outOfSimulation));
 			if (replay && !hasPosition && m_trainBadges.contains(train))

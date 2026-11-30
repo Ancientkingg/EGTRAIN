@@ -1,10 +1,12 @@
 #ifndef SIMULATIONRUN_H
 #define SIMULATIONRUN_H
 
+#include "simulation/DispatchMeasures.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/Infrastructure.h"
 #include "simulation/NumberGenerator.h"
 #include "simulation/PassengerFlow.h"
+#include "simulation/PassengerHistory.h"
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
@@ -15,6 +17,7 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 /// The infrastructure and the routes that the scene builder makes: the tracks, connections and stations of the network, its block
@@ -65,6 +68,14 @@ struct RunInfrastructure {
 	std::vector<char> singleTrackRouteZone;
 	/// True once singleTrackZones has been derived.
 	bool singleTrackZonesDerived = false;
+	/// For each limit and route (index limit * route count + route): the index on the route of the first section that its trains
+	/// must not enter at this step, because a train of the other direction holds the zone or uses the way out of the zone toward
+	/// this route (SingleTrackZone::waitBefore); -1 for none. The zone itself is then closed to the route too.
+	/// updateSingleTrackLocks sets it.
+	std::vector<int> singleTrackClosures;
+	/// By train index: 1 for a train that waits to enter the network and stays out of it at this step, because it would find no
+	/// room after its first single-track zone and stand on the way out of that zone. updateSingleTrackLocks sets it.
+	std::vector<char> singleTrackKeptOut;
 	/// The station entrance sections.
 	std::vector<StationBoundarySection> stationBoundaries;
 
@@ -118,6 +129,15 @@ struct SimulationRun {
 
 	/// Incidents of the selected scenario.
 	std::vector<SimulationIncident> incidents;
+	/// The dispatching measures of the selected scenario, in the order of their times.
+	std::vector<DispatchMeasure> measures;
+	/// The index in measures of the first one that applyDueMeasures has not applied yet.
+	std::size_t nextMeasure = 0;
+	/// Every measure that the run applied, from the scenario or by hand, in the order in which they took effect.
+	std::vector<AppliedMeasure> appliedMeasures;
+	/// The breakdowns that have ended the run of a train (applyBreakdownRunEnds), as pairs of the index of the breakdown in
+	/// incidents and the index of the train in trains, so that each acts on a train once.
+	std::vector<std::pair<std::size_t, std::size_t>> breakdownRunEnds;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;
@@ -148,6 +168,11 @@ struct SimulationRun {
 	/// What the passenger step counted at each call of a train at a stop, for StationStops.txt. reset() and adopt() empty it
 	/// with passengerFlow.
 	StopCallLog stopCalls;
+	/// What happened to each passenger during the run, for PassengerEvents.txt and the windows. The passenger step starts it with
+	/// passengerFlow, on when settings.passengerHistory is, and reset() and adopt() empty it with passengerFlow.
+	PassengerHistory passengerHistory;
+	/// The passenger totals of each station since the start of the run, by station name; emptied with passengerHistory.
+	std::unordered_map<std::string, StationPlanTotals> stationPlanTotals;
 
 	/// Statistics over the trains of the input delay, the entrance delay plus the station disturbances, in seconds.
 	DelayStats totalInputDelays;
@@ -199,7 +224,9 @@ double trainXPositionOf(const Train& train, int t, int wagon = 0);
 
 // These two read the route of the train, so they are defined here and not in RollingStock.h.
 inline bool Train::obeysAuthority(const MovementAuthority& authority) const {
-	return authority.type != AuthorityKind::SignalFailure || authority.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction;
+	return authority.type != AuthorityKind::SignalFailure
+		|| (authority.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction
+			&& (authority.routeIndex < 0 || authority.routeIndex == indexOfRoute));
 }
 
 inline double Train::authorityRoutePosition(const MovementAuthority& authority, const Section& section) const {

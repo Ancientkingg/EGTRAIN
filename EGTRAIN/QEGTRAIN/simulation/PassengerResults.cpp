@@ -41,7 +41,7 @@ const char* modeName(JourneyMode mode) {
 	return mode == JourneyMode::Live ? "live" : "assigned";
 }
 
-string journeyRow(const Passenger& passenger, const Journey& journey) {
+string journeyRow(const Passenger& passenger, const Journey& journey, bool includeHeld) {
 	double inVehicle = 0;
 	const string trains = ridden(journey, inVehicle);
 	const bool completed = journey.IsJourneyCompleted;
@@ -50,13 +50,17 @@ string journeyRow(const Passenger& passenger, const Journey& journey) {
 	row += "\t" + trains + "\t" + formatSeconds(journey.Waitingtime) + "\t" + formatSeconds(journey.Walkingtime) + "\t" + formatSeconds(inVehicle);
 	row += "\t" + (completed ? formatSeconds(journey.Actual_Arrival_Time) : string("-"));
 	row += "\t" + (completed ? formatSeconds(journey.totalJourneyArrivalDelay) : string("-"));
-	row += string("\t") + (journey.IsReplanned ? "1" : "0") + "\t" + journeyOutcomeName(journey.Outcome) + "\n";
+	row += string("\t") + (journey.IsReplanned ? "1" : "0") + "\t" + journeyOutcomeName(journey.Outcome);
+	if (includeHeld)
+		row += "\t" + formatSeconds(journey.Heldtime);
+	row += "\n";
 	return row;
 }
 
 // The statistics of one pair from the journeys collected for it.
 struct PairJourneys {
 	int journeys = 0, noRoute = 0;
+	double noRouteWait = 0.0;			   // of the journeys that found no route
 	vector<double> waits, travels, delays; // of the completed journeys
 };
 
@@ -79,6 +83,12 @@ string stopRow(const SimulationRun& run, int trainIndex, int stop) {
 	row += "\t" + to_string(counts.boarded) + "\t" + to_string(counts.alighted) + "\t" + to_string(counts.leftBehind) + "\t" + to_string(counts.loadAfter);
 	row += "\t" + to_string(train.MAX_OnBoard_Passengers) + "\t";
 	row += train.MAX_OnBoard_Passengers > 0 ? formatRatio(static_cast<double>(counts.loadAfter) / train.MAX_OnBoard_Passengers) : string("-");
+	if (run.settings.dwellControl) {
+		const double delta = train.StationDwellControlSeconds[stop];
+		const double won = delta < 0.0 ? -delta : 0.0;
+		const double added = delta > 0.0 ? delta : 0.0;
+		row += "\t" + formatSeconds(won) + "\t" + formatSeconds(added);
+	}
 	return row + "\n";
 }
 
@@ -137,16 +147,19 @@ string formatRatio(double value) {
 StopCallCounts& StopCallLog::at(int train, int stop) {
 	if (static_cast<size_t>(train) >= calls_.size())
 		calls_.resize(static_cast<size_t>(train) + 1);
-	vector<StopCallCounts>& stops = calls_[static_cast<size_t>(train)];
+	vector<Entry>& stops = calls_[static_cast<size_t>(train)];
 	if (static_cast<size_t>(stop) >= stops.size())
 		stops.resize(static_cast<size_t>(stop) + 1);
-	return stops[static_cast<size_t>(stop)];
+	Entry& entry = stops[static_cast<size_t>(stop)];
+	entry.met = true;
+	return entry.counts;
 }
 
 const StopCallCounts* StopCallLog::find(int train, int stop) const {
 	if (static_cast<size_t>(train) >= calls_.size() || static_cast<size_t>(stop) >= calls_[static_cast<size_t>(train)].size())
 		return nullptr;
-	return &calls_[static_cast<size_t>(train)][static_cast<size_t>(stop)];
+	const Entry& entry = calls_[static_cast<size_t>(train)][static_cast<size_t>(stop)];
+	return entry.met ? &entry.counts : nullptr;
 }
 
 vector<GuiStationCall> stationCalls(const SimulationRun& run) {
@@ -181,8 +194,10 @@ vector<OriginDestinationSummary> summariseOriginDestinations(const list<Passenge
 		for (const Journey& journey : passenger.Journeys) {
 			PairJourneys& pair = pairs[{journey.Dep_Station_ID, journey.Arr_Station_ID}];
 			++pair.journeys;
-			if (journey.Outcome == JourneyOutcome::NoRoute)
+			if (journey.Outcome == JourneyOutcome::NoRoute) {
 				++pair.noRoute;
+				pair.noRouteWait += journey.NoServiceWaited;
+			}
 			if (!journey.IsJourneyCompleted)
 				continue;
 			pair.waits.push_back(journey.Waitingtime);
@@ -198,42 +213,149 @@ vector<OriginDestinationSummary> summariseOriginDestinations(const list<Passenge
 		summary.destination = entry.first.second;
 		summary.journeys = pair.journeys;
 		summary.noRoute = pair.noRoute;
+		summary.noRouteWait = pair.noRouteWait;
+		if (pair.noRoute > 0)
+			summary.meanNoRouteWait = pair.noRouteWait / pair.noRoute;
 		summary.completed = static_cast<int>(pair.waits.size());
 		if (summary.completed > 0) {
 			summary.meanWait = mean(pair.waits);
 			summary.p95Wait = nearestRankPercentile(pair.waits, 95);
 			summary.meanTravel = mean(pair.travels);
 			summary.meanDelay = mean(pair.delays);
+			double positiveDelay = 0.0;
+			for (const double delay : pair.delays)
+				if (delay > 0.0)
+					positiveDelay += delay;
+			summary.passengerHoursLost = positiveDelay / 3600.0;
 		}
 		summaries.push_back(summary);
 	}
 	return summaries;
 }
 
+PassengerRunSummary summarisePassengerRun(const SimulationRun& run) {
+	PassengerRunSummary summary;
+	double positiveDelaySeconds = 0.0;
+	for (const Passenger& passenger : run.passengers) {
+		bool refused = !isNoneId(passenger.TrainThatRefusedBoarding) || passenger.StopThatRefusedBoarding >= 0;
+		for (const Journey& journey : passenger.Journeys) {
+			++summary.journeys;
+			if (!journey.RefusedBy.empty())
+				refused = true;
+			if (journey.IsReplanned)
+				++summary.replannedJourneys;
+			if (journey.MissedConnections > 0)
+				++summary.missedConnectionJourneys;
+			if (journey.IsJourneyCompleted) {
+				++summary.completedJourneys;
+				summary.totalDelaySeconds += journey.totalJourneyArrivalDelay;
+				if (journey.totalJourneyArrivalDelay > 0)
+					positiveDelaySeconds += journey.totalJourneyArrivalDelay;
+			} else if (journey.Outcome == JourneyOutcome::NoRoute) {
+				++summary.noRouteJourneys;
+				summary.noRouteWaitSeconds += journey.NoServiceWaited;
+			} else {
+				++summary.inProgressJourneys;
+			}
+		}
+		if (refused)
+			++summary.refusedPassengers;
+	}
+	if (summary.completedJourneys > 0) {
+		summary.meanDelaySeconds = summary.totalDelaySeconds / static_cast<double>(summary.completedJourneys);
+		summary.passengerHoursLost = positiveDelaySeconds / 3600.0;
+	}
+	const int trains = min(run.numTrains, static_cast<int>(run.trains.size()));
+	for (int n = 0; n < trains; ++n) {
+		const Train& train = run.trains[static_cast<size_t>(n)];
+		const int stops = min({train.numStations, static_cast<int>(Train::kMaxTimetableStations), static_cast<int>(train.Stations.size())});
+		for (int stop = 0; stop < stops; ++stop) {
+			if (train.Stations[static_cast<size_t>(stop)].StepStopped <= 0)
+				continue;
+			if (const StopCallCounts* counts = run.stopCalls.find(n, stop))
+				summary.leftBehindEvents += counts->leftBehind;
+		}
+	}
+	return summary;
+}
+
 namespace {
 const char* const kJourneysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\n";
+const char* const kJourneysHeaderWithHeld = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tHeld\n";
+
+const char* const kEventsHeader = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\n";
+
+// The trainDescription of every train of the run, by index.
+vector<string> trainNamesOf(const SimulationRun& run) {
+	vector<string> names;
+	for (int n = 0; n < run.numTrains; ++n)
+		names.push_back(run.trains[static_cast<size_t>(n)].trainDescription);
+	return names;
+}
+
+// Calls emit with the row of each event of the history of the run, oldest first.
+template <class Emit>
+void forEachEventRow(const SimulationRun& run, Emit&& emit) {
+	vector<const Passenger*> passengers;
+	passengers.reserve(run.passengers.size());
+	for (const Passenger& passenger : run.passengers)
+		passengers.push_back(&passenger);
+	const vector<string> trains = trainNamesOf(run);
+	const auto orDash = [](const string& value) { return value.empty() ? string("-") : value; };
+	for (const PassengerEvent& event : run.passengerHistory.events()) {
+		const PassengerEventView text = run.passengerHistory.view(event, trains);
+		const Passenger* passenger = event.passenger < passengers.size() ? passengers[event.passenger] : nullptr;
+		string journey = "-";
+		if (passenger != nullptr && event.journey < passenger->Journeys.size())
+			journey = next(passenger->Journeys.begin(), event.journey)->ID;
+		string row = to_string(event.time) + "\t" + (passenger != nullptr ? passenger->ID : string("-")) + "\t" + journey;
+		row += string("\t") + passengerEventKindName(event.kind) + "\t" + passengerEventReasonName(event.reason);
+		row += "\t" + orDash(text.station) + "\t" + orDash(text.platform) + "\t" + orDash(text.train) + "\t" + passengerLegsText(text.legs) + "\t";
+		// The arrival that the plan expects: the predicted arrival of its last leg, or its arrival in the timetable.
+		const int arrival = text.legs.empty() ? -1 : (text.legs.back().predictedArrival >= 0 ? text.legs.back().predictedArrival : text.legs.back().plannedArrival);
+		row += (arrival >= 0 ? to_string(arrival) : string("-")) + "\n";
+		emit(row);
+	}
+}
 
 // Writes the rows to the file as they are made, so the whole text is never in memory.
-void writePassengerJourneys(const string& path, const list<Passenger>& passengers) {
+void writePassengerEvents(const string& path, const SimulationRun& run) {
 	ofstream file = openRunOutputFile(path, ios::binary);
-	file << kJourneysHeader;
+	file << kEventsHeader;
+	forEachEventRow(run, [&file](const string& row) { file << row; });
+	closeRunOutputFile(file, path);
+}
+
+// Writes the rows to the file as they are made, so the whole text is never in memory.
+void writePassengerJourneys(const string& path, const list<Passenger>& passengers, bool includeHeld) {
+	ofstream file = openRunOutputFile(path, ios::binary);
+	file << (includeHeld ? kJourneysHeaderWithHeld : kJourneysHeader);
 	for (const Passenger& passenger : passengers)
 		for (const Journey& journey : passenger.Journeys)
-			file << journeyRow(passenger, journey);
+			file << journeyRow(passenger, journey, includeHeld);
 	closeRunOutputFile(file, path);
 }
 } // namespace
 
-string passengerJourneysText(const list<Passenger>& passengers) {
-	string text = kJourneysHeader;
+string passengerJourneysText(const list<Passenger>& passengers, bool includeHeld) {
+	string text = includeHeld ? kJourneysHeaderWithHeld : kJourneysHeader;
 	for (const Passenger& passenger : passengers)
 		for (const Journey& journey : passenger.Journeys)
-			text += journeyRow(passenger, journey);
+			text += journeyRow(passenger, journey, includeHeld);
+	return text;
+}
+
+string passengerEventsText(const SimulationRun& run) {
+	string text = kEventsHeader;
+	forEachEventRow(run, [&text](const string& row) { text += row; });
 	return text;
 }
 
 string stationStopsText(const SimulationRun& run) {
-	string text = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor\n";
+	string text = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor";
+	if (run.settings.dwellControl)
+		text += "\tDwellWon\tDwellAdded";
+	text += "\n";
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& train = run.trains[static_cast<size_t>(n)];
 		for (int stop = 0; stop < train.numStations && stop < Train::kMaxTimetableStations; ++stop)
@@ -244,18 +366,22 @@ string stationStopsText(const SimulationRun& run) {
 }
 
 string originDestinationSummaryText(const list<Passenger>& passengers) {
-	string text = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\n";
+	string text = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n";
 	for (const OriginDestinationSummary& s : summariseOriginDestinations(passengers)) {
 		const bool any = s.completed > 0;
 		text += s.origin + "\t" + s.destination + "\t" + to_string(s.journeys) + "\t" + to_string(s.completed) + "\t" + to_string(s.noRoute);
 		text += "\t" + formatMeanOrDash(any, s.meanWait) + "\t" + (any ? formatSeconds(s.p95Wait) : string("-"));
-		text += "\t" + formatMeanOrDash(any, s.meanTravel) + "\t" + formatMeanOrDash(any, s.meanDelay) + "\n";
+		text += "\t" + formatMeanOrDash(any, s.meanTravel) + "\t" + formatMeanOrDash(any, s.meanDelay);
+		// The wait before giving up, of the journeys that found no route.
+		text += "\t" + formatSeconds(s.noRouteWait) + "\t" + formatMeanOrDash(s.noRoute > 0, s.meanNoRouteWait) + "\n";
 	}
 	return text;
 }
 
 void printPassengerResultFiles(const SimulationRun& run, const string& mainFolder) {
-	writePassengerJourneys(mainFolder + "/PassengerJourneys.txt", run.passengers);
+	writePassengerJourneys(mainFolder + "/PassengerJourneys.txt", run.passengers, run.settings.passengerPlatformCapacityLimit);
 	writeText(mainFolder + "/StationStops.txt", stationStopsText(run));
 	writeText(mainFolder + "/ODSummary.txt", originDestinationSummaryText(run.passengers));
+	if (run.settings.passengerHistory)
+		writePassengerEvents(mainFolder + "/PassengerEvents.txt", run);
 }

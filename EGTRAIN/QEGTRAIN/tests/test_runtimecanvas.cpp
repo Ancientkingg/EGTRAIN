@@ -7,6 +7,7 @@
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "graphics/FollowCamera.h"
+#include "graphics/NetworkImage.h"
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/RuntimeGeometrySource.h"
@@ -27,6 +28,7 @@
 #include "scene/TrackPreview.h"
 #include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
+#include "widgets/NetworkLegendWidget.h"
 
 #include <QApplication>
 #include <QDialog>
@@ -34,6 +36,7 @@
 #include <QEventLoop>
 #include <QFontMetricsF>
 #include <QGraphicsPixmapItem>
+#include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
@@ -49,6 +52,7 @@
 #include <QStringList>
 #include <QTest>
 #include <QTimer>
+#include <QWheelEvent>
 #include <QtMath>
 
 #include <algorithm>
@@ -806,6 +810,7 @@ private slots:
 	void zoomSwitchesCountAndFigures();
 	void stationShowsWaitingCountInFarLook();
 	void stationPillCountsPlatformWithTwoNodesOnce();
+	void waitingFiguresWearTheBadgeOfTheirGroup();
 	void stationCalloutListsDestinationsAndCalls();
 	void stationCalloutOpensFromClicksAndCloses();
 	void stationCountAndBarOpenTheMenuOfTheirStation();
@@ -813,6 +818,8 @@ private slots:
 	void stationCalloutShortensSubtitleThatIsTooWide();
 	void stationCalloutPlacesBelowAtTopOfView();
 	void stationCalloutStaysInSceneIndex();
+	void passengerMarkRingsTheFigureOrItsPlatform();
+	void stationCalloutListsTwentyDestinationsAndScrolls();
 	void trainGlidesAlongBentLine();
 	void trainRunsOverCrossover();
 	void wagonKeepsWidthOverShortConnection();
@@ -842,6 +849,9 @@ private slots:
 	void drawsRunAlongBendOfStations();
 	void showingRunAgainLaysItOutAnew();
 	void marksSectionsOfRun();
+	void drawsTrackClosureOverlaysAndExports();
+	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
+	void drawsSpeedRestrictionWithItsLimit();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -1591,6 +1601,26 @@ void TestRuntimeCanvas::platformBarShowsCrowdingGauge() {
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(pixel(0.5, 0.5).name(), PassengerItem::crowdingColour(PlatformCrowding::Over).name());
 	QCOMPARE(pixel(0.999, -0.3).name(), PassengerItem::crowdingColour(PlatformCrowding::Over).name());
+	// At capacity with passengers held at the entrance: red gauge with held overflow past capacity, "+N" in counter and held chip.
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{})};
+	snapshot.platforms[0].passengerCount = 40;
+	snapshot.platforms[0].heldCount = 15;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(platform->held(), 15);
+	QCOMPARE(platform->crowding(), PlatformCrowding::Over);
+	QCOMPARE_GT(platform->heldFraction(), 0.0);
+	QCOMPARE(platform->textIcon->toPlainText(), QString("40 +15"));
+	QVERIFY(platform->toolTip().contains("15 held at the entrance"));
+	QVERIFY(platform->heldIcon);
+	QCOMPARE(platform->heldLabel->text(), QString("+15 held"));
+	QCOMPARE(pixel(0.5, 0.5).name(), PassengerItem::crowdingColour(PlatformCrowding::Over).name());
+	// Clearing the held count removes the held chip and returns to Busy at capacity.
+	snapshot.platforms[0].heldCount = 0;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(platform->held(), 0);
+	QCOMPARE(platform->crowding(), PlatformCrowding::Busy);
+	QCOMPARE(platform->textIcon->toPlainText(), QString("40"));
+	QVERIFY(!platform->heldIcon);
 	// A platform without capacity is the trough only.
 	snapshot.platforms = {platformWith("B", "P1", 0, Ids{})};
 	snapshot.platforms[0].passengerCount = 55;
@@ -1687,6 +1717,37 @@ void TestRuntimeCanvas::stationPillCountsPlatformWithTwoNodesOnce() {
 	QCOMPARE(counts[0].waiting, 30);
 	QCOMPARE(counts[0].text->text(), "30");
 	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40)");
+	// The passengers with no train to their destination count among them, and the tooltip names how many they are.
+	snapshot.timestep = 11;
+	snapshot.platforms[0].waitingGroups[PassengerWait::NoService] = 12;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(counts[0].waiting, 30);
+	QCOMPARE(counts[0].pill->toolTip(), "Platform P1: 30 waiting (capacity 40), 12 with no service");
+}
+
+// The figure of a waiting passenger shows the group of the passenger: plain on the first plan, with a badge otherwise.
+void TestRuntimeCanvas::waitingFiguresWearTheBadgeOfTheirGroup() {
+	RunFixture f;
+	NetworkPresenter& presenter = f.presenter;
+	f.source->passengers = true;
+	presenter.showRuntime(f.model);
+	GuiSimulationSnapshot snapshot;
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2", "p3", "p4", "p5"})};
+	const PassengerWait::Group groups[] = {
+		PassengerWait::FirstPlan, PassengerWait::LeftBehind, PassengerWait::MissedTrain, PassengerWait::NewRoute, PassengerWait::NoService};
+	for (std::size_t i = 0; i < std::size(groups); ++i)
+		snapshot.platforms[0].passengers[i].group = groups[i];
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	const PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
+	QVERIFY(platform);
+	QCOMPARE(platform->passengerIcons.size(), qsizetype(5));
+	for (std::size_t i = 0; i < std::size(groups); ++i) {
+		const QImage figure = PassengerItem::figure(PlatformCrowding::Normal, groups[i]).toImage();
+		QCOMPARE(platform->passengerIcons[static_cast<qsizetype>(i)]->pixmap().toImage(), figure);
+		// each group has a figure of its own
+		if (i > 0)
+			QCOMPARE_NE(figure, PassengerItem::figure(PlatformCrowding::Normal, groups[i - 1]).toImage());
+	}
 }
 
 // The passengers `ids` as the platform lists them, each going to the destination that destinations gives at its place.
@@ -1750,16 +1811,14 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	QCOMPARE(content.subtitle, QString("15 waiting · capacity 40 on platform P1"));
 	QVERIFY(!content.nobodyWaiting);
 	QVERIFY(content.destinationHeader);
-	// the four largest, ties by name, and the other two stations summed
-	QCOMPARE(content.destinations.size(), qsizetype(4));
-	const QStringList names{"A", "B", "C", "D"};
-	const QList<int> counts{5, 3, 3, 2};
-	for (int i = 0; i < 4; ++i) {
+	// every destination is listed, largest first and ties by name
+	QCOMPARE(content.destinations.size(), qsizetype(6));
+	const QStringList names{"A", "B", "C", "D", "E", "F"};
+	const QList<int> counts{5, 3, 3, 2, 1, 1};
+	for (int i = 0; i < 6; ++i) {
 		QCOMPARE(content.destinations[i].name, names[i]);
 		QCOMPARE(content.destinations[i].count, counts[i]);
 	}
-	QCOMPARE(content.moreStations, 2);
-	QCOMPARE(content.moreCount, 2);
 	// only the latest three calls, newest first, with the time of the clock, and the left behind in red
 	QCOMPARE(content.calls.size(), qsizetype(3));
 	QCOMPARE(content.calls[0].train, "IC 3");
@@ -1780,7 +1839,6 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(card->content().subtitle, QString("2 waiting · capacity 40 on platform P1"));
 	QCOMPARE(card->content().destinations.size(), qsizetype(2));
-	QCOMPARE(card->content().moreStations, 0);
 	QCOMPARE(card->content().calls.size(), qsizetype(1));
 	// a call that a replay shows while the train stands has no counts
 	QCOMPARE(card->content().calls[0].boarded, "-");
@@ -1791,6 +1849,36 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].destinations = {{"A", 200}, {"B", 60}, {"C", 9}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
+	QVERIFY(card->content().waitingGroups.isEmpty());
+	QVERIFY(card->content().totals.isEmpty());
+	// Under the count, the waiting passengers by why they last planned, without the empty groups, and the totals of the
+	// station since the start; the card grows by their lines.
+	const qreal plainHeight = card->fullHeight();
+	snapshot.platforms[0].waitingGroups = {250, 4, 2, 0, 13};
+	snapshot.stationPlanTotals = {{"A", {7, 7, 7}}, {"B", {10, 1, 25}}};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
+	QCOMPARE(card->content().waitingGroups, QStringList({"250 first plan", "4 left behind", "2 missed train", "13 no service"}));
+	QCOMPARE(card->content().totals, QStringList({"10 left behind", "1 connection missed", "25 planned again"}));
+	QCOMPARE_GE(card->fullHeight(), plainHeight + 2 * 16.0);
+	snapshot.stationPlanTotals[1].totals.missedConnections = 2;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->content().totals[1], QString("2 connections missed"));
+	snapshot.platforms[0].waitingGroups = {};
+	snapshot.stationPlanTotals.clear();
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->fullHeight(), plainHeight);
+	QVERIFY(card->content().held.isEmpty());
+	// passengers held at the entrance show on the station card while held > 0
+	snapshot.platforms[0].passengerCount = 40;
+	snapshot.platforms[0].heldCount = 12;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(card->content().subtitle, QString("40 waiting \u00b7 capacity 40 on platform P1"));
+	QCOMPARE(card->content().held, QString("12 held at the entrance"));
+	snapshot.platforms[0].heldCount = 0;
+	snapshot.platforms[0].passengerCount = 269;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QVERIFY(card->content().held.isEmpty());
 	QVERIFY(card->content().destinationHeader);
 	QCOMPARE(card->content().destinations.size(), qsizetype(3));
 	QCOMPARE(card->content().destinations[0].count, 200);
@@ -1979,6 +2067,8 @@ void TestRuntimeCanvas::stationCalloutPlacesBelowAtTopOfView() {
 	snapshot.timestep = 10;
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	std::string listed;
+	presenter.setStationPassengerList([&listed](const std::string& station) { listed = station; });
 	presenter.openStationCallout("B", &snapshot);
 	StationCalloutItem* const card = presenter.stationCallout("B");
 	QVERIFY(card);
@@ -2040,6 +2130,8 @@ void TestRuntimeCanvas::stationCalloutStaysInSceneIndex() {
 	snapshot.timestep = 10;
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	std::string listed;
+	presenter.setStationPassengerList([&listed](const std::string& station) { listed = station; });
 	presenter.openStationCallout("B", &snapshot);
 	StationCalloutItem* const card = presenter.stationCallout("B");
 	QVERIFY(card);
@@ -2081,17 +2173,243 @@ void TestRuntimeCanvas::stationCalloutStaysInSceneIndex() {
 	placeAt(350);
 	QVERIFY(!card->below());
 	checkIndexed("zoomed");
-	// the × still closes it and the card still takes a click, through the transform
+	// "List passengers" lists the passengers of the station, and the × still closes the card: the card takes a click through
+	// the transform. The link shows with the destinations of those who wait.
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
+	snapshot.platforms[0].destinations = {{"A", 1}};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	placeAt(350);
+	const QPointF origin = f.view.mapFromScene(card->pos());
+	QVERIFY(!card->listRect().isEmpty());
+	QGraphicsSceneMouseEvent list(QEvent::GraphicsSceneMousePress);
+	list.setButton(Qt::LeftButton);
+	list.setButtons(Qt::LeftButton);
+	list.setScenePos(f.view.mapToScene((origin + card->listRect().center()).toPoint()));
+	list.setWidget(f.view.viewport());
+	list.setScreenPos(f.view.viewport()->mapToGlobal((origin + card->listRect().center()).toPoint()));
+	f.scene.mousePressEvent(&list);
+	QCOMPARE(listed, std::string("B"));
+	QVERIFY(presenter.stationCallout("B"));
 	QGraphicsSceneMouseEvent press(QEvent::GraphicsSceneMousePress);
 	press.setButton(Qt::LeftButton);
 	press.setButtons(Qt::LeftButton);
-	const QPointF origin = f.view.mapFromScene(card->pos());
 	press.setScenePos(f.view.mapToScene((origin + card->closeRect().center()).toPoint()));
 	press.setWidget(f.view.viewport());
 	// the scene hands the press to the item under the screen position of the event
 	press.setScreenPos(f.view.viewport()->mapToGlobal((origin + card->closeRect().center()).toPoint()));
 	f.scene.mousePressEvent(&press);
 	QVERIFY(!presenter.stationCallout("B"));
+}
+
+// The mark of a followed passenger rings its figure while the figures show, else the bar of its platform, follows the view, and
+// goes with an empty ID, an unknown station and the passenger layer off.
+void TestRuntimeCanvas::passengerMarkRingsTheFigureOrItsPlatform() {
+	RunFixture f;
+	NetworkPresenter& presenter = f.presenter;
+	f.source->passengers = true;
+	presenter.showRuntime(f.model);
+	PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
+	GuiSimulationSnapshot snapshot;
+	snapshot.timestep = 10;
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2"})};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	PresenterAccess::setStationNearLook(presenter, true);
+	zoomToFigures(f, 24.0);
+	QVERIFY(platform->passengerIcons.size() == 2 && platform->passengerIcons[1]->isVisible());
+
+	const std::optional<QPointF> onFigure = presenter.markPassenger("p2", platform->stationId, platform->platformId);
+	QVERIFY(onFigure);
+	const QGraphicsPathItem* ring = presenter.passengerMark();
+	QVERIFY(ring && ring->isVisible());
+	const QRectF figure = platform->passengerIcons[1]->sceneBoundingRect();
+	QVERIFY(ring->sceneBoundingRect().contains(figure));
+	QVERIFY(!ring->sceneBoundingRect().contains(platform->passengerIcons[0]->sceneBoundingRect()));
+	QVERIFY(std::abs(onFigure->x() - figure.center().x()) < figure.width());
+
+	// zoomed out the figures go, and the ring takes the bar of the platform
+	zoomToFigures(f, 4.0);
+	QVERIFY(!platform->passengerIcons[1]->isVisible());
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	QVERIFY(ring->sceneBoundingRect().contains(platform->sceneBoundingRect()));
+
+	// the ring goes and comes back with the passenger layer, without another mark
+	presenter.setPassengerLayerVisible(false);
+	QVERIFY(!ring->isVisible());
+	QVERIFY(!presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	presenter.setPassengerLayerVisible(true);
+	QVERIFY(ring->isVisible());
+	QVERIFY(!presenter.markPassenger("p2", "nowhere", "P9"));
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	QVERIFY(!presenter.markPassenger({}, {}, {}));
+	QVERIFY(!ring->isVisible());
+
+	// A cleared canvas forgets the passenger: the next canvas, a run or the track preview, has no ring until it is asked for.
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	presenter.clear();
+	QVERIFY(!presenter.passengerMark());
+	presenter.showRuntime(f.model);
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	presenter.updateViewOverlays([](const StationOverlayItem*) { return false; }, nullptr);
+	QVERIFY(!presenter.passengerMark());
+}
+
+// A station with 20 destinations lists every one of them, largest first. When the full card is taller than the view
+// allows, the card stays within the view and the destination list scrolls inside it on wheel and scroll bar drag while
+// the title and calls stay put and the wheel still zooms elsewhere.
+void TestRuntimeCanvas::stationCalloutListsTwentyDestinationsAndScrolls() {
+	RunFixture f;
+	NetworkPresenter& presenter = f.presenter;
+	f.source->passengers = true;
+	presenter.showRuntime(f.model);
+	f.view.setScene(&f.scene);
+	f.view.resize(640, 420);
+	f.view.show();
+	f.view.fitToBounds(QRectF(-5000.0, -5000.0, 20000.0, 10000.0));
+	PresenterAccess::view(presenter) = &f.view;
+
+	GuiSimulationSnapshot snapshot;
+	snapshot.timestep = 100;
+	GuiPlatformState platform = platformWith("B", "P1", 200, Ids{});
+	platform.passengerCount = 0;
+	// 20 destinations with counts 1..20 supplied in reverse order so the presenter must sort them largest first
+	for (int i = 1; i <= 20; ++i) {
+		const std::string dest = "Dest" + QStringLiteral("%1").arg(i, 2, 10, QLatin1Char('0')).toStdString();
+		platform.destinations.push_back({dest, i});
+		platform.passengerCount += i;
+	}
+	snapshot.platforms = {platform};
+	snapshot.stationCalls = {callOf("IC 3", 300, 12, 7, 0, 90), callOf("IC 2", 200, 5, 4, 2, 80)};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	presenter.openStationCallout("B", &snapshot);
+
+	StationCalloutItem* const card = presenter.stationCallout("B");
+	if (card == nullptr)
+		QFAIL("station card did not open");
+	QCOMPARE(card->content().destinations.size(), qsizetype(20));
+	QCOMPARE(card->content().destinations.first().name, QStringLiteral("Dest20"));
+	QCOMPARE(card->content().destinations.first().count, 20);
+	QCOMPARE(card->content().destinations.last().name, QStringLiteral("Dest01"));
+	QCOMPARE(card->content().destinations.last().count, 1);
+
+	// The card fits inside the 420 px view and enables scrolling over the destination list.
+	const QPointF origin = f.view.mapFromScene(card->pos());
+	const QRectF onScreen(origin + card->cardRect().topLeft(), card->cardRect().size());
+	QCOMPARE_LT(card->cardRect().height(), card->fullHeight());
+	QCOMPARE_GE(onScreen.top(), 0.0);
+	QCOMPARE_LE(onScreen.bottom(), static_cast<qreal>(f.view.viewport()->height()));
+	QVERIFY(card->canScroll());
+	QCOMPARE(card->scrollOffset(), 0.0);
+	QCOMPARE_GT(card->maxScrollOffset(), 0.0);
+	QVERIFY(!card->scrollBarRect().isEmpty());
+	QVERIFY(!card->scrollThumbRect().isEmpty());
+
+	// Render before and after scrolling: header and calls stay identical while the destination rows move.
+	const auto renderCard = [card]() {
+		const QRectF bounds = card->boundingRect();
+		QImage image(qCeil(bounds.width()), qCeil(bounds.height()), QImage::Format_ARGB32_Premultiplied);
+		image.fill(Qt::transparent);
+		QPainter painter(&image);
+		painter.translate(-bounds.topLeft());
+		card->paint(&painter, nullptr, nullptr);
+		return image;
+	};
+	const QImage atTop = renderCard();
+
+	// Wheel down over the destination list scrolls the list and does not zoom the canvas.
+	const qreal zoomBefore = f.view.zoomRatio();
+	const QPoint destPoint = (origin + card->destinationsRect().center()).toPoint();
+	QWheelEvent wheelDown(destPoint, f.view.viewport()->mapToGlobal(destPoint), QPoint(0, 0), QPoint(0, -120),
+		Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+	QApplication::sendEvent(f.view.viewport(), &wheelDown);
+	QCOMPARE_GT(card->scrollOffset(), 0.0);
+	QVERIFY(near(f.view.zoomRatio(), zoomBefore));
+
+	// Two-finger pixel scroll over the destination list scrolls smoothly without panning or zooming the view.
+	const qreal offsetAfterNotch = card->scrollOffset();
+	QWheelEvent pixelScroll(destPoint, f.view.viewport()->mapToGlobal(destPoint), QPoint(0, -20), QPoint(0, -20),
+		Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+	QApplication::sendEvent(f.view.viewport(), &pixelScroll);
+	QVERIFY(near(card->scrollOffset(), std::min(card->maxScrollOffset(), offsetAfterNotch + 20.0)));
+	QVERIFY(near(f.view.zoomRatio(), zoomBefore));
+
+	const QImage scrolled = renderCard();
+	const QRectF bounds = card->boundingRect();
+	const QRectF destArea = card->destinationsRect();
+	const int destTopPx = qFloor(destArea.top() - bounds.top());
+	const int destBottomPx = qCeil(destArea.bottom() - bounds.top());
+	const int cardLeftPx = qCeil(card->cardRect().left() - bounds.left()) + 2;
+	const int cardRightPx = qFloor(card->cardRect().right() - bounds.left()) - 2;
+	auto regionsDiffer = [&](int yStart, int yEnd) {
+		for (int y = yStart; y < yEnd; ++y)
+			for (int x = cardLeftPx; x < cardRightPx; ++x)
+				if (atTop.pixel(x, y) != scrolled.pixel(x, y))
+					return true;
+		return false;
+	};
+	QVERIFY2(!regionsDiffer(qCeil(card->cardRect().top() - bounds.top()) + 2, destTopPx - 1),
+		"header stayed fixed while scrolling");
+	QVERIFY2(regionsDiffer(destTopPx + 1, destBottomPx - 1),
+		"destination rows changed when scrolled");
+	QVERIFY2(!regionsDiffer(destBottomPx + 2, qFloor(card->cardRect().bottom() - bounds.top()) - 2),
+		"calls table stayed fixed while scrolling");
+
+	// Wheel over the header (outside the destination list) still zooms the canvas and keeps the scroll offset.
+	const qreal offsetBeforeHeaderWheel = card->scrollOffset();
+	const QPoint headerPoint = (origin + QPointF(card->cardRect().center().x(), card->cardRect().top() + 18.0)).toPoint();
+	QWheelEvent headerWheel(headerPoint, f.view.viewport()->mapToGlobal(headerPoint), QPoint(0, 0), QPoint(0, 120),
+		Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+	QApplication::sendEvent(f.view.viewport(), &headerWheel);
+	QCOMPARE_GT(f.view.zoomRatio(), zoomBefore);
+	QCOMPARE(card->scrollOffset(), offsetBeforeHeaderWheel);
+	presenter.updateViewOverlays([](const StationOverlayItem*) { return false; }, nullptr);
+
+	// Dragging the scroll bar thumb to the bottom reaches maxScrollOffset().
+	const QPointF originZoomed = f.view.mapFromScene(card->pos());
+	const QPointF thumbStart = card->scrollThumbRect().center();
+	const QPointF trackEnd(card->scrollBarRect().center().x(), card->scrollBarRect().bottom());
+	const auto sendCardMouse = [&](QEvent::Type type, const QPointF& itemPos, Qt::MouseButton button, Qt::MouseButtons buttons) {
+		const QPoint viewPos = (originZoomed + itemPos).toPoint();
+		QMouseEvent mouse(type, QPointF(viewPos), QPointF(f.view.viewport()->mapToGlobal(viewPos)), button, buttons, Qt::NoModifier);
+		QApplication::sendEvent(f.view.viewport(), &mouse);
+	};
+	sendCardMouse(QEvent::MouseButtonPress, thumbStart, Qt::LeftButton, Qt::LeftButton);
+	sendCardMouse(QEvent::MouseMove, trackEnd, Qt::NoButton, Qt::LeftButton);
+	sendCardMouse(QEvent::MouseButtonRelease, trackEnd, Qt::LeftButton, Qt::NoButton);
+	QVERIFY(near(card->scrollOffset(), card->maxScrollOffset()));
+
+	// Playback update with fewer destinations clamps the scroll offset; when all fit, scrolling turns off and wheel zooms.
+	snapshot.platforms[0].destinations.resize(12);
+	snapshot.timestep = 101;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE_LE(card->scrollOffset(), card->maxScrollOffset());
+
+	// Reopening after closing resets the scroll offset to the top.
+	const qreal beforeClose = card->scrollOffset();
+	QCOMPARE_GT(beforeClose, 0.0);
+	presenter.closeStationCallout("B");
+	presenter.openStationCallout("B", &snapshot);
+	QCOMPARE(card->scrollOffset(), 0.0);
+
+	// Switching an item's content directly to another station also resets its scroll offset.
+	card->setScrollOffset(card->maxScrollOffset());
+	QCOMPARE_GT(card->scrollOffset(), 0.0);
+	StationCalloutContent other = card->content();
+	other.title = QStringLiteral("A");
+	card->setContent(other);
+	QCOMPARE(card->scrollOffset(), 0.0);
+
+	// Shrinking to 2 destinations removes the scroll bar and lets wheel events over the list zoom the view again.
+	snapshot.platforms[0].destinations.resize(2);
+	snapshot.timestep = 102;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QVERIFY(!card->canScroll());
+	QVERIFY(card->scrollBarRect().isEmpty());
+	const qreal zoomBeforeShortWheel = f.view.zoomRatio();
+	const QPoint shortDestPoint = (f.view.mapFromScene(card->pos()) + card->destinationsRect().center()).toPoint();
+	QWheelEvent shortWheel(shortDestPoint, f.view.viewport()->mapToGlobal(shortDestPoint), QPoint(0, 0), QPoint(0, 120),
+		Qt::NoButton, Qt::NoModifier, Qt::ScrollUpdate, false);
+	QApplication::sendEvent(f.view.viewport(), &shortWheel);
+	QCOMPARE_GT(f.view.zoomRatio(), zoomBeforeShortWheel);
 }
 
 // A zoom alone, with no step, swaps the count of a platform for the queue of figures and back, and a click on a figure
@@ -3789,6 +4107,252 @@ void TestRuntimeCanvas::marksSectionsOfRun() {
 	presenter.markRunSections(stretch, entry);
 	QVERIFY(presenter.runSectionMark() == nullptr);
 	QVERIFY(scene.items().isEmpty());
+}
+
+void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	struct OverlayHost final : NetworkPresenter::FrameHost {
+		int overlayChanges = 0;
+		bool isTrainOverlayPromoted(int) const override { return false; }
+		void trainWillUpdate(int) override {}
+		bool trainPlaced(int, const QPointF&) override { return false; }
+		void trainMoved(int, const QPointF&) override {}
+		void trainHidden(int) override {}
+		bool trainAdded(int, bool) override { return false; }
+		void signalsApplied() override {}
+		void trainsApplied(bool, bool) override {}
+		void trackOverlaysChanged() override { ++overlayChanges; }
+	} host;
+	presenter.setFrameHost(&host);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+	presenter.showPreview(model);
+	presenter.clear();
+	presenter.showRuntime(model);
+	view.fitToBounds(scene.itemsBoundingRect());
+
+	// Format helper produces "Closed 09:00 to 11:30" for base 08:00:00 and [3600, 12600].
+	QCOMPARE(NetworkPresenter::formatTrackClosurePeriod("08:00:00", 3600.0, 12600.0),
+		QStringLiteral("Closed 09:00 to 11:30"));
+
+	// Before the closure period: no overlay.
+	GuiSimulationSnapshot before;
+	before.timestep = 3599;
+	presenter.apply(before, NetworkPresenter::Playback::Live);
+	QVERIFY(!presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 0);
+
+	// During the closure period: hatched band + midpoint barrier marker with tooltip.
+	GuiSimulationSnapshot during;
+	during.timestep = 3600;
+	during.trackClosures.push_back({"maint-1", 3600.0, 12600.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+	QCOMPARE(host.overlayChanges, 1);
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	const TrackOverlayItem* band = presenter.trackOverlays(TrackOverlayStyle::TrackClosure).front();
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).front();
+	QVERIFY(band->toolTip().contains("maint-1"));
+	QVERIFY(band->toolTip().contains("Closed 09:00 to 11:30"));
+	QCOMPARE(marker->toolTip(), band->toolTip());
+
+	// Exported PNG and SVG include the closure overlay (primary amber alpha-blended onto the canvas).
+	const QImage png = renderNetworkImage(scene, presenter.previewFit().bounds, QSize(800, 600));
+	QVERIFY(!png.isNull());
+	const QColor amber = trackOverlayVisual(TrackOverlayStyle::TrackClosure).primary;
+	bool sawAmber = false;
+	for (int y = 0; y < png.height() && !sawAmber; ++y) {
+		for (int x = 0; x < png.width() && !sawAmber; ++x) {
+			const QColor px = png.pixelColor(x, y);
+			if (px.red() > 200 && px.green() >= 100 && px.green() <= 170 && px.blue() < 60)
+				sawAmber = true;
+		}
+	}
+	QVERIFY2(sawAmber, "exported PNG contains the track closure overlay colour");
+	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Closure"));
+	QVERIFY(svg.has_value() && svg->find(amber.name().toStdString()) != std::string::npos);
+
+	// After the closure period: runtime overlay disappears, and per-style queries report none.
+	GuiSimulationSnapshot after;
+	after.timestep = 12601;
+	presenter.apply(after, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QVERIFY(!presenter.hasTrackOverlays());
+	// drawSectionOverlay() and clearTrackOverlays(style) manage overlays per style.
+	QVERIFY(presenter.drawSectionOverlay(closedSections, TrackOverlayStyle::TrackClosure, QStringLiteral("Closed")) != nullptr);
+	QVERIFY(presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).size(), qsizetype(1));
+	presenter.clearTrackOverlays(TrackOverlayStyle::TrackClosure);
+	QVERIFY(!presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure));
+	QVERIFY(!presenter.hasTrackOverlays());
+	presenter.clear();
+}
+
+void TestRuntimeCanvas::selectedClosurePreviewDoesNotLeakIntoRunOrReplay() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> closedSections = {
+		run->infra.routes.front().sequence_of_block_sections[1].ID,
+		run->infra.routes.front().sequence_of_block_sections[2].ID,
+	};
+	SceneIncident selectedClosure;
+	selectedClosure.id = "maint-1";
+	selectedClosure.type = IncidentType::TrackClosure;
+	selectedClosure.sections = closedSections;
+	selectedClosure.startSeconds = 400.0;
+	selectedClosure.endSeconds = 1000.0;
+	selectedClosure.hasEndSeconds = true;
+
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+
+	// On the track preview before a run, selecting the closure shows the preview overlay.
+	presenter.showPreview(model);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(presenter.selectedClosureMarker() != nullptr);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	// The preview draws the set the run closes: a closed block takes the switch section over it along.
+	const SceneSectionInventory inventory = buildSceneSectionInventory(model);
+	const auto switchSection = std::find_if(inventory.sections.begin(), inventory.sections.end(),
+		[](const SceneSectionDescriptor& section) { return section.connectionDerived; });
+	QVERIFY(switchSection != inventory.sections.end());
+	SceneIncident blockClosure = selectedClosure;
+	blockClosure.sections = {switchSection->firstBlockId};
+	presenter.setSelectedClosureOverlay(model, &blockClosure);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	const std::vector<std::string> closedByRun = resolveClosedTrackSections(model, inventory, blockClosure).sectionIds;
+	QVERIFY(std::find(closedByRun.begin(), closedByRun.end(), switchSection->id) != closedByRun.end());
+	QCOMPARE(presenter.selectedClosureOverlay()->toolTip(),
+		NetworkPresenter::formatTrackClosureToolTip(blockClosure.id, closedByRun, sceneSectionLabels(inventory),
+			model.baseTime, blockClosure.startSeconds, blockClosure.endSeconds));
+	QVERIFY(presenter.selectedClosureOverlay()->toolTip().contains(
+		QString::fromStdString(sceneSectionLabels(inventory).label(switchSection->id))));
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+
+	// During a run and when scrubbing replay outside the closure period (t=200),
+	// a selected closure in the editor draws nothing and the map key omits "Closed track".
+	presenter.clear();
+	presenter.showRuntime(model);
+	GuiSimulationSnapshot during;
+	during.timestep = 500;
+	during.trackClosures.push_back({"maint-1", 400.0, 1000.0, closedSections});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.hasTrackOverlays());
+
+	GuiSimulationSnapshot replayOutside;
+	replayOutside.timestep = 200;
+	presenter.apply(replayOutside, NetworkPresenter::Playback::Replay);
+	presenter.setSelectedClosureOverlay(model, &selectedClosure);
+	QVERIFY(presenter.selectedClosureOverlay() == nullptr);
+	QVERIFY(presenter.selectedClosureMarker() == nullptr);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(presenter.trackOverlayMarkers(TrackOverlayStyle::TrackClosure).isEmpty());
+	QVERIFY(!presenter.hasTrackOverlays());
+
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasTracks = true;
+	content.hasClosedTrack = presenter.hasTrackOverlay(TrackOverlayStyle::TrackClosure);
+	legend.setCaseContent(content);
+	QVERIFY(!legend.entryLabels().contains(QStringLiteral("Closed track")));
+	presenter.clear();
+}
+
+// An active speed restriction is drawn in its own style with the limit as the label, in the run, in the image export and on the
+// preview when the editor selects it, and the map key has a row for it.
+void TestRuntimeCanvas::drawsSpeedRestrictionWithItsLimit() {
+	SceneModel model = loadScene(QFINDTESTDATA("../Scenes/Paimpol").toStdString()).scene;
+	model.baseTime = "08:00:00";
+	auto run = std::make_unique<SimulationRun>();
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(*run, model)));
+	QVERIFY(!run->infra.routes.empty());
+	const std::vector<std::string> sections = {run->infra.routes.front().sequence_of_block_sections[1].ID};
+	QGraphicsScene scene;
+	NetworkView view;
+	view.setScene(&scene);
+	view.resize(800, 600);
+	NetworkPresenter presenter(&scene, &view);
+	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
+	presenter.showPreview(model);
+	presenter.clear();
+	presenter.showRuntime(model);
+	view.fitToBounds(scene.itemsBoundingRect());
+
+	QCOMPARE(NetworkPresenter::formatSpeedRestrictionLabel(40.0), QStringLiteral("40 km/h"));
+	QCOMPARE(NetworkPresenter::formatSpeedRestrictionLabel(42.5), QStringLiteral("42.5 km/h"));
+	GuiSimulationSnapshot during;
+	during.timestep = 3600;
+	during.trackClosures.push_back({"slow-1", 3600.0, 12600.0, sections, 40.0});
+	presenter.apply(during, NetworkPresenter::Playback::Live);
+	QVERIFY(presenter.trackOverlays(TrackOverlayStyle::TrackClosure).isEmpty());
+	QCOMPARE(presenter.trackOverlays(TrackOverlayStyle::SpeedRestriction).size(), qsizetype(1));
+	QCOMPARE(presenter.trackOverlayMarkers(TrackOverlayStyle::SpeedRestriction).size(), qsizetype(1));
+	const TrackOverlayMarkerItem* marker = presenter.trackOverlayMarkers(TrackOverlayStyle::SpeedRestriction).front();
+	QCOMPARE(marker->label(), QStringLiteral("40 km/h"));
+	QVERIFY(marker->toolTip().contains(QStringLiteral("Speed restriction slow-1")));
+	QVERIFY(marker->toolTip().contains(QStringLiteral("40 km/h from 09:00 to 11:30")));
+	const QColor magenta = trackOverlayVisual(TrackOverlayStyle::SpeedRestriction).primary;
+	const auto svg = renderNetworkSvg(scene, presenter.previewFit().bounds, QSize(800, 600), QStringLiteral("Restriction"));
+	QVERIFY(svg.has_value() && svg->find(magenta.name().toStdString()) != std::string::npos);
+
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasTracks = true;
+	content.hasSpeedRestriction = presenter.hasTrackOverlay(TrackOverlayStyle::SpeedRestriction);
+	legend.setCaseContent(content);
+	QVERIFY(legend.entryLabels().contains(QStringLiteral("Speed restriction")));
+
+	GuiSimulationSnapshot after;
+	after.timestep = 12600;
+	presenter.apply(after, NetworkPresenter::Playback::Live);
+	QVERIFY(!presenter.hasTrackOverlays());
+
+	SceneIncident selected;
+	selected.id = "slow-1";
+	selected.type = IncidentType::SpeedRestriction;
+	selected.sections = sections;
+	selected.startSeconds = 400.0;
+	selected.endSeconds = 1000.0;
+	selected.hasEndSeconds = true;
+	selected.maxSpeedKmh = 60.0;
+	presenter.clear();
+	presenter.showPreview(model);
+	presenter.setSelectedClosureOverlay(model, &selected);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QCOMPARE(presenter.selectedClosureOverlay()->overlayStyle(), TrackOverlayStyle::SpeedRestriction);
+	QCOMPARE(presenter.selectedClosureMarker()->label(), QStringLiteral("60 km/h"));
+	QVERIFY(presenter.hasTrackOverlay(TrackOverlayStyle::SpeedRestriction));
+	// A restriction without a valid maximum speed is still named as one.
+	selected.maxSpeedKmh.reset();
+	presenter.setSelectedClosureOverlay(model, &selected);
+	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
+	QVERIFY(presenter.selectedClosureOverlay()->toolTip().startsWith(QStringLiteral("Speed restriction slow-1\n")));
+	presenter.clear();
 }
 
 QTEST_MAIN(TestRuntimeCanvas)

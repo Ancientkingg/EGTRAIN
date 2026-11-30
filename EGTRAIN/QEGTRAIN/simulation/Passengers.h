@@ -3,6 +3,8 @@
 
 #include "simulation/Infrastructure.h"
 #include "simulation/RollingStock.h"
+#include "simulation/PassengerHistory.h"
+#include <cstdint>
 #include <list>
 #include <string>
 #include <unordered_map>
@@ -12,12 +14,13 @@
 
 /// Where a passenger is.
 enum class PassengerStatus {
-	Outside,	///< Outside the network: not entered yet, or arrived.
-	OnPlatform, ///< Waiting on a platform for a train.
-	OnBoard		///< On a train.
+	Outside,	   ///< Outside the network: not entered yet, or arrived.
+	OnPlatform,	   ///< Waiting on a platform for a train.
+	OnBoard,	   ///< On a train.
+	HeldAtEntrance ///< Waiting at the station entrance because the platform is at capacity.
 };
 
-/// The name of a status as the output files, traces and the GUI write it: "None", "OnPlatform" or "OnBoard".
+/// The name of a status as the output files, traces and the GUI write it: "None", "OnPlatform", "OnBoard" or "HeldAtEntrance".
 const char* passengerStatusName(PassengerStatus status);
 
 /// What a passenger does at the destination of a journey, as the scene describes it.
@@ -80,7 +83,9 @@ public:
 enum class JourneyOutcome {
 	InProgress, ///< Not started, or on its way.
 	Completed,	///< The passenger reached the destination.
-	NoRoute		///< No train could take the passenger to the destination, so the passenger left the network where it was.
+	/// No train could take the passenger to the destination, so the passenger left the network where it was, at once or after
+	/// waiting for one (SimulationRun::settings.passengerNoRouteWaitSeconds).
+	NoRoute
 };
 
 /// The name of an outcome as the observations and logs write it: "in_progress", "completed" or "no_route".
@@ -96,7 +101,8 @@ enum class JourneyMode {
 /// and station IDs as in Trip; durations are seconds. Strings are "None" and times -9999 until set.
 ///
 /// A journey without legs in the scene is live: when the passenger appears on the platform, the passenger step plans the
-/// legs on the timetable of the moment (PassengerJourneys.h), and again whenever the passenger misses a train. A journey with
+/// legs on the timetable of the moment (PassengerJourneys.h), and again whenever the passenger misses a train or another plan
+/// arrives well before that of a late train. A journey with
 /// legs follows them until one cannot be taken and is then planned like a live journey from the station where the passenger is.
 class Journey {
 public:
@@ -108,7 +114,10 @@ public:
 	/// Destination station.
 
 	PassengerActivity Activity = PassengerActivity::None; ///< Activity of the journey, such as work or leisure.
-	JourneyMode Mode = JourneyMode::Assigned;			  ///< Whether the scene gives the legs or the run plans them.
+	/// Why the latest plan of the journey was made, as the passenger history records it; it sets the group in which a waiting
+	/// passenger counts (Passenger::waitingGroup), also when the run keeps no history.
+	PassengerEventReason latestPlanReason = PassengerEventReason::FirstPlan;
+	JourneyMode Mode = JourneyMode::Assigned; ///< Whether the scene gives the legs or the run plans them.
 
 	/// Not set by the operations builder, so "None".
 	std::string Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< Not set by the operations builder, so "None".
@@ -127,21 +136,35 @@ public:
 	std::list<Trip> Trips;							   ///< The legs in travel order.
 	/// True once the passenger has entered the network for this journey.
 	bool IsJourneyStarted, IsJourneyCompleted; ///< True once the passenger has reached the destination.
-	/// True once the legs after the first plan of the journey were replaced: the passenger missed a train, was refused by a
-	/// full one, was set down early by a train that ended its service, or took a standing train that reaches the destination
-	/// directly in time.
+	/// True once the legs after the first plan of the journey were replaced: the passenger missed a train, was refused boarding, was set down early by a train that ended its service, took a standing train that reaches the destination
+	/// directly in time, or left a late or slowed train for a plan that arrives earlier.
 	bool IsReplanned = false;
 	JourneyOutcome Outcome = JourneyOutcome::InProgress; ///< Set when the journey completes or finds no route.
 	int LiveTripCount = 0;								 ///< Number of legs the passenger step planned for this journey; the IDs of its legs count it.
-	/// The trains that refused the passenger because they were full, as trainDescription and station. A later plan from that
+	/// Missed connections of the journey: times that the passenger, after riding a train of the journey, had to plan again because
+	/// the train of the next leg left without the passenger or could no longer be boarded at the platform. A full train, a train
+	/// that ends its service early, a switch to a standing train and a missed train at the origin do not count. It stops at its
+	/// largest value.
+	std::uint16_t MissedConnections = 0;
+	/// The trains that refused the passenger, as trainDescription and station. A later plan from that
 	/// station leaves out the train while it stands there.
 	std::vector<std::pair<std::string, std::string>> RefusedBy;
 	double Walkingtime;			  ///< Total walking time between platforms at transfers in seconds.
-	double Waitingtime;			  ///< Total waiting time on platforms in seconds.
+	double Waitingtime;			  ///< Total waiting time on platforms and held at station entrances in seconds.
+	double Heldtime;			  ///< Total time held at a station entrance because the platform was at capacity, in seconds. Included in Waitingtime.
 	int totalJourneyArrivalDelay; ///< Arrival delay of the journey in seconds; 0 until the journey is completed.
 	/// Planned arrival of the first plan of the journey: the last given leg, or the last leg of the first plan of the run. -9999
 	/// until set; it is set once and a later plan does not change it.
 	int FirstPlanArrival = -9999;
+	/// When the passenger began to wait on a platform with no train to the destination, in seconds since midnight; -9999 while it
+	/// does not wait so. The journey stays in progress during the wait (PassengerJourneys.h).
+	int NoServiceSince = -9999;
+	/// Seconds that the passenger waited with no train to the destination during the journey, counted when each such wait ends:
+	/// when a route is found or the passenger gives up.
+	int NoServiceWaited = 0;
+
+	/// True while the passenger waits with no train to the destination.
+	bool waitsWithoutService() const { return NoServiceSince != -9999; }
 
 	/// The arrival delay of the journey that has arrived at `actualArrival`, when its last leg was `lastLegDelay` late. A journey
 	/// that was planned again is measured against the arrival of its first plan, so that a replacement train does not move the
@@ -159,7 +182,7 @@ public:
 		Planned_Departure_Time = Planned_Arrival_Time = Actual_Planned_Departure_Time = Actual_Planned_Arrival_Time = -9999;
 		Actual_Departure_Time = Actual_Arrival_Time = -9999;
 
-		Walkingtime = Waitingtime = totalJourneyArrivalDelay = 0;
+		Walkingtime = Waitingtime = Heldtime = totalJourneyArrivalDelay = 0;
 		N_Trips = 0;
 		IsJourneyCompleted = IsJourneyStarted = false;
 	}
@@ -179,6 +202,9 @@ public:
 	std::list<Journey> Journeys; ///< The journeys of the passenger in the scene.
 	/// Where the passenger is.
 	PassengerStatus CurrentStatus = PassengerStatus::Outside;
+	/// Place of the passenger in the passenger list of the run, which PassengerFlow::build sets. The passenger history
+	/// (PassengerHistory) names the passenger by it.
+	std::uint32_t ListIndex = 0;
 
 	/// trainDescription of the train the passenger waits for while "OnPlatform".
 	std::string Current_Train_To_Wait, Current_Train_Boarded, Current_Arrival_Station, Current_Arrival_Platform;
@@ -199,12 +225,14 @@ public:
 	std::string StationExitedTheNetworkID;
 	/// Platform where the passenger left the network.
 	std::string PlatformExitedTheNetworkID;
-	/// trainDescription of the last train that was full when the passenger wanted to board it; "None" before that. The
+	/// trainDescription of the last train that refused the passenger; "None" before that. The
 	/// refusal is logged once per call of that train, not at every step of its stop.
 	std::string TrainThatRefusedBoarding = kNoneId;
 	/// Index of the stop of that train (Train::Stations) at which the refusal happened; -1 before that. A later call of the
 	/// same train refuses the passenger again.
 	int StopThatRefusedBoarding = -1;
+	/// Time in seconds since midnight when the passenger started waiting at the station entrance; -1 when not held.
+	int HeldSince = -1;
 
 	Passenger() {
 		ID = current_location_ID = current_TripID = current_JourneyID = StationExitedTheNetworkID = PlatformExitedTheNetworkID = kNoneId;
@@ -213,6 +241,12 @@ public:
 		IsIntheNetwork = false;
 		TimeExitedTheNetwork = -9999;
 	}
+
+	/// True while the passenger waits on a platform with no train to the destination of its journey (Journey::waitsWithoutService).
+	bool waitsWithoutService() const;
+	/// Why the passenger waits on a platform, from the latest plan of its journey: no service while it waits with no train to the
+	/// destination, else from Journey::latestPlanReason. FirstPlan for a passenger that does not wait on a platform.
+	PassengerWait::Group waitingGroup() const;
 
 	/// While the passenger is outside the network, starts each uncompleted journey whose drawn departure time has come and
 	/// puts the passenger on the departure platform of its first leg. t is the time in seconds since midnight.

@@ -25,6 +25,8 @@ void RunInfrastructure::reset() {
 	singleTrackZoneRoutes = 0;
 	singleTrackRouteZone.clear();
 	singleTrackZonesDerived = false;
+	singleTrackClosures.clear();
+	singleTrackKeptOut.clear();
 	stationBoundaries.clear();
 	routes.clear();
 	numRoutes = 0;
@@ -52,6 +54,10 @@ void SimulationRun::reset() {
 	blocksConnected.clear();
 	etcsMa.clear();
 	incidents.clear();
+	measures.clear();
+	nextMeasure = 0;
+	appliedMeasures.clear();
+	breakdownRunEnds.clear();
 	vcMsgTimestep.clear();
 	vcMsgTrain.clear();
 	vcMsgText.clear();
@@ -64,6 +70,8 @@ void SimulationRun::reset() {
 	passengerFlow.clear();
 	passengerJourneys.clear();
 	stopCalls.clear();
+	passengerHistory.clear();
+	stationPlanTotals.clear();
 	totalInputDelays = DelayStats();
 	entranceInputDelays = DelayStats();
 	disturbanceInput = DelayStats();
@@ -90,6 +98,8 @@ void SimulationRun::adopt(SimulationRun&& staged) {
 	passengerFlow.clear();
 	passengerJourneys.clear();
 	stopCalls.clear();
+	passengerHistory.clear();
+	stationPlanTotals.clear();
 }
 
 namespace {

@@ -371,7 +371,8 @@ def assert_invalid_numbers_stop_the_start(app: Path) -> None:
         # The first value of an option is the one that counts, so the value that is not valid comes first. -pax is read
         # only with the window, and the start stops before the window opens. A value outside the range that a case allows
         # for it stops the start as well. A duration whose trains would need more than 4 GiB is refused when the run is
-        # prepared, and the error names -h, not the duration of the case.
+        # prepared, and the error names -h, not the duration of the case. Paimpol runs 8 times 51 trains in 500000 s,
+        # fewer than the 700 trains that a run may have.
         cases = [
             (["-n", "2x"], "ERROR: Unknown bundled case id"),
             (["-h", "abc"], "ERROR: -h requires a whole number of 1 or more seconds."),
@@ -386,7 +387,7 @@ def assert_invalid_numbers_stop_the_start(app: Path) -> None:
             (["-g", "2"], "ERROR: -g requires 0 or 1."),
             (["-pax", "on", "-g", "1"], "ERROR: -pax requires 0 or 1."),
             (["-pax", "7", "-g", "1"], "ERROR: -pax requires 0 or 1."),
-            (["-n", "2", "-h", "3000000"], "error [scene.native.memory.limit]: The run needs about "),
+            (["-n", "2", "-h", "500000"], "error [scene.native.memory.limit]: The run needs about "),
         ]
         for index, (args, message) in enumerate(cases):
             label = f"{' '.join(args)} launch"
@@ -510,7 +511,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
         newer = root / "newer"
         newer.mkdir()
         (newer / "scene.json").write_text(
-            json.dumps({"name": "newer", "schema_version": 2, "saved_with_app_version": "9.9"}), encoding="utf-8"
+            json.dumps({"name": "newer", "schema_version": 3, "saved_with_app_version": "9.9"}), encoding="utf-8"
         )
         newer_bundle = root / "newer.egscene"
         with zipfile.ZipFile(newer_bundle, "w") as archive:
@@ -518,7 +519,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
             archive.writestr("future-layout.json", "future")
         cases = (
             ("a draft scene", ["--scene", str(draft)], ["scene.compatibility.draft", "2026-08-08", "Import Legacy Case"]),
-            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 2 (saved with EGTRAIN 9.9)"]),
+            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 3 (saved with EGTRAIN 9.9)"]),
             ("a newer bundle", [str(newer_bundle)], ["scene.compatibility.newer", "schema 1, case file version 2"]),
         )
         for index, (name, args, details) in enumerate(cases):
@@ -533,7 +534,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
 
         window_cases = (
             ("a draft scene", ["--scene", str(draft)], ["scene.compatibility.draft", "Import Legacy Case"]),
-            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 2 (saved with EGTRAIN 9.9)"]),
+            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 3 (saved with EGTRAIN 9.9)"]),
         )
         for index, (name, args, details) in enumerate(window_cases):
             label = f"window launch with {name}"

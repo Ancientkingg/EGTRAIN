@@ -15,6 +15,7 @@
 #include <list>
 #include <map>
 #include <new>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <string>
@@ -644,6 +645,14 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence, bool hasReducedSpeed, bool hasEnd,
 	const std::unordered_map<std::string, int>& repeatCounts, std::vector<SceneDiagnostic>& diagnostics) {
 	bool valid = true;
+	const bool restriction = incident.type == IncidentType::SpeedRestriction;
+	if (restriction ? !incident.maxSpeedKmh || !nativeFinite(*incident.maxSpeedKmh) || *incident.maxSpeedKmh <= 0.0
+					: incident.maxSpeedKmh.has_value()) {
+		addNativeDiagnostic(diagnostics, "scene.native.incident.speed",
+			restriction ? "A speed restriction needs a maximum speed above 0" : "Only a speed restriction has a maximum speed",
+			"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].max_speed_kmh");
+		valid = false;
+	}
 	if (!nativeFinite(incident.startSeconds) || incident.startSeconds < 0.0) {
 		addNativeDiagnostic(diagnostics, "scene.native.incident.time",
 			"Incident start must be 0 or more", "scenarios.json", "incident",
@@ -651,9 +660,11 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 		valid = false;
 	}
 	if (incident.type == IncidentType::SignalFailure) {
-		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination) {
+		if (hasOccurrence || hasReducedSpeed || incident.terminateAtDestination || !incident.endAtStation.empty()
+			|| !incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
-				"A signal failure cannot have an occurrence, a reduced speed or a stop at the destination", "scenarios.json", "incident",
+				"A signal failure cannot have an occurrence, a reduced speed, a stop at the destination, an end of the run of a train or track closure fields",
+				"scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "]");
 			valid = false;
 		}
@@ -664,7 +675,30 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 				"incidents[" + incident.id + "].end_seconds");
 			valid = false;
 		}
+	} else if (isTrackIncident(incident.type)) {
+		if (!incident.target.empty() || hasOccurrence || hasReducedSpeed || incident.terminateAtDestination
+			|| !incident.endAtStation.empty()) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				std::string(restriction ? "A speed restriction" : "A track closure")
+					+ " cannot have a target, an occurrence, a reduced speed, a stop at the destination or an end of the run of a train",
+				"scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "]");
+			valid = false;
+		}
+		if (!hasEnd || !nativeFinite(incident.endSeconds)
+			|| incident.endSeconds <= incident.startSeconds) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.time",
+				std::string(restriction ? "Speed restriction" : "Track closure") + " needs an end after its start", "scenarios.json", "incident", incident.id,
+				"incidents[" + incident.id + "].end_seconds");
+			valid = false;
+		}
 	} else {
+		if (!incident.sections.empty() || !incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				"A train breakdown cannot have track closure sections or nodes", "scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "]");
+			valid = false;
+		}
 		if (hasOccurrence
 			&& (incident.occurrence < 1
 				|| repeatCounts.find(incident.target) == repeatCounts.end()
@@ -680,10 +714,16 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 				incident.id, "incidents[" + incident.id + "].reduced_speed_kmh");
 			valid = false;
 		}
-		if (!hasReducedSpeed && !hasEnd) {
+		if (!hasReducedSpeed && !hasEnd && incident.endAtStation.empty()) {
 			addNativeDiagnostic(diagnostics, "scene.native.incident.time",
 				"A breakdown without a reduced speed needs an end time", "scenarios.json", "incident",
 				incident.id, "incidents[" + incident.id + "].end_seconds");
+			valid = false;
+		}
+		if (!incident.endAtStation.empty() && incident.terminateAtDestination) {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.fields",
+				"A breakdown cannot end the run of the train both at a station and at its destination", "scenarios.json", "incident",
+				incident.id, "incidents[" + incident.id + "].end_at_station");
 			valid = false;
 		}
 		if (hasEnd && (!nativeFinite(incident.endSeconds) || incident.endSeconds <= incident.startSeconds)) {
@@ -730,6 +770,34 @@ bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, con
 	return valid;
 }
 
+// Adds to sectionIds the runtime sections a track closure closes, or a speed restriction restricts (resolveClosedTrackSections:
+// its listed sections or the unique path between its nodes, and the switch sections over its blocks). False, with a
+// diagnostic, when the incident cannot be resolved to built runtime sections.
+bool nativeTrackClosureSections(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
+	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
+	const std::string kind = incident.type == IncidentType::SpeedRestriction ? "Speed restriction" : "Track closure";
+	const SceneTrackClosureResolution resolution = resolveClosedTrackSections(scene, sectionInventory, incident);
+	if (resolution.status != SceneTrackClosureStatus::Resolved) {
+		addNativeDiagnostic(diagnostics, "scene.native.incident.target",
+			kind + " sections could not be resolved", "scenarios.json", "incident", incident.id,
+			"incidents[" + incident.id + "]", resolution.failedReference);
+		return false;
+	}
+	bool valid = true;
+	for (const std::string& resolvedId : resolution.sectionIds) {
+		const int sectionIndex = nativeResolveRuntimeSection(run, resolvedId);
+		if (sectionIndex >= 0) {
+			sectionIds.push_back(run.infra.sections[sectionIndex].ID);
+		} else {
+			addNativeDiagnostic(diagnostics, "scene.native.incident.target",
+				kind + " section matches no built section", "scenarios.json", "incident", incident.id,
+				"incidents[" + incident.id + "].sections", resolvedId);
+			valid = false;
+		}
+	}
+	return valid && !sectionIds.empty();
+}
+
 // False, with a diagnostic, when delay names no planned departure of an occurrence of its service, or conflicts with an
 // earlier delay of the occurrence in occurrenceDelay.
 bool nativeEntranceDelayValid(const SceneEntranceDelay& delay, const NativeIndex<SceneService>& serviceById,
@@ -774,6 +842,49 @@ bool nativeEntranceDelayValid(const SceneEntranceDelay& delay, const NativeIndex
 		return false;
 	}
 	return true;
+}
+
+// The measure as the run applies it, or none, with a diagnostic, when it names a service, occurrence or station that the run
+// cannot use or has no valid time.
+std::optional<DispatchMeasure> nativeMeasure(const SceneMeasure& measure, const NativeIndex<SceneService>& serviceById,
+	const std::unordered_map<std::string, const SceneStation*>& stationById, const std::unordered_map<std::string, int>& repeatCounts,
+	std::vector<SceneDiagnostic>& diagnostics) {
+	const std::string path = "measures[" + measure.id + "]";
+	const auto serviceIt = serviceById.find(measure.serviceId);
+	const auto countIt = repeatCounts.find(measure.serviceId);
+	if (serviceIt == serviceById.end() || countIt == repeatCounts.end()) {
+		addNativeDiagnostic(diagnostics, "scene.native.measure.service", "Measure refers to unknown service", "scenarios.json", "measure",
+			measure.id, path + ".service", measure.serviceId);
+		return std::nullopt;
+	}
+	// As for incidents, an occurrence other than 1 counts as given.
+	const bool namesOccurrence = measure.hasOccurrence || measure.occurrence != 1;
+	if (namesOccurrence && (measure.occurrence < 1 || measure.occurrence > countIt->second)) {
+		addNativeDiagnostic(diagnostics, "scene.native.measure.occurrence", "Measure refers to an occurrence that the service does not have",
+			"scenarios.json", "measure", measure.id, path + ".occurrence", measure.serviceId + "-" + std::to_string(measure.occurrence));
+		return std::nullopt;
+	}
+	if (!nativeFinite(measure.timeSeconds) || measure.timeSeconds < 0.0) {
+		addNativeDiagnostic(diagnostics, "scene.native.measure.time", "Measure time must be 0 or more", "scenarios.json", "measure",
+			measure.id, path + ".time_seconds");
+		return std::nullopt;
+	}
+	DispatchMeasure runtime;
+	runtime.id = measure.id;
+	runtime.type = measure.type;
+	runtime.serviceId = measure.serviceId;
+	runtime.occurrence = namesOccurrence ? measure.occurrence : 0;
+	runtime.timeSeconds = measure.timeSeconds;
+	if (!measure.fromStationId.empty()) {
+		const SceneStation* station = nativeStationForId(stationById, measure.fromStationId);
+		if (station == nullptr || nativeStopForStation(*serviceIt->second, measure.fromStationId) == nullptr) {
+			addNativeDiagnostic(diagnostics, "scene.native.measure.station", "Measure station is not a stop of the service", "scenarios.json",
+				"measure", measure.id, path + ".from_station", measure.fromStationId);
+			return std::nullopt;
+		}
+		runtime.fromStation = sceneStationLabel(*station);
+	}
+	return runtime;
 }
 
 void nativeApplyEntranceDelay(NativeTrainPlan& train, const SceneEntranceDelay& delay) {
@@ -927,6 +1038,24 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 			: 0.0;
 	stagedParameters.passengerMaxTransfers = std::clamp(scene.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers);
 	stagedParameters.passengerWalkingSecondsPerPlatform = std::clamp(scene.settings.passengerWalkingSecondsPerPlatform, 0, kMaxPassengerWalkingSeconds);
+	stagedParameters.passengerLateThresholdSeconds = std::clamp(scene.settings.passengerLateThresholdSeconds, 0, kMaxPassengerLateThresholdSeconds);
+	stagedParameters.passengerNoRouteWaitSeconds = std::clamp(scene.settings.passengerNoRouteWaitSeconds, 0, kMaxPassengerNoRouteWaitSeconds);
+	stagedParameters.passengerDemandArrivals = scene.settings.passengerDemandArrivals == "random" ? "random" : "even";
+	stagedParameters.passengerPlatformCapacityLimit = scene.settings.passengerPlatformCapacityLimit;
+	if (!stagedParameters.passengerHistoryOverride)
+		stagedParameters.passengerHistory = scene.settings.passengerHistory != "off";
+	stagedParameters.connectionHolding = scene.settings.connectionHolding;
+	stagedParameters.connectionHoldMaxSeconds = std::clamp(scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
+	stagedParameters.connectionHoldMinPassengers = std::clamp(scene.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers);
+	// Not a number takes the default, as the validator refuses it.
+	const auto limited = [](double value, double low, double high, double fallback) { return std::isnan(value) ? fallback : std::clamp(value, low, high); };
+	stagedParameters.passengerInVehicleWeight = limited(scene.settings.passengerInVehicleWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerInVehicleWeight);
+	stagedParameters.passengerWaitingWeight = limited(scene.settings.passengerWaitingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWaitingWeight);
+	stagedParameters.passengerWalkingWeight = limited(scene.settings.passengerWalkingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWalkingWeight);
+	stagedParameters.passengerTransferPenaltySeconds = limited(scene.settings.passengerTransferPenaltySeconds, 0.0, kMaxPassengerTransferPenaltySeconds,
+		kDefaultPassengerTransferPenaltySeconds);
+	stagedParameters.passengerCrowdingWeight = limited(scene.settings.passengerCrowdingWeight, kMinPassengerCrowdingWeight, kMaxPassengerCrowdingWeight,
+		kDefaultPassengerCrowdingWeight);
 	stagedParameters.passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	if (scene.settings.passengerDwellCoefficients && scene.settings.passengerDwellCoefficients->size() == kPassengerDwellCoefficientCount)
 		std::copy_n(scene.settings.passengerDwellCoefficients->begin(), kPassengerDwellCoefficientCount,
@@ -937,6 +1066,25 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 		scene.settings.passengerOnboardCrowdingThreshold.value_or(kDefaultPassengerOnboardCrowdingThreshold);
 	stagedParameters.passengerCarBoardingThreshold =
 		scene.settings.passengerCarBoardingThreshold.value_or(kDefaultPassengerCarBoardingThreshold);
+	stagedParameters.virtualCouplingDistanceM =
+		std::clamp(scene.settings.virtualCouplingDistanceM, kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM);
+	stagedParameters.virtualCouplingSpeedToleranceMs = std::clamp(scene.settings.virtualCouplingSpeedToleranceMs,
+		kMinVirtualCouplingSpeedToleranceMs, kMaxVirtualCouplingSpeedToleranceMs);
+	stagedParameters.endOfAuthorityMarginM =
+		std::clamp(scene.settings.endOfAuthorityMarginM, kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM);
+	std::vector<std::string> couplingServices = scene.settings.virtualCouplingServices;
+	std::sort(couplingServices.begin(), couplingServices.end());
+	couplingServices.erase(std::unique(couplingServices.begin(), couplingServices.end()), couplingServices.end());
+	stagedParameters.virtualCouplingServices = std::move(couplingServices);
+	stagedParameters.dwellControl = scene.settings.dwellControl;
+	stagedParameters.dwellControlMinSeconds =
+		std::clamp(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
+	stagedParameters.dwellControlMaxHoldSeconds =
+		std::clamp(scene.settings.dwellControlMaxHoldSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
+	stagedParameters.dwellControlHeadwayFraction =
+		std::clamp(scene.settings.dwellControlHeadwayFraction, 0.0, 1.0);
+	stagedParameters.dwellControlLateThresholdSeconds =
+		std::clamp(scene.settings.dwellControlLateThresholdSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds);
 	stagedParameters.numTrackLines = static_cast<int>(scene.tracks.size());
 	stagedParameters.N_Routes = static_cast<int>(scene.routes.size());
 	stagedParameters.num_OrderLists = 0;
@@ -961,6 +1109,7 @@ std::list<StationPlatform> nativeStagedPlatforms(const SimulationRun& run, const
 			: kDefaultPlatformWidthM;
 		platform.Max_Passenger_Volume = static_cast<int>(scenePlatformCapacity(platform.length, platform.width));
 		platform.Current_N_Passengers = 0;
+		platform.Current_N_Held = 0;
 		platform.Current_List_Pax_On_Platform.clear();
 		platform.List_Trains_Stopping_At_Platform.clear();
 	}
@@ -987,9 +1136,10 @@ constexpr int kUnsetTripTime = -9999;
 // Adds one passenger for each passenger of each demand slice of the scene, after the passengers of the scene. The slices come in
 // the order of their start (a tie by ID) and the cells of a slice by the place of the origin station in the scene, then of the
 // destination station, so that the order of the passengers does not depend on the order in the file. The passengers
-// of a cell appear evenly spread over the period of their slice and plan their route when they appear: their journey has no
-// legs. A passenger's ID is <slice>:<origin>><destination>#<number>, and its journey has the same ID with ".1".
-void nativeStageDemandPassengers(const SceneModel& scene, const NativeIndex<SceneStation>& stationById, std::list<Passenger>& passengers) {
+// of a cell appear evenly spread over the period of their slice or at random arrival times when passenger_demand_arrivals
+// is "random", and plan their route when they appear: their journey has no legs. A passenger's ID is <slice>:<origin>><destination>#<number>, and its journey has the same ID with ".1".
+void nativeStageDemandPassengers(const SceneModel& scene, const NativeIndex<SceneStation>& stationById,
+	std::list<Passenger>& passengers, unsigned long randomSeed) {
 	// The name that the run uses for the station, or an empty string for an unknown station (the validator reports it).
 	const auto stationName = [&stationById](const std::string& id) {
 		const auto found = stationById.find(id);
@@ -1015,6 +1165,8 @@ void nativeStageDemandPassengers(const SceneModel& scene, const NativeIndex<Scen
 	std::stable_sort(slices.begin(), slices.end(), [&start](const ScenePassengerDemandSlice* a, const ScenePassengerDemandSlice* b) {
 		return start(a) != start(b) ? start(a) < start(b) : a->id < b->id;
 	});
+	const bool isRandom = scene.settings.passengerDemandArrivals == "random";
+	NumberGenerator demandGenerator(deriveDemandRandomSeed(randomSeed));
 	for (const ScenePassengerDemandSlice* const slicePointer : slices) {
 		const ScenePassengerDemandSlice& slice = *slicePointer;
 		const double period = slice.endSeconds - slice.startSeconds;
@@ -1033,13 +1185,23 @@ void nativeStageDemandPassengers(const SceneModel& scene, const NativeIndex<Scen
 			const std::string destination = stationName(cell.destinationStationId);
 			if (origin.empty() || destination.empty())
 				continue;
+			std::vector<double> departureTimes;
+			if (isRandom) {
+				departureTimes.resize(static_cast<std::size_t>(cell.count));
+				for (int number = 0; number < cell.count; ++number)
+					departureTimes[static_cast<std::size_t>(number)] = demandGenerator.getUniformFloat(slice.startSeconds, slice.endSeconds);
+				std::sort(departureTimes.begin(), departureTimes.end());
+			}
 			for (int number = 0; number < cell.count; ++number) {
 				Journey journey;
 				journey.Mode = JourneyMode::Live;
 				journey.ID = prefix + std::to_string(number) + ".1";
 				journey.Dep_Station_ID = origin;
 				journey.Arr_Station_ID = destination;
-				journey.Planned_Departure_Time = journey.Actual_Planned_Departure_Time = slice.startSeconds + number * period / cell.count;
+				const double departureTime = isRandom
+					? departureTimes[static_cast<std::size_t>(number)]
+					: slice.startSeconds + number * period / cell.count;
+				journey.Planned_Departure_Time = journey.Actual_Planned_Departure_Time = departureTime;
 				Passenger passenger;
 				passenger.ID = prefix + std::to_string(number);
 				passenger.Journeys.push_back(std::move(journey));
@@ -1094,6 +1256,11 @@ void prepareNativeOperationsState(SimulationRun& run) {
 
 void resetNativeOperationsState(SimulationRun& run) {
 	prepareNativeOperationsState(run);
+}
+
+unsigned long deriveDemandRandomSeed(unsigned long runSeed) {
+	constexpr unsigned long kDemandSeedMixConstant = 0x5bf03635UL;
+	return std::clamp((runSeed ^ kDemandSeedMixConstant) & 0x7fffffffUL, 1UL, kMaxRandomSeed);
 }
 
 std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const SceneModel& scene,
@@ -1241,6 +1408,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			"Lower the repeat counts or select fewer occurrences, to at most " + std::to_string(Max_N_Reg) + " trains");
 
 	std::vector<SimulationIncident> stagedIncidents;
+	std::vector<DispatchMeasure> stagedMeasures;
 	std::map<SceneServiceOccurrence, double> occurrenceDelay;
 	std::set<std::pair<SceneServiceOccurrence, std::string>> appliedDelayStations;
 	if (scenario != nullptr) {
@@ -1252,6 +1420,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			SimulationIncident runtimeIncident;
 			runtimeIncident.id = incident.id;
 			runtimeIncident.type = incident.type;
+			runtimeIncident.maxSpeedKmh = incident.maxSpeedKmh.value_or(0.0);
 			runtimeIncident.target = incident.target;
 			runtimeIncident.hasOccurrence = hasOccurrence;
 			runtimeIncident.occurrence = incident.occurrence;
@@ -1261,13 +1430,28 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			runtimeIncident.hasEndSeconds = hasEnd;
 			runtimeIncident.startSeconds = incident.startSeconds;
 			runtimeIncident.endSeconds = incident.endSeconds;
+			runtimeIncident.endsRun = !incident.endAtStation.empty();
+			const auto service = serviceById.find(incident.target);
 			if (incident.type == IncidentType::SignalFailure) {
 				if (!nativeSignalFailureSection(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
 					valid = false;
-			} else if (serviceById.count(incident.target) == 0) {
+			} else if (isTrackIncident(incident.type)) {
+				if (!nativeTrackClosureSections(run, scene, sectionInventory, incident, diagnostics, runtimeIncident.resolvedSectionIDs))
+					valid = false;
+			} else if (service == serviceById.end()) {
 				addNativeDiagnostic(diagnostics, "scene.native.incident.target", "Train breakdown refers to unknown service",
 					"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
 				valid = false;
+			} else if (runtimeIncident.endsRun && incident.endAtStation != kEndAtNextStation) {
+				// The run names a station by its label, as for a measure.
+				const SceneStation* station = nativeStationForId(stationById, incident.endAtStation);
+				if (station == nullptr || nativeStopForStation(*service->second, incident.endAtStation) == nullptr) {
+					addNativeDiagnostic(diagnostics, "scene.native.incident.station", "Breakdown station is not a stop of the service",
+						"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].end_at_station", incident.endAtStation);
+					valid = false;
+				} else {
+					runtimeIncident.endStation = sceneStationLabel(*station);
+				}
 			}
 			if (valid)
 				stagedIncidents.push_back(std::move(runtimeIncident));
@@ -1291,6 +1475,11 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			nativeApplyEntranceDelay(trains[trainIt->second], delay);
 		}
 		nativeMarkDestinationTermination(trains, stagedIncidents);
+		for (const SceneMeasure& measure : scenario->measures)
+			if (std::optional<DispatchMeasure> runtime = nativeMeasure(measure, serviceById, stationById, repeatCounts, diagnostics))
+				stagedMeasures.push_back(std::move(*runtime));
+		std::stable_sort(stagedMeasures.begin(), stagedMeasures.end(),
+			[](const DispatchMeasure& a, const DispatchMeasure& b) { return a.timeSeconds < b.timeSeconds; });
 	}
 
 	// Validate passenger references before occurrence selection.  A filtered run
@@ -1386,7 +1575,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	// fit in the memory that is free leave the trains of the run and initial_variables as they were.
 	std::vector<Train> storage;
 	try {
-		nativeStageDemandPassengers(scene, stationById, stagedPassengers);
+		nativeStageDemandPassengers(scene, stationById, stagedPassengers, initial_variables.randomSeed);
 		storage = std::vector<Train>(trains.size());
 		for (std::size_t index = 0; index < trains.size(); ++index)
 			nativeCopyTrainPlan(run, trains[index], stagedParameters, storage[index], vectorSize);
@@ -1409,5 +1598,23 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.platformIndex.build(run.platforms);
 	run.passengerIndex.build(run.passengers);
 	run.incidents = std::move(stagedIncidents);
+	// Each speed restriction applies to the copies of its sections on every route.
+	for (Route& route : run.infra.routes) {
+		route.speedRestrictions.clear();
+		for (std::size_t index = 0; index < run.incidents.size(); ++index) {
+			const SimulationIncident& incident = run.incidents[index];
+			if (incident.type != IncidentType::SpeedRestriction)
+				continue;
+			for (int section = 0; section < route.N_Block_Sections; ++section) {
+				const Section& copy = route.sequence_of_block_sections[static_cast<std::size_t>(section)];
+				if (std::find(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end(), copy.ID) != incident.resolvedSectionIDs.end())
+					route.speedRestrictions.push_back({index, section, copy.start_node.X * 1000, copy.end_node.X * 1000, incident.startSeconds,
+						incident.endSeconds, incident.maxSpeedKmh / 3.6});
+			}
+		}
+	}
+	run.measures = std::move(stagedMeasures);
+	run.nextMeasure = 0;
+	run.appliedMeasures.clear();
 	return diagnostics;
 }

@@ -12,6 +12,7 @@
 #include "scene/SceneBundle.h"
 #include "scene/SceneCompatibility.h"
 #include "scene/SceneValidator.h"
+#include "scene/SignallingLevel.h"
 #include "scene/Utf8Path.h"
 #include "simulation/SimulationRun.h"
 #if EGTRAIN_BUILD_TESTS
@@ -141,10 +142,12 @@ static const CommandLineOption commandLineOptions[] = {
 	{"--interactive", nullptr, "off", "Asks on standard input for -n, -g and -pax when they are left out"},
 	{"-interactive", nullptr, "off", "Same as --interactive"},
 	{"--detailed-trajectories", nullptr, "off", "Also writes the per-train files"},
+	{"--passenger-history", "on|off", "from the case", "Records what each passenger does in PassengerEvents.txt"},
 	{"--live", "PORT", "off", "Publishes the run state on a ZeroMQ socket (0 takes a free port)"},
 	{"--live-every", "N", "1", "With --live: sends a state frame every N steps"},
 	{"--live-commands", nullptr, "off", "With --live: accepts pause, resume and stop commands"},
 	{"--seed", "N", "789350715", "Seed of the random draws, 1 to 2147483646"},
+	{"--signalling-level-override", "3to4|4to3", "off", "Runs every level 3 area at level 4, or every level 4 area at level 3"},
 	{"--help", nullptr, "off", "Prints this list and exits"},
 };
 
@@ -167,7 +170,7 @@ static void printHelp() {
 	std::cout << "Usage: QEGTRAIN [options] [file.egscene]\n\nOptions:\n";
 	for (const CommandLineOption& option : commandLineOptions) {
 		const std::string usage = option.value ? std::string(option.name) + ' ' + option.value : option.name;
-		std::cout << "  " << std::left << std::setw(25) << usage << ' ' << option.description << " (default: " << option.defaultText << ")\n";
+		std::cout << "  " << std::left << std::setw(37) << usage << ' ' << option.description << " (default: " << option.defaultText << ")\n";
 	}
 }
 
@@ -277,6 +280,18 @@ bool parseCmdOptions(int argc, char* argv[]) {
 		if (!readDecimalNumberOf("-c", getCmdOption(argv, argv + argc, "-c"), 0.0, initial_variables.recoveryTimePercentage, "a percentage of 0 or more"))
 			return false;
 		initial_variables.recoveryTimeOverride = true;
+	}
+
+	// passenger history
+	if (cmdOptionEntered(argv, argv + argc, "--passenger-history")) {
+		const char* value = getCmdOption(argv, argv + argc, "--passenger-history");
+		const std::string choice = value != nullptr ? value : "";
+		if (choice != "on" && choice != "off") {
+			std::cerr << "ERROR: --passenger-history requires on or off.\n";
+			return false;
+		}
+		initial_variables.passengerHistory = choice == "on";
+		initial_variables.passengerHistoryOverride = true;
 	}
 
 	// utilization of GUI
@@ -473,6 +488,13 @@ static int runMain(int argc, char* argv[]) {
 			return 1;
 		}
 		initial_variables.randomSeed = static_cast<unsigned long>(seed);
+	}
+	if (cmdOptionEntered(argv, argv + argc, "--signalling-level-override")) {
+		const char* overrideArgument = getCmdOption(argv, argv + argc, "--signalling-level-override");
+		if (!overrideArgument || !parseSignallingLevelOverride(overrideArgument, initial_variables.signallingLevelOverride)) {
+			std::cerr << "ERROR: --signalling-level-override requires 3to4 or 4to3.\n";
+			return 1;
+		}
 	}
 	if (!readLiveOptions(argc, argv))
 		return 1;

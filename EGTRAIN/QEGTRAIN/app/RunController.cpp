@@ -12,6 +12,7 @@
 #include "app/StartupTiming.h"
 #include "app/UpdateTelemetryController.h"
 #include "diagrams/DelayAnalysisWindow.h"
+#include "diagrams/PassengerComparisonWindow.h"
 #include "diagrams/ResultFrame.h"
 #include "editors/CountText.h"
 #include "editors/ServicePanel.h"
@@ -221,20 +222,39 @@ namespace {
 // One line of the run details for an incident, such as "Incident i1: train breakdown of svc.a #2, from 100 s, no end,
 // reduced speed 40 km/h".
 QString incidentLine(const SceneIncident& incident) {
-	const QString type = incident.type == IncidentType::SignalFailure ? QStringLiteral("signal failure")
-																	  : QStringLiteral("train breakdown");
-	QString target = incident.target.empty() ? QStringLiteral("no target") : QString::fromStdString(incident.target);
-	if (incident.hasOccurrence || incident.occurrence != 1)
-		target += QStringLiteral(" #%1").arg(incident.occurrence);
+	const QString type = QString::fromLatin1(incidentTypeName(incident.type)).replace('_', ' ');
+	QString target;
+	if (isTrackIncident(incident.type)) {
+		if (!incident.sections.empty()) {
+			QStringList items;
+			for (const std::string& section : incident.sections)
+				items << QString::fromStdString(section);
+			target = items.join(QStringLiteral(", "));
+		} else if (!incident.fromNodeId.empty() || !incident.toNodeId.empty()) {
+			target = QStringLiteral("%1 to %2").arg(QString::fromStdString(incident.fromNodeId), QString::fromStdString(incident.toNodeId));
+		} else {
+			target = QStringLiteral("no track");
+		}
+	} else {
+		target = incident.target.empty() ? QStringLiteral("no target") : QString::fromStdString(incident.target);
+		if (incident.hasOccurrence || incident.occurrence != 1)
+			target += QStringLiteral(" #%1").arg(incident.occurrence);
+	}
 	const QString start = QString::number(incident.startSeconds, 'g', 12);
 	QString line = QStringLiteral("Incident %1: %2 of %3, ").arg(QString::fromStdString(incident.id), type, target)
 		+ (incident.hasEndSeconds || incident.endSeconds != 0.0
 				? QStringLiteral("%1 to %2 s").arg(start, QString::number(incident.endSeconds, 'g', 12))
 				: QStringLiteral("from %1 s, no end").arg(start));
+	if (incident.maxSpeedKmh)
+		line += QStringLiteral(", maximum speed %1 km/h").arg(QString::number(*incident.maxSpeedKmh, 'g', 12));
 	if (incident.hasReducedSpeed)
 		line += QStringLiteral(", reduced speed %1 km/h").arg(QString::number(incident.reducedSpeedKmh, 'g', 12));
 	if (incident.terminateAtDestination)
 		line += QStringLiteral(", ends its run at the destination");
+	if (incident.endAtStation == kEndAtNextStation)
+		line += QStringLiteral(", ends its run at the next station");
+	else if (!incident.endAtStation.empty())
+		line += QStringLiteral(", ends its run at %1").arg(QString::fromStdString(incident.endAtStation));
 	return line;
 }
 
@@ -436,6 +456,7 @@ RunProvenance RunController::captureRunProvenance() const {
 	provenance.recoveryPercent = initial_variables.recoveryTimePercentage;
 	provenance.paxMode = initial_variables.PAX_GUI ? 1 : 0;
 	provenance.randomSeed = initial_variables.randomSeed;
+	provenance.signallingLevelOverride = initial_variables.signallingLevelOverride;
 	provenance.selectedOccurrences.reserve(static_cast<std::size_t>(std::max(0, simulation.run().numTrains)));
 	for (int index = 0; index < simulation.run().numTrains; ++index) {
 		const Train& train = simulation.run().trains[index];
@@ -464,9 +485,13 @@ DelayRunSnapshot RunController::completedDelaySnapshot() const {
 		snapshot.hasEntranceDelays = !scenario.entranceDelays.empty();
 		break;
 	}
+	snapshot.hasMeasures = run.measuresChangedATrain;
 	snapshot.provenance = run.provenance;
 	snapshot.run = run.results;
 	snapshot.timetable = run.timetable;
+	snapshot.hasPassengers = run.settings.hasPassengers;
+	snapshot.passengerSummary = run.passengerSummary;
+	snapshot.originDestinations = run.originDestinations;
 	return snapshot;
 }
 
@@ -474,9 +499,11 @@ RunController::DelayBaselineState RunController::delayBaselineState(bool results
 	DelayBaselineState state;
 	const DelayRunSnapshot current = completedDelaySnapshot();
 	state.canSet = resultsShown && !current.scenarioId.empty()
-		&& !current.hasIncidents && !current.hasEntranceDelays;
+		&& !current.hasIncidents && !current.hasEntranceDelays && !current.hasMeasures;
 	state.canCompare = resultsShown && m_delayBaseline.has_value()
-		&& (current.hasIncidents || current.hasEntranceDelays);
+		&& (current.hasIncidents || current.hasEntranceDelays || current.hasMeasures);
+	state.canComparePassengers = resultsShown && m_delayBaseline.has_value()
+		&& m_delayBaseline->hasPassengers && current.hasPassengers;
 
 	// The tooltips of the two buttons say why one is disabled.
 	if (m_delayBaseline)
@@ -491,11 +518,11 @@ RunController::DelayBaselineState RunController::delayBaselineState(bool results
 void RunController::setDelayBaseline() {
 	const DelayRunSnapshot snapshot = completedDelaySnapshot();
 	if (snapshot.scenarioId.empty() || snapshot.run.trains.empty()) {
-		showError("Delay Baseline Unavailable", "Complete a run with no incidents or entrance delays first.");
+		showError("Delay Baseline Unavailable", "Complete a run with no incidents, entrance delays or measures first.");
 		return;
 	}
-	if (snapshot.hasIncidents || snapshot.hasEntranceDelays) {
-		showError("Delay Baseline Rejected", "The delay baseline must have no incidents and no entrance delays.");
+	if (snapshot.hasIncidents || snapshot.hasEntranceDelays || snapshot.hasMeasures) {
+		showError("Delay Baseline Rejected", "The delay baseline must have no incidents, no entrance delays and no measures.");
 		return;
 	}
 	m_delayBaseline = snapshot;
@@ -518,6 +545,27 @@ DelayAnalysisWindow* RunController::openDelayAnalysis() {
 		return nullptr;
 	}
 	auto* window = new DelayAnalysisWindow(completedDelaySnapshot(), m_delayBaseline, m_window);
+	window->setTelemetryCapture([this] { return m_host.captureTelemetryOperation(); });
+	window->setAttribute(Qt::WA_DeleteOnClose);
+	window->show();
+	return window;
+}
+
+PassengerComparisonWindow* RunController::openPassengerComparison() {
+	if (!m_delayBaseline) {
+		m_window->statusBar()->showMessage("Set a baseline first", 5000);
+		return nullptr;
+	}
+	const DelayRunSnapshot current = completedDelaySnapshot();
+	if (current.run.trains.empty()) {
+		m_window->statusBar()->showMessage("Run the case first", 5000);
+		return nullptr;
+	}
+	if (!m_delayBaseline->hasPassengers || !current.hasPassengers) {
+		m_window->statusBar()->showMessage("Both the baseline and this run need passengers to compare", 5000);
+		return nullptr;
+	}
+	auto* window = new PassengerComparisonWindow(*m_delayBaseline, current, m_window);
 	window->setTelemetryCapture([this] { return m_host.captureTelemetryOperation(); });
 	window->setAttribute(Qt::WA_DeleteOnClose);
 	window->show();
@@ -698,6 +746,9 @@ void RunController::finishRun() {
 		if (captureFailure)
 			setState(RunState::Failed);
 	}
+	// The completed run holds its own copy of the passenger history, and PassengerEvents.txt was written on the thread of the run,
+	// so the copy of the run is freed here instead of with the next run.
+	simulation.mutableRun().passengerHistory.clear();
 	if (resultsAvailable()) {
 		emit resultsKept();
 	} else {

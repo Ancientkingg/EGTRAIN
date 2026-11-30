@@ -1,6 +1,7 @@
 #ifndef PASSENGERITEM_H
 #define PASSENGERITEM_H
 
+#include "simulation/PassengerHistory.h"
 #include <QColor>
 #include <QGraphicsPixmapItem>
 #include <string>
@@ -34,8 +35,14 @@ public:
 	/// The dark ink of the outline of a figure and of the text on a pill or chip in the colour of a gauge.
 	static QColor ink();
 	/// The figure of a passenger in the colour of crowding, FigureWidth by FigureHeight scene units drawn at four times
-	/// that many pixels.
-	static QPixmap figure(PlatformCrowding crowding);
+	/// that many pixels. A passenger of another group than the first plan has a small badge in badgeColour() at the upper
+	/// right of its body; one with no train to its destination is in noServiceColour() whatever the crowding.
+	static QPixmap figure(PlatformCrowding crowding, PassengerWait::Group group = PassengerWait::FirstPlan);
+	/// The muted grey of the figure of a passenger who waits with no train to its destination.
+	static QColor noServiceColour();
+	/// The colour of the badge of a waiting group: purple for left behind, yellow for a missed train, blue for a new route and
+	/// red for no service.
+	static QColor badgeColour(PassengerWait::Group group);
 
 	/// The id of the passenger.
 	std::string passengerId;

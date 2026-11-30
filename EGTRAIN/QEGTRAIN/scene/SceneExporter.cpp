@@ -674,12 +674,30 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 	if (settings.passengerDwellCoefficients || settings.passengerPlatformCrowdingThreshold
 		|| settings.passengerOnboardCrowdingThreshold || settings.passengerCarBoardingThreshold
 		|| settings.passengerMaxTransfers != kDefaultPassengerMaxTransfers
-		|| settings.passengerWalkingSecondsPerPlatform != kDefaultPassengerWalkingSeconds) {
+		|| settings.passengerWalkingSecondsPerPlatform != kDefaultPassengerWalkingSeconds
+		|| settings.passengerLateThresholdSeconds != kDefaultPassengerLateThresholdSeconds
+		|| settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds
+		|| settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals
+		|| settings.passengerPlatformCapacityLimit
+		|| settings.passengerHistory != kDefaultPassengerHistory || settings.connectionHolding
+		|| settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight || settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight
+		|| settings.passengerWalkingWeight != kDefaultPassengerWalkingWeight
+		|| settings.passengerTransferPenaltySeconds != kDefaultPassengerTransferPenaltySeconds
+		|| settings.passengerCrowdingWeight != kDefaultPassengerCrowdingWeight
+		|| settings.virtualCouplingDistanceM != kDefaultVirtualCouplingDistanceM
+		|| settings.virtualCouplingSpeedToleranceMs != kDefaultVirtualCouplingSpeedToleranceMs
+		|| settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM || !settings.virtualCouplingServices.empty()
+		|| settings.dwellControl
+		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
+		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
+		|| settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction
+		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The legacy input has no passenger transfer limit, walking time or dwell model settings, so they were not exported "
-					"and a legacy run uses the built-in values";
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, connection holding, "
+					"the virtual coupling settings and the margin of the ends of authority in EGTRAINInitialParameters.json and uses its "
+					"built-in values; an import reads them back";
 		d.file = "scene.json";
 		result.diagnostics.push_back(d);
 	}
@@ -1579,6 +1597,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 	}
 
+	// The legacy files have no dispatching measures, so the run of an export does without them.
+	if (const SceneScenario* scenario = defaultScenario(scene))
+		for (const SceneMeasure& measure : scenario->measures)
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
+
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {
 		std::unordered_set<std::string> routeBlockTokens;
@@ -1595,13 +1619,68 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		std::ofstream inf(writeDir / "Incidents.txt");
 		if (inf) {
 			for (const auto& inc : incidents) {
+				if (inc.type == IncidentType::SpeedRestriction) {
+					addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+						"Speed restriction " + inc.id + " was skipped because legacy files have no temporary speed restriction", inc.id);
+					continue;
+				}
+				if (inc.type == IncidentType::TrackClosure) {
+					const SceneTrackClosureResolution resolution = resolveTrackClosureSections(scene, sectionInventory, inc);
+					if (resolution.status != SceneTrackClosureStatus::Resolved) {
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+							"Track closure " + inc.id + " was skipped: its closed sections could not be resolved for legacy Incidents.txt",
+							inc.id);
+						continue;
+					}
+					int exportedCount = 0;
+					int skippedCompound = 0;
+					for (const std::string& sectionId : resolution.sectionIds) {
+						std::string legacyTarget = sectionId;
+						const bool wrappedReference = legacyTarget.size() > 2
+							&& legacyTarget.front() == '@' && legacyTarget.back() == '@';
+						const std::string unwrapped = wrappedReference
+							? legacyTarget.substr(1, legacyTarget.size() - 2)
+							: std::string();
+						bool exactBaseBlock = legacyBlockIds.find(legacyTarget) != legacyBlockIds.end();
+						if (!exactBaseBlock && wrappedReference
+							&& legacyBlockIds.find(unwrapped) != legacyBlockIds.end()) {
+							legacyTarget = unwrapped;
+							exactBaseBlock = true;
+						}
+						if (!exactBaseBlock && legacyTarget.find('/') != std::string::npos) {
+							++skippedCompound;
+							continue;
+						}
+						if (!exactBaseBlock && wrappedReference)
+							legacyTarget = unwrapped;
+						legacyTarget = mapLegacyBlockReference(legacyTarget, legacyBlockIds);
+						inf << "signal_failure\t" << legacyTarget << "\t" << formatNumber(inc.startSeconds) << "\t"
+							<< formatNumber(inc.endSeconds) << "\n";
+						++exportedCount;
+					}
+					if (exportedCount > 0) {
+						std::string note = "Track closure " + inc.id + " was exported as "
+							+ std::to_string(exportedCount)
+							+ (exportedCount == 1 ? " signal_failure row" : " signal_failure rows")
+							+ " in Incidents.txt";
+						if (skippedCompound > 0)
+							note += " (" + std::to_string(skippedCompound)
+								+ (skippedCompound == 1 ? " compound section skipped)" : " compound sections skipped)");
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility", note, inc.id);
+					} else {
+						addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+							"Track closure " + inc.id + " was skipped because legacy Incidents.txt cannot target compound sections",
+							inc.id);
+					}
+					continue;
+				}
 				if (inc.type == IncidentType::TrainBreakdown
 					&& (inc.hasOccurrence || inc.occurrence != 1
 						|| inc.hasReducedSpeed || inc.reducedSpeedKmh != 0.0
-						|| inc.terminateAtDestination
+						|| inc.terminateAtDestination || !inc.endAtStation.empty()
 						|| (!inc.hasEndSeconds && inc.endSeconds == 0.0))) {
 					addDiag(SceneSeverity::Warning, "scene.export.compatibility",
-						"Breakdown " + inc.id + " was skipped: Incidents.txt cannot hold a single-occurrence target, a reduced speed, Terminate at destination or a missing end time",
+						"Breakdown " + inc.id + " was skipped: Incidents.txt cannot hold a single-occurrence target, a reduced speed, Terminate at destination, an end of the run at a station or a missing end time",
 						inc.id);
 					continue;
 				}

@@ -95,6 +95,20 @@ void decodeIncidentArray(const SceneFieldReader& reader, const json& root, const
 	}
 }
 
+// Reads the optional measures section of root, which is at path; an item that is not an object is reported and left out.
+void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const std::string& path, std::vector<SceneMeasure>& output) {
+	if (!reader.arraySection(root, "measures", path, false))
+		return;
+	for (std::size_t index = 0; index < root["measures"].size(); ++index) {
+		const json& item = root["measures"][index];
+		const std::string itemPath = joinPath(path, "measures[" + std::to_string(index) + "]");
+		if (!reader.objectItem(item, itemPath, "Measure must be an object"))
+			continue;
+		if (auto measure = decodeMeasure(reader, item, itemPath))
+			output.push_back(std::move(*measure));
+	}
+}
+
 // Reads the optional passenger dwell keys of simulation_settings. A key that is absent stays empty. The validator checks the values.
 void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	const char* const coefficientsKey = "passenger_dwell_coefficients";
@@ -119,6 +133,25 @@ void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, S
 		output.passengerCarBoardingThreshold = carThreshold;
 }
 
+// Reads the optional virtual coupling keys and the margin of the ends of authority of simulation_settings. A key that is absent
+// keeps its default, and a service that is not a string is reported and left out. The validator checks the values.
+void decodeVirtualCouplingSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
+	reader.numberField(settings, "virtual_coupling_distance_m", "simulation_settings", output.virtualCouplingDistanceM, false);
+	reader.numberField(settings, "virtual_coupling_speed_tolerance_ms", "simulation_settings", output.virtualCouplingSpeedToleranceMs, false);
+	reader.numberField(settings, "end_of_authority_margin_m", "simulation_settings", output.endOfAuthorityMarginM, false);
+	if (!reader.arraySection(settings, "virtual_coupling_services", "simulation_settings", false))
+		return;
+	const json& services = settings["virtual_coupling_services"];
+	for (std::size_t index = 0; index < services.size(); ++index) {
+		if (!services[index].is_string()) {
+			reader.report("scene.field.missing", "Virtual coupling service reference must be a string",
+				"simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]");
+			continue;
+		}
+		output.virtualCouplingServices.push_back(services[index].get<std::string>());
+	}
+}
+
 } // namespace
 
 void SceneFieldReader::report(const char* code, const std::string& message, const std::string& path,
@@ -131,6 +164,10 @@ void SceneFieldReader::report(const char* code, const std::string& message, cons
 	diagnostic.path = path;
 	diagnostic.suggestedFix = suggestedFix;
 	sink_.push_back(std::move(diagnostic));
+}
+
+void SceneFieldReader::reportInvalidField(const std::string& message, const std::string& path) const {
+	report(codes_.fieldInvalid, message, path);
 }
 
 bool SceneFieldReader::objectItem(const json& item, const std::string& path, const char* message) const {
@@ -234,16 +271,57 @@ std::optional<SceneIncident> decodeIncident(const SceneFieldReader& reader, cons
 	const bool unknownType = reader.stringField(value, "type", path, typeName) && !incidentTypeFromName(typeName, incident.type);
 	if (unknownType)
 		reader.report("scene.incident.type", "Unknown incident type", joinPath(path, "type"), SceneSeverity::Error,
-			"Use signal_failure or train_breakdown");
-	reader.stringField(value, "target", path, incident.target, true, kUnchosen);
+			"Use signal_failure, train_breakdown, track_closure or speed_restriction");
+	const bool targetRequired = !unknownType && !isTrackIncident(incident.type);
+	reader.stringField(value, "target", path, incident.target, targetRequired, kUnchosen);
 	reader.numberField(value, "start_seconds", path, incident.startSeconds);
 	incident.hasEndSeconds = reader.numberField(value, "end_seconds", path, incident.endSeconds, false);
 	incident.hasOccurrence = reader.integerField(value, "occurrence", path, incident.occurrence, false);
 	incident.hasReducedSpeed = reader.numberField(value, "reduced_speed_kmh", path, incident.reducedSpeedKmh, false);
 	reader.boolField(value, "terminate_at_destination", path, incident.terminateAtDestination);
+	if (value.is_object()) {
+		double maxSpeed = 0.0;
+		if (reader.numberField(value, "max_speed_kmh", path, maxSpeed, false))
+			incident.maxSpeedKmh = maxSpeed;
+		if (value.contains("sections")) {
+			if (!value["sections"].is_array()) {
+				reader.reportInvalidField("Invalid sections", joinPath(path, "sections"));
+			} else {
+				const json& sectionsValue = value["sections"];
+				for (std::size_t index = 0; index < sectionsValue.size(); ++index) {
+					if (!sectionsValue[index].is_string()) {
+						reader.reportInvalidField("Track closure section reference must be a string",
+							joinPath(path, "sections[" + std::to_string(index) + "]"));
+						continue;
+					}
+					incident.sections.push_back(sectionsValue[index].get<std::string>());
+				}
+			}
+		}
+		reader.stringField(value, "from_node", path, incident.fromNodeId, false, kUnchosen);
+		reader.stringField(value, "to_node", path, incident.toNodeId, false, kUnchosen);
+	}
+	reader.stringField(value, "end_at_station", path, incident.endAtStation, false);
 	if (unknownType)
 		return std::nullopt;
 	return incident;
+}
+
+std::optional<SceneMeasure> decodeMeasure(const SceneFieldReader& reader, const json& value, const std::string& path) {
+	SceneMeasure measure;
+	reader.stringField(value, "id", path, measure.id);
+	std::string typeName;
+	const bool unknownType = reader.stringField(value, "type", path, typeName) && !measureTypeFromName(typeName, measure.type);
+	if (unknownType)
+		reader.report("scene.measure.type", "Unknown measure type " + typeName, joinPath(path, "type"), SceneSeverity::Error,
+			"Use cancel_service, or open the case with the version of EGTRAIN that saved it");
+	reader.stringField(value, "service", path, measure.serviceId, true, kUnchosen);
+	measure.hasOccurrence = reader.integerField(value, "occurrence", path, measure.occurrence, false);
+	reader.numberField(value, "time_seconds", path, measure.timeSeconds);
+	reader.stringField(value, "from_station", path, measure.fromStationId, false, kUnchosen);
+	if (unknownType)
+		return std::nullopt;
+	return measure;
 }
 
 SceneEntranceDelay decodeEntranceDelay(const SceneFieldReader& reader, const json& value, const std::string& path) {
@@ -258,7 +336,8 @@ SceneEntranceDelay decodeEntranceDelay(const SceneFieldReader& reader, const jso
 SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& root) {
 	SceneScenario scenario;
 	const auto allowed = [](const std::string& name) {
-		return name == "id" || name == "name" || name == "description" || name == "incidents" || name == "entrance_delays";
+		return name == "id" || name == "name" || name == "description" || name == "incidents" || name == "entrance_delays"
+			|| name == "measures";
 	};
 	for (const auto& field : root.items()) {
 		if (!allowed(field.key()))
@@ -285,6 +364,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 				scenario.entranceDelays.push_back(decodeEntranceDelay(reader, item, path));
 		}
 	}
+	decodeMeasureArray(reader, root, "", scenario.measures);
 	return scenario;
 }
 
@@ -304,13 +384,57 @@ bool isSimulationResultField(const std::string& name) {
 		|| name.find("departure_delay") != std::string::npos;
 }
 
+void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, SceneSimulationSettings& settings) {
+	if (!root.contains("simulation_settings"))
+		return;
+	const json& values = root["simulation_settings"];
+	if (!values.is_object()) {
+		reader.report("scene.field.missing",
+			"simulation_settings must be an object", "simulation_settings");
+		return;
+	}
+	settings.hasDuration = reader.numberField(values, "duration_seconds",
+		"simulation_settings", settings.durationSeconds, false);
+	settings.hasBufferTime = reader.numberField(values, "buffer_time_seconds",
+		"simulation_settings", settings.bufferTimeSeconds, false);
+	settings.hasRecoveryTime = reader.numberField(values, "recovery_time_percent",
+		"simulation_settings", settings.recoveryTimePercent, false);
+	reader.integerField(values, "passenger_max_transfers", "simulation_settings", settings.passengerMaxTransfers, false);
+	reader.integerField(values, "passenger_walking_seconds_per_platform", "simulation_settings",
+		settings.passengerWalkingSecondsPerPlatform, false);
+	reader.integerField(values, "passenger_late_threshold_seconds", "simulation_settings",
+		settings.passengerLateThresholdSeconds, false);
+	reader.integerField(values, "passenger_no_route_wait_seconds", "simulation_settings",
+		settings.passengerNoRouteWaitSeconds, false);
+	reader.stringField(values, "passenger_demand_arrivals", "simulation_settings",
+		settings.passengerDemandArrivals, false);
+	reader.boolField(values, "passenger_platform_capacity_limit", "simulation_settings",
+		settings.passengerPlatformCapacityLimit);
+	reader.stringField(values, "passenger_history", "simulation_settings", settings.passengerHistory, false);
+	reader.boolField(values, "connection_holding", "simulation_settings", settings.connectionHolding);
+	reader.integerField(values, "connection_hold_max_s", "simulation_settings", settings.connectionHoldMaxSeconds, false);
+	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", settings.connectionHoldMinPassengers, false);
+	reader.boolField(values, "dwell_control", "simulation_settings", settings.dwellControl);
+	reader.numberField(values, "dwell_control_min_s", "simulation_settings", settings.dwellControlMinSeconds, false);
+	reader.numberField(values, "dwell_control_max_hold_s", "simulation_settings", settings.dwellControlMaxHoldSeconds, false);
+	reader.numberField(values, "dwell_control_headway_fraction", "simulation_settings", settings.dwellControlHeadwayFraction, false);
+	reader.numberField(values, "dwell_control_late_threshold_s", "simulation_settings", settings.dwellControlLateThresholdSeconds, false);
+	reader.numberField(values, "passenger_in_vehicle_weight", "simulation_settings", settings.passengerInVehicleWeight, false);
+	reader.numberField(values, "passenger_waiting_weight", "simulation_settings", settings.passengerWaitingWeight, false);
+	reader.numberField(values, "passenger_walking_weight", "simulation_settings", settings.passengerWalkingWeight, false);
+	reader.numberField(values, "passenger_transfer_penalty_seconds", "simulation_settings", settings.passengerTransferPenaltySeconds, false);
+	reader.numberField(values, "passenger_crowding_weight", "simulation_settings", settings.passengerCrowdingWeight, false);
+	decodeDwellSettings(reader, values, settings);
+	decodeVirtualCouplingSettings(reader, values, settings);
+}
+
 void decodeSceneMetadata(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
 	if (!root.contains("schema_version")) {
 		reader.report("scene.version.missing", "Missing schema_version", "schema_version");
-	} else if (!readJsonInt(root["schema_version"], kCurrentSceneSchemaVersion,
+	} else if (!readJsonInt(root["schema_version"], kOldestCurrentSceneSchemaVersion,
 				   kCurrentSceneSchemaVersion, scene.schemaVersion)) {
 		reader.report("scene.version.unsupported",
-			"Unsupported schema_version, must be the current integer "
+			"Unsupported schema_version, must be an integer from " + std::to_string(kOldestCurrentSceneSchemaVersion) + " to "
 				+ std::to_string(kCurrentSceneSchemaVersion),
 			"schema_version");
 	}
@@ -335,24 +459,7 @@ void decodeSceneMetadata(const SceneFieldReader& reader, const json& root, Scene
 			}
 		}
 	}
-	if (root.contains("simulation_settings")) {
-		const json& settings = root["simulation_settings"];
-		if (!settings.is_object()) {
-			reader.report("scene.field.missing",
-				"simulation_settings must be an object", "simulation_settings");
-		} else {
-			scene.settings.hasDuration = reader.numberField(settings, "duration_seconds",
-				"simulation_settings", scene.settings.durationSeconds, false);
-			scene.settings.hasBufferTime = reader.numberField(settings, "buffer_time_seconds",
-				"simulation_settings", scene.settings.bufferTimeSeconds, false);
-			scene.settings.hasRecoveryTime = reader.numberField(settings, "recovery_time_percent",
-				"simulation_settings", scene.settings.recoveryTimePercent, false);
-			reader.integerField(settings, "passenger_max_transfers", "simulation_settings", scene.settings.passengerMaxTransfers, false);
-			reader.integerField(settings, "passenger_walking_seconds_per_platform", "simulation_settings",
-				scene.settings.passengerWalkingSecondsPerPlatform, false);
-			decodeDwellSettings(reader, settings, scene.settings);
-		}
-	}
+	decodeSimulationSettings(reader, root, scene.settings);
 	if (root.contains("import_report")) {
 		if (reader.arraySection(root, "import_report", "", false)) {
 			for (std::size_t index = 0; index < root["import_report"].size(); ++index) {
@@ -926,6 +1033,7 @@ void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneMode
 						decodeEntranceDelay(reader, value["entrance_delays"][delayIndex], delayPath));
 				}
 			}
+			decodeMeasureArray(reader, value, path, scenario.measures);
 			scene.scenarios.push_back(scenario);
 		}
 	}

@@ -3,6 +3,8 @@
 
 #include "scene/SignallingLevel.h"
 #include "simulation/NoneId.h"
+#include "simulation/PassengerHistory.h"
+#include "simulation/PassengerMonitor.h"
 
 #include <algorithm>
 #include <array>
@@ -45,6 +47,9 @@ struct GuiTrainState {
 	double speedKmh = 0.0;			  ///< Speed, in km/h.
 	int currentOnboardPassengers = 0; ///< Passengers on board.
 	int maxOnboardPassengers = 0;	  ///< Passengers that the train can carry.
+	/// Why a connection hold keeps the train at its stop, such as "Holding for Q1-1 (5 transferring passengers)"
+	/// (connectionHoldText); empty while none does.
+	std::string holdText;
 	/// The X coordinate of the front of each vehicle, traction unit first, in kilometres. -1 for a front that is on no
 	/// section of the route. Empty when there is no route or the step lies outside the trajectory. At the step at which
 	/// the train leaves, every entry is -1.
@@ -195,7 +200,16 @@ struct GuiSectionState {
 	/// Legacy field name: true when any copied route section reports
 	/// permissive signalling, not a reservation or direction guarantee.
 	bool prepared = false;
-	bool blocked = false; ///< A signal_failure incident covers the section in this step.
+	bool blocked = false; ///< A signal_failure or track_closure incident covers the section in this step.
+};
+
+/// One track closure or speed restriction active in this step, as the canvas draws it.
+struct GuiTrackClosure {
+	std::string id;					   ///< The ID of the incident.
+	double startSeconds = 0.0;		   ///< Start of the incident in seconds after the base time.
+	double endSeconds = 0.0;		   ///< End of the incident in seconds after the base time.
+	std::vector<std::string> sections; ///< Runtime section IDs closed or restricted by the incident.
+	double maxSpeedKmh = 0.0;		   ///< The maximum speed in km/h of a speed restriction; 0 for a track closure.
 };
 
 /// The most passengers that a platform state lists. A platform with more passengers lists the first ones and counts all.
@@ -212,6 +226,8 @@ struct GuiPassengerState {
 	/// The arrival station of the current journey of the passenger, which is where the passenger is going in the end, or
 	/// empty when the passenger has none.
 	std::string finalDestination = {};
+	/// Why the passenger waits on the platform (Passenger::waitingGroup), which its figure shows.
+	PassengerWait::Group group = PassengerWait::FirstPlan;
 };
 
 /// How many passengers wait for one destination.
@@ -228,12 +244,23 @@ struct GuiPlatformState {
 	/// The passengers waiting on the platform, which is the number that the counter of the platform shows. It can exceed
 	/// the size of `passengers`.
 	int passengerCount = 0;
+	/// Passengers held at the station entrance because the platform is at capacity.
+	int heldCount = 0;
+	/// The passengers waiting on the platform by their group, all of them and not only those listed, so they add up to
+	/// passengerCount.
+	PassengerWait::Counts waitingGroups{};
 	/// The first kGuiPlatformPassengerIcons of those passengers, in the order in which they board.
 	std::vector<GuiPassengerState> passengers;
 	/// The passengers waiting on the platform by their final destination, all of them and not only those listed, the most
 	/// first and the destinations of a count in the order of their names. Empty without passenger lists, and when nobody
 	/// waits.
 	std::vector<GuiDestinationCount> destinations;
+};
+
+/// The passenger totals of a station since the start of the run, for its card.
+struct GuiStationPlanTotals {
+	std::string station;	  ///< The name of the station, as the stationId of its platforms.
+	StationPlanTotals totals; ///< The totals at this step.
 };
 
 /// The most calls of one station that a snapshot lists.
@@ -248,7 +275,7 @@ struct GuiStationCall {
 	int clock = 0;		 ///< The time of the arrival, in seconds since midnight.
 	int boarded = 0;	 ///< Passengers who boarded.
 	int alighted = 0;	 ///< Passengers who alighted.
-	int leftBehind = 0;	 ///< Passengers refused because the train was full.
+	int leftBehind = 0;	 ///< Passengers refused.
 	int load = 0;		 ///< Passengers on board after the latest step of the call.
 	bool counted = true; ///< The counts are those of the step: false for a call that a replay shows while it stands.
 };
@@ -305,6 +332,15 @@ struct GuiSimulationSnapshot {
 	std::vector<GuiVirtualCouplingState> virtualCouplingMessages; ///< The messages of the last 40 seconds.
 	/// The latest calls of trains at every station, newest first (appendLatestStationCalls()). Empty without passengers.
 	std::vector<GuiStationCall> stationCalls;
+	/// The passengers that the window asked about (DispatchController::watchPassengers), in the order asked, each with its state,
+	/// plan and events up to the step; a passenger that the run does not know is Unknown. The replay does not keep them, and the
+	/// live stream does not send them.
+	std::vector<MonitoredPassenger> watchedPassengers;
+	/// Track closures and speed restrictions active in this step, in the order of the scenario.
+	std::vector<GuiTrackClosure> trackClosures;
+	/// The passenger totals of each station of the run since its start, in the order of the stations of the infrastructure;
+	/// empty in a run without passengers.
+	std::vector<GuiStationPlanTotals> stationPlanTotals;
 };
 
 /// Hands the latest snapshot from the thread that steps the run to the window. It holds one snapshot: a newer one

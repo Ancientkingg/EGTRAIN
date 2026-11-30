@@ -135,6 +135,11 @@ inline FollowAvailability followAvailability(const FollowAvailabilityInput& in) 
 			out.entryText = name + " (running)";
 			out.statusClause = in.followOn ? "Following " + name : name + " is running";
 			out.statusText = name + " is running." + (in.followOn ? " The view follows it." : "");
+			// A train that holds a connection says why it stands.
+			if (in.train && !in.train->holdText.empty()) {
+				out.statusClause = (in.followOn ? "Following " + name : name) + ": " + in.train->holdText;
+				out.statusText = name + ": " + in.train->holdText + "." + (in.followOn ? " The view follows it." : "");
+			}
 			break;
 		case FollowPhase::Finished:
 			out.entryText = name + " (finished)";

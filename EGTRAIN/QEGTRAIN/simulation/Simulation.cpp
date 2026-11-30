@@ -302,6 +302,10 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	// Within the step the trains reuse the results that their TrainStepCache holds of this step and the step before
 	for (Train& train : run.trains)
 		train.stepCache.beginStep(t);
+	// The dispatching measures that take effect now, and the breakdowns that end the run of a train from now, before the passengers
+	// plan and the trains move
+	applyDueMeasures(run, t);
+	applyBreakdownRunEnds(run, t);
 
 	{
 		QEGTRAIN_PROFILE_SCOPE("worker/playback_step/compute/passenger_entry_platform_refresh", "worker",
@@ -344,6 +348,8 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 			"worker/playback_step/compute");
 		// The interaction of trains and passengers, with the passenger-dependent dwell times at the platforms
 		simulateTrainPassengerInteractions(run, t);
+		// The trains due to leave in the next step that wait for transferring passengers, before the single-track zones are locked
+		holdConnections(run, t);
 	}
 
 	{
@@ -361,7 +367,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 		Apply_Single_Track_Authorities_Mixed_Signalling(run);
 
 		// Only levels 3 and 4
-		ReportAllTrainPositionsToRBC(run, t, kEndOfAuthorityMarginMetres);
+		ReportAllTrainPositionsToRBC(run, t, run.settings.endOfAuthorityMarginM);
 
 		// function to protect all station areas
 		protectStationAreas(run, t);

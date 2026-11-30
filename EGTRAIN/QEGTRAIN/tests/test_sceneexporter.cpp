@@ -149,6 +149,8 @@ private slots:
 	void failedExportFlushKeepsDestination();
 	void warnsWhenExportFolderFlushFails_data();
 	void warnsWhenExportFolderFlushFails();
+	void exportsTrackClosureAsSignalFailures();
+	void skipsSpeedRestrictionWithWarning();
 };
 
 // The minimal fixture scene does not export.
@@ -183,8 +185,8 @@ void TestSceneExporter::warnsAboutUnitPassengerCapacity() {
 	}));
 }
 
-// The legacy input cannot hold the passenger settings of scene.json: the export leaves them out with one warning on
-// scene.json and still succeeds.
+// The original program ignores the passenger and virtual coupling settings that the export keeps in EGTRAINInitialParameters.json:
+// the export warns once on scene.json and still succeeds.
 void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	// Exports a scene with `settings` as its simulation_settings and counts the compatibility warnings on scene.json.
 	const auto warningCount = [](const std::string& settings) {
@@ -211,12 +213,42 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"passenger_max_transfers":3})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_walking_seconds_per_platform":30})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_walking_seconds_per_platform":20})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_late_threshold_seconds":300})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_late_threshold_seconds":600})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_no_route_wait_seconds":3600})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_no_route_wait_seconds":0})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_demand_arrivals":"even"})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_demand_arrivals":"random"})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_platform_capacity_limit":false})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_platform_capacity_limit":true})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_history":"on"})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_history":"off"})"), 1);
+	QCOMPARE(warningCount(R"({"connection_holding":false,"connection_hold_max_s":180,"connection_hold_min_passengers":5})"), 0);
+	QCOMPARE(warningCount(R"({"connection_holding":true})"), 1);
+	QCOMPARE(warningCount(R"({"connection_hold_max_s":240})"), 0);
+	QCOMPARE(warningCount(R"({"connection_hold_min_passengers":2})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_in_vehicle_weight":1,"passenger_waiting_weight":1,"passenger_walking_weight":1,)"
+						  R"("passenger_transfer_penalty_seconds":0,"passenger_crowding_weight":1})"),
+		0);
+	QCOMPARE(warningCount(R"({"passenger_in_vehicle_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_waiting_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_walking_weight":2})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_transfer_penalty_seconds":300})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_crowding_weight":2})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_dwell_coefficients":[7,0.32,18.23,0.564,4.838,22.24,0.04,0.562]})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_platform_crowding_threshold":0.5})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_onboard_crowding_threshold":0.5})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_car_boarding_threshold":10})"), 1);
+	QCOMPARE(warningCount(R"({"virtual_coupling_distance_m":30,"virtual_coupling_speed_tolerance_ms":0.278,"end_of_authority_margin_m":50})"), 0);
+	QCOMPARE(warningCount(R"({"virtual_coupling_distance_m":60})"), 1);
+	QCOMPARE(warningCount(R"({"virtual_coupling_speed_tolerance_ms":0.5})"), 1);
+	QCOMPARE(warningCount(R"({"end_of_authority_margin_m":40})"), 1);
+	QCOMPARE(warningCount(R"({"virtual_coupling_services":["svc"]})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control":false,"dwell_control_min_s":20,"dwell_control_max_hold_s":60,"dwell_control_headway_fraction":0.8,"dwell_control_late_threshold_s":60})"), 0);
+	QCOMPARE(warningCount(R"({"dwell_control":true})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_min_s":15})"), 1);
 	// Several settings still give one warning.
-	QCOMPARE(warningCount(R"({"passenger_max_transfers":3,"passenger_car_boarding_threshold":10})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_max_transfers":3,"passenger_car_boarding_threshold":10,"virtual_coupling_distance_m":60})"), 1);
 }
 
 // Legacy export preserves a slash-containing stored route token as one block reference.
@@ -639,7 +671,7 @@ void TestSceneExporter::exportsIncidents() {
 		<< R"({"services":[{"id":"svc1","operating_code":"legacy-svc","composition":"c1","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
 		<< "\n";
 	std::ofstream(scene / "scenarios.json")
-		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[{"id":"inc1","type":"signal_failure","target":"sig-x","start_seconds":100,"end_seconds":300},{"id":"inc2","type":"signal_failure","target":"canonical-block","start_seconds":301,"end_seconds":302},{"id":"inc-slash","type":"signal_failure","target":"sig-slash","start_seconds":303,"end_seconds":304},{"id":"inc3","type":"signal_failure","target":"sig-switch","start_seconds":400,"end_seconds":500},{"id":"inc4","type":"signal_failure","target":"sig-malformed","start_seconds":501,"end_seconds":600},{"id":"inc5","type":"signal_failure","target":"nope","start_seconds":1,"end_seconds":2},{"id":"inc6","type":"train_breakdown","target":"svc1","start_seconds":25,"end_seconds":35}]},{"id":"alternate","name":"Alternate","incidents":[{"id":"inc7","type":"train_breakdown","target":"svc1","start_seconds":50,"end_seconds":150}]}]})"
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[{"id":"inc1","type":"signal_failure","target":"sig-x","start_seconds":100,"end_seconds":300},{"id":"inc2","type":"signal_failure","target":"canonical-block","start_seconds":301,"end_seconds":302},{"id":"inc-slash","type":"signal_failure","target":"sig-slash","start_seconds":303,"end_seconds":304},{"id":"inc3","type":"signal_failure","target":"sig-switch","start_seconds":400,"end_seconds":500},{"id":"inc4","type":"signal_failure","target":"sig-malformed","start_seconds":501,"end_seconds":600},{"id":"inc5","type":"signal_failure","target":"nope","start_seconds":1,"end_seconds":2},{"id":"inc6","type":"train_breakdown","target":"svc1","start_seconds":25,"end_seconds":35}],"measures":[{"id":"cancel-1","type":"cancel_service","service":"svc1","time_seconds":10}]},{"id":"alternate","name":"Alternate","incidents":[{"id":"inc7","type":"train_breakdown","target":"svc1","start_seconds":50,"end_seconds":150}]}]})"
 		<< "\n";
 
 	auto res = exportLegacyScene(sceneDir.dir, outDir.dir);
@@ -669,6 +701,12 @@ void TestSceneExporter::exportsIncidents() {
 	QVERIFY2(hasDiag(res.diagnostics, "scene.export.adjusted", SceneSeverity::Warning), "Unmatched signal target warned");
 	QVERIFY2(hasDiag(res.diagnostics, "scene.export.compatibility", SceneSeverity::Warning),
 		"Connection-derived signal target reports the legacy format limit");
+	QVERIFY2(std::any_of(res.diagnostics.begin(), res.diagnostics.end(),
+				 [](const SceneDiagnostic& d) {
+					 return d.code == "scene.export.compatibility" && d.severity == SceneSeverity::Warning
+						 && d.message.find("Measure cancel-1 was skipped") != std::string::npos;
+				 }),
+		"A measure, which the legacy files cannot hold, is skipped with a compatibility warning");
 
 	std::ofstream(scene / "signalling.json")
 		<< R"({"signals":[{"id":"canonical-block","protected_section":"canonical-other"}],"routes":[{"id":"route0","blocks":["canonical-block","canonical-other"]}]})"
@@ -1441,6 +1479,67 @@ void TestSceneExporter::warnsWhenExportFolderFlushFails() {
 	QVERIFY(warned);
 	QVERIFY(fs::is_regular_file(out / "Routes" / "Route0.txt"));
 	QVERIFY(!fs::exists(out / "Routes" / "Route1.txt"));
+}
+
+// A scene on two tracks with a switch section between them and route0 over all of it, whose baseline scenario has the incident.
+static void writeTrackIncidentScene(const fs::path& scene, const std::string& incident) {
+	std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Track Closure Export"})" << "\n";
+	std::ofstream(scene / "infrastructure.json")
+		<< R"({"tracks":[{"id":"B0"},{"id":"B1"}],"nodes":[{"id":"n0","track":"B0","x_km":0,"y_km":0},{"id":"n1","track":"B0","x_km":1,"y_km":0},{"id":"n2","track":"B0","x_km":2,"y_km":0},{"id":"m0","track":"B1","x_km":3,"y_km":1},{"id":"m1","track":"B1","x_km":4,"y_km":1}],"arcs":[{"id":"a0","track":"B0","from":"n0","to":"n1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a1","track":"B0","from":"n1","to":"n2","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20},{"id":"a2","track":"B1","from":"m0","to":"m1","curvature_radius_m":0,"gradient_percent":0,"speed_limit_ms":20}],"blocks":[{"id":"b0","track":"B0","length_km":1},{"id":"b1","track":"B0","length_km":1},{"id":"b2","track":"B1","length_km":1}],"connections":[{"id":"sw","from":"n2","to":"m0"}]})"
+		<< "\n";
+	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+	std::ofstream(scene / "signalling.json")
+		<< R"({"signals":[],"routes":[{"id":"route0","blocks":["b0","b1","@b1@-2.000000/@b2@-3.000000","b2"]}]})"
+		<< "\n";
+	std::ofstream(scene / "rolling_stock.json")
+		<< R"({"train_units":[{"id":"u1","physical":{"mass_of_traction_unit_kg":100,"mass_of_a_wagon_kg":50,"number_of_wagons":2,"max_speed_ms":80,"max_deceleration_ms2":1,"frontal_area_m2":10,"resistance_coefficient":0.01,"jerk_ms3":0.5,"length_m":50},"traction_curve":[[0,90,1,0,0]]}],"compositions":[{"id":"c1","units":["u1"]}]})"
+		<< "\n";
+	std::ofstream(scene / "services.json")
+		<< R"({"services":[{"id":"svc1","composition":"c1","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
+		<< "\n";
+	std::ofstream(scene / "scenarios.json")
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[)" << incident << "]}]}\n";
+}
+
+void TestSceneExporter::exportsTrackClosureAsSignalFailures() {
+	TempDir sceneDir, outDir;
+	writeTrackIncidentScene(sceneDir.dir,
+		R"({"id":"close-1","type":"track_closure","sections":["b0","b1","@b1@-2.000000/@b2@-3.000000"],"start_seconds":300,"end_seconds":900})");
+
+	const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+	printErrors(res.diagnostics, "Track closure export");
+	QVERIFY(res.success());
+	QVERIFY(hasDiag(res.diagnostics, "scene.export.compatibility", SceneSeverity::Warning));
+
+	std::ifstream inf(fs::path(outDir.dir) / "Incidents.txt");
+	QVERIFY(inf.good());
+	std::vector<std::string> lines;
+	for (std::string line; std::getline(inf, line);)
+		if (!line.empty())
+			lines.push_back(line);
+	QCOMPARE(lines, std::vector<std::string>({"signal_failure\t0-B0\t300\t900", "signal_failure\t1-B0\t300\t900"}));
+}
+
+// Legacy files have no temporary speed restriction: the export leaves it out of Incidents.txt and says so.
+void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
+	TempDir sceneDir, outDir;
+	writeTrackIncidentScene(sceneDir.dir,
+		R"({"id":"slow-1","type":"speed_restriction","sections":["b0"],"start_seconds":300,"end_seconds":900,"max_speed_kmh":40})");
+
+	const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+	printErrors(res.diagnostics, "Speed restriction export");
+	QVERIFY(res.success());
+	const auto warning = std::find_if(res.diagnostics.begin(), res.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.export.compatibility" && diagnostic.severity == SceneSeverity::Warning;
+	});
+	QVERIFY(warning != res.diagnostics.end());
+	QCOMPARE(warning->message,
+		std::string("Speed restriction slow-1 was skipped because legacy files have no temporary speed restriction"));
+	std::ifstream inf(fs::path(outDir.dir) / "Incidents.txt");
+	std::string line;
+	while (inf.good() && line.empty() && std::getline(inf, line)) {
+	}
+	QVERIFY2(line.empty(), line.c_str());
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

@@ -261,7 +261,11 @@ private slots:
 	void choicesListRunsOfBreakdown();
 	void choicesStopAtRunLimit();
 	void choicesNameRepeatedTexts();
+	void editsTrackClosure();
+	void trackClosureScopeDerivedPerIncident();
+	void editsSpeedRestriction();
 	void fieldsGrowInFormOfMacOs();
+	void endsRunAtStation();
 };
 
 void TestIncidentPanel::initTestCase() {
@@ -331,9 +335,11 @@ void TestIncidentPanel::namesTypes() {
 	IncidentPanel& panel = f.panel;
 	QComboBox* type = panel.typeCombo();
 	// The types are shown by name, with the type of the file as data.
-	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown"}));
+	QCOMPARE(choices(type), QStringList({"Signal failure", "Train breakdown", "Track closure", "Speed restriction"}));
 	QCOMPARE(type->itemData(0).toString(), "signal_failure");
 	QCOMPARE(type->itemData(1).toString(), "train_breakdown");
+	QCOMPARE(type->itemData(2).toString(), "track_closure");
+	QCOMPARE(type->itemData(3).toString(), "speed_restriction");
 	QCOMPARE(type->currentText(), "Signal failure");
 	const nlohmann::json before = encodeScenarios(document.model());
 	type->setCurrentIndex(type->findText("Train breakdown"));
@@ -492,7 +498,9 @@ void TestIncidentPanel::endTipFitsType() {
 	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(), "A signal failure needs an end.");
 	panel.listWidget()->setCurrentRow(1);
 	QCOMPARE(panel.typeCombo()->currentData().toString(), "train_breakdown");
-	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(), "Leave off to keep a slowed train slow until its destination.");
+	QCOMPARE(panel.hasEndSecondsCheck()->toolTip(),
+		"Leave off to keep a slowed train slow until its destination, or a train that ends its run at a station there to the end of the "
+		"run.");
 }
 
 // The start and end of an incident say that they count from the base time of the case.
@@ -1509,6 +1517,159 @@ void TestIncidentPanel::choicesNameRepeatedTexts() {
 	QCOMPARE(choices.entries[2].toolTip, "X (route r1, +0 s)\nService b, run 1");
 }
 
+void TestIncidentPanel::editsTrackClosure() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}, {"n2", "T1", 2.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}, {"a1", "T1", "n1", "n2", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}, {"s2", "T1", 1.0}};
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	QSignalSpy selectionSpy(&panel, &IncidentPanel::selectionChanged);
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(selectionSpy.count(), 0);
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(selectionSpy.count(), 1);
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(selectionSpy.count(), 2);
+
+	// Switch to Track closure.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("track_closure"));
+	const SceneIncident& inc = f.document.model().scenarios[0].incidents[0];
+	QCOMPARE(inc.type, IncidentType::TrackClosure);
+	QVERIFY(inc.target.empty());
+	QVERIFY(!panel.targetCombo()->isEnabled());
+	QVERIFY(panel.closureScopeCombo()->isEnabled());
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+
+	// Add and remove explicit sections.
+	const int idx1 = panel.closureSectionAddCombo()->findData(QStringLiteral("@blk1@"));
+	QVERIFY(idx1 > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(idx1);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 1);
+	QVERIFY(panel.closureSummaryLabel()->text().contains("1 section"));
+
+	const int idx2 = panel.closureSectionAddCombo()->findData(QStringLiteral("@s2@"));
+	QVERIFY(idx2 > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(idx2);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@", "@s2@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 2);
+	QVERIFY(panel.closureSummaryLabel()->text().contains("2 sections"));
+
+	panel.closureSectionsList()->setCurrentRow(0);
+	panel.removeClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@s2@"}));
+	QCOMPARE(panel.closureSectionsList()->count(), 1);
+
+	// Switch to Between nodes: clears sections and lets user choose endpoints.
+	panel.closureScopeCombo()->setCurrentIndex(panel.closureScopeCombo()->findData("nodes"));
+	QVERIFY(inc.sections.empty());
+	panel.fromNodeCombo()->setCurrentIndex(panel.fromNodeCombo()->findData("n0"));
+	panel.toNodeCombo()->setCurrentIndex(panel.toNodeCombo()->findData("n2"));
+	QCOMPARE(inc.fromNodeId, std::string("n0"));
+	QCOMPARE(inc.toNodeId, std::string("n2"));
+	QVERIFY(panel.closureSummaryLabel()->text().contains("2 sections"));
+
+	// Switching away from Track closure clears closure fields.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("signal_failure"));
+	QCOMPARE(inc.type, IncidentType::SignalFailure);
+	QVERIFY(inc.sections.empty());
+	QVERIFY(inc.fromNodeId.empty());
+	QVERIFY(inc.toNodeId.empty());
+}
+
+// A speed restriction takes the track of a track closure and a maximum speed, 40 km/h to start from, in the speed field.
+void TestIncidentPanel::editsSpeedRestriction() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}};
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	panel.listWidget()->setCurrentRow(0);
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("speed_restriction"));
+	const SceneIncident& inc = f.document.model().scenarios[0].incidents[0];
+	QCOMPARE(inc.type, IncidentType::SpeedRestriction);
+	QVERIFY(inc.target.empty());
+	QVERIFY(inc.maxSpeedKmh.has_value());
+	QCOMPARE(*inc.maxSpeedKmh, 40.0);
+	QVERIFY(!panel.targetCombo()->isEnabled());
+	QVERIFY(panel.closureScopeCombo()->isEnabled());
+	QCOMPARE(panel.hasReducedSpeedCheck()->text(), QStringLiteral("Maximum speed"));
+	QVERIFY(panel.hasReducedSpeedCheck()->isChecked());
+	QVERIFY(!panel.hasReducedSpeedCheck()->isEnabled());
+	QVERIFY(panel.reducedSpeedKmhEdit()->isEnabled());
+	QCOMPARE_EQ(panel.reducedSpeedKmhEdit()->value(), 40.0);
+
+	panel.reducedSpeedKmhEdit()->setValue(60.0);
+	panel.commitReducedSpeed();
+	QCOMPARE(*inc.maxSpeedKmh, 60.0);
+	QVERIFY(!inc.hasReducedSpeed);
+	const int added = panel.closureSectionAddCombo()->findData(QStringLiteral("@blk1@"));
+	QVERIFY(added > 0);
+	panel.closureSectionAddCombo()->setCurrentIndex(added);
+	panel.addClosureSection();
+	QCOMPARE(inc.sections, std::vector<std::string>({"@blk1@"}));
+	QVERIFY(panel.closureSummaryLabel()->text().startsWith(QStringLiteral("Restricts 1 section")));
+
+	// A maximum speed that is missing or not valid takes the one shown when it is confirmed, also the default.
+	for (const std::optional<double> stored : {std::optional<double>(), std::optional<double>(0.0)}) {
+		f.document.edit(SceneDocument::Scenarios, "Break the maximum speed", [&stored](SceneModel& model) { model.scenarios[0].incidents[0].maxSpeedKmh = stored; });
+		panel.refresh();
+		panel.commitReducedSpeed();
+		QVERIFY(inc.maxSpeedKmh.has_value());
+		QCOMPARE(*inc.maxSpeedKmh, panel.reducedSpeedKmhEdit()->value());
+	}
+
+	// Another type drops the maximum speed.
+	panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("track_closure"));
+	QCOMPARE(inc.type, IncidentType::TrackClosure);
+	QVERIFY(!inc.maxSpeedKmh.has_value());
+	QCOMPARE(panel.hasReducedSpeedCheck()->text(), QStringLiteral("Reduced speed"));
+}
+
+void TestIncidentPanel::trackClosureScopeDerivedPerIncident() {
+	SceneModel scene = incidentScene();
+	scene.tracks = {{"T1"}};
+	scene.nodes = {{"n0", "T1", 0.0, 0.0}, {"n1", "T1", 1.0, 0.0}, {"n2", "T1", 2.0, 0.0}};
+	scene.arcs = {{"a0", "T1", "n0", "n1", 0.0, 0.0, 20.0}, {"a1", "T1", "n1", "n2", 0.0, 0.0, 20.0}};
+	scene.blocks = {{"blk1", "T1", 1.0}, {"s2", "T1", 1.0}};
+	SceneIncident empty1;
+	empty1.id = "closure_empty_1";
+	empty1.type = IncidentType::TrackClosure;
+	empty1.startSeconds = 10.0;
+	empty1.endSeconds = 60.0;
+	empty1.hasEndSeconds = true;
+	SceneIncident empty2 = empty1;
+	empty2.id = "closure_empty_2";
+	SceneIncident byNodes = empty1;
+	byNodes.id = "closure_nodes";
+	byNodes.fromNodeId = "n0";
+	byNodes.toNodeId = "n2";
+	scene.scenarios[0].incidents = {empty1, empty2, byNodes};
+
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+
+	// Choosing "Between nodes" on one empty closure must not carry over to another empty closure.
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+	panel.closureScopeCombo()->setCurrentIndex(panel.closureScopeCombo()->findData("nodes"));
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("nodes"));
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+
+	// Selecting a node-based closure and then an empty closure derives sections for the empty closure.
+	panel.listWidget()->setCurrentRow(2);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("nodes"));
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(panel.closureScopeCombo()->currentData().toString(), QStringLiteral("sections"));
+}
+
 // In the form of macOS the fields grow to the width of the panel, and a long target is cut in the middle. The
 // application style stays changed after this slot, so it comes last.
 void TestIncidentPanel::fieldsGrowInFormOfMacOs() {
@@ -1544,6 +1705,51 @@ void TestIncidentPanel::fieldsGrowInFormOfMacOs() {
 	QVERIFY(!signalTip.isEmpty());
 	QVERIFY(!signalTip.contains("service", Qt::CaseInsensitive));
 	QVERIFY(!signalTip.contains("train", Qt::CaseInsensitive));
+}
+
+// A breakdown can end the run of its train at the next station or at a stop of its service. Such an end drops the request to
+// terminate at the destination, which cannot go with it, and another service or a signal failure drops the station.
+void TestIncidentPanel::endsRunAtStation() {
+	SceneModel scene = incidentScene();
+	SceneStop first;
+	first.stationId = "A";
+	SceneStop second;
+	second.stationId = "B";
+	scene.services[0].stops = {first, second, first};
+	scene.scenarios[0].incidents[1].terminateAtDestination = true;
+	IncidentFixture f(scene);
+	IncidentPanel& panel = f.panel;
+	const SceneIncident& incident = f.document.model().scenarios[0].incidents[1];
+	panel.listWidget()->setCurrentRow(0);
+	QVERIFY(!panel.endAtStationCombo()->isEnabled());
+	panel.listWidget()->setCurrentRow(1);
+	QVERIFY(panel.endAtStationCombo()->isEnabled());
+	QCOMPARE(choices(panel.endAtStationCombo()), QStringList({"(runs on)", "Next station", "A", "B"}));
+	QCOMPARE(panel.endAtStationCombo()->currentIndex(), 0);
+	QVERIFY(panel.terminateAtDestinationCheck()->isEnabled());
+	panel.endAtStationCombo()->setCurrentIndex(3);
+	QCOMPARE(incident.endAtStation, std::string("B"));
+	QVERIFY(!incident.terminateAtDestination);
+	QVERIFY(!panel.terminateAtDestinationCheck()->isEnabled());
+	QCOMPARE(f.events.log, edit);
+	QCOMPARE(panel.listWidget()->item(1)->text(), "i2: Train breakdown #2, 30 km/h, ends at B");
+	// Another service keeps the next station and drops a named one.
+	panel.targetCombo()->setCurrentIndex(choice(panel.targetCombo(), "s2", 1));
+	QVERIFY(incident.endAtStation.empty());
+	QCOMPARE(choices(panel.endAtStationCombo()), QStringList({"(runs on)", "Next station"}));
+	panel.endAtStationCombo()->setCurrentIndex(1);
+	QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+	panel.targetCombo()->setCurrentIndex(choice(panel.targetCombo(), "s1", 1));
+	QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+	// Any other type clears the end of the run and disables the choice.
+	for (const char* type : {"signal_failure", "track_closure"}) {
+		panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData("train_breakdown"));
+		panel.endAtStationCombo()->setCurrentIndex(1);
+		QCOMPARE(incident.endAtStation, std::string(kEndAtNextStation));
+		panel.typeCombo()->setCurrentIndex(panel.typeCombo()->findData(type));
+		QVERIFY(incident.endAtStation.empty());
+		QVERIFY(!panel.endAtStationCombo()->isEnabled());
+	}
 }
 
 QTEST_MAIN(TestIncidentPanel)

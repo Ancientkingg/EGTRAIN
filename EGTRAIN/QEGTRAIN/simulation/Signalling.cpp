@@ -13,6 +13,7 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 
@@ -50,6 +51,16 @@ bool parseConnectedSectionIdentity(const std::string& id, ConnectedSectionIdenti
 			result.firstCoordinate)
 		&& parseConnectedSectionPart(id.substr(separator + 1), result.secondBlockId,
 			result.secondCoordinate);
+}
+
+// Adds MA to run.etcsMa unless the train already has an end of authority on the same section within 1 mm of it, which rounding
+// would otherwise add again.
+void addMovementAuthority(SimulationRun& run, const MovementAuthority& MA) {
+	for (const MovementAuthority& listed : run.etcsMa)
+		if (listed.BSID == MA.BSID && std::abs(listed.AbsPosEoA - MA.AbsPosEoA) < 0.001
+			&& listed.TrainInfo.trainDescription == MA.TrainInfo.trainDescription)
+			return;
+	run.etcsMa.push_back(MA);
 }
 
 bool resolveDoubleSwitchSections(SimulationRun& run, const Section& current, const Section& previous,
@@ -2298,21 +2309,24 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 	MA.TrainInfo.NextSectionID = NextSectionID;
 
 	// Reporting the train position to the list of movement authorities
-	if (run.etcsMa.empty() == 1) {
-		// Create a movement authority if the list is empty
-		run.etcsMa.push_back(MA); // add the MA to the list
-	} else {					  // if the list of ETCS MAs is not empty then check is this MA has been already reported
-		bool IsMA_BSID_AlreadyThere = false;
-		for (list<MovementAuthority>::iterator it = run.etcsMa.begin(); it != run.etcsMa.end(); it++) {
-			if ((it->BSID == MA.BSID) && (std::abs(it->AbsPosEoA - MA.AbsPosEoA) < 0.001) && (it->TrainInfo.trainDescription == MA.TrainInfo.trainDescription)) { // Because of rounding issues we consider that two MAs are the same if they belong to the same block section, they relate to the same train and their absolute position differs for less than 1 mm (i.e. 0.001 m)
-				IsMA_BSID_AlreadyThere = true;
-				break; // break the for loop over the EoAs
-			}
-		}
-		// if the MA is already in ETCS MA then do not add it otherwise add it
-		if (IsMA_BSID_AlreadyThere == 0) { // if the Movement authority was not there yet then add it to the ETCS_MA list
-			run.etcsMa.push_back(MA);	   // add the MA to the list
-		}
+	addMovementAuthority(run, MA);
+
+	// A diverging switch section shares the part of this block before or after its switch. The end of a train on the plain block
+	// that lies on that part is also an end on the switch section, so that a train on the switch section sees it. The ends that a
+	// train on another switch section reports on this block (BLS.withSwitchDiv is set in those copies) are not passed on.
+	if (type != AuthorityKind::TrainEnd || BLS.withSwitchDiv || MA.BSID != BLS.ID)
+		return;
+	for (int i = 0; i < BLS.N_ConnectedBS; i++) {
+		ConnectedSectionIdentity identity;
+		if (!parseConnectedSectionIdentity(BLS.IDConnectedBS[i], identity))
+			continue;
+		const bool beforeSwitch = identity.firstBlockId == BLS.ID && MA.AbsPosEoA <= identity.firstCoordinate * 1000;
+		const bool afterSwitch = identity.secondBlockId == BLS.ID && MA.AbsPosEoA >= identity.secondCoordinate * 1000;
+		if (!beforeSwitch && !afterSwitch)
+			continue;
+		MovementAuthority shared = MA;
+		shared.BSID = BLS.IDConnectedBS[i];
+		addMovementAuthority(run, shared);
 	}
 }
 
@@ -2916,7 +2930,80 @@ void resetSingleTrackLocks(SimulationRun& run) {
 	infra.singleTrackZones.clear();
 	infra.singleTrackRouteZone.clear();
 	infra.singleTrackZonesDerived = false;
+	infra.singleTrackClosures.clear();
+	infra.singleTrackKeptOut.clear();
 }
+
+namespace {
+// By section ID, the IDs of the sections that share track with it: itself and every section connected to it
+// (Section::IDConnectedBS), in either direction, such as a main-track block and the switch section that overlaps it.
+using SharedSections = std::unordered_map<std::string, std::unordered_set<std::string>>;
+
+SharedSections sharedSectionsOfRoutes(const RunInfrastructure& infra) {
+	SharedSections shared;
+	for (const Route& route : infra.routes)
+		for (int b = 0; b < route.N_Block_Sections; ++b) {
+			const Section& section = route.sequence_of_block_sections[b];
+			shared[section.ID].insert(section.ID);
+			for (int c = 0; c < section.N_ConnectedBS; ++c) {
+				shared[section.ID].insert(section.IDConnectedBS[c]);
+				shared[section.IDConnectedBS[c]].insert(section.ID);
+			}
+		}
+	return shared;
+}
+
+// Adds id and every section that shares track with it to ids.
+void insertShared(std::unordered_set<std::string>& ids, const SharedSections& shared, const std::string& id) {
+	const auto found = shared.find(id);
+	if (found == shared.end())
+		ids.insert(id);
+	else
+		ids.insert(found->second.begin(), found->second.end());
+}
+
+// Derives SingleTrackZone::waitBefore and exitUntil of every limit and route from the zones and their section IDs.
+void deriveSingleTrackWaysOut(RunInfrastructure& infra, const std::vector<std::unordered_set<std::string>>& zones, const SharedSections& shared) {
+	const std::size_t routeCount = infra.singleTrackZoneRoutes;
+	for (std::size_t k = 0; k < infra.singleTrackZoneLimits; ++k) {
+		auto zoneOf = [&](std::size_t limit, std::size_t r) -> SingleTrackZone& { return infra.singleTrackZones[limit * routeCount + r]; };
+		for (std::size_t r = 0; r < routeCount; ++r) {
+			zoneOf(k, r).waitBefore.assign(routeCount, -1);
+			zoneOf(k, r).exitUntil.assign(routeCount, -1);
+		}
+		for (std::size_t out = 0; out < routeCount; ++out) {
+			const SingleTrackZone& leaving = zoneOf(k, out);
+			if (leaving.last < 0)
+				continue;
+			// The sections that route out uses after the zone, with the further zones that it passes.
+			const Route& outRoute = infra.routes[out];
+			std::unordered_set<std::string> after;
+			for (int b = leaving.last + 1; b < outRoute.N_Block_Sections; ++b)
+				insertShared(after, shared, outRoute.sequence_of_block_sections[b].ID);
+			for (std::size_t m = 0; m < infra.singleTrackZoneLimits; ++m)
+				if (m != k && zoneOf(m, out).last > leaving.last)
+					after.insert(zones[m].begin(), zones[m].end());
+			for (std::size_t in = 0; in < routeCount; ++in) {
+				SingleTrackZone& entering = zoneOf(k, in);
+				const Route& inRoute = infra.routes[in];
+				if (entering.first < 0 || inRoute.reversed_direction == outRoute.reversed_direction)
+					continue;
+				int start = entering.first;
+				while (start > 0 && after.count(inRoute.sequence_of_block_sections[start - 1].ID) != 0)
+					--start;
+				entering.waitBefore[out] = start;
+				std::unordered_set<std::string> stretch;
+				for (int b = start; b < entering.first; ++b)
+					insertShared(stretch, shared, inRoute.sequence_of_block_sections[b].ID);
+				int until = leaving.last;
+				while (until + 1 < outRoute.N_Block_Sections && stretch.count(outRoute.sequence_of_block_sections[until + 1].ID) != 0)
+					++until;
+				zoneOf(k, out).exitUntil[in] = until;
+			}
+		}
+	}
+}
+} // namespace
 
 const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int routeIndex) {
 	static const SingleTrackZone none;
@@ -2926,9 +3013,12 @@ const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int ro
 		infra.singleTrackZoneRoutes = infra.routes.size();
 		infra.singleTrackZones.assign(infra.singleTrackZoneLimits * infra.singleTrackZoneRoutes, SingleTrackZone());
 		infra.singleTrackRouteZone.assign(infra.singleTrackZoneRoutes, 0);
+		std::vector<std::unordered_set<std::string>> zones(infra.singleTrackZoneLimits);
+		const SharedSections shared = sharedSectionsOfRoutes(infra);
 		for (std::size_t k = 0; k < infra.singleTrackZoneLimits; ++k) {
 			const auto& limit = infra.singleTrackLimits[k];
-			std::unordered_set<std::string> zone{std::get<0>(limit), std::get<1>(limit), std::get<2>(limit), std::get<3>(limit)};
+			std::unordered_set<std::string>& zone = zones[k];
+			zone = {std::get<0>(limit), std::get<1>(limit), std::get<2>(limit), std::get<3>(limit)};
 			for (const Route& route : infra.routes) {
 				int first = -1, last = -1;
 				for (int b = 0; b < route.N_Block_Sections; ++b) {
@@ -2943,6 +3033,11 @@ const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int ro
 					for (int b = first; b <= last; ++b)
 						zone.insert(route.sequence_of_block_sections[b].ID);
 			}
+			// A section that shares track with a zone section belongs to the zone too: a train on the main-track block of an
+			// end switch blocks the switch section, so it waits in front of that block.
+			const std::unordered_set<std::string> plain = zone;
+			for (const std::string& id : plain)
+				insertShared(zone, shared, id);
 			for (std::size_t r = 0; r < infra.singleTrackZoneRoutes; ++r) {
 				SingleTrackZone& onRoute = infra.singleTrackZones[k * infra.singleTrackZoneRoutes + r];
 				const Route& route = infra.routes[r];
@@ -2950,6 +3045,9 @@ const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int ro
 					const Section& section = route.sequence_of_block_sections[b];
 					if (zone.count(section.ID) == 0)
 						continue;
+					if (onRoute.first < 0)
+						onRoute.first = b;
+					onRoute.last = b;
 					onRoute.sectionIDs.push_back(section.ID);
 					infra.singleTrackRouteZone[r] = 1;
 					const double from = section.start_node.X * 1000, to = section.end_node.X * 1000;
@@ -2961,6 +3059,39 @@ const SingleTrackZone& singleTrackZone(SimulationRun& run, std::size_t l, int ro
 				}
 			}
 		}
+		deriveSingleTrackWaysOut(infra, zones, shared);
+		// The zone that each route passes next after each zone.
+		for (std::size_t r = 0; r < infra.singleTrackZoneRoutes; ++r)
+			for (std::size_t k = 0; k < infra.singleTrackZoneLimits; ++k) {
+				SingleTrackZone& onRoute = infra.singleTrackZones[k * infra.singleTrackZoneRoutes + r];
+				for (std::size_t m = 0; m < infra.singleTrackZoneLimits && onRoute.last >= 0; ++m) {
+					const int first = infra.singleTrackZones[m * infra.singleTrackZoneRoutes + r].first;
+					if (m != k && first > onRoute.last
+						&& (onRoute.next < 0 || first < infra.singleTrackZones[static_cast<std::size_t>(onRoute.next) * infra.singleTrackZoneRoutes + r].first))
+						onRoute.next = static_cast<int>(m);
+				}
+			}
+		// Where each route of the same direction joins the stretch between each zone and the next one.
+		for (std::size_t r = 0; r < infra.singleTrackZoneRoutes; ++r)
+			for (std::size_t k = 0; k < infra.singleTrackZoneLimits; ++k) {
+				SingleTrackZone& onRoute = infra.singleTrackZones[k * infra.singleTrackZoneRoutes + r];
+				if (onRoute.next < 0)
+					continue;
+				const std::size_t next = static_cast<std::size_t>(onRoute.next) * infra.singleTrackZoneRoutes;
+				const Route& route = infra.routes[r];
+				std::unordered_set<std::string> stretch;
+				for (int b = onRoute.last + 1; b < infra.singleTrackZones[next + r].first; ++b)
+					stretch.insert(route.sequence_of_block_sections[b].ID);
+				onRoute.nextStretchFrom.assign(infra.singleTrackZoneRoutes, -1);
+				for (std::size_t q = 0; q < infra.singleTrackZoneRoutes; ++q) {
+					const Route& other = infra.routes[q];
+					for (int b = 0; other.reversed_direction == route.reversed_direction && b < infra.singleTrackZones[next + q].first; ++b)
+						if (stretch.count(other.sequence_of_block_sections[b].ID) != 0) {
+							onRoute.nextStretchFrom[q] = b;
+							break;
+						}
+				}
+			}
 		infra.singleTrackZonesDerived = true;
 	}
 	if (l >= infra.singleTrackZoneLimits || routeIndex < 0 || static_cast<std::size_t>(routeIndex) >= infra.singleTrackZoneRoutes)
@@ -2983,6 +3114,21 @@ std::size_t occupySingleTrackForRoute(SimulationRun& run, int routeIndex) {
 		if (run.infra.singleTrackHeld[l] == 0 || run.infra.singleTrackHeld[l] == direction)
 			continue;
 		for (const std::string& id : singleTrackZone(run, l, routeIndex).sectionIDs) {
+			if (std::find(run.blocksOccupied.begin(), run.blocksOccupied.end(), id) != run.blocksOccupied.end())
+				continue;
+			run.blocksOccupied.push_back(id);
+			++added;
+		}
+	}
+	// A closed way out closes the zone to the route as well, for a train that is already past the way out.
+	const std::vector<int>& closures = run.infra.singleTrackClosures;
+	const Route& route = run.infra.routes[routeIndex];
+	for (std::size_t l = 0; l < run.infra.singleTrackLimits.size(); ++l) {
+		const std::size_t slot = l * run.infra.routes.size() + routeIndex;
+		if (slot >= closures.size() || closures[slot] < 0 || closures[slot] >= route.N_Block_Sections)
+			continue;
+		for (int b : {closures[slot], singleTrackZone(run, l, routeIndex).first}) {
+			const std::string& id = route.sequence_of_block_sections[b].ID;
 			if (std::find(run.blocksOccupied.begin(), run.blocksOccupied.end(), id) != run.blocksOccupied.end())
 				continue;
 			run.blocksOccupied.push_back(id);
@@ -3083,28 +3229,42 @@ bool breakdownActive(const SimulationIncident& incident, const std::string& trai
 
 const SimulationIncident* Active_Train_Breakdown(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
 	const SimulationIncident* strictestCap = nullptr;
+	const SimulationIncident* runEnd = nullptr;
 	for (const auto& incident : run.incidents) {
 		if (!breakdownActive(incident, trainDesc, timestepIndex))
 			continue;
-		if (!incident.hasReducedSpeed)
+		if (incident.hasReducedSpeed) {
+			if (!strictestCap || incident.reducedSpeedKmh < strictestCap->reducedSpeedKmh)
+				strictestCap = &incident;
+		} else if (incident.endsRun) {
+			if (!runEnd)
+				runEnd = &incident;
+		} else {
 			return &incident;
-		if (!strictestCap || incident.reducedSpeedKmh < strictestCap->reducedSpeedKmh)
-			strictestCap = &incident;
+		}
 	}
-	return strictestCap;
+	return strictestCap ? strictestCap : runEnd;
+}
+
+std::vector<const SimulationIncident*> Active_Train_Breakdowns(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
+	std::vector<const SimulationIncident*> active;
+	for (const auto& incident : run.incidents)
+		if (breakdownActive(incident, trainDesc, timestepIndex))
+			active.push_back(&incident);
+	return active;
 }
 
 bool Incident_Holds_Train(const SimulationRun& run, const std::string& trainDesc, int timestepIndex) {
 	const SimulationIncident* incident = Active_Train_Breakdown(run, trainDesc, timestepIndex);
-	return incident != nullptr && !incident->hasReducedSpeed;
+	return incident != nullptr && !incident->hasReducedSpeed && !incident->endsRun;
 }
 
 // Gives the route an End of Authority in front of its section b, for the trains of the direction of the route.
 // The authority is anchored on the section before b, at its end node: a train braking for it stops inside that
 // section, and the stopped-at-EoA release check only fires when the train's current section matches the MA's BSID.
-// description names what the authority stands for. The authority lasts for the current step only: the list is
-// cleared at the start of every step.
-static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& route, int b, const std::string& description) {
+// description names what the authority stands for. With routeIndex only the trains of that route obey it. The authority
+// lasts for the current step only: the list is cleared at the start of every step.
+static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& route, int b, const std::string& description, int routeIndex = -1) {
 	const Section& section = route.sequence_of_block_sections[b];
 	const int anchorIndex = (b > 0) ? b - 1 : b;
 	const Section& anchor = route.sequence_of_block_sections[anchorIndex];
@@ -3128,20 +3288,22 @@ static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& rout
 	MA.TrainInfo.Acceleration = 0;
 	MA.TrainInfo.CurrentSectionID = anchor.ID;
 	MA.TrainInfo.NextSectionID = section.ID;
+	MA.routeIndex = routeIndex;
 	for (const auto& existing : run.etcsMa)
 		if (existing.BSID == MA.BSID && std::abs(existing.AbsPosEoA - MA.AbsPosEoA) < 0.001
-			&& existing.TrainInfo.trainDescription == MA.TrainInfo.trainDescription)
+			&& existing.TrainInfo.trainDescription == MA.TrainInfo.trainDescription && existing.routeIndex == MA.routeIndex)
 			return;
 	run.etcsMa.push_back(MA);
 }
 
-// Apply active signal_failure incidents to the mixed signalling state. The
-// failed sections join BlocksOccupied so aspect-driven levels turn red, and
+// Apply active signal_failure and track_closure incidents to the mixed signalling state.
+// The affected sections join BlocksOccupied so aspect-driven levels turn red, and
 // each one gets an End-of-Authority at its entry so moving-block trains brake
 // for it; occupancy alone never reaches the EVC of ETCS level 3 and 4 trains.
 void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepIndex) {
 	for (const auto& inc : run.incidents) {
-		if (inc.type != IncidentType::SignalFailure || timestepIndex < inc.startSeconds)
+		if ((inc.type != IncidentType::SignalFailure && inc.type != IncidentType::TrackClosure)
+			|| timestepIndex < inc.startSeconds)
 			continue;
 		if (runtimeIncidentHasEnd(inc) && timestepIndex > inc.endSeconds) {
 			// The aspects a failure set are only cleared for sections in BlocksConnected,
@@ -3153,6 +3315,8 @@ void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepInde
 						run.blocksConnected.push_back(secID);
 			continue;
 		}
+		const std::string description = (inc.type == IncidentType::TrackClosure ? "track_closure:" : "signal_failure:")
+			+ (inc.id.empty() ? inc.target : inc.id);
 		for (const auto& secID : inc.resolvedSectionIDs) {
 			bool occupied = false;
 			for (const auto& occ : run.blocksOccupied) {
@@ -3168,7 +3332,7 @@ void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepInde
 				for (int b = 0; b < run.infra.routes[r].N_Block_Sections; b++) {
 					if (run.infra.routes[r].sequence_of_block_sections[b].ID != secID)
 						continue;
-					addEndOfAuthorityBeforeSection(run, run.infra.routes[r], b, "signal_failure:" + (inc.id.empty() ? inc.target : inc.id));
+					addEndOfAuthorityBeforeSection(run, run.infra.routes[r], b, description);
 					break;
 				}
 			}
@@ -3178,7 +3342,21 @@ void Apply_Signal_Failures_Mixed_Signalling(SimulationRun& run, int timestepInde
 
 // Each signalled stretch on a route against the holder gets a direction-filtered entry stop authority. Fixed-block
 // aspects alone may become restrictive after a train has passed their braking point, so levels 0..5 all obey it.
+// A closed way out gets an authority in front of its first section and in front of the zone, for the trains of its route only.
 void Apply_Single_Track_Authorities_Mixed_Signalling(SimulationRun& run) {
+	const std::vector<int>& closures = run.infra.singleTrackClosures;
+	for (std::size_t slot = 0; slot < closures.size() && !run.infra.routes.empty(); ++slot) {
+		const std::size_t l = slot / run.infra.routes.size();
+		const int r = static_cast<int>(slot % run.infra.routes.size());
+		const Route& route = run.infra.routes[r];
+		if (closures[slot] < 0 || closures[slot] >= route.N_Block_Sections || l >= run.infra.singleTrackLimits.size())
+			continue;
+		for (int b : {closures[slot], singleTrackZone(run, l, r).first}) {
+			const int level = route.sequence_of_block_sections[b].SignallingLevel;
+			if (level >= 0 && level <= 5)
+				addEndOfAuthorityBeforeSection(run, route, b, "single_track:" + std::get<0>(run.infra.singleTrackLimits[l]), r);
+		}
+	}
 	for (std::size_t l = 0; l < run.infra.singleTrackHeld.size() && l < run.infra.singleTrackLimits.size(); ++l) {
 		if (run.infra.singleTrackHeld[l] == 0)
 			continue;

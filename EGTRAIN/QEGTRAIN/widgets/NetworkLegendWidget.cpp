@@ -69,6 +69,11 @@ protected:
 			return;
 		}
 
+		if (m_entry.kind == NetworkLegendEntryKind::TrackOverlay) {
+			paintTrackOverlaySwatch(&painter, QRectF(5.0, 1.0, 36.0, 16.0), m_entry.overlayStyle);
+			return;
+		}
+
 		if (m_entry.kind == NetworkLegendEntryKind::Train) {
 			QPolygonF body;
 			body << QPointF(4, 5) << QPointF(38, 5) << QPointF(43, 9)
@@ -128,6 +133,12 @@ protected:
 			painter.setPen(Qt::NoPen);
 			painter.setBrush(PassengerItem::crowdingColour(PlatformCrowding::Normal));
 			painter.drawRect(QRectF(trough.left(), trough.top(), trough.width() * 0.6, trough.height()));
+			return;
+		}
+
+		if (m_entry.kind == NetworkLegendEntryKind::WaitingGroup) {
+			// The figure alone, centred like the other marks.
+			painter.drawPixmap(QRectF(18.0, 1.0, 11.0, 16.5), PassengerItem::figure(PlatformCrowding::Normal, m_entry.waitingGroup), QRectF());
 			return;
 		}
 
@@ -346,6 +357,20 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 			occupied.color = occupiedTrackColor();
 			m_entries << occupied;
 		}
+		if (content.hasClosedTrack) {
+			NetworkLegendEntry closed;
+			closed.kind = NetworkLegendEntryKind::TrackOverlay;
+			closed.label = "Closed track";
+			closed.overlayStyle = TrackOverlayStyle::TrackClosure;
+			m_entries << closed;
+		}
+		if (content.hasSpeedRestriction) {
+			NetworkLegendEntry restriction;
+			restriction.kind = NetworkLegendEntryKind::TrackOverlay;
+			restriction.label = "Speed restriction";
+			restriction.overlayStyle = TrackOverlayStyle::SpeedRestriction;
+			m_entries << restriction;
+		}
 		if (content.hasSelectedTrack || content.hasSelectedItem) {
 			// The band of the mark that the preview draws along the track of the selected row. The mark of a row of another
 			// kind has the same violet.
@@ -380,6 +405,29 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 						"crowding threshold, amber above it, red over the capacity with an end cap. Zoomed in, a figure "
 						"stands for each passenger.";
 		m_entries << entry;
+		NetworkLegendEntry noService;
+		noService.kind = NetworkLegendEntryKind::WaitingGroup;
+		noService.waitingGroup = PassengerWait::NoService;
+		noService.label = "Passenger with no train";
+		noService.toolTip = "A grey figure with a red mark is a passenger who found no train to its destination. It waits on the "
+							"platform, counts towards its crowding, plans again when the network changes and leaves when it has "
+							"waited the time the case sets.";
+		m_entries << noService;
+		const auto badge = [this](PassengerWait::Group group, const char* label, const char* toolTip) {
+			NetworkLegendEntry row;
+			row.kind = NetworkLegendEntryKind::WaitingGroup;
+			row.waitingGroup = group;
+			row.label = label;
+			row.toolTip = toolTip;
+			m_entries << row;
+		};
+		badge(PassengerWait::LeftBehind, "Left behind",
+			"A purple badge marks a passenger whom a full train or a shortened dwell left behind and who planned again on the platform.");
+		badge(PassengerWait::MissedTrain, "Missed train",
+			"A yellow badge marks a passenger whose train or connection left without it and who planned again.");
+		badge(PassengerWait::NewRoute, "New route",
+			"A blue badge marks a passenger on a new route because its train was late, slowed, ended its run or was cancelled, "
+			"or because a direct train stood at the platform.");
 	}
 	rebuildRows();
 }

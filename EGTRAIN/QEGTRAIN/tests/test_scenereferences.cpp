@@ -224,6 +224,7 @@ private slots:
 	void findsSignalFailureTargets();
 	void passesOverSignalNamedLikeSection();
 	void findsTrainUnitById();
+	void tracksClosureReferences();
 };
 
 void TestSceneReferences::parsesSectionReferencePart_data() {
@@ -388,7 +389,19 @@ void TestSceneReferences::renamesBlock() {
 
 void TestSceneReferences::renamesStation() {
 	SceneModel scene = referenceScene();
+	scene.scenarios[0].incidents[1].endAtStation = "station-1";
+	SceneIncident nextEnd = scene.scenarios[0].incidents[1];
+	nextEnd.id = "next-end";
+	nextEnd.endAtStation = kEndAtNextStation;
+	scene.scenarios[0].incidents.push_back(nextEnd);
 	sceneRewriteStationReferences(scene, "station-1", "station-x");
+	// A station rename reaches the station where a breakdown ends the run of the train, and leaves next alone.
+	QCOMPARE(scene.scenarios[0].incidents[1].endAtStation, "station-x");
+	QCOMPARE(scene.scenarios[0].incidents.back().endAtStation, kEndAtNextStation);
+	SceneModel toNext = scene;
+	sceneRewriteStationReferences(toNext, "station-x", kEndAtNextStation);
+	// A rename to next does not turn a named end into the next station.
+	QCOMPARE(toNext.scenarios[0].incidents[1].endAtStation, "station-x");
 	// A station rename reaches the stops at that station only.
 	QCOMPARE(scene.services[0].stops[0].stationId, "station-x");
 	QCOMPARE(scene.services[0].stops[1].stationId, "station-x");
@@ -462,6 +475,11 @@ void TestSceneReferences::renamesService() {
 	QCOMPARE(signalTarget.scenarios[1].incidents[0].target, "service-1");
 	// A reference rewrite leaves the service itself to the caller.
 	QCOMPARE(signalTarget.services[0].id, "service-1");
+	SceneModel coupling = referenceScene();
+	coupling.settings.virtualCouplingServices = {"service-2", "service-1"};
+	sceneRewriteServiceReferences(coupling, "service-1", "service-x");
+	// A service rename reaches the services that couple and keeps the others.
+	QVERIFY(coupling.settings.virtualCouplingServices == std::vector<std::string>({"service-2", "service-x"}));
 }
 
 void TestSceneReferences::renamesScenario() {
@@ -514,6 +532,10 @@ void TestSceneReferences::listsDeleteConsumers() {
 		Names({"breakdown incident 'incident-2' in scenario 'scenario-1'", "entrance delay in scenario 'scenario-1'",
 			"passenger 'passenger-1' leg 'leg-1'"}));
 	QVERIFY2(consumers(scene, "service", "service-2").empty(), "a service that nothing refers to has no consumers");
+	SceneModel coupling = referenceScene();
+	coupling.settings.virtualCouplingServices = {"service-2"};
+	// A service is used by the list of the services that couple.
+	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
 	QVERIFY2(consumers(scene, "arcs", "arc-a1").empty(), "an arc has no consumers");
 	QVERIFY2(consumers(scene, "tracks", "track-unknown").empty(), "an unknown id has no consumers");
 }
@@ -690,6 +712,54 @@ void TestSceneReferences::findsTrainUnitById() {
 	QCOMPARE(sceneTrainUnitById(scene, "unit-2"), &scene.trainUnits[1]);
 	// An unknown train unit is not found.
 	QCOMPARE(sceneTrainUnitById(scene, "unit-9"), nullptr);
+}
+
+void TestSceneReferences::tracksClosureReferences() {
+	SceneModel scene = referenceScene();
+	std::string switchSection;
+	for (const SceneSectionDescriptor& section : buildSceneSectionInventory(scene).sections)
+		if (section.sourceConnectionId == "connection-1")
+			switchSection = section.id;
+	QVERIFY(!switchSection.empty());
+
+	SceneIncident secClosure;
+	secClosure.id = "closure-sec";
+	secClosure.type = IncidentType::TrackClosure;
+	secClosure.sections = {"block-a1", switchSection};
+	secClosure.startSeconds = 10.0;
+	secClosure.endSeconds = 60.0;
+	secClosure.hasEndSeconds = true;
+
+	SceneIncident nodeClosure;
+	nodeClosure.id = "closure-nodes";
+	nodeClosure.type = IncidentType::TrackClosure;
+	nodeClosure.fromNodeId = "node-a0";
+	nodeClosure.toNodeId = "node-a2";
+	nodeClosure.startSeconds = 20.0;
+	nodeClosure.endSeconds = 80.0;
+	nodeClosure.hasEndSeconds = true;
+
+	scene.scenarios[0].incidents.push_back(secClosure);
+	scene.scenarios[0].incidents.push_back(nodeClosure);
+
+	const Names nodeConsumers = consumers(scene, "nodes", "node-a0");
+	QVERIFY(std::any_of(nodeConsumers.begin(), nodeConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-nodes") != std::string::npos;
+	}));
+	const Names blockConsumers = consumers(scene, "blocks", "block-a1");
+	QVERIFY(std::any_of(blockConsumers.begin(), blockConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-sec") != std::string::npos;
+	}));
+	const Names connConsumers = consumers(scene, "connections", "connection-1");
+	QVERIFY(std::any_of(connConsumers.begin(), connConsumers.end(), [](const std::string& entry) {
+		return entry.find("closure-sec") != std::string::npos;
+	}));
+
+	sceneRewriteNodeReferences(scene, "node-a0", "node-a0-renamed");
+	QCOMPARE(scene.scenarios[0].incidents.back().fromNodeId, std::string("node-a0-renamed"));
+	sceneRewriteBlockReferences(scene, "block-a1", "block-a1-renamed");
+	QCOMPARE(scene.scenarios[0].incidents[scene.scenarios[0].incidents.size() - 2].sections.front(),
+		std::string("block-a1-renamed"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneReferences)

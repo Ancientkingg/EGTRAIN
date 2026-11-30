@@ -131,6 +131,8 @@ private slots:
 	void passengerStepCountsOnlyTrainsInService();
 	void runWithoutPassengersRecordsNoLoad();
 	void summaryCsvHasPassengerLoadColumns();
+	/// Checks per-train and network dwell totals in the summary CSV.
+	void summaryCsvIncludesDwellControlColumnsOnlyWhenRequested();
 	void capsTimetableRows();
 	void copiesStopLists();
 	void clampsStationCount();
@@ -146,6 +148,7 @@ private slots:
 	void sanitizeKeepsFiniteSample();
 	void sanitizeStaysInSeries();
 	void networkEnergyPassSanitizes();
+	void networkTotalsLeaveOutCancelledTrains();
 	void collectsRegionalTrains();
 	void describesIncidentEvidence();
 	void describesOccurrences();
@@ -594,6 +597,33 @@ void TestRunResults::summaryCsvHasPassengerLoadColumns() {
 	QVERIFY2(endsWith(lines[3], ",,,,,"), lines[3].c_str());
 }
 
+void TestRunResults::summaryCsvIncludesDwellControlColumnsOnlyWhenRequested() {
+	auto first = makeTimetableTrain("t1", {"A", "B", "C"});
+	first->StationDwellControlSeconds[1] = -25.0;
+	auto second = makeTimetableTrain("t2", {"A", "B", "C"});
+	second->StationDwellControlSeconds[1] = 40.0;
+	const std::vector<const Train*> trains{first.get(), second.get()};
+	const RunResults results = buildRunResults(trains, 1.0);
+	QCOMPARE_EQ(results.trains[0].dwellWonSeconds, 25.0);
+	QCOMPARE_EQ(results.trains[0].dwellAddedSeconds, 0.0);
+	QCOMPARE(results.trains[0].dwellShortenedStops, 1);
+	QCOMPARE_EQ(results.trains[1].dwellWonSeconds, 0.0);
+	QCOMPARE_EQ(results.trains[1].dwellAddedSeconds, 40.0);
+	QCOMPARE(results.trains[1].dwellExtendedStops, 1);
+	QCOMPARE_EQ(results.totalDwellWonSeconds, 25.0);
+	QCOMPARE_EQ(results.totalDwellAddedSeconds, 40.0);
+	QCOMPARE(results.totalDwellShortenedStops, 1);
+	QCOMPARE(results.totalDwellExtendedStops, 1);
+
+	const std::string withoutColumns = buildRunSummaryCsv(results, false);
+	QVERIFY(withoutColumns.find("Dwell won[s]") == std::string::npos);
+	const std::string withColumns = buildRunSummaryCsv(results, true);
+	QVERIFY(withColumns.find(",Dwell won[s],Dwell added[s]\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",25,0\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",0,40\r\n") != std::string::npos);
+	QVERIFY(withColumns.find(",25,40\r\n") != std::string::npos);
+}
+
 void TestRunResults::capsTimetableRows() {
 	std::vector<std::string> stations;
 	for (int index = 0; index < Train::kMaxTimetableStations; ++index)
@@ -782,6 +812,28 @@ void TestRunResults::sumsNetworkEnergy() {
 	QVERIFY(!incompleteTotals.energyWithRegenKWh.available);
 	QVERIFY(!incompleteTotals.substationKWh.available);
 	QVERIFY(!incompleteTotals.substationWithRegenKWh.available);
+}
+
+void TestRunResults::networkTotalsLeaveOutCancelledTrains() {
+	auto ran = makeTrain("ran", 2, 5, 1.0, 2.0, 3.0, 4.0);
+	auto cancelled = makeTrain("cancelled", 0, 5, 1.0, 2.0, 3.0, 4.0);
+	cancelled->earliestActiveTrajectoryIndex = -1;
+	const std::vector<const Train*> trains{ran.get(), cancelled.get()};
+	// A train that never entered makes the network times unavailable
+	QVERIFY(!buildRunResults(trains, 1.0).networkStartSeconds.available);
+	// unless a measure cancelled it before it entered
+	cancelled->OutOfSimulation = true;
+	const RunResults results = buildRunResults(trains, 1.0);
+	QVERIFY(results.trains[1].cancelledBeforeEntry);
+	QVERIFY(!results.trains[0].cancelledBeforeEntry);
+	QVERIFY(results.networkStartSeconds.available);
+	QVERIFY(closeTo(results.networkStartSeconds.value, 2.0));
+	QVERIFY(closeTo(results.networkEndSeconds.value, 5.0));
+	QVERIFY(results.energyConsumedKWh.available);
+	QVERIFY(closeTo(results.energyConsumedKWh.value, 0.27778));
+	// With every train cancelled there are no network times
+	const std::vector<const Train*> onlyCancelled{cancelled.get()};
+	QVERIFY(!buildRunResults(onlyCancelled, 1.0).networkStartSeconds.available);
 }
 
 void TestRunResults::keepsTerminalPowerOutOfTotals() {
@@ -997,6 +1049,7 @@ void TestRunResults::recordsRunProvenance() {
 	provenance.recoveryPercent = 12.5;
 	provenance.paxMode = 1;
 	provenance.randomSeed = 123456789;
+	provenance.signallingLevelOverride = SignallingLevelOverride::Level3To4;
 	provenance.selectedOccurrences = {{"service-A", 2, "A\\\"2"}, {"service-B", 1, "B1"}};
 	const QString artifactPath = temp.filePath("result.csv");
 	QVERIFY2(writeRunArtifactWithProvenance(artifactPath.toStdString(), "csv", "header\nrow\n", provenance).empty(),
@@ -1020,6 +1073,8 @@ void TestRunResults::recordsRunProvenance() {
 	QCOMPARE(input.value("sha256").toString(), QString::fromStdString(clean.sha256));
 	// sidecar records the random seed of the run
 	QCOMPARE_EQ(run.value("random_seed").toDouble(), 123456789.0);
+	// sidecar records the change of the moving-block levels of the run
+	QCOMPARE(run.value("signalling_level_override").toString(), "3to4");
 	// sidecar preserves exact selected occurrence identities
 	QCOMPARE(occurrences.size(), qsizetype(2));
 	QCOMPARE(occurrences.at(0).toObject().value("service_id").toString(), "service-A");

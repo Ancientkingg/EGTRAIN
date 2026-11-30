@@ -11,6 +11,8 @@
 
 #include "app/DispatchController.h"
 #include "scene/SceneModel.h"
+#include "simulation/DispatchMeasures.h"
+#include "scene/SignallingLevel.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/Infrastructure.h"
 #include "simulation/Passengers.h"
@@ -18,6 +20,7 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "scene/SectionInventory.h"
 #ifdef signals
 #undef signals
 #endif
@@ -29,6 +32,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <cmath>
 #include <filesystem>
 #include <fstream>
 #include <iostream>
@@ -65,7 +69,8 @@ std::string arrayText(const std::vector<Element>& elements, Used used) {
 
 Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 	const auto& [tracks, links, stationArray, trackCount, linkCount, stationCount, sections, blockCount, detectionSections, infraEvents,
-		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, boundaries, routes, routeCount,
+		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, boundaries, routes,
+		routeCount,
 		sectionIdNumbers, routeSectionNumbers] = infrastructure;
 	return {{"infra.blockSets", arrayText(tracks, [](const BlockSet& track) { return !track.sceneTrackId.empty() || !track.N.empty(); })},
 		{"infra.connections", arrayText(links, [](const Connections& link) { return !link.ID.empty(); })},
@@ -86,6 +91,8 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 		{"infra.singleTrackZoneRoutes", std::to_string(zoneRoutes)},
 		{"infra.singleTrackRouteZone", std::to_string(routeZone.size())},
 		{"infra.singleTrackZonesDerived", std::to_string(zonesDerived)},
+		{"infra.singleTrackClosures", std::to_string(closures.size())},
+		{"infra.singleTrackKeptOut", std::to_string(keptOut.size())},
 		{"infra.stationBoundaries", std::to_string(boundaries.size())},
 		{"infra.routes", std::to_string(routes.size())},
 		{"infra.numRoutes", std::to_string(routeCount)},
@@ -94,8 +101,8 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
-		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
+	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
 		egtrainTime, romaTime, infrastructure] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
 	(void)stopCalls;		 // The same for the counts of the calls at stops.
@@ -109,6 +116,10 @@ Description describe(const SimulationRun& run) {
 		{"blocksConnected", std::to_string(connected.size())},
 		{"etcsMa", std::to_string(authorities.size())},
 		{"incidents", std::to_string(incidents.size())},
+		{"measures", std::to_string(measures.size())},
+		{"nextMeasure", std::to_string(nextMeasure)},
+		{"appliedMeasures", std::to_string(appliedMeasures.size())},
+		{"breakdownRunEnds", std::to_string(breakdownRunEnds.size())},
 		{"vcMsgTimestep", std::to_string(vcTimesteps.size())},
 		{"vcMsgTrain", std::to_string(vcTrains.size())},
 		{"vcMsgText", std::to_string(vcTexts.size())},
@@ -119,6 +130,8 @@ Description describe(const SimulationRun& run) {
 		{"passengerIndex", std::to_string(passengerIndex.covers(passengers))},
 		{"platformIndex", std::to_string(platformIndex.covers(platforms))},
 		{"passengerFlow", std::to_string(passengerFlow.covers(passengers))},
+		{"passengerHistory", std::to_string(passengerHistory.enabled()) + "/" + std::to_string(passengerHistory.events().size())},
+		{"stationPlanTotals", std::to_string(stationTotals.size())},
 		{"totalInputDelays", statistics(totalDelays)},
 		{"entranceInputDelays", statistics(entranceDelays)},
 		{"disturbanceInput", statistics(disturbances)},
@@ -164,9 +177,9 @@ bool infrastructureIs(const SimulationRun& run, bool isNew) {
 }
 
 // True when the run is as a new run in every member that the builders do not fill. A prepared scene has its settings, infrastructure,
-// platforms, passengers, incidents and seeded generator.
+// platforms, passengers, incidents, measures and seeded generator.
 bool carriesNothingOver(const SimulationRun& run) {
-	const std::set<std::string> builderState = {"settings", "incidents", "platforms", "numPlatforms", "passengers", "numPassengers",
+	const std::set<std::string> builderState = {"settings", "incidents", "measures", "platforms", "numPlatforms", "passengers", "numPassengers",
 		"passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "numberGenerator"};
 	const std::vector<std::string> unchanged = membersOfNewRun(run);
 	for (const auto& [name, text] : describe(run))
@@ -178,8 +191,8 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
-		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
+	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
 		infrastructure] = run;
 	(void)passengerJourneys;
 	stopCalls.at(0, 0).boarded = 1;
@@ -193,6 +206,10 @@ void fill(SimulationRun& run) {
 	connected.push_back("2-B0");
 	authorities.emplace_back();
 	incidents.emplace_back();
+	measures.emplace_back();
+	nextMeasure = 1;
+	appliedMeasures.emplace_back();
+	breakdownRunEnds.emplace_back(0, 0);
 	vcTimesteps.push_back(7);
 	vcTrains.push_back("T1-1");
 	vcTexts.push_back("Train is now decoupled");
@@ -203,6 +220,9 @@ void fill(SimulationRun& run) {
 	passengerIndex.build(passengers);
 	platformIndex.build(platforms);
 	passengerFlow.build(passengers);
+	passengerHistory.start(passengers.size(), true);
+	passengerHistory.record(passengers.front(), PassengerEventKind::Entered, PassengerEventReason::None, 60, "Station", "1", -1);
+	stationTotals["Station"].leftBehind = 1;
 	for (DelayStats* statistics : {&totalDelays, &entranceDelays, &disturbances, &finalStation}) {
 		statistics->N_Stopped_Trains = 4;
 		statistics->totalArrivalDelay = 30;
@@ -234,6 +254,8 @@ void fill(SimulationRun& run) {
 	infrastructure.singleTrackZoneLimits = infrastructure.singleTrackZoneRoutes = 1;
 	infrastructure.singleTrackRouteZone.push_back(1);
 	infrastructure.singleTrackZonesDerived = true;
+	infrastructure.singleTrackClosures.push_back(0);
+	infrastructure.singleTrackKeptOut.push_back(1);
 	infrastructure.stationBoundaries.emplace_back(&infrastructure.sections[0], false, nullptr);
 	infrastructure.routes.resize(1);
 	infrastructure.numRoutes = 1;
@@ -375,11 +397,20 @@ SceneModel lineWithStartAtB(const SceneModel& line, int level, double plannedDep
 // The selected occurrences of scene in a run of its own, stepped for the given seconds. Empty when the run cannot be built.
 std::unique_ptr<SimulationRun> steppedRun(const SceneModel& scene, const SceneRunSelection& selection, int seconds) {
 	CoutSilencer silencer;
+	// The run takes the duration of the scene, not a -h duration that an earlier test left in initial_variables: the
+	// trains keep one sample per second of that duration, and stepping past it writes past their vectors.
+	const bool durationOverride = initial_variables.durationOverride;
+	initial_variables.durationOverride = false;
+	const auto restoreOverride = qScopeGuard([durationOverride] { initial_variables.durationOverride = durationOverride; });
 	auto run = std::make_unique<SimulationRun>();
 	if (hasErrors(buildInfrastructureAndSignallingFromScene(*run, scene))
 		|| hasErrors(buildOperationsFromScene(*run, scene, "baseline", selection)))
 		return nullptr;
+	if (seconds > scene.settings.durationSeconds)
+		return nullptr;
 	run->settings = initial_variables;
+	run->settings.durationOverride = false;
+	run->settings.times = scene.settings.durationSeconds;
 	TrainMovementOrder order(*run);
 	for (int t = 0; t < seconds; ++t)
 		runSimulationStep(*run, t, order);
@@ -444,12 +475,20 @@ private slots:
 	void resetReturnsNewRun();
 	void laterRunsWriteFilesOfFirstRun();
 	void runKeepsCopyOfSettings();
+	void byHandMeasureTakesEffectAtTheNextStep();
+	void readsSignallingLevelOverride_data();
+	void readsSignallingLevelOverride();
+	void signallingLevelOverrideChangesRunOnly_data();
+	void signallingLevelOverrideChangesRunOnly();
 	void secondRunFollowsRunOfProcess();
 	void stepsRunWithoutController();
 	void trainWithoutEntryTimeLeavesFirstStopOnTime();
 	void trainStartingAtStopWaitsForItsSections_data();
 	void trainStartingAtStopWaitsForItsSections();
 	void trainStartingAtStopWaitsForSingleTrack();
+	void paimpolTrainsCrossOnSingleTrack();
+	void paimpolNarrowRestrictionsCrossOnSingleTrack();
+	void paimpolLongDwellsTwiceCrossOnSingleTrack();
 	void trainStartingAtStopBlocksPointsUnderIt_data();
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
@@ -458,6 +497,11 @@ private slots:
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
 	void platformCountsWaitingWithoutPassengerGui();
+	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
+	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
+	void speedRestrictionHoldsFromHeadToTail();
+	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
+	void lowestSpeedRestrictionIsRecorded();
 
 private:
 	SceneModel m_line;
@@ -634,6 +678,129 @@ void TestSimulationRun::runKeepsCopyOfSettings() {
 
 	simulation.resetState();
 	QVERIFY2(isNewRun(defaultRun()), "a reset returns the settings of the run to those of a new run");
+}
+
+// A measure taken by hand while the run goes on reaches the run through the queue of the controller and takes effect at the top
+// of the next step, through applyMeasure, which records it. The run refuses a measure once it has no step left. The window submits
+// from its own thread; here the measure is submitted right after the snapshot of a step, on the thread of the run.
+void TestSimulationRun::byHandMeasureTakesEffectAtTheNextStep() {
+	QTemporaryDir output;
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.durationOverride = true;
+	initial_variables.times = 600;
+	initial_variables.exportDetailedTrajectories = false;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	CoutSilencer silencer;
+	QVERIFY(!hasErrors(simulation.prepareScene(m_line, "baseline", {{"T1", 1}})));
+	QCOMPARE(simulation.run().numTrains, 1);
+	// Before the run, the window offers every stop of the train.
+	QVERIFY(!simulation.trainStopsAhead(0, -9999.0).empty());
+	QVERIFY(simulation.trainStopsAhead(1, -9999.0).empty());
+	DispatchMeasure measure;
+	measure.id = "by_hand_1";
+	measure.serviceId = "T1";
+	measure.occurrence = 1;
+	// No run goes on yet.
+	QVERIFY(!simulation.submitMeasure(measure));
+
+	int submittedAt = -1;
+	QObject context;
+	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &context, [&] {
+		const auto snapshot = simulation.takeSimulationSnapshot();
+		if (snapshot && submittedAt < 0 && snapshot->timestep >= 200 && simulation.submitMeasure(measure))
+			submittedAt = snapshot->timestep; }, Qt::DirectConnection);
+	simulation.runSimulation();
+	QVERIFY(simulation.lastRunCompleted());
+	QCOMPARE_GE(submittedAt, 200);
+	const SimulationRun& run = simulation.run();
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	const AppliedMeasure& applied = run.appliedMeasures.front();
+	QCOMPARE(applied.measure.id, std::string("by_hand_1"));
+	QVERIFY(applied.measure.source == MeasureSource::ByHand);
+	QCOMPARE(applied.step, submittedAt + 1);
+	QCOMPARE_EQ(applied.measure.timeSeconds, static_cast<double>(submittedAt + 1));
+	QCOMPARE(applied.effects.size(), std::size_t{1});
+	QVERIFY2(measureChangedTrain(applied.effects.front()), measureEffectText(applied.effects.front()).c_str());
+	QVERIFY(run.trains[0].OutOfSimulation);
+	QCOMPARE_LT(run.trains[0].End_Time, 600);
+	// After the last step the queue refuses a measure instead of keeping it.
+	QVERIFY(!simulation.submitMeasure(measure));
+
+	simulation.resetState();
+}
+
+// --signalling-level-override takes 3to4 and 4to3 and nothing else.
+void TestSimulationRun::readsSignallingLevelOverride_data() {
+	QTest::addColumn<QString>("text");
+	QTest::addColumn<bool>("valid");
+	QTest::addColumn<int>("expected");
+	QTest::newRow("3to4 runs level 3 as 4") << "3to4" << true << static_cast<int>(SignallingLevelOverride::Level3To4);
+	QTest::newRow("4to3 runs level 4 as 3") << "4to3" << true << static_cast<int>(SignallingLevelOverride::Level4To3);
+	QTest::newRow("none is not a value") << "none" << false << static_cast<int>(SignallingLevelOverride::None);
+	QTest::newRow("an empty text is not a value") << "" << false << static_cast<int>(SignallingLevelOverride::None);
+	QTest::newRow("capitals are not read") << "3TO4" << false << static_cast<int>(SignallingLevelOverride::None);
+	QTest::newRow("another pair of levels is not read") << "0to4" << false << static_cast<int>(SignallingLevelOverride::None);
+}
+
+void TestSimulationRun::readsSignallingLevelOverride() {
+	QFETCH(QString, text);
+	QFETCH(bool, valid);
+	QFETCH(int, expected);
+	SignallingLevelOverride value = SignallingLevelOverride::None;
+	// The text is read, or refused without a change to the value.
+	QCOMPARE(parseSignallingLevelOverride(text.toStdString(), value), valid);
+	QCOMPARE(static_cast<int>(value), expected);
+	// A value that is read is written back as the same text.
+	if (valid)
+		QCOMPARE(QString::fromLatin1(signallingLevelOverrideName(value)), text);
+}
+
+// The override gives the sections of the run the other moving-block level and leaves every other level. The scene keeps the
+// level of its area, and the settings of the run record the override.
+void TestSimulationRun::signallingLevelOverrideChangesRunOnly_data() {
+	QTest::addColumn<int>("areaLevel");
+	QTest::addColumn<int>("change");
+	QTest::addColumn<int>("runLevel");
+	const int threeToFour = static_cast<int>(SignallingLevelOverride::Level3To4);
+	const int fourToThree = static_cast<int>(SignallingLevelOverride::Level4To3);
+	QTest::newRow("level 3 runs as 4 with 3to4") << 3 << threeToFour << 4;
+	QTest::newRow("level 4 runs as 3 with 4to3") << 4 << fourToThree << 3;
+	QTest::newRow("level 4 stays with 3to4") << 4 << threeToFour << 4;
+	QTest::newRow("level 3 stays with 4to3") << 3 << fourToThree << 3;
+	QTest::newRow("level 0 stays with 3to4") << 0 << threeToFour << 0;
+	QTest::newRow("level 3 stays without an override") << 3 << static_cast<int>(SignallingLevelOverride::None) << 3;
+}
+
+void TestSimulationRun::signallingLevelOverrideChangesRunOnly() {
+	QFETCH(int, areaLevel);
+	QFETCH(int, change);
+	QFETCH(int, runLevel);
+	QTemporaryDir output;
+	SceneModel scene = movingBlockLine(m_line);
+	scene.signallingAreas[0].level = areaLevel;
+	initial_variables.GUI = 0;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	initial_variables.signallingLevelOverride = static_cast<SignallingLevelOverride>(change);
+	const auto restore = qScopeGuard([] {
+		initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+		simulation.resetState();
+	});
+
+	CoutSilencer silencer;
+	// The scene is prepared.
+	QVERIFY(!hasErrors(simulation.prepareScene(scene, "baseline", {{"T1", 1}})));
+	QCOMPARE_GT(simulation.run().infra.numRoutes, 0);
+	for (int r = 0; r < simulation.run().infra.numRoutes; ++r) {
+		const Route& route = simulation.run().infra.routes[r];
+		for (int b = 0; b < route.N_Block_Sections; ++b)
+			// Every section of the run has the level that the override gives the area.
+			QCOMPARE(route.sequence_of_block_sections[b].SignallingLevel, runLevel);
+	}
+	// The scene keeps its level.
+	QCOMPARE(scene.signallingAreas[0].level, areaLevel);
+	// The settings of the run record the override.
+	QCOMPARE(static_cast<int>(defaultRun().settings.signallingLevelOverride), change);
 }
 
 // The builders and the routines of a step work on the run that they are given. A second run, built from the scene and stepped while
@@ -907,6 +1074,77 @@ void TestSimulationRun::trainStartingAtStopWaitsForSingleTrack() {
 	QVERIFY(train.OutOfSimulation);
 }
 
+// The eight trains of the Paimpol timetable cross on the single track at the loops of Tregonneau_Squiffiec, Pontrieaux and
+// Lancerf. The first two express trains stand at Pontrieaux together, which the timetable plans from 1570 s to 1627 s. The
+// passengers lengthen the dwells of the all-stops trains, so Paim-Guin-EXPRESS-2 reaches Tregonneau_Squiffiec while
+// Guin-Paim-ALL-STOPS-1 still runs towards the loop there. The express waits on the main track clear of the points of the
+// loop, and every train reaches the end of its route, the last ones after the 9000 s of the case.
+void TestSimulationRun::paimpolTrainsCrossOnSingleTrack() {
+	SceneModel scene = m_passengers;
+	scene.settings.durationSeconds = 11000.0;
+	SceneRunSelection firstRuns;
+	for (const SceneService& service : scene.services)
+		firstRuns.insert({service.id, 1});
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, firstRuns, 11000);
+	if (run == nullptr || run->numTrains != 8)
+		QFAIL("the run is not built");
+	int expressAtPontrieaux = 0;
+	for (Regional& train : run->trains) {
+		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
+		const bool firstExpress = train.trainDescription == "Guin-Paim-EXPRESS-1-1" || train.trainDescription == "Paim-Guin-EXPRESS-2-1";
+		// Pontrieaux lies at km 21.584.
+		if (firstExpress && std::abs(train.trainXPosition(1600) - 21.584) < 0.3)
+			++expressAtPontrieaux;
+	}
+	QCOMPARE(expressAtPontrieaux, 2);
+}
+
+// The single-track restrictions of Paimpol one block shorter at each end, as they were before they reached the switch sections
+// at their ends. Such a switch section shares track with the main-track block next to it, so the zones still take that block in,
+// and the eight trains reach the end of their routes. Before, Paim-Guin-EXPRESS-2 entered 32-B0 while Guin-Paim-ALL-STOPS-1
+// still needed the switch section over it, and both stood there from about 2500 s to the end of the run.
+void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
+	SceneModel scene = m_passengers;
+	scene.settings.durationSeconds = 11000.0;
+	auto shifted = [](const std::string& block, int by) {
+		const std::size_t dash = block.find('-');
+		return std::to_string(std::stoi(block.substr(0, dash)) + by) + block.substr(dash);
+	};
+	for (SceneSingleTrackRestriction& restriction : scene.singleTrackRestrictions) {
+		restriction.startBlock = shifted(restriction.startBlock, 1);
+		restriction.endBlock = shifted(restriction.endBlock, -1);
+	}
+	SceneRunSelection firstRuns;
+	for (const SceneService& service : scene.services)
+		firstRuns.insert({service.id, 1});
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, firstRuns, 11000);
+	if (run == nullptr || run->numTrains != 8)
+		QFAIL("the run is not built");
+	for (const Regional& train : run->trains)
+		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
+}
+
+// The first two runs of the eight Paimpol services, with the passenger dwell coefficients beta2 and beta5 ten times their
+// defaults, so that the all-stops trains dwell long. Trains of one direction wait at a loop for the next zone while more trains
+// of that direction come up behind them, and the trains that are due when the line ahead of them is full wait to enter. All
+// sixteen trains reach the end of their routes. Before, trains of both directions stood in the zones on either side of
+// Pontrieaux, behind the trains that waited on its loop and main track, from about 15000 s to the end of the run.
+void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
+	SceneModel scene = m_passengers;
+	scene.settings.durationSeconds = 30000.0;
+	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.564, 4.838, 22.24, 0.04, 0.562};
+	SceneRunSelection twoRuns;
+	for (const SceneService& service : scene.services) {
+		twoRuns.insert({service.id, 1});
+		twoRuns.insert({service.id, 2});
+	}
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, twoRuns, 30000);
+	if (run == nullptr || run->numTrains != 16)
+		QFAIL("the run is not built");
+	for (const Regional& train : run->trains)
+		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
+}
+
 void TestSimulationRun::trainStartingAtStopBlocksPointsUnderIt_data() {
 	QTest::addColumn<int>("level");
 	QTest::newRow("level 3") << 3;
@@ -968,6 +1206,7 @@ void TestSimulationRun::trainStartingAtStopBlocksSectionsUnderIt() {
 	SceneModel scene = lineWithStartAtB(m_line, level, 400.0);
 	for (SceneTrainUnit& unit : scene.trainUnits)
 		unit.physical.length_m = trainLength;
+	scene.settings.durationSeconds = 2500.0;
 	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"X", 1}}, 2500);
 	if (run == nullptr || run->numTrains != 1)
 		QFAIL("the run is not built");
@@ -1179,6 +1418,218 @@ void TestSimulationRun::platformCountsWaitingWithoutPassengerGui() {
 	const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, 10);
 	QCOMPARE(snapshot.platforms.size(), std::size_t(1));
 	QCOMPARE(snapshot.platforms[0].passengerCount, 7);
+}
+
+// Closing plain block 8-T0 at level 4 must also close the switch section over it so a train on route0
+// (which traverses @8-T0@-2.100000/@0-T1@-2.135000 rather than plain 8-T0) stops before the switch
+// during the closure and continues after it ends.
+void TestSimulationRun::level4StopsBeforeSwitchSectionOfClosedPlainBlock() {
+	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
+	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
+	SceneModel scene = std::move(loaded.scene);
+	scene.settings.durationSeconds = 1200.0;
+	SceneSignallingArea area;
+	area.id = "area.l4";
+	area.startKm = 0.0;
+	area.endKm = 20.0;
+	area.level = 4;
+	scene.signallingAreas = {area};
+
+	SceneIncident closure;
+	closure.id = "close-8-t0";
+	closure.type = IncidentType::TrackClosure;
+	closure.sections = {"8-T0"};
+	closure.startSeconds = 0.0;
+	closure.endSeconds = 400.0;
+	closure.hasEndSeconds = true;
+	if (scene.scenarios.empty()) {
+		SceneScenario baseline;
+		baseline.id = "baseline";
+		baseline.name = "Baseline";
+		scene.scenarios.push_back(std::move(baseline));
+	}
+	scene.defaultScenarioId = scene.scenarios.front().id;
+	scene.scenarios.front().incidents = {closure};
+
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"F1", 1}}, 1200);
+	if (run == nullptr || run->numTrains != 1)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	const Route& route = run->infra.routes[train.indexOfRoute];
+	int switchIndex = -1;
+	for (int b = 0; b < route.N_Block_Sections; ++b) {
+		if (route.sequence_of_block_sections[b].ID.find("@8-T0@-") != std::string::npos) {
+			switchIndex = b;
+			break;
+		}
+	}
+	QVERIFY2(switchIndex > 0, "route0 contains the switch section over 8-T0");
+	const double switchEntryM = route.sequence_of_block_sections[switchIndex].start_node.X * 1000.0;
+	QVERIFY2(train.earliestActiveTrajectoryIndex >= 0, "F1 entered the network");
+	for (int t = train.earliestActiveTrajectoryIndex; t <= 400 && t < static_cast<int>(train.instant_spatial_position.size()); ++t) {
+		QVERIFY2(train.instant_spatial_position[t] <= switchEntryM + 1.0,
+			("F1 entered closed switch section at t=" + std::to_string(t) + " pos="
+				+ std::to_string(train.instant_spatial_position[t]) + " > " + std::to_string(switchEntryM))
+				.c_str());
+	}
+	QVERIFY2(train.OutOfSimulation, "F1 completes its run after the closure ends");
+	QVERIFY2(std::find(train.directIncidentIds.begin(), train.directIncidentIds.end(), "close-8-t0")
+			!= train.directIncidentIds.end(),
+		"F1 records direct evidence of the track closure");
+}
+
+// A closed block closes the switch sections over it, a closed switch section closes only itself, and the run stages the
+// same set as the editor preview resolves.
+void TestSimulationRun::closedTrackWidensFromBlocksToSwitchSectionsOnly() {
+	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
+	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
+	SceneModel scene = std::move(loaded.scene);
+	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
+	std::string switchId;
+	for (const SceneSectionDescriptor& section : inventory.sections)
+		if (section.connectionDerived && section.sourceConnectionId == "connection.1")
+			switchId = section.id;
+	QVERIFY2(!switchId.empty(), "connection.1 has a switch section");
+
+	SceneIncident closure;
+	closure.id = "close";
+	closure.type = IncidentType::TrackClosure;
+	closure.startSeconds = 0.0;
+	closure.endSeconds = 400.0;
+	closure.hasEndSeconds = true;
+	if (scene.scenarios.empty()) {
+		SceneScenario baseline;
+		baseline.id = "baseline";
+		baseline.name = "Baseline";
+		scene.scenarios.push_back(std::move(baseline));
+	}
+	scene.defaultScenarioId = scene.scenarios.front().id;
+	const auto stagedSections = [&scene](const SceneIncident& incident) {
+		scene.scenarios.front().incidents = {incident};
+		SimulationRun run;
+		if (hasErrors(buildInfrastructureAndSignallingFromScene(run, scene))
+			|| hasErrors(buildOperationsFromScene(run, scene, scene.defaultScenarioId)) || run.incidents.size() != 1)
+			return std::vector<std::string>{"not staged"};
+		return run.incidents.front().resolvedSectionIDs;
+	};
+
+	closure.sections = {"8-T0"};
+	const SceneTrackClosureResolution block = resolveClosedTrackSections(scene, inventory, closure);
+	QCOMPARE(block.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(block.sectionIds, std::vector<std::string>({"@8-T0@", switchId}));
+	QCOMPARE(stagedSections(closure), block.sectionIds);
+
+	closure.sections = {switchId};
+	const SceneTrackClosureResolution crossover = resolveClosedTrackSections(scene, inventory, closure);
+	QCOMPARE(crossover.status, SceneTrackClosureStatus::Resolved);
+	QCOMPARE(crossover.sectionIds, std::vector<std::string>({switchId}));
+	QCOMPARE(stagedSections(closure), crossover.sectionIds);
+}
+
+namespace {
+// The line with a speed restriction "slow-6" of 40 km/h on 6-B0, from 12 to 14 km, from start to end.
+SceneModel lineWithSpeedRestriction(const SceneModel& line, double start, double end) {
+	SceneModel scene = movingBlockLine(line);
+	scene.signallingAreas[0].level = 0;
+	SceneIncident restriction;
+	restriction.id = "slow-6";
+	restriction.type = IncidentType::SpeedRestriction;
+	restriction.sections = {"6-B0"};
+	restriction.startSeconds = start;
+	restriction.endSeconds = end;
+	restriction.hasEndSeconds = true;
+	restriction.maxSpeedKmh = 40.0;
+	scene.scenarios.front().incidents = {restriction};
+	return scene;
+}
+} // namespace
+
+// T1 runs from B at 660 s at up to 130 km/h. Under a restriction of 40 km/h on 6-B0 for the whole run it brakes to 40 km/h
+// before its head enters the section, keeps to it until its tail has left it, then speeds up again, and reaches C later.
+void TestSimulationRun::speedRestrictionHoldsFromHeadToTail() {
+	const std::unique_ptr<SimulationRun> unrestricted = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1.0), {{"T1", 1}}, 1500);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1500.0), {{"T1", 1}}, 1500);
+	if (unrestricted == nullptr || run == nullptr || run->numTrains != 1)
+		QFAIL("the runs are not built");
+	const Regional& train = run->trains[0];
+	const Route& route = run->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	QCOMPARE(route.speedRestrictions.size(), std::size_t(1));
+	const RouteSpeedRestriction& restriction = route.speedRestrictions.front();
+	QCOMPARE(route.sequence_of_block_sections[static_cast<std::size_t>(restriction.section)].ID, std::string("@6-B0@"));
+	QCOMPARE(restriction.entryM, 12000.0);
+	QCOMPARE(restriction.exitM, 14000.0);
+
+	const double limit = 40.0 / 3.6;
+	double fastestInside = 0.0;
+	double fastestAfter = 0.0;
+	bool heldPastExit = false;
+	for (int t = 661; t < 1500; ++t) {
+		const double head = train.instant_spatial_position[t];
+		const double speed = train.instant_train_speed[t];
+		if (head >= restriction.entryM && head - train.train_length < restriction.exitM) {
+			fastestInside = std::max(fastestInside, speed);
+			heldPastExit = heldPastExit || head > restriction.exitM;
+		} else if (head >= restriction.exitM) {
+			fastestAfter = std::max(fastestAfter, speed);
+		}
+	}
+	QVERIFY2(fastestInside <= limit + 1e-9, std::to_string(fastestInside).c_str());
+	QVERIFY2(fastestInside > limit - 0.01, "T1 runs at the limit in the section");
+	QVERIFY2(heldPastExit, "T1 keeps the limit while its tail is in the section");
+	QVERIFY2(fastestAfter > limit + 5.0, "T1 speeds up once its tail has left the section");
+	QVERIFY(train.StationArrivals[2] > unrestricted->trains[0].StationArrivals[2] + 60.0);
+	QCOMPARE(train.directIncidentIds, std::vector<std::string>({"slow-6"}));
+	QVERIFY(unrestricted->trains[0].directIncidentIds.empty());
+}
+
+// A restriction that starts while T1 runs through 6-B0 at line speed applies from that step: T1 cannot reach 40 km/h before it
+// is in the section, so it brakes there at its usual deceleration, without a jump in speed, and keeps to the limit once it has
+// reached it.
+void TestSimulationRun::speedRestrictionStartingAheadOfTrainBrakesItAsUsual() {
+	const std::unique_ptr<SimulationRun> unrestricted = steppedRun(lineWithSpeedRestriction(m_line, 0.0, 1.0), {{"T1", 1}}, 1500);
+	if (unrestricted == nullptr)
+		QFAIL("the run is not built");
+	const Regional& baseline = unrestricted->trains[0];
+	int start = 661;
+	while (start < 1500 && baseline.instant_spatial_position[start] < 12400.0)
+		++start;
+	QVERIFY(start < 1500);
+	QVERIFY(baseline.instant_train_speed[start] > 35.0);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithSpeedRestriction(m_line, start, 1500.0), {{"T1", 1}}, 1500);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	QCOMPARE(train.instant_spatial_position[start - 1], baseline.instant_spatial_position[start - 1]);
+	const double limit = 40.0 / 3.6;
+	bool reached = false;
+	for (int t = start; t < 1500; ++t) {
+		const double head = train.instant_spatial_position[t];
+		if (head - train.train_length >= 14000.0)
+			break;
+		const double speed = train.instant_train_speed[t];
+		QVERIFY2(train.instant_train_speed[t - 1] - speed <= 1.0, ("T1 brakes too hard at t=" + std::to_string(t)).c_str());
+		if (reached)
+			QVERIFY2(speed <= limit + 1e-9, ("T1 runs above the limit at t=" + std::to_string(t)).c_str());
+		reached = reached || speed <= limit;
+	}
+	QVERIFY2(reached, "T1 reaches the limit before its tail leaves the section");
+	QVERIFY(train.instant_train_speed[start + 5] < baseline.instant_train_speed[start + 5] - 2.0);
+}
+
+// Two restrictions on 6-B0, of 80 km/h and then 40 km/h: the lower one governs T1 and is its only direct incident, in either order.
+void TestSimulationRun::lowestSpeedRestrictionIsRecorded() {
+	for (const bool lowerFirst : {false, true}) {
+		SceneModel scene = lineWithSpeedRestriction(m_line, 0.0, 1500.0);
+		SceneIncident looser = scene.scenarios.front().incidents.front();
+		looser.id = "slow-80";
+		looser.maxSpeedKmh = 80.0;
+		std::vector<SceneIncident>& incidents = scene.scenarios.front().incidents;
+		incidents.insert(lowerFirst ? incidents.end() : incidents.begin(), looser);
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 1500);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		QCOMPARE(run->trains[0].directIncidentIds, std::vector<std::string>({"slow-6"}));
+	}
 }
 
 #include "test_simulationrun.moc"

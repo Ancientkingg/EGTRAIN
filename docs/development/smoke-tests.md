@@ -232,8 +232,8 @@ capacity of each train, the section and direction of each signal, section ids,
 platforms, passenger ids) is stored once per run in a layout. What changes is stored as
 the difference to the second before, one record of 8 bytes (a slot and a new value) for
 each value that changed: signal codes, levels and failure flags, section flags, onboard
-passengers, whether a train has left, the occupied arcs of a train, the passengers on a
-platform and the states of a passenger. Lists and strings are stored once, the lists in
+passengers, whether a train has left, the occupied arcs of a train, the connection hold text
+of a train, the passengers on a platform and their groups, the states of a passenger and the totals of a station. Lists and strings are stored once, the lists in
 the table of their interval and the strings in a string table. An interval of 300
 simulated seconds starts with a keyframe, a copy of all values, so a seek applies the
 changes of at most 299 seconds and an interval never refers to another one. `at` rebuilds
@@ -637,7 +637,7 @@ most of its checks, so read the log in its folder.
 | Files of a run in the application or from `QEGTRAIN` | `<QStandardPaths::AppDataLocation>/Output/<scene>`; the files are in [Run output](../guides/run-output.md) | `QEGTRAIN_OUTPUT_DIR` replaces the base folder, and `Simulation > Set Output Folder...` replaces the folder of every later run in that session ([Output folder](../guides/command-line.md#output-folder)) |
 | Messages of a run | Standard output and error, the **Log** dock, and the file named by `EGTRAIN_LOG_FILE` | `EGTRAIN_LOG`, `EGTRAIN_LOG_FILE` ([Log output](../guides/command-line.md#log-output)) |
 | User settings of a test that starts the window | `build/settings/<test>` | `QEGTRAIN_E2E_SETTINGS_DIR`, set by CMake |
-| Run output of the scene render, track preview, legacy import, route diagram and visual polish tests | `build/output/<test>`. `test_scene_drop` and `test_output_folder` write to `build/scene-drop-test` and `build/output-folder-test` | `QEGTRAIN_OUTPUT_DIR`, set by CMake |
+| Run output of the scene render, track preview, legacy import, route diagram and visual polish tests | `build/output/<test>`. `test_scene_drop`, `test_output_folder` and `test_track_closure_overlay` write to `build/scene-drop-test`, `build/output-folder-test` and `build/track-closure-test` | `QEGTRAIN_OUTPUT_DIR`, set by CMake |
 | Logs and screenshots of the Bash smokes | A folder of each run's own below `${TMPDIR:-/tmp}`, kept only when the run fails; see [Smoke artifacts](#smoke-artifacts) | `TMPDIR` (`TEMP` and `TMP` on Windows) |
 | Output of `tools/e2e/headless_smoke.py` | `EGTRAIN/QEGTRAIN/Output/<scene>`, and `headless_case_<n>.log` in `build/smoke-logs` under CTest or in `tools/e2e` for a run by hand. Git ignores the source tree files. The script sets `QEGTRAIN_OUTPUT_DIR` itself | The case numbers on the command line; none runs all six, and Copenhagen alone takes minutes. CTest runs each case as its own test. `QEGTRAIN_SMOKE_LOG_DIR` names the log folder, and CTest sets it |
 | Files of `tools/e2e/roundtrip_smoke.py` | A temporary folder that the script removes when it ends | |

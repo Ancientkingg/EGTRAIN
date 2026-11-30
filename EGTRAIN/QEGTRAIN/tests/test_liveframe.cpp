@@ -498,7 +498,9 @@ void TestLiveFrame::passengerMembers() {
 	unset.stationId = "ST2";
 	unset.platformId = "P1";
 	unset.maxVolume = -1;
+	waiting.waitingGroups = {50, 4, 3, 5, 1};
 	snapshot.platforms = {waiting, unset};
+	snapshot.stationPlanTotals.push_back({"ST1", {10, 6, 25}});
 
 	LiveRunInfo run = sampleRun();
 	run.hasPassengers = true;
@@ -507,6 +509,10 @@ void TestLiveFrame::passengerMembers() {
 	QVERIFY2(problem.empty(), problem.c_str());
 	QVERIFY2(frame.at("trains")[0].at("onboard") == 17 && frame.at("trains")[0].at("capacity") == 420, "train load and capacity");
 	const json& platforms = frame.at("platforms");
+	const json groups = {{"first_plan", 50}, {"left_behind", 4}, {"missed_train", 3}, {"new_route", 5}, {"no_service", 1}};
+	QVERIFY(platforms.at(0).at("waiting_groups") == groups);
+	const json totals = {{"station_id", "ST1"}, {"left_behind", 10}, {"missed_connections", 6}, {"planned_again", 25}};
+	QVERIFY(frame.at("station_plan_totals") == json::array({totals}));
 	QCOMPARE(platforms.size(), std::size_t(2));
 	QVERIFY2(platforms[0].at("station_id") == "ST1" && platforms[0].at("platform_id") == "P2" && platforms[0].at("waiting") == 63
 			&& platforms[0].at("capacity") == 120,

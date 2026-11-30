@@ -109,6 +109,8 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		train.speedKmh = 0.25 * t + n;
 		train.currentOnboardPassengers = (t * 7 + n) % 40;
 		train.maxOnboardPassengers = 200 + n;
+		if (n == 0 && step % 4 == 1)
+			train.holdText = "Holding for train " + std::to_string(step % 8);
 		if (n % 3 != 1 || t >= 100) {
 			train.routeAxisPosition = 1.5 * t + n;
 			for (int wagon = 0; wagon <= train.wagonCount; ++wagon) {
@@ -141,13 +143,18 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 			const int id = (step + k) % 7;
 			platform.passengers.push_back({"pax " + std::to_string(id), statuses[(step + k) % 3], "platform " + std::to_string(k % 2),
 				k == 1 ? std::string() : "train " + std::to_string(k), "station " + std::to_string((step + k) % 2),
-				k == 2 ? std::string() : "final " + std::to_string((step + k) % 3)});
+				k == 2 ? std::string() : "final " + std::to_string((step + k) % 3), static_cast<PassengerWait::Group>((step + k) % 5)});
 		}
 		// the destinations change at some steps only, as they do in a run
 		for (int d = 0; d < (step / 5 + p) % 3; ++d)
 			platform.destinations.push_back({"final " + std::to_string(d), 9 - d});
 		// Some of the passengers have no entry in the list.
 		platform.passengerCount = static_cast<int>(platform.passengers.size()) + (step % 3 == 0 ? 2 : 0);
+		platform.heldCount = (step + p) % 5 == 0 ? (step % 7 + 1) : 0;
+		// They wait in groups whose counts change at other steps than the list, as do the totals of the station.
+		for (int k = 0; k < platform.passengerCount; ++k)
+			++platform.waitingGroups[static_cast<std::size_t>((step / 4 + p + k) % 5)];
+		snapshot.stationPlanTotals.push_back({platform.stationId, {step / 3 + p, step / 4 + p, step / 2 + p}});
 		snapshot.platforms.push_back(std::move(platform));
 	}
 	if (step % 3 == 0) {
@@ -285,6 +292,7 @@ private slots:
 	void copenhagenSizedRunFits();
 	void storesStringsOnce();
 	void movedHistory();
+	void trackClosuresReplayWithinPeriod();
 };
 
 void TestGuiSimulationSnapshot::permissiveSignalling() {
@@ -634,6 +642,7 @@ void TestGuiSimulationSnapshot::platformListsAndCountsReplay() {
 		for (int k = 0; k < listed; ++k)
 			platform.passengers.push_back({"q" + std::to_string(t / 5 + k), t % 4 == 0 ? "OnPlatform" : "None", "P1", "T" + std::to_string(k % 3), "B"});
 		platform.passengerCount = listed + (t / 10) * 5 - (t > 25 ? 9 : 0);
+		platform.heldCount = t >= 12 && t < 28 ? (t - 11) : 0;
 		return snapshot;
 	};
 	GuiReplayHistory history(GuiReplayHistory::payloadLimit, 10);
@@ -1220,6 +1229,27 @@ void TestGuiSimulationSnapshot::movedHistory() {
 		QVERIFY(back);
 		QVERIFY(sameRecorded(*back, expected));
 	}
+}
+
+void TestGuiSimulationSnapshot::trackClosuresReplayWithinPeriod() {
+	GuiReplayHistory history;
+	for (int t = 0; t <= 12; ++t) {
+		GuiSimulationSnapshot snap = sampleSnapshot(t, 1, 13);
+		if (t >= 3 && t <= 8)
+			snap.trackClosures.push_back({"closure-1", 3.0, 8.0, {"@1-B0@", "@2-B0@"}});
+		history.record(shared(snap));
+	}
+	auto trains = std::make_shared<GuiReplayTrains>();
+	trains->trackClosures.push_back({"closure-1", 3.0, 8.0, {"@1-B0@", "@2-B0@"}});
+	history.setTrains(trains);
+
+	QVERIFY(history.at(2)->trackClosures.empty());
+	QCOMPARE(history.at(3)->trackClosures.size(), std::size_t(1));
+	QCOMPARE(history.at(3)->trackClosures[0].id, std::string("closure-1"));
+	QCOMPARE(history.at(3)->trackClosures[0].sections, std::vector<std::string>({"@1-B0@", "@2-B0@"}));
+	QCOMPARE(history.at(8)->trackClosures.size(), std::size_t(1));
+	QVERIFY(history.at(9)->trackClosures.empty());
+	QCOMPARE_GT(trains->ownedBytes(), std::size_t(0));
 }
 
 QTEST_APPLESS_MAIN(TestGuiSimulationSnapshot)

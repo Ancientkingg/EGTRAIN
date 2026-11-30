@@ -11,8 +11,18 @@
 #include <utility>
 #include <vector>
 
-/// The schema_version of scene.json that this application reads and writes.
-inline constexpr int kCurrentSceneSchemaVersion = 1;
+/// The newest schema_version of scene.json that this application reads and writes. Schema 2 is schema 1 with the measures of
+/// scenarios and the end_at_station of breakdowns, which releases that read only schema 1 would drop without a message.
+inline constexpr int kCurrentSceneSchemaVersion = 2;
+/// The oldest schema_version that this application reads as current. It writes this version for a case without measures and
+/// without a breakdown that ends the run of a train at a station, so that older releases still open every case that they can keep
+/// whole.
+inline constexpr int kOldestCurrentSceneSchemaVersion = 1;
+
+/// True for a schema_version from kOldestCurrentSceneSchemaVersion to kCurrentSceneSchemaVersion.
+constexpr bool isCurrentSceneSchemaVersion(int version) {
+	return version >= kOldestCurrentSceneSchemaVersion && version <= kCurrentSceneSchemaVersion;
+}
 /// The bundle_version of an .egscene bundle that this application reads and writes.
 inline constexpr int kCurrentSceneBundleVersion = 1;
 
@@ -25,6 +35,78 @@ inline constexpr int kMaxPassengerMaxTransfers = 10;
 inline constexpr int kDefaultPassengerWalkingSeconds = 30;
 /// The largest value of simulation_settings.passenger_walking_seconds_per_platform.
 inline constexpr int kMaxPassengerWalkingSeconds = 600;
+
+/// The delay in seconds up to which passengers plan on the planned times of a train when the scene gives no value.
+inline constexpr int kDefaultPassengerLateThresholdSeconds = 300;
+/// The largest value of simulation_settings.passenger_late_threshold_seconds.
+inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
+
+/// The seconds that a passenger with no train to its destination waits before it gives up, when the scene gives no value.
+inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
+/// The largest value of simulation_settings.passenger_no_route_wait_seconds.
+inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
+/// The weight of a second on board of a train in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerInVehicleWeight = 1.0;
+/// The weight of a second of waiting on a platform in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerWaitingWeight = 1.0;
+/// The weight of a second of walking between two platforms in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerWalkingWeight = 1.0;
+/// The largest value of simulation_settings.passenger_in_vehicle_weight, passenger_waiting_weight and passenger_walking_weight.
+inline constexpr double kMaxPassengerTimeWeight = 10.0;
+/// The cost in seconds of a transfer in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerTransferPenaltySeconds = 0.0;
+/// The largest value of simulation_settings.passenger_transfer_penalty_seconds.
+inline constexpr double kMaxPassengerTransferPenaltySeconds = 3600.0;
+/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers when the scene gives no value.
+inline constexpr double kDefaultPassengerCrowdingWeight = 1.0;
+/// The smallest value of simulation_settings.passenger_crowding_weight.
+inline constexpr double kMinPassengerCrowdingWeight = 1.0;
+/// The largest value of simulation_settings.passenger_crowding_weight.
+inline constexpr double kMaxPassengerCrowdingWeight = 10.0;
+
+/// The coupling distance of virtual coupling in metres when the scene gives no value.
+inline constexpr double kDefaultVirtualCouplingDistanceM = 30.0;
+/// The smallest value of simulation_settings.virtual_coupling_distance_m.
+inline constexpr double kMinVirtualCouplingDistanceM = 1.0;
+/// The largest value of simulation_settings.virtual_coupling_distance_m.
+inline constexpr double kMaxVirtualCouplingDistanceM = 500.0;
+/// The speed tolerance of virtual coupling in m/s (1 km/h) when the scene gives no value.
+inline constexpr double kDefaultVirtualCouplingSpeedToleranceMs = 0.278;
+/// The smallest value of simulation_settings.virtual_coupling_speed_tolerance_ms.
+inline constexpr double kMinVirtualCouplingSpeedToleranceMs = 0.01;
+/// The largest value of simulation_settings.virtual_coupling_speed_tolerance_ms.
+inline constexpr double kMaxVirtualCouplingSpeedToleranceMs = 10.0;
+/// The margin in metres of the ends of authority that trains report at levels 3 and 4 when the scene gives no value.
+inline constexpr double kDefaultEndOfAuthorityMarginM = 50.0;
+/// The smallest value of simulation_settings.end_of_authority_margin_m.
+inline constexpr double kMinEndOfAuthorityMarginM = 1.0;
+/// The largest value of simulation_settings.end_of_authority_margin_m.
+inline constexpr double kMaxEndOfAuthorityMarginM = 500.0;
+/// The longest wait in seconds of a train that holds a connection when the scene gives no value.
+inline constexpr int kDefaultConnectionHoldMaxSeconds = 180;
+/// The largest value of simulation_settings.connection_hold_max_s.
+inline constexpr int kMaxConnectionHoldMaxSeconds = 3600;
+/// The fewest transferring passengers for whom a train holds a connection when the scene gives no value.
+inline constexpr int kDefaultConnectionHoldMinPassengers = 5;
+/// The largest value of simulation_settings.connection_hold_min_passengers.
+inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
+/// The arrival pattern of demand passengers when the scene gives no value ("even").
+inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
+/// Whether a run records the passenger history when the scene gives no value ("on").
+inline constexpr const char* kDefaultPassengerHistory = "on";
+
+/// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
+inline constexpr double kDefaultDwellControlMinSeconds = 20.0;
+/// The smallest value of simulation_settings.dwell_control_min_s, dwell_control_max_hold_s and dwell_control_late_threshold_s.
+inline constexpr double kMinDwellControlSeconds = 0.0;
+/// The largest value of simulation_settings.dwell_control_min_s, dwell_control_max_hold_s and dwell_control_late_threshold_s.
+inline constexpr double kMaxDwellControlSeconds = 3600.0;
+/// The default maximum hold time in seconds when dwell control extends a dwell for headway spacing.
+inline constexpr double kDefaultDwellControlMaxHoldSeconds = 60.0;
+/// The default fraction of the scheduled headway below which dwell control holds a train (0 to 1).
+inline constexpr double kDefaultDwellControlHeadwayFraction = 0.8;
+/// The default arrival lateness in seconds above which dwell control may shorten a train's dwell.
+inline constexpr double kDefaultDwellControlLateThresholdSeconds = 60.0;
 
 /// The simulation_settings of scene.json. Each value counts only when its has* flag is set.
 struct SceneSimulationSettings {
@@ -41,6 +123,48 @@ struct SceneSimulationSettings {
 	/// (passenger_walking_seconds_per_platform, 0 to 600). Always counts; the scene file holds it only when it differs from the
 	/// default.
 	int passengerWalkingSecondsPerPlatform = kDefaultPassengerWalkingSeconds;
+	/// The delay in seconds up to which passengers plan on the planned times of a train without a speed limit; above it they plan
+	/// on predicted times (passenger_late_threshold_seconds, 0 to 3600). Always counts; the scene file holds it only when it
+	/// differs from the default.
+	int passengerLateThresholdSeconds = kDefaultPassengerLateThresholdSeconds;
+	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
+	/// the scene file holds it only when on.
+	bool passengerPlatformCapacityLimit = false;
+	/// Whether a train that is due to leave a stop waits for a late feeder train that brings passengers who change to it there
+	/// (connection_holding). Off by default; the scene file holds it only when on.
+	bool connectionHolding = false;
+	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
+	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
+	bool dwellControl = false;
+	/// Maximum wait in seconds (connection_hold_max_s, 0 to 3600). Written when connection holding is on.
+	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
+	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
+	int connectionHoldMinPassengers = kDefaultConnectionHoldMinPassengers;
+	/// The seconds that a passenger with no train to its destination waits on the platform for one before it leaves the network
+	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
+	/// differs from the default.
+	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
+	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
+	/// scene file holds it only when it differs from the default.
+	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;
+	/// Whether a run records what each passenger does and writes PassengerEvents.txt (passenger_history, "on" or "off"). Always
+	/// counts; the scene file holds it only when it differs from the default.
+	std::string passengerHistory = kDefaultPassengerHistory;
+	/// The weight of a second on board of a train in the generalised cost by which passengers choose a route
+	/// (passenger_in_vehicle_weight, 0 to 10). Always counts; the scene file holds it only when it differs from the default.
+	double passengerInVehicleWeight = kDefaultPassengerInVehicleWeight;
+	/// The weight of a second of waiting on a platform in the generalised cost (passenger_waiting_weight, 0 to 10). Always counts;
+	/// the scene file holds it only when it differs from the default.
+	double passengerWaitingWeight = kDefaultPassengerWaitingWeight;
+	/// The weight of a second of walking between two platforms in the generalised cost (passenger_walking_weight, 0 to 10). Always
+	/// counts; the scene file holds it only when it differs from the default.
+	double passengerWalkingWeight = kDefaultPassengerWalkingWeight;
+	/// The cost in seconds of each transfer in the generalised cost (passenger_transfer_penalty_seconds, 0 to 3600). Always counts;
+	/// the scene file holds it only when it differs from the default.
+	double passengerTransferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
+	/// The factor on the in-vehicle weight on a train whose on-board occupancy is above the on-board crowding threshold
+	/// (passenger_crowding_weight, 1 to 10). Always counts; the scene file holds it only when it differs from the default.
+	double passengerCrowdingWeight = kDefaultPassengerCrowdingWeight;
 	/// The coefficients beta0 to beta7 of the passenger dwell model (passenger_dwell_coefficients). Empty uses
 	/// kDefaultPassengerDwellCoefficients. The validator wants exactly kPassengerDwellCoefficientCount values.
 	std::optional<std::vector<double>> passengerDwellCoefficients;
@@ -53,6 +177,34 @@ struct SceneSimulationSettings {
 	/// The boarding passengers of a car above which the car is crowded (passenger_car_boarding_threshold, 0 or more). Empty uses
 	/// kDefaultPassengerCarBoardingThreshold.
 	std::optional<int> passengerCarBoardingThreshold;
+	/// The distance in metres to the end of authority of the train ahead within which a train couples virtually to it, and the
+	/// lead of that authority beyond which a coupled train leaves the following mode (virtual_coupling_distance_m, 1 to 500).
+	/// Always counts; the scene file holds it only when it differs from the default.
+	double virtualCouplingDistanceM = kDefaultVirtualCouplingDistanceM;
+	/// The difference in speed in m/s below which a train couples virtually to the train ahead
+	/// (virtual_coupling_speed_tolerance_ms, 0.01 to 10). Always counts; the scene file holds it only when it differs from the
+	/// default.
+	double virtualCouplingSpeedToleranceMs = kDefaultVirtualCouplingSpeedToleranceMs;
+	/// The margin in metres of the ends of authority that trains report at levels 3 and 4, behind the tail and ahead of the head
+	/// of every train (end_of_authority_margin_m, 1 to 500). Always counts; the scene file holds it only when it differs from the
+	/// default.
+	double endOfAuthorityMarginM = kDefaultEndOfAuthorityMarginM;
+	/// The services whose trains may couple virtually (virtual_coupling_services). A train couples to the train ahead only when
+	/// both of their services are listed. Empty lets every train in a level 4 area couple; the scene file holds the list only
+	/// when it is not empty.
+	std::vector<std::string> virtualCouplingServices;
+	/// Minimum dwell time in seconds when dwell control shortens a late train's dwell (dwell_control_min_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlMinSeconds = kDefaultDwellControlMinSeconds;
+	/// Maximum hold time in seconds added after the model dwell when dwell control extends a dwell (dwell_control_max_hold_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlMaxHoldSeconds = kDefaultDwellControlMaxHoldSeconds;
+	/// Fraction of the scheduled headway below which dwell control holds a train (dwell_control_headway_fraction, 0 to 1).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlHeadwayFraction = kDefaultDwellControlHeadwayFraction;
+	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
+	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
+	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
 };
 
 /// A track: a chain of nodes joined by arcs, with its own kilometre chainage.
@@ -317,9 +469,19 @@ using SceneRunSelection = std::set<SceneServiceOccurrence>;
 enum class IncidentType {
 	SignalFailure,	///< A signal or section fails; the scene file and the legacy file spell it "signal_failure".
 	TrainBreakdown, ///< A train breaks down; the scene file and the legacy file spell it "train_breakdown".
+	TrackClosure,	///< One or more sections, or the track between two nodes, are closed; the scene file spells it "track_closure".
+	/// A maximum speed on one or more sections, or on the track between two nodes, for a period; the scene file spells it
+	/// "speed_restriction". Legacy files have no such incident.
+	SpeedRestriction,
 };
 
-/// The spelling of an incident type in scene files and legacy rows: "signal_failure" or "train_breakdown".
+/// True for the types that apply to sections or to the track between two nodes, instead of to a target: track_closure and
+/// speed_restriction.
+constexpr bool isTrackIncident(IncidentType type) {
+	return type == IncidentType::TrackClosure || type == IncidentType::SpeedRestriction;
+}
+
+/// The spelling of an incident type in scene files: "signal_failure", "train_breakdown", "track_closure" or "speed_restriction".
 const char* incidentTypeName(IncidentType type);
 
 /// Reads the spelling of an incident type into type. False, with type unchanged, for any other text.
@@ -329,7 +491,8 @@ bool incidentTypeFromName(const std::string& name, IncidentType& type);
 struct SceneIncident {
 	std::string id;									 ///< Unique id of the incident.
 	IncidentType type = IncidentType::SignalFailure; ///< The kind of incident.
-	/// A signal id or section reference for a signal failure, a service id for a breakdown.
+	/// A signal id or section reference for a signal failure, a service id for a breakdown. Empty for a track closure and a
+	/// speed restriction.
 	std::string target;
 	double startSeconds = 0.0; ///< Start in seconds after the base time.
 	/// End in seconds after the base time; the incident lasts from startSeconds up to it.
@@ -344,6 +507,52 @@ struct SceneIncident {
 	double reducedSpeedKmh = 0.0;
 	bool terminateAtDestination = false; ///< True when the train is to end its run at its route end.
 	bool hasEndSeconds = false;			 ///< True when end_seconds is given. A nonzero endSeconds also counts as an end.
+	/// Section references closed by a track closure or restricted by a speed restriction ("sections"). Empty when the incident
+	/// uses fromNodeId and toNodeId.
+	std::vector<std::string> sections = {};
+	/// Start node id of a track closure or speed restriction between two nodes ("from_node"). Empty when the incident lists
+	/// sections directly.
+	std::string fromNodeId = {};
+	/// End node id of a track closure or speed restriction between two nodes ("to_node"). Empty when the incident lists
+	/// sections directly.
+	std::string toNodeId = {};
+	/// Where a breakdown ends the run of the train: empty when it does not, kEndAtNextStation for the next station where the train
+	/// calls after the start of the breakdown, or otherwise the id of a station on its route. The train runs there, stops and
+	/// stays on its track until endSeconds, or to the end of the run without an end, and then leaves the network.
+	std::string endAtStation{};
+	/// The maximum speed in km/h of a speed restriction ("max_speed_kmh"); not set for the other types.
+	std::optional<double> maxSpeedKmh{};
+};
+
+/// The value of end_at_station that ends the run of the train at the next station where it calls after the breakdown starts.
+inline constexpr const char* kEndAtNextStation = "next";
+
+/// The kind of a dispatching measure: an answer to a disruption that helps the timetable recover, not a disruption itself.
+enum class MeasureType {
+	CancelService, ///< Cancels a service from a time, completely or from a station on; spelt "cancel_service".
+	/// Holds a train at a stop for the passengers of a late feeder train who change to it there; spelt "hold_connection". Only
+	/// the connection holding of a run takes it, so scene files do not hold it.
+	HoldConnection,
+};
+
+/// The spelling of a measure type: "cancel_service" or "hold_connection".
+const char* measureTypeName(MeasureType type);
+
+/// Reads the spelling of a measure type of a scene file into type: "cancel_service". False, with type unchanged, for any other
+/// text, "hold_connection" included.
+bool measureTypeFromName(const std::string& name, MeasureType& type);
+
+/// A dispatching measure of a scenario, which the run applies at its time. A cancellation ends the run of the train at its call
+/// at fromStationId, or, without a station, takes the train out of service: it does not enter, or ends its run at its next stop.
+struct SceneMeasure {
+	std::string id;								   ///< Unique id of the measure.
+	MeasureType type = MeasureType::CancelService; ///< The kind of measure.
+	std::string serviceId;						   ///< The service it applies to.
+	bool hasOccurrence = false;					   ///< True when occurrence is given; otherwise every occurrence of the service.
+	int occurrence = 1;							   ///< The occurrence of the service, counted from 1.
+	double timeSeconds = 0.0;					   ///< When the measure takes effect, in seconds after the base time.
+	/// The station from which the service is cancelled: the train ends its run at its call there. Empty cancels it completely.
+	std::string fromStationId;
 };
 
 /// A delay added to the planned departure of one occurrence at one of its stops.
@@ -354,13 +563,14 @@ struct SceneEntranceDelay {
 	double delaySeconds = 0.0; ///< Delay in seconds.
 };
 
-/// A named set of incidents and entrance delays.
+/// A named set of incidents, entrance delays and dispatching measures.
 struct SceneScenario {
 	std::string id;									///< Unique id of the scenario.
 	std::string name;								///< Display name.
 	std::string description;						///< Free text; empty when none.
 	std::vector<SceneIncident> incidents;			///< The incidents.
 	std::vector<SceneEntranceDelay> entranceDelays; ///< The entrance delays.
+	std::vector<SceneMeasure> measures;				///< The dispatching measures, which the writer leaves out while there are none.
 };
 
 /// One leg of a passenger journey: a ride on one occurrence of a service.
@@ -610,7 +820,10 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 /// Reads a scene directory. The diagnostics cover files, JSON shape and field types; validateScene checks
 /// the rest.
 SceneLoadResult loadScene(const std::string& sceneDir);
-/// Sets sourceFiles to the files that a save writes.
+/// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a scenario has measures or a breakdown that
+/// ends the run of a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
+int sceneSchemaVersionToWrite(const SceneModel& scene);
 
 #endif // SCENEMODEL_H

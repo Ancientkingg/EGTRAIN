@@ -15,6 +15,7 @@
 #include "graphics/items/SelectionCueItem.h"
 #include "graphics/items/SignalItem.h"
 #include "graphics/items/StationNodeItem.h"
+#include "graphics/items/StationCalloutItem.h"
 #include "graphics/items/StationOverlayItem.h"
 #include "graphics/items/TrackLineItem.h"
 #include "graphics/items/TrainBadgeItem.h"
@@ -471,6 +472,7 @@ private slots:
 	void clearEmptiesRegistries();
 	void clearWorksAfterSceneIsGone();
 	void clearWorksWithoutScene();
+	void stationCardCountsAPlatformOnce();
 	void previewCyclesDrawSameItems();
 	void previewMarksSelectedTrack();
 	void previewDrawsPlatformBars();
@@ -497,6 +499,7 @@ private slots:
 	void marksLeaveOutHiddenArcsOfDoubleSwitches();
 	void areaLeavesOutLineThatIsNotFinite();
 	void passengerCalloutSaysWhereInWords();
+	void passengerCalloutShowsTheLatestEvent();
 	void passengerCalloutAtTopEdgeOpensInView();
 	void trainCalloutAtTopEdgeOpensInView();
 };
@@ -1132,14 +1135,17 @@ void TestNetworkPresenter::otherKindsHaveMarks() {
 	const qreal near = f.presenter.previewFit().bounds.width() * 1e-6;
 	QCOMPARE_LT(distanceTo(mark->stretches(), f.at("B0.node.41")), near);
 
-	// The first restriction runs from 2-B0 to 31-B0, between two switch sections.
+	// The first restriction runs from 1-B0 to 32-B0, the main-track sections of the switches at both ends included, and
+	// protects the two switch sections.
 	mark = f.show("single_track_restrictions", "0");
 	if (mark == nullptr)
 		QFAIL("a single-track restriction has a mark");
-	QCOMPARE(mark->stretches().size(), qsizetype(32));
-	QCOMPARE(f.marked(*mark, {"@2-B0@", "@20-B0@", "@31-B0@", "@1-B3@-0.250000/@1-B0@-0.300000", "@32-B0@-9.539000/@0-B4@-9.549000"})
+	QCOMPARE(mark->stretches().size(), qsizetype(34));
+	QCOMPARE(f.marked(*mark,
+				  {"@1-B0@", "@2-B0@", "@20-B0@", "@31-B0@", "@32-B0@", "@1-B3@-0.250000/@1-B0@-0.300000",
+					  "@32-B0@-9.539000/@0-B4@-9.549000"})
 				 .size(),
-		qsizetype(5));
+		qsizetype(7));
 	QCOMPARE(f.touched(*mark, {"@33-B0@", "@50-B0@"}), QStringList());
 
 	mark = f.show("station_boundaries", "0");
@@ -1385,6 +1391,41 @@ void TestNetworkPresenter::passengerCalloutSaysWhereInWords() {
 	// A platform id of another form than the import gives is shown as it is.
 	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "platform_2", "T1", "B"}, false);
 	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nWaiting at platform_2\nNext train: T1\nNext destination: B"));
+	// A passenger with no train to its destination says so first.
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", PassengerWait::NoService}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2"));
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "", PassengerWait::NoService}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nNo train to its destination\nWaiting at Guingamp, platform 2"));
+}
+
+// With the journey of the passenger from its events, the details show its latest event, and take the next train and destination from
+// it where the snapshot has none, also in a replay. A passenger with no train shows both that line and the latest event.
+void TestNetworkPresenter::passengerCalloutShowsTheLatestEvent() {
+	QGraphicsScene scene;
+	NetworkPresenter presenter(&scene, nullptr);
+	auto* icon = new PassengerItem(QPixmap(30, 30));
+	scene.addItem(icon);
+	std::string asked;
+	presenter.setPassengerJourneyLookup([&asked](const std::string& id) {
+		asked = id;
+		return std::optional<PassengerJourneyNote>(PassengerJourneyNote{"Q2", "C", "08:12:00 Planned again at B (train full)"});
+	});
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "None", "None", ""}, true);
+	QCOMPARE(asked, std::string("7"));
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nWaiting\nNext train: Q2\nNext destination: C\nLast: 08:12:00 Planned again at B (train full)"));
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "None", "Q1", "B"}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nWaiting\nNext train: Q1\nNext destination: B\nLast: 08:12:00 Planned again at B (train full)"));
+	// A passenger with no train says so from its state, and the latest event says since when it waits.
+	presenter.setPassengerJourneyLookup(
+		[](const std::string&) { return std::optional<PassengerJourneyNote>(PassengerJourneyNote{"", "", "08:05:00 Waiting at Guingamp (no route)"}); });
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "OnPlatform", "Guingamp.platform.2", "None", "", "Paimpol", PassengerWait::NoService}, false);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)),
+		QStringLiteral("Passenger 7\nNo train to Paimpol\nWaiting at Guingamp, platform 2\nLast: 08:05:00 Waiting at Guingamp (no route)"));
+	presenter.setPassengerJourneyLookup([](const std::string&) { return std::optional<PassengerJourneyNote>(); });
+	presenter.paintPassengerInfoIcon(icon, GuiPassengerState{"7", "None", "None", "None", ""}, true);
+	QCOMPARE(calloutText(PresenterAccess::paxIconInfoItem(presenter)), QStringLiteral("Passenger 7\nArrived\nJourney not shown in the replay"));
 }
 
 // The details of a passenger stand above its icon, and at the top edge of the view they open below it, inside the view.
@@ -1417,6 +1458,36 @@ void TestNetworkPresenter::trainCalloutAtTopEdgeOpensInView() {
 	f.presenter.paintTrainPassengerInfo(f.train(front));
 	QVERIFY(visible.contains(calloutArea(PresenterAccess::trainPaxInfoItem(f.presenter))));
 	QCOMPARE_GT(calloutArea(PresenterAccess::trainPaxInfoItem(f.presenter)).center().y(), front.y());
+}
+
+// A platform bound to two stop nodes has a state for each of them in the snapshot, with the same passengers. The card of the
+// station counts the platform once, as the pill of the station does.
+void TestNetworkPresenter::stationCardCountsAPlatformOnce() {
+	GuiPlatformState first;
+	first.stationId = "B";
+	first.platformId = "B.platform.1";
+	first.maxVolume = 99;
+	first.passengerCount = 30;
+	first.heldCount = 2;
+	first.waitingGroups[PassengerWait::FirstPlan] = 20;
+	first.waitingGroups[PassengerWait::LeftBehind] = 10;
+	first.destinations = {{"C", 30}};
+	GuiPlatformState second = first;
+	second.platformId = "B.platform.2";
+	second.maxVolume = 50;
+	second.passengerCount = 5;
+	second.heldCount = 0;
+	second.waitingGroups = {};
+	second.waitingGroups[PassengerWait::FirstPlan] = 5;
+	second.destinations = {{"C", 5}};
+	GuiSimulationSnapshot snapshot;
+	snapshot.platforms = {first, second, first};
+	const StationCalloutContent card = stationCalloutContent("B", snapshot);
+	QCOMPARE(card.subtitle, QStringLiteral("35 waiting · capacity 99 · 50"));
+	QCOMPARE(card.held, QStringLiteral("2 held at the entrance"));
+	QCOMPARE(card.waitingGroups, QStringList({QStringLiteral("25 first plan"), QStringLiteral("10 left behind")}));
+	QCOMPARE(card.destinations.size(), qsizetype(1));
+	QCOMPARE(card.destinations.front().count, 35);
 }
 
 QTEST_MAIN(TestNetworkPresenter)

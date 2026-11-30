@@ -36,7 +36,7 @@ def check_version_rejections(scene_tool: Path, root: Path) -> None:
     draft = root / "EGTRAIN/QEGTRAIN/tests/fixtures/scene-versions/draft-layout-Paimpol"
     with tempfile.TemporaryDirectory(prefix="scene-tool-versions-") as temp_name:
         temp = Path(temp_name)
-        for name, schema_version, saved_with in (("newer", 2, "9.9"), ("older", 0, None)):
+        for name, schema_version, saved_with in (("newer", 3, "9.9"), ("older", 0, None)):
             scene = temp / name
             scene.mkdir()
             manifest = {"name": name, "schema_version": schema_version}
@@ -55,11 +55,11 @@ def check_version_rejections(scene_tool: Path, root: Path) -> None:
         if packed.exists():
             raise SystemExit("scene_tool pack wrote a bundle of a draft scene")
         expect_rejection(scene_tool, ("validate", temp / "newer"),
-            "scene.compatibility.newer", "schema 2 (saved with EGTRAIN 9.9)", "reads schema 1", "Check for Updates")
+            "scene.compatibility.newer", "schema 3 (saved with EGTRAIN 9.9)", "reads schema 1 to 2", "Check for Updates")
         expect_rejection(scene_tool, ("validate", temp / "older"),
-            "scene.compatibility.older", "schema 0 (saved-with version not recorded)", "reads schema 1")
+            "scene.compatibility.older", "schema 0 (saved-with version not recorded)", "reads schema 1 to 2")
         expect_rejection(scene_tool, ("validate", bundle),
-            "scene.compatibility.newer", "schema 1, case file version 2", "reads schema 1, case file version 1")
+            "scene.compatibility.newer", "schema 1, case file version 2", "reads schema 1 to 2, case file version 1")
 
 
 # A path that the file system refuses ends with a diagnostic and exit code 1, not with an abort.
@@ -81,6 +81,29 @@ def check_unreadable_paths(scene_tool: Path) -> None:
             closed.chmod(0o700)
         if proc.returncode != 1 or "scene.import.missing" not in proc.stdout:
             raise SystemExit(f"import from a folder that cannot be read exited with {proc.returncode}:\n{proc.stdout}")
+
+
+# import-railml refuses a scene folder that holds the railML file, and a scene that fails validation, with exit code 1.
+def check_railml_refusals(scene_tool: Path, root: Path) -> None:
+    fixture = root / "EGTRAIN/QEGTRAIN/tests/fixtures/railml/macroscopic.railml"
+    text = fixture.read_text(encoding="utf-8")
+    with tempfile.TemporaryDirectory(prefix="scene-tool-railml-") as temp_name:
+        temp = Path(temp_name)
+        (temp / "data").mkdir()
+        (temp / "data/net.railml").write_text(text, encoding="utf-8")
+        proc = subprocess.run([scene_tool, "import-railml", "data/net.railml", "data"], cwd=temp,
+                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True, encoding="utf-8", errors="replace")
+        if proc.returncode != 1 or "scene.import.railml.destination" not in proc.stdout:
+            raise SystemExit(f"import-railml into the folder of the file exited with {proc.returncode}:\n{proc.stdout}")
+        if (temp / "data/net.railml").read_text(encoding="utf-8") != text:
+            raise SystemExit("import-railml into the folder of the file changed the file")
+        # A tab in a track id passes the import but not the validation of the scene.
+        (temp / "tab.railml").write_text(text.replace('<track id="te"', '<track id="te&#9;x"'), encoding="utf-8")
+        proc = run_tool(scene_tool, "import-railml", temp / "tab.railml", temp / "scene")
+        if proc.returncode != 1 or "scene.import.railml.invalid" not in proc.stdout:
+            raise SystemExit(f"import-railml of a scene that fails validation exited with {proc.returncode}:\n{proc.stdout}")
+        if (temp / "scene").exists():
+            raise SystemExit("import-railml wrote a scene that fails validation")
 
 
 def main() -> None:
@@ -130,6 +153,7 @@ def main() -> None:
 
     check_version_rejections(scene_tool, root)
     check_unreadable_paths(scene_tool)
+    check_railml_refusals(scene_tool, root)
 
 
 if __name__ == "__main__":

@@ -10,8 +10,8 @@ A run produces delay figures in four places. The Delay analysis window (Diagrams
 | --- | --- |
 | Timetable results | Diagrams > Timetable and Run Results > Open result view... > Timetable; Diagrams > Delays... and Run Results > Open result view... > Delays... (a chart); the file `timetable.csv` from the **CSV...** button of both windows; the tabs Calls, Summary and Punctuality of the Delay analysis window and the files `delay_analysis.csv` and `delay_histogram.csv` from its **CSV...** button |
 | Station statistics | `Stats_Stations.txt` and `Pos&Neg_Stats_Stations.txt` in the `TrainTrajectories` folder of the run output |
-| Baseline comparison | The buttons **Set delay baseline** and **Compare delays** in the Run Results dock, the tab Against baseline of the Delay analysis window and the file `delay_comparison.csv` from its **CSV...** button |
-| Passenger journey delay | `JourneyDelays.txt` in the `PassengerStatus` folder of the run output |
+| Baseline comparison | The buttons **Set delay baseline** and **Compare delays** in the Run Results dock, the tab Against baseline of the Delay analysis window and the file `delay_comparison.csv` from its **CSV...** button; for passengers, **Compare passengers**, the window Passenger comparison and its `passenger_comparison.csv` |
+| Passenger journey delay | `JourneyDelays.txt` in the `PassengerStatus` folder of the run output; the passenger summary in Run Results and `passenger_summary.csv`, which count completed journeys only |
 
 The Timetable graph (Run Results > Open result view... > Timetable graph...) draws the planned and the simulated times whose difference the timetable results report. It shows no delay figure and is not a fifth place.
 
@@ -201,11 +201,11 @@ The characterization tests check that `Total_Delay` and `N_StopTrains` of every 
 
 ## Delay comparison against a baseline
 
-The comparison reports how much later or earlier each call of a run with incidents or entrance delays is than in a run without them. It reports the difference and the recorded direct evidence, and it never states a cause. [Reading the tab](#against-baseline) shows two examples.
+The comparison reports how much later or earlier each call of a run with incidents, entrance delays or measures is than in a run without them. It reports the difference and the recorded direct evidence, and it never states a cause. [Reading the tab](#against-baseline) shows two examples.
 
-**Set delay baseline** freezes the completed run as the baseline. The run must have no incidents and no entrance delays in its scenario. The baseline is kept in memory only, and it is cleared when the case changes: creating a new case, opening another one, or editing the case in any way, including adding an incident. So the incident scenario has to exist before the baseline is set. Selecting another scenario keeps it.
+**Set delay baseline** freezes the completed run as the baseline. The run must have no incidents and no entrance delays in its scenario, and no measure may have changed a train in it: a cancellation from the scenario or by hand, a connection hold or an action of dwell control. The baseline is kept in memory only, and it is cleared when the case changes: creating a new case, opening another one, or editing the case in any way, including adding an incident. So the incident scenario has to exist before the baseline is set. Selecting another scenario keeps it.
 
-**Compare delays** needs a baseline and a completed run whose scenario has at least one incident or at least one entrance delay. The line above the buttons says why a button is disabled. The button opens the Delay analysis window on the tab Against baseline. The window compares the run with the baseline (`compareAgainstBaseline`) when all of these hold:
+**Compare delays** needs a baseline and a completed run whose scenario has at least one incident or entrance delay, or in which a measure changed a train. The tooltip of a disabled button says why it is disabled; the line above the buttons names the baseline, or says that there is none or that it was cleared. The button opens the Delay analysis window on the tab Against baseline. The window compares the run with the baseline (`compareAgainstBaseline`) when all of these hold:
 
 - the two runs have different scenario ids;
 - they have the same case revision, base time, duration and timestep;
@@ -213,15 +213,19 @@ The comparison reports how much later or earlier each call of a run with inciden
 - each occurrence has the same calls in both runs: the same stations, journey order and call numbers;
 - the baseline has no incident and no entrance delay.
 
+A baseline with a measure that changed a train never gets this far: **Set delay baseline** refuses such a run, with the message **Delay Baseline Rejected**.
+
 When a check fails, the tab lists every reason that applies and shows no difference.
 
 For each call the comparison takes the simulated arrival and the simulated departure in both runs and reports the [additional delay](#definitions), scenario minus baseline, with the change Later, Same, Earlier or Not available. The final call of an occurrence is its last authored call. For each occurrence it also reports the entrance delay as the input delay, the direct incident evidence and the [secondary delay](#definitions). The comparison uses simulated times only, no planned times, so it works for a case without planned arrivals.
 
 The totals count the occurrences that are later, the same, earlier or not available at their final arrival, and give the sum of the positive additional delays and the net sum. An occurrence whose final arrival is missing in either run has no difference. It is counted as not available, the sums leave it out, and the tab says so. A difference that cannot be computed is never 0. In the line of totals, "Added delay" is the sum of the positive additional delays and "net" the sum of all of them; a count of 0 is left out.
 
-An occurrence has direct evidence when the scenario run recorded a speed cap, a breakdown hold, a stop at the end of authority of a signal failure, or a stop at the red aspect before a failed section ([which cases](#limits), item 7). The tab shows "None recorded" or "Yes" with the incident ids. An occurrence without recorded evidence is not shown to be delayed by propagation, and no part of a difference is attributed to a cause. The line "Incidents acted on k of n trains" of the Run Results dock counts the trains with at least one recorded incident id. It shows only when View > Advanced Details is checked.
+An occurrence has direct evidence when the scenario run recorded a speed cap, a breakdown hold, a breakdown that ended its run, a speed restriction that limited it, a stop at the end of authority of a signal failure or track closure, or a stop at the red aspect before a failed or closed section ([which cases](#limits), item 7). The tab shows "None recorded" or "Yes" with the incident ids. An occurrence without recorded evidence is not shown to be delayed by propagation, and no part of a difference is attributed to a cause. The line "Incidents acted on k of n trains" of the Run Results dock counts the trains with at least one recorded incident id. It shows only when View > Advanced Details is checked.
 
 The tab exports `delay_comparison.csv` ([export](#export)).
+
+The same baseline serves **Compare passengers** when the baseline and the run both have passengers, whether or not the run has incidents. The window Passenger comparison shows the passenger figures of the two runs and their difference: journeys, completed journeys, journeys not reached, total and mean delay, passenger-hours lost, missed connections, journeys planned again and passengers left behind. Below them it lists up to 20 origin-destination pairs that changed, ranked by the change in passenger-hours lost and then by the change in journeys not reached. The delays and passenger-hours lost there count completed journeys only. Its **CSV...** button saves `passenger_comparison.csv`.
 
 ## Early, missing and repeated cases
 
@@ -261,7 +265,7 @@ The Delay analysis window supports:
 - one completed run at a time, for the selected occurrences and stations, with the delay of each arrival and each departure of an authored stop against the authored planned time;
 - a summary for each station and for all selected stations, for arrivals or for departures, with the thresholds 0, 60, 180 and 300 s;
 - a histogram of the delays of the selected events in six classes at the same thresholds, for arrivals or for departures;
-- the comparison of that run with one baseline run, at every call and at the final arrival, when the baseline has no incident and no entrance delay and the run has incidents, entrance delays or both;
+- the comparison of that run with one baseline run, at every call and at the final arrival, when the baseline has no incident, entrance delay or measure and the run has at least one of them;
 - the export of the visible tab as a CSV file with a provenance file.
 
 For every figure the window says how many events it covers and how many it leaves out. An event without a planned time or without a simulated time has no delay and is never counted as 0.
@@ -271,7 +275,7 @@ The window does not support:
 - events at stations where a train passes without a stop;
 - a delay for a case or a stop without planned times: the Netherlands case has none, and an arrival delay needs a planned arrival and a departure delay a planned departure;
 - another set of thresholds, more than one baseline, or a baseline that is saved with the case;
-- a baseline with incidents or entrance delays, or two runs that differ in case revision, base time, duration, timestep, occurrences or calls;
+- a baseline with incidents, entrance delays or measures, or two runs that differ in case revision, base time, duration, timestep, occurrences or calls;
 - the delay of passenger journeys, which is another quantity ([limit 9](#limits));
 - a cause for a delay: the window states the entrance delay, which is an input, and the direct incident evidence that the run recorded, and nothing more.
 
@@ -281,9 +285,9 @@ The window does not support:
 2. Four sets of thresholds are in use. The statistics files count calls later than 0, 180 and 300 s. The Timetable view colours at 0 and 60 s. The chart is in minutes with no threshold. The Delay analysis window counts events later than 0, 60, 180 and 300 s, sorts them into classes at the same thresholds, and its thresholds are fixed. All of them mean strictly later. The statistics files have no 1 minute threshold; only the Timetable view and the Delay analysis window have a threshold at 60 s.
 3. Early arrivals are 0 in `Stats_Stations.txt` and negative in `Pos&Neg_Stats_Stations.txt` (the `stats` and `signed_stats` lines of `follow-level-0.txt`, as in the example above).
 4. A case or a stop without a planned arrival gives no arrival delay in the timetable results, the Delay analysis window or the statistics files. A stop without a planned departure gives no departure delay in the timetable results or the window; the statistics files use arrivals only. The baseline comparison does not need planned times, and the passenger journey delay uses the planned arrival of the journey.
-5. The comparison refuses a baseline that has incidents or entrance delays. A scenario may have either. One baseline exists at a time and it is not saved with the case: any edit of the case, a new case or opening another one clears it.
+5. **Set delay baseline** refuses a run that has incidents, entrance delays or a measure that changed a train, and the comparison refuses a baseline with incidents or entrance delays. A scenario may have any of them. One baseline exists at a time and it is not saved with the case: any edit of the case, a new case or opening another one clears it.
 6. An entrance delay moves the planned departure of its stop only. The departure delay at that stop in the timetable results is against the moved planned departure. The Delay analysis window measures it against the authored one.
-7. Direct incident evidence is recorded for a speed cap (`effectiveIncidentSpeedLimit`), a breakdown hold, and a train held by a signal failure (`recordDirectSignalFailure`). A train is held by a signal failure when it stops at the end of authority of the failure, or when it stands at a red aspect within 4 m of the failed section that is the next section on its own route; a train that stands there for a planned stop is recorded too. The second rule covers the fixed-block levels 0, 1 and 2 (see [signalling levels](signalling-levels.md)). It does not cover level 5, whose restrictive aspect is red-red. A train that is held only by the train ahead is not recorded, and neither is a train that waits to enter while the first section of its route is failed. So the evidence depends on the signalling level. The signal failure cases of the line fixture show it (`direct_incident count` in the files of `tests/characterization/expected` whose names start with sf-):
+7. Direct incident evidence is recorded for a speed cap (`effectiveIncidentSpeedLimit`), a breakdown hold, a breakdown that ends the run of a train at a station, a speed restriction that limits the speed of a train (`speedRestrictionLimit`), and a train held by a signal failure or a track closure (`recordDirectSignalFailure`). A train is held by a signal failure when it stops at the end of authority of the failure, or when it stands at a red aspect within 4 m of the failed section that is the next section on its own route; a train that stands there for a planned stop is recorded too. The second rule covers the fixed-block levels 0, 1 and 2 (see [signalling levels](signalling-levels.md)). It does not cover level 5, whose restrictive aspect is red-red. A train that is held only by the train ahead is not recorded, and neither is a train that waits to enter while the first section of its route is failed. So the evidence depends on the signalling level. The signal failure cases of the line fixture show it (`direct_incident count` in the files of `tests/characterization/expected` whose names start with sf-):
 
    | Signalling level | Trains with evidence |
    | --- | --- |

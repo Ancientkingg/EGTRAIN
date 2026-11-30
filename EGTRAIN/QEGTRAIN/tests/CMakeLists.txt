@@ -405,6 +405,22 @@ egtrain_add_test(test_delayanalysiswindow
 	LIBS egtrain_diagrams egtrain_telemetry egtrain_scene egtrain_util Qt::Network Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
+egtrain_add_test(test_passengercomparison SIMULATION_HEADERS
+	SOURCES
+		${SRC_DIR}/tests/test_passengercomparison.cpp
+		${SRC_DIR}/app/ResultViews.cpp
+		${SRC_DIR}/app/RunController.cpp
+		${SRC_DIR}/app/RunResultsDock.cpp
+		${SRC_DIR}/app/SceneOutputDirectory.cpp
+		${SRC_DIR}/app/SceneSession.cpp
+		${SRC_DIR}/app/StartupTiming.cpp
+		${SRC_DIR}/app/UpdateTelemetryController.cpp
+		${SRC_DIR}/telemetry/TelemetryConsentDialog.cpp
+		${SRC_DIR}/update/SelfUpdater.cpp
+	LIBS egtrain_dispatch egtrain_editors egtrain_diagrams egtrain_widgets egtrain_graphics egtrain_telemetry egtrain_update egtrain_runselection egtrain_sim egtrain_scene egtrain_util Qt::Network Qt::Core Qt::Gui Qt::Widgets Qt::Charts
+	DEFINITIONS EGTRAIN_BUILD_TYPE="$<CONFIG>"
+	LABELS unit gui)
+
 egtrain_add_test(test_simulationworker SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationworker.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets Qt::Charts
@@ -467,7 +483,13 @@ egtrain_add_test(test_diagramwindow
 
 egtrain_add_test(test_routecharts
 	SOURCES ${SRC_DIR}/tests/test_routecharts.cpp
-	LIBS egtrain_diagrams
+	LIBS egtrain_diagrams egtrain_telemetry
+	LABELS unit gui)
+
+egtrain_add_test(test_trainload SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_trainload.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_telemetry egtrain_sim Qt::Core Qt::Gui Qt::Widgets Qt::Charts
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
 egtrain_add_test(test_charticks
@@ -526,7 +548,7 @@ egtrain_add_test(test_inspectorpanel SIMULATION_HEADERS
 
 egtrain_add_test(test_runtimecanvas SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_runtimecanvas.cpp
-	LIBS egtrain_graphics egtrain_sim Qt::Core Qt::Gui Qt::Widgets cppzmq nlohmann_json::nlohmann_json
+	LIBS egtrain_widgets egtrain_graphics egtrain_sim Qt::Core Qt::Gui Qt::Widgets cppzmq nlohmann_json::nlohmann_json
 	LABELS unit gui)
 
 egtrain_add_test(test_followcamera
@@ -674,6 +696,16 @@ egtrain_add_test(test_editor_entrancedelay
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
+egtrain_add_test(test_editor_measure
+	SOURCES ${SRC_DIR}/tests/test_editor_measure.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_cancelservicedialog
+	SOURCES ${SRC_DIR}/tests/test_cancelservicedialog.cpp
+	LIBS egtrain_widgets Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_editor_infrastructure
 	SOURCES ${SRC_DIR}/tests/test_editor_infrastructure.cpp
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
@@ -814,6 +846,14 @@ egtrain_add_test(test_sceneimporter
 	LIBS egtrain_scene
 	LABELS legacy-compat unit)
 
+# The time limit catches an import that does not end, such as one that rolls a time far out of range over day by day.
+egtrain_add_test(test_railmlimporter
+	SOURCES ${SRC_DIR}/tests/test_railmlimporter.cpp
+	LIBS egtrain_scene
+	DEFINITIONS EGTRAIN_RAILML_FIXTURES="${SRC_DIR}/tests/fixtures/railml"
+	TIMEOUT 120
+	LABELS scene-v1 unit)
+
 egtrain_add_test(test_scenesavepolicy
 	SOURCES ${SRC_DIR}/tests/test_scenesavepolicy.cpp
 	LIBS Qt::Core
@@ -829,6 +869,7 @@ egtrain_add_test(test_scenesession
 		${SRC_DIR}/telemetry/TelemetryConsentDialog.cpp
 		${SRC_DIR}/update/SelfUpdater.cpp
 	LIBS egtrain_editors egtrain_telemetry egtrain_update egtrain_scene egtrain_util Qt::Widgets Qt::Network
+	DEFINITIONS EGTRAIN_RAILML_FIXTURES="${SRC_DIR}/tests/fixtures/railml"
 	LABELS scene-v1 unit gui)
 
 egtrain_add_test(test_dialogfolders
@@ -922,13 +963,35 @@ egtrain_add_test(test_passengerrouting SIMULATION_HEADERS
 
 egtrain_add_test(test_passengerjourneys SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_passengerjourneys.cpp
-	LIBS egtrain_sim
+	LIBS egtrain_graphics egtrain_dispatch egtrain_sim
+	LABELS unit)
+
+egtrain_add_test(test_dispatchmeasures SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_dispatchmeasures.cpp
+	LIBS egtrain_sim Threads::Threads
 	LABELS unit)
 
 egtrain_add_test(test_passengerresults SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_passengerresults.cpp
 	LIBS egtrain_sim
 	LABELS unit)
+
+egtrain_add_test(test_passengerhistory SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengerhistory.cpp
+	LIBS egtrain_sim
+	LABELS unit)
+
+egtrain_add_test(test_passengermonitor SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengermonitor.cpp
+	LIBS egtrain_dispatch
+	LABELS unit)
+
+egtrain_add_test(test_passengermonitordock SIMULATION_HEADERS
+	SOURCES
+		${SRC_DIR}/tests/test_passengermonitordock.cpp
+		${SRC_DIR}/app/PassengerMonitorDock.cpp
+	LIBS egtrain_widgets egtrain_sim Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
 
 egtrain_add_test(test_stopdwell SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_stopdwell.cpp
@@ -1009,6 +1072,13 @@ egtrain_add_test(test_output_folder
 	# then shows Cannot Write Run Output. A scripted run writes both to stderr, so the OK line can come before, between
 	# or after them.
 	PASS_REGULAR_EXPRESSION "DIALOG_SUPPRESSED: Simulation Failed.*DIALOG_SUPPRESSED: Cannot Write Run Output.*E2E_OUTPUT_FOLDER_OK;DIALOG_SUPPRESSED: Simulation Failed.*E2E_OUTPUT_FOLDER_OK.*DIALOG_SUPPRESSED: Cannot Write Run Output;E2E_OUTPUT_FOLDER_OK.*DIALOG_SUPPRESSED: Simulation Failed.*DIALOG_SUPPRESSED: Cannot Write Run Output"
+	TIMEOUT 120
+	OWN_SETTINGS)
+egtrain_add_test(test_track_closure_overlay
+	COMMAND $<TARGET_FILE:QEGTRAIN> --scene ${SRC_DIR}/Scenes/Paimpol
+	LABELS integration gui
+	ENVIRONMENT "QEGTRAIN_E2E_TRACK_CLOSURE=1;QEGTRAIN_OUTPUT_DIR=${CMAKE_CURRENT_BINARY_DIR}/track-closure-test"
+	PASS_REGULAR_EXPRESSION "E2E_TRACK_CLOSURE_OK"
 	TIMEOUT 120
 	OWN_SETTINGS)
 egtrain_add_test(test_native_startup_without_legacy
@@ -1276,6 +1346,15 @@ egtrain_add_test(test_headless_scene_smoke
 		$<TARGET_FILE:QEGTRAIN> ${EGTRAIN_SMOKE_APP_SCENE}
 	LABELS integration
 	TIMEOUT 150)
+
+# The railML import of the sample Ostsachsen_V220.railml, validated and run headless until 08:04. The sample is not
+# in the repository; the script exits with 77 when it is not in Input.
+egtrain_add_test(test_railml_import_smoke
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/e2e/railml_import_smoke.py
+		$<TARGET_FILE:scene_tool> $<TARGET_FILE:QEGTRAIN> ${SRC_DIR}/Input/Ostsachsen_V220.railml 28800
+	LABELS integration
+	SKIP_RETURN_CODE 77
+	TIMEOUT 300)
 
 # Paimpol headless and in the window with LANG set to a locale that writes a decimal comma. Qt sets the locale of the C
 # library from LANG on macOS and Linux only. The script exits with 77 when no such locale is installed.

@@ -32,6 +32,7 @@
 #include "graphics/NetworkView.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PassengerItem.h"
+#include "graphics/items/TrackOverlayItem.h"
 #include "scene/SectionLabels.h"
 #include "scene/TrackPreview.h"
 
@@ -50,6 +51,7 @@ class RuntimeGeometrySource;
 class Section;
 class SignalItem;
 class StationCalloutItem;
+struct StationCalloutContent;
 class StationOverlayItem;
 class TrackLineItem;
 class TrainBadgeItem;
@@ -58,6 +60,7 @@ class TrainItemGroup;
 struct GuiPassengerState;
 struct GuiPlatformState;
 struct GuiSignalState;
+struct SceneIncident;
 struct SceneModel;
 struct SceneSectionDescriptor;
 struct SceneSectionInventory;
@@ -139,6 +142,8 @@ public:
 		/// Every train has been updated. anyAdded tells whether a train was added, cameraMoved whether the
 		/// camera moved to the followed train.
 		virtual void trainsApplied(bool anyAdded, bool cameraMoved) = 0;
+		/// Active track stretch overlays appeared or disappeared on the canvas.
+		virtual void trackOverlaysChanged() {}
 	};
 
 	/// Draws on scene and fits view, which may be null. The presenter owns neither and holds both through
@@ -158,6 +163,14 @@ public:
 	/// Sets where the items of a run take the infrastructure from, and takes ownership of it. Without a
 	/// source nothing of a run is drawn.
 	void setGeometrySource(std::unique_ptr<RuntimeGeometrySource> source);
+	/// What the events of a passenger say about its journey at the displayed step, by the ID of the passenger, or none.
+	using PassengerJourneyLookup = std::function<std::optional<PassengerJourneyNote>(const std::string& id)>;
+	/// Sets where the details of a passenger take its journey from, and what to call when the details close. Without a lookup,
+	/// they show what the snapshot lists.
+	void setPassengerJourneyLookup(PassengerJourneyLookup lookup, std::function<void()> closed = {}) {
+		m_passengerJourney = std::move(lookup);
+		m_passengerJourneyClosed = std::move(closed);
+	}
 
 	/// Lays out the stations of the run and draws its connections, track lines, nodes, station
 	/// overlays, platforms and signals on the scene, which holds no item. It then indexes the signals
@@ -279,7 +292,8 @@ public:
 	void paintTrainPassengerInfo(TrainItemGroup* trainItem);
 	/// Shows the details of a passenger in words above its icon, or below it when they would reach above the view, and
 	/// selects the icon. A passenger on a platform waits at it, such as "Waiting at Guingamp, platform 2", one on a train
-	/// is on board, and one outside the network has arrived; a replay adds that the journey details are unavailable. The
+	/// is on board, and one outside the network has arrived. The next train and destination come from the snapshot, else from
+	/// the journey lookup, which also gives the latest event; a replay without one says that the journey is not shown. The
 	/// group of the details is made once and then reused.
 	void paintPassengerInfoIcon(PassengerItem* paxItem, const GuiPassengerState& passenger, bool replayActive);
 	/// Shows the message of a virtual coupling above a train, in a group that is made once for the train.
@@ -324,6 +338,44 @@ public:
 	void markRunSections(const QStringList& sectionIds, const QStringList& emphasisIds);
 	/// The mark of markRunSections(); null without one.
 	const NetworkMarkItem* runSectionMark() const { return m_runSectionMark; }
+
+	/// Draws a stretch overlay (hatched band along the track and midpoint marker) for the given section references
+	/// in style with label and optional tooltip (defaults to label), for track closures and speed restrictions. Returns the
+	/// created band item, or null when no section has
+	/// drawable geometry. The scene owns the items; clearTrackOverlays(style) and clear() remove them.
+	TrackOverlayItem* drawSectionOverlay(const std::vector<std::string>& sections, TrackOverlayStyle style,
+		const QString& label, const QString& toolTip = QString(), const SceneSectionInventory* inventory = nullptr);
+	/// Removes all runtime stretch overlays of style added by drawSectionOverlay() or apply().
+	void clearTrackOverlays(TrackOverlayStyle style);
+	/// Marks the selected track closure or speed restriction from the Scenarios editor on the track preview canvas.
+	/// Does nothing while a run or replay is shown; passing null or another incident type clears the preview overlay.
+	void setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure);
+	/// Removes the Scenarios editor preview overlay for a selected track closure or speed restriction.
+	void clearSelectedClosureOverlay();
+	/// True when any runtime or editor-selected track overlay is currently drawn on the canvas.
+	bool hasTrackOverlays() const;
+	/// True when any runtime or editor-selected track overlay of style is currently drawn on the canvas.
+	bool hasTrackOverlay(TrackOverlayStyle style) const;
+	/// The runtime track overlay bands of style currently drawn on the canvas.
+	const QList<TrackOverlayItem*>& trackOverlays(TrackOverlayStyle style) const;
+	/// The runtime track overlay markers of style currently drawn on the canvas.
+	const QList<TrackOverlayMarkerItem*>& trackOverlayMarkers(TrackOverlayStyle style) const;
+	/// The editor-selected track closure or speed restriction overlay band, or null.
+	const TrackOverlayItem* selectedClosureOverlay() const { return m_selectedClosureOverlay; }
+	/// The editor-selected track closure or speed restriction overlay marker, or null.
+	const TrackOverlayMarkerItem* selectedClosureMarker() const { return m_selectedClosureMarker; }
+
+	/// Formats a track closure period such as "Closed 09:00 to 11:30" using the scene baseTime ("HH:MM:SS"),
+	/// or seconds if baseTime is absent or invalid.
+	static QString formatTrackClosurePeriod(const std::string& baseTime, double startSeconds, double endSeconds);
+	/// Formats the hover tooltip for a track closure: incident id, period and closed section labels. With a maxSpeedKmh, also
+	/// one that is not valid, it is the tooltip of a speed restriction, such as "Speed restriction r1", "40 km/h from 09:00 to
+	/// 11:30" and the section labels.
+	static QString formatTrackClosureToolTip(const std::string& id, const std::vector<std::string>& sectionIds,
+		const SceneSectionLabels& labels, const std::string& baseTime, double startSeconds, double endSeconds,
+		std::optional<double> maxSpeedKmh = std::nullopt);
+	/// The label of a speed restriction on the canvas and in its marker, such as "40 km/h".
+	static QString formatSpeedRestrictionLabel(double maxSpeedKmh);
 
 	/// Forgets the fit and the selection of the last preview; the preview itself stays.
 	void resetPreviewFit();
@@ -423,6 +475,18 @@ public:
 	void closeStationCallouts();
 	/// The card of the station while it is open, else null.
 	StationCalloutItem* stationCallout(const QString& stationName) const;
+	/// Sets what a click on "List passengers" in the card of a station calls, with the name of the station. Without it the
+	/// cards have no such link.
+	void setStationPassengerList(std::function<void(const std::string& station)> list) { m_stationPassengerList = std::move(list); }
+
+	/// Marks the passenger with this ID with a ring in the colour of the selection: around its figure on the platform of
+	/// `station` and `platform` while the figures show, else around the bar of that platform, else at the mark of the station.
+	/// apply(), updateViewOverlays() and setPassengerLayerVisible() keep the ring in place. An empty ID, a station without a
+	/// place on the canvas and the passenger layer off remove it, and clear() forgets the passenger. Returns the centre of the
+	/// ring, or nothing without one.
+	std::optional<QPointF> markPassenger(const std::string& id, const std::string& station, const std::string& platform);
+	/// The ring of markPassenger, or null while there is none.
+	const QGraphicsPathItem* passengerMark() const { return m_passengerMark; }
 
 
 	/// An item that Find offers.
@@ -634,8 +698,8 @@ private:
 	// m_previewHasSelectedTrack.
 	void placeSelectionMark(const SceneModel& sceneModel, const PreviewOptions& options);
 
-	// The figure of a passenger on a platform for each PlatformCrowding, in the order of the enumerators.
-	std::array<QPixmap, 3> m_passengerFigures;
+	/// Platform figures indexed by crowding and waiting group.
+	std::array<std::array<QPixmap, PassengerWait::NoService + 1>, 3> m_passengerFigures;
 
 	// The station layer is shown.
 	bool m_stationLayerVisible = true;
@@ -662,6 +726,20 @@ private:
 	// position along the track.
 	std::unique_ptr<RuntimeGeometrySource> m_source;
 	std::vector<std::vector<int>> m_regionStations;
+	/// Where the details of a passenger take its journey from.
+	PassengerJourneyLookup m_passengerJourney;
+	/// Called when the details of a passenger close.
+	std::function<void()> m_passengerJourneyClosed;
+	/// Called with the station when "List passengers" in the card of a station is clicked.
+	std::function<void(const std::string&)> m_stationPassengerList;
+	/// The passenger that markPassenger marks: its ID, station and platform.
+	std::string m_markedPassenger;
+	std::string m_markedStation;						///< The station of the marked passenger.
+	std::string m_markedPlatform;						///< The platform of the marked passenger.
+	QGraphicsPathItem* m_passengerMark = nullptr;		///< The ring of the marked passenger, which the scene owns, or null.
+	QGraphicsPathItem* m_passengerMarkCasing = nullptr; ///< The dark casing under the ring, a child of the ring.
+	/// Puts the ring of the marked passenger in place for the view as it is, and returns its centre.
+	std::optional<QPointF> updatePassengerMark();
 
 	// The layout of a station on the canvas of a run, for the places that no line of the preview covers: its point, its
 	// display regions, those of the source or else region 0, with its position in kilometres in each, and per region the
@@ -702,6 +780,22 @@ private:
 	std::unique_ptr<SceneSectionInventory> m_runSections;
 	// The mark of markRunSections(), or null.
 	NetworkMarkItem* m_runSectionMark = nullptr;
+	// Runtime track stretch overlays (band + midpoint marker) keyed by style, drawn by drawSectionOverlay() / apply().
+	struct TrackOverlayGroup {
+		QList<TrackOverlayItem*> bands;
+		QList<TrackOverlayMarkerItem*> markers;
+	};
+	std::map<TrackOverlayStyle, TrackOverlayGroup> m_trackOverlaysByStyle;
+	std::vector<std::string> m_activeClosureIds;
+	// Scenarios editor preview overlay for a selected track closure, shown only while the track preview is displayed.
+	TrackOverlayItem* m_selectedClosureOverlay = nullptr;
+	TrackOverlayMarkerItem* m_selectedClosureMarker = nullptr;
+	// Resolves polylines in scene coordinates for section references, using the cached track preview when available
+	// and falling back to the runtime TrackLineItems otherwise.
+	QList<QPolygonF> resolveSectionCourses(const std::vector<std::string>& sections,
+		const SceneSectionInventory* inventory) const;
+	// Rebuilds runtime track closure overlays when the active closure set in snapshot changes.
+	void updateTrackOverlays(const GuiSimulationSnapshot& snapshot);
 	// Who takes the parts of a frame that are not on the canvas. It is never null.
 	FrameHost* m_host;
 
@@ -812,10 +906,15 @@ private:
 	void updatePlatforms(const GuiSimulationSnapshot& snapshot);
 	void updatePlatform(PlatformItem* platform, const GuiPlatformState& state, std::vector<PassengerItem*>& restack);
 	void updatePlatformMore(PlatformItem* platform, int hidden, int shown, qreal spacing);
+	void updatePlatformHeld(PlatformItem* platform, int held);
 	void stackPassengerIcons(const std::vector<PassengerItem*>& restack);
 	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay);
 	void checkVCouplingMsg(TrainItemGroup* trainItem, const GuiTrainState& train, const GuiSimulationSnapshot& snapshot, int t);
 };
+
+/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why they last planned and by
+/// their final destination, the totals of the station since the start of the run and the latest calls of trains.
+StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot);
 
 /// The details of a passenger in the snapshot; only the id is known when the snapshot is null or does not list the passenger.
 GuiPassengerState passengerStateIn(const GuiSimulationSnapshot* snapshot, const std::string& id);

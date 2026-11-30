@@ -3,6 +3,7 @@
 #include "io/LiveFrame.h"
 #include "io/LiveServer.h"
 #include "scene/SceneValidator.h"
+#include "scene/SignallingLevel.h"
 #include "scene/Utf8Path.h"
 #include "simulation/Simulation.h"
 #include "simulation/PassengerResults.h"
@@ -59,25 +60,30 @@ std::optional<SceneDiagnostic> makeRunOutputFolders(const string& outputFolder) 
 }
 
 // Makes the output folder of a run and its subfolders, and removes the file that Train::printTrainServicePathDiagram
-// appends to, so each run starts without it. Returns the error when one of them fails.
-std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder) {
+// appends to, so each run starts without it. A run without a passenger history also removes the PassengerEvents.txt of an
+// earlier run, which it does not write. Returns the error when one of them fails.
+std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool passengerHistory) {
 	if (std::optional<SceneDiagnostic> failure = makeRunOutputFolders(outputFolder))
 		return failure;
-	const std::string servicePathDiagram = outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt";
-	if (const std::error_code error = removeRunOutput(servicePathDiagram)) {
-		SceneDiagnostic diagnostic;
-		diagnostic.code = "run.output.file";
-		diagnostic.message = "Cannot write " + servicePathDiagram + ": " + error.message();
-		return diagnostic;
-	}
+	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt"};
+	if (!passengerHistory)
+		stale.push_back(outputFolder + "/PassengerStatus/PassengerEvents.txt");
+	for (const std::string& path : stale)
+		if (const std::error_code error = removeRunOutput(path)) {
+			SceneDiagnostic diagnostic;
+			diagnostic.code = "run.output.file";
+			diagnostic.message = "Cannot write " + path + ": " + error.message();
+			return diagnostic;
+		}
 	return std::nullopt;
 }
 
-// The step range of a signal failure in the simulation (see
+// The step range of a signal failure or track closure in the simulation (see
 // Apply_Signal_Failures_Mixed_Signalling): from the start, and to the end when
 // the incident has one.
-bool signalFailureActive(const SimulationIncident& incident, int step) {
-	if (incident.type != IncidentType::SignalFailure || step < incident.startSeconds)
+bool sectionIncidentActive(const SimulationIncident& incident, int step) {
+	if ((incident.type != IncidentType::SignalFailure && incident.type != IncidentType::TrackClosure)
+		|| step < incident.startSeconds)
 		return false;
 	const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
 	return !hasEnd || step <= incident.endSeconds;
@@ -98,7 +104,7 @@ GuiTrainState trainIdentity(int index, const Train& train) {
 }
 } // namespace
 
-GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step) {
+GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::vector<std::string>& watchedPassengers) {
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = step;
 	snapshot.totalTimesteps = run.settings.times;
@@ -116,6 +122,8 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		state.speedKmh = train.speedKmhAt(step);
 		state.currentOnboardPassengers = train.Current_OnBoard_Passengers;
 		state.maxOnboardPassengers = train.MAX_OnBoard_Passengers;
+		if (train.connectionHold >= 0 && static_cast<std::size_t>(train.connectionHold) < run.appliedMeasures.size())
+			state.holdText = connectionHoldText(run.appliedMeasures[static_cast<std::size_t>(train.connectionHold)]);
 
 		if (validRoute && step >= 0 && step < static_cast<int>(train.instant_spatial_position.size())) {
 			state.routeAxisPosition = train.instant_spatial_position[static_cast<std::size_t>(step)];
@@ -173,17 +181,27 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			}
 		}
 	}
-	// A failed section is blocked and its signals fail in both directions, for as long as the failure is active.
+	// A failed or closed section is blocked for as long as the incident is active;
+	// only a signal_failure marks signal heads as failed. A speed restriction blocks nothing and is drawn from its start up
+	// to its end, as long as the trains keep to it.
 	for (const SimulationIncident& incident : run.incidents) {
-		if (!signalFailureActive(incident, step))
+		if (incident.type == IncidentType::SpeedRestriction) {
+			if (step >= incident.startSeconds && step < incident.endSeconds)
+				snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs, incident.maxSpeedKmh});
 			continue;
+		}
+		if (!sectionIncidentActive(incident, step))
+			continue;
+		if (incident.type == IncidentType::TrackClosure)
+			snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs});
 		for (const std::string& id : incident.resolvedSectionIDs) {
 			if (id.empty())
 				continue;
 			auto& state = sectionStates[id];
 			state.sectionId = id;
 			state.blocked = true;
-			signalStates.fail(id);
+			if (incident.type == IncidentType::SignalFailure)
+				signalStates.fail(id);
 		}
 	}
 	snapshot.signalStates = signalStates.take();
@@ -215,6 +233,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 				state.nextDestination = trip->Arr_Station_ID;
 			state.finalDestination = journey->Arr_Station_ID;
 		}
+		state.group = passenger.waitingGroup();
 		return state;
 	};
 
@@ -230,6 +249,11 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			? static_cast<std::size_t>(run.passengerFlow.waitingCount(platform.StationID, platform.ID))
 			: platform.Current_List_Pax_On_Platform.size();
 		state.passengerCount = static_cast<int>(waitingCount);
+		state.heldCount = flowCounts
+			? run.passengerFlow.heldCount(platform.StationID, platform.ID)
+			: platform.Current_N_Held;
+		if (flowCounts)
+			state.waitingGroups = run.passengerFlow.waitingGroups(platform.StationID, platform.ID);
 		const std::size_t listed = std::min(waitingCount, static_cast<std::size_t>(kGuiPlatformPassengerIcons));
 		state.passengers.reserve(listed);
 		for (const auto& waiting : platform.Current_List_Pax_On_Platform) {
@@ -239,7 +263,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			if (passenger)
 				state.passengers.push_back(listPassenger(*passenger));
 			else
-				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}});
+				state.passengers.push_back(GuiPassengerState{waiting.first, {}, {}, {}, {}, {}});
 		}
 		// every passenger who waits, by the destination of the journey, for the card of the station
 		if (run.settings.PAX_GUI && flowCounts) {
@@ -249,6 +273,9 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			std::map<std::string_view, int> byDestination;
 			for (const auto& waiting : platform.Current_List_Pax_On_Platform) {
 				const Passenger* passenger = passengerOf(waiting.first);
+				// without a passenger flow the list holds every waiting passenger
+				if (!flowCounts)
+					++state.waitingGroups[passenger ? passenger->waitingGroup() : PassengerWait::FirstPlan];
 				if (!passenger)
 					continue;
 				const auto journey = std::find_if(passenger->Journeys.begin(), passenger->Journeys.end(),
@@ -265,8 +292,31 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		snapshot.platforms.push_back(std::move(state));
 	}
 
-	if (!run.passengers.empty())
+	if (!run.passengers.empty()) {
 		snapshot.stationCalls = latestStationCalls(run, step);
+		for (const Stations& station : run.infra.stations) {
+			const auto found = run.stationPlanTotals.find(station.stationName);
+			snapshot.stationPlanTotals.push_back({station.stationName, found == run.stationPlanTotals.end() ? StationPlanTotals{} : found->second});
+		}
+	}
+
+	if (!watchedPassengers.empty()) {
+		std::vector<std::string> trainNames;
+		trainNames.reserve(static_cast<std::size_t>(run.numTrains));
+		for (int n = 0; n < run.numTrains; ++n)
+			trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
+		const int clock = step + run.settings.startingSimulationTime;
+		snapshot.watchedPassengers.reserve(watchedPassengers.size());
+		for (const std::string& id : watchedPassengers) {
+			const Passenger* passenger = passengerOf(id);
+			if (passenger != nullptr) {
+				snapshot.watchedPassengers.push_back(monitoredPassenger(run, *passenger, clock, trainNames));
+			} else {
+				snapshot.watchedPassengers.emplace_back();
+				snapshot.watchedPassengers.back().id = id;
+			}
+		}
+	}
 
 	const std::size_t messageCount = std::min({run.vcMsgTimestep.size(), run.vcMsgTrain.size(), run.vcMsgText.size()});
 	for (std::size_t i = 0; i < messageCount; ++i) {
@@ -293,6 +343,15 @@ const SimulationRun& DispatchController::run() const {
 std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& scene,
 	const std::string& selectedScenarioId, const SceneRunSelection& selectedOccurrences) {
 	using DetailClock = std::chrono::steady_clock;
+	// A new run starts without a passenger that the window asked about, and without a search.
+	watchPassengers({});
+	watchChanged_ = false;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		searchQuery_.reset();
+		searchDone_.reset();
+		searchWaiting_ = false;
+	}
 	const char* detailGate = std::getenv("QEGTRAIN_STARTUP_NATIVE_DETAIL");
 	const char* timingGate = std::getenv("QEGTRAIN_STARTUP_TIMING");
 	const bool detailEnabled = detailGate && std::strcmp(detailGate, "1") == 0
@@ -346,10 +405,19 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 		return diagnostics;
 	}
 
+	// --signalling-level-override changes the levels of the signalling areas of the run, not those of the scene.
+	std::optional<SceneModel> overridden;
+	if (initial_variables.signallingLevelOverride != SignallingLevelOverride::None) {
+		overridden = scene;
+		for (SceneSignallingArea& area : overridden->signallingAreas)
+			area.level = overriddenSignallingLevel(area.level, initial_variables.signallingLevelOverride);
+	}
+	const SceneModel& runScene = overridden ? *overridden : scene;
+
 	// The run is built apart from the run of the controller, which a failed scene must not leave half built.
 	const auto staged = std::make_unique<SimulationRun>();
 	const std::vector<SceneDiagnostic> infrastructure =
-		buildInfrastructureAndSignallingFromScene(*staged, scene);
+		buildInfrastructureAndSignallingFromScene(*staged, runScene);
 	diagnostics.insert(diagnostics.end(), infrastructure.begin(), infrastructure.end());
 	const bool infrastructureFailed = hasErrors(diagnostics);
 	if (infrastructureFailed)
@@ -363,7 +431,7 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	}
 
 	const std::vector<SceneDiagnostic> operations =
-		buildOperationsFromScene(*staged, scene, selectedScenarioId, selectedOccurrences);
+		buildOperationsFromScene(*staged, runScene, selectedScenarioId, selectedOccurrences);
 	diagnostics.insert(diagnostics.end(), operations.begin(), operations.end());
 	if (hasErrors(diagnostics)) {
 		resetState();
@@ -377,7 +445,7 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	checkpoint = next;
 
 	initial_variables.OutputMainFolder = resolvedNextRunOutputFolder();
-	if (std::optional<SceneDiagnostic> failure = prepareRunOutput(initial_variables.OutputMainFolder)) {
+	if (std::optional<SceneDiagnostic> failure = prepareRunOutput(initial_variables.OutputMainFolder, initial_variables.passengerHistory)) {
 		diagnostics.push_back(std::move(*failure));
 		resetState();
 		reportDetail("output_directory_failure");
@@ -386,9 +454,18 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	// The run reads its settings from this copy.
 	staged->settings = initial_variables;
 	mutableRun().adopt(std::move(*staged));
+	trainStops_.clear();
+	for (int index = 0; index < run().numTrains; ++index)
+		trainStops_.push_back(runStops(run(), run().trains[static_cast<std::size_t>(index)]));
 	outputTime = elapsed(checkpoint, now());
 	reportDetail("success");
 	return diagnostics;
+}
+
+std::vector<std::string> DispatchController::trainStopsAhead(int trainIndex, double headMetres) const {
+	if (trainIndex < 0 || trainIndex >= static_cast<int>(trainStops_.size()))
+		return {};
+	return stopsAhead(trainStops_[static_cast<std::size_t>(trainIndex)], headMetres);
 }
 
 std::optional<SceneDiagnostic> DispatchController::makeNextRunOutputFolders() const {
@@ -404,12 +481,15 @@ std::string DispatchController::resolvedNextRunOutputFolder() const {
 // The trains and passengers of the run that the scene replaces are released before the new ones are built.
 void DispatchController::beginScenePreparation() {
 	snapshotMailbox_.take();
+	byHandMeasures_.take(true);
+	trainStops_.clear();
 	prepareNativeOperationsState(mutableRun());
 }
 
 // Reset all native runtime state before loading another canonical scene.
 void DispatchController::resetState() {
 	snapshotMailbox_.take();
+	trainStops_.clear();
 	resetNativeInfrastructureState(mutableRun());
 	resetNativeOperationsState(mutableRun());
 }
@@ -548,6 +628,60 @@ void DispatchController::stopLive() {
 	live_.reset();
 }
 
+void DispatchController::watchPassengers(const std::vector<std::string>& ids) {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	if (watchedPassengers_ != ids)
+		watchChanged_ = true;
+	watchedPassengers_ = ids;
+}
+
+void DispatchController::republishForWatchedPassengers(int step) {
+	if (step < 0 || !snapshotsEnabled_ || !watchChanged_.exchange(false))
+		return;
+	// Only the window gets it: the live stream and the replay already have this step.
+	if (snapshotMailbox_.publish(std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassengers()))))
+		emit snapshotAvailable();
+}
+
+std::vector<std::string> DispatchController::watchedPassengers() const {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	return watchedPassengers_;
+}
+
+void DispatchController::requestPassengerSearch(const PassengerQuery& query, int request) {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	searchQuery_ = query;
+	searchRequest_ = request;
+	searchWaiting_ = true;
+}
+
+std::optional<PassengerSearchResult> DispatchController::takePassengerSearch() {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	return std::exchange(searchDone_, std::nullopt);
+}
+
+void DispatchController::answerPassengerSearch() {
+	if (!searchWaiting_.exchange(false))
+		return;
+	PassengerQuery query;
+	int request = 0;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		if (!searchQuery_)
+			return;
+		query = *searchQuery_;
+		request = searchRequest_;
+		searchQuery_.reset();
+	}
+	PassengerSearchResult result = findPassengers(run(), query);
+	result.request = request;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		searchDone_ = std::move(result);
+	}
+	emit passengerSearchReady();
+}
+
 std::string DispatchController::liveEndpoint() const {
 	return live_ ? live_->server.stateEndpoint() : std::string();
 }
@@ -564,7 +698,7 @@ void DispatchController::publishSimulationSnapshot(int step) {
 	{
 		QEGTRAIN_PROFILE_SCOPE("worker/playback_step/snapshot_build_publish/build_gui_snapshot", "worker",
 			"worker/playback_step/snapshot_build_publish");
-		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step));
+		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassengers()));
 	}
 	if (liveDue)
 		publishLiveState(*live_, snapshot);
@@ -657,17 +791,31 @@ void DispatchController::Train_Simulation_Mixed_Signalling_With_Passengers() {
 	int lastStep = -1;
 
 	RunControl& control = *runControl_;
-	// The commands of live clients are passed to the control at the top of each step and while a pause waits.
-	std::function<void()> fetchCommands;
-	if (live_ && live_->commands)
-		fetchCommands = [this, &control, &lastStep] { takeLiveCommands(*live_, control, lastStep + 1); };
+	// The commands of live clients are passed to the control at the top of each step and while a pause waits. A paused run also
+	// sends the window the step it stands at again when the window asks about other passengers, so that their details show. A
+	// search of the passengers that the window asked for is done here too, between two steps.
+	const std::function<void()> fetchCommands = [this, &control, &lastStep] {
+		if (live_ && live_->commands)
+			takeLiveCommands(*live_, control, lastStep + 1);
+		answerPassengerSearch();
+		if (control.isPauseRequested())
+			republishForWatchedPassengers(lastStep);
+	};
+	byHandMeasures_.open();
 	for (int t = 0; t < settings.times; t++) {
 		// Queued commands, pause, stop and the step delay take effect here, before the step moves anything.
 		if (!control.beginStep(fetchCommands))
 			break;
 		lastStep = t;
+		// The measures that a dispatcher took by hand since the step before take effect now, as a step begins. The last step
+		// closes the queue, so that a later measure is refused instead of lost.
+		applyQueuedMeasures(run, byHandMeasures_, t, t + 1 == settings.times);
 		runSimulationStep(run, t, order);
 		publishSimulationSnapshot(t);
+	}
+	// A stopped run takes no measure either; one that came after the last step it ran is not applied.
+	if (const std::size_t dropped = byHandMeasures_.take(true).size()) {
+		EG_LOG(AppRun, Info) << dropped << " measure(s) taken by hand came after the last step of the run and were not applied\n";
 	}
 	if (live_) {
 		live_->steps = lastStep + 1;

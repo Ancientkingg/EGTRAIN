@@ -109,12 +109,38 @@
           "description": "Every platform of the run with its passengers. Only in a run with passengers; a frame of a run without passengers has no platforms member.",
           "items": {
             "type": "object",
-            "required": ["station_id", "platform_id", "waiting", "capacity"],
+            "required": ["station_id", "platform_id", "waiting", "waiting_groups", "capacity"],
             "properties": {
               "station_id": { "type": "string", "description": "Id of the station." },
               "platform_id": { "type": "string", "description": "Id of the platform within the station." },
               "waiting": { "type": "integer", "minimum": 0, "description": "Passengers waiting on the platform, as the passenger counter of the platform in the window shows them." },
+              "waiting_groups": {
+                "type": "object",
+                "description": "The waiting passengers by why they last planned, as the station card shows them. Each passenger is in one group, so the groups add up to waiting.",
+                "required": ["first_plan", "left_behind", "missed_train", "new_route", "no_service"],
+                "properties": {
+                  "first_plan": { "type": "integer", "minimum": 0, "description": "Waiting for the train of their first plan." },
+                  "left_behind": { "type": "integer", "minimum": 0, "description": "Planned again after a full train or a shortened dwell left them behind." },
+                  "missed_train": { "type": "integer", "minimum": 0, "description": "Planned again after they missed their train or connection." },
+                  "new_route": { "type": "integer", "minimum": 0, "description": "On a new route because their train was late, slowed, ended its run, was cancelled or no longer calls, or because a direct train stood at the platform, or after waiting with no service." },
+                  "no_service": { "type": "integer", "minimum": 0, "description": "Waiting with no train to their destination." }
+                }
+              },
               "capacity": { "type": ["integer", "null"], "description": "Number of passengers that the platform holds at most. null when the run does not set it." }
+            }
+          }
+        },
+        "station_plan_totals": {
+          "type": "array",
+          "description": "Every station of the run with its passenger totals since the start of the run. Only in a run with passengers.",
+          "items": {
+            "type": "object",
+            "required": ["station_id", "left_behind", "missed_connections", "planned_again"],
+            "properties": {
+              "station_id": { "type": "string", "description": "Id of the station." },
+              "left_behind": { "type": "integer", "minimum": 0, "description": "Times a full train or a shortened dwell left a passenger behind at the station." },
+              "missed_connections": { "type": "integer", "minimum": 0, "description": "Connections missed at the station: trains that left without a passenger who had ridden a train of the journey." },
+              "planned_again": { "type": "integer", "minimum": 0, "description": "Times a passenger planned again at the station." }
             }
           }
         },

@@ -32,10 +32,10 @@ inline std::vector<std::tuple<int, double>> arcFields(const std::vector<GuiOccup
 /// The fields of a train, in declaration order.
 inline auto fields(const GuiTrainState& v) {
 	const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount, length,
-		departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, wagonHeadPositions,
-		wagonTailPositions, occupiedArcs] = v;
+		departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
+		wagonHeadPositions, wagonTailPositions, occupiedArcs] = v;
 	return std::make_tuple(index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount,
-		length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers,
+		length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
 		wagonHeadPositions, wagonTailPositions, arcFields(occupiedArcs));
 }
 
@@ -53,8 +53,8 @@ inline auto fields(const GuiSectionState& v) {
 
 /// The fields of a passenger, in declaration order.
 inline auto fields(const GuiPassengerState& v) {
-	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination] = v;
-	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination);
+	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group] = v;
+	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group);
 }
 
 /// Every field of the two passengers is equal.
@@ -75,14 +75,27 @@ inline bool operator==(const GuiDestinationCount& a, const GuiDestinationCount& 
 
 /// The fields of a platform, in declaration order.
 inline auto fields(const GuiPlatformState& v) {
-	const auto& [stationId, platformId, maxVolume, passengerCount, passengers, destinations] = v;
-	return std::make_tuple(stationId, platformId, maxVolume, passengerCount, passengers, destinations);
+	const auto& [stationId, platformId, maxVolume, passengerCount, heldCount, waitingGroups, passengers, destinations] = v;
+	return std::make_tuple(stationId, platformId, maxVolume, passengerCount, heldCount, std::vector<int>(waitingGroups.begin(), waitingGroups.end()), passengers, destinations);
 }
 
 /// The fields of a virtual coupling message, in declaration order.
 inline auto fields(const GuiVirtualCouplingState& v) {
 	const auto& [messageStep, trainDescription, message] = v;
 	return std::make_tuple(messageStep, trainDescription, message);
+}
+
+/// The fields of an active track closure, in declaration order.
+inline auto fields(const GuiTrackClosure& v) {
+	const auto& [id, startSeconds, endSeconds, sections, maxSpeedKmh] = v;
+	return std::make_tuple(id, startSeconds, endSeconds, sections, maxSpeedKmh);
+}
+
+/// All fields of the cumulative station counts.
+inline auto fields(const GuiStationPlanTotals& v) {
+	const auto& [station, totals] = v;
+	const auto& [left, missed, replanned] = totals;
+	return std::make_tuple(station, left, missed, replanned);
 }
 
 /// The two lists have the same length and equal fields in every element.
@@ -97,12 +110,14 @@ template <class T> bool sameList(const std::vector<T>& a, const std::vector<T>& 
 
 /// Every field of the two snapshots is equal.
 inline bool sameSnapshot(const GuiSimulationSnapshot& a, const GuiSimulationSnapshot& b) {
-	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls] = a;
+	const auto& [step, totalTimesteps, trains, signalStates, sectionStates, platforms, messages, stationCalls, watchedPassengers, trackClosures, stationPlanTotals] = a;
 	// The calls are those of the step for a live snapshot and of a finished run for a replayed one, so they have their own tests.
 	(void)stationCalls;
+	// A replayed snapshot never has the passengers that the window asked about.
+	(void)watchedPassengers;
 	return step == b.timestep && totalTimesteps == b.totalTimesteps && sameList(trains, b.trains)
 		&& sameList(signalStates, b.signalStates) && sameList(sectionStates, b.sectionStates) && sameList(platforms, b.platforms)
-		&& sameList(messages, b.virtualCouplingMessages);
+		&& sameList(messages, b.virtualCouplingMessages) && sameList(trackClosures, b.trackClosures) && sameList(stationPlanTotals, b.stationPlanTotals);
 }
 
 namespace snapshot_compare_detail {
@@ -110,15 +125,18 @@ namespace snapshot_compare_detail {
 // The names of the fields of fields(), for the message of firstSnapshotDifference. A count that does not match the tuple
 // stops the build.
 inline const std::array<const char*, 2> arcNames{"trackId", "startX"};
-inline const std::array<const char*, 20> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
+inline const std::array<const char*, 21> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
 	"routeIndex", "reversedDirection", "wagonCount", "length", "departureTime", "outOfSimulation", "routeAxisPosition", "speedKmh",
-	"currentOnboardPassengers", "maxOnboardPassengers", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
+	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
 inline const std::array<const char*, 5> signalNames{"sectionId", "code", "reversedDirection", "level", "failed"};
 inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "blocked"};
-inline const std::array<const char*, 6> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "passengers", "destinations"};
+inline const std::array<const char*, 8> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "waitingGroups", "passengers",
+	"destinations"};
 inline const std::array<const char*, 2> destinationNames{"destination", "count"};
-inline const std::array<const char*, 6> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination"};
+inline const std::array<const char*, 7> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
+	"group"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
+inline const std::array<const char*, 5> trackClosureNames{"id", "startSeconds", "endSeconds", "sections", "maxSpeedKmh"};
 
 template <class T> std::string show(const T& value) {
 	std::ostringstream text;
@@ -141,6 +159,8 @@ inline bool differs(const std::string& path, const GuiPlatformState& a, const Gu
 inline bool differs(const std::string& path, const GuiPassengerState& a, const GuiPassengerState& b, std::string& out);
 inline bool differs(const std::string& path, const GuiDestinationCount& a, const GuiDestinationCount& b, std::string& out);
 inline bool differs(const std::string& path, const GuiVirtualCouplingState& a, const GuiVirtualCouplingState& b, std::string& out);
+inline bool differs(const std::string& path, const GuiTrackClosure& a, const GuiTrackClosure& b, std::string& out);
+inline bool differs(const std::string& path, const GuiStationPlanTotals& a, const GuiStationPlanTotals& b, std::string& out);
 
 template <class T> bool differs(const std::string& path, const T& a, const T& b, std::string& out) {
 	if (a == b)
@@ -196,6 +216,13 @@ inline bool differs(const std::string& path, const GuiPassengerState& a, const G
 inline bool differs(const std::string& path, const GuiVirtualCouplingState& a, const GuiVirtualCouplingState& b, std::string& out) {
 	return differsFields(path, messageNames, fields(a), fields(b), out);
 }
+inline bool differs(const std::string& path, const GuiStationPlanTotals& a, const GuiStationPlanTotals& b, std::string& out) {
+	const std::array<const char*, 4> names{"station", "leftBehind", "missedConnections", "replanned"};
+	return differsFields(path, names, fields(a), fields(b), out);
+}
+inline bool differs(const std::string& path, const GuiTrackClosure& a, const GuiTrackClosure& b, std::string& out) {
+	return differsFields(path, trackClosureNames, fields(a), fields(b), out);
+}
 
 }
 
@@ -210,7 +237,9 @@ inline std::string firstSnapshotDifference(const GuiSimulationSnapshot& a, const
 	if (differs("timestep", a.timestep, b.timestep, out) || differs("totalTimesteps", a.totalTimesteps, b.totalTimesteps, out)
 		|| differs("trains", a.trains, b.trains, out) || differs("signalStates", a.signalStates, b.signalStates, out)
 		|| differs("sectionStates", a.sectionStates, b.sectionStates, out) || differs("platforms", a.platforms, b.platforms, out)
-		|| differs("virtualCouplingMessages", a.virtualCouplingMessages, b.virtualCouplingMessages, out))
+		|| differs("virtualCouplingMessages", a.virtualCouplingMessages, b.virtualCouplingMessages, out)
+		|| differs("stationPlanTotals", a.stationPlanTotals, b.stationPlanTotals, out)
+		|| differs("trackClosures", a.trackClosures, b.trackClosures, out))
 		return out;
 	return "snapshots differ";
 }

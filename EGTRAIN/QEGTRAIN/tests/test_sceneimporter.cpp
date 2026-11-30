@@ -278,6 +278,7 @@ private slots:
 	void markedConversionKeepsTrackFolders();
 	void marksCopenhagenDoubleSwitches_data();
 	void marksCopenhagenDoubleSwitches();
+	void keepsSettingsThroughExport();
 	void selectsKnownCase_data();
 	void selectsKnownCase();
 	void readsRouteBlockTokens_data();
@@ -352,7 +353,7 @@ void TestSceneImporter::importsSyntheticCase() {
 	QVERIFY(scene["base_time"] == "08:15:00");
 	QVERIFY(scene["simulation_settings"]["duration_seconds"] == 1234.0);
 	// Legacy import records the creating application version.
-	QVERIFY(scene["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(scene["schema_version"] == kOldestCurrentSceneSchemaVersion);
 	QVERIFY(scene["saved_with_app_version"] == EGTRAIN_APP_VERSION);
 	bool rootReport = false, coordinateReport = false, stationViewReport = false, areasReport = false;
 	int areasRows = 0;
@@ -973,6 +974,23 @@ void TestSceneImporter::rejectsOverlappingPaths() {
 	QVERIFY(!result.wroteScene);
 	QVERIFY(hasDiag(result.diagnostics, "scene.import.path", SceneSeverity::Error));
 	QVERIFY2(!fs::exists(nestedScene), "Overlap rejection does not create destination");
+
+	// A source inside the destination, or equal to it, is refused too, and both folders stay as they were.
+	const fs::path caseDir = fs::path(root.dir) / "line";
+	const fs::path innerLegacy = caseDir / "legacy";
+	writeText(innerLegacy / "TrackLines/Stations.txt", "0\tSource\n");
+	writeText(caseDir / "scene.json", "existing scene bytes\n");
+	for (const fs::path& destination : {caseDir, innerLegacy}) {
+		const auto refused = importLegacyScene(innerLegacy.string(), destination.string(), "Overlap");
+		QVERIFY(!refused.wroteScene);
+		QVERIFY(hasDiag(refused.diagnostics, "scene.import.path", SceneSeverity::Error));
+		QVERIFY2(fs::exists(innerLegacy / "TrackLines/Stations.txt"), "the legacy case folder is kept");
+		QCOMPARE(readBytes(caseDir / "scene.json"), "existing scene bytes\n");
+	}
+
+	// A destination next to the source is allowed.
+	const auto sibling = importLegacyScene(innerLegacy.string(), (fs::path(root.dir) / "imported").string(), "Sibling");
+	QVERIFY(!hasDiag(sibling.diagnostics, "scene.import.path", SceneSeverity::Error));
 }
 
 void TestSceneImporter::keepsDestinationOfMalformedSource() {
@@ -1164,6 +1182,45 @@ void TestSceneImporter::marksCopenhagenDoubleSwitches() {
 	QVERIFY(importLegacyScene(exported.dir, reimported.dir, name.toStdString()).success());
 	QVERIFY(readJson(fs::path(reimported.dir) / "views.json", reimportedViews));
 	QVERIFY(reimportedViews["tracks"] == views["tracks"]);
+}
+
+// A case whose passenger and virtual coupling settings differ from the defaults keeps every simulation setting through an
+// export and an import, and the import report names the settings file of the export.
+void TestSceneImporter::keepsSettingsThroughExport() {
+	TempDir legacyDir, output, exported, reimported;
+	writeSmallLegacyCase(legacyDir.dir);
+	QVERIFY(importLegacyScene(legacyDir.dir, output.dir, "Settings").success());
+	const json settings = json::parse(
+		R"({"duration_seconds":1234,"buffer_time_seconds":30,"recovery_time_percent":5,"passenger_max_transfers":4,)"
+		R"("passenger_walking_seconds_per_platform":45,"passenger_late_threshold_seconds":600,"passenger_no_route_wait_seconds":1800,)"
+		R"("passenger_demand_arrivals":"random","passenger_platform_capacity_limit":true,"connection_holding":true,"connection_hold_max_s":240,)"
+		R"("connection_hold_min_passengers":3,)"
+		R"("passenger_in_vehicle_weight":1.5,"passenger_waiting_weight":2,"passenger_walking_weight":0.5,)"
+		R"("passenger_transfer_penalty_seconds":300,"passenger_crowding_weight":2,)"
+		R"("passenger_history":"off","passenger_dwell_coefficients":[6,0.5,2,0.6,5,3,0.1,0.7],"passenger_platform_crowding_threshold":0.5,)"
+		R"("passenger_onboard_crowding_threshold":0.6,"passenger_car_boarding_threshold":12,"virtual_coupling_distance_m":60,)"
+		R"("virtual_coupling_speed_tolerance_ms":0.5,"end_of_authority_margin_m":40,"virtual_coupling_services":["Service"],)"
+		R"("dwell_control":true,"dwell_control_min_s":15,"dwell_control_max_hold_s":90,"dwell_control_headway_fraction":0.75,"dwell_control_late_threshold_s":45})");
+	json scene;
+	QVERIFY(readJson(fs::path(output.dir) / "scene.json", scene));
+	scene["base_time"] = "08:15:00";
+	scene["simulation_settings"] = settings;
+	writeText(fs::path(output.dir) / "scene.json", scene.dump());
+	QVERIFY(exportLegacyScene(output.dir, exported.dir).success());
+	QVERIFY(importLegacyScene(exported.dir, reimported.dir, "Settings").success());
+	json reimportedScene;
+	QVERIFY(readJson(fs::path(reimported.dir) / "scene.json", reimportedScene));
+	QVERIFY(reimportedScene["base_time"] == "08:15:00");
+	QVERIFY2(reimportedScene["simulation_settings"] == settings, reimportedScene["simulation_settings"].dump().c_str());
+	const json& report = reimportedScene["import_report"];
+	const auto row = std::find_if(report.begin(), report.end(),
+		[](const json& item) { return item["category"] == "simulation_settings"; });
+	if (row == report.end())
+		QFAIL("the import report has no simulation_settings row");
+	std::error_code ec;
+	QVERIFY(fs::equivalent(fs::u8path(row->value("source_file", std::string())),
+		fs::path(exported.dir) / "EGTRAINInitialParameters.json", ec));
+	QCOMPARE(row->value("converted_count", 0), 1);
 }
 
 void TestSceneImporter::selectsKnownCase_data() {
@@ -1661,10 +1718,10 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 		return json({{"default_scenario_id", "s"}, {"scenarios", json::array({scenario})}});
 	};
 	const json wrongTypes = {{"id", "i"}, {"type", 5}, {"target", 6}, {"start_seconds", "a"}, {"end_seconds", "b"},
-		{"occurrence", 1.5}, {"reduced_speed_kmh", true}, {"terminate_at_destination", "c"}};
+		{"occurrence", 1.5}, {"reduced_speed_kmh", true}, {"terminate_at_destination", "c"}, {"end_at_station", 8}};
 	// The keys of wrongTypes that are reported, in the order of the schema.
 	const std::vector<const char*> wrongTypeKeys = {"type", "target", "start_seconds", "end_seconds", "occurrence",
-		"reduced_speed_kmh", "terminate_at_destination"};
+		"reduced_speed_kmh", "terminate_at_destination", "end_at_station"};
 	const json wrongDelay = {{"service", 3}, {"occurrence", "x"}, {"delay_seconds", "d"}};
 	const std::string notObject = "scene.item.invalid ";
 
@@ -1689,10 +1746,11 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 	QCOMPARE(loaded.scene.scenarios[0].incidents[0].occurrence, 1);
 	QVERIFY(!loaded.scene.scenarios[0].incidents[0].hasReducedSpeed);
 	QVERIFY(!loaded.scene.scenarios[0].incidents[0].terminateAtDestination);
+	QVERIFY(loaded.scene.scenarios[0].incidents[0].endAtStation.empty());
 	QCOMPARE(loaded.scene.scenarios[0].entranceDelays.size(), std::size_t(2));
 
 	// An item that is not an object is reported once by every field that is read from it.
-	expected.assign(7, notObject + "scenarios[0].incidents[0]: Array item must be an object");
+	expected.assign(8, notObject + "scenarios[0].incidents[0]: Array item must be an object");
 	expected.insert(expected.end(), 4, notObject + "scenarios[0].entrance_delays[0]: Array item must be an object");
 	loaded = load("scenarios.json", scenarioFile(json::array({7}), json::array({7})));
 	// An incident and an entrance delay that are not objects are reported once per field.
@@ -1711,7 +1769,7 @@ void TestSceneImporter::reportsMalformedScenarioItems() {
 
 	expected.clear();
 	append(expected, fieldErrors("incidents[0]", "Invalid", wrongTypeKeys));
-	expected.insert(expected.end(), 7, notObject + "incidents[1]: Array item must be an object");
+	expected.insert(expected.end(), 8, notObject + "incidents[1]: Array item must be an object");
 	loaded = load("incidents.json", json({{"incidents", json::array({wrongTypes, 7})}}));
 	// Malformed incidents of the legacy incidents file are reported with root paths.
 	QCOMPARE(errorsIn(loaded.diagnostics, "incidents.json"), expected);
