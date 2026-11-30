@@ -191,12 +191,29 @@ void CompletedPassengerHistory::index() {
 	stable_sort(byId.begin(), byId.end(), [this](uint32_t a, uint32_t b) { return passengerIds[a] < passengerIds[b]; });
 }
 
+int64_t CompletedPassengerHistory::placeOf(const string& id) const {
+	const auto at = lower_bound(byId.begin(), byId.end(), id, [this](uint32_t place, const string& value) { return passengerIds[place] < value; });
+	return at == byId.end() || passengerIds[*at] != id ? -1 : static_cast<int64_t>(*at);
+}
+
+const CompletedJourneyFacts* CompletedPassengerHistory::journeyOf(uint32_t passenger, int journey) const {
+	if (journey < 0 || static_cast<size_t>(passenger) + 1 >= firstJourney.size())
+		return nullptr;
+	const size_t at = firstJourney[passenger] + static_cast<size_t>(journey);
+	return at < firstJourney[static_cast<size_t>(passenger) + 1] && at < journeys.size() ? &journeys[at] : nullptr;
+}
+
+const string& CompletedPassengerHistory::name(int32_t index) const {
+	static const string none;
+	return index >= 0 && static_cast<size_t>(index) < names.size() ? names[static_cast<size_t>(index)] : none;
+}
+
 vector<PassengerEventView> CompletedPassengerHistory::eventsOf(const string& id, int upTo) const {
 	vector<PassengerEventView> found;
-	const auto at = lower_bound(byId.begin(), byId.end(), id, [this](uint32_t place, const string& value) { return passengerIds[place] < value; });
-	if (at == byId.end() || passengerIds[*at] != id)
+	const int64_t place = placeOf(id);
+	if (place < 0)
 		return found;
-	for (const PassengerEvent& event : history.eventsOf(*at, upTo))
+	for (const PassengerEvent& event : history.eventsOf(static_cast<uint32_t>(place), upTo))
 		found.push_back(history.view(event, trainNames));
 	return found;
 }

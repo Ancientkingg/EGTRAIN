@@ -29,6 +29,8 @@ constexpr qreal kWheelRowsPerNotch = 3.0;
 
 const QColor kText(0xd7, 0xdd, 0xe4);
 const QColor kMuted(0x8b, 0x96, 0xa3);
+const QColor kLink(0x8f, 0xbc, 0xd4);
+const QString kListText = QStringLiteral("List passengers");
 
 QFont pixelFont(int pixels, bool bold = false) {
 	QFont font;
@@ -218,6 +220,15 @@ QRectF StationCalloutItem::closeRect() const {
 	return QRectF(card.right() - 28.0, card.top() + 4.0, 24.0, 24.0);
 }
 
+QRectF StationCalloutItem::listRect() const {
+	if (!onListPassengers || m_content.nobodyWaiting || !m_content.destinationHeader)
+		return {};
+	const QRectF card = cardRect();
+	const qreal top = card.top() + kTopPadding + kTitleHeight + kSubtitleHeight + (m_content.held.isEmpty() ? 0.0 : kSubtitleHeight) + kHeaderGap;
+	const qreal width = QFontMetricsF(pixelFont(11)).horizontalAdvance(kListText) + 4.0;
+	return QRectF(card.right() - kPadding - width, top, width, kSectionHeadingHeight);
+}
+
 QRectF StationCalloutItem::boundingRect() const {
 	return cardRect().united(QRectF(-6.0, -6.0, 12.0, 12.0)).adjusted(-1.0, -1.0, 1.0, 1.0);
 }
@@ -276,6 +287,11 @@ void StationCalloutItem::paint(QPainter* painter, const QStyleOptionGraphicsItem
 	if (m_content.nobodyWaiting || m_content.destinationHeader) {
 		painter->drawText(QRectF(left, y, right - left, kSectionHeadingHeight), Qt::AlignVCenter | Qt::AlignLeft,
 			QStringLiteral("Waiting, by destination").toUpper());
+		if (const QRectF link = listRect(); !link.isEmpty()) {
+			painter->setFont(pixelFont(11));
+			painter->setPen(kLink);
+			painter->drawText(link, Qt::AlignVCenter | Qt::AlignRight, kListText);
+		}
 		y += kSectionHeadingHeight;
 	}
 	painter->setFont(pixelFont(12));
@@ -368,6 +384,10 @@ void StationCalloutItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
 		return;
 	if (closeRect().contains(event->pos()) && onClose) {
 		onClose();
+		return;
+	}
+	if (listRect().contains(event->pos())) {
+		onListPassengers();
 		return;
 	}
 	if (canScroll() && scrollBarHitRect().contains(event->pos())) {

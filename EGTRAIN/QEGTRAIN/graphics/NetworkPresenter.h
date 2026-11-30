@@ -469,6 +469,18 @@ public:
 	void closeStationCallouts();
 	/// The card of the station while it is open, else null.
 	StationCalloutItem* stationCallout(const QString& stationName) const;
+	/// Sets what a click on "List passengers" in the card of a station calls, with the name of the station. Without it the
+	/// cards have no such link.
+	void setStationPassengerList(std::function<void(const std::string& station)> list) { m_stationPassengerList = std::move(list); }
+
+	/// Marks the passenger with this ID with a ring in the colour of the selection: around its figure on the platform of
+	/// `station` and `platform` while the figures show, else around the bar of that platform, else at the mark of the station.
+	/// apply(), updateViewOverlays() and setPassengerLayerVisible() keep the ring in place. An empty ID, a station without a
+	/// place on the canvas and the passenger layer off remove it, and clear() forgets the passenger. Returns the centre of the
+	/// ring, or nothing without one.
+	std::optional<QPointF> markPassenger(const std::string& id, const std::string& station, const std::string& platform);
+	/// The ring of markPassenger, or null while there is none.
+	const QGraphicsPathItem* passengerMark() const { return m_passengerMark; }
 
 
 	/// An item that Find offers.
@@ -712,6 +724,16 @@ private:
 	PassengerJourneyLookup m_passengerJourney;
 	/// Called when the details of a passenger close.
 	std::function<void()> m_passengerJourneyClosed;
+	/// Called with the station when "List passengers" in the card of a station is clicked.
+	std::function<void(const std::string&)> m_stationPassengerList;
+	/// The passenger that markPassenger marks: its ID, station and platform.
+	std::string m_markedPassenger;
+	std::string m_markedStation;						///< The station of the marked passenger.
+	std::string m_markedPlatform;						///< The platform of the marked passenger.
+	QGraphicsPathItem* m_passengerMark = nullptr;		///< The ring of the marked passenger, which the scene owns, or null.
+	QGraphicsPathItem* m_passengerMarkCasing = nullptr; ///< The dark casing under the ring, a child of the ring.
+	/// Puts the ring of the marked passenger in place for the view as it is, and returns its centre.
+	std::optional<QPointF> updatePassengerMark();
 
 	// The layout of a station on the canvas of a run, for the places that no line of the preview covers: its point, its
 	// display regions, those of the source or else region 0, with its position in kilometres in each, and per region the

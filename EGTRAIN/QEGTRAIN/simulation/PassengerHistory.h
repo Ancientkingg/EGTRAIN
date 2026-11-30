@@ -154,6 +154,16 @@ public:
 	/// The events of the passenger at this place in the passenger list that happened at or before `upTo` (seconds of the day),
 	/// oldest first. It reads the events of that passenger only.
 	std::vector<PassengerEvent> eventsOf(std::uint32_t passenger, int upTo) const;
+	/// Calls `visit(event)` for the events of the passenger at this place in the passenger list that happened at or before `upTo`
+	/// (seconds of the day), newest first, until `visit` returns false. It reads the events of that passenger only and copies none.
+	template <typename Visit>
+	void visitEventsOf(std::uint32_t passenger, int upTo, Visit visit) const {
+		if (passenger >= lastOf_.size())
+			return;
+		for (std::uint32_t at = lastOf_[passenger]; at != kNoEvent; at = events_[at].previous)
+			if (events_[at].time <= upTo && !visit(events_[at]))
+				return;
+	}
 	/// The event in words; trainNames gives the trainDescription of each train index.
 	PassengerEventView view(const PassengerEvent& event, const std::vector<std::string>& trainNames) const;
 	/// The bytes that the records take: the events, the legs, the per-passenger array and the places, without the block tables.
@@ -168,16 +178,35 @@ private:
 	std::unordered_map<std::string, int> placeIndices_; ///< The index of each place, by station, a zero byte and platform.
 };
 
+/// The origin, destination and activity of one journey of a finished run, each as an index into CompletedPassengerHistory::names,
+/// or -1 for none.
+struct CompletedJourneyFacts {
+	std::int32_t origin = -1;	   ///< The origin station.
+	std::int32_t destination = -1; ///< The destination station.
+	std::int32_t activity = -1;	   ///< The activity at the destination in words, such as "work".
+};
+
 /// The history of a finished run with the names that it refers to, so that it outlives the run: what a completed run and its
 /// replay show of the passengers.
 struct CompletedPassengerHistory {
-	PassengerHistory history;			   ///< The events.
-	std::vector<std::string> passengerIds; ///< The ID of each passenger, by place in the passenger list.
-	std::vector<std::string> trainNames;   ///< The trainDescription of each train, by index.
-	std::vector<std::uint32_t> byId;	   ///< The places of the passengers in the order of their IDs.
+	PassengerHistory history;					 ///< The events.
+	std::vector<std::string> passengerIds;		 ///< The ID of each passenger, by place in the passenger list.
+	std::vector<std::string> trainNames;		 ///< The trainDescription of each train, by index.
+	std::vector<std::uint32_t> byId;			 ///< The places of the passengers in the order of their IDs.
+	std::vector<std::string> names;				 ///< The stations and activities that journeys refers to, each once.
+	std::vector<CompletedJourneyFacts> journeys; ///< The journeys of every passenger, in the order of the passenger list.
+	/// The index in journeys of the first journey of each passenger, by place in the passenger list, and the size of journeys
+	/// at the end. Empty when the journeys were not kept.
+	std::vector<std::uint32_t> firstJourney;
 
 	/// Sorts byId. Call it once passengerIds is filled.
 	void index();
+	/// The place in the passenger list of the passenger with this ID (the first one in list order when an ID repeats), or -1.
+	std::int64_t placeOf(const std::string& id) const;
+	/// The facts of the journey of this index of the passenger at this place in the passenger list, or null.
+	const CompletedJourneyFacts* journeyOf(std::uint32_t passenger, int journey) const;
+	/// The name with this index, or an empty string for an index that names none.
+	const std::string& name(std::int32_t index) const;
 	/// The events of the passenger with this ID (the first one in list order when an ID repeats) that happened at or before `upTo`
 	/// (seconds of the day), oldest first, in words. Empty for an unknown passenger.
 	std::vector<PassengerEventView> eventsOf(const std::string& id, int upTo) const;

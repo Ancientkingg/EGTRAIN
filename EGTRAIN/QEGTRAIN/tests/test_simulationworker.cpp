@@ -821,30 +821,33 @@ void TestSimulationWorker::blockedServicePathDiagramFailsPreparation() {
 	QVERIFY2(failure->message.rfind("Cannot write " + diagram.toStdString() + ": ", 0) == 0, failure->message.c_str());
 }
 
-// A paused run publishes the step it stands at again once the window asks about another passenger, and only then; a new run
-// starts without the passenger.
+// A paused run publishes the step it stands at again once the window asks about other passengers, and only then; the snapshot
+// has each of them in the order asked, and a new run starts without them.
 void TestSimulationWorker::pausedRunRepublishesForAnotherPassenger() {
 	QTemporaryDir output;
 	initial_variables.OutputMainFolder = output.path().toStdString();
 	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
 	simulation.takeSimulationSnapshot();
-	simulation.republishForWatchedPassenger(0);
+	simulation.republishForWatchedPassengers(0);
 	QVERIFY2(!simulation.takeSimulationSnapshot(), "no passenger asked about: nothing published");
-	simulation.watchPassenger("p1");
-	simulation.republishForWatchedPassenger(-1);
+	simulation.watchPassengers({"p2", "p1"});
+	simulation.republishForWatchedPassengers(-1);
 	QVERIFY2(!simulation.takeSimulationSnapshot(), "before the first step: nothing published");
-	simulation.republishForWatchedPassenger(3);
+	simulation.republishForWatchedPassengers(3);
 	const auto snapshot = simulation.takeSimulationSnapshot();
-	QVERIFY2(snapshot, "another passenger: the step is published again");
+	QVERIFY2(snapshot, "other passengers: the step is published again");
 	QCOMPARE(snapshot->timestep, 3);
-	QCOMPARE(snapshot->watchedPassenger.id, std::string("p1"));
-	simulation.republishForWatchedPassenger(3);
-	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passenger: published once");
-	simulation.watchPassenger("p1");
-	simulation.republishForWatchedPassenger(3);
-	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passenger again: nothing published");
+	QCOMPARE(snapshot->watchedPassengers.size(), std::size_t(2));
+	QCOMPARE(snapshot->watchedPassengers[0].id, std::string("p2"));
+	QCOMPARE(snapshot->watchedPassengers[1].id, std::string("p1"));
+	QVERIFY2(snapshot->watchedPassengers[0].where == PassengerWhere::Unknown, "a passenger that the run does not have");
+	simulation.republishForWatchedPassengers(3);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passengers: published once");
+	simulation.watchPassengers({"p2", "p1"});
+	simulation.republishForWatchedPassengers(3);
+	QVERIFY2(!simulation.takeSimulationSnapshot(), "the same passengers again: nothing published");
 	QVERIFY(!hasErrors(simulation.prepareScene(m_scene)));
-	QVERIFY2(simulation.watchedPassenger().empty(), "a new run: no passenger asked about");
+	QVERIFY2(simulation.watchedPassengers().empty(), "a new run: no passenger asked about");
 }
 
 // A run without a passenger history removes the PassengerEvents.txt that an earlier run left in the folder; a run with one keeps

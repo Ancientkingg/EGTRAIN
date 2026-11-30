@@ -104,7 +104,7 @@ GuiTrainState trainIdentity(int index, const Train& train) {
 }
 } // namespace
 
-GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::string& watchedPassenger) {
+GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::vector<std::string>& watchedPassengers) {
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = step;
 	snapshot.totalTimesteps = run.settings.times;
@@ -283,19 +283,21 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 	if (!run.passengers.empty())
 		snapshot.stationCalls = latestStationCalls(run, step);
 
-	if (!watchedPassenger.empty()) {
-		snapshot.watchedPassenger.id = watchedPassenger;
-		const Passenger* passenger = passengerOf(watchedPassenger);
-		const std::vector<PassengerEvent> events = passenger != nullptr
-			? run.passengerHistory.eventsOf(passenger->ListIndex, step + run.settings.startingSimulationTime)
-			: std::vector<PassengerEvent>();
-		if (!events.empty()) {
-			std::vector<std::string> trainNames;
-			trainNames.reserve(static_cast<std::size_t>(run.numTrains));
-			for (int n = 0; n < run.numTrains; ++n)
-				trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
-			for (const PassengerEvent& event : events)
-				snapshot.watchedPassenger.events.push_back(run.passengerHistory.view(event, trainNames));
+	if (!watchedPassengers.empty()) {
+		std::vector<std::string> trainNames;
+		trainNames.reserve(static_cast<std::size_t>(run.numTrains));
+		for (int n = 0; n < run.numTrains; ++n)
+			trainNames.push_back(run.trains[static_cast<std::size_t>(n)].trainDescription);
+		const int clock = step + run.settings.startingSimulationTime;
+		snapshot.watchedPassengers.reserve(watchedPassengers.size());
+		for (const std::string& id : watchedPassengers) {
+			const Passenger* passenger = passengerOf(id);
+			if (passenger != nullptr) {
+				snapshot.watchedPassengers.push_back(monitoredPassenger(run, *passenger, clock, trainNames));
+			} else {
+				snapshot.watchedPassengers.emplace_back();
+				snapshot.watchedPassengers.back().id = id;
+			}
 		}
 	}
 
@@ -324,9 +326,15 @@ const SimulationRun& DispatchController::run() const {
 std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& scene,
 	const std::string& selectedScenarioId, const SceneRunSelection& selectedOccurrences) {
 	using DetailClock = std::chrono::steady_clock;
-	// A new run starts without a passenger that the window asked about.
-	watchPassenger({});
+	// A new run starts without a passenger that the window asked about, and without a search.
+	watchPassengers({});
 	watchChanged_ = false;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		searchQuery_.reset();
+		searchDone_.reset();
+		searchWaiting_ = false;
+	}
 	const char* detailGate = std::getenv("QEGTRAIN_STARTUP_NATIVE_DETAIL");
 	const char* timingGate = std::getenv("QEGTRAIN_STARTUP_TIMING");
 	const bool detailEnabled = detailGate && std::strcmp(detailGate, "1") == 0
@@ -603,24 +611,58 @@ void DispatchController::stopLive() {
 	live_.reset();
 }
 
-void DispatchController::watchPassenger(const std::string& id) {
+void DispatchController::watchPassengers(const std::vector<std::string>& ids) {
 	const std::lock_guard<std::mutex> lock(watchMutex_);
-	if (watchedPassenger_ != id)
+	if (watchedPassengers_ != ids)
 		watchChanged_ = true;
-	watchedPassenger_ = id;
+	watchedPassengers_ = ids;
 }
 
-void DispatchController::republishForWatchedPassenger(int step) {
+void DispatchController::republishForWatchedPassengers(int step) {
 	if (step < 0 || !snapshotsEnabled_ || !watchChanged_.exchange(false))
 		return;
 	// Only the window gets it: the live stream and the replay already have this step.
-	if (snapshotMailbox_.publish(std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassenger()))))
+	if (snapshotMailbox_.publish(std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassengers()))))
 		emit snapshotAvailable();
 }
 
-std::string DispatchController::watchedPassenger() const {
+std::vector<std::string> DispatchController::watchedPassengers() const {
 	const std::lock_guard<std::mutex> lock(watchMutex_);
-	return watchedPassenger_;
+	return watchedPassengers_;
+}
+
+void DispatchController::requestPassengerSearch(const PassengerQuery& query, int request) {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	searchQuery_ = query;
+	searchRequest_ = request;
+	searchWaiting_ = true;
+}
+
+std::optional<PassengerSearchResult> DispatchController::takePassengerSearch() {
+	const std::lock_guard<std::mutex> lock(watchMutex_);
+	return std::exchange(searchDone_, std::nullopt);
+}
+
+void DispatchController::answerPassengerSearch() {
+	if (!searchWaiting_.exchange(false))
+		return;
+	PassengerQuery query;
+	int request = 0;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		if (!searchQuery_)
+			return;
+		query = *searchQuery_;
+		request = searchRequest_;
+		searchQuery_.reset();
+	}
+	PassengerSearchResult result = findPassengers(run(), query);
+	result.request = request;
+	{
+		const std::lock_guard<std::mutex> lock(watchMutex_);
+		searchDone_ = std::move(result);
+	}
+	emit passengerSearchReady();
 }
 
 std::string DispatchController::liveEndpoint() const {
@@ -639,7 +681,7 @@ void DispatchController::publishSimulationSnapshot(int step) {
 	{
 		QEGTRAIN_PROFILE_SCOPE("worker/playback_step/snapshot_build_publish/build_gui_snapshot", "worker",
 			"worker/playback_step/snapshot_build_publish");
-		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassenger()));
+		snapshot = std::make_shared<const GuiSimulationSnapshot>(buildGuiSimulationSnapshot(run(), step, watchedPassengers()));
 	}
 	if (liveDue)
 		publishLiveState(*live_, snapshot);
@@ -733,12 +775,14 @@ void DispatchController::Train_Simulation_Mixed_Signalling_With_Passengers() {
 
 	RunControl& control = *runControl_;
 	// The commands of live clients are passed to the control at the top of each step and while a pause waits. A paused run also
-	// sends the window the step it stands at again when the window asks about another passenger, so that its details show.
+	// sends the window the step it stands at again when the window asks about other passengers, so that their details show. A
+	// search of the passengers that the window asked for is done here too, between two steps.
 	const std::function<void()> fetchCommands = [this, &control, &lastStep] {
 		if (live_ && live_->commands)
 			takeLiveCommands(*live_, control, lastStep + 1);
+		answerPassengerSearch();
 		if (control.isPauseRequested())
-			republishForWatchedPassenger(lastStep);
+			republishForWatchedPassengers(lastStep);
 	};
 	byHandMeasures_.open();
 	for (int t = 0; t < settings.times; t++) {

@@ -981,6 +981,18 @@ egtrain_add_test(test_passengerhistory SIMULATION_HEADERS
 	LIBS egtrain_sim
 	LABELS unit)
 
+egtrain_add_test(test_passengermonitor SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengermonitor.cpp
+	LIBS egtrain_dispatch
+	LABELS unit)
+
+egtrain_add_test(test_passengermonitordock SIMULATION_HEADERS
+	SOURCES
+		${SRC_DIR}/tests/test_passengermonitordock.cpp
+		${SRC_DIR}/app/PassengerMonitorDock.cpp
+	LIBS egtrain_widgets egtrain_sim Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_stopdwell SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_stopdwell.cpp
 	LIBS egtrain_sim

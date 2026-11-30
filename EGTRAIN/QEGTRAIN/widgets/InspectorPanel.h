@@ -120,12 +120,16 @@ public:
 	/// Shows or hides the button "Cancel service..." under the form of a train. A reason that is not empty disables the button
 	/// and is its tooltip. Closing the form hides it.
 	void showCancelServiceAction(bool shown, const QString& blocked);
+	/// Shows or hides the button "Passengers on board..." under the form of a train. Closing the form hides it.
+	void showPassengersOnBoardAction(bool shown);
 
 Q_SIGNALS:
 	/// The button that adds an incident was clicked.
 	void incidentRequested();
 	/// The button "Cancel service..." was clicked.
 	void cancelServiceRequested();
+	/// The button "Passengers on board..." was clicked.
+	void passengersOnBoardRequested();
 
 public slots:
 	/// Hides every form, forgets the selection, removes the passenger information and the highlight. The dock itself stays
@@ -210,6 +214,7 @@ private:
 	QLineEdit* m_trainWagonsText = nullptr;
 	QPushButton* m_incidentButton = nullptr;
 	QPushButton* m_cancelServiceButton = nullptr;
+	QPushButton* m_passengersOnBoardButton = nullptr;
 
 	// What is selected. A station of a run is known by its node and track, or by its name when the overlay has no node. A
 	// station of the preview is known by its id.

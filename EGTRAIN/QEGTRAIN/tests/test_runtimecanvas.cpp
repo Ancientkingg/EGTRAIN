@@ -36,6 +36,7 @@
 #include <QEventLoop>
 #include <QFontMetricsF>
 #include <QGraphicsPixmapItem>
+#include <QGraphicsPathItem>
 #include <QGraphicsScene>
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
@@ -816,6 +817,7 @@ private slots:
 	void stationCalloutShortensSubtitleThatIsTooWide();
 	void stationCalloutPlacesBelowAtTopOfView();
 	void stationCalloutStaysInSceneIndex();
+	void passengerMarkRingsTheFigureOrItsPlatform();
 	void stationCalloutListsTwentyDestinationsAndScrolls();
 	void trainGlidesAlongBentLine();
 	void trainRunsOverCrossover();
@@ -2013,6 +2015,8 @@ void TestRuntimeCanvas::stationCalloutPlacesBelowAtTopOfView() {
 	snapshot.timestep = 10;
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	std::string listed;
+	presenter.setStationPassengerList([&listed](const std::string& station) { listed = station; });
 	presenter.openStationCallout("B", &snapshot);
 	StationCalloutItem* const card = presenter.stationCallout("B");
 	QVERIFY(card);
@@ -2074,6 +2078,8 @@ void TestRuntimeCanvas::stationCalloutStaysInSceneIndex() {
 	snapshot.timestep = 10;
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	std::string listed;
+	presenter.setStationPassengerList([&listed](const std::string& station) { listed = station; });
 	presenter.openStationCallout("B", &snapshot);
 	StationCalloutItem* const card = presenter.stationCallout("B");
 	QVERIFY(card);
@@ -2115,17 +2121,84 @@ void TestRuntimeCanvas::stationCalloutStaysInSceneIndex() {
 	placeAt(350);
 	QVERIFY(!card->below());
 	checkIndexed("zoomed");
-	// the × still closes it and the card still takes a click, through the transform
+	// "List passengers" lists the passengers of the station, and the × still closes the card: the card takes a click through
+	// the transform. The link shows with the destinations of those who wait.
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1"})};
+	snapshot.platforms[0].destinations = {{"A", 1}};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	placeAt(350);
+	const QPointF origin = f.view.mapFromScene(card->pos());
+	QVERIFY(!card->listRect().isEmpty());
+	QGraphicsSceneMouseEvent list(QEvent::GraphicsSceneMousePress);
+	list.setButton(Qt::LeftButton);
+	list.setButtons(Qt::LeftButton);
+	list.setScenePos(f.view.mapToScene((origin + card->listRect().center()).toPoint()));
+	list.setWidget(f.view.viewport());
+	list.setScreenPos(f.view.viewport()->mapToGlobal((origin + card->listRect().center()).toPoint()));
+	f.scene.mousePressEvent(&list);
+	QCOMPARE(listed, std::string("B"));
+	QVERIFY(presenter.stationCallout("B"));
 	QGraphicsSceneMouseEvent press(QEvent::GraphicsSceneMousePress);
 	press.setButton(Qt::LeftButton);
 	press.setButtons(Qt::LeftButton);
-	const QPointF origin = f.view.mapFromScene(card->pos());
 	press.setScenePos(f.view.mapToScene((origin + card->closeRect().center()).toPoint()));
 	press.setWidget(f.view.viewport());
 	// the scene hands the press to the item under the screen position of the event
 	press.setScreenPos(f.view.viewport()->mapToGlobal((origin + card->closeRect().center()).toPoint()));
 	f.scene.mousePressEvent(&press);
 	QVERIFY(!presenter.stationCallout("B"));
+}
+
+// The mark of a followed passenger rings its figure while the figures show, else the bar of its platform, follows the view, and
+// goes with an empty ID, an unknown station and the passenger layer off.
+void TestRuntimeCanvas::passengerMarkRingsTheFigureOrItsPlatform() {
+	RunFixture f;
+	NetworkPresenter& presenter = f.presenter;
+	f.source->passengers = true;
+	presenter.showRuntime(f.model);
+	PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
+	GuiSimulationSnapshot snapshot;
+	snapshot.timestep = 10;
+	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2"})};
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	PresenterAccess::setStationNearLook(presenter, true);
+	zoomToFigures(f, 24.0);
+	QVERIFY(platform->passengerIcons.size() == 2 && platform->passengerIcons[1]->isVisible());
+
+	const std::optional<QPointF> onFigure = presenter.markPassenger("p2", platform->stationId, platform->platformId);
+	QVERIFY(onFigure);
+	const QGraphicsPathItem* ring = presenter.passengerMark();
+	QVERIFY(ring && ring->isVisible());
+	const QRectF figure = platform->passengerIcons[1]->sceneBoundingRect();
+	QVERIFY(ring->sceneBoundingRect().contains(figure));
+	QVERIFY(!ring->sceneBoundingRect().contains(platform->passengerIcons[0]->sceneBoundingRect()));
+	QVERIFY(std::abs(onFigure->x() - figure.center().x()) < figure.width());
+
+	// zoomed out the figures go, and the ring takes the bar of the platform
+	zoomToFigures(f, 4.0);
+	QVERIFY(!platform->passengerIcons[1]->isVisible());
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	QVERIFY(ring->sceneBoundingRect().contains(platform->sceneBoundingRect()));
+
+	// the ring goes and comes back with the passenger layer, without another mark
+	presenter.setPassengerLayerVisible(false);
+	QVERIFY(!ring->isVisible());
+	QVERIFY(!presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	presenter.setPassengerLayerVisible(true);
+	QVERIFY(ring->isVisible());
+	QVERIFY(!presenter.markPassenger("p2", "nowhere", "P9"));
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	QVERIFY(!presenter.markPassenger({}, {}, {}));
+	QVERIFY(!ring->isVisible());
+
+	// A cleared canvas forgets the passenger: the next canvas, a run or the track preview, has no ring until it is asked for.
+	QVERIFY(presenter.markPassenger("p2", platform->stationId, platform->platformId));
+	presenter.clear();
+	QVERIFY(!presenter.passengerMark());
+	presenter.showRuntime(f.model);
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	presenter.updateViewOverlays([](const StationOverlayItem*) { return false; }, nullptr);
+	QVERIFY(!presenter.passengerMark());
 }
 
 // A station with 20 destinations lists every one of them, largest first. When the full card is taller than the view

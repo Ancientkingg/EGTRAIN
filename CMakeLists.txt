@@ -215,6 +215,7 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/builders/InfrastructureBuilder.cpp
     ${SRC_DIR}/simulation/PassengerFlow.cpp
     ${SRC_DIR}/simulation/PassengerHistory.cpp
+    ${SRC_DIR}/simulation/PassengerMonitor.cpp
     ${SRC_DIR}/simulation/PassengerResults.cpp
     ${SRC_DIR}/simulation/PassengerJourneys.cpp
     ${SRC_DIR}/simulation/PassengerRouting.cpp
@@ -484,6 +485,7 @@ set(EGTRAIN_SOURCES
     ${SRC_DIR}/app/GuardedApplication.cpp
     ${SRC_DIR}/app/MainWindow.cpp
     ${SRC_DIR}/app/EditorDocks.cpp
+    ${SRC_DIR}/app/PassengerMonitorDock.cpp
     ${SRC_DIR}/app/ResultViews.cpp
     ${SRC_DIR}/app/RunController.cpp
     ${SRC_DIR}/app/RunResultsDock.cpp
@@ -511,6 +513,7 @@ set(EGTRAIN_HEADERS
     ${SRC_DIR}/app/GuardedApplication.h
     ${SRC_DIR}/app/MainWindow.h
     ${SRC_DIR}/app/MainWindowTestHooks.h
+    ${SRC_DIR}/app/PassengerMonitorDock.h
     ${SRC_DIR}/app/ResultViews.h
     ${SRC_DIR}/app/RunController.h
     ${SRC_DIR}/app/RunResultsDock.h
