@@ -442,8 +442,10 @@ failures. It adds a following mode.
   that train as its target, not 0. For a train end authority that does not meet
   these conditions the target is 0, as at level 3, except for a coupled train,
   which keeps following its leader until the routes split. While a train crosses
-  a diverging switch, the switch is a stop target for every train except one on
-  the same section with the same next section as that train. A train that is
+  a diverging switch, the switch is a stop target for every train except one
+  whose route runs over the same switch section to the same next section as
+  that train, whether it is already on the switch section or still approaching
+  it. A train that is
   faster than the train ahead keeps its braking distance to the point where the
   train ahead would stop. It couples when its speed differs by less than the
   speed tolerance (`virtual_coupling_speed_tolerance_ms`, 0.278 m/s by default)
@@ -451,7 +453,7 @@ failures. It adds a following mode.
   (`virtual_coupling_distance_m`, 30 m by default) of the authority. The
   authority that a leader reports is its tail minus the authority margin,
   delayed by one step. On the `line` fixture the follower couples while both
-  run with the leader at 54, 72, 90 and 104 km/h. With the leader at 108 km/h
+  run with the leader at 54, 72 and 90 km/h. With the leader at 108 km/h
   or faster the follower stays about 80 m behind it and couples only once the
   leader stands; with a coupling distance of 60 m it couples while both run
   (`characterization_virtual_coupling`).

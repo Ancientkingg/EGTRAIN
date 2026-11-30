@@ -61,7 +61,7 @@ Run the case to its end and choose **Diagrams > Train paths...**. In the dialog 
 
 **Compare passengers** uses the same baseline. It needs only that the baseline and the run both have passengers.
 
-Any edit of the case clears the baseline, so build the scenario before you run the baseline. The tooltip of **Compare delays** and the line above the buttons say what is missing ([Compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
+Any edit of the case clears the baseline, so build the scenario before you run the baseline. The tooltip of **Compare delays** says what is missing ([Compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
 
 ## What should I attach to a bug report?
 

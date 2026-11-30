@@ -93,7 +93,7 @@ The other entries are listed in [View a graph of a run](how-to.md#view-a-graph-o
 
 ## 7. Export one CSV and one PNG
 
-1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**. When dwell control is on in **Case Settings**, it has the two more columns of the table, **Dwell won (s)** and **Dwell added (s)**.
+1. In the dock **Run Results**, click **Export CSV...**. The dialog **Export Data** suggests the name `run_summary.csv`. Choose a folder of your own and save. The file has one row for each train and the row **Network total**. When dwell control is on in **Case Settings**, the table has two more columns, **Dwell won (s)** and **Dwell added (s)**, and the file has them as `Dwell won[s]` and `Dwell added[s]`.
 2. Click **Export PNG...**. The dialog **Export Table** suggests `run_summary.png`. Save it. The picture shows the whole table, with every row and column, also those the dock has to scroll to.
 
 Each chart window and the window **Timetable** have **CSV...** and **PNG...** in their panel, for the data and the picture of that window. **Delay analysis**, **Capacity**, **Capacity by area** and **Passenger comparison** have only **CSV...**. Every export writes a second file with the same name plus `.provenance.json`, which records the run that produced it. Keep the two files together.

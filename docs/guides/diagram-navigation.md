@@ -40,10 +40,11 @@ same reference-route distance axis, but show different data:
   load** chosen under **Display**, for a run with passengers, it draws each
   stretch of a train between two stops in a colour for its passengers on board
   against its capacity, thicker above the crowding threshold of the case. The
-  header then reads Passenger load. The tooltip of a stretch gives the stations,
-  the load, such as `Load: 412 / 600 (69%)`, with `, crowded` or `, full` when it
-  applies, the passengers left behind, and at a stop the passengers who boarded
-  and alighted. The CSV is `train_load.csv`, with a row for each stretch, and the
+  window is then titled Passenger load; the header still names the run and the
+  reference route. The tooltip of a stretch gives the stations, the load, such as
+  `Load: 412 / 600 (69%)`, with `, crowded` or `, full` when it applies, and the
+  passengers left behind. Click the stretch to read in **Selected** also how many
+  passengers boarded and alighted at the stop where it starts. The CSV is `train_load.csv`, with a row for each stretch, and the
   picture `train_load.png`. The choice is disabled for a run without
   passengers.
 

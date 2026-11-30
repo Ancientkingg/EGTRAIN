@@ -178,8 +178,9 @@ default) is the longest wait, and **Fewest transferring passengers** (1 to 10000
 5 by default) is the fewest passengers for whom a train waits. Both fields are
 enabled only while holding is on. Each hold is a measure: the dock **Run Results**
 lists it under **Measures**, and a held train shows "Holding for" the train it waits
-for, with the number of transferring passengers, in the inspector and the toolbar
-status of **Follow**.
+for, with the number of transferring passengers, such as `Holding for Q1-1 (5
+transferring passengers)`, in the inspector and in the follow status at the right
+of the status bar.
 
 The group **Dwell control**, with the check box **Shorten or extend dwells to keep
 headways even**, shortens the dwell of a train that arrives more than **Late
@@ -267,7 +268,7 @@ shows the slices that it will create, with their start, end and number of passen
 the totals, and the station names that it does not know, with the rows and passengers
 that it skips for each. Accepting replaces all demand slices of the case in one undo
 step. A file that would create no slice is refused, so an import never only deletes the
-demand. After an export, a line below the matrix says when the file leaves out slices
+demand. After an export, the message line at the top of the tab says when the file leaves out slices
 without passengers or counts for stations that are not in the case, or rounds a slice
 time to whole seconds.
 
@@ -315,7 +316,8 @@ as double switches, because the text files cannot hold them. It also warns
 about a service without an entry time: the legacy files cannot start its train
 at its first stop, so they give it the planned departure of that stop as its
 entry time at the start of its route. It warns when a simulation setting that the original program
-does not know has a value other than its default: the original program ignores
+does not know has a value other than its default, or when the case sets one of
+the four dwell model keys at all: the original program ignores
 it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import
 reads it back. A track closure goes to `Incidents.txt` as signal failures of its
 plain sections, without its switch sections; speed restrictions and measures are

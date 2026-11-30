@@ -65,6 +65,8 @@ occurrence of the first service completely at 0 s. Choose the service in
 service completely, so that a train that has not entered does not enter and a
 train that runs ends its run at its next stop. A station lets the train run to it
 as timetabled; its passengers alight there and the train leaves the network.
+A train that has not entered and would start at that station does not enter,
+and a train that has already left it ends its run at its next stop.
 Passengers who waited for the train at later stops plan again.
 
 During a run you can also cancel a train by hand: right-click it and choose

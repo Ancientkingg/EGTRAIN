@@ -62,17 +62,27 @@ of `scene.json`, and the legacy import reads that file.
 ### Simulation settings
 
 Every key of `simulation_settings` is optional. A key that is absent keeps its
-default, and the writer leaves a key out while it has its default. A value out
-of range is an error with the code in the last column. All of these keys are
-part of schema version 1.
+default. Validation reports a value out of range when the case loads, with the
+code in the last column. All of these keys are part of schema version 1.
+
+The writer leaves most keys out while they have their default. The exceptions:
+
+- `duration_seconds`, `buffer_time_seconds` and `recovery_time_percent` are
+  written whenever the case has them, also as 0;
+- `connection_hold_max_s` and `connection_hold_min_passengers` are written, with
+  their values, only while `connection_holding` is `true`, and left out while it
+  is `false`, whatever their values;
+- the four dwell model keys (`passenger_dwell_coefficients` and the three
+  crowding thresholds) are written whenever the case sets them, also when the
+  value equals the default.
 
 | Key | Type and range | Default | Meaning | Error code |
 | --- | --- | --- | --- | --- |
-| `duration_seconds` | number, 1 or more | none | length of the run in seconds; a run needs it | `scene.native.time.duration` |
-| `buffer_time_seconds` | number, 0 or more | 0 s | buffer time in seconds, rounded to a whole second | `scene.native.settings.buffer` |
-| `recovery_time_percent` | number, 0 or more | 0 % | recovery time in percent, rounded to a whole number | `scene.native.settings.recovery` |
-| `passenger_max_transfers` | integer, 0 to 10 | 2 | most transfers of a live journey, counted over the whole journey; a passenger who plans again on the way counts the trains already ridden, and may always take one more train | |
-| `passenger_walking_seconds_per_platform` | integer, 0 to 600 | 30 s | walking time at a transfer for each platform number of difference; no walk on the same platform or when a platform number is unknown | |
+| `duration_seconds` | number above 0; a run needs a value from 1 to 2147483647 s | none | length of the run in seconds | `scene.duration.invalid`; `scene.duration.missing` when it is absent and you run; `scene.native.time.duration` when a run starts with a value outside the run range |
+| `buffer_time_seconds` | number, 0 or more | 0 s | buffer time in seconds, rounded to a whole second | `scene.buffer.invalid` |
+| `recovery_time_percent` | number, 0 or more | 0 % | recovery time in percent, rounded to a whole number | `scene.recovery.invalid` |
+| `passenger_max_transfers` | integer, 0 to 10 | 2 | most transfers of a live journey, counted over the whole journey; a passenger who plans again on the way counts the trains already ridden, and may always take one more train | `scene.passenger.transfers.invalid` |
+| `passenger_walking_seconds_per_platform` | integer, 0 to 600 | 30 s | walking time at a transfer for each platform number of difference; no walk on the same platform or when a platform number is unknown | `scene.passenger.walking.invalid` |
 | `passenger_late_threshold_seconds` | integer, 0 to 3600 | 300 s | delay up to which passengers plan on the planned times of a train; a later train, or one under a speed cap, is planned on predicted times | `scene.passenger.late_threshold.invalid` |
 | `passenger_no_route_wait_seconds` | integer, 0 to 86400 | 3600 s | how long a passenger with no train to its destination waits before it leaves the network; 0 leaves at once | `scene.passenger.no_route_wait.invalid` |
 | `passenger_demand_arrivals` | `"even"` or `"random"` | `"even"` | how the passengers of a demand slice appear: evenly over the slice, or at independent random times drawn with the seed of the run | `scene.passenger.demand_arrivals.invalid` |
@@ -91,10 +101,10 @@ part of schema version 1.
 | `passenger_walking_weight` | number, 0 to 10 | 1 | weight of a second of walking between platforms | `scene.passenger.route_weight.invalid` |
 | `passenger_transfer_penalty_seconds` | number, 0 to 3600 | 0 s | cost in seconds of each train after the first | `scene.passenger.transfer_penalty.invalid` |
 | `passenger_crowding_weight` | number, 1 to 10 | 1 | factor on the in-vehicle weight on a crowded train | `scene.passenger.crowding_weight.invalid` |
-| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[7, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | |
-| `passenger_platform_crowding_threshold` | number, 0 to 1 | 0.65 | platform occupancy rate above which the platform is crowded | |
-| `passenger_onboard_crowding_threshold` | number, 0 to 1 | 0.7 | on-board occupancy rate above which the train is crowded | |
-| `passenger_car_boarding_threshold` | integer, 0 or more | 15 | boarding passengers per car above which the car is crowded | |
+| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[7, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | `scene.passenger.dwell.coefficients.invalid` |
+| `passenger_platform_crowding_threshold` | number, 0 to 1 | 0.65 | platform occupancy rate above which the platform is crowded | `scene.passenger.dwell.threshold.invalid` |
+| `passenger_onboard_crowding_threshold` | number, 0 to 1 | 0.7 | on-board occupancy rate above which the train is crowded | `scene.passenger.dwell.threshold.invalid` |
+| `passenger_car_boarding_threshold` | integer, 0 or more | 15 | boarding passengers per car above which the car is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `virtual_coupling_distance_m` | number, 1 to 500 | 30 m | distance to the end of authority of the train ahead within which a train couples at level 4, and the lead beyond which a coupled train leaves the following mode | `scene.virtual_coupling.distance.invalid` |
 | `virtual_coupling_speed_tolerance_ms` | number, 0.01 to 10 | 0.278 m/s | difference in speed below which a train couples | `scene.virtual_coupling.speed_tolerance.invalid` |
 | `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head | `scene.authority.margin.invalid` |
@@ -122,9 +132,8 @@ there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
 count.
 
-Dwell control. When a train comes to a stand at a stop, and once more in the
-step before its planned departure, dwell control compares its departure with a
-target: the latest departure of another train of the same route from that
+Dwell control. When a train comes to a stand at a stop, dwell control compares
+its departure with a target: the latest departure of another train of the same route from that
 station plus `dwell_control_headway_fraction` times the planned headway between
 the two trains. A train that would leave before the target is held until it,
 for at most `dwell_control_max_hold_s` after the model dwell. A train that
@@ -132,7 +141,10 @@ arrived more than `dwell_control_late_threshold_s` late, not counting its holds
 at earlier stops, may leave after `dwell_control_min_s` or its planned dwell,
 whichever is longer, when that is not before the target. The passengers who
 cannot board in the shorter dwell are left behind and plan again. Holding wins
-over shortening. Dwell control does not act at the last stop of a train or at
+over shortening. A train that dwell control did not change on arrival is
+checked once more in the last step of its dwell, the step before it would
+leave, because the train ahead may have left in the meantime; that second check
+can only hold the train, not shorten its dwell. Dwell control does not act at the last stop of a train or at
 the stop where its run ends. A run where dwell control acted counts as a run
 with measures for the [delay baseline](delay-analysis.md#delay-comparison-against-a-baseline).
 
@@ -160,7 +172,8 @@ not set them. Keep a copy of a case before you save it with an older release.
 
 The legacy export writes the base time and all simulation settings to
 `EGTRAINInitialParameters.json`. When a setting that the original program does
-not know has a value other than its default, the export warns
+not know has a value other than its default, or when the case sets one of the
+four dwell model keys at all, also to its default value, the export warns
 (`scene.export.compatibility`) that the original program ignores it and uses its
 built-in values; an import reads the settings back.
 
@@ -519,8 +532,9 @@ The occurrence must be inside the service's configured repeat range. Signal
 failures accept only the legacy target/start/end fields.
 
 A `track_closure` closes track and a `speed_restriction` limits the speed on
-it, both from `start_seconds` to `end_seconds`; the end is required and must be
-after the start. Instead of `target`, a track incident names its track in one
+it from `start_seconds` to `end_seconds`; the end is required and must be after
+the start. A closure still holds in the step at `end_seconds`, as a signal
+failure does; a restriction ends before that step. Instead of `target`, a track incident names its track in one
 of two ways:
 
 - `sections`: a non-empty array of section references (canonical block ids,
@@ -577,7 +591,9 @@ occurrence. Without `from_station` the service is cancelled completely: a train
 that has not entered does not enter, and a train that runs ends its run at its
 next stop. With `from_station`, a stop of the service (`scene.measure.station`),
 the train runs to that station as timetabled, lets its passengers alight and
-leaves the network there. Measure ids are unique (`scene.id.duplicate`), and an
+leaves the network there. When that station is the first stop of a train that
+has not entered, the train does not enter; when a running train has already
+left that station, it ends its run at its next stop. Measure ids are unique (`scene.id.duplicate`), and an
 unknown service is `scene.ref.unresolved`.
 
 ```json
@@ -695,17 +711,21 @@ slowed, and takes the new route only when it reaches the destination more than
 60 s earlier on the predicted times; a passenger on board then alights at a stop
 where an earlier train with room calls. A passenger with a plan who waits on a
 platform where another train stands that reaches the destination without a
-change no later than the plan boards that train if it has room. A journey with
+change no later than the plan boards that train if it has room. With route
+choice weights that are not all at their defaults, these two comparisons use the
+generalised cost instead of the arrival: the new route must cost more than 60 s
+less, and the standing train no more than the plan. A journey with
 legs follows them until one cannot be taken, or until a late train makes another
 route earlier in the same way, and is then planned the same way. A passenger who
 plans again keeps the delay measured against its first plan.
 
 A passenger for whom no train reaches the destination waits at the station for
 up to `passenger_no_route_wait_seconds`, on the platform of the next train that
-calls there on its way to the destination, or on the first platform of the
-station. It plans again when the predicted times of a train change, when an
-incident starts or ends, when a measure is applied and when a train comes to a
-stand at its platform. A passenger that is still without a route at the end of
+calls there on its way to the destination, else on the platform of the last
+such train that called there, else on the first platform of the station. It
+plans again when the predicted times of a train change, when an incident starts
+or ends, when a measure or breakdown ends the run of a train early, and when a
+train comes to a stand at any platform of its station. A passenger that is still without a route at the end of
 the wait leaves the network at that station, and its journey ends with the
 outcome `no_route`. The wait counts as waiting time. A journey that comes from
 a legacy route-choice file without a row for it has an empty `legs` array and
@@ -758,9 +778,9 @@ Guingamp,Paimpol,08:00:00,09:00:00,40
 from 0 to 86400. A `period` gives `end` as `start` plus the period. Rows with
 the same start and end form one slice, and rows of one slice with the same
 origin and destination are added together. A row with a count of 0 is skipped.
-Overlapping periods, a station joined to itself, bad times, a negative or
-fractional count and a total above the limit are errors with their line
-numbers. A file that would give no slice is refused, so an import never only
+Overlapping periods, a station joined to itself, bad times and a negative or
+fractional count are errors with their line numbers; a total above the limit is
+an error for the whole file. A file that would give no slice is refused, so an import never only
 deletes demand. An import replaces all slices of the case, and the slices get
 the ids `slice-1`, `slice-2` and so on. An export writes station ids and
 `HH:MM:SS` times, and has no row for a slice without passengers.
@@ -1253,8 +1273,10 @@ An incident is concrete input with `id`, `type` and finite non-negative
 `target`; a track closure and a speed restriction name their track with
 `sections`, or with `from_node` and `to_node`, and a speed restriction also has
 `max_speed_kmh` ([scenarios.json](#scenariosjson)). Signal failures and track
-incidents require `end_seconds`; the interval is
-start-inclusive and end-inclusive for compatibility. Legacy full-hold
+incidents require `end_seconds`. A signal failure and a track closure act from
+`start_seconds` up to and including `end_seconds`, for compatibility; a speed
+restriction acts from `start_seconds` up to, but not including, `end_seconds`
+(`[start_seconds, end_seconds)`). Legacy full-hold
 breakdowns also require an end, with `[start_seconds, end_seconds)` semantics.
 A reduced-speed breakdown may omit `end_seconds`, in which case its cap lasts
 until the targeted occurrence reaches its normal route end. A breakdown with
@@ -1271,8 +1293,8 @@ Breakdown-only optional fields are:
   maximum-speed data.
 - `terminate_at_destination`: retain a destination-termination request after
   recovery and report whether the occurrence reached its normal route end.
-- `end_at_station`: `next`, or the id of a station on the service's route, where
-  a matched occurrence that is in the network while the breakdown is active ends
+- `end_at_station`: `next`, or the id of a station where the service stops
+  (`scene.incident.station` for a station it passes), where a matched occurrence that is in the network while the breakdown is active ends
   its run. It cannot be combined with `terminate_at_destination`. A station
   cannot have the id `next`.
 
