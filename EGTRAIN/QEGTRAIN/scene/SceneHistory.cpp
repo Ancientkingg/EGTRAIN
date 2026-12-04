@@ -82,7 +82,9 @@ struct SceneBytes {
 	static std::size_t heap(const ScenePassengerJourney& value) {
 		return texts(value.id, value.activity, value.originStationId, value.destinationStationId) + block(value.legs);
 	}
-	static std::size_t heap(const ScenePassenger& value) { return texts(value.id) + block(value.journeys); }
+	static std::size_t heap(const ScenePassenger& value) {
+		return texts(value.id) + (value.name ? texts(*value.name) : 0) + block(value.journeys);
+	}
 	static std::size_t heap(const ScenePassengerDemandCell& value) {
 		return texts(value.originStationId, value.destinationStationId);
 	}

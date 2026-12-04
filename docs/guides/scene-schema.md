@@ -699,8 +699,8 @@ their average, for a run with passengers.
 
 ## `passengers.json`
 
-This file is optional. Its root key is `passengers`. Each passenger has `id`
-and `journeys`. A journey has `id`, `origin`, `destination`, optional
+This file is optional. Its root key is `passengers`. Each passenger has `id`,
+an optional `name` and `journeys`. A journey has `id`, `origin`, `destination`, optional
 `activity`, required `planned_departure` and `planned_arrival` objects, and a
 `legs` array. Each time-window object uses numeric `start_seconds` and
 `end_seconds`, expressed as absolute seconds from midnight, not seconds from
@@ -714,6 +714,17 @@ selection stages a passenger journey only when all of its legs are selected;
 it never constructs a partial journey. Legacy-import provenance downgrades a
 historical reverse leg to an actionable warning and native staging omits the
 whole affected journey.
+
+A run gives every passenger a name, such as `Marie Le Goff`: a first name and a
+family name from built-in lists, picked by a hash of the passenger ID and the
+seed of the run. The same ID and seed give the same name on every platform, so
+a passenger keeps its name across runs with the same seed. Names are not unique.
+`name` replaces the generated name of a listed passenger; it must not be empty
+and must not hold a tab or a line break (`scene.passenger.name`). A passenger
+without the key gets a generated name, and the passengers of demand slices
+always do. The ID stays the key of a passenger in the result files; the name is
+shown next to it and is the last column of `PassengerJourneys.txt` and
+`PassengerEvents.txt`.
 
 Journey and leg IDs are stable across the scene. A journey with an empty `legs`
 array is live: when the passenger appears on the platform, the run plans the
@@ -993,6 +1004,11 @@ The new `simulation_settings` keys of 1.2.0 are part of schema version 1;
 them. The incident types `track_closure` and `speed_restriction` need no new
 version: older releases refuse an unknown incident type with
 `scene.incident.type` and do not open the case.
+
+The `name` of a passenger came after release 1.2.0 and is part of schema version
+1. Release 1.2.0 and older releases skip it without a message, run the case
+without passenger names, and leave the key out when they save the case, so
+the names set in a case are lost when an older release saves it.
 
 ## Case files
 
@@ -1343,7 +1359,8 @@ rules and the figures are in
 ### Passengers
 
 `passengers.json` is optional. Its root is `passengers`; each passenger has
-`id` and `journeys`. A journey uses `id`, `origin`, `destination`, optional
+`id`, an optional `name` that replaces its generated name, and `journeys`. A
+journey uses `id`, `origin`, `destination`, optional
 `activity`, required `planned_departure` and `planned_arrival` windows, and
 `legs`. Each window contains `start_seconds` and `end_seconds` as absolute
 seconds from midnight. Each leg has `id`, `origin`, `destination`, `service`,
