@@ -3,13 +3,13 @@
 #include "graphics/VisualPolish.h"
 #include "telemetry/TelemetryConsent.h"
 #include "update/UpdateSettings.h"
+#include "widgets/ChoiceComboBox.h"
 #include "widgets/DialogLayout.h"
 #include "widgets/DisplayPath.h"
 #include "widgets/NarrowRowDelegate.h"
 #include "widgets/PlainToolTip.h"
 
 #include <QCheckBox>
-#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -99,7 +99,7 @@ SettingsDialog::SettingsDialog(QSettings& settings, TelemetryConsent& consent, Q
 		settings.value(kAdvancedDetailsKey, false).toBool());
 	auto* marksRow = new QHBoxLayout;
 	auto* marksLabel = new QLabel(QStringLiteral("Station marks"));
-	m_stationMarks = new QComboBox;
+	m_stationMarks = new ChoiceComboBox;
 	m_stationMarks->setObjectName(QStringLiteral("settingsStationMarks"));
 	const StationMarkStyle markStyle = readStationMarkStyle(settings);
 	for (const MarkStyleName& name : kMarkStyles) {

@@ -1,8 +1,8 @@
 #include "widgets/CancelServiceDialog.h"
 
+#include "widgets/ChoiceComboBox.h"
 #include "widgets/DialogLayout.h"
 
-#include <QComboBox>
 #include <QDialogButtonBox>
 #include <QLabel>
 #include <QPushButton>
@@ -24,7 +24,7 @@ CancelServiceDialog::CancelServiceDialog(const QString& trainName, const QString
 	m_fromStationButton = new QRadioButton("From a station on", body);
 	m_fromStationButton->setObjectName("cancelFromStationButton");
 	layout->addWidget(m_fromStationButton);
-	m_stationCombo = new QComboBox(body);
+	m_stationCombo = new ChoiceComboBox(body);
 	m_stationCombo->setObjectName("cancelStationCombo");
 	m_stationCombo->setAccessibleName("Station");
 	for (const QString& station : stopsAhead)
