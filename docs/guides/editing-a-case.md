@@ -93,6 +93,8 @@ removes the selected one. The fields of the selected connection are:
 - **Occurrence offset**: occurrence n of the arriving service continues as
   occurrence n + offset of the other service.
 
+![The dock Services of Paimpol on its tab Connections. Under Rolling stock connections the list holds one row, turn: Guin-Paim-EXPRESS-1 continues as Paim-Guin-EXPRESS-4 at Paimpol, 420 s, with Add and Delete below it. The fields of that connection read Arriving service Guin-Paim-EXPRESS-1-1 (route route6, +10 s), Continues as Paim-Guin-EXPRESS-4-1 (route route11, +4000 s) and At station Paimpol; Own minimum time is unticked, so Minimum time (s) shows 420 dimmed; Part reads None, Occurrences is empty with the hint Every occurrence, and Occurrence offset is 0.](../images/editing-a-case-connections.png)
+
 A split is one arriving train with several leaving trains, and a join several
 arriving trains with one leaving train: give each connection of the group its own
 **Part**, from 1 without gaps. The compositions of the parts, front first, must

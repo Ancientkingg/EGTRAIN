@@ -18,6 +18,22 @@
     },
     {
       "case": "Paimpol",
+      "file": "editing-a-case-connections.png",
+      "height": 750,
+      "state": "Services on Connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "editing-a-case-dwell-model.png",
+      "height": 750,
+      "state": "Case Settings scrolled to the group Dwell model, with the default coefficients and thresholds",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
       "file": "getting-started-main-window.png",
       "height": 750,
       "state": "loaded and not run, whole network in view",
@@ -60,7 +76,7 @@
       "case": "Paimpol",
       "file": "how-to-add-a-service.png",
       "height": 750,
-      "state": "new_service on route6 with stops at Guingamp and Paimpol, Services on Service",
+      "state": "new_service on route6 with stops at Guingamp and Paimpol, Services on its tab Services, on Service with Standby unticked",
       "version": "1.0.0",
       "width": 1200
     },
@@ -68,7 +84,7 @@
       "case": "Paimpol",
       "file": "how-to-add-a-train.png",
       "height": 750,
-      "state": "the express repeated after 3600 s for 2 runs, Services on Run occurrences",
+      "state": "the express repeated after 3600 s for 2 runs, Services on its tab Services, on Run occurrences",
       "version": "1.0.0",
       "width": 1200
     },
@@ -108,7 +124,7 @@
       "case": "Paimpol",
       "file": "how-to-replay-menu.png",
       "height": 750,
-      "state": "replay at 3580 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux_Halte, its context menu open",
+      "state": "replay at 3580 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux, its context menu open",
       "version": "1.0.0",
       "width": 1200
     },
@@ -141,7 +157,7 @@
       "case": "Paimpol",
       "file": "scenarios-speed-restriction.png",
       "height": 750,
-      "state": "replay of Track works at 08:44:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, map key open",
+      "state": "replay of Track works at 08:45:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, map key open",
       "version": "1.0.0",
       "width": 1200
     },
@@ -149,7 +165,7 @@
       "case": "Paimpol",
       "file": "scenarios-track-closure.png",
       "height": 750,
-      "state": "replay of Track works at 08:44:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open",
+      "state": "replay of Track works at 08:45:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open",
       "version": "1.0.0",
       "width": 1200
     },
@@ -173,7 +189,7 @@
       "case": "Minimal line",
       "file": "tutorial-minimal-service.png",
       "height": 750,
-      "state": "the finished case, Services on the timetable of new_service",
+      "state": "the finished case, Services on its tab Services, on the timetable of new_service",
       "version": "1.0.0",
       "width": 1200
     },

@@ -134,6 +134,8 @@ A station can require a longer stop, for example for a crew change: **Minimum dw
 
 Open **Editors > Case Settings** and go to the group **Dwell model**. It has the eight coefficient fields (0 to 1,000,000 each; the tooltip of each names its beta) and the three thresholds: **Platform crowded above (share of capacity)** and **Train crowded above (share of capacity)** take 0 to 1, and **Car crowded above (boarding passengers)** a whole number of 0 or more. A case that sets none of them shows the defaults. An edit writes the coefficients or the threshold to the case, also when the value equals the default, and **Restore defaults** gives every field its default again and removes the keys from the case. Each change is one step of **Edit > Undo** and applies from the next run.
 
+![The dock Case Settings of Paimpol scrolled to the group Dwell model, below the end of the group Dwell control. The defaults are shown: Fixed time of a stop (s) 5.631, Extra time on a crowded platform (s) 0, Time per boarding passenger (s) 0.815, Extra per boarding passenger, crowded platform (s) 0.564, Extra per boarding passenger, crowded car (s) 0.016, Time per alighting passenger (s) 2.012, Alighting speed-up per passenger at a door 0.086, Extra per alighting passenger, crowded train (s) 0.562, Platform crowded above (share of capacity) 0.65, Train crowded above (share of capacity) 0.7 and Car crowded above (boarding passengers) 15, with the button Restore defaults at the bottom of the group.](../images/editing-a-case-dwell-model.png)
+
 In `scene.json` the coefficients and thresholds are four optional keys of `simulation_settings`:
 
 ```json
