@@ -116,6 +116,15 @@ leaders that stop for a breakdown or a dwell at levels 3 and 4 and followers
 that do not couple. `safetyMarginKeepsTheTailTarget` in `test_operationsbuilder`
 checks the targets directly.
 
+The projection uses the braking of the follower, so it is only safe when the
+follower brakes at least as hard as the leader. With the fixed margin or the
+time gap, a coupled follower that brakes weaker than its leader does not stop
+in time when the leader brakes to a stop: in `checkDynamicMargin` a follower at
+0.5 m/s² behind a leader at 0.75 m/s² runs into the leader at its last stop.
+The relative braking margin is the margin for such pairs. The invariant check
+of `test_virtual_coupling` leaves out the fixed margin runs of that check for
+this reason.
+
 A coupled train copies the braking of its leader, so when the leader slows down
 it keeps the gap of the higher speed while the margin shrinks. It then loses
 its coupling for a while and closes up again: `vc-time-gap-level-4` decouples
@@ -186,7 +195,10 @@ the coupling distance (`virtual_coupling_distance_m`, 30 m) and its speed differ
 from that of the train ahead by less than the speed tolerance
 (`virtual_coupling_speed_tolerance_ms`), and both trains have the same next
 section, or the train ahead is on the last section of its route
-(`authorityTarget`). The window shows the notice **Virtually coupled**. A coupled
+(`authorityTarget`). `checkCouplingLimits` in `test_virtual_coupling` runs a
+pair with the defaults, with wide limits (500 m and 10 m/s), with which it
+couples earlier, and with narrow ones (1 m and 0.01 m/s), with which it never
+couples. The window shows the notice **Virtually coupled**. A coupled
 train keeps the margin behind the tail of its leader and follows its speed; when
 the leader brakes, the follower keeps the braking distance to the point where
 the leader would stop.
@@ -208,14 +220,27 @@ follower then keeps the margin behind the standing leader as for any train
 ahead, and may couple again once the leader has left its stop. Before, a train
 stayed coupled to a dwelling leader, and to a leader that had left the network
 until the leader's last ends were gone, and could couple to a leader standing
-at its stop. The cases `vc-service-dwell-level-4` and `vc-end-at-b-level-4`
-check this.
+at its stop. The cases `vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
+`vc-breakdown-end-at-b-level-4` and `vc-follower-ends-at-b-level-4` check
+this.
+
+## Areas of other levels
+
+A known gap remains at a border from level 4 to level 0. A train at level 0
+reports no ends, so the follower is decoupled when the leader's head enters
+level 0, still the margin behind the leader's tail. It then brakes for the
+signal at the border, but its braking distance is longer than the margin, so it
+passes the signal into the block that the leader occupies. Inside a level 0
+block a train does not see the train ahead, so it runs into it. No committed
+scene has such a border on a line where trains couple, and no characterization
+case covers it.
 
 ## Disruptions
 
 A coupled pair meets a disruption through its leader. The cases
 `vc-breakdown-hold-level-4`, `vc-breakdown-slow-level-4` and
-`vc-signal-failure-level-4` in the
+`vc-signal-failure-level-4`, `vc-track-closure-level-4`,
+`vc-speed-restriction-level-4` and `vc-single-track-level-4` in the
 [characterization tests](../development/characterization-tests.md) show the
 behaviour below; the `-level-3` cases are the same runs at level 3.
 
@@ -228,10 +253,27 @@ behaviour below; the `-level-3` cases are the same runs at level 3.
   stays coupled and runs at the capped speed until the cap ends.
 - A signal failure ahead: the failed section is a stop target for every train.
   The leader stops in front of it and the follower stands the margin behind the
-  leader, as for a breakdown, and couples again after the restart.
+  leader, as for a breakdown, and couples again after the restart. A track
+  closure ahead acts the same way.
+- A speed restriction ahead: both trains brake for it, and the follower
+  decouples unintentionally while they slow down. It runs the margin behind the
+  leader through the restriction and couples again when the restriction ends.
+- A single-track section ahead: the leader holds the section and the follower,
+  on the same next section, runs into it coupled (#1546).
 
 At level 3 the follower keeps its braking distance to the leader's tail, so it
 starts braking earlier and stands at the same point later. It never couples.
+
+## Invariants
+
+`VirtualCouplingInvariants` in `tests/characterization` checks every step of
+the runs of `test_virtual_coupling` and of the characterization cases at levels
+3 and 4: no two trains overlap on a section, no train is closer to the tail of
+the train ahead in the same direction than the minimum safety margin
+(`end_of_authority_margin_m`), less the 2 mm stop tolerance, a train in following mode follows a train that is still in the
+network, ahead of it on its route, while its own head is at level 4, and every
+**Virtually coupled** notice ends in a decoupling notice or the end of one of
+the trains.
 
 ## Diverging switches
 

@@ -3,7 +3,8 @@
 
 Defaults to Netherlands at levels 0 and 4. For a supplied scene directory:
   python3 tools/e2e/test_virtual_coupling_completion.py --scene /path/to/Genoa --levels 5 0 4
-The first level is the baseline. Scene files and user settings are left untouched.
+The first level is the baseline. The level 3to4 runs every area at level 3 with --signalling-level-override 3to4.
+Scene files and user settings are left untouched.
 """
 import argparse
 import json
@@ -15,6 +16,9 @@ from pathlib import Path
 
 from headless_scene_smoke import headless_command
 from headless_smoke import ROOT, find_executable, trajectory_end_times
+
+# The levels that --levels accepts: an area level, or 3to4 for level 3 areas run with the override to level 4.
+LEVELS = [str(level) for level in range(6)] + ["3to4"]
 
 
 def completed_trains(timetable: str, trajectories: str, horizon: float) -> set[str]:
@@ -63,8 +67,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--app", type=Path, help="QEGTRAIN executable")
     parser.add_argument("--scene", type=Path, default=ROOT / "EGTRAIN/QEGTRAIN/Scenes/Netherlands")
-    parser.add_argument("--levels", type=int, nargs="+", choices=range(6), default=[0, 4],
-                        help="signalling levels; first is the baseline (default: 0 4)")
+    parser.add_argument("--levels", nargs="+", choices=LEVELS, default=["0", "4"],
+                        help="signalling levels, or 3to4; first is the baseline (default: 0 4)")
+    parser.add_argument("--timeout", type=int, default=25, help="seconds that one run may take (default: 25)")
     args = parser.parse_args()
     if len(args.levels) < 2:
         parser.error("at least two signalling levels are required")
@@ -84,14 +89,16 @@ def main() -> None:
         baseline = None
         failures = []
         for index, level in enumerate(args.levels):
+            override = level == "3to4"
             for area in signalling["signalling_areas"]:
-                area["level"] = level
+                area["level"] = 3 if override else int(level)
             signalling_path.write_text(json.dumps(signalling), encoding="utf-8")
             output = root / f"output-{index}"
-            command, env = headless_command(app, str(copied_scene), str(horizon), output, [])
+            options = ["--signalling-level-override", "3to4"] if override else []
+            command, env = headless_command(app, str(copied_scene), str(horizon), output, options)
             env["QEGTRAIN_E2E_SETTINGS_DIR"] = str(root / f"settings-{index}")
             proc = subprocess.run(command, cwd=app.parent, env=env, stdout=subprocess.PIPE,
-                                  stderr=subprocess.STDOUT, timeout=25)
+                                  stderr=subprocess.STDOUT, timeout=args.timeout)
             if proc.returncode != 0:
                 raise SystemExit(f"FAIL level {level} exited with {proc.returncode}\n"
                                  + proc.stdout.decode("utf-8", errors="replace")[-4000:])
@@ -110,7 +117,7 @@ def main() -> None:
                     failures.append(f"level {level} did not complete baseline trains: {', '.join(missing)}")
         if failures:
             raise SystemExit("FAIL " + "\nFAIL ".join(failures))
-        print(f"PASS all {len(baseline)} baseline trains completed at levels {args.levels}")
+        print(f"PASS all {len(baseline)} baseline trains completed at levels {' '.join(args.levels)}")
 
 
 if __name__ == "__main__":
