@@ -601,6 +601,8 @@ key out. Each connection has:
 }
 ```
 
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. The validator accepts these scene structures, but the native builder still handles individual connections; component-based split and join execution is not yet available.
+
 The train stands on its platform from its arrival as `from_service` to its
 departure as `to_service`, so the platform sections are never free in between.
 It leaves no earlier than its arrival plus the minimum turnaround, and no
@@ -617,11 +619,15 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
 | `scene.connection.station` | error | `station` is not the last stop of `from_service` or not the first stop of `to_service` |
 | `scene.connection.self` | error | `from_service` and `to_service` are the same service with offset 0 |
-| `scene.connection.composition` | error | the two services have different compositions |
+| `scene.connection.composition` | error | a turnaround has different compositions, or the parts in front-first order do not concatenate to the whole train |
 | `scene.connection.turnaround` | error | `min_turnaround_seconds` is outside 0 to 86400 |
 | `scene.occurrence.invalid` | error | an occurrence is not positive, or not an occurrence of its service |
-| `scene.connection.predecessor` | error | a train continues as more than one train |
-| `scene.connection.successor` | error | a train is formed from more than one train |
+| `scene.connection.predecessor` | error | a train is formed from more than one train without explicit parts |
+| `scene.connection.successor` | error | a train continues as more than one train without explicit parts |
+| `scene.connection.part` | error | missing, nonpositive, repeated or nonconsecutive parts, or a part on a turnaround |
+| `scene.connection.shape` | error | one component has several arriving and several leaving trains |
+| `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
+| `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
 | `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
