@@ -2,6 +2,8 @@
 
 #include <QTest>
 
+#include <limits>
+
 // The safety margin that a follower keeps behind the tail of its leader at levels 3 and 4, for each kind.
 class TestSafetyMargin : public QObject {
 	Q_OBJECT
@@ -13,6 +15,8 @@ private slots:
 	void relativeBrakingWithEqualBrakes();
 	void relativeBrakingWithAWeakerFollower();
 	void relativeBrakingBehindAFasterLeader();
+	void brakingWithoutADecelerationAddsNoDistance();
+	void splitsTheMarginIntoItsParts();
 };
 
 namespace {
@@ -78,6 +82,31 @@ void TestSafetyMargin::relativeBrakingBehindAFasterLeader() {
 	const SafetyMarginRule margin = rule(SafetyMarginKind::RelativeBraking);
 	QCOMPARE_EQ(margin.marginM(kMinimum, 10.0, kBrake, 30.0, kBrake), kMinimum + 5.0);
 	QCOMPARE_EQ(margin.marginM(kMinimum, 20.0, kBrake, 20.0, kWeakerBrake), kMinimum + 10.0);
+}
+
+// A deceleration that is not above 0, or not a number, adds no braking distance instead of an infinite or undefined one.
+void TestSafetyMargin::brakingWithoutADecelerationAddsNoDistance() {
+	QCOMPARE_EQ(safetyBrakingDistanceM(20.0, 0.5), 400.0);
+	for (const double deceleration : {0.0, -0.5, std::numeric_limits<double>::quiet_NaN()}) {
+		QCOMPARE_EQ(safetyBrakingDistanceM(20.0, deceleration), 0.0);
+		const SafetyMarginRule margin = rule(SafetyMarginKind::RelativeBraking);
+		QCOMPARE_EQ(margin.marginM(kMinimum, 20.0, deceleration, 0.0, kBrake), kMinimum + 10.0);
+		QCOMPARE_EQ(margin.marginM(kMinimum, 20.0, kBrake, 20.0, deceleration), kMinimum + 400.0 + 10.0);
+	}
+}
+
+// The margin is its braking part plus the distance run in the time gap or the delay.
+void TestSafetyMargin::splitsTheMarginIntoItsParts() {
+	for (const SafetyMarginKind kind : {SafetyMarginKind::Fixed, SafetyMarginKind::TimeGap, SafetyMarginKind::RelativeBraking}) {
+		const SafetyMarginRule margin = rule(kind);
+		QCOMPARE_EQ(margin.marginM(kMinimum, 20.0, kWeakerBrake, 15.0, kBrake),
+			margin.brakingMarginM(kMinimum, 20.0, kWeakerBrake, 15.0, kBrake) + margin.speedMarginM(20.0));
+	}
+	QCOMPARE_EQ(rule(SafetyMarginKind::TimeGap).brakingMarginM(kMinimum, 20.0, kWeakerBrake, 15.0, kBrake), kMinimum);
+	QCOMPARE_EQ(rule(SafetyMarginKind::TimeGap).speedMarginM(20.0), 40.0);
+	QCOMPARE_EQ(rule(SafetyMarginKind::RelativeBraking).brakingMarginM(kMinimum, 20.0, kWeakerBrake, 15.0, kBrake), kMinimum + 800.0 - 225.0);
+	QCOMPARE_EQ(rule(SafetyMarginKind::RelativeBraking).speedMarginM(20.0), 10.0);
+	QCOMPARE_EQ(rule(SafetyMarginKind::Fixed).speedMarginM(20.0), 0.0);
 }
 
 QTEST_APPLESS_MAIN(TestSafetyMargin)

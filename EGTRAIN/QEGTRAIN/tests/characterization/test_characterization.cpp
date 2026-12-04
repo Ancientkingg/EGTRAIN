@@ -307,10 +307,11 @@ struct CaseSpec {
 	// The transfer penalty in seconds and the crowding weight of the route choice of the passengers.
 	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
 	double crowdingWeight = kDefaultPassengerCrowdingWeight;
-	// safety_margin_kind and safety_margin_time_gap_seconds of the case, and, when above 0, the braking deceleration in m/s2 of
-	// F2. A case with a kind other than "fixed" slows F1 as vc-breakdown-slow does.
+	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the case, and, when above 0, the
+	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed" slows F1 as vc-breakdown-slow does.
 	std::string safetyMarginKind = kDefaultSafetyMarginKind;
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
+	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
 	double followerDecelerationMs2 = 0.0;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
@@ -2821,6 +2822,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.settings.virtualCouplingServices = spec.virtualCouplingServices;
 	loaded.scene.settings.safetyMarginKind = spec.safetyMarginKind;
 	loaded.scene.settings.safetyMarginTimeGapSeconds = spec.timeGapSeconds;
+	loaded.scene.settings.safetyMarginDelaySeconds = spec.delaySeconds;
 	if (spec.followerDecelerationMs2 > 0.0) {
 		SceneTrainUnit unit = loaded.scene.trainUnits.front();
 		unit.id = "followerUnit";
@@ -3341,8 +3343,9 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
 		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
 		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))
-		+ (spec.safetyMarginKind == kDefaultSafetyMarginKind ? std::string()
-															 : " safety_margin=" + spec.safetyMarginKind + " time_gap=" + formatReal(spec.timeGapSeconds))
+		+ (spec.safetyMarginKind == kDefaultSafetyMarginKind ? std::string() : " safety_margin=" + spec.safetyMarginKind)
+		+ (spec.safetyMarginKind == "time_gap" ? " time_gap=" + formatReal(spec.timeGapSeconds) : std::string())
+		+ (spec.safetyMarginKind == "relative_braking" ? " delay=" + formatReal(spec.delaySeconds) : std::string())
 		+ (spec.followerDecelerationMs2 > 0.0 ? " f2_deceleration=" + formatReal(spec.followerDecelerationMs2) : std::string())
 		+ " horizon=" + std::to_string(horizon);
 }

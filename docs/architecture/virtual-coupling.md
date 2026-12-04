@@ -71,18 +71,37 @@ and the speed tolerance count from the end of the current margin. The front end,
 the ends of trains of the other direction (`opposingTrainHold`,
 `entryMeetsOpposingTrain`) and single-track sections keep the minimum.
 
-A train that is not coupled takes vF as its speed at the start of the step. A
-coupled train, and one that is decoupling from its leader and coupling again,
-takes the speed of its leader: it runs at that speed, and a margin that followed
-its own speed steps would move the end back and forth from step to step. When a
-coupled pair speeds up, the margin grows faster than the follower falls back.
-While its leader does not brake, the follower then does not brake for the part
-of the margin that has passed its head: the minimum stays its hard limit, and it
-cuts traction and coasts (the `FollowLeader` step) until the gap is as long as
-the margin, then follows the leader's speed again. A leader that brakes makes
-the whole margin a braking target again. The checks of `test_virtual_coupling`
-(`checkDynamicMargin`) and the cases `vc-time-gap-level-3`,
-`vc-time-gap-level-4` and `vc-relative-braking-level-4` cover this.
+The margin only ever keeps a follower further back than the minimum. Its
+braking part, min + max(0, dF - dL), compares the braking distances at the
+speed of the follower at the start of the step, but at no more than vL: a
+faster follower already brakes down to vL, or to a stop, on its braking curve,
+so it still keeps the whole margin. The time gap or the delay runs at vF. A
+coupled train runs at the speed of its leader and takes that part at the larger
+of its own speed and vL, so that its small speed steps do not move the end back
+and forth; a train that is not coupled, or that has lost its coupling, takes
+its own speed. A follower couples where the margin at vL ends.
+
+When the end of the margin is not ahead of the head of the follower but the
+tail authority is, the follower brakes at once towards that authority
+(`AuthorityTarget::insideMargin`), as for any end of authority: the authority
+is never dropped. The exception is a coupled train at level 4 whose leader runs
+and does not brake. When a coupled pair speeds up, the margin grows faster than
+the follower falls back. That train keeps only the braking part of the margin
+as its target while that part is ahead of its head, cuts traction and coasts
+for the rest (the `FollowLeader` step), and takes traction again once the gap
+plus the distance that it still loses while speeding up to vL is as long as the
+margin. A leader that brakes or stands makes the whole margin a braking target
+again.
+
+The checks of `test_virtual_coupling` (`checkDynamicMargin` and
+`checkDynamicMarginKeepsMinimum`) and the cases `vc-time-gap-level-3`,
+`vc-time-gap-level-4` and `vc-relative-braking-level-4` cover this, with
+leaders that stop for a breakdown or a dwell at levels 3 and 4.
+
+A coupled train copies the braking of its leader, so when the leader slows down
+it keeps the gap of the higher speed while the margin shrinks. It then loses
+its coupling for a while and closes up again: `vc-time-gap-level-4` decouples
+from 426 s to 460 s and `vc-relative-braking-level-4` from 421 s to 489 s.
 
 ## Trains of the other direction
 

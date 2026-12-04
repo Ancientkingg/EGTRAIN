@@ -31,6 +31,7 @@
 #include <cmath>
 #include <cstdlib>
 #include <iostream>
+#include <limits>
 #include <sstream>
 #include <string>
 #include <utility>
@@ -114,6 +115,9 @@ struct Variant {
 	// A breakdown holds the leader to kSlowedLeaderKmh from kSlowedFromSeconds to kSlowedToSeconds, so that it slows down and
 	// speeds up again with the follower coupled.
 	bool leaderSlowed = false;
+	// When at or above 0, a breakdown stops the leader from leaderHeldFromSeconds to leaderHeldToSeconds.
+	double leaderHeldFromSeconds = -1.0;
+	double leaderHeldToSeconds = -1.0;
 };
 
 // The breakdown of Variant::leaderSlowed, as in the characterization case vc-breakdown-slow-level-4.
@@ -209,6 +213,9 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 		slow.reducedSpeedKmh = kSlowedLeaderKmh;
 		loaded.scene.scenarios[0].incidents.push_back(slow);
 	}
+	if (variant.leaderHeldFromSeconds >= 0.0)
+		loaded.scene.scenarios[0].incidents.push_back(
+			{"hold-f1", IncidentType::TrainBreakdown, "F1", variant.leaderHeldFromSeconds, variant.leaderHeldToSeconds});
 	SceneSignallingArea area;
 	area.id = "area.all";
 	area.startKm = 0.0;
@@ -757,8 +764,18 @@ constexpr int kFastWindowTo = static_cast<int>(kSlowedToSeconds) + 320;
 constexpr int kGrowingMarginSteps = 60;
 // How far (m) the mean distance beyond the margin may differ from that of the run with the fixed margin in a settled window.
 constexpr double kFormulaToleranceM = 5.0;
-// A coupled follower brakes at most this share of its service braking deceleration while the margin grows.
-constexpr double kGentleBrakingShare = 0.8;
+// While the margin grows, the follower brakes no harder than this share of its service braking deceleration, in every step in which
+// the follower of the fixed margin is not decoupling unintentionally.
+constexpr double kGentleBrakingShare = 0.75;
+
+// The smallest gap (m) over every step in which both trains run, and the step of it.
+std::pair<double, int> smallestGap(const Outcome& outcome) {
+	std::pair<double, int> smallest{std::numeric_limits<double>::infinity(), -1};
+	for (int t = outcome.bothFirst; t <= outcome.bothLast; ++t)
+		if (gapAt(outcome, t) < smallest.first)
+			smallest = {gapAt(outcome, t), t};
+	return smallest;
+}
 
 // The mean distance (m) by which the gap exceeds the margin of the formula in the steps from to to - 1.
 double meanExcess(const Outcome& outcome, int from, int to) {
@@ -782,7 +799,8 @@ double meanGap(const Outcome& outcome, int from, int to) {
 // pair speeds up: it coasts until the gap is as long as the margin.
 Outcome checkDynamicMargin(const std::string& fixture, int level, const Variant& variant, std::vector<std::string>& failures) {
 	const std::string assertion = "level " + std::to_string(level) + ", " + variant.safetyMarginKind + " margin"
-		+ (variant.followerDecelerationMs2 > 0.0 ? ", follower braking at " + number(variant.followerDecelerationMs2) + " m/s2" : "");
+		+ (variant.followerDecelerationMs2 > 0.0 ? ", follower braking at " + number(variant.followerDecelerationMs2) + " m/s2" : "")
+		+ (variant.delaySeconds != kDefaultSafetyMarginDelaySeconds ? ", delay " + number(variant.delaySeconds) + " s" : "");
 	Variant fixedVariant = variant;
 	fixedVariant.safetyMarginKind = kDefaultSafetyMarginKind;
 	const Outcome fixed = runScenario(fixture, level, kFastLeaderKmh, fixedVariant);
@@ -793,6 +811,10 @@ Outcome checkDynamicMargin(const std::string& fixture, int level, const Variant&
 		failures.push_back(assertion + ", fixed margin: " + problem);
 	if (!outcome.problems.empty() || !fixed.problems.empty())
 		return outcome;
+	const auto [smallest, smallestStep] = smallestGap(outcome);
+	if (smallest < outcome.authorityMargin)
+		failures.push_back(assertion + ": the follower comes within the minimum margin of the leader at step " + std::to_string(smallestStep)
+			+ ", gap " + number(smallest) + " m");
 	if (outcome.bothFirst > kSlowWindowFrom || outcome.bothLast < kFastWindowTo || fixed.bothLast < kFastWindowTo) {
 		failures.push_back(assertion + ": the trains do not run together through both settled windows");
 		return outcome;
@@ -818,15 +840,67 @@ Outcome checkDynamicMargin(const std::string& fixture, int level, const Variant&
 	}
 	const double gentle = kGentleBrakingShare * outcome.followerDeceleration;
 	for (int t = kSlowWindowTo; t < kSlowWindowTo + kGrowingMarginSteps; ++t) {
-		const Step& step = outcome.steps[static_cast<std::size_t>(t)];
-		const double deceleration = step.speed - outcome.steps[static_cast<std::size_t>(t + 1)].speed;
-		if (step.following && !step.unintentional && deceleration > gentle) {
-			failures.push_back(assertion + ": the coupled follower brakes at " + number(deceleration) + " m/s2 in step " + std::to_string(t)
+		const double deceleration = outcome.steps[static_cast<std::size_t>(t)].speed - outcome.steps[static_cast<std::size_t>(t + 1)].speed;
+		if (!fixed.steps[static_cast<std::size_t>(t)].unintentional && deceleration > gentle) {
+			failures.push_back(assertion + ": the follower brakes at " + number(deceleration) + " m/s2 in step " + std::to_string(t)
 				+ " while the margin grows");
 			break;
 		}
 	}
 	return outcome;
+}
+
+// A margin that grows with speed only ever keeps a follower further back than the minimum margin: in every step in which both trains
+// run, behind a leader that stops for a breakdown or a dwell, or that brakes hard while the pair speeds up, the follower keeps at
+// least the minimum behind the leader's tail. The time gap pairs have equal brakes; with the relative braking margin the follower
+// brakes at 0.5 m/s2 behind a leader at 0.75 m/s2, which the fixed margin does not protect at level 4.
+void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std::string>& failures) {
+	struct Case {
+		std::string what;
+		int level;
+		Variant variant;
+	};
+	std::vector<Case> cases;
+	for (const int level : {3, 4}) {
+		for (const char* const kind : {"time_gap", "relative_braking"}) {
+			Variant held;
+			held.safetyMarginKind = kind;
+			held.timeGapSeconds = 3.0;
+			held.followerDecelerationMs2 = std::string(kind) == "relative_braking" ? 0.5 : 0.0;
+			held.leaderHeldFromSeconds = kSlowedFromSeconds;
+			held.leaderHeldToSeconds = kSlowedFromSeconds + 120.0;
+			cases.push_back({"leader held by a breakdown", level, held});
+			Variant dwell = held;
+			dwell.leaderHeldFromSeconds = dwell.leaderHeldToSeconds = -1.0;
+			dwell.leaderStopsAtB = true;
+			cases.push_back({"leader dwelling at B", level, dwell});
+		}
+	}
+	Variant hardBraking;
+	hardBraking.safetyMarginKind = "relative_braking";
+	hardBraking.followerDecelerationMs2 = 0.5;
+	hardBraking.leaderSlowed = true;
+	hardBraking.leaderHeldFromSeconds = kSlowedToSeconds + 10.0;
+	hardBraking.leaderHeldToSeconds = kSlowedToSeconds + 100.0;
+	cases.push_back({"leader braking hard while the pair speeds up", 4, hardBraking});
+	Variant timeGapBraking = hardBraking;
+	timeGapBraking.safetyMarginKind = "time_gap";
+	timeGapBraking.timeGapSeconds = 3.0;
+	timeGapBraking.followerDecelerationMs2 = 0.0;
+	cases.push_back({"leader braking hard while the pair speeds up", 4, timeGapBraking});
+	for (const Case& item : cases) {
+		const std::string assertion = "level " + std::to_string(item.level) + ", " + item.variant.safetyMarginKind + " margin, " + item.what;
+		const Outcome outcome = runScenario(fixture, item.level, kFastLeaderKmh, item.variant);
+		for (const std::string& problem : outcome.problems)
+			failures.push_back(assertion + ": " + problem);
+		if (!outcome.problems.empty())
+			continue;
+		const auto [gap, step] = smallestGap(outcome);
+		std::cout << assertion << ": smallest gap " << number(gap) << " m at step " << step << "\n";
+		if (gap < outcome.authorityMargin)
+			failures.push_back(assertion + ": the follower comes within the minimum margin of the leader at step " + std::to_string(step)
+				+ ", gap " + number(gap) + " m");
+	}
 }
 
 // The pairs of checkDynamicMargin: a time gap of 3 s at levels 3 and 4, and at level 4 the relative braking margin of a follower that
@@ -845,6 +919,9 @@ void checkDynamicMargins(const std::string& fixture, std::vector<std::string>& f
 	weakerFollower.followerDecelerationMs2 = 0.5;
 	const Outcome equal = checkDynamicMargin(fixture, 4, equalBrakes, failures);
 	const Outcome weaker = checkDynamicMargin(fixture, 4, weakerFollower, failures);
+	Variant longerDelay = weakerFollower;
+	longerDelay.delaySeconds = 2.0;
+	checkDynamicMargin(fixture, 4, longerDelay, failures);
 	if (equal.problems.empty() && weaker.problems.empty()
 		&& meanGap(weaker, kFastWindowFrom, kFastWindowTo) <= meanGap(equal, kFastWindowFrom, kFastWindowTo))
 		failures.push_back("level 4, relative_braking margin: the follower with the weaker brake does not keep a longer gap at speed");
@@ -884,7 +961,10 @@ int main(int argc, char** argv) {
 			variant.followerDecelerationMs2 = std::atof(argv[++i]);
 		else if (arg == "--slowed")
 			variant.leaderSlowed = true;
-		else if (arg == "--leader-length" && i + 1 < argc)
+		else if (arg == "--held" && i + 2 < argc) {
+			variant.leaderHeldFromSeconds = std::atof(argv[++i]);
+			variant.leaderHeldToSeconds = std::atof(argv[++i]);
+		} else if (arg == "--leader-length" && i + 1 < argc)
 			variant.leaderLengthM = std::atof(argv[++i]);
 		else if (arg == "--coupling-distance" && i + 1 < argc)
 			variant.couplingDistanceM = std::atof(argv[++i]);
@@ -901,7 +981,7 @@ int main(int argc, char** argv) {
 	}
 	if (fixture.empty()) {
 		std::cerr << "usage: test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--both-stop-at-b] [--split] "
-					 "[--coupling-distance M] [--coupling-services A,B] [--margin KIND] [--time-gap S] [--delay S] [--follower-deceleration MS2] [--slowed]]\n";
+					 "[--coupling-distance M] [--coupling-services A,B] [--margin KIND] [--time-gap S] [--delay S] [--follower-deceleration MS2] [--slowed] [--held FROM TO]]\n";
 		return 2;
 	}
 
@@ -928,6 +1008,7 @@ int main(int argc, char** argv) {
 	checkCouplingDistance(fixture, failures);
 	checkCouplingServices(fixture, failures);
 	checkDynamicMargins(fixture, failures);
+	checkDynamicMarginKeepsMinimum(fixture, failures);
 	for (const std::string& failure : failures)
 		std::cerr << "FAIL virtual coupling " << failure << "\n";
 	if (!failures.empty())

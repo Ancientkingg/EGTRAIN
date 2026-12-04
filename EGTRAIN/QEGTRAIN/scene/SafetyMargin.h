@@ -34,28 +34,44 @@ inline std::optional<SafetyMarginKind> safetyMarginKindNamed(const std::string& 
 	return std::nullopt;
 }
 
+/// The distance in metres in which a train at speed (m/s) stops with deceleration (m/s2), or 0 for a deceleration that is not above 0.
+inline double safetyBrakingDistanceM(double speed, double deceleration) {
+	return deceleration > 0 ? speed * speed / (2 * deceleration) : 0.0;
+}
+
 /// The safety margin of a run: its kind and the parameters of the kinds that grow with speed.
 struct SafetyMarginRule {
-	SafetyMarginKind kind = SafetyMarginKind::Fixed;					   ///< The kind of margin.
+	SafetyMarginKind kind = SafetyMarginKind::Fixed;			///< The kind of margin.
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds; ///< The time gap of the time gap kind (s).
-	double delaySeconds = kDefaultSafetyMarginDelaySeconds;	   ///< The delay of the relative braking kind (s).
+	double delaySeconds = kDefaultSafetyMarginDelaySeconds;		///< The delay of the relative braking kind (s).
 
 	/// The margin in metres that a follower at followerSpeed (m/s) keeps behind the tail of a leader at leaderSpeed, with the
-	/// minimum margin minimumM and the service braking decelerations of both trains (m/s2), which are above 0. A train at speed v
-	/// with deceleration b stops in v^2 / (2 b).
+	/// minimum margin minimumM and the service braking decelerations of both trains (m/s2). A train at speed v with deceleration b
+	/// stops in v^2 / (2 b); a deceleration that is not above 0 adds no braking distance.
 	double marginM(double minimumM, double followerSpeed, double followerDeceleration, double leaderSpeed, double leaderDeceleration) const {
+		return brakingMarginM(minimumM, followerSpeed, followerDeceleration, leaderSpeed, leaderDeceleration) + speedMarginM(followerSpeed);
+	}
+
+	/// The part of marginM that a follower at followerSpeed (m/s) runs in the time gap or in the delay: 0 for the fixed kind.
+	double speedMarginM(double followerSpeed) const {
 		switch (kind) {
 			case SafetyMarginKind::TimeGap:
-				return minimumM + followerSpeed * timeGapSeconds;
-			case SafetyMarginKind::RelativeBraking: {
-				const double follower = followerSpeed * followerSpeed / (2 * followerDeceleration);
-				const double leader = leaderSpeed * leaderSpeed / (2 * leaderDeceleration);
-				return minimumM + std::max(0.0, follower - leader) + followerSpeed * delaySeconds;
-			}
+				return followerSpeed * timeGapSeconds;
+			case SafetyMarginKind::RelativeBraking:
+				return followerSpeed * delaySeconds;
 			case SafetyMarginKind::Fixed:
 				break;
 		}
-		return minimumM;
+		return 0.0;
+	}
+
+	/// The part of marginM that a follower may never be inside: the minimum, plus for the relative braking kind the braking distance
+	/// of the follower beyond that of the leader. The time gap and the distance run in the delay are left out.
+	double brakingMarginM(double minimumM, double followerSpeed, double followerDeceleration, double leaderSpeed, double leaderDeceleration) const {
+		if (kind != SafetyMarginKind::RelativeBraking)
+			return minimumM;
+		return minimumM
+			+ std::max(0.0, safetyBrakingDistanceM(followerSpeed, followerDeceleration) - safetyBrakingDistanceM(leaderSpeed, leaderDeceleration));
 	}
 };
 
