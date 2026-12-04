@@ -850,6 +850,7 @@ private slots:
 	void passengerWithNoRoutePlansAgainWhenAnIncidentEnds();
 	void passengerWithNoRoutePlansAgainWhenATrainArrivesAtItsPlatform();
 	void passengerWithNoRoutePlansAgainWhenALateTrainIsOnTimeAgain();
+	void passengerWithNoRoutePlansAgainWhenAStandbyTrainIsFormed();
 	void passengerWhoBeginsToWaitPlansAgainForATrainThatStandsInTheSameStep();
 	void passengerWithNoRoutePlansAgainForATrainOnAnotherPlatform();
 	void trainThatEndsEarlyCountsThePassengersItSetsDown();
@@ -1428,6 +1429,32 @@ void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenATrainArrivesAtIts
 	QVERIFY(!passenger.waitsWithoutService());
 	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
 	QCOMPARE(passenger.Journeys.front().NoServiceWaited, 100);
+}
+
+// A standby train that a short turn forms opens its stops with no incident, no change to the end of a run and no change to a
+// prediction, as when the same train was cancelled from that station earlier: the passenger with no train plans again and takes it.
+void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenAStandbyTrainIsFormed() {
+	EndedTrainRun ended(true);
+	ended.run.settings.passengerNoRouteWaitSeconds = 3600;
+	Train& standby = ended.run.trains[1];
+	standby.standby = true;
+	const double arrivals[] = {-1, 250, 350};
+	const double departures[] = {100, 260, -1};
+	for (int stop = 0; stop < 3; ++stop) {
+		standby.ScheduledArrivals[stop] = arrivals[stop];
+		standby.ScheduledDepartures[stop] = departures[stop];
+	}
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
+	const Passenger& passenger = ended.passenger();
+	QVERIFY(passenger.waitsWithoutService());
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 151);
+	QVERIFY(passenger.waitsWithoutService());
+	standby.formedIn = 0;
+	ended.run.handovers.emplace_back();
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 152);
+	QVERIFY(!passenger.waitsWithoutService());
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
+	QCOMPARE(passenger.Journeys.front().Trips.back().TrainServiceDescription, std::string("T2"));
 }
 
 // A late train that becomes punctual enough to plan on its timetable again changes what passengers plan on, with no incident or

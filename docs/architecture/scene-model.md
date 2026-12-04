@@ -493,7 +493,7 @@ that ends the run of a train at a station (`end_at_station`), is written as
 `schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
 has `minimum_dwell_seconds` above 0, with a rolling stock connection
 (`rolling_stock_connections` in `services.json`), with a
-`safety_margin_kind` other than `"fixed"`, or with a `short_turn` measure, is
+`safety_margin_kind` other than `"fixed"`, with a standby service, or with a `short_turn` measure, is
 written as `schema_version` 3, whatever else it holds. Every other case is
 still written as `schema_version` 1 or 2. The loader
 reads 1 to 3 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
@@ -503,7 +503,7 @@ files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 `double_switch` in the track views of `views.json`. None of them changed a
 number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
 the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
-list of `services.json` and the `safety_margin_kind` of `simulation_settings`
+list and service `standby` flag of `services.json`, and the `safety_margin_kind` of `simulation_settings`
 are the only optional keys that did, together with the `short_turn` measure
 type, for the reason given after the table.
 
@@ -674,6 +674,24 @@ enters there on its own. The layout check also runs when the run is prepared,
 for the short turns of the scenario (`buildOperationsFromScene`, errors that
 stop the run), and the window uses it to list the short turns that a train
 can take by hand. Only an existing occurrence can be the return.
+
+A standby service (`SceneService::standby`, optional `standby: true`) supplies
+its own route and stops for a short-turn return. Its occurrences are built at
+stop 0 regardless of entry time and count toward the run's train and memory
+limits. `Train::dormant()` stays true until a short turn sets `formedIn`.
+`waitsToBeFormed` keeps a dormant train out of entry and single-track locking;
+it holds no sections, switch locks or movement authority. The router includes
+its stops from the start with closed departures. `ensureStates` opens every
+served departure once it is formed, before passenger planning in that step,
+without rebuilding the router. Passengers without a route can then plan it.
+A refused or unapplied short turn leaves it dormant and absent from Run Results
+and timetable results. A started standby train has no arrival at its first
+stop and otherwise uses the existing handover, authority and result paths.
+Its occurrence missing from a baseline has `DelayChange::NotInBaseline` and
+is counted separately from compared occurrences; the comparison stays compatible.
+A standby service cannot appear in any rolling stock connection, including
+split or join parts, or in an authored passenger leg. Existing short-turn
+refusals and dissolution rules for split and join parts still apply.
 
 A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.

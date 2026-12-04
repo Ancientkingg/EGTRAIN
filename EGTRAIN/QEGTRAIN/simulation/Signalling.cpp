@@ -2925,6 +2925,7 @@ void resetSingleTrackLocks(SimulationRun& run) {
 	infra.singleTrackZonesDerived = false;
 	infra.singleTrackClosures.clear();
 	infra.singleTrackKeptOut.clear();
+	infra.singleTrackWayOutTrains.clear();
 }
 
 namespace {

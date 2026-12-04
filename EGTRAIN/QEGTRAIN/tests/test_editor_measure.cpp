@@ -106,6 +106,8 @@ class TestMeasurePanel : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// The return choice marks standby services and keeps the service id as its data.
+	void labelsStandbyReturn();
 	void showsNothingWithoutScene();
 	void listsAndShowsMeasures();
 	void editsFieldsAsOneUndoableEditEach();
@@ -308,6 +310,17 @@ void TestMeasurePanel::editsShortTurnAndUndoes() {
 	QVERIFY(f.measures()[0].returnServiceId.empty());
 	QVERIFY(!f.measures()[0].hasTurnaroundSeconds);
 	QCOMPARE(f.panel.stationCombo()->itemText(0), QString("(complete)"));
+}
+
+void TestMeasurePanel::labelsStandbyReturn() {
+	MeasureFixture f;
+	f.document.edit(SceneDocument::Services, "Set standby", [](SceneModel& scene) { scene.services[1].standby = true; });
+	f.panel.refresh();
+	const int standby = f.panel.returnServiceCombo()->findData("s2");
+	QVERIFY(standby >= 0);
+	QVERIFY(f.panel.returnServiceCombo()->itemText(standby).endsWith(" (standby)"));
+	const int regular = f.panel.returnServiceCombo()->findData("s1");
+	QVERIFY(!f.panel.returnServiceCombo()->itemText(regular).contains("(standby)"));
 }
 
 QTEST_MAIN(TestMeasurePanel)

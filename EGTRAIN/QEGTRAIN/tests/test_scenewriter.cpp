@@ -720,6 +720,8 @@ class TestSceneWriter : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Standby is opt-in, requires schema 3 and survives saving without changing ordinary case bytes.
+	void standbyServicesRoundTrip();
 	void initTestCase();
 	void savesCompleteScene();
 	void failedSaveKeepsGeneration();
@@ -3557,6 +3559,36 @@ void TestSceneWriter::roundTripsSpeedRestriction() {
 	QVERIFY(loaded.maxSpeedKmh.has_value());
 	QCOMPARE(*loaded.maxSpeedKmh, 42.5);
 	QVERIFY(!reloaded.scenarios[0].incidents[0].maxSpeedKmh.has_value());
+}
+
+void TestSceneWriter::standbyServicesRoundTrip() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	QVERIFY(saveScene(source, temp.path.string()).success());
+	const auto original = readDirectoryBytes(temp.path);
+	QVERIFY(!readJsonFile(temp.path / "services.json")["services"][0].contains("standby"));
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	QVERIFY(!loaded.services[0].standby);
+	QVERIFY(saveScene(loaded, temp.path.string()).success());
+	QVERIFY(readDirectoryBytes(temp.path) == original);
+
+	source.services[0].standby = true;
+	QVERIFY(saveScene(source, temp.path.string()).success());
+	QVERIFY(readJsonFile(temp.path / "services.json")["services"][0]["standby"] == true);
+	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == 3);
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	QVERIFY(loaded.services[0].standby);
+	source.services[0].standby = false;
+	QVERIFY(saveScene(source, temp.path.string()).success());
+	QVERIFY(readDirectoryBytes(temp.path) == original);
+	json services = readJsonFile(temp.path / "services.json");
+	services["services"][0]["standby"] = "true";
+	std::ofstream(temp.path / "services.json") << services.dump();
+	const auto invalid = loadScene(temp.path.string());
+	QVERIFY(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.field.missing" && diagnostic.path == "services[0].standby";
+	}));
 }
 
 QTEST_APPLESS_MAIN(TestSceneWriter)

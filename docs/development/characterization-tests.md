@@ -206,6 +206,10 @@ A case is a scenario, a set of services and a level. The case table is in
 | `join-level-0`, `-4` | `JB` (A to B, arriving at 391 s) waits at B; `JC` (A to B, leaving A at 420 s) closes up behind it and calls 2 m behind its tail, at no more than 20 km/h from the start of `3-B0` at level 0 and from the safety margin before its stand at level 4; once `JC` has dwelt, `JD` (both units, B to C) is formed and leaves on time at 1500 s |
 | `join-late-level-0`, `-4` | the same with a breakdown of `JC` from 500 s to 1100 s, so that `JD` leaves the join time after the arrival of `JC`, late |
 | `short-turn-level-0`, `-4` | `TA`, a copy of `F1` from A over B to C, turns at B, its stop in the middle, to continue as `TB`, a copy of `R1` 900 s later, with a turnaround of 120 s (measure `short-turn-b` at 100 s); `TA` does not reach C, `TB` does not call at C, enters only by taking over the train at B, where it has a departure but no arrival, leaves no earlier than 120 s after the arrival and runs to A; at level 4 the authorities of `TA` do not keep `TB` out |
+| `short-turn-standby-level-0` to `-5` | `TA` turns at B, as in `short-turn-level-0`, to continue as the standby service `TS`, whose own route and timetable start at B, leaving at 1560 s, and end at A; while dormant `TS` has no position sample, no authority and no single-track reservation; the measure forms it at 100 s, it enters only by taking over `TA` at B, leaves no earlier than 1560 s and 120 s after the arrival, and runs to A; the invariants of the moving block levels are checked at all six levels |
+| `short-turn-standby-unused-level-0` | the measure comes at 2399 s, after `TA` has reached C, and is refused with `scene.measure.short_turn.passed`: `TS` stays dormant, never enters and has no result line, and every other line equals that of the run without the measure |
+| `short-turn-standby-single-track-level-0`, `-4` | the standby return with the single track of `short-turn-single-track-level-0`: the dormant `TS` holds and reserves no zone, and once formed it enters through the handover and runs to A |
+| `short-turn-standby-way-out-level-0`, `-3`, `-4` | the standby return with a single track from 2-B0 to 4-B0, which `TA` holds at B and on which `TS` starts, while `TW` runs from A to P, at 4 km on the way out of the zone toward A, where the measure `end-tw` ends its run: `TS` enters only after `TW` has left the network at P, leaves at 1560 s and runs to A |
 | `short-turn-entered-level-0` | `TA` runs 1200 s later, so `TB` has entered when the measure takes effect at 1300 s: the short turn is refused with `scene.measure.short_turn.return_entered` and both trains run as timetabled |
 | `short-turn-breakdown-level-0` | `TA` calls at P before B, and a breakdown from 150 s ends its run at P after the measure: the handover is dissolved and `TB` enters at B on its own |
 | `short-turn-single-track-level-0`, `-4` | the plain short turn with the single track `2-B0` to `3-B0`, protected by `1-B0` and `4-B0`: `TA` holds it when it stands at B, and `TB` starts on `4-B0`, beyond the sections of `TA`, which the zone closes to its route; it enters through the handover all the same and runs to A |
@@ -593,6 +597,11 @@ entry per section and direction. Its code is the most restrictive code of the
 route copies of the section (0, 751, 75, 180, 270 in that order). Its level is
 the signalling level of the section, or none. Its failed flag is set exactly
 from the start to the end of a signal failure.
+
+The standby cases also record `standby <train> formed_at=<step>|never`.
+The step is when the short turn formed the train, before its handover entry;
+there must be no active trajectory sample before it. `never` means that the
+train stayed dormant throughout the run.
 
 ### Changing an expectation deliberately
 

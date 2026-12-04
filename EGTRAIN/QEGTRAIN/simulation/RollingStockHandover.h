@@ -47,13 +47,17 @@ struct RollingStockHandover {
 /// True when handover is the index of a handover of run that has neither been done nor dissolved. False for -1.
 bool isPendingHandover(const SimulationRun& run, int handover);
 
+/// True when the train has not entered and is dormant or waiting for its pending handover.
+bool waitsToBeFormed(const SimulationRun& run, const Train& train);
+
 /// The IDs of the sections of route under a train whose head is at headMetres on the route and that is lengthMetres long, from the
 /// tail to the head.
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
 
-/// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits) and no train has reserved
-/// it but those that train is formed from by its pending handover, and the other trains that the handover forms (a split). They take
-/// the place of the predecessors in the zone at the handover, so such a zone does not keep them out.
+/// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits), has reserved it, or stands
+/// on or is committed to the way out of it toward the route of train (RunInfrastructure::singleTrackWayOutTrains), but those that
+/// train is formed from by its pending handover, and the other trains that the handover forms (a split). They take the place of the
+/// predecessors in the zone at the handover, so such a zone does not keep them out.
 bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, std::size_t l, int step);
 /// singleTrackHeldOnlyByPredecessors for the zone that the authority with authorityDescription closes; false for an authority that
 /// does not close a single-track zone (kSingleTrackAuthorityPrefix).

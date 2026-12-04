@@ -447,6 +447,10 @@ public:
 	/// The index in SimulationRun::handovers of the rolling stock handover that forms the train from another one, or -1. While that
 	/// handover is pending the train enters only through it.
 	int formedIn = -1;
+	/// True for a train of a standby service, which runs only when a short turn forms it.
+	bool standby = false;
+	/// True until a short turn forms this standby train: it cannot enter, reserve track or carry planned passengers.
+	bool dormant() const { return standby && formedIn < 0; }
 	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
 	/// train that is not formed from another one or whose handover was dissolved.
 	std::string formedFrom;

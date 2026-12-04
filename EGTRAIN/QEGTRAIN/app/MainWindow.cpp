@@ -2755,7 +2755,11 @@ void MainWindow::shortTurnFromView(int trainIndex) {
 			returnNames.append(QStringList());
 			returns.emplace_back();
 		}
-		returnNames.back() << QString::fromStdString(guiTrainDisplayIdentifier(*returning));
+		const auto& services = m_document->model().services;
+		const bool standby = std::any_of(services.begin(), services.end(), [&](const SceneService& service) {
+			return service.id == returning->serviceId && service.standby;
+		});
+		returnNames.back() << QString::fromStdString(guiTrainDisplayIdentifier(*returning)) + (standby ? tr(" (standby)") : QString());
 		returns.back().emplace_back(returning->serviceId, returning->occurrence);
 	}
 	const QString name = QString::fromStdString(guiTrainDisplayIdentifier(train));

@@ -29,6 +29,7 @@ void RunInfrastructure::reset() {
 	singleTrackZonesDerived = false;
 	singleTrackClosures.clear();
 	singleTrackKeptOut.clear();
+	singleTrackWayOutTrains.clear();
 	stationBoundaries.clear();
 	routes.clear();
 	numRoutes = 0;

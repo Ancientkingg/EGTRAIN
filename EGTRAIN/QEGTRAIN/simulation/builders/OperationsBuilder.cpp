@@ -41,6 +41,8 @@ struct NativeStopPlan {
 };
 
 struct NativeTrainPlan {
+	/// True for a train that waits for a short turn to form it.
+	bool standby = false;
 	std::string routeId;
 	std::string trainDescription;
 	std::string type;
@@ -207,6 +209,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.type = plan.type;
 	train.operatingCode = plan.operatingCode;
 	train.serviceId = plan.serviceId;
+	train.standby = plan.standby;
 	train.compositionId = plan.compositionId;
 	train.serviceOccurrence = plan.occurrence;
 	train.servicePerformancePercent = plan.servicePerformancePercent;
@@ -601,6 +604,7 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 	plan.type = service.id;
 	plan.operatingCode = sceneServiceOccurrenceOperatingCode(service, occurrence);
 	plan.serviceId = service.id;
+	plan.standby = service.standby;
 	plan.compositionId = service.composition;
 	plan.physical = composition.physical;
 	plan.passengerCapacity = composition.passengerCapacity;
@@ -1602,8 +1606,14 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 						+ " is formed from another train but cannot stand at its first stop: the stop must lie past the start of its route and have a planned departure",
 					"services.json", "service", service.id, "services[" + service.id + "].stops[0]", {},
 					"Start the route of the service before its first stop");
+			if (service.standby && !canStartAtFirstStop)
+				addNativeDiagnostic(diagnostics, "scene.native.standby.start",
+					"Standby train " + service.id + "-" + std::to_string(occurrence)
+						+ " cannot stand at its first stop: the stop must lie past the start of its route and have a planned departure",
+					"services.json", "service", service.id, "services[" + service.id + "].stops[0]", {},
+					"Start the route of the service before its first stop");
 			NativeTrainPlan plan = nativeTrainPlan(service, composition, routeIt->second, occurrence, headway, baseStops,
-				startsAtFirstStop || formed);
+				startsAtFirstStop || formed || (service.standby && canStartAtFirstStop));
 			occurrenceIndex.emplace(SceneServiceOccurrence{service.id, occurrence}, trains.size());
 			trains.push_back(std::move(plan));
 		}

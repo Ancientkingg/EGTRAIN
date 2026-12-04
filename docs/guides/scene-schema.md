@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -495,6 +495,22 @@ Optional runtime controls are:
   departure ([the rule](delay-analysis.md#units-and-the-reference-timetable)).
   The historical boolean `through` remains readable and
   writable, but the stop list determines scheduled calls.
+- `standby`: boolean, default `false`, written only when `true`, in schema 3.
+  Its trains are built in every run but remain dormant until a `short_turn`
+  forms them. They hold no track or authority, take no passengers and have no
+  Run Results row while dormant. Each occurrence counts toward the train and
+  memory limits. The service has its own route, stops, times and composition.
+  Its first stop must be the station where the train turns
+  (`scene.measure.short_turn.return_start`), on the platform where it arrives.
+  The stop must lie past the start of the route and have a planned departure,
+  or the run does not start (`scene.native.standby.start`).
+  `entry_time_seconds` is ignored: the train always starts at its first stop. No rolling stock
+  connection, including a split or join part, may use it
+  (`scene.connection.standby`). A passenger leg may not name it
+  (`scene.passenger.leg.standby`); passengers plan it when it becomes available.
+  A service that no short turn names gives the warning
+  `scene.service.standby.unused`. Legacy export skips it with
+  `scene.export.compatibility`, because standby services have no legacy form.
 - `repeat`: an object with positive finite `headway_seconds` in seconds. Its
   optional positive integer `count` is the total number of occurrences,
   including the base occurrence, and overrides the duration/headway horizon.
@@ -634,6 +650,7 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.connection.shape` | error | one component has several arriving and several leaving trains |
 | `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
 | `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
+| `scene.connection.standby` | error | `from_service` or `to_service` is a standby service |
 | `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
@@ -773,7 +790,14 @@ passengers alight, and does not call at its later stops. The return train does
 not call at its stops before `station` and enters only by taking over the
 train there, no earlier than the turnaround after its arrival and no earlier
 than its own timetable. The return has to be an existing occurrence of a
-service; a return run defined by its own route and stops is not supported.
+service. Set `standby: true` on a service to give the return its own route and
+stops without running it in every scenario. Its first stop must be `station`
+(`scene.measure.short_turn.return_start`). A measure that never applies leaves
+it dormant for the whole run. Formation opens all its stops for passenger
+planning in that step. To replace another timetable occurrence, add a
+`cancel_service` for that occurrence at the same time. A started standby train
+that the baseline did not run is reported as "Not run in baseline" in the delay
+comparison; it does not make the comparison incompatible.
 
 ```json
 {"id": "turn-1", "type": "short_turn", "service": "outbound",
@@ -786,7 +810,8 @@ The validator reports a station that is missing or unknown
 (`scene.measure.station`), an unknown return service (`scene.ref.unresolved`),
 a missing or impossible `occurrence` or `return_occurrence`
 (`scene.occurrence.invalid`), a return that does not call at the station or
-ends there (`scene.measure.short_turn.return_station`), a return of another
+ends there (`scene.measure.short_turn.return_station`), a standby return whose
+first stop is not the station (`scene.measure.short_turn.return_start`), a return of another
 composition (`scene.measure.short_turn.composition`), a train that would
 continue as itself (`scene.measure.short_turn.self`) and a turnaround out of
 range (`scene.measure.short_turn.turnaround`). When the run is prepared, the
@@ -1150,6 +1175,11 @@ scenario incident   -> signal/block or service target as appropriate
 ```
 
 ## Versions
+
+`standby: true` requires schema 3; no new schema number is introduced. Builds
+that already read schema 3 but predate standby services silently drop the key
+and run those services in every scenario, so open such cases only with a build
+that supports them.
 
 Application version, scene schema version, and `bundle_version` are independent.
 The saved-with application version is provenance and does not by itself prompt

@@ -187,8 +187,10 @@ double inputDelayBeforeFinalCall(const TrainRunResult& train, const CallList& ca
 	return 0.0;
 }
 
+// The comparison of the occurrence of train, whose calls it appends to calls. With notInBaseline the baseline did not run it, so
+// every difference has only the scenario time and DelayChange::NotInBaseline.
 BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& baselineCalls, const CallList& scenarioCalls,
-	std::vector<BaselineCall>& calls) {
+	std::vector<BaselineCall>& calls, bool notInBaseline) {
 	BaselineOccurrence occurrence;
 	occurrence.trainId = train.trainId;
 	occurrence.operatingCode = train.operatingCode;
@@ -201,9 +203,11 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 	occurrence.formedFromTrainId = train.formedFromTrainId;
 	occurrence.turnaroundDelaySeconds = train.turnaroundDelaySeconds;
 	occurrence.readyAfterTrainId = train.readyAfterTrainId;
+	if (notInBaseline)
+		occurrence.finalArrival.change = DelayChange::NotInBaseline;
 
 	for (std::size_t index = 0; index < scenarioCalls.size(); ++index) {
-		const TimetableResultRow& baselineRow = *baselineCalls[index];
+		const TimetableResultRow* baselineRow = notInBaseline ? nullptr : baselineCalls[index];
 		const TimetableResultRow& scenarioRow = *scenarioCalls[index];
 		BaselineCall call;
 		call.trainId = scenarioRow.trainId;
@@ -213,8 +217,12 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 		call.journeyIndex = scenarioRow.journeyIndex;
 		call.callIndex = scenarioRow.callIndex;
 		call.finalCall = index + 1 == scenarioCalls.size();
-		call.arrival = difference(baselineRow.simulatedArrivalSeconds, scenarioRow.simulatedArrivalSeconds);
-		call.departure = difference(baselineRow.simulatedDepartureSeconds, scenarioRow.simulatedDepartureSeconds);
+		call.arrival = difference(baselineRow ? baselineRow->simulatedArrivalSeconds : RunResultValue(), scenarioRow.simulatedArrivalSeconds);
+		call.departure = difference(baselineRow ? baselineRow->simulatedDepartureSeconds : RunResultValue(), scenarioRow.simulatedDepartureSeconds);
+		if (notInBaseline) {
+			call.arrival.change = DelayChange::NotInBaseline;
+			call.departure.change = DelayChange::NotInBaseline;
+		}
 		calls.push_back(call);
 	}
 	if (!scenarioCalls.empty()) {
@@ -348,6 +356,9 @@ BaselineTotals baselineTotals(const std::vector<BaselineOccurrence>& occurrences
 		++totals.occurrences;
 		const DelayDifference& finalArrival = occurrence.finalArrival;
 		switch (finalArrival.change) {
+			case DelayChange::NotInBaseline:
+				++totals.notInBaseline;
+				continue;
 			case DelayChange::NotAvailable:
 				++totals.notAvailable;
 				continue;
@@ -364,11 +375,11 @@ BaselineTotals baselineTotals(const std::vector<BaselineOccurrence>& occurrences
 		}
 		net += finalArrival.additionalSeconds.value;
 	}
-	if (totals.occurrences > totals.notAvailable) {
+	if (totals.occurrences > totals.notAvailable + totals.notInBaseline) {
 		totals.positiveSeconds = {true, positive};
 		totals.netSeconds = {true, net};
 	}
-	totals.complete = totals.occurrences > 0 && totals.notAvailable == 0;
+	totals.complete = totals.occurrences > totals.notInBaseline && totals.notAvailable == 0;
 	return totals;
 }
 
@@ -404,9 +415,11 @@ DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline,
 	}
 	for (const TrainRunResult& train : scenario.run.trains) {
 		const OccurrenceKey key = occurrenceKey(train);
-		if (baselineKeys.count(key) == 0)
-			report(DelayDiagnosticKind::OccurrenceOnlyInScenario, key);
-		else if (!sameCalls(callsOf(baselineCalls, key), callsOf(scenarioCalls, key)))
+		// A standby train that only the scenario ran is one that its short turn started: it is listed as not run in the baseline.
+		if (baselineKeys.count(key) == 0) {
+			if (!train.standby)
+				report(DelayDiagnosticKind::OccurrenceOnlyInScenario, key);
+		} else if (!sameCalls(callsOf(baselineCalls, key), callsOf(scenarioCalls, key)))
 			report(DelayDiagnosticKind::CallsDiffer, key);
 	}
 	result.compatible = result.diagnostics.empty();
@@ -415,7 +428,7 @@ DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline,
 
 	for (const TrainRunResult& train : scenario.run.trains) {
 		const OccurrenceKey key = occurrenceKey(train);
-		result.occurrences.push_back(occurrenceOf(train, callsOf(baselineCalls, key), callsOf(scenarioCalls, key), result.calls));
+		result.occurrences.push_back(occurrenceOf(train, callsOf(baselineCalls, key), callsOf(scenarioCalls, key), result.calls, baselineKeys.count(key) == 0));
 	}
 
 	result.totals = baselineTotals(result.occurrences);

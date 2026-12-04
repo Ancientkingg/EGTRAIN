@@ -135,6 +135,8 @@ private slots:
 	/// Checks per-train and network dwell totals in the summary CSV.
 	void summaryCsvIncludesDwellControlColumnsOnlyWhenRequested();
 	void turnaroundDelayAndColumnsOnlyForFormedTrains();
+	/// Dormant standby trains do not contribute rows or make network totals unavailable.
+	void keepsDormantTrainsOutOfResults();
 	void capsTimetableRows();
 	void copiesStopLists();
 	void clampsStationCount();
@@ -681,6 +683,41 @@ void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
 	formed->departureNotBefore = 978.0;
 	const RunResults comma = buildRunResults({named.get(), formed.get()}, 1.0);
 	QCOMPARE(comma.trains[1].formedFromTrainIds, (std::vector<std::string>{"T, A-1"}));
+}
+
+/// A standby train is absent until a short turn forms it, including its timetable and network totals.
+void TestRunResults::keepsDormantTrainsOutOfResults() {
+	auto ran = makeTrain("ran", 2, 5, 1.0, 2.0, 3.0, 4.0);
+	auto standby = makeTimetableTrain("standby", {"B", "A"});
+	standby->standby = true;
+	standby->ScheduledDepartures[0] = 100.0;
+	standby->ScheduledArrivals[1] = 200.0;
+	const RunResults plain = buildRunResults({ran.get()}, 1.0);
+	const RunResults results = buildRunResults({nullptr, ran.get(), standby.get()}, 1.0);
+	QCOMPARE(results.trains.size(), std::size_t(1));
+	QCOMPARE(results.trains[0].trainId, "ran");
+	QVERIFY(results.networkStartSeconds.available);
+	QVERIFY(results.networkEndSeconds.available);
+	QVERIFY(results.networkTravelSeconds.available);
+	QVERIFY(results.energyConsumedKWh.available);
+	QCOMPARE(buildRunSummaryCsv(results), buildRunSummaryCsv(plain));
+	QVERIFY(buildTimetableResults({standby.get()}).empty());
+	QVERIFY(buildRunResults({standby.get()}, 1.0).trains.empty());
+
+	// Once a short turn has formed it, it is an ordinary formed train.
+	standby->formedIn = 0;
+	standby->formedFrom = "TA-1";
+	standby->formedFromTrains = {"TA-1"};
+	const auto rows = buildTimetableResults({standby.get()});
+	QCOMPARE(rows.size(), std::size_t(2));
+	QCOMPARE(rows[0].trainId, "standby");
+	QCOMPARE(rows[1].stationId, "A");
+	const RunResults started = buildRunResults({ran.get(), standby.get()}, 1.0);
+	QCOMPARE(started.trains.size(), std::size_t(2));
+	QVERIFY(!started.trains[0].standby);
+	QVERIFY(started.trains[1].standby);
+	QCOMPARE(started.trains[1].formedFromTrainId, "TA-1");
+	QCOMPARE(started.trains[1].firstJourneyIndex, 1);
 }
 
 void TestRunResults::capsTimetableRows() {

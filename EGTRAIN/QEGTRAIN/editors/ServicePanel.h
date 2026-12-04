@@ -63,6 +63,8 @@ public:
 	void commitComposition(const QString& text);
 	/// Takes the route at `index` of the route combo.
 	void commitRoute(int index);
+	/// Sets whether the service waits for a short turn to form its trains.
+	void commitStandby(bool checked);
 	/// Sets whether the service has an entry time.
 	void commitHasEntryTime(bool checked);
 	/// Takes the entry time from its field, in whole seconds from the base time; text that is no number counts as 0.
@@ -109,6 +111,8 @@ public:
 	QComboBox* compositionCombo() const { return m_compositionCombo; }
 	/// The routes of the scene, with the route id as the data.
 	QComboBox* routeCombo() const { return m_routeCombo; }
+	/// Whether the service runs only as the return of a short turn.
+	QCheckBox* standbyCheck() const { return m_standbyCheck; }
 	/// Whether the service has an entry time.
 	QCheckBox* hasEntryTimeCheck() const { return m_hasEntryTimeCheck; }
 	/// The entry time in seconds from the base time.
@@ -192,6 +196,7 @@ private:
 	ColorChoiceButton* m_colorButton = nullptr;
 	QComboBox* m_compositionCombo = nullptr;
 	QComboBox* m_routeCombo = nullptr;
+	QCheckBox* m_standbyCheck = nullptr; ///< The standby service check box.
 	QCheckBox* m_hasEntryTimeCheck = nullptr;
 	QDoubleSpinBox* m_entryTimeSecondsEdit = nullptr;
 	QCheckBox* m_hasRepeatCheck = nullptr;

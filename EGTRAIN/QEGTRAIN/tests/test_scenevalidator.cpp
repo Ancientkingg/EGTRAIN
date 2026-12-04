@@ -702,6 +702,8 @@ class TestSceneValidator : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Standby starts at the turn, is referenced by a short turn and cannot take fixed connections or passenger legs.
+	void standbyServicesValidate();
 	/// Provides split/join error mutations with their diagnostic paths.
 	void splitJoinErrors_data();
 	/// Rejects invalid parts, shapes, compositions and branching cycles.
@@ -4208,6 +4210,49 @@ void TestSceneValidator::validatesSpeedRestriction() {
 	SceneModel speedOnFailure = completeScene();
 	speedOnFailure.scenarios[0].incidents[0].maxSpeedKmh = 40.0;
 	QVERIFY(hasCodeAndPath(validateScene(speedOnFailure), "scene.incident.fields", "scenarios[0].incidents[0].max_speed_kmh"));
+}
+
+void TestSceneValidator::standbyServicesValidate() {
+	SceneModel scene = shortTurnScene();
+	scene.services[1].standby = true;
+	QVERIFY(hasCodeAndPath(validateRunnableScene(scene), "scene.measure.short_turn.return_start", "scenarios[0].measures[0].station"));
+	scene.services[1].stops.erase(scene.services[1].stops.begin());
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.measure.short_turn.return_start"));
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.service.standby.unused"));
+	// The builder ignores the entry time of a standby service, so a planned time before it is in order; it must still be valid.
+	SceneService& standby = scene.services[1];
+	standby.hasEntryTime = true;
+	standby.entryTimeSeconds = standby.stops.front().plannedDepartureSeconds + 500.0;
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = false;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = true;
+	standby.entryTimeSeconds = -1.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.entry.invalid"));
+	standby.hasEntryTime = false;
+	scene.scenarios[0].measures.clear();
+	const auto unused = validateRunnableScene(scene);
+	const SceneDiagnostic* warning = findCode(unused, "scene.service.standby.unused");
+	QVERIFY(warning);
+	QVERIFY(warning->severity == SceneSeverity::Warning);
+	QCOMPARE(warning->path, std::string("services[service-2].standby"));
+	SceneScenario alternative;
+	alternative.id = "alternative";
+	alternative.measures.push_back({"turn-other", MeasureType::ShortTurn, "service-1", true, 1, 150.0, "station-2", "service-2", 1});
+	scene.scenarios.push_back(alternative);
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.service.standby.unused"));
+
+	for (const bool join : {false, true}) {
+		for (const int index : {0, 1}) {
+			SceneModel connected = splitJoinScene(join);
+			connected.services[index].standby = true;
+			const std::string endpoint = index == 0 ? ".from_service" : ".to_service";
+			QVERIFY(hasCodeAndPath(validateRunnableScene(connected), "scene.connection.standby", "rolling_stock_connections[0]" + endpoint));
+		}
+	}
+	SceneModel passengers = completeScene();
+	passengers.services[0].standby = true;
+	QVERIFY(hasCodeAndPath(validateRunnableScene(passengers), "scene.passenger.leg.standby", "passengers[0].journeys[0].legs[0].service"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

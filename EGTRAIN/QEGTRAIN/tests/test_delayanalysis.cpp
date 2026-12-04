@@ -282,6 +282,8 @@ private slots:
 	void comparesPairWithMissingCall();
 	void separatesInputDelayFromSecondaryDelay();
 	void reportsEveryIncompatibility();
+	/// Scenario-only standby trains are listed without a baseline difference or incompatibility.
+	void comparesStandbyTrainOnlyInScenario();
 	void countsLaterSameAndEarlier();
 	void comparesEmptyRuns();
 	void identifiesOccurrenceWithoutServiceId();
@@ -998,6 +1000,76 @@ void TestDelayAnalysis::reportsEveryIncompatibility() {
 	// incompatible: diagnostic codes
 	QCOMPARE(std::string(delayDiagnosticCode(DelayDiagnosticKind::ScenarioIdsEqual)), "scenario_ids_equal");
 	QCOMPARE(std::string(delayDiagnosticCode(DelayDiagnosticKind::CallsDiffer)), "calls_differ");
+}
+
+/// A started standby train keeps its own times and turnaround evidence without changing the comparable trains' totals.
+void TestDelayAnalysis::comparesStandbyTrainOnlyInScenario() {
+	const DelayRunSnapshot baseline = snapshot("baseline",
+		{row("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone})}, {trainResult("TA", 1)});
+	TrainRunResult standby = trainResult("TS", 1);
+	standby.standby = true;
+	standby.formedFromTrainId = "TA-1";
+	standby.formedFromTrainIds = {"TA-1"};
+	standby.turnaroundDelaySeconds = 20.0;
+	DelayRunSnapshot scenario = snapshot("scenario",
+		{row("TA", 1, "B", 1, 1, {100.0, kNone, 110.0, kNone}),
+			row("TS", 1, "B", 1, 1, {kNone, 120.0, kNone, 140.0}),
+			row("TS", 1, "A", 2, 1, {200.0, kNone, 220.0, kNone})},
+		{trainResult("TA", 1), standby});
+	const auto result = compareAgainstBaseline(baseline, scenario);
+	QVERIFY(result.compatible);
+	QVERIFY(result.diagnostics.empty());
+	QCOMPARE(result.occurrences.size(), std::size_t(2));
+	const BaselineOccurrence& returning = result.occurrences[1];
+	QCOMPARE(returning.finalArrival.change, DelayChange::NotInBaseline);
+	QVERIFY(!returning.finalArrival.baselineSeconds.available);
+	QVERIFY(isValue(returning.finalArrival.scenarioSeconds, 220.0));
+	QVERIFY(!returning.finalArrival.additionalSeconds.available);
+	QVERIFY(!returning.secondarySeconds.available);
+	QCOMPARE(returning.formedFromTrainId, "TA-1");
+	QCOMPARE(returning.turnaroundDelaySeconds, 20.0);
+	QCOMPARE(result.calls.size(), std::size_t(3));
+	for (std::size_t index = 1; index < result.calls.size(); ++index) {
+		const BaselineCall& call = result.calls[index];
+		for (const DelayDifference* difference : {&call.arrival, &call.departure}) {
+			QCOMPARE(difference->change, DelayChange::NotInBaseline);
+			QVERIFY(!difference->baselineSeconds.available);
+			QVERIFY(!difference->additionalSeconds.available);
+		}
+	}
+	QVERIFY(isValue(result.calls[1].departure.scenarioSeconds, 140.0));
+	QVERIFY(!result.calls[1].arrival.scenarioSeconds.available);
+	QVERIFY(isValue(result.calls[2].arrival.scenarioSeconds, 220.0));
+	QCOMPARE(result.totals.occurrences, 2);
+	QCOMPARE(result.totals.later, 1);
+	QCOMPARE(result.totals.notAvailable, 0);
+	QCOMPARE(result.totals.notInBaseline, 1);
+	QCOMPARE(result.totals.later + result.totals.same + result.totals.earlier + result.totals.notAvailable + result.totals.notInBaseline,
+		result.totals.occurrences);
+	QVERIFY(isValue(result.totals.positiveSeconds, 10.0));
+	QVERIFY(isValue(result.totals.netSeconds, 10.0));
+	QVERIFY(result.totals.complete);
+	const BaselineTotals onlyStandby = baselineTotals({returning});
+	QCOMPARE(onlyStandby.notInBaseline, 1);
+	QVERIFY(!onlyStandby.positiveSeconds.available);
+	QVERIFY(!onlyStandby.netSeconds.available);
+	QVERIFY(!onlyStandby.complete);
+
+	const auto noCalls = compareAgainstBaseline(snapshot("baseline", {}, {}), snapshot("scenario", {}, {standby}));
+	QVERIFY(noCalls.compatible);
+	QCOMPARE(noCalls.occurrences[0].finalArrival.change, DelayChange::NotInBaseline);
+	QCOMPARE(noCalls.totals.notInBaseline, 1);
+	QVERIFY(onlyDiagnostics(compareAgainstBaseline(scenario, baseline), {DelayDiagnosticKind::OccurrenceOnlyInBaseline}));
+
+	scenario.run.trains[1].standby = false;
+	QVERIFY(onlyDiagnostics(compareAgainstBaseline(baseline, scenario), {DelayDiagnosticKind::OccurrenceOnlyInScenario}));
+	scenario.run.trains[1].standby = true;
+	DelayRunSnapshot withStandby = scenario;
+	withStandby.scenarioId = "baseline-with-return";
+	const auto both = compareAgainstBaseline(withStandby, scenario);
+	QVERIFY(both.compatible);
+	QCOMPARE(both.occurrences[1].finalArrival.change, DelayChange::Same);
+	QCOMPARE(both.totals.notInBaseline, 0);
 }
 
 // Same, earlier and later in one comparison. The final arrivals at R are baseline 1000 for every train; scenario X 1050

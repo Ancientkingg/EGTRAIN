@@ -78,6 +78,10 @@ struct RunInfrastructure {
 	/// By train index: 1 for a train that waits to enter the network and stays out of it at this step, because it would find no
 	/// room after its first single-track zone and stand on the way out of that zone. updateSingleTrackLocks sets it.
 	std::vector<char> singleTrackKeptOut;
+	/// For each limit and route (index limit * route count + route): the indices of the trains that stand on the way out of the
+	/// zone toward the route, or cannot stop before it any more, for the routes in use and those of the trains that wait for a
+	/// pending handover. updateSingleTrackLocks sets it.
+	std::vector<std::vector<int>> singleTrackWayOutTrains;
 	/// The station entrance sections.
 	std::vector<StationBoundarySection> stationBoundaries;
 

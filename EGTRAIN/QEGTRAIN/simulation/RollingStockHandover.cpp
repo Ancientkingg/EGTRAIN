@@ -76,6 +76,10 @@ bool isPendingHandover(const SimulationRun& run, int handover) {
 	return handover >= 0 && run.handovers[static_cast<std::size_t>(handover)].state == RollingStockHandover::State::Pending;
 }
 
+bool waitsToBeFormed(const SimulationRun& run, const Train& train) {
+	return !train.CanEnter && (train.dormant() || isPendingHandover(run, train.formedIn));
+}
+
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres) {
 	std::vector<std::string> ids;
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
@@ -107,6 +111,13 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, s
 	if (l < run.infra.singleTrackReservations.size())
 		for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
 			if (bystander(reservation.trainIndex))
+				return false;
+	// Nor a train of the other direction that stands on the way out of the zone toward the route of this train, or cannot stop
+	// before it any more: the zone would close in front of it while this train still has to leave the zone over it.
+	const std::size_t slot = l * run.infra.routes.size() + static_cast<std::size_t>(train.indexOfRoute);
+	if (train.indexOfRoute >= 0 && slot < run.infra.singleTrackWayOutTrains.size())
+		for (const int index : run.infra.singleTrackWayOutTrains[slot])
+			if (bystander(index))
 				return false;
 	// The positions as the single-track rule sees them (updateSingleTrackLocks): as late as the signalling delay.
 	const int seen = step - 1 - static_cast<int>(run.signallingDelay / timestep);
