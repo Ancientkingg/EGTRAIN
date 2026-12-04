@@ -20,6 +20,7 @@
 #include <QPushButton>
 #include <QShortcut>
 #include <QSignalBlocker>
+#include <QStringList>
 #include <QStyle>
 #include <QStyleOptionViewItem>
 #include <QTableWidget>
@@ -205,10 +206,21 @@ void TimetableStopsPanel::refresh() {
 				const QString departure = stop.hasPlannedDeparture
 					? QString::fromStdString(formatPlannedTime(stop.plannedDepartureSeconds, m_clockMode, baseOffset))
 					: noValueText();
-				const std::array<QString, 5> values = {station, platform, QString::fromStdString(csv::formatDouble(stop.dwellSeconds)), arrival, departure};
-				const QString reason = row < static_cast<int>(resolutions.size())
-					? TimetableStops::stopResolutionText(resolutions[static_cast<std::size_t>(row)].status)
-					: QString();
+				// A stop that the minimum dwell of its station makes longer shows both dwells and says why.
+				const auto stopStation = std::find_if(model.stations.begin(), model.stations.end(),
+					[&stop](const SceneStation& candidate) { return candidate.id == stop.stationId; });
+				const bool raised = stopStation != model.stations.end() && sceneStationMinimumDwellSeconds(*stopStation, service.id) > stop.dwellSeconds;
+				QString dwell = QString::fromStdString(csv::formatDouble(stop.dwellSeconds));
+				if (raised)
+					dwell += QStringLiteral(" \u2192 %1").arg(stopStation->minimumDwellSeconds);
+				const std::array<QString, 5> values = {station, platform, dwell, arrival, departure};
+				QStringList notes;
+				if (row < static_cast<int>(resolutions.size()))
+					notes << TimetableStops::stopResolutionText(resolutions[static_cast<std::size_t>(row)].status);
+				if (raised)
+					notes << QString::fromStdString(sceneStationMinimumDwellText(*stopStation));
+				notes.removeAll(QString());
+				const QString reason = notes.join(QLatin1Char('\n'));
 				for (int column = 0; column < 5; ++column) {
 					auto* item = new QTableWidgetItem(values[static_cast<std::size_t>(column)]);
 					item->setData(Qt::UserRole, QString::fromStdString(stop.stationId));

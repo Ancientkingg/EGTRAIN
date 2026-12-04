@@ -251,6 +251,7 @@ class TestStationFacets : public QObject {
 private slots:
 	void offersStationFacets();
 	void editsStations();
+	void editsStationMinimumDwell();
 	void listsPlatforms();
 	void editsPlatforms();
 	void refusesUnknownPlatformNodes();
@@ -299,7 +300,7 @@ void TestStationFacets::editsStations() {
 	Fixture f;
 	f.choose("stations");
 	// Stations are listed with their name and position.
-	QCOMPARE(f.headers(), QStringList({"ID", "Name", "Has position", "Position km"}));
+	QCOMPARE(f.headers(), QStringList({"ID", "Name", "Has position", "Position km", "Minimum dwell (s)", "Dwell reason", "Dwell exceptions"}));
 	QCOMPARE(f.table()->rowCount(), 2);
 	QCOMPARE(f.rowTexts(0, 4), QStringList({"station-1", "Alpha", "", "0.5"}));
 	QCOMPARE(f.rowTexts(1, 4), QStringList({"station-2", "Beta", "", "0"}));
@@ -403,6 +404,64 @@ void TestStationFacets::editsStations() {
 	QCOMPARE(f.model().stations.size(), std::size_t(2));
 	QVERIFY(f.changedOnce("Delete station"));
 	QCOMPARE(f.panel.selectionId(), "station-2");
+}
+
+// The minimum dwell of a station, its reason and its exceptions are cells of the station. An empty minimum removes it, a minimum
+// outside 0 to 86400 s, a reason with a tab and an exception that names no service are refused, and Undo and Redo step through
+// the edits.
+void TestStationFacets::editsStationMinimumDwell() {
+	Fixture f;
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	f.choose("stations");
+	QCOMPARE(f.rowTexts(1, 7).mid(4), QStringList({"", "", ""}));
+	f.type(1, 4, "300");
+	QVERIFY(f.model().stations[1].hasMinimumDwell);
+	QCOMPARE(f.model().stations[1].minimumDwellSeconds, 300);
+	QVERIFY(f.changedOnce("Edit station"));
+	f.type(1, 5, "crew change");
+	QCOMPARE(f.model().stations[1].minimumDwellReason, std::string("crew change"));
+	QVERIFY(f.changedOnce("Edit station"));
+	f.type(1, 6, " service-1 ");
+	QCOMPARE(f.model().stations[1].minimumDwellExceptServices, std::vector<std::string>({"service-1"}));
+	QVERIFY(f.changedOnce("Edit station"));
+	// The cells show the values, and their tooltip says what the minimum dwell is.
+	QCOMPARE(f.rowTexts(1, 7).mid(4), QStringList({"300", "crew change", "service-1"}));
+	QCOMPARE(f.table()->item(1, 4)->toolTip(), "Minimum dwell 300 s (crew change)");
+	f.type(1, 4, "300");
+	QVERIFY2(f.untouched(), "the same minimum changes nothing");
+
+	for (const char* const refused : {"-1", "86401", "five"}) {
+		f.type(1, 4, refused);
+		QVERIFY2(f.untouched(), refused);
+		QCOMPARE(f.model().stations[1].minimumDwellSeconds, 300);
+		QCOMPARE(f.cell(1, 4), "300");
+	}
+	QCOMPARE(f.messages, QStringList({"Minimum dwell needs a whole number of seconds from 0 to 86400.", "Minimum dwell needs a whole number of seconds from 0 to 86400.", "Minimum dwell (s) needs a number, such as 1.5."}));
+	f.messages.clear();
+	f.type(1, 5, "crew\tchange");
+	QVERIFY(f.untouched());
+	QCOMPARE(f.messages, QStringList({"A dwell reason cannot hold a tab or a line break."}));
+	f.messages.clear();
+	f.type(1, 6, "service-1, service-9");
+	QVERIFY(f.untouched());
+	QCOMPARE(f.model().stations[1].minimumDwellExceptServices, std::vector<std::string>({"service-1"}));
+	QCOMPARE(f.messages, QStringList({"Service 'service-9' does not exist"}));
+	f.messages.clear();
+
+	f.type(1, 4, "");
+	// An empty minimum removes the minimum dwell.
+	QVERIFY(!f.model().stations[1].hasMinimumDwell);
+	QVERIFY(f.changedOnce("Edit station"));
+	QVERIFY(history.undo());
+	QVERIFY(f.model().stations[1].hasMinimumDwell);
+	QCOMPARE(f.model().stations[1].minimumDwellSeconds, 300);
+	QVERIFY(history.undo());
+	QVERIFY(f.model().stations[1].minimumDwellExceptServices.empty());
+	QVERIFY(history.redo());
+	QCOMPARE(f.model().stations[1].minimumDwellExceptServices, std::vector<std::string>({"service-1"}));
+	QVERIFY(history.redo());
+	QVERIFY(!f.model().stations[1].hasMinimumDwell);
 }
 
 void TestStationFacets::listsPlatforms() {
