@@ -496,6 +496,8 @@ private slots:
 	void paimpolTrainsCrossOnSingleTrack();
 	void paimpolNarrowRestrictionsCrossOnSingleTrack();
 	void paimpolLongDwellsTwiceCrossOnSingleTrack();
+	void paimpolMovingBlockCrossesOnSingleTrack_data();
+	void paimpolMovingBlockCrossesOnSingleTrack();
 	void trainStartingAtStopBlocksPointsUnderIt_data();
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
@@ -1143,6 +1145,35 @@ void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
 	scene.settings.durationSeconds = 30000.0;
 	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
+	SceneRunSelection twoRuns;
+	for (const SceneService& service : scene.services) {
+		twoRuns.insert({service.id, 1});
+		twoRuns.insert({service.id, 2});
+	}
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, twoRuns, 30000);
+	if (run == nullptr || run->numTrains != 16)
+		QFAIL("the run is not built");
+	for (const Regional& train : run->trains)
+		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
+}
+
+void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack_data() {
+	QTest::addColumn<int>("level");
+	QTest::newRow("level 3") << 3;
+	QTest::newRow("level 4") << 4;
+}
+
+// The runs of paimpolLongDwellsTwiceCrossOnSingleTrack at levels 3 and 4. All sixteen trains reach the end of their routes. Before,
+// a train that waited at Guingamp on the second platform, in front of the single-track zone, reported its front the safety margin
+// ahead, which locked the switch to the main track. The train that held the zone stopped at that switch, and both stood there
+// from about 19500 s to the end of the run.
+void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack() {
+	QFETCH(int, level);
+	SceneModel scene = m_passengers;
+	scene.settings.durationSeconds = 30000.0;
+	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
+	for (SceneSignallingArea& area : scene.signallingAreas)
+		area.level = level;
 	SceneRunSelection twoRuns;
 	for (const SceneService& service : scene.services) {
 		twoRuns.insert({service.id, 1});

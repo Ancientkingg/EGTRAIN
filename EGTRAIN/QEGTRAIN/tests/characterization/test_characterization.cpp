@@ -221,6 +221,11 @@ constexpr double kSwitchKm = 9.5;
 constexpr double kBranchKm = 9.55;
 // The section of the switch: 4-B0 up to the switch, the connection and 0-B1 after it.
 const char* const kSwitchSection = "@4-B0@-9.500000/@0-B1@-9.550000";
+// In the single-track junction cases the first block of B1 ends this far along B1, 20 m after the switch, and station E lies 20 m
+// further on. A train that starts at E and waits in front of the switch section stands within the safety margin of the switch, as
+// a train that starts on the second platform of Guingamp in Paimpol.
+constexpr double kShortBranchBlockKm = 9.57;
+constexpr double kBranchStationKm = 9.59;
 // R2 of the merge cases is due this much later than in the fixture.
 constexpr double kMergeDelaySeconds = 80.0;
 
@@ -269,6 +274,10 @@ struct CaseSpec {
 	bool split = false;
 	// Adds the branch of addBranch. R2 runs on routeMerge, from D over the diverging switch to A, behind R1, which comes from C.
 	bool merge = false;
+	// With merge, F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it, while R2 starts at station E on B1, 20 m before
+	// the switch section, which ends 20 m after the switch (kShortBranchBlockKm), and waits in front of it. F1 has to pass the switch
+	// to leave the restriction.
+	bool singleTrackJunction = false;
 	bool runningConflict = false;
 	bool runningThrough = false;
 	// F1 stands at B until 1050 s, in front of the restriction, and R1 runs on routeCB from C to B from 650 s.
@@ -668,6 +677,14 @@ std::vector<CaseSpec> buildCaseTable() {
 		CaseSpec spec{"opposing-junction-level-" + std::to_string(level), "baseline", {"F1", "R2"}, level, ""};
 		spec.merge = true;
 		spec.opposingJunction = true;
+		cases.push_back(spec);
+	}
+	// F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it. R2 starts at E on the branch and waits in front of the switch
+	// section, 20 m before the switch, until F1 has passed the switch and left the restriction; then it crosses the restriction to A.
+	for (int level : {0, 3, 4}) {
+		CaseSpec spec{"single-track-junction-level-" + std::to_string(level), "baseline", {"F1", "R2"}, level, "", true};
+		spec.merge = true;
+		spec.singleTrackJunction = true;
 		cases.push_back(spec);
 	}
 	// Two holds of the train that comes towards a switch: R1 on the plain block before the switch, and F2 on the switch section, of
@@ -1444,9 +1461,8 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			if (reachedStation < 0.0 && x[t] >= kStationBegin - 1.0)
 				reachedStation = t;
 		}
-		// In a stub case a train can start at station B, so it does not run to it.
-		if ((!spec.stub || x[track.first] < kStationBegin - 1.0) && reachedStation >= 0.0
-			&& reachedStation - track.first < (kStationBegin - 1.0) / kTopSpeed)
+		// A train runs to station B from where it starts: at B in a stub case, and at E in the single-track junction cases.
+		if (reachedStation >= 0.0 && reachedStation - track.first < (kStationBegin - 1.0 - x[track.first]) / kTopSpeed)
 			fail(track.name + ": reaches station B faster than the top speed allows");
 		if (waived)
 			continue;
@@ -1485,7 +1501,9 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
 													  : -1.0;
 			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
-			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold)
+			// R2 of the single-track junction waits for the restriction at the end of the short first block of the branch, 20 m after E.
+			const bool zoneEntry = spec.singleTrackJunction && std::abs(stop.position - (kFixtureLengthKm - kShortBranchBlockKm) * 1000) < kStopTolerance;
+			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold && !zoneEntry)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));
 		}
@@ -1527,7 +1545,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	}
 	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || !spec.virtualCouplingServices.empty()
 			|| spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
-			|| spec.opposingBranch
+			|| spec.opposingBranch || spec.singleTrackJunction
 			|| (spec.runningConflict && !spec.runningThrough))
 		&& !waived)
 		for (const TrainTrack& track : tracks) {
@@ -1547,6 +1565,24 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		const auto reversed = trackOf("R1-1");
 		if (forward != tracks.end() && reversed != tracks.end() && reversed->first <= forward->last)
 			fail("R1 enters at t=" + std::to_string(reversed->first) + " while S1 is on its track until t=" + std::to_string(forward->last));
+	}
+	if (spec.singleTrackJunction && !waived) {
+		// The restriction runs from 2 km to 10 km on route0, and to the end of the switch section, 20 m after the switch on B1, on
+		// routeMerge, which runs from 16 km.
+		const auto trackOf = [&](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto forward = trackOf("F1-1");
+		const auto reversed = trackOf("R2-1");
+		if (forward != tracks.end() && reversed != tracks.end())
+			for (int t = std::max(forward->first, reversed->first); t <= std::min(forward->last, reversed->last); ++t) {
+				const double f = (*forward->position)[t];
+				const double r = kFixtureLengthKm * 1000 - (*reversed->position)[t];
+				if (f > 2000.0 && f - forward->length < 10000.0 && r < kShortBranchBlockKm * 1000 && r + reversed->length > 2000.0) {
+					fail("F1 and R2 are inside the single-track section together at t=" + std::to_string(t));
+					break;
+				}
+			}
 	}
 	if (spec.runningConflict && !waived) {
 		// Full through routes have no passing loop. They must stay out of the opposing zone, but cannot both finish.
@@ -1631,8 +1667,9 @@ constexpr int kPassengerBaseTime = 7 * 60 * 60;
 
 // Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
 // routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
-// for the switch.
-void addBranch(SceneModel& scene) {
+// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
+// station E lies at kBranchStationKm.
+void addBranch(SceneModel& scene, bool shortBlock = false) {
 	const std::string switchNode = "B0.node.switch";
 	scene.nodes.push_back({switchNode, "B0", kSwitchKm, 0.0});
 	for (SceneArc& arc : scene.arcs)
@@ -1645,8 +1682,19 @@ void addBranch(SceneModel& scene) {
 			break;
 		}
 	scene.tracks.push_back({"B1"});
-	const double positions[] = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
-	for (int index = 0; index < 5; ++index) {
+	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
+	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
+	if (shortBlock) {
+		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
+		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
+		SceneStation e;
+		e.id = e.name = "E";
+		e.hasPosition = true;
+		e.positionKm = kBranchStationKm;
+		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+		scene.stations.push_back(e);
+	}
+	for (std::size_t index = 0; index < positions.size(); ++index) {
 		scene.nodes.push_back({"B1.node." + std::to_string(index + 1), "B1", positions[index], 1.0});
 		if (index == 0)
 			continue;
@@ -1659,19 +1707,23 @@ void addBranch(SceneModel& scene) {
 		arc.speedLimitMs = 36.111111111111;
 		scene.arcs.push_back(arc);
 	}
-	scene.blocks.push_back({"0-B1", "B1", 12.0 - kSwitchKm});
-	scene.blocks.push_back({"1-B1", "B1", 2.0});
-	scene.blocks.push_back({"2-B1", "B1", 2.0});
+	SceneRoute split;
+	split.id = "routeSplit";
+	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection};
+	// The first block of B1 starts at the switch and lies in the switch section.
+	for (std::size_t index = 0; index < blockEnds.size(); ++index) {
+		const std::string id = std::to_string(index) + "-B1";
+		scene.blocks.push_back({id, "B1", blockEnds[index] - (index == 0 ? kSwitchKm : blockEnds[index - 1])});
+		if (index > 0)
+			split.blocks.push_back(id);
+	}
 	scene.connections.push_back({"connection.junction", switchNode, "B1.node.2", true, 36.111111111111});
 	SceneStation d;
 	d.id = d.name = "D";
 	d.hasPosition = true;
 	d.positionKm = kFixtureLengthKm;
-	d.platforms = {{"D.platform.1", {"B1.node.5"}}};
+	d.platforms = {{"D.platform.1", {"B1.node." + std::to_string(positions.size())}}};
 	scene.stations.push_back(d);
-	SceneRoute split;
-	split.id = "routeSplit";
-	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection, "1-B1", "2-B1"};
 	SceneRoute merge;
 	merge.id = "routeMerge";
 	merge.blocks = {split.blocks.rbegin(), split.blocks.rend()};
@@ -2347,7 +2399,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				service.maximumSpeedKmh = spec.leaderKmh;
 			}
 	if (spec.split || spec.merge) {
-		addBranch(loaded.scene);
+		addBranch(loaded.scene, spec.singleTrackJunction);
 		// The train on the branch ends or starts at D instead of C.
 		for (SceneService& service : loaded.scene.services) {
 			if (service.id != (spec.split ? "F2" : "R2"))
@@ -2356,10 +2408,12 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			// R2 is due later than in the fixture, so that it reaches the switch just after R1 has passed it.
 			const double delay = spec.merge ? kMergeDelaySeconds : 0.0;
 			service.entryTimeSeconds += delay;
+			// Without an entry time R2 starts at its first stop, E, and not at the start of its route.
+			service.hasEntryTime = !spec.singleTrackJunction;
 			for (SceneStop& stop : service.stops) {
 				if (stop.stationId == "C") {
-					stop.stationId = "D";
-					stop.platformId = "D.platform.1";
+					stop.stationId = spec.singleTrackJunction ? "E" : "D";
+					stop.platformId = spec.singleTrackJunction ? "E.platform.1" : "D.platform.1";
 				}
 				if (stop.hasPlannedArrival)
 					stop.plannedArrivalSeconds += delay;

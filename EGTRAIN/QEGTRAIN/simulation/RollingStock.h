@@ -942,6 +942,12 @@ public:
 	/// ETCS3SafetyMargin (m) as "Tale", the head plus the margin as "Front", and the locks of the switches it covers.
 	void ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin);
 
+	/// The front end (m on its route) that the train reports with its head at head: the head plus margin, but not past an end of
+	/// authority of a single-track zone ahead (Apply_Single_Track_Authorities_Mixed_Signalling), where it stops. A train held in
+	/// front of a zone so does not claim, or lock the switches of, the zone or the way out that a train of the other direction
+	/// takes to leave it. BS holds the N_BS sections of its route.
+	double reportedFront(double head, double margin, const Section* BS, int N_BS) const;
+
 	/// Appends the blocking time of route section IndexCurrentBS at a fixed-block level; method picks the approach rule. Times are
 	/// simulation steps (s) found by searching from step EntryTime + 1; setup, release and sight and reaction times are seconds.
 	/// AbsoluteRTSupplement (s) or PercentageRTSupplement (%) is the running time supplement.
