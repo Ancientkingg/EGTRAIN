@@ -90,18 +90,20 @@ std::string runToEnd(const SceneModel& scene, const std::string& scenario, const
 
 // The train of the run whose service is serviceId.
 const Train& trainOf(const SimulationRun& run, std::string_view serviceId) {
-	for (const Train& train : run.trains)
-		if (train.serviceId == serviceId)
-			return train;
-	qFatal("no train of service %s", std::string(serviceId).c_str());
+	const auto train = std::find_if(run.trains.begin(), run.trains.end(), [serviceId](const Train& candidate) { return candidate.serviceId == serviceId; });
+	if (train == run.trains.end())
+		qFatal("no train of service %s", std::string(serviceId).c_str());
+	return *train;
 }
 
 // The handover of the run from the train of serviceId.
 const RollingStockHandover& handoverFrom(const SimulationRun& run, std::string_view serviceId) {
-	for (const RollingStockHandover& handover : run.handovers)
-		if (run.trains[static_cast<std::size_t>(handover.predecessors.front())].serviceId == serviceId)
-			return handover;
-	qFatal("no handover from %s", std::string(serviceId).c_str());
+	const auto handover = std::find_if(run.handovers.begin(), run.handovers.end(), [&run, serviceId](const RollingStockHandover& candidate) {
+		return run.trains[static_cast<std::size_t>(candidate.predecessors.front())].serviceId == serviceId;
+	});
+	if (handover == run.handovers.end())
+		qFatal("no handover from %s", std::string(serviceId).c_str());
+	return *handover;
 }
 
 // How late the predecessor of handover arrived at its stop, in seconds.
