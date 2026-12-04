@@ -393,13 +393,20 @@ public:
 	/// The index in SimulationRun::trains of the part of its split that stands directly ahead of this rear part at its first stop,
 	/// or -1. The train does not leave that stop while the part ahead stands in its way (heldBehindPartAhead).
 	int partAhead = -1;
-	/// True while partAhead stands in the way of this train leaving its first stop in step: at the end of the step before, its tail
-	/// had not left the section of this train's head at a fixed-block level, or was not more than the safety margin of the run
-	/// (InitialParameters::endOfAuthorityMarginM) ahead of the head at levels 3 and 4. False while the part ahead is not in the
-	/// network, and for a train without a part ahead.
-	bool heldBehindPartAhead(int step) const;
-	/// The index in SimulationRun::trains of the train of the same pending join that this train closes up to at its last stop, once
-	/// that one stands there (updateJoinApproaches); -1 for none. It stays set.
+	/// The index in SimulationRun::trains of the part ahead of this train (partAhead, its partAhead and so on) that stands in the
+	/// way of this train leaving its first stop in step: at the end of the step before, its tail had not left the section of this
+	/// train's head at a fixed-block level, or was not more than the safety margin of the run (InitialParameters::endOfAuthorityMarginM)
+	/// ahead of the head at levels 3 and 4. A part that is not in the network, such as one cancelled after the split, is passed over
+	/// for the parts ahead of it. -1 when none is in the way, and for a train without a part ahead.
+	int partInTheWay(int step) const;
+	/// True when the train with index other is one of the parts ahead of this train at their split: partAhead, its partAhead and so on.
+	bool isPartAhead(int other) const;
+	/// True when the train with index other is one that this train joins on a clear join approach: joinPartner, the partner of that
+	/// one and so on, the trains that stand for the join ahead of it.
+	bool joinsOnto(int other) const;
+	/// The index in SimulationRun::trains of the train of the same pending join that this train closes up to at its last stop: the
+	/// rearmost one that stands there (updateJoinApproaches); -1 for none. It moves to a train that comes to stand behind it until this
+	/// train is committed to its approach (joinApproachLatched), and then stays set.
 	int joinPartner = -1;
 	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail. It is the short
 	/// call of this train at its last stop.
@@ -443,6 +450,8 @@ public:
 	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
 	/// train that is not formed from another one or whose handover was dissolved.
 	std::string formedFrom;
+	/// The trainDescription of each train in formedFrom, from the front, set and cleared with it.
+	std::vector<std::string> formedFromTrains;
 	/// The earliest time in seconds of the run at which the train may leave its first stop (runStartStop): the arrival of the train it
 	/// is formed from plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
 	double departureNotBefore = -1.0;

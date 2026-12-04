@@ -356,11 +356,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
 		row.formedFromTrainId = train.formedFrom;
-		for (std::size_t from = 0; from < train.formedFrom.size();) {
-			const std::size_t comma = std::min(train.formedFrom.find(", ", from), train.formedFrom.size());
-			row.formedFromTrainIds.push_back(train.formedFrom.substr(from, comma - from));
-			from = comma + 2;
-		}
+		row.formedFromTrainIds = train.formedFromTrains;
 		row.firstJourneyIndex = train.runStartStop + 1;
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
@@ -453,9 +449,10 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		results.substationKWh = availableValue(substation);
 	if (substationWithRegenComplete)
 		results.substationWithRegenKWh = availableValue(substationWithRegen);
-	// Of several trains that formed a train, the one whose arrival at the stop where it ended its run came last.
+	// Of several trains that formed a train, the one whose arrival at the stop where it ended its run came last; only once the train
+	// has a ready time, so not for a join that was never done.
 	for (TrainRunResult& row : results.trains) {
-		if (row.formedFromTrainIds.size() < 2)
+		if (row.formedFromTrainIds.size() < 2 || !row.turnaroundReadySeconds.available)
 			continue;
 		double latest = -1.0;
 		for (const std::string& id : row.formedFromTrainIds) {

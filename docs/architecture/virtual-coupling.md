@@ -325,10 +325,10 @@ the train ahead in the same direction than the minimum safety margin
 network, ahead of it on its route, while its own head is at level 4, and every
 **Virtually coupled** notice ends in a decoupling notice or the end of one of
 the trains. It also checks the `split-*` and `join-*` cases at every level. The
-margin does not apply to a rear part of a split behind the part ahead of it
-(`Train::partAhead`) until it leaves its first stop, nor to a train behind the
-partner of its clear join approach (`Train::joinPartner`,
-`Train::joinApproachClear`), which closes up to 2 m behind its tail.
+margin does not apply to a rear part of a split behind the parts ahead of it
+(`Train::isPartAhead`) until it leaves its first stop, nor to a train behind the
+trains that it joins on its clear join approach (`Train::joinsOnto`), which
+closes up to 2 m behind the tail of its partner.
 
 ## Diverging switches
 

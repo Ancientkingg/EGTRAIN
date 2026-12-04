@@ -509,7 +509,7 @@ At levels 3 and 4, and in the `split-*` and `join-*` cases at every level,
 every step of a case without a known wrong result also passes the checks of
 `VirtualCouplingInvariants`, described in
 [virtual coupling](../architecture/virtual-coupling.md#invariants). The checker
-lets a rear part of a split stand behind the part ahead of it until it leaves
+lets a rear part of a split stand behind the parts ahead of it until it leaves
 its first stop, and a train on a clear join approach come closer to its partner
 than the safety margin; the separation check lets these trains stand right
 behind each other, but never overlap.

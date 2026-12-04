@@ -1003,7 +1003,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 
 	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
 	// The rear part of a split does not leave its first stop while the part ahead stands in its way.
-	const bool behindPartAhead = s >= 0 && s == runStartStop && heldBehindPartAhead(time_seconds);
+	const bool behindPartAhead = s >= 0 && s == runStartStop && partInTheWay(time_seconds) >= 0;
 
 	// Check if in this Station the train has also to respect a given OL Order
 	if (As.endNode.respectOrder == 1) {
@@ -1082,13 +1082,10 @@ Arc Train::shortCallArc(const Arc& arc) const {
 	return stopArc;
 }
 
-bool Train::heldBehindPartAhead(int step) const {
-	if (partAhead < 0 || step <= 0)
-		return false;
-	const Train& ahead = run_->trains[static_cast<std::size_t>(partAhead)];
+int Train::partInTheWay(int step) const {
+	if (step <= 0)
+		return -1;
 	const auto previous = static_cast<std::size_t>(step - 1);
-	if (!ahead.CanEnter || ahead.OutOfSimulation || previous >= ahead.instant_spatial_position.size())
-		return false;
 	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
 	const double head = instant_spatial_position[previous];
 	const auto first = route.sequence_of_block_sections.begin();
@@ -1097,16 +1094,45 @@ bool Train::heldBehindPartAhead(int step) const {
 		return head >= candidate.start_node.X * 1000 && head < candidate.end_node.X * 1000;
 	});
 	if (section == last)
-		return false;
-	const double aheadHead = ahead.instant_spatial_position[previous];
-	if (!isMovingBlockLevel(section->SignallingLevel)) {
-		const std::vector<std::string> under = routeSectionsUnder(run_->infra.routes[static_cast<std::size_t>(ahead.indexOfRoute)], aheadHead,
-			ahead.train_length);
-		return std::find(under.begin(), under.end(), section->ID) != under.end();
+		return -1;
+	// Every part ahead counts, so that a rear part stays behind the parts ahead of one that left the network at the stop.
+	for (int index = partAhead; index >= 0; index = run_->trains[static_cast<std::size_t>(index)].partAhead) {
+		const Train& ahead = run_->trains[static_cast<std::size_t>(index)];
+		if (!ahead.CanEnter || ahead.OutOfSimulation || previous >= ahead.instant_spatial_position.size())
+			continue;
+		const double aheadHead = ahead.instant_spatial_position[previous];
+		if (!isMovingBlockLevel(section->SignallingLevel)) {
+			const std::vector<std::string> under =
+				routeSectionsUnder(run_->infra.routes[static_cast<std::size_t>(ahead.indexOfRoute)], aheadHead, ahead.train_length);
+			if (std::find(under.begin(), under.end(), section->ID) != under.end())
+				return index;
+			continue;
+		}
+		// Both started at the node of the same stop, from where the tail of the part ahead is measured on this route.
+		const double aheadTail = stopNodeMetres(runStartStop) + aheadHead - ahead.stopNodeMetres(ahead.runStartStop) - ahead.train_length;
+		if (aheadTail - head <= run_->settings.endOfAuthorityMarginM)
+			return index;
 	}
-	// Both started at the node of the same stop, from where the tail of the part ahead is measured on this route.
-	const double aheadTail = stopNodeMetres(runStartStop) + aheadHead - ahead.stopNodeMetres(ahead.runStartStop) - ahead.train_length;
-	return aheadTail - head <= run_->settings.endOfAuthorityMarginM;
+	return -1;
+}
+
+bool Train::joinsOnto(int other) const {
+	if (!joinApproachClear)
+		return false;
+	// A train that stands for the join keeps its own partner, so the chain ends at the train that stood first. The count only guards
+	// against a cycle.
+	std::size_t count = 0;
+	for (int index = joinPartner; index >= 0 && count < run_->trains.size(); index = run_->trains[static_cast<std::size_t>(index)].joinPartner, ++count)
+		if (index == other)
+			return true;
+	return false;
+}
+
+bool Train::isPartAhead(int other) const {
+	for (int index = partAhead; index >= 0; index = run_->trains[static_cast<std::size_t>(index)].partAhead)
+		if (index == other)
+			return true;
+	return false;
 }
 
 int Train::serviceStopOf(const std::string& name) const {

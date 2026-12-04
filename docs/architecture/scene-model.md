@@ -630,7 +630,10 @@ it at its later stops plan again in the first step of the breakdown, as for a
 cancellation. A train whose run ends at a stop does not ask for a single-track
 zone that begins at that stop or after it, and the entry checks of other trains
 (`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
-on it passing a point beyond that stop.
+on it passing a point beyond that stop. Nor do they count on a train behind
+passing the signal of a fixed-block section that a train entering through a
+handover takes over (`Train::takeoverSectionIds`): its predecessors keep that
+section occupied in the step, so the signal stays at danger.
 
 A short turn (`MeasureType::ShortTurn`) reuses the rolling stock handover
 below instead of a path of its own. `applyMeasure` first checks the measure
@@ -703,10 +706,11 @@ short call (`Train::shortCallStop`, `shortCallMetres`), which
 `Train::stopRouteMetres` gives in place of the node, the braking computation
 targets as a stop, and `standingTrainStep` serves as the stop. It names the part
 directly ahead of it (`Train::partAhead`) and does not leave its first stop
-while that part stands in its way (`Train::heldBehindPartAhead`, read in
-`serviceStopStep`): at a fixed-block level while the tail of the part ahead is
-on the section of its head, at levels 3 and 4 while that tail is not more than
-`endOfAuthorityMarginM` ahead. The parts of a split enter together, and the
+while a part ahead of it stands in its way (`Train::partInTheWay`, read in
+`serviceStopStep`): at a fixed-block level while the tail of that part is on the
+section of its head, at levels 3 and 4 while that tail is not more than
+`endOfAuthorityMarginM` ahead. Every part ahead counts, also beyond one that has
+left the network at the stop, as after a cancellation. The parts of a split enter together, and the
 entry checks and the single-track rules do not count one part against another
 (`Train::takesOverFrom`, `singleTrackHeldOnlyByPredecessors`).
 
@@ -714,13 +718,18 @@ A join closes its trains up at the station. `updateJoinApproaches`, right after
 `applyRollingStockHandovers`, gives each arriving train of a pending join that
 has not stood at its stop yet a short call `kJoinGapM` (2 m) behind the tail of
 the rearmost one that stands there, and names that one its partner
-(`Train::joinPartner`, `joinStandMetres`). From the positions of the step
+(`Train::joinPartner`, `joinStandMetres`). When another train of the join comes
+to stand behind the partner, the train moves its partner and its short call to
+that one, until it is committed to its approach. From the positions of the step
 before it decides whether the approach is clear (`Train::joinApproachClear`): no
-other train has its body on the sections from the head of the train to the
-partner's tail or on a section connected to them, and no signal failure,
-closure or single-track zone of another train lies there. While it is clear, a
-zero aspect at an arc end before the partner's tail is the approach speed
-`kJoinApproachSpeedMs` (20 km/h) in `arcEndTargetSpeed`, a red signal there does
+train other than those that stand at the station for the join has its body on
+the sections from the head of the train to the partner's tail or on a section
+connected to them, and no signal failure, closure, single-track zone held the
+other way or reservation of the other direction lies there. A reservation of a
+train of the same direction does not close it, since that train follows. While
+it is clear, a zero aspect at an arc end before the partner's tail is the
+approach speed `kJoinApproachSpeedMs` (20 km/h), or the lower limit of the track
+beyond, in `arcEndTargetSpeed`, a red signal there does
 not hold the train in `standingTrainStep`, nor does the end of a section of level
 3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a zero signal speed limit does not
 apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
@@ -730,7 +739,11 @@ fixed-block level, `endOfAuthorityMarginM` before the stand at levels 3 and 4)
 the train runs at no more than the approach speed. Signal failures, closures,
 single-track authorities and every other train still apply. Once the train can
 no longer stop before `joinCapFromMetres`, the approach stays clear while the
-partner is in the network (`joinApproachLatched`). The handover is due once
+partner is in the network (`joinApproachLatched`). The partner is found by the
+distance of its tail from the stop node, which is exact because the builder
+refuses a join whose arriving trains do not run over the same arcs over the
+length of the joined train before the station, or whose routes do not reach that
+far back (`scene.native.connection.join_track`). The handover is due once
 every arriving train has dwelt, and the joined train enters with its head where
 the head of the first train stood.
 

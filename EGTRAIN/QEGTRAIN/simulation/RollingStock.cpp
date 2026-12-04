@@ -260,9 +260,12 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			if (position > behind && position - other.train_length < behind + train_length)
 				return true;
 			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
-			// A train that ends its run before that point does not pass it.
+			// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
+			// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal.
 			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			if (position < limit && other.runEndRouteMetres() > limit
+			const bool heldByTakeover = !movingBlock
+				&& std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[k].ID) != takeoverSectionIds.end();
+			if (position < limit && !heldByTakeover && other.runEndRouteMetres() > limit
 				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
 			break;

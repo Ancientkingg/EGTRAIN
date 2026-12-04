@@ -1357,11 +1357,8 @@ bool onSharedLine(const CaseSpec& spec, double head) {
 	return spec.split ? head <= kSwitchKm * 1000.0 : head >= (kFixtureLengthKm - kSwitchKm) * 1000.0;
 }
 
-// Each train with the train that entered before it on the same route. In the junction cases the two trains run on different
-// routes, and they share only B0: the gap is measured in the steps in which the head of the later train is on B0, from the
-// tail of the train ahead to the head of the train behind, whichever of the two is ahead.
 // True when the trains named follower and leader make one train in step t: the rear part of a split that has not left its first stop
-// behind the part ahead of it, or a train on its join approach behind its partner once it may come closer than the safety margin.
+// behind a part ahead of it, or a train on its join approach behind its partner once it may come closer than the safety margin.
 bool oneTrainAt(const std::string& follower, const std::string& leader, int t) {
 	const SimulationRun& run = simulation.run();
 	const auto named = [&run](const std::string& name) {
@@ -1372,13 +1369,16 @@ bool oneTrainAt(const std::string& follower, const std::string& leader, int t) {
 	if (rear == run.trains.end() || ahead == run.trains.end())
 		return false;
 	const int aheadIndex = static_cast<int>(ahead - run.trains.begin());
-	if (rear->partAhead == aheadIndex) {
+	if (rear->isPartAhead(aheadIndex)) {
 		const double left = rear->StationDepartures[rear->runStartStop];
 		return left < 0.0 || t <= left / timestep;
 	}
 	return rear->joinPartner == aheadIndex && rear->instant_spatial_position[static_cast<std::size_t>(t)] >= rear->joinCapFromMetres;
 }
 
+// Each train with the train that entered before it on the same route. In the junction cases the two trains run on different
+// routes, and they share only B0: the gap is measured in the steps in which the head of the later train is on B0, from the
+// tail of the train ahead to the head of the train behind, whichever of the two is ahead.
 std::vector<Separation> measureSeparations(const std::vector<TrainTrack>& tracks, const CaseSpec& spec) {
 	const bool junction = spec.split || spec.merge;
 	std::vector<size_t> byEntry(tracks.size());

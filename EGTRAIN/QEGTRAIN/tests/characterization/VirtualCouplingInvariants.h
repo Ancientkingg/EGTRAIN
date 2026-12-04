@@ -155,12 +155,12 @@ private:
 	void checkMargin(const SimulationRun& run, const Placement& follower, const Placement& ahead, int step) {
 		if (follower.route->reversed_direction != ahead.route->reversed_direction)
 			return;
-		// A rear part of a split stands right behind the part ahead of it until it leaves its first stop, and a train on its join
-		// approach closes up to its partner (Train::joinPartner): the two make one train.
+		// A rear part of a split stands right behind the parts ahead of it until it leaves its first stop (Train::isPartAhead), and a
+		// train on its join approach closes up to its partner (Train::joinPartner): the two make one train.
 		const Train& train = *follower.train;
 		const int aheadIndex = static_cast<int>(ahead.train - run.trains.data());
-		if ((train.partAhead == aheadIndex && train.StationDepartures[train.runStartStop] < 0)
-			|| (train.joinPartner == aheadIndex && train.joinApproachClear))
+		if ((train.isPartAhead(aheadIndex) && train.StationDepartures[train.runStartStop] < 0)
+			|| train.joinsOnto(aheadIndex))
 			return;
 		const double tail = ahead.head - ahead.train->train_length;
 		const int ownTail = sectionAt(*ahead.route, tail);

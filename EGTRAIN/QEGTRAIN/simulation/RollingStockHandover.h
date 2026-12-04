@@ -98,7 +98,7 @@ double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandove
 /// last stop, while the handover is pending: "Continues as B-1", "Splits into B-1, C-1" or, for a join, "Waits to join C-1 as D-1".
 /// While it closes up to the partner of its join (Train::joinApproachClear): "Joining B-1". At its first stop, after a planned departure that has passed, until Train::departureNotBefore: "Turnaround after A-1, ready at
 /// 06:12:00", "Split from A-1, ready at ..." or "Joined from B-1, C-1, ready at ..."; once it could leave, a rear part of a split
-/// that the part ahead holds (Train::heldBehindPartAhead): "Waits for B-1 to clear".
+/// that the part ahead holds (Train::partInTheWay): "Waits for B-1 to clear".
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step);
 
 /// Writes TrainTrajectories/RollingStockHandovers.txt in folder: one row per successor of each handover, so one per handover but

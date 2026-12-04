@@ -211,8 +211,10 @@ int sectionIndexAt(const Route& route, double metres) {
 // Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1: no other train has
 // its body on a section from the section of the head of train to the one of the partner's tail, or on a section connected to one,
 // no signal failure, closure or single-track authority that train obeys lies on them, and no single-track zone on them is held,
-// reserved or closed against it by another train.
-bool joinApproachClear(SimulationRun& run, const Train& train, int t) {
+// reserved or closed against it by another train. A reservation of a train of the same direction does not count: the bodies of
+// the trains ahead are on the stretch, and the trains behind wait for this one. The trains in standing, which stand at the station for
+// the join with the partner as the rearmost, are the train that this one joins.
+bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector<int>& standing, int t) {
 	const auto own = static_cast<int>(&train - run.trains.data());
 	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
 	const auto previous = static_cast<std::size_t>(t - 1);
@@ -229,8 +231,8 @@ bool joinApproachClear(SimulationRun& run, const Train& train, int t) {
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
-		if (static_cast<int>(index) == own || static_cast<int>(index) == train.joinPartner || !other.CanEnter || other.OutOfSimulation
-			|| previous >= other.instant_spatial_position.size())
+		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()
+			|| !other.CanEnter || other.OutOfSimulation || previous >= other.instant_spatial_position.size())
 			continue;
 		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)],
 			other.instant_spatial_position[previous], other.train_length);
@@ -251,9 +253,12 @@ bool joinApproachClear(SimulationRun& run, const Train& train, int t) {
 			continue;
 		if (l < run.infra.singleTrackHeld.size() && run.infra.singleTrackHeld[l] != 0 && run.infra.singleTrackHeld[l] != direction)
 			return false;
+		// A reservation of the other direction keeps the approach closed; one of a train that follows in the same direction does not,
+		// since that train is behind this one.
 		if (l < run.infra.singleTrackReservations.size())
 			for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
-				if (reservation.trainIndex != own && reservation.trainIndex != train.joinPartner)
+				if (reservation.trainIndex != own && std::find(standing.begin(), standing.end(), reservation.trainIndex) == standing.end()
+					&& (run.infra.routes[static_cast<std::size_t>(reservation.routeIndex)].reversed_direction ? -1 : 1) != direction)
 					return false;
 	}
 	return true;
@@ -270,12 +275,14 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 		// The rearmost predecessor that stands at its stop, by the position of its tail from the stop node.
 		int partner = -1;
 		double partnerTail = 0.0;
+		std::vector<int> standingTrains;
 		for (std::size_t k = 0; pending && k < handover.predecessors.size(); ++k) {
 			const Train& standing = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
 			const int stop = handover.predecessorStops[k];
 			if (!standing.CanEnter || standing.OutOfSimulation || !standing.StoppedForServiceStop
 				|| standing.serviceStopOf(standing.CurrentServiceStop) != stop)
 				continue;
+			standingTrains.push_back(handover.predecessors[k]);
 			const double tail = standing.instant_spatial_position[static_cast<std::size_t>(t - 1)] - standing.stopNodeMetres(stop) - standing.train_length;
 			if (partner < 0 || tail < partnerTail) {
 				partner = handover.predecessors[k];
@@ -285,8 +292,10 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
 			Train& train = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
 			const int stop = handover.predecessorStops[k];
-			if (train.joinPartner < 0 && partner >= 0 && partner != handover.predecessors[k] && train.Stations[static_cast<std::size_t>(stop)].StepStopped == 0
-				&& !train.OutOfSimulation) {
+			// A train that has not stood at its stop yet closes up to the rearmost train that stands there: when another train of the
+			// join has come to stand behind its partner, it closes up to that one, unless it is already committed to its approach.
+			if (partner >= 0 && partner != handover.predecessors[k] && train.joinPartner != partner && !train.joinApproachLatched
+				&& train.Stations[static_cast<std::size_t>(stop)].StepStopped == 0 && !train.OutOfSimulation) {
 				const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
 				const double node = train.stopNodeMetres(stop);
 				train.joinPartner = partner;
@@ -314,7 +323,7 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 			else if (train.joinApproachLatched)
 				train.joinApproachClear = true;
 			else
-				train.joinApproachClear = pending && joinApproachClear(run, train, t);
+				train.joinApproachClear = pending && joinApproachClear(run, train, standingTrains, t);
 			// Once the train cannot stop before joinCapFromMetres any more, it is committed to its approach.
 			const auto previous = static_cast<std::size_t>(t - 1);
 			if (train.joinApproachClear
@@ -331,8 +340,10 @@ void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const
 	record.state = RollingStockHandover::State::Dissolved;
 	record.step = t;
 	record.reason = reason;
-	for (const int s : record.successors)
+	for (const int s : record.successors) {
 		run.trains[static_cast<std::size_t>(s)].formedFrom.clear();
+		run.trains[static_cast<std::size_t>(s)].formedFromTrains.clear();
+	}
 	EG_LOG(SimEvents, Info) << "At time instant " << t << " train " << trainsText(run, record.predecessors) << " does not continue as train "
 							<< trainsText(run, record.successors) << " at " << handoverStation(run, record) << ": " << reason << "\n";
 }
@@ -385,8 +396,8 @@ std::string rollingStockHoldText(const SimulationRun& run, const Train& train, i
 			+ train.formedFrom
 			+ ", ready at " + formatClockSeconds(std::llround(run.settings.startingSimulationTime + train.departureNotBefore));
 	}
-	if (now >= train.earliestDepartureAt(stop) && train.heldBehindPartAhead(step))
-		return "Waits for " + run.trains[static_cast<std::size_t>(train.partAhead)].trainDescription + " to clear";
+	if (const int inTheWay = now >= train.earliestDepartureAt(stop) ? train.partInTheWay(step) : -1; inTheWay >= 0)
+		return "Waits for " + run.trains[static_cast<std::size_t>(inTheWay)].trainDescription + " to clear";
 	return {};
 }
 

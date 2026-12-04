@@ -1029,9 +1029,10 @@ double Train::arcEndTargetSpeed(const Section* BS, int Blocks, int section, int 
 		: nextSection != section	 ? BS[nextSection].arcs_in_signalling_block_section[0]
 									 : current;
 	double target = servicePerformancePercent == 100.0 ? current.speedInBraking : std::min(current.speedInBraking, trackSpeedLimit(next));
-	// On its join approach the train passes a zero aspect toward its partner at the approach speed.
+	// On its join approach the train passes a zero aspect toward its partner at the approach speed, or at the lower limit of the
+	// track beyond.
 	if (target == 0 && inJoinApproach(current.endNode.X * 1000))
-		target = kJoinApproachSpeedMs;
+		target = trackSpeedLimit(next) > 0 ? std::min(kJoinApproachSpeedMs, trackSpeedLimit(next)) : kJoinApproachSpeedMs;
 	if (run_ && indexOfRoute >= 0 && static_cast<std::size_t>(indexOfRoute) < run_->infra.routes.size())
 		for (const RouteSpeedRestriction& restriction : run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].speedRestrictions)
 			if (restriction.section == nextSection && restriction.activeAt(step))

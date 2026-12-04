@@ -212,6 +212,7 @@ MeasureEffect shortTurn(SimulationRun& run, Train& train, const DispatchMeasure&
 	handover.minTurnaroundSeconds = measure.turnaroundSeconds >= 0 ? measure.turnaroundSeconds : run.settings.defaultTurnaroundSeconds;
 	train.continuesIn = returning.formedIn = static_cast<int>(run.handovers.size());
 	returning.formedFrom = train.trainDescription;
+	returning.formedFromTrains = {train.trainDescription};
 	run.handovers.push_back(std::move(handover));
 	return effect;
 }

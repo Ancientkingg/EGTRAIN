@@ -88,9 +88,9 @@ inline void addSplitJoin(SceneModel& scene, const std::string& variant) {
 }
 
 /// True when train may share a fixed-block section with the train with index other: it is a rear part of a split that has not left
-/// its first stop yet and other the part ahead of it, or other is the partner of its clear join approach.
+/// its first stop yet and other a part ahead of it, or other is one of the trains that it joins on a clear join approach.
 inline bool mayShareSection(const Train& train, int other) {
-	return (train.partAhead == other && train.StationDepartures[train.runStartStop] < 0) || (train.joinPartner == other && train.joinApproachClear);
+	return (train.isPartAhead(other) && train.StationDepartures[train.runStartStop] < 0) || train.joinsOnto(other);
 }
 
 /// The first two trains of run whose bodies are on one section of a fixed-block level at the end of step, which mayShareSection
