@@ -215,16 +215,25 @@ stop and has not reached its last stop. A coupled train decouples when its
 leader stops for a dwell, ends its run at its last stop or at the stop where a
 measure ends it, or leaves the network, and when the leader reports no end of
 authority on any section of the follower's route because it has taken another
-way (`leaveFollowingModeWhenLeaderIsGone`). The window shows **Decoupled**. The
+way (`leaveFollowingModeWhenLeaderIsGone`). It also decouples when its own head
+is on a section of another level than 4: from there it keeps the separation of
+that level, which the speed of the leader would override. The window shows
+**Decoupled**. The
 follower then keeps the margin behind the standing leader as for any train
 ahead, and may couple again once the leader has left its stop. Before, a train
 stayed coupled to a dwelling leader, and to a leader that had left the network
 until the leader's last ends were gone, and could couple to a leader standing
-at its stop. The cases `vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
-`vc-breakdown-end-at-b-level-4` and `vc-follower-ends-at-b-level-4` check
-this.
+at its stop, and stayed coupled at level 3 until the leader left the network.
+The cases `vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
+`vc-breakdown-end-at-b-level-4`, `vc-follower-ends-at-b-level-4` and
+`vc-border-4-3` check this.
 
 ## Areas of other levels
+
+A coupled pair that runs from level 4 into level 3 stays coupled while the head
+of the follower is at level 4. The follower is decoupled in the step after its
+head has passed the border, and keeps its braking distance to the leader's tail
+from there (`vc-border-4-3`).
 
 A known gap remains at a border from level 4 to level 0. A train at level 0
 reports no ends, so the follower is decoupled when the leader's head enters

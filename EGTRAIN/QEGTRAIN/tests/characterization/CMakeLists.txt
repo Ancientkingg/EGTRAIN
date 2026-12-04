@@ -225,6 +225,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-single-track-level-3
 	vc-single-track-level-4
 	vc-weak-follower-level-4
+	vc-border-4-3
 	vc-breakdown-end-at-b-level-4
 	vc-follower-ends-at-b-level-4
 	track-closure-level-0

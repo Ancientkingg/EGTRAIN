@@ -764,6 +764,15 @@ std::vector<CaseSpec> buildCaseTable() {
 	weakFollower.couplingLines = true;
 	weakFollower.followerTractionShare = 0.5;
 	cases.push_back(weakFollower);
+	// The pair of the vc-* cases runs from level 4 into level 3 at B. F2 is decoupled when its head has passed B, and keeps its
+	// braking distance to F1 from there.
+	CaseSpec intoLevel3{"vc-border-4-3", "baseline", {"F1", "F2"}, 4, ""};
+	intoLevel3.borderKm = kBorderKm;
+	intoLevel3.secondLevel = 3;
+	intoLevel3.leaderKmh = 72.0;
+	intoLevel3.passB = true;
+	intoLevel3.couplingLines = true;
+	cases.push_back(intoLevel3);
 	// The coupled pair of vc-service-dwell-level-4 at the end of a run at B: a breakdown of F1 from 420 s to 700 s ends its run at its
 	// next station, B (#1494), or a measure cancels F2, which does not call at B in the other cases, from B at 420 s (#1474).
 	for (const char* const name : {"vc-breakdown-end-at-b-level-4", "vc-follower-ends-at-b-level-4"}) {
