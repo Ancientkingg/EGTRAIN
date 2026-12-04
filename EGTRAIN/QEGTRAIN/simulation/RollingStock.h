@@ -401,6 +401,9 @@ public:
 	/// The route position (m) of the place where the head of the train stops at stop s: the node of the stop, or shortCallMetres
 	/// before it at shortCallStop. -1 for a stop that is not on the route.
 	double stopRouteMetres(int s) const;
+	/// A copy of arc that ends at the short call of shortCallStop instead (stopRouteMetres), as a stop without a train order, for
+	/// serviceStopStep.
+	Arc shortCallArc(const Arc& arc) const;
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
 	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
@@ -632,8 +635,9 @@ public:
 	/// train takes over from (takesOverFrom) do not count.
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
 
-	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: other leaves the
-	/// network in the step in which this train enters, so the entry checks do not look at it.
+	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: a predecessor,
+	/// which leaves the network in the step in which this train enters, or another successor of a split, which enters with it right
+	/// ahead of or behind it. The entry checks do not look at it.
 	bool takesOverFrom(const Train& other) const;
 
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where

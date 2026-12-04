@@ -222,7 +222,7 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 }
 
 bool Train::takesOverFrom(const Train& other) const {
-	return !takeoverSectionIds.empty() && formedIn >= 0 && other.continuesIn == formedIn;
+	return !takeoverSectionIds.empty() && formedIn >= 0 && (other.continuesIn == formedIn || other.formedIn == formedIn);
 }
 
 bool Train::entryCutsOffTrain(int step, const Section* BS) const {

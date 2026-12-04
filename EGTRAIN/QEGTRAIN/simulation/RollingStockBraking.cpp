@@ -8,6 +8,7 @@
 #include <cstring>
 #include <limits>
 #include <list>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -1093,6 +1094,14 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 				arcEndTargetSpeed(BS, Blocks, z + BlockPos + 1, p, PreviousInstant + 1)});
 			targetStop(z + BlockPos + 1, p);
 		}
+	}
+
+	// The short call of the train (shortCallStop) is a stop before the node of the stop, until the train has left it.
+	std::optional<Node> shortCallNode;
+	if (shortCallStop >= 0 && StationDepartures[shortCallStop] < 0 && stopRouteMetres(shortCallStop) >= S) {
+		shortCallNode.emplace();
+		shortCallNode->X = stopRouteMetres(shortCallStop) / 1000;
+		BrakingPoints.push_back({&*shortCallNode, true, 0.0});
 	}
 
 	// Identification of the closest EoA where the train needs to brake at (i.e. the EoA for which the train needs to brake the earliest to meet it)

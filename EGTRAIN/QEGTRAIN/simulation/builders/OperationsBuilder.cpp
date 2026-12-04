@@ -1387,9 +1387,9 @@ std::vector<RollingStockHandover> nativeRollingStockHandovers(const SimulationRu
 				behind += plan.physical.length_m;
 			}
 		}
-		if (valid && (split || join)) {
+		if (valid && join) {
 			addNativeDiagnostic(diagnostics, "scene.native.connection.split_join",
-				"Trains " + nativePlansText(trains, handover.predecessors) + " cannot yet " + (split ? "split" : "join") + " at "
+				"Trains " + nativePlansText(trains, handover.predecessors) + " cannot yet join at "
 					+ firstConnection.stationId,
 				"services.json", "rolling_stock_connection", firstConnection.id, firstPath);
 			valid = false;

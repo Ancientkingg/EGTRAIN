@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
 #include <list>
 
 namespace {
@@ -96,10 +97,11 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, std::size_t l, int step) {
 	if (!isPendingHandover(run, train.formedIn) || step <= 0)
 		return false;
-	const std::vector<int>& predecessors = run.handovers[static_cast<std::size_t>(train.formedIn)].predecessors;
-	const int own = static_cast<int>(&train - run.trains.data());
-	const auto bystander = [&predecessors, own](int index) {
-		return index != own && std::find(predecessors.begin(), predecessors.end(), index) == predecessors.end();
+	const RollingStockHandover& handover = run.handovers[static_cast<std::size_t>(train.formedIn)];
+	// The other successors of a split take the place of the predecessors with this train.
+	const auto bystander = [&handover](int index) {
+		return std::find(handover.predecessors.begin(), handover.predecessors.end(), index) == handover.predecessors.end()
+			&& std::find(handover.successors.begin(), handover.successors.end(), index) == handover.successors.end();
 	};
 	if (l < run.infra.singleTrackReservations.size())
 		for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
@@ -186,9 +188,11 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 		handover.arrivalSeconds = arrival;
 		handover.state = RollingStockHandover::State::Done;
 		handover.step = t;
-		EG_LOG(SimEvents, Info) << "At time instant " << t << " train " << trainsText(run, handover.predecessors) << " continues as train "
-								<< trainsText(run, handover.successors) << " at " << handoverStation(run, handover) << ", ready to leave at "
-								<< arrival + handover.minTurnaroundSeconds << "\n";
+		const char* const becomes = handover.isSplit() ? " splits into trains " : handover.isJoin() ? " join as train "
+																									: " continues as train ";
+		EG_LOG(SimEvents, Info) << "At time instant " << t << (handover.isJoin() ? " trains " : " train ") << trainsText(run, handover.predecessors)
+								<< becomes << trainsText(run, handover.successors) << " at " << handoverStation(run, handover)
+								<< ", ready to leave at " << arrival + handover.minTurnaroundSeconds << "\n";
 	}
 }
 
@@ -214,10 +218,10 @@ double firstDepartureSeconds(const Train& train) {
 	return train.StationDepartures[first] >= 0 ? train.StationDepartures[first] - timestep : -1.0;
 }
 
-double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover) {
+double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover, std::size_t k) {
 	if (handover.state != RollingStockHandover::State::Done)
 		return 0.0;
-	const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
+	const Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
 	return turnaroundDelaySeconds(successor.departureNotBefore, successor.ScheduledDepartures[successor.runStartStop],
 		firstDepartureSeconds(successor));
 }
@@ -225,14 +229,31 @@ double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandove
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step) {
 	if (train.OutOfSimulation || !train.CanEnter || !train.StoppedForServiceStop)
 		return {};
-	if (isPendingHandover(run, train.continuesIn) && train.serviceStopOf(train.CurrentServiceStop) == train.runEndStop)
-		return "Continues as " + trainsText(run, run.handovers[static_cast<std::size_t>(train.continuesIn)].successors);
+	const int stop = train.serviceStopOf(train.CurrentServiceStop);
+	if (isPendingHandover(run, train.continuesIn) && stop == train.runEndStop) {
+		const RollingStockHandover& handover = run.handovers[static_cast<std::size_t>(train.continuesIn)];
+		if (handover.isSplit())
+			return "Splits into " + trainsText(run, handover.successors);
+		if (!handover.isJoin())
+			return "Continues as " + trainsText(run, handover.successors);
+		const int own = static_cast<int>(&train - run.trains.data());
+		std::vector<int> others;
+		std::copy_if(handover.predecessors.begin(), handover.predecessors.end(), std::back_inserter(others), [own](int index) { return index != own; });
+		return "Waits to join " + trainsText(run, others) + " as " + trainsText(run, handover.successors);
+	}
 	const double now = step * timestep;
-	if (train.formedFrom.empty() || train.serviceStopOf(train.CurrentServiceStop) != train.runStartStop || now >= train.departureNotBefore
-		|| now < train.ScheduledDepartures[train.runStartStop])
+	if (stop != train.runStartStop || now < train.ScheduledDepartures[stop])
 		return {};
-	return "Turnaround after " + train.formedFrom + ", ready at "
-		+ formatClockSeconds(std::llround(run.settings.startingSimulationTime + train.departureNotBefore));
+	if (!train.formedFrom.empty() && now < train.departureNotBefore) {
+		const RollingStockHandover& handover = run.handovers[static_cast<std::size_t>(train.formedIn)];
+		return (handover.isSplit() ? "Split from " : handover.isJoin() ? "Joined from "
+																	   : "Turnaround after ")
+			+ train.formedFrom
+			+ ", ready at " + formatClockSeconds(std::llround(run.settings.startingSimulationTime + train.departureNotBefore));
+	}
+	if (now >= train.earliestDepartureAt(stop) && train.heldBehindPartAhead(step))
+		return "Waits for " + run.trains[static_cast<std::size_t>(train.partAhead)].trainDescription + " to clear";
+	return {};
 }
 
 void printRollingStockHandovers(const SimulationRun& run, const std::string& folder) {
@@ -241,13 +262,14 @@ void printRollingStockHandovers(const SimulationRun& run, const std::string& fol
 	const std::string path = folder + "/RollingStockHandovers.txt";
 	std::ofstream output = openRunOutputFile(path, std::ios::binary);
 	output << "From\tTo\tStation\tArrival[s]\tHandover[s]\tReady[s]\tDeparture[s]\tPassedOnDelay[s]\tState\n";
-	for (const RollingStockHandover& handover : run.handovers) {
-		const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
-		const bool done = handover.state == RollingStockHandover::State::Done;
-		output << trainsText(run, handover.predecessors) << "\t" << trainsText(run, handover.successors) << "\t" << handoverStation(run, handover)
-			   << "\t" << handover.arrivalSeconds << "\t" << (done ? handover.step * timestep : -1) << "\t"
-			   << (done ? successor.departureNotBefore : -1) << "\t" << firstDepartureSeconds(successor) << "\t"
-			   << handoverPassedOnDelay(run, handover) << "\t" << stateText(handover) << "\n";
-	}
+	for (const RollingStockHandover& handover : run.handovers)
+		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+			const Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
+			const bool done = handover.state == RollingStockHandover::State::Done;
+			output << trainsText(run, handover.predecessors) << "\t" << successor.trainDescription << "\t" << handoverStation(run, handover)
+				   << "\t" << handover.arrivalSeconds << "\t" << (done ? handover.step * timestep : -1) << "\t"
+				   << (done ? successor.departureNotBefore : -1) << "\t" << firstDepartureSeconds(successor) << "\t"
+				   << handoverPassedOnDelay(run, handover, k) << "\t" << stateText(handover) << "\n";
+		}
 	closeRunOutputFile(output, path);
 }
