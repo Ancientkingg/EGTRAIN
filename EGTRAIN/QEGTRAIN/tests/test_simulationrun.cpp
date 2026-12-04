@@ -505,6 +505,9 @@ private slots:
 	void speedRestrictionHoldsFromHeadToTail();
 	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
 	void lowestSpeedRestrictionIsRecorded();
+	void callStandsStationMinimumDwell();
+	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
+	void dwellControlKeepsStationMinimumDwell();
 
 private:
 	SceneModel m_line;
@@ -1310,6 +1313,80 @@ void TestSimulationRun::entryWaitsForTrainThatCannotStop() {
 	else
 		QCOMPARE_GT(train.earliestActiveTrajectoryIndex, static_cast<int>(due));
 	QCOMPARE_EQ(firstOverlap(train, trainOf(*run, "T1-1"), steps), -1);
+}
+
+namespace {
+// The line with T1 standing at B for its dwell of 30 s and no planned departure, and with a minimum dwell of `minimum` seconds
+// at B for a crew change; 0 gives B no minimum dwell. Nobody boards or alights: the line has no passengers.
+SceneModel lineWithMinimumDwellAtB(const SceneModel& line, int minimum) {
+	SceneModel scene = line;
+	SceneStation& station = *std::find_if(scene.stations.begin(), scene.stations.end(),
+		[](const SceneStation& candidate) { return candidate.id == "B"; });
+	station.hasMinimumDwell = minimum > 0;
+	station.minimumDwellSeconds = minimum;
+	station.minimumDwellReason = "crew change";
+	SceneStop& stop = scene.services[0].stops[1];
+	stop.dwellSeconds = 30.0;
+	stop.hasPlannedDeparture = false;
+	return scene;
+}
+
+// The seconds that T1 stood at B.
+double standAtB(const SimulationRun& run) {
+	const Regional& train = trainOf(run, "T1-1");
+	return train.StationDepartures[1] - train.StationStandStarts[1];
+}
+} // namespace
+
+// A train that calls at a station with a minimum dwell of 300 s stands there at least 300 s, although its stop has a dwell of
+// 30 s and nobody boards or alights. Without the minimum it stands the 30 s of its stop.
+void TestSimulationRun::callStandsStationMinimumDwell() {
+	const std::unique_ptr<SimulationRun> plain = steppedRun(lineWithMinimumDwellAtB(m_line, 0), {{"T1", 1}}, 1500);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithMinimumDwellAtB(m_line, 300), {{"T1", 1}}, 1500);
+	if (plain == nullptr || run == nullptr)
+		QFAIL("the runs are not built");
+	QVERIFY2(trainOf(*run, "T1-1").StationDepartures[1] > 0.0, "T1 leaves B within the run");
+	QCOMPARE_LT(standAtB(*plain), 60.0);
+	QCOMPARE_GE(standAtB(*run), 300.0);
+	QCOMPARE_LT(standAtB(*run), 302.0);
+}
+
+// A train that passes the station without calling there is not affected: P1, T1 without its stop at B, reaches C at the same time
+// with and without the minimum dwell at B.
+void TestSimulationRun::passingTrainKeepsItsTimesAtStationWithMinimumDwell() {
+	const auto passing = [this](int minimum) {
+		SceneModel scene = lineWithMinimumDwellAtB(m_line, minimum);
+		SceneService service = scene.services[0];
+		service.id = service.operatingCode = "P1";
+		service.stops.erase(service.stops.begin() + 1);
+		scene.services.push_back(service);
+		return steppedRun(scene, {{"P1", 1}}, 1500);
+	};
+	const std::unique_ptr<SimulationRun> plain = passing(0);
+	const std::unique_ptr<SimulationRun> run = passing(300);
+	if (plain == nullptr || run == nullptr)
+		QFAIL("the runs are not built");
+	const Regional& passed = trainOf(*run, "P1-1");
+	QCOMPARE(passed.numStations, 2);
+	QVERIFY2(passed.StationArrivals[1] > 0.0, "P1 reaches C within the run");
+	QCOMPARE_EQ(passed.StationArrivals[1], trainOf(*plain, "P1-1").StationArrivals[1]);
+}
+
+// Dwell control does not shorten the dwell of a late train below the minimum dwell of the station: T1 arrives at B about 130 s
+// later than planned, beyond the late threshold of 60 s, and still stands 300 s.
+void TestSimulationRun::dwellControlKeepsStationMinimumDwell() {
+	SceneModel scene = lineWithMinimumDwellAtB(m_line, 300);
+	scene.settings.dwellControl = true;
+	SceneStop& stop = scene.services[0].stops[1];
+	stop.plannedArrivalSeconds = 200.0;
+	stop.hasPlannedDeparture = true;
+	stop.plannedDepartureSeconds = 230.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 1500);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	QVERIFY(run->settings.dwellControl);
+	QCOMPARE_GT(trainOf(*run, "T1-1").StationStandStarts[1] - stop.plannedArrivalSeconds, 60.0);
+	QCOMPARE_GE(standAtB(*run), 300.0);
 }
 
 QTEST_GUILESS_MAIN(TestSimulationRun)

@@ -480,6 +480,11 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(coupling, "service-1", "service-x");
 	// A service rename reaches the services that couple and keeps the others.
 	QVERIFY(coupling.settings.virtualCouplingServices == std::vector<std::string>({"service-2", "service-x"}));
+	SceneModel dwell = referenceScene();
+	dwell.stations[1].minimumDwellExceptServices = {"service-2", "service-1"};
+	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
+	// A service rename reaches the minimum dwell exceptions of a station and keeps the others.
+	QVERIFY(dwell.stations[1].minimumDwellExceptServices == std::vector<std::string>({"service-2", "service-x"}));
 }
 
 void TestSceneReferences::renamesScenario() {
@@ -536,6 +541,10 @@ void TestSceneReferences::listsDeleteConsumers() {
 	coupling.settings.virtualCouplingServices = {"service-2"};
 	// A service is used by the list of the services that couple.
 	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
+	SceneModel dwell = referenceScene();
+	dwell.stations[1].minimumDwellExceptServices = {"service-2"};
+	// A service is used by the minimum dwell exceptions of a station, so it cannot be deleted while a station lists it.
+	QCOMPARE(consumers(dwell, "service", "service-2"), Names({"the minimum dwell exceptions of station 'station-2'"}));
 	QVERIFY2(consumers(scene, "arcs", "arc-a1").empty(), "an arc has no consumers");
 	QVERIFY2(consumers(scene, "tracks", "track-unknown").empty(), "an unknown id has no consumers");
 }

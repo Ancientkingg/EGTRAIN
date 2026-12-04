@@ -6,6 +6,7 @@
 #include "scene/SceneMigration.h"
 #include "scene/SceneModel.h"
 #include "scene/SceneValidator.h"
+#include "scene/SceneWriter.h"
 #include "scene/Utf8Path.h"
 
 #include <QString>
@@ -30,6 +31,8 @@ namespace fs = std::filesystem;
 using json = nlohmann::json;
 
 static const fs::path kFixtureDir = pathFromUtf8(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scene-versions");
+// The newest schema_version that release 1.2 reads; it refuses a case with a higher one as a newer case.
+constexpr int kNewestSchemaOfRelease12 = 2;
 
 struct TempDir {
 	fs::path path;
@@ -345,6 +348,7 @@ private slots:
 	void rejectsSchemaNumbersNoBuildWrote();
 	void schemaNumbersHaveFixtures();
 	void bundleNumbersHaveFixtures();
+	void stationMinimumDwellRaisesTheSchema();
 
 private:
 	TempDir m_temp;
@@ -497,6 +501,31 @@ void TestSceneVersions::bundleNumbersHaveFixtures() {
 	}
 	checkVersionNumbers("bundle", "kCurrentSceneBundleVersion", kCurrentSceneBundleVersion, kCurrentSceneBundleVersion,
 		SceneMigrationStepKind::Bundle, bundleNumbers);
+}
+
+// A case with a station minimum dwell is written with a schema that release 1.2 does not read, so 1.2 refuses it as a newer case
+// instead of dropping the minimum when it saves. This version opens it as current. Without the minimum the same case keeps the
+// schema of its fixture.
+void TestSceneVersions::stationMinimumDwellRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(!loaded.scene.stations.empty(), "the fixture has a station");
+	const fs::path plain = m_temp.path / "minimum-dwell-none";
+	QVERIFY2(saveScene(loaded.scene, plain.u8string()).success(), "the fixture saves");
+	QCOMPARE(probeSceneCompatibility(plain.u8string()).schemaVersion, kOldestCurrentSceneSchemaVersion);
+
+	loaded.scene.stations.front().hasMinimumDwell = true;
+	loaded.scene.stations.front().minimumDwellSeconds = 300;
+	const fs::path dwell = m_temp.path / "minimum-dwell";
+	QVERIFY2(saveScene(loaded.scene, dwell.u8string()).success(), "the case with a station minimum dwell saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(dwell.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease12, "release 1.2 refuses the case as a newer case");
+	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
+	const SceneLoadResult reloaded = loadScenePath(dwell.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QCOMPARE(reloaded.scene.stations.front().minimumDwellSeconds, 300);
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

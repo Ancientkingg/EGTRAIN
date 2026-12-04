@@ -148,6 +148,8 @@ struct TimetableResultRow {
 	TimetableValueStatus arrivalStatus = TimetableValueStatus::NoPlanAndNotReached;
 	/// Which departure times exist.
 	TimetableValueStatus departureStatus = TimetableValueStatus::NoPlanAndNotReached;
+	/// Why the call stood longer than the dwell of its stop, such as "Minimum dwell 300 s (crew change)"; empty when it did not.
+	std::string dwellNote = {};
 };
 
 /// The Run Results table: one row for each train and the totals of the network.

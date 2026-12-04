@@ -253,6 +253,7 @@ private slots:
 	void initTestCase();
 	void presentsRunAndData();
 	void showsSwatchesOfColouredServices();
+	void marksCallRaisedByStationMinimumDwell();
 	void colorsTrainsOfRun();
 	void startsNoExportOnEnter();
 	void framesTableLikeChartWindows();
@@ -307,6 +308,30 @@ void TestTimetableTableWindow::presentsRunAndData() {
 	// the journey order is aligned to the right and the station to the left
 	QVERIFY(table->item(0, 2)->textAlignment() & Qt::AlignRight);
 	QVERIFY(!(table->item(0, 1)->textAlignment() & Qt::AlignRight));
+}
+
+// A call that stood longer for the minimum dwell of its station says so after the station, and every cell of its row has the note
+// as its tooltip. Another call shows its station only.
+void TestTimetableTableWindow::marksCallRaisedByStationMinimumDwell() {
+	std::vector<TimetableResultRow> rows(2);
+	rows[0].trainId = rows[1].trainId = "train-a";
+	rows[0].stationId = "A";
+	rows[0].journeyIndex = 1;
+	rows[1].stationId = "B";
+	rows[1].journeyIndex = 2;
+	rows[1].dwellNote = "Minimum dwell 300 s (crew change)";
+	TimetableTableWindow window(std::move(rows), 0, {});
+	const auto* table = window.findChild<QTableWidget*>();
+	if (table == nullptr)
+		QFAIL("the window has no table");
+	// The rows in journey order, whatever order the table sorts them in.
+	const int first = table->item(0, 2)->text() == "1" ? 0 : 1;
+	const int second = 1 - first;
+	QCOMPARE(table->item(first, 1)->text(), "A");
+	QVERIFY(table->item(first, 1)->toolTip().isEmpty());
+	QCOMPARE(table->item(second, 1)->text(), "B (minimum dwell)");
+	for (int column = 0; column < table->columnCount(); ++column)
+		QCOMPARE(table->item(second, column)->toolTip(), "Minimum dwell 300 s (crew change)");
 }
 
 void TestTimetableTableWindow::showsSwatchesOfColouredServices() {

@@ -46,8 +46,8 @@ void sceneRewriteRouteReferences(SceneModel& model, const std::string& oldId, co
 void sceneRewriteTrainUnitReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the composition id in the composition of services.
 void sceneRewriteCompositionReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
-/// Rewrites the service id in entrance delays, train-breakdown incident targets, measures, passenger legs and the services that
-/// couple virtually.
+/// Rewrites the service id in entrance delays, train-breakdown incident targets, measures, passenger legs, the services that
+/// couple virtually and the minimum dwell exceptions of stations.
 void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the scenario id in defaultScenarioId.
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId);

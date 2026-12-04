@@ -231,9 +231,17 @@ QDoubleSpinBox* makeGeometryField(InfrastructurePanel& panel, int row, int colum
 	return edit;
 }
 
+// The columns of the minimum dwell of a station: the seconds, empty for none, the reason and the services that keep their own
+// dwell, written with commas.
+constexpr int kMinimumDwellColumn = 4;
+constexpr int kMinimumDwellReasonColumn = 5;
+constexpr int kMinimumDwellExceptColumn = 6;
+
 class StationsFacet final : public ListFacet<SceneStation> {
 public:
-	StationsFacet() : ListFacet("stations", "station", &SceneModel::stations, {"ID", "Name", "Has position", "Position km"}) {}
+	StationsFacet()
+		: ListFacet("stations", "station", &SceneModel::stations,
+			  {"ID", "Name", "Has position", "Position km", "Minimum dwell (s)", "Dwell reason", "Dwell exceptions"}) {}
 
 private:
 	void fillRow(QTableWidget& table, int row, const SceneStation& station) const override {
@@ -241,6 +249,12 @@ private:
 		setCell(table, row, 1, QString::fromStdString(station.name));
 		setFlagCell(table, row, 2, station.hasPosition);
 		setCell(table, row, 3, numberText(station.positionKm));
+		setCell(table, row, kMinimumDwellColumn, station.hasMinimumDwell ? QString::number(station.minimumDwellSeconds) : QString());
+		setCell(table, row, kMinimumDwellReasonColumn, QString::fromStdString(station.minimumDwellReason));
+		setCell(table, row, kMinimumDwellExceptColumn, joinCommaList(station.minimumDwellExceptServices));
+		const QString dwell = QString::fromStdString(sceneStationMinimumDwellText(station));
+		for (const int column : {kMinimumDwellColumn, kMinimumDwellReasonColumn, kMinimumDwellExceptColumn})
+			table.item(row, column)->setToolTip(dwell.isEmpty() ? QStringLiteral("Least time that a train stands at a call here, in seconds") : dwell);
 	}
 	Edit editField(SceneStation& station, int column, const QString& value) const override {
 		if (column == 1)
@@ -249,7 +263,45 @@ private:
 			return setFlag(value, station.hasPosition);
 		if (column == 3)
 			return setNumber(value, station.positionKm);
+		if (column == kMinimumDwellColumn) {
+			// An empty cell removes the minimum dwell.
+			bool parsed = value.isEmpty();
+			const int seconds = parsed ? 0 : value.toInt(&parsed);
+			if (!parsed)
+				return Edit::Refused;
+			if (station.hasMinimumDwell == !value.isEmpty() && station.minimumDwellSeconds == seconds)
+				return Edit::Unchanged;
+			station.hasMinimumDwell = !value.isEmpty();
+			station.minimumDwellSeconds = seconds;
+			return Edit::Changed;
+		}
+		if (column == kMinimumDwellReasonColumn)
+			return setText(value, station.minimumDwellReason);
+		if (column == kMinimumDwellExceptColumn) {
+			std::vector<std::string> services = splitCommaList(value);
+			if (services == station.minimumDwellExceptServices)
+				return Edit::Unchanged;
+			station.minimumDwellExceptServices = std::move(services);
+			return Edit::Changed;
+		}
 		return Edit::Unchanged;
+	}
+	// A minimum dwell outside 0 to 86400 s, a reason on more than one line and an exception that names no service are refused.
+	QString refusal(const SceneModel& model, int column, const QString& value) const override {
+		if (column == kMinimumDwellColumn && !value.isEmpty()
+			&& (value.toInt() < 0 || value.toInt() > kMaxStationMinimumDwellSeconds))
+			return QStringLiteral("Minimum dwell needs a whole number of seconds from 0 to %1.").arg(kMaxStationMinimumDwellSeconds);
+		if (column == kMinimumDwellReasonColumn && (value.contains('\t') || value.contains('\n') || value.contains('\r')))
+			return QStringLiteral("A dwell reason cannot hold a tab or a line break.");
+		if (column == kMinimumDwellExceptColumn) {
+			QStringList unknown;
+			for (const std::string& id : splitCommaList(value))
+				if (std::none_of(model.services.begin(), model.services.end(), [&id](const SceneService& service) { return service.id == id; }))
+					unknown << QString::fromStdString(id);
+			if (!unknown.isEmpty())
+				return missingIdsText(QStringLiteral("Service"), unknown);
+		}
+		return {};
 	}
 	// A station is named after its id.
 	SceneStation newItem(const SceneModel&, const std::string& id) const override {

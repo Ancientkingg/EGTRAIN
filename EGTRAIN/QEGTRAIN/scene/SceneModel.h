@@ -11,12 +11,14 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 2 is schema 1 with the measures of
-/// scenarios and the end_at_station of breakdowns, which releases that read only schema 1 would drop without a message.
-inline constexpr int kCurrentSceneSchemaVersion = 2;
-/// The oldest schema_version that this application reads as current. It writes this version for a case without measures and
-/// without a breakdown that ends the run of a train at a station, so that older releases still open every case that they can keep
-/// whole.
+/// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
+/// of stations, which releases that read only schema 1 or 2 would drop without a message.
+inline constexpr int kCurrentSceneSchemaVersion = 3;
+/// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
+/// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+inline constexpr int kMeasuresSceneSchemaVersion = 2;
+/// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
+/// newer versions, so that older releases still open every case that they can keep whole.
 inline constexpr int kOldestCurrentSceneSchemaVersion = 1;
 
 /// True for a schema_version from kOldestCurrentSceneSchemaVersion to kCurrentSceneSchemaVersion.
@@ -94,6 +96,9 @@ inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
 inline constexpr const char* kDefaultPassengerHistory = "on";
+
+/// The largest minimum_dwell_seconds of a station (one day).
+inline constexpr int kMaxStationMinimumDwellSeconds = 86400;
 
 /// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
 inline constexpr double kDefaultDwellControlMinSeconds = 20.0;
@@ -286,12 +291,24 @@ struct SceneStation {
 	/// Chainage in kilometres. A station without platforms binds to the nodes at this chainage.
 	double positionKm = 0.0;
 	std::vector<ScenePlatform> platforms; ///< The platforms, in file order.
+	bool hasMinimumDwell = false;		  ///< True when minimum_dwell_seconds is given.
+	/// The least time in seconds that a train stands at a call here, for example for a change of crew (0 to 86400).
+	int minimumDwellSeconds = 0;
+	std::string minimumDwellReason = {}; ///< Why the station has a minimum dwell, such as "crew change"; empty when not given.
+	/// The services whose calls here keep their own dwell (minimum_dwell_except_services).
+	std::vector<std::string> minimumDwellExceptServices = {};
 };
 
 /// The name of a station as every view and the run use it: its name, or its id when it has no name.
 inline std::string sceneStationLabel(const SceneStation& station) {
 	return station.name.empty() ? station.id : station.name;
 }
+
+/// The minimum dwell in seconds that the station gives a call of the service: its minimum_dwell_seconds, or 0 when it has none
+/// or lists the service among its exceptions.
+int sceneStationMinimumDwellSeconds(const SceneStation& station, const std::string& serviceId);
+/// The minimum dwell of the station as the views show it, such as "Minimum dwell 300 s (crew change)"; empty when it has none.
+std::string sceneStationMinimumDwellText(const SceneStation& station);
 
 /// Where the preview places a station (views.json). It does not change the simulation.
 struct SceneStationView {
@@ -414,6 +431,10 @@ struct SceneStop {
 	double plannedDepartureSeconds = 0.0; ///< Planned departure in seconds after the base time.
 	double dwellSeconds = 0.0;			  ///< Least time the train stands at the stop, in seconds.
 };
+
+/// The least time in seconds that a train of the service stands at the stop at the station: the dwell of the stop, or the
+/// minimum dwell of the station (sceneStationMinimumDwellSeconds) when that is longer.
+double sceneStopDwellSeconds(const SceneStation& station, const std::string& serviceId, const SceneStop& stop);
 
 /// A service: a train of one composition on one route, with its timetable, possibly repeated.
 struct SceneService {
@@ -825,8 +846,9 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a scenario has measures or a breakdown that
-/// ends the run of a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell,
+/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 
 #endif // SCENEMODEL_H

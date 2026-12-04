@@ -516,12 +516,36 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	if (std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) { return station.hasMinimumDwell && station.minimumDwellSeconds > 0; }))
+		return kCurrentSceneSchemaVersion;
 	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
 		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {
 			return !incident.endAtStation.empty();
 		});
 	});
-	return needsSchema2 ? kCurrentSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
+	return needsSchema2 ? kMeasuresSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
+}
+
+int sceneStationMinimumDwellSeconds(const SceneStation& station, const std::string& serviceId) {
+	const std::vector<std::string>& excepted = station.minimumDwellExceptServices;
+	if (!station.hasMinimumDwell || std::find(excepted.begin(), excepted.end(), serviceId) != excepted.end())
+		return 0;
+	return station.minimumDwellSeconds;
+}
+
+double sceneStopDwellSeconds(const SceneStation& station, const std::string& serviceId, const SceneStop& stop) {
+	const double minimum = sceneStationMinimumDwellSeconds(station, serviceId);
+	// A dwell that is no number stays as it is, for the checks that refuse it.
+	return minimum > stop.dwellSeconds ? minimum : stop.dwellSeconds;
+}
+
+std::string sceneStationMinimumDwellText(const SceneStation& station) {
+	if (!station.hasMinimumDwell)
+		return {};
+	std::string text = "Minimum dwell " + std::to_string(station.minimumDwellSeconds) + " s";
+	if (!station.minimumDwellReason.empty())
+		text += " (" + station.minimumDwellReason + ")";
+	return text;
 }
 
 SceneLoadResult loadScene(const std::string& sceneDir) {

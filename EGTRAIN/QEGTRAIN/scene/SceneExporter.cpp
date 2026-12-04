@@ -1562,7 +1562,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				std::string stId = stop.stationId;
 				std::string arr = stop.hasPlannedArrival ? formatNumber(stop.plannedArrivalSeconds) : "-1";
 				std::string dep = stop.hasPlannedDeparture ? formatNumber(stop.plannedDepartureSeconds) : "-1";
-				ttf << stId << "\t" << formatNumber(stop.dwellSeconds) << "\t" << arr << "\t" << dep << "\n";
+				// The original program has no minimum dwell of a station, so the stop carries it.
+				const auto station = std::find_if(scene.stations.begin(), scene.stations.end(),
+					[&stop](const SceneStation& candidate) { return candidate.id == stop.stationId; });
+				const double dwell = station == scene.stations.end() ? stop.dwellSeconds : sceneStopDwellSeconds(*station, svc.id, stop);
+				ttf << stId << "\t" << formatNumber(dwell) << "\t" << arr << "\t" << dep << "\n";
 			}
 		} else {
 			addDiag(SceneSeverity::Error, "scene.export.write", "Failed to write timetable file", ttPathRel);

@@ -42,11 +42,13 @@
 #include <iterator>
 #include <limits>
 #include <list>
+#include <map>
 #include <memory>
 #include <new>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <utility>
 #include <vector>
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -183,6 +185,7 @@ private slots:
 	void reducedPerformanceBrakesBeforeLowerTrackSpeed();
 	void reducedPerformanceKeepsSignalSpeed();
 	void serviceWithoutEntryTimeStartsAtFirstStop();
+	void callGetsStationMinimumDwell();
 	void zeroStopThroughServiceStaysSafe();
 	void stationStatisticsOfSmallPopulations();
 	void passengerRatesAndDwellTerms();
@@ -2031,6 +2034,62 @@ void TestOperationsBuilder::serviceWithoutEntryTimeStartsAtFirstStop() {
 	QVERIFY(build());
 	QCOMPARE_EQ(defaultRun().trains[0].Start_Node_X, 0.0);
 	QCOMPARE_EQ(defaultRun().trains[0].departure_time, 60.0);
+}
+
+// A call at a station with a minimum dwell gets the longer of the dwell of its stop and the minimum. A service that the station
+// lists as an exception keeps its own dwell, and a train that passes the station has no stop there.
+void TestOperationsBuilder::callGetsStationMinimumDwell() {
+	const QString fixture = QDir(QStringLiteral(EGTRAIN_TEST_SOURCE_DIR)).filePath("fixtures/scenes/line");
+	SceneLoadResult loaded = loadScene(fixture.toStdString());
+	QVERIFY(!hasErrors(loaded.diagnostics));
+	SceneModel& scene = loaded.scene;
+	QCOMPARE(scene.stations[1].id, std::string("B"));
+	scene.stations[1].hasMinimumDwell = true;
+	scene.stations[1].minimumDwellSeconds = 300;
+	scene.stations[1].minimumDwellReason = "crew change";
+	scene.stations[1].minimumDwellExceptServices = {"F1"};
+	scene.stations[2].hasMinimumDwell = true;
+	scene.stations[2].minimumDwellSeconds = 50;
+	SceneService passing = scene.services[0];
+	passing.id = passing.operatingCode = "P1";
+	passing.stops.erase(passing.stops.begin() + 1);
+	scene.services.push_back(passing);
+	const SceneRunSelection selection{{"T1", 1}, {"F1", 1}, {"L1", 1}, {"P1", 1}};
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "baseline", selection)));
+	const auto train = [](const char* description) -> const Train& {
+		return *std::find_if(defaultRun().trains.begin(), defaultRun().trains.end(),
+			[description](const Train& candidate) { return candidate.trainDescription == description; });
+	};
+	const Train& called = train("T1-1");
+	// T1 stops at A with no minimum, at B for 300 s instead of 60 s and at C for 50 s instead of 0 s.
+	QCOMPARE_EQ(called.Stations[0].dwellTime, 0.0);
+	QCOMPARE_EQ(called.Stations[1].dwellTime, 300.0);
+	QCOMPARE_EQ(called.Stations[1].StopTime, 300.0 / timestep);
+	QCOMPARE_EQ(called.Stations[2].dwellTime, 50.0);
+	// F1 is an exception at B, and the 100 s of L1 at C are longer than the minimum there.
+	QCOMPARE_EQ(train("F1-1").Stations[1].dwellTime, 60.0);
+	QCOMPARE_EQ(train("L1-1").Stations[2].dwellTime, 100.0);
+	// P1 passes B: it stops at A and C only.
+	const Train& passed = train("P1-1");
+	QCOMPARE(passed.numStations, 2);
+	QCOMPARE(passed.Stations[0].stationName, std::string("A"));
+	QCOMPARE(passed.Stations[1].stationName, std::string("C"));
+	QCOMPARE_EQ(passed.Stations[1].dwellTime, 50.0);
+
+	// The timetable of the run notes the calls that the minimum dwell of their station made longer, and only those.
+	const CompletedRunData captured = captureCompletedRun(defaultRun(), &scene, 0, RunProvenance());
+	std::map<std::pair<std::string, int>, std::string> notes;
+	for (const TimetableResultRow& row : captured.timetable)
+		notes[{row.trainId, row.journeyIndex}] = row.dwellNote;
+	QCOMPARE(notes.size(), std::size_t(11));
+	const auto note = [&notes](const char* trainId, int journeyIndex) { return notes[std::make_pair(std::string(trainId), journeyIndex)]; };
+	QCOMPARE(note("T1-1", 1), std::string());
+	QCOMPARE(note("T1-1", 2), std::string("Minimum dwell 300 s (crew change)"));
+	QCOMPARE(note("T1-1", 3), std::string("Minimum dwell 50 s"));
+	QCOMPARE(note("F1-1", 2), std::string());
+	QCOMPARE(note("L1-1", 3), std::string());
+	QCOMPARE(note("P1-1", 2), std::string("Minimum dwell 50 s"));
 }
 
 void TestOperationsBuilder::zeroStopThroughServiceStaysSafe() {
