@@ -831,6 +831,11 @@ egtrain_add_test(test_routereferencechoice
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
+egtrain_add_test(test_rollingstockconnections
+	SOURCES ${SRC_DIR}/tests/test_rollingstockconnections.cpp
+	LIBS egtrain_scene Qt::Core
+	LABELS unit)
+
 egtrain_add_test(test_scenevalidator
 	SOURCES ${SRC_DIR}/tests/test_scenevalidator.cpp
 	LIBS egtrain_scene

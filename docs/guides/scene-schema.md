@@ -92,6 +92,8 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
 | `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
+| `default_split_seconds` | integer, 0 to 86400 | 180 s | minimum time for a split whose connections give no override | `scene.split.invalid` |
+| `default_join_seconds` | integer, 0 to 86400 | 300 s | minimum time after the last arrival for a join whose connections give no override | `scene.join.invalid` |
 | `dwell_control` | boolean | `false` | when `true`, dwell control shortens the dwell of a late train and extends the dwell of a train that runs too close behind the train ahead | |
 | `dwell_control_min_s` | number, 0 to 3600 | 20 s | shortest dwell of a shortened stop; a stop never gets less than its planned dwell | `scene.dwell_control.min.invalid` |
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
@@ -580,9 +582,10 @@ key out. Each connection has:
 - `to_service`: required id of the service that the train continues as.
 - `station`: required id of the station where the train turns: the last stop of
   `from_service` and the first stop of `to_service`.
+- `part`: optional integer, counted from 1 at the front. It orders the leaving services of a split or the arriving services of a join. Ordinary 1x1 connections omit it.
 - `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
   from the arrival of the train to its departure as `to_service`. Without it
-  `simulation_settings.default_turnaround_seconds` applies.
+  `simulation_settings.default_turnaround_seconds`, `default_split_seconds` or `default_join_seconds` applies according to the component kind. One split or join uses the longest resolved time of its connections.
 - `occurrences`: optional array of occurrences of `from_service`, counted from 1,
   that continue. Without it every occurrence does.
 - `occurrence_offset`: optional integer, default 0. Occurrence n of
@@ -1187,7 +1190,8 @@ Release 1.2.0 would open such a case, run every train on its own and drop the
 connections when it saves, so it refuses version 3 as a newer case instead. A
 case without connections, without a station minimum dwell and with the fixed safety margin keeps version 1 or 2. `default_turnaround_seconds` is
 part of schema version 1: without connections it changes nothing, and older
-releases skip it.
+releases skip it. `default_split_seconds` and `default_join_seconds` do not
+raise the version either, for the same reason.
 
 A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
 also written as schema version 3, for the same reason: an older release would

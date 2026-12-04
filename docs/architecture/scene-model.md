@@ -83,6 +83,8 @@ header of `simulation/`. It lists its exceptions with their reasons:
 sidecar of a legacy folder and `base_time` as a key of the settings sidecar. The limits of the native runtime, which the validator
 and the builders check against, are in `scene/RuntimeLimits.h`.
 
+Rolling stock connections may carry a front-first `part` position. `sceneRollingStockComponents` groups their expanded occurrence links by arrival end and departure start, keeping consecutive handovers separate. It identifies turnarounds, splits, joins and invalid many-to-many groups, and resolves the longest minimum time using the default for that kind. The native builder still consumes individual links; component-based split and join execution is not implemented yet.
+
 ## Model ownership
 
 `SceneModel` owns the canonical values, not a second flat copy of legacy
