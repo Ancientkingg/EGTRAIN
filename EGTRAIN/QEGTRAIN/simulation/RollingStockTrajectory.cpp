@@ -437,7 +437,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 		// processing is also suspended, so a train whose window covers its entry time simply enters after the window. A
 		// running train first brakes to a stand from where the breakdown finds it, in the steps below, which occupy and
 		// release the sections that it runs through.
-		const bool brokenDown = time_seconds > 0 && Incident_Holds_Train(*run_, trainDescription, time_seconds);
+		// A dormant standby train is not in the network, and a breakdown does not act on it.
+		const bool brokenDown = time_seconds > 0 && !dormant() && Incident_Holds_Train(*run_, trainDescription, time_seconds);
 		if (brokenDown) {
 			if (const SimulationIncident* incident = Active_Train_Breakdown(*run_, trainDescription, time_seconds))
 				recordDirectIncident(*incident, time_seconds * timestep, instant_spatial_position[time_seconds - 1]);

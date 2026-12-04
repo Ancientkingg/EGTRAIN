@@ -935,6 +935,27 @@ void TestDispatchMeasures::standbyFormationAndCancellation() {
 	QCOMPARE(applyMeasure(cancelled, turnAtB(), 100).effects[0].refusal, std::string("scene.measure.short_turn.return_entered"));
 	QVERIFY(cancelled.trains[1].dormant());
 	QVERIFY(cancelled.handovers.empty());
+
+	// A breakdown of the service while the train is dormant does not act on it, and leaves no trace of an incident.
+	SimulationRun broken;
+	prepareShortTurn(broken);
+	Train& dormant = broken.trains[1];
+	dormant.standby = true;
+	for (std::vector<double>* samples : {&dormant.instant_train_speed, &dormant.instant_train_power_consumption,
+			 &dormant.instant_train_tractive_effort, &dormant.instant_train_energy_consumption})
+		samples->assign(500, 0.0);
+	dormant.instant_block_section_occupied.assign(500, Train::kOutsideRoute);
+	SimulationIncident breakdown;
+	breakdown.id = "early";
+	breakdown.type = IncidentType::TrainBreakdown;
+	breakdown.target = "r";
+	breakdown.startSeconds = 10.0;
+	breakdown.endSeconds = 20.0;
+	breakdown.hasEndSeconds = true;
+	broken.incidents = {breakdown};
+	dormant.trajectoryComputationIncludingMovingBlock(15);
+	QVERIFY(dormant.directIncidentIds.empty());
+	QVERIFY(!dormant.CanEnter);
 }
 
 void TestDispatchMeasures::shortTurnFormsTheReturnTrain() {
