@@ -71,7 +71,7 @@ vc_notice t=716 train=F2-1 text=Unintentional_decoupling
 vc_notice t=718 train=F2-1 text=Virtually_coupled
 vc_notice t=816 train=F2-1 text=Unintentional_decoupling
 vc_notice t=818 train=F2-1 text=Virtually_coupled
-vc_notice t=929 train=F2-1 text=Decoupled
+vc_notice t=926 train=F2-1 text=Decoupled
 incident fail-5 type=signal_failure target=5-B0 start=420.000000 has_end=1 end=600.000000 sections=@5-B0@
 boundary t=419 authorities=0 blocked=-
 boundary t=420 authorities=2 blocked=@5-B0@

@@ -248,6 +248,19 @@ struct CaseSpec {
 	// Writes a vc_notice line for every virtual coupling notice of the run: its step, its train and the text that the window
 	// shows.
 	bool couplingLines = false;
+	// F2 does not call at B, where F1 calls. The case checks that F2 couples to F1 before B, is not coupled to F1 while F1
+	// stands at B or after F1 has left the network, and that both trains reach their last stops.
+	bool serviceLifecycle = false;
+	// R1 runs on routeBA, from B to A, due at departureEntry, while S1 runs on routeAB from A into B, where its route ends.
+	bool opposingEntry = false;
+	// With merge, R2 comes from the branch to B while F1 calls at B and runs on to C over the track between B and the switch.
+	bool opposingJunction = false;
+	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the switch to D, and R1, due 200 s later than in the fixture,
+	// from C to A: R1 waits on B0 before the switch while F2 still has to run over it.
+	bool opposingSwitch = false;
+	// Adds the branch of addBranch, station E at 9.55 km on B1 and the route routeBranchIn from D to E over the plain blocks of B1.
+	// F2 runs on routeSplit and R2, due at 600 s, on routeBranchIn: F2 waits on B0 before the switch until R2 has left the network.
+	bool opposingBranch = false;
 	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the diverging switch to D, behind F1, which stays on the
 	// line to C.
 	bool split = false;
@@ -596,6 +609,48 @@ std::vector<CaseSpec> buildCaseTable() {
 			disrupted.passB = true;
 			disrupted.couplingLines = true;
 			cases.push_back(disrupted);
+		}
+	// F1 runs at 72 km/h and calls at B, where F2 does not call: F2 couples to F1 before B and is decoupled when F1 stops there.
+	// In the second case a measure cancels F1 from B at 420 s, so that it leaves the network at B and F2 runs on alone to C.
+	for (const char* name : {"vc-service-dwell-level-4", "vc-end-at-b-level-4"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = true;
+		cases.push_back(spec);
+	}
+	// R1 is due at B, on the track on which S1 runs into B, while S1 is on 3-B0: it enters after S1 has left the network at B.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-entry-level-" + std::to_string(level), "baseline", {"S1", "R1"}, level, ""};
+		spec.opposingEntry = true;
+		spec.departureEntry = 300.0;
+		cases.push_back(spec);
+	}
+	// R1 is due at B when S1, on 2-B0, can no longer stop before 3-B0: it enters after S1 has left the network at B.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-approach-level-" + std::to_string(level), "baseline", {"S1", "R1"}, level, ""};
+		spec.opposingEntry = true;
+		spec.departureEntry = 240.0;
+		cases.push_back(spec);
+	}
+	// R2 comes from D towards B while F1 stands at B, on the track from B to the switch that R2 runs over: R2 waits on the branch
+	// until F1 has passed the switch.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-junction-level-" + std::to_string(level), "baseline", {"F1", "R2"}, level, ""};
+		spec.merge = true;
+		spec.opposingJunction = true;
+		cases.push_back(spec);
+	}
+	// Two holds of the train that comes towards a switch: R1 on the plain block before the switch, and F2 on the switch section, of
+	// which R2 runs over the branch part.
+	for (const char* const holding : {"switch", "branch"})
+		for (int level = 3; level <= 4; ++level) {
+			const bool onBlock = std::string(holding) == "switch";
+			CaseSpec spec{"opposing-" + std::string(holding) + "-level-" + std::to_string(level), "baseline",
+				{"F2", onBlock ? "R1" : "R2"}, level, ""};
+			spec.opposingSwitch = onBlock;
+			spec.opposingBranch = !onBlock;
+			cases.push_back(spec);
 		}
 	// The junction of addBranch. F2 couples to F1, which runs at 72 km/h, before their routes split at the diverging switch; R2
 	// comes from the branch behind R1, which runs at 72 km/h, and couples to it after the switch. Level 3 is the control.
@@ -1339,7 +1394,15 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			}
 			// A breakdown stops a train wherever its braking ends.
 			const bool brokenDown = Incident_Holds_Train(simulation.run(), track.name, stop.first);
-			if (!onBoundary && !behindTrain && !brokenDown)
+			// The train that waits for the other at the switch stands the safety margin before it: R2 on the branch, R1 on B0 and F2 on
+			// its switch section.
+			const double margin = simulation.run().settings.endOfAuthorityMarginM;
+			const double hold = spec.opposingJunction ? (kFixtureLengthKm - kBranchKm) * 1000 - margin
+				: spec.opposingSwitch				  ? (kFixtureLengthKm - kSwitchKm) * 1000 - margin
+				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
+													  : -1.0;
+			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
+			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));
 		}
@@ -1379,7 +1442,10 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				}
 			}
 	}
-	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || (spec.runningConflict && !spec.runningThrough)) && !waived)
+	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
+			|| spec.opposingBranch
+			|| (spec.runningConflict && !spec.runningThrough))
+		&& !waived)
 		for (const TrainTrack& track : tracks) {
 			const TimetableResultRow* last = nullptr;
 			for (const TimetableResultRow& row : rows)
@@ -1388,6 +1454,16 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			if (!last || !last->simulatedArrivalSeconds.available)
 				fail(track.name + " does not reach its last stop");
 		}
+	if (spec.opposingEntry && !waived) {
+		// routeBA runs back over the track of routeAB, so R1 may only enter once S1 has left the network at B.
+		const auto trackOf = [&](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto forward = trackOf("S1-1");
+		const auto reversed = trackOf("R1-1");
+		if (forward != tracks.end() && reversed != tracks.end() && reversed->first <= forward->last)
+			fail("R1 enters at t=" + std::to_string(reversed->first) + " while S1 is on its track until t=" + std::to_string(forward->last));
+	}
 	if (spec.runningConflict && !waived) {
 		// Full through routes have no passing loop. They must stay out of the opposing zone, but cannot both finish.
 		for (size_t i = 0; i < tracks.size(); ++i)
@@ -2080,6 +2156,26 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.services.push_back(stubService("U1", in.id, spec.arrivalEntry, "B", "C"));
 		loaded.scene.services.push_back(stubService("D1", out.id, spec.departureEntry, "C", "B"));
 	}
+	if (spec.opposingEntry) {
+		SceneRoute reverse;
+		reverse.id = "routeBA";
+		reverse.blocks = {"3-B0", "2-B0", "1-B0", "0-B0"};
+		loaded.scene.routes.push_back(reverse);
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "R1") {
+				service.route = reverse.id;
+				service.stops.erase(service.stops.begin());
+				const double offset = spec.departureEntry - service.entryTimeSeconds;
+				service.entryTimeSeconds = spec.departureEntry;
+				for (SceneStop& stop : service.stops) {
+					if (stop.hasPlannedArrival)
+						stop.plannedArrivalSeconds += offset;
+					if (stop.hasPlannedDeparture)
+						stop.plannedDepartureSeconds += offset;
+				}
+				service.stops.front().hasPlannedArrival = false;
+			}
+	}
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -2108,9 +2204,60 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			}
 		}
 	}
+	if (spec.opposingSwitch || spec.opposingBranch) {
+		addBranch(loaded.scene);
+		const auto shift = [](SceneService& service, double entry) {
+			const double offset = entry - service.entryTimeSeconds;
+			service.entryTimeSeconds = entry;
+			for (SceneStop& stop : service.stops) {
+				if (stop.hasPlannedArrival)
+					stop.plannedArrivalSeconds += offset;
+				if (stop.hasPlannedDeparture)
+					stop.plannedDepartureSeconds += offset;
+			}
+		};
+		const auto rename = [](SceneStop& stop, const std::string& station, const std::string& platform) {
+			stop.stationId = station;
+			stop.platformId = platform;
+		};
+		if (spec.opposingBranch) {
+			SceneStation e;
+			e.id = e.name = "E";
+			e.hasPosition = true;
+			e.positionKm = kBranchKm;
+			e.platforms = {{"E.platform.1", {"B1.node.2"}}};
+			loaded.scene.stations.push_back(e);
+			SceneRoute in;
+			in.id = "routeBranchIn";
+			in.blocks = {"2-B1", "1-B1", "0-B1"};
+			loaded.scene.routes.push_back(in);
+		}
+		for (SceneService& service : loaded.scene.services) {
+			if (service.id == "F2") {
+				service.route = "routeSplit";
+				rename(service.stops.back(), "D", "D.platform.1");
+			}
+			if (spec.opposingSwitch && service.id == "R1")
+				shift(service, service.entryTimeSeconds + 200.0);
+			if (spec.opposingBranch && service.id == "R2") {
+				service.route = "routeBranchIn";
+				service.stops = {service.stops.front(), service.stops.back()};
+				rename(service.stops.front(), "D", "D.platform.1");
+				rename(service.stops.back(), "E", "E.platform.1");
+				shift(service, 600.0);
+			}
+		}
+	}
 	if (spec.passB)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "F2" || service.id == "R1" || service.id == "R2")
+				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
+					return stop.stationId == "B";
+				}),
+					service.stops.end());
+	if (spec.serviceLifecycle)
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F2")
 				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
 					return stop.stationId == "B";
 				}),
@@ -2330,6 +2477,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"stop-f1", IncidentType::TrainBreakdown, "F1", 320.0, 700.0});
 	if (spec.name.find("cancel-from-b-level-") == 0)
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 200.0, "B"});
+	if (spec.name == "vc-end-at-b-level-4")
+		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 420.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
 	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
@@ -2492,12 +2641,45 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 
 	PassengerTrace passengers;
 	StepRecorder recorder(routesInUse, boundarySteps, spec.passengers.empty() ? nullptr : &passengers);
+	bool coupledBeforeDwell = false, observedServiceDwell = false, observedLeaderExit = false;
+	int followsDwellingAt = -1, followsExitedAt = -1;
+	std::string misplacedSwitchLock;
 	int reservationStep = -1;
 	bool movingTie = false;
 	int reservationDirection = 0, movingApproaches = 0;
 	std::vector<double> approachSpeeds;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
+		// A train that runs over the diverging switch locks it at the switch, on both blocks.
+		if (spec.split || spec.merge || spec.opposingSwitch || spec.opposingBranch)
+			for (const MovementAuthority& authority : simulation.run().etcsMa)
+				if (authority.type == AuthorityKind::DivergingSwitchOccupied && misplacedSwitchLock.empty()
+					&& std::abs(authority.AbsPosEoA - kSwitchKm * 1000) > 0.001 && std::abs(authority.AbsPosEoA - kBranchKm * 1000) > 0.001)
+					misplacedSwitchLock = authority.TrainInfo.trainDescription + " locks the switch at x=" + formatReal(authority.AbsPosEoA) + " on "
+						+ authority.BSID + " at t=" + std::to_string(recorder.callbacks() - 1);
+		if (spec.serviceLifecycle) {
+			const Train* leader = nullptr;
+			const Train* follower = nullptr;
+			for (int i = 0; i < simulation.run().numTrains; ++i) {
+				const Train& train = simulation.run().trains[i];
+				if (train.trainDescription == "F1-1")
+					leader = &train;
+				if (train.trainDescription == "F2-1")
+					follower = &train;
+			}
+			if (leader && follower && follower->CanEnter && !follower->OutOfSimulation) {
+				const int step = recorder.callbacks() - 1;
+				const bool following = follower->IsTrainInFollowingMode && follower->LeadingTrainInFollowingMode == leader->trainDescription;
+				const bool dwelling = leader->dwellsAtServiceStop(step);
+				coupledBeforeDwell = coupledBeforeDwell || (following && !observedServiceDwell && leader->instant_train_speed[step] > 0.001);
+				observedServiceDwell = observedServiceDwell || dwelling;
+				observedLeaderExit = observedLeaderExit || leader->OutOfSimulation;
+				if (following && dwelling && followsDwellingAt < 0)
+					followsDwellingAt = step;
+				if (following && leader->OutOfSimulation && followsExitedAt < 0)
+					followsExitedAt = step;
+			}
+		}
 		if (!spec.runningConflict || reservationStep >= 0 || simulation.run().infra.singleTrackHeld.empty()
 			|| simulation.run().infra.singleTrackHeld[0] == 0)
 			return;
@@ -2701,14 +2883,15 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			{textField("type", incidentTypeName(incident.type)), textField("target", incident.target),
 				realField("start", incident.startSeconds), integerField("has_end", incident.hasEndSeconds ? 1 : 0),
 				realField("end", incident.endSeconds), textField("sections", joinSet(incident.resolvedSectionIDs))});
-	// Only a run with measures has these lines, with the virtual coupling notices that a train that ends its run gives.
+	// Only a run with measures has these lines, with the virtual coupling notices that a train that ends its run gives. A case with
+	// couplingLines has the notices already.
 	for (const AppliedMeasure& applied : simulation.run().appliedMeasures)
 		for (const MeasureEffect& effect : applied.effects)
 			add("measure " + applied.measure.id + " " + effect.trainDescription,
 				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
 	if (const ConnectionHoldCount holds = countConnectionHolds(simulation.run().appliedMeasures); holds.held > 0)
 		add("connection_holds", {integerField("held", holds.held), integerField("passengers", holds.passengers)});
-	if (!simulation.run().appliedMeasures.empty())
+	if (!simulation.run().appliedMeasures.empty() && !spec.couplingLines)
 		for (std::size_t notice = 0; notice < simulation.run().vcMsgText.size(); ++notice)
 			add("vc_notice " + simulation.run().vcMsgTrain[notice],
 				{integerField("t", simulation.run().vcMsgTimestep[notice]), textField("text", simulation.run().vcMsgText[notice])});
@@ -2778,6 +2961,32 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 
 	if (checkInvariants) {
 		outcome.invariantFailures = findInvariantViolations(spec, tracks, separations, rows);
+		if (!misplacedSwitchLock.empty())
+			outcome.invariantFailures.push_back(misplacedSwitchLock);
+		if (spec.serviceLifecycle) {
+			if (!coupledBeforeDwell)
+				outcome.invariantFailures.push_back("F2 does not couple to moving F1 before its service dwell");
+			if (!observedServiceDwell)
+				outcome.invariantFailures.push_back("F1 has no service dwell while F2 is active");
+			if (!observedLeaderExit)
+				outcome.invariantFailures.push_back("F1 does not leave the simulation while F2 is active");
+			if (followsDwellingAt >= 0)
+				outcome.invariantFailures.push_back("F2 follows F1 during service dwell at t=" + std::to_string(followsDwellingAt));
+			if (followsExitedAt >= 0)
+				outcome.invariantFailures.push_back("F2 follows OutOfSimulation F1 at t=" + std::to_string(followsExitedAt));
+			bool followerFinished = false, leaderFinished = false;
+			const bool endsAtB = spec.name == "vc-end-at-b-level-4";
+			for (const TimetableResultRow& row : rows) {
+				if (row.trainId == "F2-1" && row.stationId == "C" && row.simulatedArrivalSeconds.available)
+					followerFinished = true;
+				if (row.trainId == "F1-1" && row.stationId == (endsAtB ? "B" : "C") && row.simulatedArrivalSeconds.available)
+					leaderFinished = true;
+				if (endsAtB && row.trainId == "F1-1" && row.stationId == "C" && row.simulatedArrivalSeconds.available)
+					outcome.invariantFailures.push_back("F1 continues to C after its run ends at B");
+			}
+			if (!leaderFinished || !followerFinished)
+				outcome.invariantFailures.push_back("F1 and F2 do not both reach their final service stops");
+		}
 		const std::vector<std::string> statisticsFailures = findStatisticsViolations(obs, rows);
 		outcome.invariantFailures.insert(outcome.invariantFailures.end(), statisticsFailures.begin(), statisticsFailures.end());
 		if (const std::string missed = missedConnections(simulation.run()); missed != spec.missedConnections)

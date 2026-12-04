@@ -192,6 +192,11 @@ struct SimulationRun {
 	std::vector<Train> trains;
 	/// Number of trains.
 	int numTrains = 0;
+	/// The index in trains of each trainDescription. The operations builder fills it with trains, and reset() empties it.
+	std::unordered_map<std::string, int> trainIndex;
+	/// The train of trains with this trainDescription, or null. Looks in trainIndex first and searches trains when the index does
+	/// not name that train, as for trains that a test sets by hand.
+	const Train* trainNamed(const std::string& description) const;
 
 	/// The draws of the passenger sampling. The operations builder seeds it from initial_variables.randomSeed.
 	NumberGenerator numberGenerator{kDefaultRandomSeed};

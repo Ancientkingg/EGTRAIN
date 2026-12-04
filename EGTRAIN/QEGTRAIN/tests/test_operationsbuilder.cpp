@@ -6678,7 +6678,7 @@ void TestOperationsBuilder::rollingStockMessages() {
 		follow();
 		train.leaveFollowingModeWhenLeaderIsGone(7);
 		shows(capture.take(),
-			{{Category::SimEvents, Level::Info, "At time instant 7 train T1 is decoupled from train L1, which reports no position on this route any more\n"}},
+			{{Category::SimEvents, Level::Info, "At time instant 7 train T1 is decoupled from train L1, which is no longer available to follow on this route\n"}},
 			"a train whose leader reports no position any more");
 		if (QTest::currentTestFailed())
 			return;

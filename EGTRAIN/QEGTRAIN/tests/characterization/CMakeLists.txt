@@ -187,6 +187,18 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-breakdown-slow-level-4
 	vc-signal-failure-level-3
 	vc-signal-failure-level-4
+	vc-service-dwell-level-4
+	vc-end-at-b-level-4
+	opposing-entry-level-3
+	opposing-entry-level-4
+	opposing-approach-level-3
+	opposing-approach-level-4
+	opposing-junction-level-3
+	opposing-junction-level-4
+	opposing-switch-level-3
+	opposing-switch-level-4
+	opposing-branch-level-3
+	opposing-branch-level-4
 	vc-split-level-3
 	vc-split-level-4
 	vc-merge-level-3
@@ -369,4 +381,13 @@ add_test(NAME characterization_virtual_coupling
 set_tests_properties(characterization_virtual_coupling PROPERTIES
 	LABELS "characterization;unit"
 	TIMEOUT 60
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Netherlands with every area at level 4 brings every train that finishes at level 0 to the end of its route.
+add_test(NAME characterization_virtual_coupling_netherlands
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
+		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Netherlands)
+set_tests_properties(characterization_virtual_coupling_netherlands PROPERTIES
+	LABELS "characterization;integration"
+	TIMEOUT 120
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

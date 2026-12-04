@@ -585,6 +585,11 @@ public:
 	/// fixed-block level, or behind its tail at levels 3 and 4. A train that stands right at that point counts, as it can leave.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
+	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
+	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
+	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered.
+	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
+
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where
 	/// it enters (entrySection) allows it. Where that section has a level, the entering train occupies it at once. The rules are
 	/// under "Route entry" in docs/guides/signalling-levels.md.
@@ -620,6 +625,10 @@ public:
 	/// that has come inside the margin.
 	bool leaderTailAhead(double authorityPosition, double head) const;
 
+	/// False when the train named leader cannot be followed: it is not in the network, stands at a service stop or has reached its
+	/// last stop, after which its run ends.
+	bool canFollowLeader(const std::string& leader) const;
+
 	/// The "TrainEnd" "Tale" authority of this step of the train ahead (the leader in following mode, else the train to couple at), on a level 4 section from the one at head (m) to
 	/// eight sections further, and lies ahead of head by leaderTailAhead; nullptr when there is none. leaderHead receives its route position (m).
 	const MovementAuthority* currentFollowingAuthority(double head, double& leaderHead) const;
@@ -630,7 +639,7 @@ public:
 	/// target is chosen, so that an old hold cannot clear the new one.
 	void checkIfMovementAuthorityStillValid(double speed, double head, const Section& section);
 
-	/// A leader that cannot be followed any more ends following mode: one that reports no movement authority, and one that reports
+	/// A leader that dwells at a service stop or has left the network ends following mode, as does one that reports
 	/// none on a section of this train's route, because the routes have split and its tail has passed the split. Its last
 	/// authority would keep this train in following mode, with the leader's last speed and acceleration as its target.
 	void leaveFollowingModeWhenLeaderIsGone(int time_seconds);
@@ -764,6 +773,13 @@ public:
 	/// large value when there is none. Sets Xobmin and Vobmin to that target; continueCached is true when the stored braking plan goes on.
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
+
+	/// Route position (m) where this train, at S (m), waits for the train of the other direction that reported authority on
+	/// BS[section]: the margin of the run (InitialParameters::endOfAuthorityMarginM) before the first section from the one at S
+	/// that shares track with a section that the other train still has to run over, from the section of the reported end on.
+	/// Standing there, this train reports no end on that track, so the other train can leave it. Infinity when that point is not
+	/// ahead of S.
+	double opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const;
 
 	/// An end of authority as a braking target: where the train has to meet which speed.
 	struct AuthorityTarget {
