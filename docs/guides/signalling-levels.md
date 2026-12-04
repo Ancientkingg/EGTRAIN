@@ -174,7 +174,10 @@ its target boundary is still present.
 A genuinely late target or a state without an admissible plan uses the separate
 full-braking fallback (`fullBrakingStep`), whose displacement uses mean endpoint
 speeds. That fallback does not establish that the train can still reach the
-target. The crossover regression checks live motion, immutable published
+target. At levels 3 and 4, a train whose target is a stop behind a train
+ahead advances by its new speed in that fallback, as on its braking curve, and
+brakes rather than speed up to a state from which its full braking would end
+beyond that stop. The crossover regression checks live motion, immutable published
 positions and speeds, actual-start force bounds and B stop/arrival/dwell in
 both directions at levels 0, 1, 2 and 5. Its displacement check separately
 recognizes only the prescribed Eq5/Eq6 hold/release endpoints and their actual

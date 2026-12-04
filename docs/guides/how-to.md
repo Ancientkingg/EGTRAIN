@@ -294,7 +294,7 @@ You need an open case that you have copied, with a composition and a route for t
 
    ![The dock Services of Paimpol on its tab Services and the tab Service for new_service, the ninth service: Composition Draisy, Route Guingamp → Paimpol [route6], the check box Standby: runs only as the return of a short turn unticked, Entry time (s) and Repeat every (s) unticked, Repeat count dimmed, and Performance (%) 100.](../images/how-to-add-a-service.png)
 
-The picture shows the tab **Service** of `new_service` on Paimpol, with the composition `Draisy` and the route `route6`. Its stops are Guingamp, with a departure at 5000 s from `Guingamp.platform.1`, and Paimpol, with an arrival at 7599 s on `Paimpol.platform.1`. A run without a window of this case completed with the train `new_service-1`, which reached Paimpol at 7528 s. The fields of a service are explained in [Editing and validating a case](editing-a-case.md#services).
+The picture shows the tab **Service** of `new_service` on Paimpol, with the composition `Draisy` and the route `route6`. Its stops are Guingamp, with a departure at 5000 s from `Guingamp.platform.1`, and Paimpol, with an arrival at 7599 s on `Paimpol.platform.1`. A run without a window of this case completes with the train `new_service-1` reaching Paimpol. The fields of a service are explained in [Editing and validating a case](editing-a-case.md#services).
 
 ## Let a train continue as another service
 
