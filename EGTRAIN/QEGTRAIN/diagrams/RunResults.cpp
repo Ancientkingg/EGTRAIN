@@ -356,10 +356,11 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
 		row.formedFromTrainId = train.formedFrom;
+		row.firstJourneyIndex = train.runStartStop + 1;
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
 			row.turnaroundDelaySeconds =
-				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[0], firstDepartureSeconds(train));
+				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[train.runStartStop], firstDepartureSeconds(train));
 		}
 		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
 			static_cast<int>(train.Stations.size())});

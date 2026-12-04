@@ -12,7 +12,8 @@ struct SimulationRun;
 /// The trains of a run that run on as other trains at a station (scene rolling stock connections): the predecessors stand on their
 /// platform at their last stop, and in one step they leave the network and the successors enter there, on the sections that the
 /// predecessors held. Each train is its own Train with its own route and results; the handover links them. A rolling stock
-/// connection gives one predecessor and one successor.
+/// connection gives one predecessor and one successor, and so does a short turn (applyMeasure), whose predecessor ends its run at a
+/// stop that a measure chose and whose successor starts there (Train::runStartStop).
 struct RollingStockHandover {
 	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive.
 	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave.
@@ -50,7 +51,7 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 
 /// Does the pending handovers of run that are due in step t, before the trains move: once every predecessor has dwelt at its stop,
 /// the successors enter on the sections of the predecessors, however late their own entry (Train::departure_time), and stand at
-/// their first stop until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
+/// their first stop (Train::runStartStop) until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
 /// those are never free in between, and the train holds its place in a single-track zone throughout. A handover whose successors
 /// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
 /// successor will not run, is dissolved first (dissolveRollingStockHandover).
@@ -65,8 +66,8 @@ void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const
 /// was late. 0 when one of the times is missing (below 0).
 double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double departedSeconds);
 
-/// The departure of train from its first stop in seconds of the run, as the timetable results give it (one step before
-/// Train::StationDepartures); -1 before it left.
+/// The departure of train from its first stop (Train::runStartStop) in seconds of the run, as the timetable results give it (one step
+/// before Train::StationDepartures); -1 before it left.
 double firstDepartureSeconds(const Train& train);
 
 /// The delay in seconds at the departure of the successor of handover that the turnaround passed on: how much later than its planned

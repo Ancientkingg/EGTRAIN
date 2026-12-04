@@ -323,6 +323,9 @@ struct CaseSpec {
 	bool delayLines = false;
 	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
 	std::string turnaround = "";
+	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
+	// measure takes effect) or "breakdown" (TA ends its run before B); empty for none.
+	std::string shortTurn = "";
 };
 
 // Cases whose current behaviour is wrong, as "#<issue> <reason>" with the open issue that describes it. The table is
@@ -771,6 +774,20 @@ std::vector<CaseSpec> buildCaseTable() {
 		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
 		spec.turnaround = turnaround.variant;
 		spec.delayLines = true;
+		cases.push_back(spec);
+	}
+	for (const auto& entry : std::vector<std::pair<std::string, int>>{
+			 {"plain", 0}, {"plain", 4}, {"entered", 0}, {"breakdown", 0}, {"single-track", 0}, {"single-track", 4}}) {
+		const std::string variant = entry.first == "plain" ? "" : entry.first + "-";
+		CaseSpec spec{"short-turn-" + variant + "level-" + std::to_string(entry.second), "baseline", {"TA", "TB"}, entry.second, ""};
+		spec.shortTurn = entry.first;
+		spec.delayLines = true;
+		// TA runs through the single track 2-B0 to 3-B0 and turns at B, at its end; TB starts on 4-B0, outside the track that TA
+		// stands on, into the single track that TA holds.
+		if (entry.first == "single-track") {
+			spec.singleTrack = true;
+			spec.restriction = {"2-B0", "3-B0", "1-B0", "4-B0"};
+		}
 		cases.push_back(spec);
 	}
 	return cases;
@@ -1388,13 +1405,57 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 // What is wrong in step with the train that a rolling stock handover hands over at its station: from the stop of the
 // predecessor there to the departure of the successor exactly one of them stands there, and at a fixed-block level every section under
 // it has the code of an occupied section, 0, on its route. Empty when nothing is wrong.
+// What the run of a short-turn-* case (addShortTurn, variant) did wrong, or empty: in "plain" TA ends at B, where TB, formed from
+// it, starts and leaves no earlier than 120 s after the arrival and runs to A; in "entered" the measure is refused and TA runs to
+// C; in "breakdown" the handover is dissolved, TA ends before B and TB enters at B on its own and runs to A.
+std::string shortTurnProblem(const SimulationRun& run, const std::string& variant) {
+	const auto trainOf = [&run](const char* id) -> const Train* {
+		const auto found = std::find_if(run.trains.begin(), run.trains.end(), [id](const Train& train) { return train.serviceId == id; });
+		return found == run.trains.end() ? nullptr : &*found;
+	};
+	const Train* arriving = trainOf("TA");
+	const Train* returning = trainOf("TB");
+	if (arriving == nullptr || returning == nullptr)
+		return "TA or TB is missing";
+	const int start = returning->runStartStop;
+	const bool reachedA = returning->StationArrivals[returning->numStations - 1] >= 0.0;
+	const bool reachedC = arriving->StationArrivals[arriving->numStations - 1] >= 0.0;
+	if (variant == "entered") {
+		const bool refused = run.appliedMeasures.size() == 1 && run.appliedMeasures.front().effects.size() == 1
+			&& run.appliedMeasures.front().effects.front().refusal == "scene.measure.short_turn.return_entered";
+		if (!refused || !run.handovers.empty() || start != 0)
+			return "the measure was not refused with scene.measure.short_turn.return_entered";
+		return reachedC && reachedA ? std::string() : "TA or TB did not run to its last stop";
+	}
+	if (run.handovers.size() != 1 || start != 1)
+		return "TB does not start at B through one handover";
+	const RollingStockHandover& handover = run.handovers.front();
+	if (returning->StationArrivals[0] >= 0.0)
+		return "TB called at C at " + std::to_string(returning->StationArrivals[0]) + " s";
+	if (reachedC)
+		return "TA reached C";
+	if (!reachedA)
+		return "TB did not run to A";
+	if (variant == "breakdown")
+		return handover.state == RollingStockHandover::State::Dissolved && returning->formedFrom.empty()
+				&& returning->StationDepartures[start] >= 0.0
+			? std::string()
+			: "the handover was not dissolved, or TB did not leave B on its own";
+	if (handover.state != RollingStockHandover::State::Done || returning->formedFrom != arriving->trainDescription)
+		return "the handover was not done";
+	if (returning->StationDepartures[start] < handover.arrivalSeconds + 120.0)
+		return "TB left B " + std::to_string(returning->StationDepartures[start]) + " s, within 120 s of the arrival at "
+			+ std::to_string(handover.arrivalSeconds) + " s";
+	return {};
+}
+
 std::string handoverGap(const SimulationRun& run, int step) {
 	for (const RollingStockHandover& handover : run.handovers) {
 		const Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors.front())];
 		const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
 		const int stop = handover.predecessorStops.front();
 		if (handover.state == RollingStockHandover::State::Dissolved || predecessor.Stations[static_cast<std::size_t>(stop)].StepStopped == 0
-			|| successor.StationDepartures[0] >= 0)
+			|| successor.StationDepartures[successor.runStartStop] >= 0)
 			continue;
 		const bool predecessorStands = !predecessor.OutOfSimulation && predecessor.StoppedForServiceStop
 			&& predecessor.serviceStopOf(predecessor.CurrentServiceStop) == stop;
@@ -1842,6 +1903,56 @@ void addTurnaround(SceneModel& scene, const std::string& variant) {
 	scene.services.push_back(arriving);
 	scene.services.push_back(leaving);
 	scene.rollingStockConnections.push_back(connection);
+}
+
+// Adds TA, a copy of F1, and TB, a copy of R1, which run A, B, C and C, B, A, and the measure short-turn-b by which TA turns at B
+// to continue as TB with a turnaround of 120 s. B is a stop in the middle of both. The variant "entered" lets TB enter before the
+// measure takes effect, and "breakdown" ends the run of TA at P, a new stop before B, by a breakdown after the measure.
+void addShortTurn(SceneModel& scene, const std::string& variant) {
+	scene.settings.durationSeconds = 2400.0;
+	SceneService arriving = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "F1"; });
+	SceneService returning = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	arriving.id = arriving.operatingCode = "TA";
+	returning.id = returning.operatingCode = "TB";
+	const auto shift = [](SceneService& service, double offset) {
+		service.entryTimeSeconds += offset;
+		for (SceneStop& stop : service.stops) {
+			stop.plannedArrivalSeconds += offset;
+			stop.plannedDepartureSeconds += offset;
+		}
+	};
+	if (variant == "entered")
+		shift(arriving, 1200.0);
+	else
+		shift(returning, 900.0);
+	if (variant == "breakdown") {
+		addStationP(scene);
+		SceneStop stop;
+		stop.stationId = "P";
+		stop.platformId = "P.platform.1";
+		stop.hasPlannedArrival = true;
+		stop.plannedArrivalSeconds = 300.0;
+		stop.dwellSeconds = 30.0;
+		arriving.stops.insert(arriving.stops.begin() + 1, stop);
+		SceneIncident incident{"break-before-turn", IncidentType::TrainBreakdown, "TA", 150.0, 400.0};
+		incident.hasEndSeconds = true;
+		incident.endAtStation = "P";
+		scene.scenarios[0].incidents.push_back(incident);
+	}
+	scene.services.push_back(arriving);
+	scene.services.push_back(returning);
+	SceneMeasure measure;
+	measure.id = "short-turn-b";
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = "TA";
+	measure.hasOccurrence = true;
+	measure.occurrence = 1;
+	measure.timeSeconds = variant == "entered" ? 1300.0 : 100.0;
+	measure.fromStationId = "B";
+	measure.returnServiceId = "TB";
+	measure.hasTurnaroundSeconds = true;
+	measure.turnaroundSeconds = 120;
+	scene.scenarios[0].measures.push_back(measure);
 }
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
@@ -2417,6 +2528,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (!spec.turnaround.empty())
 		addTurnaround(loaded.scene, spec.turnaround);
+	if (!spec.shortTurn.empty())
+		addShortTurn(loaded.scene, spec.shortTurn);
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -2991,6 +3104,12 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		return outcome;
 	}
 
+	if (checkInvariants && !spec.shortTurn.empty()) {
+		if (const std::string problem = shortTurnProblem(simulation.run(), spec.shortTurn); !problem.empty()) {
+			outcome.error = "short turn: " + problem + "\n";
+			return outcome;
+		}
+	}
 	if (!handoverProblem.empty()) {
 		outcome.error = "the train of a rolling stock handover left its station free: " + handoverProblem + "\n";
 		return outcome;

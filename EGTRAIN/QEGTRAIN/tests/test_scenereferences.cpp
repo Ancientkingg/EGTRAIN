@@ -461,7 +461,12 @@ void TestSceneReferences::renamesComposition() {
 
 void TestSceneReferences::renamesService() {
 	SceneModel scene = referenceScene();
+	const std::size_t usesBefore = consumers(scene, "service", "service-1").size();
+	scene.scenarios[0].measures.push_back({"turn", MeasureType::ShortTurn, "service-2", true, 1, 150.0, "station-1", "service-1", 1});
+	QCOMPARE(consumers(scene, "service", "service-1").size(), usesBefore + 1);
 	sceneRewriteServiceReferences(scene, "service-1", "service-x");
+	QCOMPARE(scene.scenarios[0].measures[0].returnServiceId, std::string("service-x"));
+	QCOMPARE(scene.scenarios[0].measures[0].serviceId, std::string("service-2"));
 	// A service rename reaches entrance delays.
 	QCOMPARE(scene.scenarios[0].entranceDelays[0].serviceId, "service-x");
 	// A service rename reaches the target of a breakdown.

@@ -490,10 +490,10 @@ From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
 that ends the run of a train at a station (`end_at_station`), is written as
 `schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
 has `minimum_dwell_seconds` above 0, with a rolling stock connection
-(`rolling_stock_connections` in `services.json`), or with a
-`safety_margin_kind` other than `"fixed"`, is written as `schema_version` 3,
-whatever else it holds. Every other case is still written as `schema_version`
-1 or 2. The loader
+(`rolling_stock_connections` in `services.json`), with a
+`safety_margin_kind` other than `"fixed"`, or with a `short_turn` measure, is
+written as `schema_version` 3, whatever else it holds. Every other case is
+still written as `schema_version` 1 or 2. The loader
 reads 1 to 3 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
 layout, not in number. The format has grown only by optional keys and optional
 files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
@@ -502,7 +502,8 @@ files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
 the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
 list of `services.json` and the `safety_margin_kind` of `simulation_settings`
-are the only optional keys that did, for the reason given after the table.
+are the only optional keys that did, together with the `short_turn` measure
+type, for the reason given after the table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -629,6 +630,46 @@ zone that begins at that stop or after it, and the entry checks of other trains
 (`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
 on it passing a point beyond that stop.
 
+A short turn (`MeasureType::ShortTurn`) reuses the rolling stock handover
+below instead of a path of its own. `applyMeasure` first checks the measure
+(`shortTurnLayoutRefusal` for the timetables, platforms and routes, then
+whether the train has passed the station, the return train has entered, or
+pending handovers would make the return form itself). A refused short turn
+changes nothing and is logged with its code. Otherwise it dissolves the
+pending handovers that formed the return train or in which the train
+continued, ends the run of the train with `endTrainRun`, as a cancellation
+from the station does, makes the return start at its call there
+(`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
+from the train to the return at that stop. The return then enters standing at
+the stop, only through the handover. Its stops before `runStartStop` are never
+reached and get no arrival in the results (`Train::startAtStop`,
+`Train::Determine_Actual_Station_Arrivals`), and the stop where it starts has a
+departure but no arrival (`Train::computeArrivalAndDepartureAtLocation`), so
+that the delay analysis does not score the step of the handover against the
+planned arrival there. The delay analysis gives the train it was formed from
+and the delay of its turnaround at that stop (`TrainRunResult::firstJourneyIndex`).
+`haltsAtStop` and `advanceFirstStop` skip the stops before it, so passengers who
+wait there plan again, and passengers who come there later miss it, both with
+the reason that the train was cancelled (`PassengerJourneys::missedReason`); the
+passengers on board the arriving train are set down at the station
+(`setDownEndedTrain`). The routing timetables are not rebuilt: a return whose
+first stop is the station, where it took no passengers before a train formed
+it, is opened for boarding there in the router once the short turn applies
+(`passenger_routing::Router::allowBoarding`). At levels 3 and 4 the
+authorities of the train do not keep the return out while the handover is
+pending (`Train::checkEntrance`), although the return enters on the other
+route and need not stand on the sections that the train held. Nor does a
+single-track zone that only the train holds, or its closed way in: the return
+may stand on and enter sections that the zone closes to its route, as at a
+station at the end of the zone (`singleTrackHeldOnlyByPredecessors`). A
+cancellation of the return before it enters that reaches back to the stop
+where it starts takes it out of the run, which dissolves the handover. When the
+handover is dissolved later, the return keeps its start at the station and
+enters there on its own. The layout check also runs when the run is prepared,
+for the short turns of the scenario (`buildOperationsFromScene`, errors that
+stop the run), and the window uses it to list the short turns that a train
+can take by hand. Only an existing occurrence can be the return.
+
 A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.
 `sceneRollingStockLinks` (`scene/RollingStockConnections.h`) expands each
@@ -639,8 +680,9 @@ the selected occurrences into `RollingStockHandover` records
 (`simulation/RollingStockHandover.h`, `SimulationRun::handovers`): the
 predecessors, the successors and the stop where each predecessor ends its run.
 It sets the predecessor's `Train::runEndStop` to that stop and `continuesIn`,
-and the successor's `formedIn` and `formedFrom`; a successor always starts at
-its first stop, and its entry time is ignored. A successor whose predecessor is
+and the successor's `formedIn` and `formedFrom`; a successor of a connection
+starts at its first stop, and of a short turn at `runStartStop`, and its entry
+time is ignored. A successor whose predecessor is
 not in the selected occurrences runs on its own. Passengers can board a
 successor at its first stop (`haltsAtStop`). The two stops must be on the same
 platform (`scene.native.connection.platform`); a successor that stands on other
@@ -678,7 +720,8 @@ handover a successor takes no part in the single-track rule
 one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
 predecessor no longer runs to its stop, a breakdown ends its run at the stop,
 or a successor will not run, as after a cancellation; the predecessor then leaves the
-network at the end of its run and the successor enters on its own. Each run with
+network at the end of its run and the successor enters on its own, the return
+of a short turn at the stop where it was to be formed. Each run with
 handovers writes `TrainTrajectories/RollingStockHandovers.txt`, and the run
 results and the delay analysis show the train that a train was formed from and
 the delay that its turnaround passed on.

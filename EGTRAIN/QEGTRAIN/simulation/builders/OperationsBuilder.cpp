@@ -46,6 +46,7 @@ struct NativeTrainPlan {
 	std::string type;
 	std::string operatingCode;
 	std::string serviceId;
+	std::string compositionId; // SceneService::composition
 	SceneTrainPhysical physical;
 	int passengerCapacity = -1; // SceneCompositionRuntime::passengerCapacity
 	std::vector<std::array<double, 5>> tractionCurve;
@@ -205,6 +206,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.type = plan.type;
 	train.operatingCode = plan.operatingCode;
 	train.serviceId = plan.serviceId;
+	train.compositionId = plan.compositionId;
 	train.serviceOccurrence = plan.occurrence;
 	train.servicePerformancePercent = plan.servicePerformancePercent;
 	train.hasConfiguredMaximumSpeed = plan.hasConfiguredMaximumSpeed;
@@ -223,15 +225,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.TrainRouteID = plan.routeId;
 	train.indexOfRoute = plan.routeIndex;
 	train.trainDescription = plan.trainDescription;
-	const Route& route = run.infra.routes[plan.routeIndex];
-	train.Start_Node_X = route.x_of_start_node;
-	if (plan.startsAtFirstStop) {
-		train.Start_Node_X = plan.stops.front().node.X - kStopHoldbackM / 1000;
-		for (int section = 0; section < route.N_Block_Sections; ++section)
-			if (train.Start_Node_X >= route.sequence_of_block_sections[section].start_node.X
-				&& train.Start_Node_X < route.sequence_of_block_sections[section].end_node.X)
-				train.entrySection = section;
-	}
+	train.Start_Node_X = run.infra.routes[plan.routeIndex].x_of_start_node;
 	train.mass_of_traction_unit = plan.physical.mass_of_traction_unit_kg;
 	train.mass_of_a_wagon = plan.physical.mass_of_a_wagon_kg;
 	train.number_of_wagons = plan.physical.number_of_wagons;
@@ -271,6 +265,8 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 		train.ScheduledArrivals[index] = plan.stops[index].plannedArrival;
 		train.ScheduledDepartures[index] = plan.stops[index].plannedDeparture;
 	}
+	if (plan.startsAtFirstStop)
+		train.startAtStop(0);
 	train.setTrainVectorSizesFromInput(vectorSize, initial_variables.exportDetailedTrajectories);
 	train.cacheStationPositions();
 }
@@ -604,6 +600,7 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 	plan.type = service.id;
 	plan.operatingCode = sceneServiceOccurrenceOperatingCode(service, occurrence);
 	plan.serviceId = service.id;
+	plan.compositionId = service.composition;
 	plan.physical = composition.physical;
 	plan.passengerCapacity = composition.passengerCapacity;
 	plan.tractionCurve = composition.tractionCurve;
@@ -873,11 +870,19 @@ std::optional<DispatchMeasure> nativeMeasure(const SceneMeasure& measure, const 
 	runtime.serviceId = measure.serviceId;
 	runtime.occurrence = namesOccurrence ? measure.occurrence : 0;
 	runtime.timeSeconds = measure.timeSeconds;
+	runtime.returnServiceId = measure.returnServiceId;
+	runtime.returnOccurrence = measure.returnOccurrence;
+	runtime.turnaroundSeconds = measure.hasTurnaroundSeconds ? measure.turnaroundSeconds : -1;
+	if (measure.type == MeasureType::ShortTurn && measure.fromStationId.empty()) {
+		addNativeDiagnostic(diagnostics, "scene.native.measure.station", "A short turn needs the station where the train turns",
+			"scenarios.json", "measure", measure.id, path + ".station", measure.fromStationId);
+		return std::nullopt;
+	}
 	if (!measure.fromStationId.empty()) {
 		const SceneStation* station = nativeStationForId(stationById, measure.fromStationId);
 		if (station == nullptr || nativeStopForStation(*serviceIt->second, measure.fromStationId) == nullptr) {
 			addNativeDiagnostic(diagnostics, "scene.native.measure.station", "Measure station is not a stop of the service", "scenarios.json",
-				"measure", measure.id, path + ".from_station", measure.fromStationId);
+				"measure", measure.id, path + (measure.type == MeasureType::ShortTurn ? ".station" : ".from_station"), measure.fromStationId);
 			return std::nullopt;
 		}
 		runtime.fromStation = sceneStationLabel(*station);
@@ -1024,6 +1029,7 @@ void nativeCheckPassengers(const SceneModel& scene, const NativeIndex<SceneStati
 InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, double durationSeconds) {
 	InitialParameters stagedParameters = initial_variables;
 	stagedParameters.name = scene.name;
+	stagedParameters.defaultTurnaroundSeconds = scene.settings.defaultTurnaroundSeconds;
 	stagedParameters.startingSimulationTime = baseTime;
 	stagedParameters.times = durationSeconds;
 	if (!stagedParameters.bufferTimeOverride)
@@ -1709,6 +1715,20 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			run.trains[static_cast<std::size_t>(successor)].formedIn = static_cast<int>(index);
 			run.trains[static_cast<std::size_t>(successor)].formedFrom = from;
 		}
+	}
+	// A short turn of the scenario has to be possible where the two trains call, whenever it takes effect.
+	for (const DispatchMeasure& measure : run.measures) {
+		const auto arriving = occurrenceIndex.find({measure.serviceId, measure.occurrence});
+		const auto returning = occurrenceIndex.find({measure.returnServiceId, measure.returnOccurrence});
+		if (measure.type != MeasureType::ShortTurn || arriving == occurrenceIndex.end() || returning == occurrenceIndex.end())
+			continue;
+		const Train& train = run.trains[arriving->second];
+		const std::string refusal = shortTurnLayoutRefusal(run, train, shortTurnStop(train, measure.fromStation), run.trains[returning->second]);
+		if (!refusal.empty())
+			addNativeDiagnostic(diagnostics, refusal,
+				"Train " + train.trainDescription + " cannot turn at " + measure.fromStation + " to continue as train "
+					+ run.trains[returning->second].trainDescription + ": " + shortTurnRefusalText(refusal),
+				"scenarios.json", "measure", measure.id, "measures[" + measure.id + "].station", measure.fromStation);
 	}
 	return diagnostics;
 }

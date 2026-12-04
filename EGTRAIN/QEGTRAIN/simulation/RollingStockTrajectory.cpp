@@ -45,12 +45,12 @@ double Train::train_energy_consumption(int t) {
 	return instant_train_energy_consumption[t];
 }
 
-bool Train::isEntrySectionFailed(const Section& section, int step, bool takesOver) const {
+bool Train::isEntrySectionFailed(const Section& section, int step, bool handedOver) const {
 	// The authority of a failed section names it as the next section, also when it stands at the end of the section before. A train
 	// that takes over at its handover takes the place of its predecessors in a single-track zone that only they hold.
 	for (const MovementAuthority& authority : run_->etcsMa)
 		if (authority.type == AuthorityKind::SignalFailure && authority.TrainInfo.NextSectionID == section.ID && obeysAuthority(authority)
-			&& !(takesOver && singleTrackHeldOnlyByPredecessors(*run_, *this, authority.TrainInfo.trainDescription, step)))
+			&& !(handedOver && singleTrackHeldOnlyByPredecessors(*run_, *this, authority.TrainInfo.trainDescription, step)))
 			return true;
 	return false;
 }
@@ -83,26 +83,39 @@ void Train::checkEntrance(int i, Section* BS) {
 	int tailSection = entrySection;
 	while (startsAtStop && tailSection > 0 && BS[tailSection - 1].end_node.X * 1000 > Start_Node_X * 1000 - train_length)
 		--tailSection;
+	// Through its handover it may also stand on a single-track zone, or the closed way into it (RunInfrastructure::singleTrackClosures),
+	// that only the trains it is formed from hold, which leave the network as it enters: the return of a short turn at a station at
+	// the end of the zone starts beyond their sections, on sections that the zone closes to its route.
+	const std::vector<int>& closures = run_->infra.singleTrackClosures;
+	const std::size_t routeCount = run_->infra.routes.size();
+	const auto heldForPredecessors = [&](int section) {
+		for (std::size_t l = 0; !takeoverSectionIds.empty() && l < run_->infra.singleTrackHeld.size(); ++l) {
+			const SingleTrackZone& zone = singleTrackZone(*run_, l, indexOfRoute);
+			const std::size_t slot = l * routeCount + static_cast<std::size_t>(indexOfRoute);
+			const bool closed = slot < closures.size() && closures[slot] >= 0 && closures[slot] <= section && section < zone.first;
+			if ((closed || std::find(zone.sectionIDs.begin(), zone.sectionIDs.end(), BS[section].ID) != zone.sectionIDs.end())
+				&& singleTrackHeldOnlyByPredecessors(*run_, *this, l, i))
+				return true;
+		}
+		return false;
+	};
 	if (waiting && startsAtStop)
 		for (int under = entrySection; under >= tailSection; --under)
-			if (!clear(BS[under]) || (!takenOver(BS[under]) && occupiedThisStep(BS[under])))
+			if ((!clear(BS[under]) && !heldForPredecessors(under)) || (!takenOver(BS[under]) && occupiedThisStep(BS[under])))
 				return;
-	// Through its handover the train takes the place of the trains it is formed from only where it stands on their sections alone.
-	bool takesOver = !takeoverSectionIds.empty();
-	for (int under = tailSection; takesOver && under <= entrySection; ++under)
-		takesOver = takenOver(BS[under]);
 	const bool separated = entry.SignallingLevel >= levelValue(SignallingLevel::Atb);
 	if (waiting && separated && !takenOver(entry) && occupiedThisStep(entry))
 		return;
-	if (waiting && isEntrySectionFailed(entry, i, takesOver)) // enters when the failure has ended, at any signalling level
+	// In a single-track zone it takes the place of the trains it is formed from, which leave the network as it enters, also where it
+	// starts beyond their sections, as the return of a short turn does at a station at the end of the zone.
+	const bool handedOver = !takeoverSectionIds.empty();
+	if (waiting && isEntrySectionFailed(entry, i, handedOver)) // enters when the failure has ended, at any signalling level
 		return;
-	// Nor does it start on the closed way out of a single-track zone (RunInfrastructure::singleTrackClosures), unless it takes the
-	// place of the trains it is formed from, which alone hold the zone.
-	const std::vector<int>& closures = run_->infra.singleTrackClosures;
-	const std::size_t routeCount = run_->infra.routes.size();
+	// Nor does it start on the closed way out of a single-track zone (RunInfrastructure::singleTrackClosures), unless the trains it
+	// is formed from alone hold the zone.
 	for (std::size_t slot = static_cast<std::size_t>(indexOfRoute); waiting && routeCount > 0 && slot < closures.size(); slot += routeCount)
 		if (closures[slot] >= 0 && closures[slot] <= entrySection && entrySection < singleTrackZone(*run_, slot / routeCount, indexOfRoute).first
-			&& !(takesOver && singleTrackHeldOnlyByPredecessors(*run_, *this, slot / routeCount, i)))
+			&& !(handedOver && singleTrackHeldOnlyByPredecessors(*run_, *this, slot / routeCount, i)))
 			return;
 	// Nor while the single-track rule keeps it out (RunInfrastructure::singleTrackKeptOut).
 	const std::vector<char>& keptOut = run_->infra.singleTrackKeptOut;
@@ -113,9 +126,10 @@ void Train::checkEntrance(int i, Section* BS) {
 		return;
 	if (waiting && separated && i >= departure_time && (entryConflictsWithCrossover(i, entry) || entryCutsOffTrain(i, BS)))
 		return;
-	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out.
-	const auto ofPredecessor = [this, &takenOver, &entry](const MovementAuthority& authority) {
-		if (!takenOver(entry) || !isPendingHandover(*run_, formedIn))
+	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out, also where it does
+	// not stand on their sections, as after a short turn at a stop in the middle of their route.
+	const auto ofPredecessor = [this](const MovementAuthority& authority) {
+		if (takeoverSectionIds.empty() || !isPendingHandover(*run_, formedIn))
 			return false;
 		const Train* const holder = run_->trainNamed(authority.TrainInfo.trainDescription);
 		return holder != nullptr && holder->continuesIn == formedIn;
@@ -141,7 +155,7 @@ void Train::checkEntrance(int i, Section* BS) {
 		}
 
 	} else { // if instead the signalling system of the first block section is a fixed-block signalling system
-		if ((i >= departure_time) && clear(entry)) {
+		if ((i >= departure_time) && (clear(entry) || heldForPredecessors(entrySection))) {
 			counter2++;
 			if (counter2 == 1)
 				CanEnter = true;
@@ -987,7 +1001,7 @@ bool Train::dwellsAtServiceStop(int step) const {
 }
 
 double Train::earliestDepartureAt(int s) const {
-	return s == 0 && departureNotBefore > ScheduledDepartures[0] ? departureNotBefore : ScheduledDepartures[s];
+	return s == runStartStop && departureNotBefore > ScheduledDepartures[s] ? departureNotBefore : ScheduledDepartures[s];
 }
 
 double Train::runEndRouteMetres() const {
@@ -1005,7 +1019,7 @@ int Train::serviceStopOf(const std::string& name) const {
 	if (latest >= 0 && Stations[latest].stationName == name && StationDepartures[latest] < 0)
 		return latest;
 	int last = -1;
-	for (int s = 0; s < numStations; s++) {
+	for (int s = runStartStop; s < numStations; s++) {
 		if (Stations[s].stationName != name)
 			continue;
 		if (s > latest)

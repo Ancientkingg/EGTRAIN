@@ -21,6 +21,8 @@ class InitialParameters {
 public:
 	/// Name of the scene that was built last, or of the case study that set_case chose before that. Empty when no case is chosen.
 	std::string name;
+	/// The turnaround in seconds of a short turn that gives none: the default_turnaround_seconds of the scene that was built last.
+	int defaultTurnaroundSeconds;
 	/// Base time of the scene in seconds since midnight. Step t of a run is at startingSimulationTime + t seconds since midnight.
 	int startingSimulationTime;
 	/// True when the process shows the window (-g 1), false for a run without a window (-g 0).

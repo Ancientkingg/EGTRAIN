@@ -224,7 +224,7 @@ int advanceFirstStop(const Train& train, int from) {
 		return count;
 	// The stops before the last one where the train stood are behind it, however many it passed without standing.
 	const int lastStood = lastStoodAt(train);
-	int stop = max(0, from);
+	int stop = max(train.runStartStop, from);
 	while (stop < count) {
 		const bool stoppedHere = train.Stations[static_cast<size_t>(stop)].StepStopped > 0;
 		const bool stoppedLater = lastStood > stop;
@@ -239,7 +239,9 @@ int advanceFirstStop(const Train& train, int from) {
 
 bool haltsAtStop(const Train& train, int stop) {
 	constexpr double kEntryToleranceKm = 0.001;
-	if (stop == 0 && train.formedIn >= 0)
+	if (stop < train.runStartStop)
+		return false;
+	if (stop == train.runStartStop && train.formedIn >= 0)
 		return true;
 	return std::fabs(train.Stations[static_cast<size_t>(stop)].X - train.Start_Node_X) >= kEntryToleranceKm;
 }
@@ -309,7 +311,7 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 	// The latest stop that the train reached gives the delay: its departure delay once it left, else its arrival delay. A train that
 	// arrived late can make up the time while it stands, so the departure is the newer of the two.
 	bool arrived = false;
-	for (int stop = min(firstStop, count - 1); stop >= 0 && !arrived; --stop) {
+	for (int stop = min(firstStop, count - 1); stop >= max(0, train.runStartStop) && !arrived; --stop) {
 		const size_t at = static_cast<size_t>(stop);
 		if (train.StationDepartures[at] >= 0 && train.ScheduledDepartures[at] >= 0) {
 			progress.delay = max(0.0, train.StationDepartures[at] - train.ScheduledDepartures[at]);
@@ -331,7 +333,8 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 	}
 	// A train formed from another one leaves its first stop no earlier than its turnaround allows: once the other one has handed
 	// over, at Train::departureNotBefore; before that, the turnaround after the arrival at which the other one is predicted.
-	if (train.StationDepartures[0] < 0 && !train.formedFrom.empty() && train.ScheduledDepartures[0] >= 0) {
+	const size_t runStart = static_cast<size_t>(train.runStartStop);
+	if (train.StationDepartures[runStart] < 0 && !train.formedFrom.empty() && train.ScheduledDepartures[runStart] >= 0) {
 		double ready = train.departureNotBefore;
 		if (ready < 0 && isPendingHandover(run, train.formedIn)) {
 			const RollingStockHandover& handover = run.handovers[static_cast<size_t>(train.formedIn)];
@@ -341,7 +344,7 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 				ready = predecessor.ScheduledArrivals[stop]
 					+ liveTrainProgress(run, predecessor, max(0, lastStoodAt(predecessor)), elapsed).delay + handover.minTurnaroundSeconds;
 		}
-		progress.delay = max(progress.delay, ready - train.ScheduledDepartures[0]);
+		progress.delay = max(progress.delay, ready - train.ScheduledDepartures[runStart]);
 	}
 
 	// The route position of a stop in metres; only a stop on the route has one.
@@ -536,6 +539,12 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
 		const Train& train = run.trains[static_cast<size_t>(n)];
 		watch.firstStop = advanceFirstStop(train, watch.firstStop);
+		// A short turn that forms the train at the stop where it starts lets passengers board it there from then on.
+		const int runStart = train.runStartStop;
+		if (runStart >= 0 && runStart < stopCount(train) && train.ScheduledDepartures[static_cast<size_t>(runStart)] >= 0
+			&& router_->trains()[static_cast<size_t>(n)].stops[static_cast<size_t>(runStart)].departure < 0 && haltsAtStop(train, runStart))
+			router_->allowBoarding(static_cast<size_t>(n), static_cast<size_t>(runStart),
+				train.ScheduledDepartures[static_cast<size_t>(runStart)] + run.settings.startingSimulationTime);
 		TrainState& state = states_[static_cast<size_t>(n)];
 		state = liveTrainState(run, train, router_->trains()[static_cast<size_t>(n)], watch.firstStop, t);
 		state.crowded = passengerOccupancyRatio(train.Current_OnBoard_Passengers, train.MAX_OnBoard_Passengers) > run.settings.passengerOnboardCrowdingThreshold;
@@ -586,7 +595,10 @@ PassengerEventReason PassengerJourneys::missedReason(const SimulationRun& run, i
 		if (haltsAtStop(T, s) && T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
 			return PassengerEventReason::MissedTrain;
 	// A measure or a breakdown that ended the run of the train before this platform, or a cancellation before it entered, cut the
-	// call.
+	// call, and so did a short turn that starts the train after it (runStartStop).
+	for (int s = 0; s < min(T.runStartStop, stopCount(T)); ++s)
+		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
+			return PassengerEventReason::TrainCancelled;
 	for (int s = boardable; s < stopCount(T); ++s)
 		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
 			return runEndReason(T);
@@ -1015,8 +1027,11 @@ void PassengerJourneys::flushLeftStops(SimulationRun& run, PassengerFlow& flow, 
 	const int now = t + run.settings.startingSimulationTime;
 	for (; watch.handled < watch.firstStop; ++watch.handled) {
 		const Node& stop = T.Stations[static_cast<size_t>(watch.handled)];
-		// The train left only the stops where it could be boarded; a measure or a breakdown cut its call at the others.
-		const PassengerEventReason reason = watch.handled < boardableStopCount(T) ? PassengerEventReason::MissedTrain : runEndReason(T);
+		// The train left only the stops where it could be boarded; a measure or a breakdown cut its call at the others, and a short
+		// turn the calls before the stop where it starts.
+		PassengerEventReason reason = watch.handled < boardableStopCount(T) ? PassengerEventReason::MissedTrain : runEndReason(T);
+		if (watch.handled < T.runStartStop)
+			reason = PassengerEventReason::TrainCancelled;
 		for (const int position : flow.waitingFor(flow.platformNumber(stop.stationName, stop.stationPlatformId), trainId)) {
 			Passenger& passenger = flow.passenger(position);
 			const bool wasHeld = passenger.CurrentStatus == PassengerStatus::HeldAtEntrance;
@@ -1157,9 +1172,9 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 	if (stop < 0)
 		return;
 	// A train that left the network at its end stop was cancelled there or ended there by a breakdown (runEndReason), unless it
-	// continued there as another train; one that ran out of route ended its run.
-	const bool handedOver =
-		T.continuesIn >= 0 && run.handovers[static_cast<size_t>(T.continuesIn)].state == RollingStockHandover::State::Done;
+	// continued there as another train at the last stop of its timetable; one that ran out of route ended its run.
+	const bool handedOver = T.continuesIn >= 0 && run.handovers[static_cast<size_t>(T.continuesIn)].state == RollingStockHandover::State::Done
+		&& T.runEndStop == stopCount(T) - 1;
 	const PassengerEventReason reason = T.leftNetworkAtStop && !handedOver ? runEndReason(T) : PassengerEventReason::TrainEnded;
 	// They alight at that stop, so the counts of its call have them.
 	StopCallCounts& call = run.stopCalls.at(train, stop);

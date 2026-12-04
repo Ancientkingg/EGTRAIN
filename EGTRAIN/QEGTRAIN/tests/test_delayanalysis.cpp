@@ -289,7 +289,7 @@ private slots:
 
 // The departure from the first stop of a train that a rolling stock connection formed carries the train it was formed from and the
 // delay that its turnaround passed on, as the turnaround-late-level-0 case gives them; no other event does. The comparison with a
-// baseline carries them for the occurrence.
+// baseline carries them for the occurrence. A return that a short turn formed carries them at the stop where it starts.
 void TestDelayAnalysis::marksTurnaroundDelayOfFormedTrain() {
 	const std::vector<TimetableResultRow> rows = {
 		row("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
@@ -325,6 +325,27 @@ void TestDelayAnalysis::marksTurnaroundDelayOfFormedTrain() {
 	QCOMPARE(comparison.occurrences[1].formedFromTrainId, "TA-1");
 	QCOMPARE(comparison.occurrences[1].turnaroundDelaySeconds, 178.0);
 	QVERIFY(comparison.occurrences[0].formedFromTrainId.empty());
+
+	// After a short turn at B the return starts at its second stop, which carries the mark; its first stop, C, is not reached.
+	const std::vector<TimetableResultRow> turned = {
+		row("TB", 1, "C", 1, 1, {kNone, 1020.0, kNone, kNone}),
+		row("TB", 1, "B", 2, 1, {1500.0, 1560.0, kNone, 1580.0}),
+		row("TB", 1, "A", 3, 1, {2000.0, kNone, 1853.0, kNone}),
+	};
+	TrainRunResult returning = trainResult("TB", 1);
+	returning.formedFromTrainId = "TA-1";
+	returning.turnaroundDelaySeconds = 20.0;
+	returning.firstJourneyIndex = 2;
+	RunResults turnedRun;
+	turnedRun.trains = {returning};
+	int markedAtB = 0;
+	for (const DelayEvent& event : buildDelayEvents(turned, turnedRun))
+		if (!event.formedFromTrainId.empty()) {
+			++markedAtB;
+			QCOMPARE(event.stationId, "B");
+			QVERIFY(event.kind == DelayEventKind::Departure);
+		}
+	QCOMPARE(markedAtB, 1);
 }
 
 void TestDelayAnalysis::buildsEventsOfFollowLevel0() {

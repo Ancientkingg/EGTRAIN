@@ -2,6 +2,7 @@
 
 #include "scene/SceneIds.h"
 #include "simulation/PassengerJourneys.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
 #include "util/TimeFormat.h"
@@ -22,17 +23,37 @@ std::string formatDwellSeconds(double value) {
 	std::snprintf(buffer, sizeof buffer, "%.1f", absolute);
 	return buffer;
 }
-// The first stop from `from` on where the train can end its run: a stop at the end of an arc of its route where it halts.
-// -1 when there is none.
+// The number of stops of the train.
+int stopCount(const Train& train) {
+	return std::min(train.numStations, static_cast<int>(train.Stations.size()));
+}
+
+// True when the train can end its run at the stop: a stop at the end of an arc of its route where it halts.
+bool endableStop(const Train& train, int stop) {
+	return train.stationBlockSection[stop] >= 0 && train.stationArc[stop] >= 0 && haltsAtStop(train, stop);
+}
+
+// The first stop from `from` on where the train can end its run (endableStop), or -1 when there is none.
 int endableStopFrom(const Train& train, int from) {
-	const int count = std::min(train.numStations, static_cast<int>(train.Stations.size()));
-	for (int stop = std::max(0, from); stop < count; ++stop)
-		if (train.stationBlockSection[stop] >= 0 && train.stationArc[stop] >= 0 && haltsAtStop(train, stop))
+	for (int stop = std::max(0, from); stop < stopCount(train); ++stop)
+		if (endableStop(train, stop))
+			return stop;
+	return -1;
+}
+
+// The first call of the train at station from its stop `from` on, or -1.
+int callAt(const Train& train, const std::string& station, int from) {
+	for (int stop = std::max(0, from); stop < stopCount(train); ++stop)
+		if (train.Stations[static_cast<std::size_t>(stop)].stationName == station)
 			return stop;
 	return -1;
 }
 
 } // namespace
+
+int shortTurnStop(const Train& train, const std::string& station) {
+	return callAt(train, station, std::max(advanceFirstStop(train, 0), train.runStartStop + 1));
+}
 
 MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 	MeasureEffect effect;
@@ -42,16 +63,11 @@ MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 		return effect;
 	}
 	const bool entered = train.CanEnter;
-	// The first stop that the train has not left; 0 before it enters.
-	const int progress = entered ? advanceFirstStop(train, 0) : 0;
-	const int count = std::min(train.numStations, static_cast<int>(train.Stations.size()));
-	int requested = -1;
-	if (!fromStation.empty())
-		for (int stop = progress; stop < count && requested < 0; ++stop)
-			if (train.Stations[static_cast<std::size_t>(stop)].stationName == fromStation)
-				requested = stop;
+	// The first stop that the train has not left; its first stop (Train::runStartStop) before it enters.
+	const int progress = advanceFirstStop(train, 0);
+	const int requested = fromStation.empty() ? -1 : callAt(train, fromStation, progress);
 	// A train that has not entered and is cancelled completely, or from its first stop, does not enter.
-	if (!entered && (fromStation.empty() || requested == 0)) {
+	if (!entered && (fromStation.empty() || requested == train.runStartStop)) {
 		train.OutOfSimulation = true;
 		effect.outcome = MeasureOutcome::NotEntered;
 		return effect;
@@ -72,6 +88,13 @@ MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 		}
 		return effect;
 	}
+	// The return of a short turn, which has not entered and is cancelled back to the stop where it starts, does not enter, so that
+	// its handover is dissolved.
+	if (!entered && train.runStartStop > 0 && end <= train.runStartStop) {
+		train.OutOfSimulation = true;
+		effect.outcome = MeasureOutcome::NotEntered;
+		return effect;
+	}
 	if (end != requested && effect.outcome == MeasureOutcome::EndsAtStop)
 		effect.outcome = MeasureOutcome::CannotEndThere;
 	if (train.runEndStop >= 0 && train.runEndStop <= end) {
@@ -83,7 +106,114 @@ MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 	return effect;
 }
 
+std::string shortTurnLayoutRefusal(const SimulationRun& run, const Train& train, int stop, const Train& returning) {
+	const std::string code = "scene.measure.short_turn.";
+	if (&train == &returning)
+		return code + "self";
+	if (train.compositionId != returning.compositionId)
+		return code + "composition";
+	if (stop <= train.runStartStop || stop >= stopCount(train) || !endableStop(train, stop))
+		return code + "station";
+	const int returnStop = callAt(returning, train.Stations[static_cast<std::size_t>(stop)].stationName, returning.runStartStop);
+	if (returnStop < 0 || returnStop + 1 >= stopCount(returning) || returning.ScheduledDepartures[returnStop] < 0)
+		return code + "return_station";
+	const Node& arrival = train.Stations[static_cast<std::size_t>(stop)];
+	const std::string& platformId = returning.Stations[static_cast<std::size_t>(returnStop)].stationPlatformId;
+	const auto platform = std::find_if(run.platforms.begin(), run.platforms.end(), [&arrival](const StationPlatform& candidate) {
+		return candidate.ID == arrival.stationPlatformId && candidate.StationID == arrival.stationName;
+	});
+	if (platformId != arrival.stationPlatformId || platform == run.platforms.end() || platform->length < train.train_length)
+		return code + "platform";
+	const Route& route = run.infra.routes[static_cast<std::size_t>(returning.indexOfRoute)];
+	// The return halts at the stop where the handover forms it (haltsAtStop), so only its place on the route counts.
+	if (route.reversed_direction == run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction
+		|| returning.Stations[static_cast<std::size_t>(returnStop)].X <= route.x_of_start_node || returning.stationBlockSection[returnStop] < 0
+		|| returning.stationArc[returnStop] < 0)
+		return code + "turn";
+	return {};
+}
+
+std::string shortTurnRefusalText(const std::string& code) {
+	static const std::pair<const char*, const char*> kTexts[] = {
+		{"self", "a train cannot continue as itself"},
+		{"composition", "the two trains have different compositions"},
+		{"station", "the train cannot end its run there"},
+		{"return_station", "the return train does not leave from there"},
+		{"platform", "the return train leaves from another platform, or the platform is shorter than the train"},
+		{"turn", "no route of the return train turns there"},
+		{"passed", "the train has passed the station or ends its run before it"},
+		{"return_entered", "the return train has entered or does not run"},
+		{"cycle", "the train is to form its own return train"},
+	};
+	for (const auto& [key, text] : kTexts)
+		if (code == std::string("scene.measure.short_turn.") + key)
+			return text;
+	return {};
+}
+
 namespace {
+// True when train is formed from returning through a chain of pending handovers, so that returning would wait for itself.
+bool isFormedFrom(const SimulationRun& run, const Train& train, const Train& returning) {
+	for (const Train* formed = &train; isPendingHandover(run, formed->formedIn);) {
+		formed = &run.trains[static_cast<std::size_t>(run.handovers[static_cast<std::size_t>(formed->formedIn)].predecessors.front())];
+		if (formed == &returning)
+			return true;
+	}
+	return false;
+}
+
+// The short turn of the train by measure in step t (applyMeasure).
+MeasureEffect shortTurn(SimulationRun& run, Train& train, const DispatchMeasure& measure, int t) {
+	MeasureEffect effect;
+	effect.trainDescription = train.trainDescription;
+	effect.endStation = measure.fromStation;
+	effect.outcome = MeasureOutcome::ShortTurnRefused;
+	const auto found = std::find_if(run.trains.begin(), run.trains.end(), [&measure](const Train& candidate) {
+		return candidate.serviceId == measure.returnServiceId && candidate.serviceOccurrence == measure.returnOccurrence;
+	});
+	effect.returnTrain = found != run.trains.end() ? found->trainDescription
+												   : measure.returnServiceId + "-" + std::to_string(measure.returnOccurrence);
+	const int stop = train.OutOfSimulation ? -1 : shortTurnStop(train, measure.fromStation);
+	if (found == run.trains.end() || found->CanEnter || found->OutOfSimulation)
+		effect.refusal = "scene.measure.short_turn.return_entered";
+	else if (stop < 0 || (train.runEndStop >= 0 && train.runEndStop < stop) || train.runEndStandUntil > 0.0)
+		effect.refusal = callAt(train, measure.fromStation, train.runStartStop + 1) < 0 ? "scene.measure.short_turn.station"
+																						: "scene.measure.short_turn.passed";
+	else
+		effect.refusal = shortTurnLayoutRefusal(run, train, stop, *found);
+	if (effect.refusal.empty() && isFormedFrom(run, train, *found))
+		effect.refusal = "scene.measure.short_turn.cycle";
+	// The call where the return starts: its first at the station (shortTurnLayoutRefusal checked that it has one).
+	const int returnStop = effect.refusal.empty() ? callAt(*found, measure.fromStation, found->runStartStop) : -1;
+	if (effect.refusal.empty() && returnStop < 0)
+		effect.refusal = "scene.measure.short_turn.return_station";
+	if (!effect.refusal.empty())
+		return effect;
+	Train& returning = *found;
+	for (const int replaced : {train.continuesIn, returning.formedIn})
+		if (isPendingHandover(run, replaced))
+			dissolveRollingStockHandover(run, replaced, t, "measure " + measure.id + " short turns train " + train.trainDescription);
+	endTrainRun(train, measure.fromStation);
+	effect.outcome = MeasureOutcome::ShortTurned;
+	// The return starts at its call at the station, entering when a train that starts there would, and has waited there so far.
+	returning.startAtStop(returnStop);
+	const auto at = static_cast<std::size_t>(returnStop);
+	const double ready = returning.ScheduledDepartures[at] - returning.Stations[at].dwellTime;
+	const double arrival = returning.ScheduledArrivals[at];
+	returning.departure_time = std::max(0.0, arrival >= 0 ? std::min(ready, arrival) : ready);
+	const auto waited = std::min(static_cast<std::size_t>(std::max(0, t)), returning.instant_spatial_position.size());
+	std::fill_n(returning.instant_spatial_position.begin(), waited, returning.Start_Node_X * 1000);
+	RollingStockHandover handover;
+	handover.predecessors = {static_cast<int>(&train - run.trains.data())};
+	handover.successors = {static_cast<int>(&returning - run.trains.data())};
+	handover.predecessorStops = {stop};
+	handover.minTurnaroundSeconds = measure.turnaroundSeconds >= 0 ? measure.turnaroundSeconds : run.settings.defaultTurnaroundSeconds;
+	train.continuesIn = returning.formedIn = static_cast<int>(run.handovers.size());
+	returning.formedFrom = train.trainDescription;
+	run.handovers.push_back(std::move(handover));
+	return effect;
+}
+
 // "1 transferring passenger", "2 transferring passengers".
 std::string transferringText(std::size_t count) {
 	return std::to_string(count) + (count == 1 ? " transferring passenger" : " transferring passengers");
@@ -307,13 +437,21 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 				applied.effects.push_back(endTrainRun(train, measure.fromStation));
 				endDwellControlHold(run, train, t);
 				break;
+			case MeasureType::ShortTurn:
+				applied.effects.push_back(shortTurn(run, train, measure, t));
+				if (applied.effects.back().outcome == MeasureOutcome::ShortTurned)
+					endDwellControlHold(run, train, t);
+				break;
 			case MeasureType::HoldConnection:
 				applied.effects.push_back(holdTrain(run, train, measure, static_cast<int>(run.appliedMeasures.size()), t));
 				break;
 		}
 		const MeasureEffect& effect = applied.effects.back();
 		EG_LOG(SimEvents, Info) << "At time instant " << t << " measure " << measure.id
-								<< (measure.type == MeasureType::HoldConnection ? " holds train " : " cancels train ") << effect.trainDescription
+								<< (measure.type == MeasureType::HoldConnection		? " holds train "
+										   : measure.type == MeasureType::ShortTurn ? " turns train "
+																					: " cancels train ")
+								<< effect.trainDescription
 								<< ": it " << measureEffectText(effect) << "\n";
 	}
 	run.appliedMeasures.push_back(std::move(applied));
@@ -460,6 +598,11 @@ std::string measureEffectText(const MeasureEffect& effect) {
 			return "dwell shortened by " + formatDwellSeconds(effect.dwellDeltaSeconds) + " s at " + effect.endStation;
 		case MeasureOutcome::DwellExtended:
 			return "dwell extended by " + formatDwellSeconds(effect.dwellDeltaSeconds) + " s at " + effect.endStation;
+		case MeasureOutcome::ShortTurned:
+			return "ends at " + effect.endStation + " and continues as " + effect.returnTrain;
+		case MeasureOutcome::ShortTurnRefused:
+			return "does not turn at " + effect.endStation + " to continue as " + effect.returnTrain + ": " + shortTurnRefusalText(effect.refusal)
+				+ " (" + effect.refusal + ")";
 	}
 	return {};
 }
@@ -474,7 +617,9 @@ bool measureChangedTrain(const MeasureEffect& effect) {
 		case MeasureOutcome::Held:
 		case MeasureOutcome::DwellShortened:
 		case MeasureOutcome::DwellExtended:
+		case MeasureOutcome::ShortTurned:
 			return true;
+		case MeasureOutcome::ShortTurnRefused:
 		case MeasureOutcome::NoStopLeft:
 		case MeasureOutcome::AlreadyLeft:
 		case MeasureOutcome::AlreadyEndsEarlier:
@@ -556,6 +701,10 @@ std::vector<SceneMeasure> byHandSceneMeasures(const SceneModel& model, const std
 		scene.id = sceneUniqueMeasureId(withMeasures, "by_hand");
 		scene.type = measure.type;
 		scene.serviceId = measure.serviceId;
+		scene.returnServiceId = measure.returnServiceId;
+		scene.returnOccurrence = measure.returnOccurrence;
+		scene.hasTurnaroundSeconds = measure.turnaroundSeconds >= 0;
+		scene.turnaroundSeconds = std::max(0, measure.turnaroundSeconds);
 		scene.hasOccurrence = measure.occurrence > 0;
 		scene.occurrence = measure.occurrence > 0 ? measure.occurrence : 1;
 		scene.timeSeconds = record.step;

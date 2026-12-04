@@ -605,6 +605,38 @@ static SceneModel connectedScene() {
 	return scene;
 }
 
+/// connectedScene() with station-3 beyond station-2, where service-1 now ends and service-2 starts, and the short turn turn of
+/// service-1 at station-2, its stop in the middle, into service-2, which calls there too.
+static SceneModel shortTurnScene() {
+	SceneModel scene = connectedScene();
+	scene.rollingStockConnections.clear();
+	scene.nodes.push_back({"node-4", "track-1", 3.0, 0.0});
+	scene.arcs.push_back({"arc-3", "track-1", "node-3", "node-4", 0.0, 0.0, 40.0});
+	scene.blocks.push_back({"block-3", "track-1", 1.0});
+	scene.signallingAreas[0].endKm = 3.0;
+	SceneStation terminus;
+	terminus.id = "station-3";
+	terminus.platforms.push_back({"platform-3", {"node-4"}});
+	scene.stations.push_back(terminus);
+	scene.routes[0].blocks.push_back("block-3");
+	scene.routes[1].blocks.insert(scene.routes[1].blocks.begin(), "block-3");
+	SceneStop last = scene.services[0].stops.back();
+	last.stationId = "station-3";
+	last.platformId = "platform-3";
+	last.plannedArrivalSeconds = 300.0;
+	scene.services[0].stops[1].hasPlannedDeparture = true;
+	scene.services[0].stops[1].plannedDepartureSeconds = 220.0;
+	scene.services[0].stops.push_back(last);
+	SceneStop first = scene.services[1].stops.front();
+	first.stationId = "station-3";
+	first.platformId = "platform-3";
+	first.plannedDepartureSeconds = 700.0;
+	scene.services[1].stops.insert(scene.services[1].stops.begin(), first);
+	scene.trainUnits[0].physical.length_m = 50.0;
+	scene.scenarios[0].measures.push_back({"turn", MeasureType::ShortTurn, "service-1", true, 1, 150.0, "station-2", "service-2", 1});
+	return scene;
+}
+
 // A change to connectedScene() and the error that it gives.
 struct ConnectionFailure {
 	const char* name;
@@ -664,6 +696,9 @@ class TestSceneValidator : public QObject {
 private slots:
 	void completeSceneValidates();
 	void measuresValidate();
+	void shortTurnsValidate();
+	void shortTurnErrors_data();
+	void shortTurnErrors();
 	void rollingStockConnectionsValidate();
 	void rollingStockConnectionErrors_data();
 	void rollingStockConnectionErrors();
@@ -890,6 +925,90 @@ void TestSceneValidator::measuresValidate() {
 	scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", true, 1, 0.0, ""});
 	scene.scenarios[0].measures.push_back({"measure-2", MeasureType::CancelService, "service-1", false, 1, 150.0, "station-2"});
 	QVERIFY2(validateRunnableScene(scene).empty(), "a complete cancellation and one from a stop of the service are valid");
+}
+
+void TestSceneValidator::shortTurnsValidate() {
+	SceneModel scene = shortTurnScene();
+	QVERIFY2(validateRunnableScene(scene).empty(), "a return that calls at the station and runs on");
+	scene.scenarios[0].measures[0].hasTurnaroundSeconds = true;
+	scene.scenarios[0].measures[0].turnaroundSeconds = 0;
+	QVERIFY2(validateRunnableScene(scene).empty(), "a turnaround of 0 s");
+	scene.services[1].hasRepeat = true;
+	scene.services[1].headwaySeconds = 1800.0;
+	scene.scenarios[0].measures[0].returnOccurrence = 3;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.occurrence.invalid"));
+	QVERIFY2(!hasCode(validateRunnableScene(scene, {}, 6000.0), "scene.occurrence.invalid"), "the third occurrence within 6000 s");
+}
+
+void TestSceneValidator::shortTurnErrors_data() {
+	QTest::addColumn<int>("index");
+	QTest::addColumn<QString>("code");
+	QTest::addColumn<QString>("path");
+	const char* const measure = "scenarios[0].measures[0].";
+	QTest::newRow("no station") << 0 << "scene.ref.unresolved" << QString(measure) + "station";
+	QTest::newRow("station not a stop of the train") << 1 << "scene.measure.station" << QString(measure) + "station";
+	QTest::newRow("return does not call there") << 2 << "scene.measure.short_turn.return_station" << QString(measure) + "return_service";
+	QTest::newRow("return ends there") << 3 << "scene.measure.short_turn.return_station" << QString(measure) + "return_service";
+	QTest::newRow("unknown return") << 4 << "scene.ref.unresolved" << QString(measure) + "return_service";
+	QTest::newRow("return occurrence 0") << 5 << "scene.occurrence.invalid" << QString(measure) + "return_occurrence";
+	QTest::newRow("return occurrence missing") << 6 << "scene.occurrence.invalid" << QString(measure) + "return_occurrence";
+	QTest::newRow("every occurrence") << 7 << "scene.occurrence.invalid" << QString(measure) + "occurrence";
+	QTest::newRow("turnaround too long") << 8 << "scene.measure.short_turn.turnaround" << QString(measure) + "turnaround_seconds";
+	QTest::newRow("other composition") << 9 << "scene.measure.short_turn.composition" << QString(measure) + "return_service";
+	QTest::newRow("same train") << 10 << "scene.measure.short_turn.self" << QString(measure) + "return_occurrence";
+}
+
+void TestSceneValidator::shortTurnErrors() {
+	QFETCH(int, index);
+	QFETCH(QString, code);
+	QFETCH(QString, path);
+	SceneModel scene = shortTurnScene();
+	SceneMeasure& measure = scene.scenarios[0].measures[0];
+	switch (index) {
+		case 0:
+			measure.fromStationId.clear();
+			break;
+		case 1:
+			scene.services[0].stops.erase(scene.services[0].stops.begin() + 1);
+			break;
+		case 2:
+			scene.services[1].stops.erase(scene.services[1].stops.begin() + 1);
+			break;
+		case 3:
+			scene.services[1].stops.pop_back();
+			break;
+		case 4:
+			measure.returnServiceId = "unknown";
+			break;
+		case 5:
+			measure.returnOccurrence = 0;
+			break;
+		case 6:
+			measure.returnOccurrence = 2;
+			break;
+		case 7:
+			measure.hasOccurrence = false;
+			break;
+		case 8:
+			measure.hasTurnaroundSeconds = true;
+			measure.turnaroundSeconds = kMaxTurnaroundSeconds + 1;
+			break;
+		case 9:
+			scene.services[1].composition = "other";
+			break;
+		case 10:
+			measure.returnServiceId = measure.serviceId;
+			break;
+		default:
+			QFAIL("unknown row");
+	}
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QVERIFY2(std::any_of(diagnostics.begin(), diagnostics.end(),
+				 [&](const SceneDiagnostic& diagnostic) {
+					 return diagnostic.code == code.toStdString() && diagnostic.path == path.toStdString()
+						 && diagnostic.severity == SceneSeverity::Error;
+				 }),
+		qPrintable(code + " at " + path));
 }
 
 // A connection from the last stop of one service to the first stop of another of the same composition is valid, and so is one

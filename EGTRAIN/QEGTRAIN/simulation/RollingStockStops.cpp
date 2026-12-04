@@ -8,6 +8,21 @@
 
 using namespace std;
 
+void Train::startAtStop(int stopIndex) {
+	runStartStop = stopIndex;
+	// Passages recorded while the train waited at the start of its route are not calls.
+	for (int s = 0; s < stopIndex && s < kMaxTimetableStations; ++s) {
+		StationArrivals[s] = -1;
+		StationArrivalNames[s] = kNoneId;
+	}
+	Start_Node_X = Stations[static_cast<std::size_t>(stopIndex)].X - kStopHoldbackM / 1000;
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+	for (int section = 0; section < route.N_Block_Sections; ++section)
+		if (Start_Node_X >= route.sequence_of_block_sections[static_cast<std::size_t>(section)].start_node.X
+			&& Start_Node_X < route.sequence_of_block_sections[static_cast<std::size_t>(section)].end_node.X)
+			entrySection = section;
+}
+
 void Train::cacheStationPositions() {
 	for (int s = 0; s < kMaxTimetableStations; s++) {
 		stationBlockSection[s] = -1;
@@ -30,11 +45,13 @@ void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainE
 	double ArrivalTime = -1, DepartureTime = -1;
 	bool IsArrivalFound = false;
 	bool IsDepartureFound = false;
-	// A train that starts at the location stands there from the step in which it enters.
-	if (earliestActiveTrajectoryIndex >= 0 && !isShortOfBrakingPoint(Start_Node_X * 1000, LocationPosition)
-		&& !isPastStopHoldback(Start_Node_X * 1000, LocationPosition)) {
+	// A train that starts at the location stands there from the step in which it enters. One that starts at a later stop of its
+	// service, the station of a short turn (runStartStop), did not run there, so that stop has a departure but no arrival.
+	const bool startsHere = earliestActiveTrajectoryIndex >= 0 && !isShortOfBrakingPoint(Start_Node_X * 1000, LocationPosition)
+		&& !isPastStopHoldback(Start_Node_X * 1000, LocationPosition);
+	if (startsHere) {
 		IsArrivalFound = true;
-		ArrivalTime = earliestActiveTrajectoryIndex * timestep;
+		ArrivalTime = runStartStop > 0 ? -1 : earliestActiveTrajectoryIndex * timestep;
 	}
 	for (int t = TrainEntryTime; t < run_->settings.times; t++) {
 		if (IsArrivalFound == 0) {
@@ -120,7 +137,12 @@ const TrainEvent* Train::timetablePointOfStop(int stopIndex) const {
 }
 
 void Train::Determine_Actual_Station_Arrivals() {
-	for (int s = 0; s < numStations; s++) {
+	// The train enters at runStartStop, beyond its stops before it, which it never reaches; a passage recorded while it waited to
+	// enter at the start of its route does not count.
+	const int first = std::max(runStartStop, 0);
+	for (int s = 0; s < first; s++)
+		StationArrivals[s] = -1;
+	for (int s = first; s < numStations; s++) {
 		if (const TrainEvent* point = timetablePointOfStop(s)) {
 			StationArrivals[s] = point->Time >= 0 ? point->Time : -1;
 			if (point->Time >= 0)
@@ -130,7 +152,7 @@ void Train::Determine_Actual_Station_Arrivals() {
 
 	const double toleranceMeters = 5.0;
 	const int sampleCount = trajectorySize();
-	for (int s = 0; s < numStations; s++) {
+	for (int s = first; s < numStations; s++) {
 		if (StationArrivals[s] >= 0 || timetablePointOfStop(s))
 			continue;
 
@@ -293,7 +315,7 @@ void Train::recordStationPassagesAtTime(int time_seconds) {
 	const double toleranceMeters = 5.0;
 	const double low = std::min(previous, current) - toleranceMeters;
 	const double high = std::max(previous, current) + toleranceMeters;
-	for (int s = 0; s < numStations; s++) {
+	for (int s = runStartStop; s < numStations; s++) {
 		if (StationArrivals[s] >= 0)
 			continue;
 

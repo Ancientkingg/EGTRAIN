@@ -210,14 +210,16 @@ double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double
 }
 
 double firstDepartureSeconds(const Train& train) {
-	return train.StationDepartures[0] >= 0 ? train.StationDepartures[0] - timestep : -1.0;
+	const int first = train.runStartStop;
+	return train.StationDepartures[first] >= 0 ? train.StationDepartures[first] - timestep : -1.0;
 }
 
 double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover) {
 	if (handover.state != RollingStockHandover::State::Done)
 		return 0.0;
 	const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
-	return turnaroundDelaySeconds(successor.departureNotBefore, successor.ScheduledDepartures[0], firstDepartureSeconds(successor));
+	return turnaroundDelaySeconds(successor.departureNotBefore, successor.ScheduledDepartures[successor.runStartStop],
+		firstDepartureSeconds(successor));
 }
 
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step) {
@@ -226,8 +228,8 @@ std::string rollingStockHoldText(const SimulationRun& run, const Train& train, i
 	if (isPendingHandover(run, train.continuesIn) && train.serviceStopOf(train.CurrentServiceStop) == train.runEndStop)
 		return "Continues as " + trainsText(run, run.handovers[static_cast<std::size_t>(train.continuesIn)].successors);
 	const double now = step * timestep;
-	if (train.formedFrom.empty() || train.serviceStopOf(train.CurrentServiceStop) != 0 || now >= train.departureNotBefore
-		|| now < train.ScheduledDepartures[0])
+	if (train.formedFrom.empty() || train.serviceStopOf(train.CurrentServiceStop) != train.runStartStop || now >= train.departureNotBefore
+		|| now < train.ScheduledDepartures[train.runStartStop])
 		return {};
 	return "Turnaround after " + train.formedFrom + ", ready at "
 		+ formatClockSeconds(std::llround(run.settings.startingSimulationTime + train.departureNotBefore));

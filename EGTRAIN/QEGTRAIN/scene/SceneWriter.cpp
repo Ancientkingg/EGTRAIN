@@ -504,10 +504,17 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 				{"service", measure.serviceId},
 				{"time_seconds", measure.timeSeconds},
 			};
-			if (measure.hasOccurrence || measure.occurrence != 1)
+			if (measure.type == MeasureType::ShortTurn || measure.hasOccurrence || measure.occurrence != 1)
 				measureValue["occurrence"] = measure.occurrence;
-			if (!measure.fromStationId.empty())
+			if (measure.type == MeasureType::ShortTurn) {
+				measureValue["station"] = measure.fromStationId;
+				measureValue["return_service"] = measure.returnServiceId;
+				measureValue["return_occurrence"] = measure.returnOccurrence;
+				if (measure.hasTurnaroundSeconds)
+					measureValue["turnaround_seconds"] = measure.turnaroundSeconds;
+			} else if (!measure.fromStationId.empty()) {
 				measureValue["from_station"] = measure.fromStationId;
+			}
 			measures.push_back(std::move(measureValue));
 		}
 		value["measures"] = std::move(measures);

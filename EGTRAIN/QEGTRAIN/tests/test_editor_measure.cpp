@@ -112,6 +112,8 @@ private slots:
 	void addsDuplicatesAndDeletes();
 	void showsOtherScenario();
 	void ignoresActionsWhileRunUsesScene();
+	/// Short-turn fields survive one-step Undo and Redo and stay separate from cancellation fields.
+	void editsShortTurnAndUndoes();
 };
 
 void TestMeasurePanel::showsNothingWithoutScene() {
@@ -264,6 +266,48 @@ void TestMeasurePanel::ignoresActionsWhileRunUsesScene() {
 	f.panel.deleteMeasure();
 	QVERIFY(!f.document.isDirty());
 	QCOMPARE(f.measures().size(), std::size_t{2});
+}
+
+void TestMeasurePanel::editsShortTurnAndUndoes() {
+	MeasureFixture f;
+	SceneHistory history;
+	history.reset(f.document.model());
+	f.panel.typeCombo()->setCurrentIndex(1);
+	QVERIFY(f.measures()[0].type == MeasureType::ShortTurn);
+	QVERIFY(f.measures()[0].hasOccurrence);
+	QVERIFY(!f.panel.everyOccurrenceCheck()->isEnabled());
+	QVERIFY(f.panel.stationCombo()->findText("(complete)") < 0);
+	f.panel.returnServiceCombo()->setCurrentIndex(f.panel.returnServiceCombo()->findData("s1"));
+	f.panel.returnOccurrenceEdit()->setValue(3);
+	f.panel.commitReturnOccurrence();
+	QCOMPARE(f.measures()[0].returnOccurrence, 3);
+	f.panel.returnServiceCombo()->setCurrentIndex(f.panel.returnServiceCombo()->findData("s2"));
+	QCOMPARE(f.measures()[0].returnOccurrence, 1);
+	QCOMPARE(f.measures()[0].returnServiceId, std::string("s2"));
+	f.panel.defaultTurnaroundCheck()->setChecked(false);
+	QCOMPARE(f.measures()[0].turnaroundSeconds, f.document.model().settings.defaultTurnaroundSeconds);
+	f.panel.turnaroundEdit()->setValue(90);
+	f.panel.commitTurnaround();
+	QVERIFY(f.measures()[0].hasTurnaroundSeconds);
+	QCOMPARE(f.measures()[0].turnaroundSeconds, 90);
+	QVERIFY(f.panel.listWidget()->item(0)->text().contains("short turn"));
+	history.record(f.document.model());
+	const SceneHistoryEntry* undone = history.undo();
+	QVERIFY(undone);
+	f.document.restore(*undone->scene, true);
+	f.panel.refresh();
+	QVERIFY(f.measures()[0].type == MeasureType::CancelService);
+	QVERIFY(f.panel.returnServiceCombo()->isHidden());
+	const SceneHistoryEntry* redone = history.redo();
+	QVERIFY(redone);
+	f.document.restore(*redone->scene, true);
+	f.panel.refresh();
+	QCOMPARE(f.panel.returnServiceCombo()->currentData().toString(), QString("s2"));
+	QCOMPARE(f.panel.turnaroundEdit()->value(), 90);
+	f.panel.typeCombo()->setCurrentIndex(0);
+	QVERIFY(f.measures()[0].returnServiceId.empty());
+	QVERIFY(!f.measures()[0].hasTurnaroundSeconds);
+	QCOMPARE(f.panel.stationCombo()->itemText(0), QString("(complete)"));
 }
 
 QTEST_MAIN(TestMeasurePanel)

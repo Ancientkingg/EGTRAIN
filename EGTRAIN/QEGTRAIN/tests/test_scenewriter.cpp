@@ -1,5 +1,6 @@
 #include "scene/LoadedDataSummary.h"
 #include "scene/SceneModel.h"
+#include "scene/SceneFieldReader.h"
 #include "scene/SceneWriter.h"
 #include "scene/SignallingLevel.h"
 #include "scene/StagedDirectory.h"
@@ -742,6 +743,8 @@ private slots:
 	void writesServiceFields();
 	void writesScenarios();
 	void writesMeasuresWithSchemaTwo();
+	void writesShortTurnsWithSchemaThree();
+	void shortTurnFieldsParse();
 	void writesBreakdownEndAtStationWithSchemaTwo();
 	void writesStationMinimumDwellWithSchemaThree();
 	void writesRollingStockConnectionsWithSchemaThree();
@@ -1456,6 +1459,60 @@ void TestSceneWriter::writesMeasuresWithSchemaTwo() {
 	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the case saves without measures");
 	QVERIFY(readJsonFile(second.path / "scene.json")["schema_version"] == 1);
 	QVERIFY(!readJsonFile(second.path / "scenarios.json")["scenarios"][0].contains("measures"));
+}
+
+void TestSceneWriter::writesShortTurnsWithSchemaThree() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	SceneMeasure measure{"turn", MeasureType::ShortTurn, "service-1", true, 2, 150.0, "station-2", "service-2", 3};
+	measure.hasTurnaroundSeconds = true;
+	measure.turnaroundSeconds = 120;
+	source.scenarios[0].measures.push_back(measure);
+	measure.id = "default-turn";
+	measure.hasTurnaroundSeconds = false;
+	source.scenarios[0].measures.push_back(measure);
+	QVERIFY(saveScene(source, temp.path.string()).success());
+	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == 3);
+	const json measures = readJsonFile(temp.path / "scenarios.json")["scenarios"][0]["measures"];
+	QVERIFY2(measures[0] == json({{"id", "turn"}, {"type", "short_turn"}, {"service", "service-1"}, {"occurrence", 2}, {"time_seconds", 150.0}, {"station", "station-2"}, {"return_service", "service-2"}, {"return_occurrence", 3}, {"turnaround_seconds", 120}}), measures[0].dump().c_str());
+	QVERIFY(!measures[1].contains("turnaround_seconds"));
+	QVERIFY(!measures[0].contains("from_station"));
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	const SceneMeasure& read = loaded.scenarios[0].measures[0];
+	QVERIFY(read.type == MeasureType::ShortTurn);
+	QCOMPARE(read.fromStationId, std::string("station-2"));
+	QCOMPARE(read.returnServiceId, std::string("service-2"));
+	QCOMPARE(read.returnOccurrence, 3);
+	QVERIFY(read.hasTurnaroundSeconds);
+	QCOMPARE(read.turnaroundSeconds, 120);
+	QVERIFY(!loaded.scenarios[0].measures[1].hasTurnaroundSeconds);
+	TempDir second;
+	QVERIFY(saveScene(loaded, second.path.string()).success());
+	QCOMPARE(readDirectoryBytes(second.path), readDirectoryBytes(temp.path));
+}
+
+void TestSceneWriter::shortTurnFieldsParse() {
+	const json value = {{"id", "turn"}, {"type", "short_turn"}, {"service", "service-1"}, {"occurrence", 1},
+		{"time_seconds", 150}, {"station", "station-2"}, {"return_service", "service-2"}, {"return_occurrence", 1}};
+	std::vector<SceneDiagnostic> diagnostics;
+	const SceneFieldReader reader("scenarios.json", kSceneFileFieldCodes, diagnostics);
+	QVERIFY(decodeMeasure(reader, value, "measure").has_value());
+	QVERIFY(diagnostics.empty());
+	for (const char* const field : {"occurrence", "station", "return_service", "return_occurrence"}) {
+		json missing = value;
+		missing.erase(field);
+		diagnostics.clear();
+		decodeMeasure(reader, missing, "measure");
+		QVERIFY2(hasErrors(diagnostics), field);
+	}
+	for (const json& malformed : {json(1.5), json("120"), json(2147483648LL)}) {
+		json invalid = value;
+		invalid["turnaround_seconds"] = malformed;
+		diagnostics.clear();
+		decodeMeasure(reader, invalid, "measure");
+		QVERIFY(hasErrors(diagnostics));
+	}
 }
 
 // A breakdown that ends the run of a train at a station is written as schema 2 too, so that releases that read only schema 1
