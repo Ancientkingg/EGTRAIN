@@ -71,12 +71,13 @@ void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainE
 	bool IsArrivalFound = false;
 	bool IsDepartureFound = false;
 	// A train that starts at the location stands there from the step in which it enters. One that starts at a later stop of its
-	// service, the station of a short turn (runStartStop), did not run there, so that stop has a departure but no arrival.
+	// service, the station of a short turn (runStartStop), did not run there, so that stop has a departure but no arrival. Nor has the
+	// first stop of a standby train, which a short turn forms there.
 	const bool startsHere = earliestActiveTrajectoryIndex >= 0 && !isShortOfBrakingPoint(Start_Node_X * 1000, LocationPosition)
 		&& !isPastStopHoldback(Start_Node_X * 1000, LocationPosition);
 	if (startsHere) {
 		IsArrivalFound = true;
-		ArrivalTime = runStartStop > 0 ? -1 : earliestActiveTrajectoryIndex * timestep;
+		ArrivalTime = runStartStop > 0 || standby ? -1 : earliestActiveTrajectoryIndex * timestep;
 	}
 	for (int t = TrainEntryTime; t < run_->settings.times; t++) {
 		if (IsArrivalFound == 0) {

@@ -14,6 +14,7 @@
 #include "simulation/RollingStock.h"
 #include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
+#include "support/PassengerStep.h"
 #ifdef signals
 #undef signals
 #endif
@@ -163,6 +164,9 @@ class TestRollingStockHandover : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Closed standby stops cannot be planned; formation opens every intermediate boarding stop.
+	void standbyStopsOpenOnlyAfterFormation();
+
 	void handsOverOnTimeOnPaimpol();
 	void lateArrivalDelaysTheNextService();
 	void cancelledServiceDissolvesTheHandover();
@@ -335,20 +339,68 @@ void TestRollingStockHandover::bystanderInTheZoneKeepsTheTakeoverOut() {
 	QVERIFY(!singleTrackHeldOnlyByPredecessors(run, successor, 0, 1));
 }
 
+void TestRollingStockHandover::standbyStopsOpenOnlyAfterFormation() {
+	SimulationRun run;
+	run.settings.startingSimulationTime = 0;
+	run.settings.passengerNoRouteWaitSeconds = 3600;
+	Train returning = trainCalling("TS-1", {"B", "P", "A"});
+	returning.standby = true;
+	returning.ScheduledDepartures[0] = 1000;
+	returning.ScheduledArrivals[1] = 1100;
+	returning.ScheduledDepartures[1] = 1130;
+	returning.ScheduledArrivals[2] = 1300;
+	run.trains = {returning};
+	run.numTrains = 1;
+	const auto plan = [&](const std::string& origin, int time) {
+		Journey journey;
+		journey.ID = "journey";
+		journey.Dep_Station_ID = origin;
+		journey.Arr_Station_ID = "A";
+		journey.Mode = JourneyMode::Live;
+		journey.IsJourneyStarted = true;
+		Passenger passenger;
+		passenger.ID = "traveller";
+		passenger.current_JourneyID = journey.ID;
+		passenger.IsIntheNetwork = true;
+		passenger.Journeys = {journey};
+		run.passengerJourneys.beginPhase();
+		run.passengerJourneys.startJourney(run, passenger, time);
+		return passenger;
+	};
+	for (const char* const station : {"B", "P"}) {
+		const Passenger passenger = plan(station, 100);
+		QVERIFY(passenger.Journeys.front().Trips.empty());
+		QVERIFY(passenger.Journeys.front().waitsWithoutService());
+		QCOMPARE(passenger.Current_WaitingStationPlatformID, std::string(kNoneId));
+	}
+	// Formation changes visibility in the existing router, before the handover lets the train enter.
+	run.trains[0].formedIn = 0;
+	run.handovers.emplace_back();
+	for (const char* const station : {"B", "P"}) {
+		const Passenger passenger = plan(station, 101);
+		QCOMPARE(passenger.Journeys.front().Trips.size(), std::size_t{1});
+		QCOMPARE(passenger.Journeys.front().Trips.front().TrainServiceDescription, std::string("TS-1"));
+	}
+}
+
 void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplansPassengers_data() {
 	QTest::addColumn<bool>("returnStartsAtTurn");
 	QTest::addColumn<bool>("byHand");
 	QTest::addColumn<bool>("againstBaseline");
-	QTest::newRow("return calls before the station") << false << false << false;
-	QTest::newRow("return starts at the station") << true << false << false;
-	QTest::newRow("taken by hand") << false << true << false;
-	QTest::newRow("against the baseline") << false << false << true;
+	QTest::addColumn<bool>("standby");
+	QTest::newRow("return calls before the station") << false << false << false << false;
+	QTest::newRow("return starts at the station") << true << false << false << false;
+	QTest::newRow("taken by hand") << false << true << false << false;
+	QTest::newRow("against the baseline") << false << false << true << false;
+	QTest::newRow("standby return") << true << false << false << true;
+	QTest::newRow("standby return by hand") << true << true << false << true;
 }
 
 void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplansPassengers() {
 	QFETCH(bool, returnStartsAtTurn);
 	QFETCH(bool, byHand);
 	QFETCH(bool, againstBaseline);
+	QFETCH(bool, standby);
 	SceneModel scene = std::move(loadScene(EGTRAIN_SCENES_DIR "/Paimpol").scene);
 	const std::string turn = "Tregonneau_Squiffiec";
 	// Keep the real crossing routes and timetables, with three deterministic passengers in place of random demand.
@@ -363,6 +415,7 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		const auto first = std::find_if(returning.stops.begin(), returning.stops.end(), [&](const SceneStop& stop) { return stop.stationId == turn; });
 		returning.stops.erase(returning.stops.begin(), first);
 		returning.hasEntryTime = false;
+		returning.standby = standby;
 	}
 	scene.passengers.clear();
 	scene.passengerDemand.clear();
@@ -383,8 +436,8 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		passenger("suffix", "Pontrieaux", "Paimpol", kPaimpolArrival, 1800.0),
 		// A train that starts at its first stop takes passengers there only when another train forms it (haltsAtStop), so the
 		// passenger at the station comes after the short turn, within the hour that a passenger waits.
-		passenger(returnStartsAtTurn ? "at_turn" : "prefix", returnStartsAtTurn ? turn : "Paimpol", "Guingamp", kPaimpolDeparture,
-			returnStartsAtTurn ? 5000.0 : 1800.0),
+		passenger(returnStartsAtTurn ? "at_turn" : "prefix", returnStartsAtTurn ? turn : "Paimpol", "Guingamp", standby ? "" : kPaimpolDeparture,
+			returnStartsAtTurn && !standby ? 5000.0 : 1800.0),
 		// After the short turn: one who plans at the station must find the return, and one with a plan for a stop that the return no
 		// longer calls at learns that it was cancelled there.
 		returnStartsAtTurn ? passenger("at_turn_planned", turn, "Guingamp", "", 5000.0)
@@ -460,6 +513,15 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		if (!snapshot)
 			return;
 		step = snapshot->timestep;
+		if (standby && step == 1900) {
+			const Train& dormant = trainOf(simulation.run(), kPaimpolDeparture);
+			QVERIFY(dormant.dormant());
+			QVERIFY(!dormant.CanEnter);
+			const auto& travellers = simulation.run().passengers;
+			const auto waiting = std::find_if(travellers.begin(), travellers.end(), [](const Passenger& traveller) { return traveller.ID == "at_turn"; });
+			QVERIFY(waiting != travellers.end());
+			QCOMPARE(waiting->Current_Train_To_Wait, std::string(kNoneId));
+		}
 		if (byHand && step == static_cast<int>(measure.timeSeconds) - 1)
 			QVERIFY(simulation.submitMeasure(handMeasure));
 		const SimulationRun& run = simulation.run();
