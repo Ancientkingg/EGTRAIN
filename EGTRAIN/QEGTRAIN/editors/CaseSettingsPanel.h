@@ -91,6 +91,13 @@ public:
 	QDoubleSpinBox* couplingSpeedToleranceEdit() const { return m_couplingSpeedToleranceEdit; }
 	/// The field of the margin in metres of the ends of authority that trains report at levels 3 and 4, 1 to 500.
 	QDoubleSpinBox* authorityMarginEdit() const { return m_authorityMarginEdit; }
+	/// The field of the kind of safety margin at levels 3 and 4: Fixed, Time gap or Relative braking, with the key of
+	/// safety_margin_kind as the data of each entry.
+	QComboBox* safetyMarginKindCombo() const { return m_safetyMarginKindCombo; }
+	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only for the kind Time gap.
+	QDoubleSpinBox* safetyMarginTimeGapEdit() const { return m_safetyMarginTimeGapEdit; }
+	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only for the kind Relative braking.
+	QDoubleSpinBox* safetyMarginDelayEdit() const { return m_safetyMarginDelayEdit; }
 	/// The services of the case, each checked when its trains may couple virtually; with none checked every train may couple.
 	/// A listed id that names no service of the case follows them, checked, so that it can be unchecked.
 	QListWidget* couplingServiceList() const { return m_couplingServiceList; }
@@ -151,6 +158,8 @@ private:
 	/// Leaves the four dwell model keys out of the case, so that it uses the defaults again, as one change "Restore dwell
 	/// model defaults". Nothing changes when the case sets none of them.
 	void restoreDwellModelDefaults();
+	/// Enables the time gap and delay fields of the safety margin for the kind that the combo shows, when a scene is loaded.
+	void enableSafetyMarginFields();
 
 	QLabel* m_overrideNotice = nullptr;
 	QLineEdit* m_nameEdit = nullptr;
@@ -172,6 +181,12 @@ private:
 	QDoubleSpinBox* m_couplingDistanceEdit = nullptr;
 	QDoubleSpinBox* m_couplingSpeedToleranceEdit = nullptr;
 	QDoubleSpinBox* m_authorityMarginEdit = nullptr;
+	/// The kind of safety margin.
+	QComboBox* m_safetyMarginKindCombo = nullptr;
+	/// The time gap of the safety margin in seconds.
+	QDoubleSpinBox* m_safetyMarginTimeGapEdit = nullptr;
+	/// The delay of the safety margin in seconds.
+	QDoubleSpinBox* m_safetyMarginDelayEdit = nullptr;
 	QListWidget* m_couplingServiceList = nullptr;
 	QLabel* m_couplingServicesNote = nullptr;
 	QComboBox* m_demandArrivalsCombo = nullptr;
