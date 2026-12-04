@@ -4219,6 +4219,17 @@ void TestSceneValidator::standbyServicesValidate() {
 	scene.services[1].stops.erase(scene.services[1].stops.begin());
 	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.measure.short_turn.return_start"));
 	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.service.standby.unused"));
+	// The builder ignores the entry time of a standby service, so a planned time before it is in order; it must still be valid.
+	SceneService& standby = scene.services[1];
+	standby.hasEntryTime = true;
+	standby.entryTimeSeconds = standby.stops.front().plannedDepartureSeconds + 500.0;
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = false;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = true;
+	standby.entryTimeSeconds = -1.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.entry.invalid"));
+	standby.hasEntryTime = false;
 	scene.scenarios[0].measures.clear();
 	const auto unused = validateRunnableScene(scene);
 	const SceneDiagnostic* warning = findCode(unused, "scene.service.standby.unused");

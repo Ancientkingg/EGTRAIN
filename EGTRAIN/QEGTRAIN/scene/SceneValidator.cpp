@@ -2060,7 +2060,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (service.hasEntryTime && (!std::isfinite(service.entryTimeSeconds) || service.entryTimeSeconds < 0.0))
 			diagnostics.error("scene.time.entry.invalid", "Entry time must be 0 or more",
 				"services.json", "service", service.id, path + ".entry_time_seconds");
-		bool hasPreviousEvent = service.hasEntryTime && std::isfinite(service.entryTimeSeconds);
+		// A standby service starts at its first stop whatever its entry time, so the planned times need not follow that.
+		bool hasPreviousEvent = !service.standby && service.hasEntryTime && std::isfinite(service.entryTimeSeconds);
 		double previousEvent = service.entryTimeSeconds;
 		const SceneRoute* serviceRoute = nullptr;
 		for (const auto& candidate : scene.routes)
