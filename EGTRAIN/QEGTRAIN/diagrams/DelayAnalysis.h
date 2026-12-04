@@ -64,7 +64,15 @@ struct DelayEvent {
 	/// Which of the planned and simulated times exist.
 	TimetableValueStatus status = TimetableValueStatus::NoPlanAndNotReached;
 	DelayClass delayClass = DelayClass::Unavailable; ///< The sign of delaySeconds
+	/// On the departure from the first call of a train that a rolling stock connection formed: the train it was formed from
+	/// (TrainRunResult::formedFromTrainId). Empty on every other event.
+	std::string formedFromTrainId;
+	/// The part of delaySeconds that the turnaround passed on (TrainRunResult::turnaroundDelaySeconds); set with formedFromTrainId.
+	double turnaroundDelaySeconds = 0.0;
 };
+
+/// True when one of events is the departure of a train that a rolling stock connection formed (DelayEvent::formedFromTrainId).
+bool hasFormedTrainEvents(const std::vector<DelayEvent>& events);
 
 /// Two events per row, the arrival first. `run` supplies the entrance delay of each
 /// occurrence; an occurrence that `run` does not list keeps the planned times of its rows.
@@ -223,7 +231,15 @@ struct BaselineOccurrence {
 	DelayDifference finalArrival;
 	/// See "secondary delay" above. Unavailable when finalArrival is.
 	RunResultValue secondarySeconds;
+	/// The train of the scenario run that a rolling stock connection formed this one from; empty when none did. A delay that the
+	/// turnaround passed on is evidence that a disruption spread through the rolling stock rather than through the timetable.
+	std::string formedFromTrainId;
+	/// The delay that the turnaround passed on in the scenario run (TrainRunResult::turnaroundDelaySeconds); 0 without one.
+	double turnaroundDelaySeconds = 0.0;
 };
+
+/// True when a rolling stock connection formed one of occurrences (BaselineOccurrence::formedFromTrainId).
+bool hasFormedTrainOccurrences(const std::vector<BaselineOccurrence>& occurrences);
 
 /// The totals are over the final arrival of each occurrence.
 struct BaselineTotals {

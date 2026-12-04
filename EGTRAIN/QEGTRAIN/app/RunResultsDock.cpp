@@ -73,12 +73,15 @@ QString dwellControlSummaryText(const RunResults& results) {
 			decimalText(results.totalDwellAddedSeconds, 1), stopsText(results.totalDwellExtendedStops));
 }
 
-void setRunResultsTableColumns(QTableWidget* table, bool includeDwellControl) {
+// The columns of the table, with those of dwell control and of the rolling stock connections only when asked for.
+void setRunResultsTableColumns(QTableWidget* table, bool includeDwellControl, bool includeTurnaround) {
 	QStringList headers = {"Train", "Operating code", "Performance (%)", "Maximum speed (km/h)", "Start time (hh:mm:ss)", "End time (hh:mm:ss)", "Travel time (h:mm:ss)",
 		"Energy (kWh)", "Energy with regen (kWh)",
 		"Substation (kWh)", "Substation with regen (kWh)", "Max load (passengers)", "Average load (passengers)"};
 	if (includeDwellControl)
 		headers << "Dwell won (s)" << "Dwell added (s)";
+	if (includeTurnaround)
+		headers << "Formed from" << "Turnaround delay (s)";
 	table->setColumnCount(headers.size());
 	table->setHorizontalHeaderLabels(headers);
 	table->horizontalHeaderItem(11)->setToolTip("Most passengers on board during the run");
@@ -91,6 +94,12 @@ void setRunResultsTableColumns(QTableWidget* table, bool includeDwellControl) {
 	if (includeDwellControl) {
 		table->horizontalHeaderItem(13)->setToolTip("Total dwell time shortened by dwell control across the train's stops");
 		table->horizontalHeaderItem(14)->setToolTip("Total dwell time added by dwell control across the train's stops");
+	}
+	if (includeTurnaround) {
+		const int column = includeDwellControl ? 15 : 13;
+		table->horizontalHeaderItem(column)->setToolTip("The train that the train of this service continued from");
+		table->horizontalHeaderItem(column + 1)->setToolTip("How late the train left its first stop because of the turnaround after "
+															"the arrival of the train it continued from");
 	}
 }
 
@@ -105,7 +114,7 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_table->setObjectName("runResultsTable");
 	m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 	m_table->setSelectionBehavior(QAbstractItemView::SelectRows);
-	setRunResultsTableColumns(m_table, false);
+	setRunResultsTableColumns(m_table, false, false);
 	m_table->setAlternatingRowColors(true);
 	m_table->horizontalHeader()->setStretchLastSection(true);
 	// Tab leaves the table for the buttons after it; the arrow keys move between the cells.
@@ -267,7 +276,9 @@ void RunResultsDock::refresh() {
 
 	const RunResults& results = run->results;
 	const bool showDwellControl = run->settings.dwellControl;
-	setRunResultsTableColumns(m_table, showDwellControl);
+	const bool showTurnaround = hasFormedTrains(results);
+	const int turnaroundColumn = showDwellControl ? 15 : 13;
+	setRunResultsTableColumns(m_table, showDwellControl, showTurnaround);
 	m_table->clearContents();
 	m_table->setRowCount(static_cast<int>(results.trains.size()) + 1);
 
@@ -308,6 +319,10 @@ void RunResultsDock::refresh() {
 			m_table->setItem(row, 13, new QTableWidgetItem(decimalText(result.dwellWonSeconds, 1)));
 			m_table->setItem(row, 14, new QTableWidgetItem(decimalText(result.dwellAddedSeconds, 1)));
 		}
+		if (showTurnaround) {
+			m_table->setItem(row, turnaroundColumn, new QTableWidgetItem(QString::fromStdString(result.formedFromTrainId)));
+			m_table->setItem(row, turnaroundColumn + 1, new QTableWidgetItem(decimalText(result.turnaroundDelaySeconds, 1)));
+		}
 	}
 
 	const int totalRow = static_cast<int>(results.trains.size());
@@ -327,6 +342,10 @@ void RunResultsDock::refresh() {
 	if (showDwellControl) {
 		m_table->setItem(totalRow, 13, new QTableWidgetItem(decimalText(results.totalDwellWonSeconds, 1)));
 		m_table->setItem(totalRow, 14, new QTableWidgetItem(decimalText(results.totalDwellAddedSeconds, 1)));
+	}
+	if (showTurnaround) {
+		m_table->setItem(totalRow, turnaroundColumn, new QTableWidgetItem(QStringLiteral("-")));
+		m_table->setItem(totalRow, turnaroundColumn + 1, new QTableWidgetItem(QStringLiteral("-")));
 	}
 	// Names stay left-aligned; numbers and times are right-aligned, as in every table of results.
 	for (int row = 0; row <= totalRow; ++row)

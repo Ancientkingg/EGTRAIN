@@ -192,17 +192,22 @@ QString cell(const QTableWidget* tableWidget, int row, int column) {
 	return tableWidget && tableWidget->item(row, column) ? tableWidget->item(row, column)->text() : QString();
 }
 
+// The cells of the row in the shown columns. A hidden column, such as that of the rolling stock connections in a run without them,
+// comes after the shown ones.
 QStringList rowTexts(const QTableWidget* tableWidget, int row) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << cell(tableWidget, row, column);
+		if (!tableWidget->isColumnHidden(column))
+			texts << cell(tableWidget, row, column);
 	return texts;
 }
 
+// The headers of the shown columns, as rowTexts.
 QStringList headerTexts(const QTableWidget* tableWidget) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << tableWidget->horizontalHeaderItem(column)->text();
+		if (!tableWidget->isColumnHidden(column))
+			texts << tableWidget->horizontalHeaderItem(column)->text();
 	return texts;
 }
 

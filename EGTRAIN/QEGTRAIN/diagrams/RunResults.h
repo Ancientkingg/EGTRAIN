@@ -118,6 +118,13 @@ struct TrainRunResult {
 	double dwellAddedSeconds = 0.0;		///< Total dwell time extended by dwell control across the train's stops, in seconds
 	int dwellShortenedStops = 0;		///< Number of stops where dwell control shortened this train's dwell
 	int dwellExtendedStops = 0;			///< Number of stops where dwell control extended this train's dwell
+	/// The trains that a rolling stock connection formed this train from, as Train::formedFrom; empty for a train formed from none.
+	std::string formedFromTrainId;
+	/// When the train was ready to leave its first stop after its turnaround (Train::departureNotBefore), in seconds of the run;
+	/// unavailable for a train that no handover formed.
+	RunResultValue turnaroundReadySeconds;
+	/// The delay at the departure from the first stop that the turnaround passed on (turnaroundDelaySeconds), in seconds; 0 without one.
+	double turnaroundDelaySeconds = 0.0;
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only
@@ -196,6 +203,9 @@ constexpr double energyMJKWh(double energyMJ) {
 
 /// The Run Results of the trains. `timestepSeconds` turns sample indices into seconds; a null train is skipped.
 RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds);
+
+/// True when a rolling stock connection formed one of the trains of results from another train (TrainRunResult::formedFromTrainId).
+bool hasFormedTrains(const RunResults& results);
 /// One row for each stop of each train, in run and stop order. At most Train::kMaxTimetableStations stops of a
 /// train are kept; a null train is skipped.
 std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Train*>& trains);

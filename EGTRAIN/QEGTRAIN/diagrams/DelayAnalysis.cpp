@@ -198,6 +198,8 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 	occurrence.inputDelayStationId = train.entranceDelayStationId;
 	occurrence.hasDirectEvidence = !train.directIncidentIds.empty();
 	occurrence.incidentIds = train.directIncidentIds;
+	occurrence.formedFromTrainId = train.formedFromTrainId;
+	occurrence.turnaroundDelaySeconds = train.turnaroundDelaySeconds;
 
 	for (std::size_t index = 0; index < scenarioCalls.size(); ++index) {
 		const TimetableResultRow& baselineRow = *baselineCalls[index];
@@ -244,8 +246,21 @@ std::vector<DelayEvent> buildDelayEvents(const std::vector<TimetableResultRow>& 
 			plannedDeparture.value -= train->second->entranceDelaySeconds;
 		events.push_back(makeEvent(row, DelayEventKind::Arrival, row.plannedArrivalSeconds, row.simulatedArrivalSeconds, row.arrivalStatus));
 		events.push_back(makeEvent(row, DelayEventKind::Departure, plannedDeparture, row.simulatedDepartureSeconds, row.departureStatus));
+		if (train != trains.end() && row.journeyIndex == 1 && !train->second->formedFromTrainId.empty()) {
+			events.back().formedFromTrainId = train->second->formedFromTrainId;
+			events.back().turnaroundDelaySeconds = train->second->turnaroundDelaySeconds;
+		}
 	}
 	return events;
+}
+
+bool hasFormedTrainEvents(const std::vector<DelayEvent>& events) {
+	return std::any_of(events.begin(), events.end(), [](const DelayEvent& event) { return !event.formedFromTrainId.empty(); });
+}
+
+bool hasFormedTrainOccurrences(const std::vector<BaselineOccurrence>& occurrences) {
+	return std::any_of(occurrences.begin(), occurrences.end(),
+		[](const BaselineOccurrence& occurrence) { return !occurrence.formedFromTrainId.empty(); });
 }
 
 std::vector<double> defaultDelayThresholdsSeconds() {
