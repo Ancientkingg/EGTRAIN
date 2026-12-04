@@ -324,7 +324,7 @@ bool Train::canFollowLeader(const std::string& leader) const {
 			&& (train->numStations == 0 || train->Stations[train->numStations - 1].StepStopped == 0));
 }
 
-const MovementAuthority* Train::currentFollowingAuthority(double head, double& leaderHead) const {
+const MovementAuthority* Train::currentFollowingAuthority(double head, double speed, double& leaderHead) const {
 	const std::string& leader = IsTrainInFollowingMode ? LeadingTrainInFollowingMode : Predicted_MA_To_CoupleAt.TrainInfo.trainDescription;
 	if (isNoneId(leader) || !canFollowLeader(leader))
 		return nullptr;
@@ -346,9 +346,11 @@ const MovementAuthority* Train::currentFollowingAuthority(double head, double& l
 			if (authority.BSID == section.ID && authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale
 				&& authority.ReversedDirection == route.reversed_direction
 				&& authority.TrainInfo.trainDescription == leader) {
-				leaderHead = authorityRoutePosition(authority, section);
-				if (leaderTailAhead(leaderHead, head))
+				const double reported = authorityRoutePosition(authority, section);
+				if (leaderTailAhead(reported, head)) {
+					leaderHead = reported - extraSafetyMargin(authority, speed);
 					return &authority;
+				}
 			}
 	}
 	return nullptr;
@@ -559,7 +561,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 
 			double leaderHead = 0;
 			const MovementAuthority* liveLeader = IsTrainCoupling || IsTrainInFollowingMode
-				? currentFollowingAuthority(head, leaderHead)
+				? currentFollowingAuthority(head, speed, leaderHead)
 				: nullptr;
 			const bool followingStep = updateVirtualCoupling(time_seconds, liveLeader, leaderHead, head);
 
@@ -577,6 +579,9 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					const double maximum = std::max(0.0, speed + (tractiveEffort(speed) - resistance) / mass * timestep);
 					// Hold the speed of the leader plus the step of its acceleration, within the force bounds of this train.
 					double proposedSpeed = liveLeader->TrainInfo.TrainSpeed + liveLeader->TrainInfo.Acceleration * timestep;
+					// Inside a safety margin that grew with speed, cut traction and coast until the gap is as long as the margin again.
+					if (run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed && head > leaderHead)
+						proposedSpeed = std::min(proposedSpeed, speed - resistance / mass * timestep);
 					// Bound the final leader-relative intent by this train's own actual-start force interval.
 					proposedSpeed = std::min(V_lim, std::max(minimum, std::min(maximum, std::max(0.0, proposedSpeed))));
 					const double proposedHead = head + speed * timestep;

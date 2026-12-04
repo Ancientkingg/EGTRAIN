@@ -47,6 +47,43 @@ from their start instead, because the switch position was used in kilometres
 there. In the Genoa metro scene at level 4 such a lock held a train at the start
 of its route for the rest of the run.
 
+## Safety margin
+
+The margin that a train keeps behind the tail of a train ahead in the same
+direction can grow with speed (`safety_margin_kind` in `simulation_settings`).
+With the minimum `end_of_authority_margin_m` as min, the speed of the follower
+vF and that of the train ahead vL (m/s), the margin m is:
+
+- `fixed` (the default): m = min.
+- `time_gap`: m = min + vF * `safety_margin_time_gap_seconds` (1 s by default).
+- `relative_braking`: m = min + max(0, dF(vF) - dL(vL)) + vF *
+  `safety_margin_delay_seconds` (0.5 s by default), where d(v) = v² / (2 b) and
+  b is the service braking deceleration of that train (`max_deceleration_ms2` of
+  its rolling stock, `Train::max_train_decelaration`).
+
+`SafetyMarginRule::marginM` holds the formulas. A train still reports its ends
+with the minimum, and the follower moves the tail end of the train ahead back by
+the rest of the margin (`Train::extraSafetyMargin`), so the fixed kind runs as
+before. The follower does this where it reads the tail as a target
+(`authorityTarget`) and where it measures its distance to the leader for
+coupling and decoupling (`currentFollowingAuthority`), so the coupling distance
+and the speed tolerance count from the end of the current margin. The front end,
+the ends of trains of the other direction (`opposingTrainHold`,
+`entryMeetsOpposingTrain`) and single-track sections keep the minimum.
+
+A train that is not coupled takes vF as its speed at the start of the step. A
+coupled train, and one that is decoupling from its leader and coupling again,
+takes the speed of its leader: it runs at that speed, and a margin that followed
+its own speed steps would move the end back and forth from step to step. When a
+coupled pair speeds up, the margin grows faster than the follower falls back.
+While its leader does not brake, the follower then does not brake for the part
+of the margin that has passed its head: the minimum stays its hard limit, and it
+cuts traction and coasts (the `FollowLeader` step) until the gap is as long as
+the margin, then follows the leader's speed again. A leader that brakes makes
+the whole margin a braking target again. The checks of `test_virtual_coupling`
+(`checkDynamicMargin`) and the cases `vc-time-gap-level-3`,
+`vc-time-gap-level-4` and `vc-relative-braking-level-4` cover this.
+
 ## Trains of the other direction
 
 A train reads the ends of a train that runs the other way on its route as stop

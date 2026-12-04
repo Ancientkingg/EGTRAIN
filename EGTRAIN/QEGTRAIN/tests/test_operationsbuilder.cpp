@@ -4864,14 +4864,14 @@ void TestOperationsBuilder::level4Transitions() {
 		auto diverging = authority(1200, "OTHER");
 		diverging.TrainInfo.NextSectionID = "elsewhere";
 		diverging.TrainInfo.TrainSpeed = 15;
-		const auto other = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20);
+		const auto other = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20, 20);
 		QCOMPARE_EQ(other.speed, 0.0);
 		QVERIFY(!other.moved);
 		diverging.TrainInfo.trainDescription = "LEADER";
-		const auto own = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20);
+		const auto own = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20, 20);
 		QCOMPARE_EQ(own.speed, 0.0);
 		QVERIFY(own.moved && own.position > other.position);
-		const auto matched = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 15);
+		const auto matched = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 15, 15);
 		QCOMPARE_EQ(matched.speed, 15.0);
 	}
 	{
