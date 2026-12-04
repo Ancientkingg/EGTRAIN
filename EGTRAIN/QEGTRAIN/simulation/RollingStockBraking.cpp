@@ -1019,18 +1019,21 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					// The point where it would stop is then the end of its run, with the minimum margin and the time gap or the delay.
 					// On even track the two differ only by rounding, well within the 2 mm by which a braking curve ends short of its
 					// target, so a difference that small is left alone.
+					bool leaderStopsShorter = false;
 					if (!std::isnan(leaderRun)) {
 						const double leaderStopsAt = reported - speedPart + leaderRun;
-						if (leaderStopsAt < LeaderStandstill - kBrakingCurveEndMarginM)
+						leaderStopsShorter = leaderStopsAt < LeaderStandstill - kBrakingCurveEndMarginM;
+						if (leaderStopsShorter)
 							LeaderStandstill = leaderStopsAt;
 					}
 					// A train slower than a leader that does not brake runs up to the speed of the leader at the end of the margin. With
 					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
 					// that makes it brake earlier, because the margin grows as this train speeds up.
 					const double deceleration = this->max_train_decelaration;
-					// A train that brakes weaker than its leader always keeps its braking distance to that point, even when it is not
-					// faster than the leader: at the speed of the leader it would run into the leader when the leader brakes.
-					const bool stopsEarlier = leaderMayStopShorter
+					// A train that brakes weaker than its leader, or whose leader stops shorter on the track ahead of it, always keeps its
+					// braking distance to that point, even when it is not faster than the leader: at the speed of the leader it would run
+					// into the leader, or inside its margin, when the leader brakes.
+					const bool stopsEarlier = leaderMayStopShorter || leaderStopsShorter
 						|| (relativeBraking && LeaderBrakingStart >= 0 && leaderSpeed > 0
 							&& LeaderStandstill - V * V / (2 * deceleration) < target.position - (V * V - leaderSpeed * leaderSpeed) / (2 * deceleration));
 					if ((authority.TrainInfo.Acceleration < 0) || (V > target.speed)) {

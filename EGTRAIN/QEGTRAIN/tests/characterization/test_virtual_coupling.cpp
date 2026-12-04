@@ -994,8 +994,9 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 // margin with the follower braking at 0.5 m/s2: at level 3 on a line that falls at 3 % to 4 km and rises after it, at level 4 on
 // one that rises at 1 % to 4 km and falls after it. The follower brakes in time for the point where the leader stops and keeps at
 // least the minimum margin behind its tail, and the invariants hold in every step. Each ran into the leader before (#1579);
-// characterization cases vc-downhill-hold-level-3 and -4 cover equal brakes. With equal brakes at level 4, a leader held from 464 s
-// on a line at 2 % stands with its tail just past the start of a section, where it reports its tail (#1581). On split
+// characterization cases vc-downhill-hold-level-3 and -4 cover equal brakes. With equal brakes at level 4, a leader held from 260 s
+// on a line that falls at 4 % to 4 km and rises after it stops shorter on the rise than the follower would behind it, and one held
+// from 464 s on a line at 2 % stands with its tail just past the start of a section, where it reports its tail (#1581). On split
 // routes with equal brakes, B0 falls at 3 % up to B and rises after it while B1 is level: the leader stops with its head on the
 // rise, and the follower, coupled behind it and about to turn onto B1, keeps the margin to its tail on the track the two share.
 void checkGradients(const std::string& fixture, std::vector<std::string>& failures) {
@@ -1006,8 +1007,8 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 		double heldFrom; ///< Seconds from which the leader is held.
 		bool relative;	 ///< The relative braking margin with the follower braking at 0.5 m/s2; otherwise the default margin and equal brakes.
 	};
-	for (const Case& item : {Case{3, 0.03, false, 272, true}, Case{4, -0.01, false, 272, true},
-			 Case{4, 0.02, false, 464, false}, Case{4, 0.03, true, 452, false}}) {
+	for (const Case& item : {Case{3, 0.03, false, 272, true}, Case{4, -0.01, false, 272, true}, Case{4, 0.04, false, 260, false},
+			 Case{4, 0.02, false, 464, false}, Case{4, 0.03, true, 452, false}, Case{4, 0.03, true, 456, false}}) {
 		Variant variant;
 		variant.safetyMarginKind = item.relative ? "relative_braking" : kDefaultSafetyMarginKind;
 		variant.followerDecelerationMs2 = item.relative ? 0.5 : 0.0;

@@ -189,7 +189,10 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
   so runs there do not change. A train ahead with other resistances than the
   follower can stop more than 2 mm shorter on even track too; the follower
   then keeps its distance to where it really stops, which is the more cautious
-  of the two.
+  of the two. Where the train ahead stops shorter like this, the follower keeps
+  its braking distance to that point at every speed, also while it is not
+  faster than a train ahead that does not brake: at the same speed it would
+  otherwise come inside the margin when the train ahead brakes (#1581).
 - A tail within the margin of the start of its section is reported at that
   start (`ReportPositionToRBC`), up to the margin ahead of where it is. For a
   tail reported there, `authorityTarget` and the following mode

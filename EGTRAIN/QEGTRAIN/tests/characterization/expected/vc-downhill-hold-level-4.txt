@@ -40,7 +40,7 @@ train F2-1 sample t=900 x=15270.435096 v=20.000000
 train F2-1 sample t=960 x=15987.732172 v=5.643948
 train F2-1 sample t=968 x=16000.000100 v=0.000100
 train F2-1 stop t_first=293 t_last=326 x=4047.163003 dwell=33
-train F2-1 braking t=266 x=3754.287808 v=19.559231 stop_t=293
+train F2-1 braking t=266 x=3754.120189 v=19.565917 stop_t=293
 separation F1-1>F2-1 min_gap_t=292 min_gap=50.002000
 aspect route0 @0-B0@ 0:270 60:0 197:270
 aspect route0 @1-B0@ 0:270 167:0 334:270
