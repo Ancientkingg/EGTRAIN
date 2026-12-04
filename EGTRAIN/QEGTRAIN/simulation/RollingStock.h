@@ -833,9 +833,9 @@ public:
 	/// X0 when V1 is not above V2, a position before the route when braking has to start there, and -1 when no position is found.
 	/// Linear interpolation of inverse X/V samples is not a solution of the nonlinear forward flow.
 	/// When that result is -1 or not below cutoff (m), a position not below cutoff can come back instead. Where the gradient
-	/// changes the step-wise run is not monotonic in its start. For V2 = 0 the result there is the last position found from which
-	/// full braking stops no further than 0.002 m before X0, also for a target at the end of the route, at most one step of the
-	/// curve early. A result not below cutoff is one from which full braking meets V2 in time.
+	/// changes the step-wise run is not monotonic in its start. Where the exact search finds no point there, the result is the last
+	/// position found from which full braking meets V2 no further than 0.002 m before X0, also for a target at the end of the
+	/// route, at most one step of the curve early. A result not below cutoff is one from which full braking meets V2 in time.
 	/// Within a step the result can come from stepCache. Virtual so that a test can make the lookup fail.
 	virtual double BrakDist_Block(double V1, double V2, double X0, Section* BS, int Blocks,
 		double cutoff = std::numeric_limits<double>::infinity());

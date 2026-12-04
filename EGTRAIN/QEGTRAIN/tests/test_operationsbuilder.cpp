@@ -3240,8 +3240,8 @@ static std::vector<Section> brakingRouteOfTwoArcs(double splitKm, double endKm, 
 }
 
 // Where the gradient changes from a fall to a rise just before the target, a braking run that starts earlier can end further on
-// than one that starts later. The braking point is still found, for a stop and for a stop at the end of the route, full braking
-// from it meets the target, and a cutoff above an earlier point does not hide that point.
+// than one that starts later. The braking point is still found, for a stop, for a stop at the end of the route and for a lower
+// speed, full braking from it meets the target, and a cutoff above an earlier point does not hide that point.
 void TestOperationsBuilder::brakingPointAtGradientChange() {
 	const double inf = std::numeric_limits<double>::infinity();
 	std::vector<std::string> failures;
@@ -3250,7 +3250,7 @@ void TestOperationsBuilder::brakingPointAtGradientChange() {
 		for (const double split : {0.9961, 0.9965, 0.9969, 0.9975, 0.9985, 0.9995})
 			for (const auto& [fall, rise] : {std::pair{-0.032, 0.024}, std::pair{-0.04, 0.04}, std::pair{-0.02, 0.03}})
 				for (const double endKm : {10.0, 1.0})
-					for (const double targetSpeed : {0.0}) {
+					for (const double targetSpeed : {0.0, 1.0}) {
 						if (targetSpeed > 0 && endKm < 5)
 							continue;
 						++checked;
@@ -3283,7 +3283,7 @@ void TestOperationsBuilder::brakingPointAtGradientChange() {
 					}
 	for (const std::string& failure : failures)
 		qWarning("%s", failure.c_str());
-	QCOMPARE(checked, 5 * 6 * 3 * 2);
+	QCOMPARE(checked, 5 * 6 * 3 * 3);
 	QVERIFY2(failures.empty(), (std::to_string(failures.size()) + " cases fail").c_str());
 }
 

@@ -166,10 +166,16 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
   step further back when full braking from the earlier state meets the target
   speed only beyond the target, also by leaving the route there, as for a stop
   at the end of the route, and takes the later state when its run already
-  ends short of it. A cutoff (the braking point of another target)
+  ends short of it. For a lower target speed the exact search with a last
+  step at that speed runs first; where it finds nothing the same search on
+  full braking gives the point. A cutoff (the braking point of another target)
   only cuts the search short at a state from which full braking meets the
   target. On even track none of this happens, so the result there is
-  unchanged. Station stops at level 0 use the same search.
+  unchanged. Station stops and speed restrictions at level 0 use the same
+  search. In the Netherlands scene a train used to enter one restriction, where
+  the exact search found no point, 2.3 m/s too fast; it now brakes for it
+  about 2 s earlier, and route conflicts after that move 12 of its 40 trains
+  by up to 265 s.
 - The point where a train ahead would stop was the end of the follower's
   braking curve from vL, run back over the track behind the end of authority.
   The train ahead brakes on the track ahead of its head. Where that rises more
