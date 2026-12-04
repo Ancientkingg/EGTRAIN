@@ -5,6 +5,7 @@
 #include "app/MainWindowSupport.h"
 #include "simulation/PassengerFlow.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
 #include "support/PassengerStep.h"
@@ -133,6 +134,9 @@ private slots:
 	void summaryCsvHasPassengerLoadColumns();
 	/// Checks per-train and network dwell totals in the summary CSV.
 	void summaryCsvIncludesDwellControlColumnsOnlyWhenRequested();
+	void turnaroundDelayAndColumnsOnlyForFormedTrains();
+	/// Dormant standby trains do not contribute rows or make network totals unavailable.
+	void keepsDormantTrainsOutOfResults();
 	void capsTimetableRows();
 	void copiesStopLists();
 	void clampsStationCount();
@@ -622,6 +626,98 @@ void TestRunResults::summaryCsvIncludesDwellControlColumnsOnlyWhenRequested() {
 	QVERIFY(withColumns.find(",25,0\r\n") != std::string::npos);
 	QVERIFY(withColumns.find(",0,40\r\n") != std::string::npos);
 	QVERIFY(withColumns.find(",25,40\r\n") != std::string::npos);
+}
+
+// A train formed by a rolling stock connection owes to its turnaround how much later than planned it was ready, but no more than it
+// left late; the summary has the columns of the connections only when a connection formed a train.
+void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
+	QCOMPARE(turnaroundDelaySeconds(978.0, 800.0, 979.0), 178.0);
+	QCOMPARE(turnaroundDelaySeconds(978.0, 800.0, 900.0), 100.0);
+	QCOMPARE(turnaroundDelaySeconds(751.0, 800.0, 801.0), 0.0);
+	QCOMPARE(turnaroundDelaySeconds(-1.0, 800.0, 801.0), 0.0);
+	auto arriving = makeTimetableTrain("TA-1", {"A", "B"});
+	auto formed = makeTimetableTrain("TB-1", {"B", "A"});
+	formed->formedFrom = "TA-1";
+	formed->formedFromTrains = {"TA-1"};
+	formed->departureNotBefore = 978.0;
+	formed->ScheduledDepartures[0] = 800.0;
+	formed->StationDepartures[0] = 979.0;
+	const RunResults plain = buildRunResults({arriving.get()}, 1.0);
+	QVERIFY(!hasFormedTrains(plain));
+	QVERIFY(buildRunSummaryCsv(plain).find("Formed from") == std::string::npos);
+	const RunResults results = buildRunResults({arriving.get(), formed.get()}, 1.0);
+	QVERIFY(hasFormedTrains(results));
+	QCOMPARE(results.trains[1].formedFromTrainId, "TA-1");
+	QVERIFY(results.trains[1].turnaroundReadySeconds.available);
+	QCOMPARE(results.trains[1].turnaroundReadySeconds.value, 978.0);
+	QCOMPARE(results.trains[1].turnaroundDelaySeconds, 178.0);
+	QVERIFY(!results.trains[0].turnaroundReadySeconds.available);
+	const std::string csv = buildRunSummaryCsv(results);
+	QVERIFY2(csv.find(",Formed from,Turnaround delay[s]\r\n") != std::string::npos, csv.c_str());
+	QVERIFY2(csv.find(",TA-1,178\r\n") != std::string::npos, csv.c_str());
+	QCOMPARE(results.trains[1].formedFromTrainIds, (std::vector<std::string>{"TA-1"}));
+	QVERIFY(results.trains[1].readyAfterTrainId.empty());
+
+	// A join of TA and TC, which arrives later: both trains in order, and TC set the ready time.
+	auto later = makeTimetableTrain("TC-1", {"A", "B"});
+	arriving->StationArrivals[1] = 558.0;
+	later->StationArrivals[1] = 678.0;
+	formed->formedFrom = "TA-1, TC-1";
+	formed->formedFromTrains = {"TA-1", "TC-1"};
+	const RunResults joined = buildRunResults({arriving.get(), later.get(), formed.get()}, 1.0);
+	QCOMPARE(joined.trains[2].formedFromTrainIds, (std::vector<std::string>{"TA-1", "TC-1"}));
+	QCOMPARE(joined.trains[2].readyAfterTrainId, "TC-1");
+	QVERIFY2(buildRunSummaryCsv(joined).find(",\"TA-1, TC-1\",178\r\n") != std::string::npos, buildRunSummaryCsv(joined).c_str());
+
+	// A join that was never done, as when the run ends before TC arrives, has no ready time and no train that set it.
+	later->StationArrivals[1] = -1.0;
+	formed->departureNotBefore = -1.0;
+	const RunResults unfinished = buildRunResults({arriving.get(), later.get(), formed.get()}, 1.0);
+	QVERIFY(unfinished.trains[2].readyAfterTrainId.empty());
+
+	// A service id may hold ", ": the trains come from the train itself, not from the text.
+	auto named = makeTimetableTrain("T, A-1", {"A", "B"});
+	named->StationArrivals[1] = 558.0;
+	formed->formedFrom = "T, A-1";
+	formed->formedFromTrains = {"T, A-1"};
+	formed->departureNotBefore = 978.0;
+	const RunResults comma = buildRunResults({named.get(), formed.get()}, 1.0);
+	QCOMPARE(comma.trains[1].formedFromTrainIds, (std::vector<std::string>{"T, A-1"}));
+}
+
+/// A standby train is absent until a short turn forms it, including its timetable and network totals.
+void TestRunResults::keepsDormantTrainsOutOfResults() {
+	auto ran = makeTrain("ran", 2, 5, 1.0, 2.0, 3.0, 4.0);
+	auto standby = makeTimetableTrain("standby", {"B", "A"});
+	standby->standby = true;
+	standby->ScheduledDepartures[0] = 100.0;
+	standby->ScheduledArrivals[1] = 200.0;
+	const RunResults plain = buildRunResults({ran.get()}, 1.0);
+	const RunResults results = buildRunResults({nullptr, ran.get(), standby.get()}, 1.0);
+	QCOMPARE(results.trains.size(), std::size_t(1));
+	QCOMPARE(results.trains[0].trainId, "ran");
+	QVERIFY(results.networkStartSeconds.available);
+	QVERIFY(results.networkEndSeconds.available);
+	QVERIFY(results.networkTravelSeconds.available);
+	QVERIFY(results.energyConsumedKWh.available);
+	QCOMPARE(buildRunSummaryCsv(results), buildRunSummaryCsv(plain));
+	QVERIFY(buildTimetableResults({standby.get()}).empty());
+	QVERIFY(buildRunResults({standby.get()}, 1.0).trains.empty());
+
+	// Once a short turn has formed it, it is an ordinary formed train.
+	standby->formedIn = 0;
+	standby->formedFrom = "TA-1";
+	standby->formedFromTrains = {"TA-1"};
+	const auto rows = buildTimetableResults({standby.get()});
+	QCOMPARE(rows.size(), std::size_t(2));
+	QCOMPARE(rows[0].trainId, "standby");
+	QCOMPARE(rows[1].stationId, "A");
+	const RunResults started = buildRunResults({ran.get(), standby.get()}, 1.0);
+	QCOMPARE(started.trains.size(), std::size_t(2));
+	QVERIFY(!started.trains[0].standby);
+	QVERIFY(started.trains[1].standby);
+	QCOMPARE(started.trains[1].formedFromTrainId, "TA-1");
+	QCOMPARE(started.trains[1].firstJourneyIndex, 1);
 }
 
 void TestRunResults::capsTimetableRows() {

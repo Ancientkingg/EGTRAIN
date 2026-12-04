@@ -1,6 +1,7 @@
 #include "editors/ServicePanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "scene/RollingStockConnections.h"
 #include "scene/SceneIds.h"
 #include "scene/SceneReferences.h"
 #include "scene/SectionInventory.h"
@@ -94,6 +95,63 @@ void addRouteChoice(QComboBox* combo, const SceneModel& model, const SceneRoute&
 	combo->setItemData(combo->count() - 1, tip, Qt::ToolTipRole);
 }
 
+/// Service ids in part order, omitting this service when listing its join partners.
+QString componentServices(const std::vector<SceneServiceOccurrence>& occurrences, const std::string& omit = {}) {
+	QStringList ids;
+	for (const auto& occurrence : occurrences) {
+		if (occurrence.serviceId != omit)
+			ids << QString::fromStdString(occurrence.serviceId);
+	}
+	return ids.join(", ");
+}
+
+/// The component summaries of a service, keeping ordinary turnaround text unchanged.
+QString rollingStockText(const SceneModel& model, const SceneService& service) {
+	QStringList lines;
+	const auto links = sceneRollingStockLinks(model, model.settings.hasDuration ? model.settings.durationSeconds : 0.0);
+	const auto components = sceneRollingStockComponents(model, links);
+	std::vector<bool> described(model.rollingStockConnections.size(), false);
+	for (const auto& component : components) {
+		const auto& connection = model.rollingStockConnections[links[component.links.front()].connection];
+		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(component.seconds);
+		const auto includes = [&service](const std::vector<SceneServiceOccurrence>& occurrences) {
+			return std::any_of(occurrences.begin(), occurrences.end(), [&service](const SceneServiceOccurrence& occurrence) {
+				return occurrence.serviceId == service.id;
+			});
+		};
+		using Kind = SceneRollingStockComponent::Kind;
+		if (includes(component.arriving)) {
+			if (component.kind == Kind::Split)
+				lines << "Splits into " + componentServices(component.leaving) + where;
+			else if (component.kind == Kind::Join)
+				lines << "Joins with " + componentServices(component.arriving, service.id) + " as " + componentServices(component.leaving) + where;
+			else
+				lines << "Continues as " + componentServices(component.leaving) + where;
+		}
+		if (includes(component.leaving)) {
+			const QString action = component.kind == Kind::Split ? QStringLiteral("Split from ")
+				: component.kind == Kind::Join					 ? QStringLiteral("Joined from ")
+																 : QStringLiteral("Formed from ");
+			lines << action + componentServices(component.arriving) + where;
+		}
+		for (const std::size_t link : component.links)
+			described[links[link].connection] = true;
+	}
+	// Connections with unresolved services or occurrences remain visible for correction.
+	for (std::size_t index = 0; index < model.rollingStockConnections.size(); ++index) {
+		if (described[index])
+			continue;
+		const auto& connection = model.rollingStockConnections[index];
+		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(sceneConnectionTurnaroundSeconds(model, connection));
+		if (connection.fromServiceId == service.id)
+			lines << "Continues as " + QString::fromStdString(connection.toServiceId) + where;
+		if (connection.toServiceId == service.id)
+			lines << "Formed from " + QString::fromStdString(connection.fromServiceId) + where;
+	}
+	lines.removeDuplicates();
+	return lines.isEmpty() ? QStringLiteral("Runs on its own") : lines.join(QLatin1Char('\n'));
+}
+
 } // namespace
 
 ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
@@ -157,6 +215,9 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_routeCombo->setObjectName("serviceRouteCombo");
 	form->addRow("Route", m_routeCombo);
 
+	m_standbyCheck = new QCheckBox("Standby: runs only as the return of a short turn", detailPane);
+	m_standbyCheck->setObjectName("serviceStandbyCheck");
+	form->addRow(m_standbyCheck);
 	m_hasEntryTimeCheck = new QCheckBox("Entry time (s)", detailPane);
 	m_hasEntryTimeCheck->setObjectName("serviceHasEntryTimeCheck");
 	m_entryTimeSecondsEdit = exactNumberEdit("serviceEntryTimeSecondsEdit", detailPane);
@@ -198,6 +259,13 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_operatingCodeStepEdit->setValidator(
 		new QIntValidator(-std::numeric_limits<int>::max(), std::numeric_limits<int>::max(), m_operatingCodeStepEdit));
 	form->addRow(m_hasOperatingCodeStepCheck, m_operatingCodeStepEdit);
+	m_rollingStockLabel = new QLabel(detailPane);
+	m_rollingStockLabel->setObjectName("serviceRollingStockLabel");
+	m_rollingStockLabel->setTextFormat(Qt::PlainText);
+	m_rollingStockLabel->setWordWrap(true);
+	m_rollingStockLabel->setToolTip("The trains of the services that this train continues as or is formed from. Edit them on the "
+									"Connections tab");
+	form->addRow("Rolling stock", m_rollingStockLabel);
 
 	// the fields are tall, so let them scroll instead of overflowing the dock and overlapping the tab bar
 	QScrollArea* detailScroll = new QScrollArea(this);
@@ -251,6 +319,7 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_colorButton, &ColorChoiceButton::colorChanged, this, &ServicePanel::commitVisualizationColor);
 	connect(m_compositionCombo, &QComboBox::currentTextChanged, this, &ServicePanel::commitComposition);
 	connect(m_routeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::commitRoute);
+	connect(m_standbyCheck, &QCheckBox::toggled, this, &ServicePanel::commitStandby);
 	connect(m_hasEntryTimeCheck, &QCheckBox::toggled, this, &ServicePanel::commitHasEntryTime);
 	connect(m_entryTimeSecondsEdit, &QAbstractSpinBox::editingFinished, this, &ServicePanel::commitEntryTimeSeconds);
 	connect(m_hasRepeatCheck, &QCheckBox::toggled, this, &ServicePanel::commitHasRepeat);
@@ -296,6 +365,14 @@ void ServicePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	}
 	if (kinds.testFlag(SceneDocument::CaseSettings))
 		refreshOccurrencePreview();
+	// The Connections tab edits the connections as services, and the case settings hold their default turnaround.
+	if (kinds & (SceneDocument::CaseSettings | SceneDocument::Services))
+		refreshRollingStock();
+}
+
+void ServicePanel::refreshRollingStock() {
+	const SceneService* service = hasScene() ? selectedService() : nullptr;
+	m_rollingStockLabel->setText(service ? rollingStockText(m_document->model(), *service) : QString());
 }
 
 const SceneService* ServicePanel::selectedService() const {
@@ -425,6 +502,11 @@ void ServicePanel::updateDetail() {
 		m_routeCombo->setEnabled(editorAvailable);
 	}
 
+	{
+		const QSignalBlocker blocker(m_standbyCheck);
+		m_standbyCheck->setChecked(service && service->standby);
+		m_standbyCheck->setEnabled(editorAvailable);
+	}
 	const bool hasEntryTime = service && service->hasEntryTime;
 	{
 		const QSignalBlocker blocker(m_hasEntryTimeCheck);
@@ -492,6 +574,7 @@ void ServicePanel::updateDetail() {
 		m_operatingCodeStepEdit->setText(QString::number(step == 0 ? 1 : step));
 		m_operatingCodeStepEdit->setEnabled(editorAvailable && hasRepeat && hasOperatingCodeStep);
 	}
+	refreshRollingStock();
 
 	m_duplicateButton->setEnabled(editorAvailable);
 	m_deleteButton->setEnabled(editorAvailable);
@@ -765,6 +848,13 @@ void ServicePanel::commitRoute(int index) {
 	refreshOccurrencePreview();
 	emit selectedServiceChanged(QString::fromStdString(selected->id));
 	emit changed();
+}
+
+void ServicePanel::commitStandby(bool checked) {
+	const SceneService* selected = selectedService();
+	if (!selected || checked == selected->standby)
+		return;
+	editSelectedService("Change service standby", [checked](SceneService& service) { service.standby = checked; });
 }
 
 void ServicePanel::commitHasEntryTime(bool checked) {

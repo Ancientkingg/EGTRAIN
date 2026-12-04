@@ -69,7 +69,7 @@ std::string arrayText(const std::vector<Element>& elements, Used used) {
 
 Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 	const auto& [tracks, links, stationArray, trackCount, linkCount, stationCount, sections, blockCount, detectionSections, infraEvents,
-		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, boundaries, routes,
+		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, wayOut, boundaries, routes,
 		routeCount,
 		sectionIdNumbers, routeSectionNumbers] = infrastructure;
 	return {{"infra.blockSets", arrayText(tracks, [](const BlockSet& track) { return !track.sceneTrackId.empty() || !track.N.empty(); })},
@@ -93,6 +93,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 		{"infra.singleTrackZonesDerived", std::to_string(zonesDerived)},
 		{"infra.singleTrackClosures", std::to_string(closures.size())},
 		{"infra.singleTrackKeptOut", std::to_string(keptOut.size())},
+		{"infra.singleTrackWayOutTrains", std::to_string(wayOut.size())},
 		{"infra.stationBoundaries", std::to_string(boundaries.size())},
 		{"infra.routes", std::to_string(routes.size())},
 		{"infra.numRoutes", std::to_string(routeCount)},
@@ -101,8 +102,8 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
-		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
+	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
 		egtrainTime, romaTime, infrastructure] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
 	(void)stopCalls;		 // The same for the counts of the calls at stops.
@@ -120,6 +121,7 @@ Description describe(const SimulationRun& run) {
 		{"nextMeasure", std::to_string(nextMeasure)},
 		{"appliedMeasures", std::to_string(appliedMeasures.size())},
 		{"breakdownRunEnds", std::to_string(breakdownRunEnds.size())},
+		{"handovers", std::to_string(handovers.size())},
 		{"vcMsgTimestep", std::to_string(vcTimesteps.size())},
 		{"vcMsgTrain", std::to_string(vcTrains.size())},
 		{"vcMsgText", std::to_string(vcTexts.size())},
@@ -127,6 +129,7 @@ Description describe(const SimulationRun& run) {
 		{"numPlatforms", std::to_string(numPlatforms)},
 		{"passengers", std::to_string(passengers.size())},
 		{"numPassengers", std::to_string(numPassengers)},
+		{"passengerNames", std::to_string(passengerNames.seed()) + "/" + passengerNames.of("p")},
 		{"passengerIndex", std::to_string(passengerIndex.covers(passengers))},
 		{"platformIndex", std::to_string(platformIndex.covers(platforms))},
 		{"passengerFlow", std::to_string(passengerFlow.covers(passengers))},
@@ -138,6 +141,7 @@ Description describe(const SimulationRun& run) {
 		{"finalStation", statistics(finalStation)},
 		{"trains", std::to_string(trains.size()) + "/" + std::to_string(trains.capacity())},
 		{"numTrains", std::to_string(numTrains)},
+		{"trainIndex", std::to_string(trainIndex.size())},
 		{"numberGenerator", draw},
 		{"signallingDelay", std::to_string(delay)},
 		{"compTimeEgtrain", std::to_string(egtrainTime)},
@@ -177,10 +181,10 @@ bool infrastructureIs(const SimulationRun& run, bool isNew) {
 }
 
 // True when the run is as a new run in every member that the builders do not fill. A prepared scene has its settings, infrastructure,
-// platforms, passengers, incidents, measures and seeded generator.
+// platforms, passengers, incidents, measures, rolling stock handovers and seeded generator.
 bool carriesNothingOver(const SimulationRun& run) {
-	const std::set<std::string> builderState = {"settings", "incidents", "measures", "platforms", "numPlatforms", "passengers", "numPassengers",
-		"passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "numberGenerator"};
+	const std::set<std::string> builderState = {"settings", "incidents", "measures", "handovers", "platforms", "numPlatforms", "passengers", "numPassengers",
+		"passengerNames", "passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "trainIndex", "numberGenerator"};
 	const std::vector<std::string> unchanged = membersOfNewRun(run);
 	for (const auto& [name, text] : describe(run))
 		if (!isInfrastructureMember(name) && builderState.count(name) == 0
@@ -191,8 +195,8 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
-		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
+	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
 		infrastructure] = run;
 	(void)passengerJourneys;
 	stopCalls.at(0, 0).boarded = 1;
@@ -210,6 +214,7 @@ void fill(SimulationRun& run) {
 	nextMeasure = 1;
 	appliedMeasures.emplace_back();
 	breakdownRunEnds.emplace_back(0, 0);
+	handovers.emplace_back();
 	vcTimesteps.push_back(7);
 	vcTrains.push_back("T1-1");
 	vcTexts.push_back("Train is now decoupled");
@@ -217,6 +222,8 @@ void fill(SimulationRun& run) {
 	numPlatforms = 1;
 	passengers.emplace_back();
 	numPassengers = 1;
+	passengerNames = PassengerNames(5);
+	passengerNames.give("p", "Ann de Wit");
 	passengerIndex.build(passengers);
 	platformIndex.build(platforms);
 	passengerFlow.build(passengers);
@@ -229,6 +236,7 @@ void fill(SimulationRun& run) {
 	}
 	trains.resize(2);
 	numTrains = 2;
+	trainIndex.emplace("T1", 0);
 	generator.getUniformFloat();
 	delay = 2;
 	egtrainTime = 1.5;
@@ -256,6 +264,7 @@ void fill(SimulationRun& run) {
 	infrastructure.singleTrackZonesDerived = true;
 	infrastructure.singleTrackClosures.push_back(0);
 	infrastructure.singleTrackKeptOut.push_back(1);
+	infrastructure.singleTrackWayOutTrains.push_back({0});
 	infrastructure.stationBoundaries.emplace_back(&infrastructure.sections[0], false, nullptr);
 	infrastructure.routes.resize(1);
 	infrastructure.numRoutes = 1;
@@ -489,6 +498,8 @@ private slots:
 	void paimpolTrainsCrossOnSingleTrack();
 	void paimpolNarrowRestrictionsCrossOnSingleTrack();
 	void paimpolLongDwellsTwiceCrossOnSingleTrack();
+	void paimpolMovingBlockCrossesOnSingleTrack_data();
+	void paimpolMovingBlockCrossesOnSingleTrack();
 	void trainStartingAtStopBlocksPointsUnderIt_data();
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
@@ -502,6 +513,9 @@ private slots:
 	void speedRestrictionHoldsFromHeadToTail();
 	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
 	void lowestSpeedRestrictionIsRecorded();
+	void callStandsStationMinimumDwell();
+	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
+	void dwellControlKeepsStationMinimumDwell();
 
 private:
 	SceneModel m_line;
@@ -965,6 +979,8 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QVERIFY(written.count("TrainTrajectories/Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/Pos&Neg_Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/BlockingTimes.txt") == 1);
+	for (const char* const name : {"MacroEvents.csv", "MacroProcesses.csv", "MacroProcessesOverview.csv"})
+		QVERIFY(written.count(std::string("TrainTrajectories/") + name) == 1);
 	QVERIFY(written.count("PassengerStatus/JourneyDelays.txt") == 1);
 	for (const auto& [name, content] : written) {
 		const auto found = reference.files.find(name);
@@ -1124,15 +1140,44 @@ void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
 }
 
-// The first two runs of the eight Paimpol services, with the passenger dwell coefficients beta2 and beta5 ten times their
-// defaults, so that the all-stops trains dwell long. Trains of one direction wait at a loop for the next zone while more trains
+// The first two runs of the eight Paimpol services, with 18.23 s per boarding and 22.24 s per alighting passenger and no
+// crowding terms, so that the all-stops trains dwell long. Trains of one direction wait at a loop for the next zone while more trains
 // of that direction come up behind them, and the trains that are due when the line ahead of them is full wait to enter. All
 // sixteen trains reach the end of their routes. Before, trains of both directions stood in the zones on either side of
 // Pontrieaux, behind the trains that waited on its loop and main track, from about 15000 s to the end of the run.
 void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
 	scene.settings.durationSeconds = 30000.0;
-	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.564, 4.838, 22.24, 0.04, 0.562};
+	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
+	SceneRunSelection twoRuns;
+	for (const SceneService& service : scene.services) {
+		twoRuns.insert({service.id, 1});
+		twoRuns.insert({service.id, 2});
+	}
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, twoRuns, 30000);
+	if (run == nullptr || run->numTrains != 16)
+		QFAIL("the run is not built");
+	for (const Regional& train : run->trains)
+		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
+}
+
+void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack_data() {
+	QTest::addColumn<int>("level");
+	QTest::newRow("level 3") << 3;
+	QTest::newRow("level 4") << 4;
+}
+
+// The runs of paimpolLongDwellsTwiceCrossOnSingleTrack at levels 3 and 4. All sixteen trains reach the end of their routes. Before,
+// a train that waited at Guingamp on the second platform, in front of the single-track zone, reported its front the safety margin
+// ahead, which locked the switch to the main track. The train that held the zone stopped at that switch, and both stood there
+// from about 19500 s to the end of the run.
+void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack() {
+	QFETCH(int, level);
+	SceneModel scene = m_passengers;
+	scene.settings.durationSeconds = 30000.0;
+	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
+	for (SceneSignallingArea& area : scene.signallingAreas)
+		area.level = level;
 	SceneRunSelection twoRuns;
 	for (const SceneService& service : scene.services) {
 		twoRuns.insert({service.id, 1});
@@ -1307,6 +1352,80 @@ void TestSimulationRun::entryWaitsForTrainThatCannotStop() {
 	else
 		QCOMPARE_GT(train.earliestActiveTrajectoryIndex, static_cast<int>(due));
 	QCOMPARE_EQ(firstOverlap(train, trainOf(*run, "T1-1"), steps), -1);
+}
+
+namespace {
+// The line with T1 standing at B for its dwell of 30 s and no planned departure, and with a minimum dwell of `minimum` seconds
+// at B for a crew change; 0 gives B no minimum dwell. Nobody boards or alights: the line has no passengers.
+SceneModel lineWithMinimumDwellAtB(const SceneModel& line, int minimum) {
+	SceneModel scene = line;
+	SceneStation& station = *std::find_if(scene.stations.begin(), scene.stations.end(),
+		[](const SceneStation& candidate) { return candidate.id == "B"; });
+	station.hasMinimumDwell = minimum > 0;
+	station.minimumDwellSeconds = minimum;
+	station.minimumDwellReason = "crew change";
+	SceneStop& stop = scene.services[0].stops[1];
+	stop.dwellSeconds = 30.0;
+	stop.hasPlannedDeparture = false;
+	return scene;
+}
+
+// The seconds that T1 stood at B.
+double standAtB(const SimulationRun& run) {
+	const Regional& train = trainOf(run, "T1-1");
+	return train.StationDepartures[1] - train.StationStandStarts[1];
+}
+} // namespace
+
+// A train that calls at a station with a minimum dwell of 300 s stands there at least 300 s, although its stop has a dwell of
+// 30 s and nobody boards or alights. Without the minimum it stands the 30 s of its stop.
+void TestSimulationRun::callStandsStationMinimumDwell() {
+	const std::unique_ptr<SimulationRun> plain = steppedRun(lineWithMinimumDwellAtB(m_line, 0), {{"T1", 1}}, 1500);
+	const std::unique_ptr<SimulationRun> run = steppedRun(lineWithMinimumDwellAtB(m_line, 300), {{"T1", 1}}, 1500);
+	if (plain == nullptr || run == nullptr)
+		QFAIL("the runs are not built");
+	QVERIFY2(trainOf(*run, "T1-1").StationDepartures[1] > 0.0, "T1 leaves B within the run");
+	QCOMPARE_LT(standAtB(*plain), 60.0);
+	QCOMPARE_GE(standAtB(*run), 300.0);
+	QCOMPARE_LT(standAtB(*run), 302.0);
+}
+
+// A train that passes the station without calling there is not affected: P1, T1 without its stop at B, reaches C at the same time
+// with and without the minimum dwell at B.
+void TestSimulationRun::passingTrainKeepsItsTimesAtStationWithMinimumDwell() {
+	const auto passing = [this](int minimum) {
+		SceneModel scene = lineWithMinimumDwellAtB(m_line, minimum);
+		SceneService service = scene.services[0];
+		service.id = service.operatingCode = "P1";
+		service.stops.erase(service.stops.begin() + 1);
+		scene.services.push_back(service);
+		return steppedRun(scene, {{"P1", 1}}, 1500);
+	};
+	const std::unique_ptr<SimulationRun> plain = passing(0);
+	const std::unique_ptr<SimulationRun> run = passing(300);
+	if (plain == nullptr || run == nullptr)
+		QFAIL("the runs are not built");
+	const Regional& passed = trainOf(*run, "P1-1");
+	QCOMPARE(passed.numStations, 2);
+	QVERIFY2(passed.StationArrivals[1] > 0.0, "P1 reaches C within the run");
+	QCOMPARE_EQ(passed.StationArrivals[1], trainOf(*plain, "P1-1").StationArrivals[1]);
+}
+
+// Dwell control does not shorten the dwell of a late train below the minimum dwell of the station: T1 arrives at B about 130 s
+// later than planned, beyond the late threshold of 60 s, and still stands 300 s.
+void TestSimulationRun::dwellControlKeepsStationMinimumDwell() {
+	SceneModel scene = lineWithMinimumDwellAtB(m_line, 300);
+	scene.settings.dwellControl = true;
+	SceneStop& stop = scene.services[0].stops[1];
+	stop.plannedArrivalSeconds = 200.0;
+	stop.hasPlannedDeparture = true;
+	stop.plannedDepartureSeconds = 230.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 1500);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	QVERIFY(run->settings.dwellControl);
+	QCOMPARE_GT(trainOf(*run, "T1-1").StationStandStarts[1] - stop.plannedArrivalSeconds, 60.0);
+	QCOMPARE_GE(standAtB(*run), 300.0);
 }
 
 QTEST_GUILESS_MAIN(TestSimulationRun)

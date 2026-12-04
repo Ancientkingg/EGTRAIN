@@ -533,6 +533,17 @@ static const FailureCase kFailureCases[] = {
 		 scene.stations[0].positionKm = std::numeric_limits<double>::quiet_NaN();
 	 },
 		"scene.station.position.invalid", "stations[0].position_km"},
+	{"station area that ends at its start", [](SceneModel& scene) {
+		 scene.stations[0].hasArea = true;
+		 scene.stations[0].areaStartKm = 0.5;
+		 scene.stations[0].areaEndKm = 0.5;
+	 },
+		"scene.station.area.invalid", "stations[0].area_start_km"},
+	{"non-finite station area", [](SceneModel& scene) {
+		 scene.stations[0].hasArea = true;
+		 scene.stations[0].areaEndKm = std::numeric_limits<double>::infinity();
+	 },
+		"scene.station.area.invalid", "stations[0].area_start_km"},
 	{"conflicting platform node", [](SceneModel& scene) {
 		 scene.stations[1].platforms[0].nodeIds = {"node-1"};
 	 },
@@ -570,14 +581,144 @@ static const FailureCase kFailureCases[] = {
 		 scene.passengers[0].journeys[0].legs[0].destinationStationId = "station-1";
 	 },
 		"scene.passenger.continuity"},
+	{"empty passenger name", [](SceneModel& scene) { scene.passengers[0].name = ""; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not be empty"},
+	{"tab in a passenger name", [](SceneModel& scene) { scene.passengers[0].name = "Marie\tLe Goff"; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not hold a tab or a line break"},
+	{"line break in a passenger name", [](SceneModel& scene) { scene.passengers[0].name = "Marie\nLe Goff"; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not hold a tab or a line break"},
+};
+
+// completeScene() with service-2, which leaves Destination at 800 s back to Origin on the reversed route-2, and the connection
+// turn-1 by which service-1 continues as service-2 at Destination.
+static SceneModel connectedScene() {
+	SceneModel scene = completeScene();
+	scene.routes.push_back({"route-2", {"block-2", "block-1"}, false, "", true});
+	SceneService back = scene.services[0];
+	back.id = "service-2";
+	back.route = "route-2";
+	back.stops[0].stationId = "station-2";
+	back.stops[0].platformId = "platform-2";
+	back.stops[0].plannedDepartureSeconds = 800.0;
+	back.stops[1].stationId = "station-1";
+	back.stops[1].platformId = "platform-1";
+	back.stops[1].plannedArrivalSeconds = 900.0;
+	scene.services.push_back(back);
+	scene.rollingStockConnections.push_back({"turn-1", "service-1", "service-2", "station-2"});
+	return scene;
+}
+
+/// connectedScene() with station-3 beyond station-2, where service-1 now ends and service-2 starts, and the short turn turn of
+/// service-1 at station-2, its stop in the middle, into service-2, which calls there too.
+static SceneModel shortTurnScene() {
+	SceneModel scene = connectedScene();
+	scene.rollingStockConnections.clear();
+	scene.nodes.push_back({"node-4", "track-1", 3.0, 0.0});
+	scene.arcs.push_back({"arc-3", "track-1", "node-3", "node-4", 0.0, 0.0, 40.0});
+	scene.blocks.push_back({"block-3", "track-1", 1.0});
+	scene.signallingAreas[0].endKm = 3.0;
+	SceneStation terminus;
+	terminus.id = "station-3";
+	terminus.platforms.push_back({"platform-3", {"node-4"}});
+	scene.stations.push_back(terminus);
+	scene.routes[0].blocks.push_back("block-3");
+	scene.routes[1].blocks.insert(scene.routes[1].blocks.begin(), "block-3");
+	SceneStop last = scene.services[0].stops.back();
+	last.stationId = "station-3";
+	last.platformId = "platform-3";
+	last.plannedArrivalSeconds = 300.0;
+	scene.services[0].stops[1].hasPlannedDeparture = true;
+	scene.services[0].stops[1].plannedDepartureSeconds = 220.0;
+	scene.services[0].stops.push_back(last);
+	SceneStop first = scene.services[1].stops.front();
+	first.stationId = "station-3";
+	first.platformId = "platform-3";
+	first.plannedDepartureSeconds = 700.0;
+	scene.services[1].stops.insert(scene.services[1].stops.begin(), first);
+	scene.trainUnits[0].physical.length_m = 50.0;
+	scene.scenarios[0].measures.push_back({"turn", MeasureType::ShortTurn, "service-1", true, 1, 150.0, "station-2", "service-2", 1});
+	return scene;
+}
+
+// A change to connectedScene() and the error that it gives.
+struct ConnectionFailure {
+	const char* name;
+	void (*change)(SceneModel&);
+	const char* code;
+	const char* path;
+};
+
+static const ConnectionFailure kConnectionFailures[] = {
+	{"nonpositive part without links", [](SceneModel& scene) { scene.rollingStockConnections[0].hasPart = true; scene.rollingStockConnections[0].occurrences = {0}; }, "scene.connection.part", "rolling_stock_connections[0].part"},
+
+	{"part on turnaround", [](SceneModel& scene) { scene.rollingStockConnections[0].hasPart = true; scene.rollingStockConnections[0].part = 1; }, "scene.connection.part", "rolling_stock_connections[0].part"},
+	{"negative split time", [](SceneModel& scene) { scene.settings.defaultSplitSeconds = -1; }, "scene.split.invalid", "simulation_settings.default_split_seconds"},
+	{"split time above a day", [](SceneModel& scene) { scene.settings.defaultSplitSeconds = 86401; }, "scene.split.invalid", "simulation_settings.default_split_seconds"},
+	{"negative join time", [](SceneModel& scene) { scene.settings.defaultJoinSeconds = -1; }, "scene.join.invalid", "simulation_settings.default_join_seconds"},
+	{"join time above a day", [](SceneModel& scene) { scene.settings.defaultJoinSeconds = 86401; }, "scene.join.invalid", "simulation_settings.default_join_seconds"},
+
+	{"duplicate id", [](SceneModel& scene) { scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]); }, "scene.id.duplicate",
+		"rolling_stock_connections[1].id"},
+	{"unknown arriving service", [](SceneModel& scene) { scene.rollingStockConnections[0].fromServiceId = "service-x"; }, "scene.ref.unresolved",
+		"rolling_stock_connections[0].from_service"},
+	{"no leaving service", [](SceneModel& scene) { scene.rollingStockConnections[0].toServiceId.clear(); }, "scene.ref.unresolved",
+		"rolling_stock_connections[0].to_service"},
+	{"unknown station", [](SceneModel& scene) { scene.rollingStockConnections[0].stationId = "station-x"; }, "scene.ref.unresolved",
+		"rolling_stock_connections[0].station"},
+	{"station not the last stop", [](SceneModel& scene) { scene.rollingStockConnections[0].stationId = "station-1"; }, "scene.connection.station",
+		"rolling_stock_connections[0].station"},
+	{"other composition", [](SceneModel& scene) {
+		 scene.compositions.push_back({"composition-2", {"unit-1", "unit-1"}});
+		 scene.services[1].composition = "composition-2";
+	 },
+		"scene.connection.composition", "rolling_stock_connections[0].to_service"},
+	{"turnaround below 0", [](SceneModel& scene) {
+		 scene.rollingStockConnections[0].hasMinTurnaround = true;
+		 scene.rollingStockConnections[0].minTurnaroundSeconds = -1;
+	 },
+		"scene.connection.turnaround", "rolling_stock_connections[0].min_turnaround_seconds"},
+	{"occurrence 0", [](SceneModel& scene) { scene.rollingStockConnections[0].occurrences = {0}; }, "scene.occurrence.invalid", "rolling_stock_connections[0].occurrences[0]"},
+	{"occurrence that the arriving service does not have", [](SceneModel& scene) { scene.rollingStockConnections[0].occurrences = {2}; }, "scene.occurrence.invalid", "rolling_stock_connections[0].occurrences[0]"},
+	{"offset past the leaving service", [](SceneModel& scene) {
+		 scene.rollingStockConnections[0].occurrences = {1};
+		 scene.rollingStockConnections[0].occurrenceOffset = 1;
+	 },
+		"scene.occurrence.invalid", "rolling_stock_connections[0].occurrences[0]"},
+	{"same occurrence of one service", [](SceneModel& scene) { scene.rollingStockConnections[0].toServiceId = "service-1"; }, "scene.connection.self", "rolling_stock_connections[0].occurrence_offset"},
+	{"two successors", [](SceneModel& scene) {
+		 scene.services.push_back(scene.services[1]);
+		 scene.services.back().id = "service-3";
+		 scene.rollingStockConnections.push_back({"turn-2", "service-1", "service-3", "station-2"});
+	 },
+		"scene.connection.successor", "rolling_stock_connections[1]"},
+	{"two predecessors", [](SceneModel& scene) {
+		 scene.services.push_back(scene.services[0]);
+		 scene.services.back().id = "service-3";
+		 scene.rollingStockConnections.push_back({"turn-2", "service-3", "service-2", "station-2"});
+	 },
+		"scene.connection.predecessor", "rolling_stock_connections[1]"},
+	{"cycle", [](SceneModel& scene) { scene.rollingStockConnections.push_back({"turn-2", "service-2", "service-1", "station-1"}); }, "scene.connection.cycle", "rolling_stock_connections"},
+	{"default turnaround above a day", [](SceneModel& scene) { scene.settings.defaultTurnaroundSeconds = kMaxTurnaroundSeconds + 1; }, "scene.turnaround.invalid", "simulation_settings.default_turnaround_seconds"},
 };
 
 class TestSceneValidator : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Standby starts at the turn, is referenced by a short turn and cannot take fixed connections or passenger legs.
+	void standbyServicesValidate();
+	/// Provides split/join error mutations with their diagnostic paths.
+	void splitJoinErrors_data();
+	/// Rejects invalid parts, shapes, compositions and branching cycles.
+	void splitJoinErrors();
+	/// Checks ordered composition concatenation, identical units, warnings and shared times.
+	void splitJoinCompositionsAndOrder();
 	void completeSceneValidates();
 	void measuresValidate();
+	void shortTurnsValidate();
+	void shortTurnErrors_data();
+	void shortTurnErrors();
+	void rollingStockConnectionsValidate();
+	void rollingStockConnectionErrors_data();
+	void rollingStockConnectionErrors();
+	void rollingStockConnectionWarnings();
 	void runnableValidationNeedsTrains();
 	void acceptsValidServiceColour_data();
 	void acceptsValidServiceColour();
@@ -589,6 +730,8 @@ private slots:
 	void looksUpServiceColour();
 	void ordersTimetableEvents();
 	void keepsShortDwellWindowAdvisory();
+	void checksStationMinimumDwell();
+	void warnsWhenPlannedStopIsShorterThanStationMinimum();
 	void rejectsInvalidTimes_data();
 	void rejectsInvalidTimes();
 	void ignoresNegativeOffRouteContext();
@@ -612,6 +755,8 @@ private slots:
 	void warnsAboutDemandWithoutService();
 	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
+	/// The kind of safety margin is one of its three keys, and its time gap and delay are from 0 to 60 s.
+	void validatesSafetyMargin();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -775,12 +920,146 @@ private slots:
 	void validatesSpeedRestriction();
 };
 
+/// A split with distinct units, or its mirror join, at station-2.
+static SceneModel splitJoinScene(bool join) {
+	SceneModel scene = connectedScene();
+	SceneTrainUnit second = scene.trainUnits[0];
+	second.id = "unit-2";
+	scene.trainUnits.push_back(second);
+	scene.compositions.push_back({"rear", {"unit-2"}});
+	scene.compositions.push_back({"whole", {"unit-1", "unit-2"}});
+	SceneService rear = scene.services[join ? 0 : 1];
+	rear.id = "service-3";
+	rear.composition = "rear";
+	scene.services.push_back(rear);
+	scene.services[join ? 1 : 0].composition = "whole";
+	scene.rollingStockConnections.push_back({"part-2", join ? "service-3" : "service-1", join ? "service-2" : "service-3", "station-2"});
+	for (std::size_t index = 0; index < scene.rollingStockConnections.size(); ++index) {
+		auto& connection = scene.rollingStockConnections[index];
+		connection.hasPart = true;
+		connection.part = static_cast<int>(index + 1);
+	}
+	return scene;
+}
+
+/// Component errors identify the connection field that needs repair.
+static const ConnectionFailure kPartFailures[] = {
+	{"same leaving train twice", [](SceneModel& scene) {
+		 scene.compositions.back().units = {"unit-1", "unit-1", "unit-2"};
+		 scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]);
+		 scene.rollingStockConnections.back().id = "duplicate";
+		 scene.rollingStockConnections.back().part = 2;
+		 scene.rollingStockConnections[1].part = 3;
+	 },
+		"scene.connection.part", "rolling_stock_connections[1].part"},
+
+	{"missing part", [](SceneModel& scene) { scene.rollingStockConnections[1].hasPart = false; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"zero part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 0; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"negative part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = -1; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"duplicate part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 1; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"gap in parts", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 3; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"many to many", [](SceneModel& scene) { scene.rollingStockConnections.push_back({"extra", "service-3", "service-2", "station-2"}); }, "scene.connection.shape", "rolling_stock_connections"},
+	{"wrong rear units", [](SceneModel& scene) { scene.services[2].composition = scene.services[1].composition; }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"reversed part order", [](SceneModel& scene) { scene.rollingStockConnections[0].part = 2; scene.rollingStockConnections[1].part = 1; }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"missing units", [](SceneModel& scene) { scene.compositions.back().units.push_back("unit-1"); }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"cycle through split", [](SceneModel& scene) { scene.rollingStockConnections.push_back({"back", "service-2", "service-1", "station-1"}); }, "scene.connection.cycle", "rolling_stock_connections"},
+};
+
+void TestSceneValidator::splitJoinErrors_data() {
+	QTest::addColumn<int>("index");
+	for (int index = 0; index < static_cast<int>(std::size(kPartFailures)); ++index)
+		QTest::newRow(kPartFailures[index].name) << index;
+}
+
+void TestSceneValidator::splitJoinErrors() {
+	QFETCH(int, index);
+	SceneModel scene = splitJoinScene(false);
+	const auto& failure = kPartFailures[index];
+	failure.change(scene);
+	QVERIFY2(hasCodeAndPath(validateScene(scene), failure.code, failure.path), failure.name);
+}
+
+void TestSceneValidator::splitJoinCompositionsAndOrder() {
+	SceneModel mixed = splitJoinScene(false);
+	for (auto& service : mixed.services) {
+		service.hasRepeat = true;
+		service.hasRepeatCount = true;
+		service.repeatCount = 2;
+		service.headwaySeconds = 1000;
+	}
+	mixed.rollingStockConnections[1].occurrences = {2};
+	QVERIFY(hasCodeAndPath(validateScene(mixed), "scene.connection.composition", "rolling_stock_connections[0].to_service"));
+
+	for (const bool join : {false, true}) {
+		SceneModel scene = splitJoinScene(join);
+		QVERIFY2(validateRunnableScene(scene).empty(), "front-first parts concatenate to the whole train");
+		// Identical units still need explicit part positions and remain valid.
+		scene.compositions.back().units = {"unit-1", "unit-1"};
+		scene.services[2].composition = scene.services[join ? 0 : 1].composition;
+		QVERIFY2(validateRunnableScene(scene).empty(), "[U, U] splits into [U] and [U], and joins back");
+		scene.services[2].composition = "rear";
+		const auto wrong = validateScene(scene);
+		QVERIFY(hasCodeAndPath(wrong, "scene.connection.composition", join ? "rolling_stock_connections[1].from_service" : "rolling_stock_connections[1].to_service"));
+		scene = splitJoinScene(join);
+		if (join) {
+			scene.services[2].stops.back().plannedArrivalSeconds = scene.services[0].stops.back().plannedArrivalSeconds - 1;
+		} else {
+			scene.services[2].stops.front().plannedDepartureSeconds = scene.services[1].stops.front().plannedDepartureSeconds - 1;
+		}
+		const auto diagnostics = validateScene(scene);
+		const char* const code = join ? "scene.connection.join_order" : "scene.connection.split_order";
+		QVERIFY(hasCodeAndSeverity(diagnostics, code, SceneSeverity::Warning));
+		const auto* orderWarning = findCode(diagnostics, code);
+		if (orderWarning == nullptr)
+			QFAIL("The planned order warning is missing");
+		QCOMPARE(orderWarning->path, std::string("rolling_stock_connections[1].part"));
+		QVERIFY(!hasErrors(diagnostics));
+		scene = splitJoinScene(join);
+		scene.rollingStockConnections[1].hasMinTurnaround = true;
+		scene.rollingStockConnections[1].minTurnaroundSeconds = 700;
+		const auto shortDiagnostics = validateScene(scene);
+		const auto* shortWarning = findCode(shortDiagnostics, "scene.connection.turnaround.short");
+		if (shortWarning == nullptr)
+			QFAIL("The shared component time must warn on the first connection too");
+		QCOMPARE(shortWarning->path, std::string("rolling_stock_connections[0].min_turnaround_seconds"));
+		if (join) {
+			scene.services[2].stops.back().stationId = "station-1";
+			QVERIFY(hasCodeAndPath(validateScene(scene), "scene.connection.station", "rolling_stock_connections[1].station"));
+		}
+	}
+	SceneModel scene = connectedScene();
+	scene.services[1].composition = "other";
+	const auto diagnostics = validateScene(scene);
+	const auto found = std::find_if(diagnostics.begin(), diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.connection.composition";
+	});
+	QVERIFY(found != diagnostics.end());
+	QCOMPARE(found->message, std::string("The two services have different compositions, but one train runs both"));
+	scene = connectedScene();
+	scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]);
+	scene.rollingStockConnections.back().id = "duplicate";
+	for (const auto& diagnostic : validateScene(scene)) {
+		if (diagnostic.code == "scene.connection.successor")
+			QCOMPARE(diagnostic.suggestedFix, std::string("Name the occurrences of the connections so that each train continues once"));
+		if (diagnostic.code == "scene.connection.predecessor")
+			QCOMPARE(diagnostic.suggestedFix, std::string("Name the occurrences of the connections so that each train is formed once"));
+	}
+}
+
 void TestSceneValidator::completeSceneValidates() {
 	const SceneModel clean = completeScene();
 	QVERIFY2(!hasCode(validateScene(clean), "scene.topology.tracks.none"),
 		"semantic validation does not reject complete topology");
 	QVERIFY2(validateScene(clean).empty(), "complete scene passes semantic validation");
 	QVERIFY2(validateRunnableScene(clean).empty(), "complete scene passes runnable validation");
+	SceneModel named = clean;
+	named.passengers[0].name = "Marie Le Goff";
+	QVERIFY2(validateRunnableScene(named).empty(), "a passenger name passes runnable validation");
+	SceneModel withArea = clean;
+	withArea.stations[0].hasArea = true;
+	withArea.stations[0].areaStartKm = -0.25;
+	withArea.stations[0].areaEndKm = 0.25;
+	QVERIFY2(validateRunnableScene(withArea).empty(), "a station area that starts before it ends passes runnable validation");
 }
 
 void TestSceneValidator::measuresValidate() {
@@ -788,6 +1067,143 @@ void TestSceneValidator::measuresValidate() {
 	scene.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", true, 1, 0.0, ""});
 	scene.scenarios[0].measures.push_back({"measure-2", MeasureType::CancelService, "service-1", false, 1, 150.0, "station-2"});
 	QVERIFY2(validateRunnableScene(scene).empty(), "a complete cancellation and one from a stop of the service are valid");
+}
+
+void TestSceneValidator::shortTurnsValidate() {
+	SceneModel scene = shortTurnScene();
+	QVERIFY2(validateRunnableScene(scene).empty(), "a return that calls at the station and runs on");
+	scene.scenarios[0].measures[0].hasTurnaroundSeconds = true;
+	scene.scenarios[0].measures[0].turnaroundSeconds = 0;
+	QVERIFY2(validateRunnableScene(scene).empty(), "a turnaround of 0 s");
+	scene.services[1].hasRepeat = true;
+	scene.services[1].headwaySeconds = 1800.0;
+	scene.scenarios[0].measures[0].returnOccurrence = 3;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.occurrence.invalid"));
+	QVERIFY2(!hasCode(validateRunnableScene(scene, {}, 6000.0), "scene.occurrence.invalid"), "the third occurrence within 6000 s");
+}
+
+void TestSceneValidator::shortTurnErrors_data() {
+	QTest::addColumn<int>("index");
+	QTest::addColumn<QString>("code");
+	QTest::addColumn<QString>("path");
+	const char* const measure = "scenarios[0].measures[0].";
+	QTest::newRow("no station") << 0 << "scene.ref.unresolved" << QString(measure) + "station";
+	QTest::newRow("station not a stop of the train") << 1 << "scene.measure.station" << QString(measure) + "station";
+	QTest::newRow("return does not call there") << 2 << "scene.measure.short_turn.return_station" << QString(measure) + "return_service";
+	QTest::newRow("return ends there") << 3 << "scene.measure.short_turn.return_station" << QString(measure) + "return_service";
+	QTest::newRow("unknown return") << 4 << "scene.ref.unresolved" << QString(measure) + "return_service";
+	QTest::newRow("return occurrence 0") << 5 << "scene.occurrence.invalid" << QString(measure) + "return_occurrence";
+	QTest::newRow("return occurrence missing") << 6 << "scene.occurrence.invalid" << QString(measure) + "return_occurrence";
+	QTest::newRow("every occurrence") << 7 << "scene.occurrence.invalid" << QString(measure) + "occurrence";
+	QTest::newRow("turnaround too long") << 8 << "scene.measure.short_turn.turnaround" << QString(measure) + "turnaround_seconds";
+	QTest::newRow("other composition") << 9 << "scene.measure.short_turn.composition" << QString(measure) + "return_service";
+	QTest::newRow("same train") << 10 << "scene.measure.short_turn.self" << QString(measure) + "return_occurrence";
+}
+
+void TestSceneValidator::shortTurnErrors() {
+	QFETCH(int, index);
+	QFETCH(QString, code);
+	QFETCH(QString, path);
+	SceneModel scene = shortTurnScene();
+	SceneMeasure& measure = scene.scenarios[0].measures[0];
+	switch (index) {
+		case 0:
+			measure.fromStationId.clear();
+			break;
+		case 1:
+			scene.services[0].stops.erase(scene.services[0].stops.begin() + 1);
+			break;
+		case 2:
+			scene.services[1].stops.erase(scene.services[1].stops.begin() + 1);
+			break;
+		case 3:
+			scene.services[1].stops.pop_back();
+			break;
+		case 4:
+			measure.returnServiceId = "unknown";
+			break;
+		case 5:
+			measure.returnOccurrence = 0;
+			break;
+		case 6:
+			measure.returnOccurrence = 2;
+			break;
+		case 7:
+			measure.hasOccurrence = false;
+			break;
+		case 8:
+			measure.hasTurnaroundSeconds = true;
+			measure.turnaroundSeconds = kMaxTurnaroundSeconds + 1;
+			break;
+		case 9:
+			scene.services[1].composition = "other";
+			break;
+		case 10:
+			measure.returnServiceId = measure.serviceId;
+			break;
+		default:
+			QFAIL("unknown row");
+	}
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QVERIFY2(std::any_of(diagnostics.begin(), diagnostics.end(),
+				 [&](const SceneDiagnostic& diagnostic) {
+					 return diagnostic.code == code.toStdString() && diagnostic.path == path.toStdString()
+						 && diagnostic.severity == SceneSeverity::Error;
+				 }),
+		qPrintable(code + " at " + path));
+}
+
+// A connection from the last stop of one service to the first stop of another of the same composition is valid, and so is one
+// that names an occurrence; an occurrence of a repeated service may continue as the next occurrence of the same service.
+void TestSceneValidator::rollingStockConnectionsValidate() {
+	SceneModel scene = connectedScene();
+	QVERIFY2(validateRunnableScene(scene).empty(), "a connection at the last stop of A and the first stop of B is valid");
+	scene.rollingStockConnections[0].hasMinTurnaround = true;
+	scene.rollingStockConnections[0].minTurnaroundSeconds = 0;
+	scene.rollingStockConnections[0].occurrences = {1};
+	QVERIFY2(validateRunnableScene(scene).empty(), "a connection that names an occurrence is valid");
+
+	SceneModel shuttle = completeScene();
+	shuttle.services[0].stops[1].stationId = "station-1";
+	shuttle.services[0].stops[1].platformId = "platform-1";
+	shuttle.services[0].hasRepeat = true;
+	shuttle.services[0].headwaySeconds = 1800.0;
+	shuttle.rollingStockConnections.push_back({"loop", "service-1", "service-1", "station-1", false, 0, {}, 1});
+	for (const SceneDiagnostic& diagnostic : validateScene(shuttle))
+		QVERIFY2(diagnostic.file != "services.json" || diagnostic.itemType != "rolling_stock_connection",
+			(diagnostic.code + " " + diagnostic.message).c_str());
+}
+
+void TestSceneValidator::rollingStockConnectionErrors_data() {
+	QTest::addColumn<int>("index");
+	for (int index = 0; index < static_cast<int>(std::size(kConnectionFailures)); ++index)
+		QTest::newRow(kConnectionFailures[index].name) << index;
+}
+
+void TestSceneValidator::rollingStockConnectionErrors() {
+	QFETCH(int, index);
+	const ConnectionFailure& failure = kConnectionFailures[index];
+	SceneModel scene = connectedScene();
+	failure.change(scene);
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	std::string found;
+	for (const SceneDiagnostic& diagnostic : diagnostics)
+		found += "\n" + diagnostic.code + " at " + diagnostic.path;
+	QVERIFY2(hasCodeAndPath(diagnostics, failure.code, failure.path), (std::string("expected ") + failure.code + " at " + failure.path + found).c_str());
+}
+
+// A turnaround that ends after the planned departure, and an entry time that connected trains ignore, are warnings.
+void TestSceneValidator::rollingStockConnectionWarnings() {
+	SceneModel scene = connectedScene();
+	scene.settings.defaultTurnaroundSeconds = 601;
+	QVERIFY(hasCodeAndSeverity(validateRunnableScene(scene), "scene.connection.turnaround.short", SceneSeverity::Warning));
+	scene.settings.defaultTurnaroundSeconds = 600;
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.connection.turnaround.short"));
+	scene.services[1].hasEntryTime = true;
+	scene.services[1].entryTimeSeconds = 700.0;
+	const std::vector<SceneDiagnostic> diagnostics = validateRunnableScene(scene);
+	QVERIFY(hasCodeAndSeverity(diagnostics, "scene.connection.entry_time", SceneSeverity::Warning));
+	QVERIFY(!hasErrors(diagnostics));
 }
 
 void TestSceneValidator::runnableValidationNeedsTrains() {
@@ -935,6 +1351,69 @@ void TestSceneValidator::keepsShortDwellWindowAdvisory() {
 	// Short dwell window remains advisory for historical schedules.
 	QVERIFY(hasCodeAndSeverity(validateScene(timetable), "scene.dwell.exceeds_window", SceneSeverity::Warning));
 	QVERIFY(!hasErrors(validateScene(timetable)));
+}
+
+// The minimum dwell of a station is 0 to 86400 s, its reason holds no control character and its exceptions name services.
+void TestSceneValidator::checksStationMinimumDwell() {
+	SceneModel scene = completeScene();
+	SceneStation& station = scene.stations[1];
+	station.hasMinimumDwell = true;
+	station.minimumDwellSeconds = kMaxStationMinimumDwellSeconds;
+	station.minimumDwellReason = "crew change";
+	station.minimumDwellExceptServices = {"service-1"};
+	QVERIFY2(!hasErrors(validateScene(scene)), "a minimum dwell of one day with a reason and an exception is valid");
+	station.minimumDwellSeconds = 0;
+	QVERIFY(!hasErrors(validateScene(scene)));
+	for (const int invalid : {-1, kMaxStationMinimumDwellSeconds + 1}) {
+		station.minimumDwellSeconds = invalid;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.station.minimum_dwell.invalid", "stations[1].minimum_dwell_seconds"),
+			std::to_string(invalid).c_str());
+	}
+	station.minimumDwellSeconds = 300;
+	for (const char* const reason : {"crew\nchange", "crew\tchange", "crew\rchange"}) {
+		station.minimumDwellReason = reason;
+		QVERIFY(hasCodeAndPath(validateScene(scene), "scene.station.minimum_dwell.reason", "stations[1].minimum_dwell_reason"));
+	}
+	station.minimumDwellReason = "crew change";
+	station.minimumDwellExceptServices = {"service-1", "service-9"};
+	const std::vector<SceneDiagnostic> unknown = validateScene(scene);
+	QVERIFY(hasCodeAndPath(unknown, "scene.station.minimum_dwell.service", "stations[1].minimum_dwell_except_services[1]"));
+	QVERIFY2(!hasCodeAndPath(unknown, "scene.station.minimum_dwell.service", "stations[1].minimum_dwell_except_services[0]"),
+		"a known service is a valid exception");
+}
+
+// A planned stop shorter than the minimum dwell of its station is a warning, because the train leaves late there. The planned
+// stop runs from the planned arrival to the planned departure, or is the dwell of a stop with a departure and no arrival. A
+// stop without a planned departure and a service that is an exception are not warned about.
+void TestSceneValidator::warnsWhenPlannedStopIsShorterThanStationMinimum() {
+	SceneModel scene = completeScene();
+	SceneStation& station = scene.stations[0];
+	station.hasMinimumDwell = true;
+	station.minimumDwellSeconds = 300;
+	SceneStop& stop = scene.services[0].stops[0];
+	const auto late = [&scene] {
+		const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+		const SceneDiagnostic* found = findCode(diagnostics, "scene.station.minimum_dwell.late");
+		if (found != nullptr && (found->severity != SceneSeverity::Warning || found->path != "services[service-1].stops[0].planned_departure_seconds"))
+			return false;
+		return found != nullptr && !hasErrors(diagnostics);
+	};
+	QVERIFY2(late(), "a departure with a dwell of 0 s is planned shorter than 300 s");
+	stop.dwellSeconds = 300.0;
+	QVERIFY2(!late(), "a dwell of 300 s covers the minimum");
+	stop.dwellSeconds = 30.0;
+	stop.hasPlannedArrival = true;
+	stop.plannedArrivalSeconds = 40.0;
+	QVERIFY2(late(), "60 s from arrival to departure are shorter than 300 s");
+	stop.plannedDepartureSeconds = 340.0;
+	scene.services[0].stops[1].plannedArrivalSeconds = 500.0;
+	QVERIFY2(!late(), "300 s from arrival to departure cover the minimum, whatever the dwell");
+	stop.plannedDepartureSeconds = 100.0;
+	station.minimumDwellExceptServices = {"service-1"};
+	QVERIFY2(!late(), "an excepted service keeps its own dwell");
+	station.minimumDwellExceptServices.clear();
+	stop.hasPlannedDeparture = false;
+	QVERIFY2(!late(), "without a planned departure the train cannot leave late");
 }
 
 void TestSceneValidator::rejectsInvalidTimes_data() {
@@ -1442,6 +1921,43 @@ void TestSceneValidator::rejectsUnknownVirtualCouplingService() {
 	QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.virtual_coupling.service.unknown", "simulation_settings.virtual_coupling_services[1]"),
 		"an unknown service is rejected");
 	QVERIFY2(hasErrors(validateScene(scene)), "an unknown service blocks the run");
+}
+
+void TestSceneValidator::validatesSafetyMargin() {
+	const char* const kindCode = "scene.safety_margin.kind.invalid";
+	const char* const kindPath = "simulation_settings.safety_margin_kind";
+	for (const char* const allowed : {"fixed", "time_gap", "relative_braking"}) {
+		SceneModel scene = completeScene();
+		scene.settings.safetyMarginKind = allowed;
+		QVERIFY2(!hasErrors(validateScene(scene)), allowed);
+	}
+	for (const char* const refused : {"", "Fixed", "time gap", "absolute_braking"}) {
+		SceneModel scene = completeScene();
+		scene.settings.safetyMarginKind = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), kindCode, kindPath), refused);
+	}
+	const struct {
+		double SceneSimulationSettings::* field;
+		const char* code;
+		const char* path;
+	} numbers[] = {
+		{&SceneSimulationSettings::safetyMarginTimeGapSeconds, "scene.safety_margin.time_gap.invalid",
+			"simulation_settings.safety_margin_time_gap_seconds"},
+		{&SceneSimulationSettings::safetyMarginDelaySeconds, "scene.safety_margin.delay.invalid",
+			"simulation_settings.safety_margin_delay_seconds"},
+	};
+	for (const auto& number : numbers) {
+		for (const double allowed : {0.0, 2.5, 60.0}) {
+			SceneModel scene = completeScene();
+			scene.settings.*number.field = allowed;
+			QVERIFY2(!hasErrors(validateScene(scene)), number.path);
+		}
+		for (const double refused : {-0.1, 60.5, std::numeric_limits<double>::quiet_NaN()}) {
+			SceneModel scene = completeScene();
+			scene.settings.*number.field = refused;
+			QVERIFY2(hasCodeAndPath(validateScene(scene), number.code, number.path), number.path);
+		}
+	}
 }
 
 void TestSceneValidator::validatesPassengerDemandArrivals() {
@@ -3694,6 +4210,49 @@ void TestSceneValidator::validatesSpeedRestriction() {
 	SceneModel speedOnFailure = completeScene();
 	speedOnFailure.scenarios[0].incidents[0].maxSpeedKmh = 40.0;
 	QVERIFY(hasCodeAndPath(validateScene(speedOnFailure), "scene.incident.fields", "scenarios[0].incidents[0].max_speed_kmh"));
+}
+
+void TestSceneValidator::standbyServicesValidate() {
+	SceneModel scene = shortTurnScene();
+	scene.services[1].standby = true;
+	QVERIFY(hasCodeAndPath(validateRunnableScene(scene), "scene.measure.short_turn.return_start", "scenarios[0].measures[0].station"));
+	scene.services[1].stops.erase(scene.services[1].stops.begin());
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.measure.short_turn.return_start"));
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.service.standby.unused"));
+	// The builder ignores the entry time of a standby service, so a planned time before it is in order; it must still be valid.
+	SceneService& standby = scene.services[1];
+	standby.hasEntryTime = true;
+	standby.entryTimeSeconds = standby.stops.front().plannedDepartureSeconds + 500.0;
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = false;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.order"));
+	standby.standby = true;
+	standby.entryTimeSeconds = -1.0;
+	QVERIFY(hasCode(validateRunnableScene(scene), "scene.time.entry.invalid"));
+	standby.hasEntryTime = false;
+	scene.scenarios[0].measures.clear();
+	const auto unused = validateRunnableScene(scene);
+	const SceneDiagnostic* warning = findCode(unused, "scene.service.standby.unused");
+	QVERIFY(warning);
+	QVERIFY(warning->severity == SceneSeverity::Warning);
+	QCOMPARE(warning->path, std::string("services[service-2].standby"));
+	SceneScenario alternative;
+	alternative.id = "alternative";
+	alternative.measures.push_back({"turn-other", MeasureType::ShortTurn, "service-1", true, 1, 150.0, "station-2", "service-2", 1});
+	scene.scenarios.push_back(alternative);
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.service.standby.unused"));
+
+	for (const bool join : {false, true}) {
+		for (const int index : {0, 1}) {
+			SceneModel connected = splitJoinScene(join);
+			connected.services[index].standby = true;
+			const std::string endpoint = index == 0 ? ".from_service" : ".to_service";
+			QVERIFY(hasCodeAndPath(validateRunnableScene(connected), "scene.connection.standby", "rolling_stock_connections[0]" + endpoint));
+		}
+	}
+	SceneModel passengers = completeScene();
+	passengers.services[0].standby = true;
+	QVERIFY(hasCodeAndPath(validateRunnableScene(passengers), "scene.passenger.leg.standby", "passengers[0].journeys[0].legs[0].service"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

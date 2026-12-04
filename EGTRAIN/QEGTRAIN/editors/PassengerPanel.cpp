@@ -171,6 +171,12 @@ PassengerPanel::PassengerPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_passengerIdEdit = new QLineEdit(passengerDetailPane);
 	m_passengerIdEdit->setObjectName("passengerIdEdit");
 	passengerForm->addRow("Passenger ID", m_passengerIdEdit);
+	m_passengerNameEdit = new QLineEdit(passengerDetailPane);
+	m_passengerNameEdit->setObjectName("passengerNameEdit");
+	m_passengerNameEdit->setPlaceholderText("Generated");
+	m_passengerNameEdit->setToolTip("The name that a run shows next to the ID. Leave it empty for a name generated from the ID and "
+									"the seed of the run.");
+	passengerForm->addRow("Name", m_passengerNameEdit);
 	passengerDetailLayout->addLayout(passengerForm);
 	m_diagnosticLabel = new QLabel(passengerDetailPane);
 	m_diagnosticLabel->setObjectName("passengerDiagnosticLabel");
@@ -323,6 +329,7 @@ PassengerPanel::PassengerPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_moveLegUpButton, &QPushButton::clicked, this, [this]() { moveLeg(-1); });
 	connect(m_moveLegDownButton, &QPushButton::clicked, this, [this]() { moveLeg(1); });
 	connect(m_passengerIdEdit, &QLineEdit::editingFinished, this, &PassengerPanel::commitPassengerId);
+	connect(m_passengerNameEdit, &QLineEdit::editingFinished, this, &PassengerPanel::commitPassengerName);
 	connect(m_journeyIdEdit, &QLineEdit::editingFinished, this, &PassengerPanel::commitJourneyId);
 	connect(m_journeyActivityEdit, &QLineEdit::editingFinished, this, &PassengerPanel::commitJourneyActivity);
 	connect(m_journeyOriginCombo, &QComboBox::currentTextChanged, this, [this](const QString&) { commitJourneyStation(true); });
@@ -481,6 +488,11 @@ void PassengerPanel::updatePassengerDetail() {
 		const QSignalBlocker blocker(m_passengerIdEdit);
 		m_passengerIdEdit->setText(passenger ? QString::fromStdString(passenger->id) : QString());
 		m_passengerIdEdit->setEnabled(enabled);
+	}
+	{
+		const QSignalBlocker blocker(m_passengerNameEdit);
+		m_passengerNameEdit->setText(passenger && passenger->name ? QString::fromStdString(*passenger->name) : QString());
+		m_passengerNameEdit->setEnabled(enabled);
 	}
 	{
 		const int previousRow = m_journeyList->currentRow();
@@ -643,6 +655,7 @@ void PassengerPanel::updateLegDetail() {
 
 void PassengerPanel::commitPendingEditors() {
 	commitPassengerId();
+	commitPassengerName();
 	commitJourneyId();
 	commitJourneyActivity();
 	for (std::size_t index = 0; index < m_journeyWindowEdits.size(); ++index) {
@@ -814,6 +827,20 @@ void PassengerPanel::commitPassengerId() {
 			}
 		}))
 		return;
+	emit changed();
+}
+
+void PassengerPanel::commitPassengerName() {
+	const ScenePassenger* passenger = selectedPassenger();
+	if (!passenger || !canEdit())
+		return;
+	const QString text = m_passengerNameEdit->text().trimmed();
+	const std::optional<std::string> name = text.isEmpty() ? std::nullopt : std::optional<std::string>(text.toStdString());
+	if (name == passenger->name)
+		return;
+	if (!editPassenger("Edit passenger", [&name](ScenePassenger& edited) { edited.name = name; }))
+		return;
+	refresh();
 	emit changed();
 }
 

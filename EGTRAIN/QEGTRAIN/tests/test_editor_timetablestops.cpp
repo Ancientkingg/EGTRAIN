@@ -302,6 +302,7 @@ private slots:
 	void showsStopsOfService();
 	void showsClockTimes();
 	void followsCaseSettings();
+	void showsDwellRaisedByStationMinimum();
 	void movesStops();
 	void removesStopsAndFollowsService();
 	void closesWhileRunUsesScene();
@@ -339,6 +340,29 @@ void TestTimetableStopsPanel::followsCaseSettings() {
 	QCOMPARE(f.panel.timeBaseLabel()->text(), "Seconds after 08:00:00");
 	QVERIFY(f.document.edit(SceneDocument::CaseSettings, "Edit case settings", [](SceneModel& model) { model.baseTime = "09:00:00"; }));
 	QCOMPARE(f.panel.timeBaseLabel()->text(), "Seconds after 09:00:00");
+}
+
+// A stop that the minimum dwell of its station makes longer shows its own dwell and the minimum, and its tooltip says why. A stop
+// whose dwell is longer than the minimum, and a service that the station excepts, show their own dwell only.
+void TestTimetableStopsPanel::showsDwellRaisedByStationMinimum() {
+	StopsFixture f;
+	QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Edit station", [](SceneModel& model) {
+		model.stations[1].hasMinimumDwell = true;
+		model.stations[1].minimumDwellSeconds = 300;
+		model.stations[1].minimumDwellReason = "crew change";
+		model.stations[2].hasMinimumDwell = true;
+		model.stations[2].minimumDwellSeconds = 20;
+	}));
+	f.panel.setServiceId("service-1");
+	const QTableWidget* table = f.panel.table();
+	QCOMPARE(column(table, 2), QStringList({"30", QStringLiteral("30 \u2192 300"), "30"}));
+	QCOMPARE(table->item(1, 2)->toolTip(), QStringLiteral("Minimum dwell 300 s (crew change)\n30 \u2192 300"));
+	QCOMPARE(table->item(1, 0)->toolTip(), "Minimum dwell 300 s (crew change)\nStation B [station-b]");
+	QCOMPARE(table->item(2, 0)->toolTip(), "Station C [station-c]");
+	QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Edit station",
+		[](SceneModel& model) { model.stations[1].minimumDwellExceptServices = {"service-1"}; }));
+	QCOMPARE(column(table, 2), QStringList({"30", "30", "30"}));
+	QCOMPARE(table->item(1, 0)->toolTip(), "Station B [station-b]");
 }
 
 void TestTimetableStopsPanel::showsNothingWithoutScene() {

@@ -516,12 +516,45 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
+		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+			   return std::any_of(scenario.measures.begin(), scenario.measures.end(), [](const SceneMeasure& measure) {
+				   return measure.type == MeasureType::ShortTurn;
+			   });
+		   })
+		|| std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) {
+			   return station.hasMinimumDwell && station.minimumDwellSeconds > 0;
+		   }))
+		return kCurrentSceneSchemaVersion;
 	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
 		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {
 			return !incident.endAtStation.empty();
 		});
 	});
-	return needsSchema2 ? kCurrentSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
+	return needsSchema2 ? kMeasuresSceneSchemaVersion : kOldestCurrentSceneSchemaVersion;
+}
+
+int sceneStationMinimumDwellSeconds(const SceneStation& station, const std::string& serviceId) {
+	const std::vector<std::string>& excepted = station.minimumDwellExceptServices;
+	if (!station.hasMinimumDwell || std::find(excepted.begin(), excepted.end(), serviceId) != excepted.end())
+		return 0;
+	return station.minimumDwellSeconds;
+}
+
+double sceneStopDwellSeconds(const SceneStation& station, const std::string& serviceId, const SceneStop& stop) {
+	const double minimum = sceneStationMinimumDwellSeconds(station, serviceId);
+	// A dwell that is no number stays as it is, for the checks that refuse it.
+	return minimum > stop.dwellSeconds ? minimum : stop.dwellSeconds;
+}
+
+std::string sceneStationMinimumDwellText(const SceneStation& station) {
+	if (!station.hasMinimumDwell)
+		return {};
+	std::string text = "Minimum dwell " + std::to_string(station.minimumDwellSeconds) + " s";
+	if (!station.minimumDwellReason.empty())
+		text += " (" + station.minimumDwellReason + ")";
+	return text;
 }
 
 SceneLoadResult loadScene(const std::string& sceneDir) {
@@ -700,6 +733,8 @@ const char* measureTypeName(MeasureType type) {
 	switch (type) {
 		case MeasureType::CancelService:
 			break;
+		case MeasureType::ShortTurn:
+			return "short_turn";
 		case MeasureType::HoldConnection:
 			return "hold_connection";
 	}
@@ -707,9 +742,12 @@ const char* measureTypeName(MeasureType type) {
 }
 
 bool measureTypeFromName(const std::string& name, MeasureType& type) {
-	if (name != "cancel_service")
+	if (name == "cancel_service")
+		type = MeasureType::CancelService;
+	else if (name == "short_turn")
+		type = MeasureType::ShortTurn;
+	else
 		return false;
-	type = MeasureType::CancelService;
 	return true;
 }
 

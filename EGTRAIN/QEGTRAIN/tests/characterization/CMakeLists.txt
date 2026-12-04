@@ -187,16 +187,97 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-breakdown-slow-level-4
 	vc-signal-failure-level-3
 	vc-signal-failure-level-4
+	vc-services-leader-only-level-4
+	vc-services-leader-only-override-3to4
+	vc-services-leader-only-border-3-4
+	vc-services-follower-only-level-4
+	vc-services-follower-only-override-3to4
+	vc-services-follower-only-border-3-4
+	vc-services-both-level-4
+	vc-services-both-override-3to4
+	vc-services-both-border-3-4
+	vc-time-gap-level-3
+	vc-time-gap-level-4
+	vc-relative-braking-level-4
+	vc-weak-brake-fixed-level-4
+	vc-weak-brake-time-gap-level-4
+	vc-service-dwell-level-4
+	vc-end-at-b-level-4
+	opposing-entry-level-3
+	opposing-entry-level-4
+	opposing-approach-level-3
+	opposing-approach-level-4
+	opposing-junction-level-3
+	opposing-junction-level-4
+	single-track-junction-level-0
+	single-track-junction-level-3
+	single-track-junction-level-4
+	opposing-switch-level-3
+	opposing-switch-level-4
+	opposing-branch-level-3
+	opposing-branch-level-4
 	vc-split-level-3
 	vc-split-level-4
 	vc-merge-level-3
 	vc-merge-level-4
+	vc-track-closure-level-3
+	vc-track-closure-level-4
+	vc-speed-restriction-level-3
+	vc-speed-restriction-level-4
+	vc-single-track-level-3
+	vc-single-track-level-4
+	vc-weak-follower-level-4
+	vc-border-4-3
+	vc-border-4-0-4
+	vc-border-4-0-4-free
+	vc-border-4-0-4-stop-b
+	vc-track-closure-forever-level-4
+	vc-downhill-hold-level-0
+	vc-downhill-hold-level-3
+	vc-downhill-hold-level-4
+	vc-breakdown-end-at-b-level-4
+	vc-follower-ends-at-b-level-4
+	vc-hold-connection-level-4
+	vc-dwell-control-level-4
+	vc-hold-follower-level-4
 	track-closure-level-0
 	track-closure-level-4
 	speed-restriction-level-0
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
-	breakdown-end-before-zone-level-0)
+	breakdown-end-before-zone-level-0
+	turnaround-level-0
+	turnaround-late-level-0
+	turnaround-occurrences-level-0
+	turnaround-level-4
+	turnaround-shared-level-0
+	turnaround-shared-level-4
+	split-level-0
+	split-level-4
+	split-late-level-0
+	split-late-level-4
+	join-level-0
+	join-level-4
+	join-late-level-0
+	join-late-level-4
+	short-turn-level-0
+	short-turn-level-4
+	short-turn-entered-level-0
+	short-turn-breakdown-level-0
+	short-turn-single-track-level-0
+	short-turn-single-track-level-4
+	short-turn-standby-level-0
+	short-turn-standby-level-1
+	short-turn-standby-level-2
+	short-turn-standby-level-3
+	short-turn-standby-level-4
+	short-turn-standby-level-5
+	short-turn-standby-unused-level-0
+	short-turn-standby-single-track-level-0
+	short-turn-standby-single-track-level-4
+	short-turn-standby-way-out-level-0
+	short-turn-standby-way-out-level-3
+	short-turn-standby-way-out-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}
@@ -369,4 +450,20 @@ add_test(NAME characterization_virtual_coupling
 set_tests_properties(characterization_virtual_coupling PROPERTIES
 	LABELS "characterization;unit"
 	TIMEOUT 60
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Every committed scene with every area at level 3, at level 4, and at level 3 run at level 4 by --signalling-level-override 3to4
+# brings every train that finishes at level 0 to the end of its route. Paimpol has single-track stretches that meet switches close
+# to the stations. Copenhagen, the largest scene, has no entry: it takes minutes on the Windows runner. Run it by hand before a
+# release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
+foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol)
+	string(TOLOWER ${scene} scene_name)
+	add_test(NAME characterization_virtual_coupling_${scene_name}
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
+			--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/${scene} --levels 0 3 4 3to4)
+	list(APPEND EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS characterization_virtual_coupling_${scene_name})
+endforeach()
+set_tests_properties(${EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS} PROPERTIES
+	LABELS "characterization;integration"
+	TIMEOUT 120
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

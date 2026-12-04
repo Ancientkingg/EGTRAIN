@@ -2046,6 +2046,58 @@ static void importLegacyAreas(ImportContext& context) {
 	}
 }
 
+// Reads TrackLines/Areas.txt, the network areas of the legacy capacity code: name, start km, end km, signalling level and
+// an optional track line, which the legacy code adds to the name after "_". An area whose name is the name of a station
+// becomes the area of that station; the first such row of a station wins. The other rows are reported.
+static void importLegacyStationAreas(ImportContext& context) {
+	const fs::path areasPath = context.trackRoot.empty() ? fs::path() : findChild(context.trackRoot, "Areas.txt");
+	if (areasPath.empty())
+		return;
+	const std::string areasSource = areasPath.u8string();
+	std::string content;
+	if (!context.readLegacyFile(areasPath, SceneSeverity::Warning, "station.areas", areasSource, content))
+		return;
+	std::stringstream input(content);
+	std::string line;
+	int rowCount = 0;
+	std::vector<std::string> notImported;
+	while (std::getline(input, line)) {
+		if (trim(line).empty()) continue;
+		++rowCount;
+		context.report.source("station.areas", areasSource);
+		auto tokens = splitTab(line);
+		if (tokens.size() < 3) tokens = readTokens(line);
+		double startKm = 0.0;
+		double endKm = 0.0;
+		if (tokens.size() < 3 || !parseDoubleToken(tokens[1], startKm) || !parseDoubleToken(tokens[2], endKm)) {
+			context.report.skipped("station.areas", areasSource);
+			notImported.push_back("row " + std::to_string(rowCount) + " is not readable");
+			continue;
+		}
+		const std::string name = tokens.size() >= 5 && !tokens[4].empty() ? tokens[0] + "_" + tokens[4] : tokens[0];
+		const auto station = std::find_if(context.scene.stations.begin(), context.scene.stations.end(),
+			[&name](const SceneStation& candidate) { return candidate.name == name; });
+		if (station == context.scene.stations.end() || station->hasArea) {
+			context.report.skipped("station.areas", areasSource);
+			notImported.push_back(name);
+			continue;
+		}
+		station->hasArea = true;
+		station->areaStartKm = startKm;
+		station->areaEndKm = endKm;
+		context.report.converted("station.areas", areasSource);
+	}
+	if (notImported.empty())
+		return;
+	std::string message = "TrackLines/Areas.txt holds " + std::to_string(notImported.size()) + " of " + std::to_string(rowCount)
+		+ " areas that name no station, or a station that already has an area, and they were not imported: ";
+	for (std::size_t index = 0; index < notImported.size() && index < 5; ++index)
+		message += (index > 0 ? ", " : "") + notImported[index];
+	if (notImported.size() > 5) message += ", and " + std::to_string(notImported.size() - 5) + " more";
+	context.addDiag(SceneSeverity::Warning, "scene.import.station_areas.unmatched", message, areasSource);
+	context.result.diagnostics.back().suggestedFix = "Set the area of a station in Infrastructure > Stations";
+}
+
 // Reads the timetable file of each train.
 static void importTimetables(ImportContext& context) {
 	// Timetables preserve arrival and departure presence independently. The
@@ -2476,6 +2528,7 @@ SceneImportResult importLegacyScene(const std::string& legacyDir,
 	if (!importAreaSidecar(context))
 		return std::move(context.result);
 	importLegacyAreas(context);
+	importLegacyStationAreas(context);
 	importTimetables(context);
 	importTrainUnits(context);
 	importIncidents(context);

@@ -44,6 +44,11 @@ A fix after a failed row needs a new candidate and a new record.
 
 Before a release, check that the authors in `CITATION.cff` are still correct.
 
+Copenhagen has no CTest entry for the signalling levels, because it takes
+minutes on the Windows runner. Before a release, run it once from the
+repository with the candidate's commit built locally:
+`python3 tools/e2e/test_virtual_coupling_completion.py --app <QEGTRAIN> --scene EGTRAIN/QEGTRAIN/Scenes/Copenhagen --levels 0 3 4 3to4`.
+
 ## Automated release evidence
 
 The release is ready to rehearse only when the version, validation, sanitizer

@@ -32,6 +32,12 @@
 struct DispatchLive;
 struct SimulationRun;
 
+/// A short turn that a train of the prepared run can take (DispatchController::trainShortTurns).
+struct ShortTurnOption {
+	std::string station = {}; ///< The station where the train turns (Node::stationName).
+	int returnTrain = -1;	  ///< The index in the run of the train that it continues as.
+};
+
 /// The snapshot of a run at a step. It reads the run and changes nothing. The thread that steps the run builds it, and the
 /// window and the live stream see the run through it.
 /// For each ID of watchedPassengers, the snapshot holds what the Passenger Monitor shows of that passenger at the step
@@ -124,6 +130,11 @@ public:
 	/// route (stopsAhead), from a copy of its stops that prepareScene makes before the run starts, so that the window does not read
 	/// the trains while the run goes on. Empty for an index that the run does not have. Call this on the GUI thread.
 	std::vector<std::string> trainStopsAhead(int trainIndex, double headMetres) const;
+	/// The short turns that the layout lets the train of the prepared run with this index take at the stations that it still calls
+	/// at when its head is at headMetres (shortTurnLayoutRefusal, stopsAhead), in the order of its stops, from a list that
+	/// prepareScene makes before the run starts. Whether the return train has entered yet is for the caller to check. Empty for an
+	/// index that the run does not have. Call this on the GUI thread.
+	std::vector<ShortTurnOption> trainShortTurns(int trainIndex, double headMetres) const;
 	/// Asks the run about the passengers with these IDs: from the next step on, each snapshot holds their state, plan and events
 	/// (GuiSimulationSnapshot::watchedPassengers). The window calls it on the GUI thread while the run goes on, and the thread of
 	/// the run reads it when it builds a snapshot, so that the window never reads the passengers or the history of a running run.
@@ -210,6 +221,9 @@ private:
 	MeasureQueue byHandMeasures_;
 	// The stops of each train of the prepared run, copied by prepareScene for trainStopsAhead.
 	std::vector<std::vector<RunStop>> trainStops_;
+	/// The short turns that the layout allows for each train of the prepared run, as its stop and the index of the return train,
+	/// found by prepareScene for trainShortTurns.
+	std::vector<std::vector<std::pair<int, int>>> shortTurns_;
 	std::string nextRunOutputFolder_;
 	mutable std::mutex watchMutex_;					  ///< Guards watchedPassengers_ and the search, which the GUI thread and the thread of the run share.
 	std::vector<std::string> watchedPassengers_;	  ///< The IDs that watchPassengers set last.

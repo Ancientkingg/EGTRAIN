@@ -2,10 +2,12 @@
 #define CASESETTINGSPANEL_H
 
 #include "editors/SceneEditorPanel.h"
+#include "scene/PassengerDwellModel.h"
 
 #include <QString>
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <utility>
 
@@ -15,11 +17,13 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 
 /// The scene-level values: name, description, base time (HH:MM:SS), duration and buffer time in seconds, recovery time in
-/// percent, the passenger settings, in the group "Route choice" the weights by which passengers choose a route, and, in the group
-/// "Virtual coupling", the settings of levels 3 and 4. Opening the panel never
+/// percent, the passenger settings, in the group "Dwell model" the coefficients and crowding thresholds of the passenger dwell
+/// model, in the group "Route choice" the weights by which passengers choose a route, and, in the group "Virtual coupling", the
+/// settings of levels 3 and 4. Opening the panel never
 /// changes the model, and every edit takes the same path through commit().
 class CaseSettingsPanel : public SceneEditorPanel {
 	Q_OBJECT
@@ -61,6 +65,12 @@ public:
 	QDoubleSpinBox* bufferSecondsEdit() const { return m_bufferSecondsEdit; }
 	/// The field of the recovery time in percent, 0 or more.
 	QDoubleSpinBox* recoveryPercentEdit() const { return m_recoveryPercentEdit; }
+	/// The field of the default minimum turnaround of the rolling stock connections in seconds, 0 to kMaxTurnaroundSeconds.
+	QSpinBox* turnaroundSecondsEdit() const { return m_turnaroundSecondsEdit; }
+	/// The default minimum split time in seconds, 0 to kMaxTurnaroundSeconds.
+	QSpinBox* splitSecondsEdit() const { return m_splitSecondsEdit; }
+	/// The default minimum join time in seconds, 0 to kMaxTurnaroundSeconds.
+	QSpinBox* joinSecondsEdit() const { return m_joinSecondsEdit; }
 	/// The field of the most transfers that a live passenger journey plans, 0 to 10.
 	QSpinBox* maxTransfersEdit() const { return m_maxTransfersEdit; }
 	/// The field of the walking time in seconds per platform of difference at a transfer.
@@ -85,6 +95,13 @@ public:
 	QDoubleSpinBox* couplingSpeedToleranceEdit() const { return m_couplingSpeedToleranceEdit; }
 	/// The field of the margin in metres of the ends of authority that trains report at levels 3 and 4, 1 to 500.
 	QDoubleSpinBox* authorityMarginEdit() const { return m_authorityMarginEdit; }
+	/// The field of the kind of safety margin at levels 3 and 4: Fixed, Time gap or Relative braking, with the key of
+	/// safety_margin_kind as the data of each entry.
+	QComboBox* safetyMarginKindCombo() const { return m_safetyMarginKindCombo; }
+	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only for the kind Time gap.
+	QDoubleSpinBox* safetyMarginTimeGapEdit() const { return m_safetyMarginTimeGapEdit; }
+	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only for the kind Relative braking.
+	QDoubleSpinBox* safetyMarginDelayEdit() const { return m_safetyMarginDelayEdit; }
 	/// The services of the case, each checked when its trains may couple virtually; with none checked every train may couple.
 	/// A listed id that names no service of the case follows them, checked, so that it can be unchecked.
 	QListWidget* couplingServiceList() const { return m_couplingServiceList; }
@@ -112,6 +129,17 @@ public:
 	QDoubleSpinBox* dwellControlHeadwayFractionEdit() const { return m_dwellControlHeadwayFractionEdit; }
 	/// The field of the arrival lateness in seconds above which dwell control may shorten a dwell, 0 to 3600.
 	QDoubleSpinBox* dwellControlLateThresholdEdit() const { return m_dwellControlLateThresholdEdit; }
+	/// The field of coefficient `beta` (beta0 to beta7) of the passenger dwell model, 0 to 1,000,000. A case that gives no
+	/// coefficients shows kDefaultPassengerDwellCoefficients, and the first edit stores all eight.
+	QDoubleSpinBox* dwellCoefficientEdit(std::size_t beta) const { return m_dwellCoefficientEdits.at(beta); }
+	/// The field of the share of its capacity above which a platform is crowded in the dwell model, 0 to 1.
+	QDoubleSpinBox* platformCrowdingEdit() const { return m_platformCrowdingEdit; }
+	/// The field of the share of its capacity above which a train is crowded on board, 0 to 1.
+	QDoubleSpinBox* onboardCrowdingEdit() const { return m_onboardCrowdingEdit; }
+	/// The field of the number of boarding passengers above which a car is crowded in the dwell model, 0 or more.
+	QSpinBox* carBoardingEdit() const { return m_carBoardingEdit; }
+	/// The button that gives the dwell model its defaults again (restoreDwellModelDefaults).
+	QPushButton* dwellModelRestoreButton() const { return m_dwellModelRestoreButton; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -129,6 +157,13 @@ private:
 	void commitCouplingServices();
 	/// The number fields of the group "Route choice", each with the setting of the case that it shows.
 	std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> routeFields() const;
+	/// Shows the dwell model of `settings` in the fields of the group "Dwell model", the defaults where the case sets none.
+	void showDwellModel(const SceneSimulationSettings& settings, bool loaded);
+	/// Leaves the four dwell model keys out of the case, so that it uses the defaults again, as one change "Restore dwell
+	/// model defaults". Nothing changes when the case sets none of them.
+	void restoreDwellModelDefaults();
+	/// Enables the time gap and delay fields of the safety margin for the kind that the combo shows, when a scene is loaded.
+	void enableSafetyMarginFields();
 
 	QLabel* m_overrideNotice = nullptr;
 	QLineEdit* m_nameEdit = nullptr;
@@ -137,6 +172,11 @@ private:
 	QDoubleSpinBox* m_durationSecondsEdit = nullptr;
 	QDoubleSpinBox* m_bufferSecondsEdit = nullptr;
 	QDoubleSpinBox* m_recoveryPercentEdit = nullptr;
+	QSpinBox* m_turnaroundSecondsEdit = nullptr;
+	/// The minimum time for a split without a connection override.
+	QSpinBox* m_splitSecondsEdit = nullptr;
+	/// The minimum time for a join without a connection override.
+	QSpinBox* m_joinSecondsEdit = nullptr;
 	QSpinBox* m_maxTransfersEdit = nullptr;
 	QSpinBox* m_walkingSecondsEdit = nullptr;
 	QSpinBox* m_lateThresholdEdit = nullptr;
@@ -149,6 +189,12 @@ private:
 	QDoubleSpinBox* m_couplingDistanceEdit = nullptr;
 	QDoubleSpinBox* m_couplingSpeedToleranceEdit = nullptr;
 	QDoubleSpinBox* m_authorityMarginEdit = nullptr;
+	/// The kind of safety margin.
+	QComboBox* m_safetyMarginKindCombo = nullptr;
+	/// The time gap of the safety margin in seconds.
+	QDoubleSpinBox* m_safetyMarginTimeGapEdit = nullptr;
+	/// The delay of the safety margin in seconds.
+	QDoubleSpinBox* m_safetyMarginDelayEdit = nullptr;
 	QListWidget* m_couplingServiceList = nullptr;
 	QLabel* m_couplingServicesNote = nullptr;
 	QComboBox* m_demandArrivalsCombo = nullptr;
@@ -170,6 +216,16 @@ private:
 	QDoubleSpinBox* m_dwellControlHeadwayFractionEdit = nullptr;
 	/// Arrival lateness that permits shortening, in seconds.
 	QDoubleSpinBox* m_dwellControlLateThresholdEdit = nullptr;
+	/// The fields of the dwell coefficients beta0 to beta7.
+	std::array<QDoubleSpinBox*, kPassengerDwellCoefficientCount> m_dwellCoefficientEdits{};
+	/// Platform crowding threshold of the dwell model.
+	QDoubleSpinBox* m_platformCrowdingEdit = nullptr;
+	/// On-board crowding threshold of the dwell model.
+	QDoubleSpinBox* m_onboardCrowdingEdit = nullptr;
+	/// Car boarding threshold of the dwell model.
+	QSpinBox* m_carBoardingEdit = nullptr;
+	/// Restores the defaults of the dwell model.
+	QPushButton* m_dwellModelRestoreButton = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H

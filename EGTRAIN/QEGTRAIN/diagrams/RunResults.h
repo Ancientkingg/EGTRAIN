@@ -80,6 +80,7 @@ struct TrainRunResult {
 	std::string operatingCode;				///< Operating code of the service
 	std::string serviceId;					///< Scene service of the train
 	int occurrence = 1;						///< Occurrence of the service, from 1
+	bool standby = false;					///< The train is a standby train (Train::standby) that a short turn started.
 	double performancePercent = 100.0;		///< Share of the tractive effort, maximum speed and track speed limits the service uses, in percent
 	bool hasConfiguredMaximumSpeed = false; ///< True when the service sets a maximum speed
 	double configuredMaximumSpeedKmh = 0.0; ///< Maximum speed of the service in km/h; meaningful only when hasConfiguredMaximumSpeed
@@ -118,6 +119,22 @@ struct TrainRunResult {
 	double dwellAddedSeconds = 0.0;		///< Total dwell time extended by dwell control across the train's stops, in seconds
 	int dwellShortenedStops = 0;		///< Number of stops where dwell control shortened this train's dwell
 	int dwellExtendedStops = 0;			///< Number of stops where dwell control extended this train's dwell
+	/// The trains that a rolling stock connection formed this train from, as Train::formedFrom; empty for a train formed from none.
+	std::string formedFromTrainId;
+	/// The same trains one by one (Train::formedFromTrains): one for a turnaround or a split, the arriving trains from the front for
+	/// a join.
+	std::vector<std::string> formedFromTrainIds = {};
+	/// Of several trains that formed this one, the one that arrived last, whose arrival set turnaroundReadySeconds; empty for a
+	/// train formed from one train or none, and for one without a ready time.
+	std::string readyAfterTrainId = {};
+	/// When the train was ready to leave its first stop after its turnaround (Train::departureNotBefore), in seconds of the run;
+	/// unavailable for a train that no handover formed.
+	RunResultValue turnaroundReadySeconds;
+	/// The delay at the departure from the first stop that the turnaround passed on (turnaroundDelaySeconds), in seconds; 0 without one.
+	double turnaroundDelaySeconds = 0.0;
+	/// TimetableResultRow::journeyIndex of the stop where the train starts its run (Train::runStartStop + 1): 1, or the station of
+	/// a short turn, where a handover forms the train.
+	int firstJourneyIndex = 1;
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only
@@ -148,6 +165,8 @@ struct TimetableResultRow {
 	TimetableValueStatus arrivalStatus = TimetableValueStatus::NoPlanAndNotReached;
 	/// Which departure times exist.
 	TimetableValueStatus departureStatus = TimetableValueStatus::NoPlanAndNotReached;
+	/// Why the call stood longer than the dwell of its stop, such as "Minimum dwell 300 s (crew change)"; empty when it did not.
+	std::string dwellNote = {};
 };
 
 /// The Run Results table: one row for each train and the totals of the network.
@@ -194,6 +213,9 @@ constexpr double energyMJKWh(double energyMJ) {
 
 /// The Run Results of the trains. `timestepSeconds` turns sample indices into seconds; a null train is skipped.
 RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds);
+
+/// True when a rolling stock connection formed one of the trains of results from another train (TrainRunResult::formedFromTrainId).
+bool hasFormedTrains(const RunResults& results);
 /// One row for each stop of each train, in run and stop order. At most Train::kMaxTimetableStations stops of a
 /// train are kept; a null train is skipped.
 std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Train*>& trains);

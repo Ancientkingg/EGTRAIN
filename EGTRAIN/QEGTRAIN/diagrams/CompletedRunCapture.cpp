@@ -236,6 +236,25 @@ CompletedTrain captureTrain(const Train& source, int trainIndex, const StopCallL
 	return train;
 }
 
+// Notes each call of the timetable whose dwell the minimum dwell of its station made longer. The stops of a train are the stops
+// of its service in their order; a row whose station differs from that stop is left as it is.
+void noteStationMinimumDwells(const SceneModel& scene, std::vector<TimetableResultRow>& rows) {
+	if (std::none_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) { return station.hasMinimumDwell; }))
+		return;
+	for (TimetableResultRow& row : rows) {
+		const auto service = std::find_if(scene.services.begin(), scene.services.end(),
+			[&row](const SceneService& candidate) { return candidate.id == row.serviceId; });
+		if (service == scene.services.end() || row.journeyIndex < 1 || row.journeyIndex > static_cast<int>(service->stops.size()))
+			continue;
+		const SceneStop& stop = service->stops[static_cast<std::size_t>(row.journeyIndex - 1)];
+		const auto station = std::find_if(scene.stations.begin(), scene.stations.end(),
+			[&stop](const SceneStation& candidate) { return candidate.id == stop.stationId; });
+		if (station != scene.stations.end() && sceneStationLabel(*station) == row.stationId
+			&& sceneStationMinimumDwellSeconds(*station, service->id) > stop.dwellSeconds)
+			row.dwellNote = sceneStationMinimumDwellText(*station);
+	}
+}
+
 } // namespace
 
 CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel* scene, long long startOffsetSeconds,
@@ -256,6 +275,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 			data.passengerHistory.history = run.passengerHistory;
 			CompletedPassengerHistory& kept = data.passengerHistory;
 			kept.passengerIds.reserve(run.passengers.size());
+			kept.passengerNames = run.passengerNames;
 			kept.firstJourney.reserve(run.passengers.size() + 1);
 			// Each station and activity is kept once, and a journey refers to them by index.
 			std::unordered_map<std::string, std::int32_t> nameIndex;
@@ -286,6 +306,8 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	const std::vector<const Train*> trains = runResultTrainPointers(run);
 	data.results = buildRunResults(trains, timestep);
 	data.timetable = buildTimetableResults(trains);
+	if (scene)
+		noteStationMinimumDwells(*scene, data.timetable);
 	for (const AppliedMeasure& applied : run.appliedMeasures) {
 		data.measureLines.push_back(appliedMeasureText(applied, startOffsetSeconds));
 		data.measuresChangedATrain = data.measuresChangedATrain

@@ -114,12 +114,12 @@ file JourneyDelays.txt h2 h2.1 -137
 file JourneyDelays.txt h3 h3.1 -137
 file JourneyDelays.txt h4 h4.1 -137
 file JourneyDelays.txt h5 h5.1 -137
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Held
-file PassengerJourneys.txt h1 h1.1 live P B 25300 Q1-1 121 0 402 25823 -137 0 completed 0
-file PassengerJourneys.txt h2 h2.1 live P B 25320 Q1-1 101 0 402 25823 -137 0 completed 0
-file PassengerJourneys.txt h3 h3.1 live P B 25340 Q1-1 82 0 401 25823 -137 0 completed 81
-file PassengerJourneys.txt h4 h4.1 live P B 25360 Q1-1 62 0 401 25823 -137 0 completed 61
-file PassengerJourneys.txt h5 h5.1 live P B 25380 Q1-1 43 0 400 25823 -137 0 completed 42
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Held Name
+file PassengerJourneys.txt h1 h1.1 live P B 25300 Q1-1 121 0 402 25823 -137 0 completed 0 Tiago Kerboul
+file PassengerJourneys.txt h2 h2.1 live P B 25320 Q1-1 101 0 402 25823 -137 0 completed 0 Olga Maas
+file PassengerJourneys.txt h3 h3.1 live P B 25340 Q1-1 82 0 401 25823 -137 0 completed 81 Celine Rossi
+file PassengerJourneys.txt h4 h4.1 live P B 25360 Q1-1 62 0 401 25823 -137 0 completed 61 Nanna Cooper
+file PassengerJourneys.txt h5 h5.1 live P B 25380 Q1-1 43 0 400 25823 -137 0 completed 42 Anouk Costa
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
 file StationStops.txt Q1-1 P P.platform.1 25421 25661 5 0 0 5 300 0.017
 file StationStops.txt Q1-1 B B.platform.1 25823 26021 0 5 0 0 300 0.000

@@ -106,6 +106,7 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		train.length = 75.25 * (n + 1);
 		train.departureTime = 10 * n;
 		train.outOfSimulation = n % 3 == 2 && t >= 300;
+		train.entered = t >= 20 + n;
 		train.speedKmh = 0.25 * t + n;
 		train.currentOnboardPassengers = (t * 7 + n) % 40;
 		train.maxOnboardPassengers = 200 + n;

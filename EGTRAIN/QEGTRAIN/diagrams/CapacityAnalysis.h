@@ -33,6 +33,23 @@ struct CapacityHeadwayEvidence {
 	double candidateHeadway = 0.0; ///< leaderOffset minus followerOffset
 };
 
+/// The minimum headway of a leader and a follower over their occupations (capacityPairHeadway).
+struct CapacityPairHeadway {
+	bool hasSharedConstraint = false; ///< True when a valid occupation of each train shares a resource
+	/// Largest candidate headway; -1.0 without a shared resource (hasSharedConstraint false).
+	double minimumHeadway = -1.0;
+	/// End minus start of the leader's occupation in the first governing pair; -1.0 without a shared resource.
+	double leaderCriticalOccupation = -1.0;
+	/// The occupation pairs whose candidate headway is within kBlockingTimeToleranceSeconds of the largest.
+	std::vector<CapacityHeadwayEvidence> governingEvidence;
+};
+
+/// The minimum headway of a leader and a follower: over the pairs of a valid occupation of each that share a resource
+/// (shareBlockingTimeResource), the largest candidate headway, the leader's end of occupation minus leaderReference less
+/// the follower's start of occupation minus followerReference. analyzeCapacity uses it for each pair of trains.
+CapacityPairHeadway capacityPairHeadway(const std::vector<BlockingTimeDiagramInput>& leader,
+	const std::vector<BlockingTimeDiagramInput>& follower, double leaderReference, double followerReference);
+
 /// The headway of a leader and a later follower.
 struct CapacityPairRow {
 	std::string leaderIdentity;		   ///< runtimeId of the leader

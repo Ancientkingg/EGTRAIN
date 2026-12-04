@@ -49,14 +49,17 @@ BACKWARD_TOLERANCE_M = 0.1
 # instant its head passes the end of its route, not the end of the run.
 # Case 2 runs the eight trains of the legacy Paimpol timetable, where the baseline ran only
 # the first two towards Paimpol; its representative still ends as in the baseline.
+# In case 1 the representative brakes in time for a speed restriction where the exact braking point
+# search finds no point (#1579), which the baseline entered 2.3 m/s too fast; a route conflict then holds it for a minute
+# on the way to its last stop, which it reaches 125 s later than in the baseline.
 ORIGINAL_CASE_PARITY = {
     1: {
         "structure": (1984, 708, 41, 156, 74),
         "station_ids": "7eb1725701ff3d105f0ff84ba9ac23cd27fe5642f462947d9fa7bf28492305ff",
         "route_ids": "dea4515fec5d4b1cf241b7276b38dce3d283474635db5b379d6582e21f10e3c9",
         "trains": 40,
-        "representative": ("SPR_2-1", 100, 18940.6, 1263, 1253.65, 0, 100),
-        "stops": ("425d9c987fddb82cf8812520e9094efd165533d5265aa4dd59367fb9ea146f28", 132, 847, 10, 350),
+        "representative": ("SPR_2-1", 100, 18940.6, 1263, 1253.65, 125, 100),
+        "stops": ("425d9c987fddb82cf8812520e9094efd165533d5265aa4dd59367fb9ea146f28", 132, 847, 10, 442),
     },
     2: {
         "structure": (140, 8, 10, 15, 15),

@@ -1,4 +1,5 @@
 #include "scene/SceneValidator.h"
+#include "scene/RollingStockConnections.h"
 #include "scene/RuntimeLimits.h"
 #include "scene/SceneFields.h"
 #include "scene/SectionInventory.h"
@@ -11,6 +12,7 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -839,6 +841,304 @@ void reportSteepRouteGradients(const SceneModel& scene, const SceneSectionInvent
 	}
 }
 
+// "S-3": the train of occurrence 3 of service S.
+std::string occurrenceText(const std::string& serviceId, int occurrence) {
+	return serviceId + "-" + std::to_string(occurrence);
+}
+
+// The planned time of an event of a stop of service in occurrence: the time of the first occurrence plus a headway for each
+// earlier one.
+double occurrencePlannedTime(const SceneService& service, double seconds, int occurrence) {
+	return service.hasRepeat ? seconds + (occurrence - 1) * service.headwaySeconds : seconds;
+}
+
+/// Checks connection fields, ordered component parts and compositions, planned ordering and cycles between occurrences.
+void validateRollingStockConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
+	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
+	double durationSeconds, DiagnosticBuilder& diagnostics) {
+	const std::string file = "services.json";
+	const std::string type = "rolling_stock_connection";
+	std::unordered_set<std::string> ids;
+	collectIds(scene.rollingStockConnections, file, type, "rolling_stock_connections", diagnostics, ids, "connection");
+	const auto serviceOf = [&services](const std::string& id) {
+		const auto found = services.find(id);
+		return found == services.end() ? nullptr : found->second;
+	};
+	const auto countOf = [&occurrenceCounts](const std::string& id) {
+		const auto found = occurrenceCounts.find(id);
+		return found == occurrenceCounts.end() ? 0 : found->second;
+	};
+	std::set<std::size_t> multiConnections;
+	const auto links = sceneRollingStockLinks(scene, durationSeconds);
+	const auto components = sceneRollingStockComponents(scene, links);
+	for (const auto& component : components)
+		if (component.kind != SceneRollingStockComponent::Kind::Turnaround)
+			for (const std::size_t index : component.links)
+				multiConnections.insert(links[index].connection);
+	for (std::size_t index = 0; index < scene.rollingStockConnections.size(); ++index) {
+		const SceneRollingStockConnection& connection = scene.rollingStockConnections[index];
+		const std::string path = "rolling_stock_connections[" + std::to_string(index) + "]";
+		const std::string entry = "Connection " + connection.id;
+		const SceneService* from = serviceOf(connection.fromServiceId);
+		const SceneService* to = serviceOf(connection.toServiceId);
+		if (from == nullptr)
+			diagnostics.unresolved(connection.fromServiceId, entry, "service that arrives", "Connection refers to unknown service", file,
+				type, connection.id, path + ".from_service");
+		if (to == nullptr)
+			diagnostics.unresolved(connection.toServiceId, entry, "service that leaves", "Connection refers to unknown service", file, type,
+				connection.id, path + ".to_service");
+		if (from != nullptr && from->standby)
+			diagnostics.error("scene.connection.standby", "A rolling stock connection cannot use standby service " + from->id,
+				file, type, connection.id, path + ".from_service", from->id);
+		if (to != nullptr && to->standby)
+			diagnostics.error("scene.connection.standby", "A rolling stock connection cannot use standby service " + to->id,
+				file, type, connection.id, path + ".to_service", to->id);
+		if (!hasId(stationIds, connection.stationId)) {
+			diagnostics.unresolved(connection.stationId, entry, "station", "Connection refers to unknown station", file, type,
+				connection.id, path + ".station");
+		} else {
+			if (from != nullptr && (from->stops.empty() || from->stops.back().stationId != connection.stationId))
+				diagnostics.error("scene.connection.station", "The station is not the last stop of service " + from->id, file, type,
+					connection.id, path + ".station", connection.stationId, "Choose the last stop of " + from->id);
+			if (to != nullptr && (to->stops.empty() || to->stops.front().stationId != connection.stationId))
+				diagnostics.error("scene.connection.station", "The station is not the first stop of service " + to->id, file, type,
+					connection.id, path + ".station", connection.stationId, "Choose the first stop of " + to->id);
+		}
+		if (multiConnections.count(index) == 0 && from != nullptr && to != nullptr && from->composition != to->composition)
+			diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
+				file, type, connection.id, path + ".to_service", to->composition, "Give both services the same composition");
+		if (from != nullptr && from == to && connection.occurrenceOffset == 0)
+			diagnostics.error("scene.connection.self", "A train cannot continue as itself", file, type, connection.id,
+				path + ".occurrence_offset", "", "Give an occurrence offset, or choose another service");
+		if (connection.hasMinTurnaround && (connection.minTurnaroundSeconds < 0 || connection.minTurnaroundSeconds > kMaxTurnaroundSeconds))
+			diagnostics.error("scene.connection.turnaround", "The minimum turnaround must be from 0 to 86400 s", file, type, connection.id,
+				path + ".min_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+		if (connection.hasPart && connection.part < 1)
+			diagnostics.error("scene.connection.part", "Part must be positive, counted from 1 at the front", file, type,
+				connection.id, path + ".part");
+		for (std::size_t item = 0; item < connection.occurrences.size(); ++item) {
+			const int occurrence = connection.occurrences[item];
+			const std::string itemPath = path + ".occurrences[" + std::to_string(item) + "]";
+			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
+			if (occurrence <= 0)
+				diagnostics.error("scene.occurrence.invalid", "Connection occurrence must be positive", file, type, connection.id, itemPath);
+			else if (from != nullptr && occurrence > countOf(from->id))
+				diagnostics.error("scene.occurrence.invalid", "Connection refers to an occurrence that the arriving service does not have",
+					file, type, connection.id, itemPath, occurrenceText(from->id, occurrence), "Choose an occurrence of " + from->id);
+			else if (to != nullptr && (partner < 1 || partner > countOf(to->id)))
+				diagnostics.error("scene.occurrence.invalid", "The occurrence that it continues as is not an occurrence of the leaving service",
+					file, type, connection.id, itemPath, to->id + "-" + std::to_string(partner), "Choose another occurrence or offset");
+		}
+		if (to != nullptr && to->hasEntryTime)
+			diagnostics.warning("scene.connection.entry_time",
+				"The leaving service has an entry time, which its connected trains ignore: they start at its first stop", file, type,
+				connection.id, path + ".to_service", to->id, "Remove the entry time of " + to->id);
+	}
+
+	std::map<SceneServiceOccurrence, std::vector<SceneServiceOccurrence>> successors;
+	std::set<std::size_t> shortWarned;
+	std::set<std::size_t> orderWarned;
+	std::set<std::size_t> compositionChecked;
+	for (const auto& component : components) {
+		using Kind = SceneRollingStockComponent::Kind;
+		const bool split = component.kind == Kind::Split;
+		const bool join = component.kind == Kind::Join;
+		const bool anyPart = std::any_of(component.links.begin(), component.links.end(), [&](std::size_t index) {
+			return scene.rollingStockConnections[links[index].connection].hasPart;
+		});
+		bool validParts = true;
+		std::map<int, std::size_t> parts;
+		std::set<SceneServiceOccurrence> continued;
+		std::set<SceneServiceOccurrence> formed;
+		if (component.kind == Kind::Invalid) {
+			std::string trains;
+			for (const auto& occurrence : component.arriving)
+				trains += (trains.empty() ? "" : ", ") + occurrenceText(occurrence.serviceId, occurrence.occurrence);
+			const auto& first = scene.rollingStockConnections[links[component.links.front()].connection];
+			diagnostics.error("scene.connection.shape", "Trains " + trains + " join and split again at " + first.stationId + "; make it one join and one split at different stations, or one of them", file, type, "", "rolling_stock_connections");
+		}
+		for (const std::size_t index : component.links) {
+			const auto& link = links[index];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
+			const SceneServiceOccurrence from{connection.fromServiceId, link.fromOccurrence};
+			const SceneServiceOccurrence to{connection.toServiceId, link.toOccurrence};
+			const std::string fromTrain = occurrenceText(from.serviceId, from.occurrence);
+			const std::string toTrain = occurrenceText(to.serviceId, to.occurrence);
+			successors[from].push_back(to);
+			if (component.kind == Kind::Turnaround && multiConnections.count(link.connection) != 0
+				&& compositionChecked.insert(link.connection).second && serviceOf(from.serviceId)->composition != serviceOf(to.serviceId)->composition)
+				diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
+					file, type, connection.id, path + ".to_service", serviceOf(to.serviceId)->composition, "Give both services the same composition");
+
+			if (!anyPart) {
+				if (!continued.insert(from).second)
+					diagnostics.error("scene.connection.successor", "The train " + fromTrain + " continues as more than one train", file, type,
+						connection.id, path, fromTrain, std::string("Name the occurrences of the connections so that each train continues once") + (split ? ", or give each connection a part to split the train" : ""));
+				if (!formed.insert(to).second)
+					diagnostics.error("scene.connection.predecessor", "The train " + toTrain + " is formed from more than one train", file, type,
+						connection.id, path, toTrain, std::string("Name the occurrences of the connections so that each train is formed once") + (join ? ", or give each connection a part to join the trains" : ""));
+			} else if ((!split && !join) || !connection.hasPart || connection.part < 1
+				|| connection.part > static_cast<int>(split ? component.leaving.size() : component.arriving.size())) {
+				validParts = false;
+				if (!connection.hasPart || connection.part >= 1)
+					diagnostics.error("scene.connection.part", "Give every connection of a split or join a consecutive part from 1 at the front; a turnaround has no part",
+						file, type, connection.id, path + ".part");
+			} else if (!parts.emplace(connection.part, index).second) {
+				validParts = false;
+				const auto& otherLink = links[parts.at(connection.part)];
+				const auto& other = scene.rollingStockConnections[otherLink.connection];
+				diagnostics.error("scene.connection.part", "Train " + (split ? fromTrain : toTrain) + (split ? " is split twice at once: " : " is joined twice at once: ") + occurrenceText(split ? other.toServiceId : other.fromServiceId, split ? otherLink.toOccurrence : otherLink.fromOccurrence) + " and " + (split ? toTrain : fromTrain) + " both take part " + std::to_string(connection.part), file, type, connection.id, path + ".part");
+			}
+			const SceneService& arriving = *serviceOf(connection.fromServiceId);
+			const SceneService& leaving = *serviceOf(connection.toServiceId);
+			if (shortWarned.count(link.connection) != 0 || arriving.stops.empty() || leaving.stops.empty()
+				|| !arriving.stops.back().hasPlannedArrival || !leaving.stops.front().hasPlannedDeparture)
+				continue;
+			const double ready = occurrencePlannedTime(arriving, arriving.stops.back().plannedArrivalSeconds, link.fromOccurrence)
+				+ component.seconds;
+			if (occurrencePlannedTime(leaving, leaving.stops.front().plannedDepartureSeconds, link.toOccurrence) < ready) {
+				shortWarned.insert(link.connection);
+				const std::string message =
+					"The train " + toTrain + " is planned to leave before the turnaround after the arrival of " + fromTrain + " is over";
+				diagnostics.warning("scene.connection.turnaround.short", message + ", so it leaves late", file, type, connection.id,
+					path + ".min_turnaround_seconds", toTrain, "Plan the departure later or shorten the turnaround");
+			}
+		}
+		if ((!split && !join) || !anyPart || !validParts)
+			continue;
+		const auto& whole = split ? component.arriving.front() : component.leaving.front();
+		const auto unitsOf = [&](const SceneServiceOccurrence& occurrence) -> const std::vector<std::string>* {
+			const std::string& id = serviceOf(occurrence.serviceId)->composition;
+			const auto found = std::find_if(scene.compositions.begin(), scene.compositions.end(), [&](const SceneComposition& composition) {
+				return composition.id == id;
+			});
+			return found == scene.compositions.end() ? nullptr : &found->units;
+		};
+		const auto* wholeUnits = unitsOf(whole);
+		std::vector<std::string> units;
+		std::vector<std::string> trains;
+		std::size_t mismatch = parts.rbegin()->second;
+		bool mismatchFound = false;
+		bool known = wholeUnits != nullptr;
+		std::optional<double> latestPlanned;
+		for (const auto& entry : parts) {
+			const auto& link = links[entry.second];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			const SceneServiceOccurrence part{split ? connection.toServiceId : connection.fromServiceId,
+				split ? link.toOccurrence : link.fromOccurrence};
+			trains.push_back(occurrenceText(part.serviceId, part.occurrence));
+			const auto* partUnits = unitsOf(part);
+			if (partUnits == nullptr)
+				known = false;
+			else {
+				for (const std::string& unit : *partUnits) {
+					if (!mismatchFound && wholeUnits != nullptr && (units.size() >= wholeUnits->size() || unit != (*wholeUnits)[units.size()])) {
+						mismatch = entry.second;
+						mismatchFound = true;
+					}
+					units.push_back(unit);
+				}
+			}
+			const auto& service = *serviceOf(part.serviceId);
+			if (service.stops.empty())
+				continue;
+			const auto& stop = split ? service.stops.front() : service.stops.back();
+			if (split ? !stop.hasPlannedDeparture : !stop.hasPlannedArrival)
+				continue;
+			const double planned = occurrencePlannedTime(service, split ? stop.plannedDepartureSeconds : stop.plannedArrivalSeconds, part.occurrence);
+			if (latestPlanned && planned < *latestPlanned && orderWarned.insert(link.connection).second)
+				diagnostics.warning(split ? "scene.connection.split_order" : "scene.connection.join_order",
+					split ? "A rear part is planned to leave before a part ahead of it" : "A rear part is planned to arrive before a part ahead of it",
+					file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "].part");
+			latestPlanned = latestPlanned ? std::max(*latestPlanned, planned) : planned;
+		}
+		if (known && units != *wholeUnits) {
+			const auto list = [](const std::vector<std::string>& values) {
+				std::string text;
+				for (const auto& value : values)
+					text += (text.empty() ? "" : ", ") + value;
+				return text;
+			};
+			const auto& link = links[mismatch];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			diagnostics.error("scene.connection.composition", "The units of " + list(trains) + ", front first, are [" + list(units) + "]; " + occurrenceText(whole.serviceId, whole.occurrence) + " has [" + list(*wholeUnits) + "]",
+				file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "]" + (split ? ".to_service" : ".from_service"));
+		}
+	}
+	// Depth-first traversal keeps each branch of a split in the cycle check.
+	std::map<SceneServiceOccurrence, int> state;
+	for (const auto& start : successors) {
+		if (state[start.first] != 0)
+			continue;
+		std::vector<std::pair<SceneServiceOccurrence, std::size_t>> stack{{start.first, 0}};
+		state[start.first] = 1;
+		while (!stack.empty()) {
+			auto& current = stack.back();
+			const auto next = successors.find(current.first);
+			if (next == successors.end() || current.second == next->second.size()) {
+				state[current.first] = 2;
+				stack.pop_back();
+				continue;
+			}
+			const auto target = next->second[current.second++];
+			if (state[target] == 1) {
+				const std::string train = occurrenceText(target.serviceId, target.occurrence);
+				diagnostics.error("scene.connection.cycle", "The train " + train + " is formed from itself through a chain of connections", file,
+					type, "", "rolling_stock_connections", train, "Remove a connection of the chain");
+			} else if (state[target] == 0) {
+				state[target] = 1;
+				stack.emplace_back(target, 0);
+			}
+		}
+	}
+}
+
+// The return of the short turn measure at path, a measure of the train of arriving (null when unknown): an occurrence of a known
+// service with the composition of arriving, another train, that leaves from the station where the train turns, and a turnaround
+// within range.
+void validateShortTurn(const SceneMeasure& measure, const std::string& path, const SceneService* arriving,
+	const std::unordered_map<std::string, const SceneService*>& services, const std::unordered_map<std::string, int>& occurrenceCounts,
+	DiagnosticBuilder& diagnostics) {
+	const std::string file = "scenarios.json";
+	const auto found = services.find(measure.returnServiceId);
+	const SceneService* returning = found == services.end() ? nullptr : found->second;
+	if (returning == nullptr)
+		diagnostics.unresolved(measure.returnServiceId, "Measure " + measure.id, "return service", "Measure refers to unknown return service",
+			file, "measure", measure.id, path + ".return_service");
+	if (measure.returnOccurrence <= 0)
+		diagnostics.error("scene.occurrence.invalid", "Measure return occurrence must be positive", file, "measure", measure.id,
+			path + ".return_occurrence");
+	else if (returning != nullptr && measure.returnOccurrence > occurrenceCounts.at(returning->id))
+		diagnostics.error("scene.occurrence.invalid", "Measure refers to an occurrence that the return service does not have", file,
+			"measure", measure.id, path + ".return_occurrence", returning->id + "-" + std::to_string(measure.returnOccurrence),
+			"Choose an occurrence of the return service");
+	if (measure.hasTurnaroundSeconds && (measure.turnaroundSeconds < 0 || measure.turnaroundSeconds > kMaxTurnaroundSeconds))
+		diagnostics.error("scene.measure.short_turn.turnaround", "The turnaround must be from 0 to 86400 s", file, "measure", measure.id,
+			path + ".turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+	if (returning == nullptr)
+		return;
+	const auto call = std::find_if(returning->stops.begin(), returning->stops.end(),
+		[&measure](const SceneStop& stop) { return stop.stationId == measure.fromStationId; });
+	if (!measure.fromStationId.empty() && (call == returning->stops.end() || call + 1 == returning->stops.end()))
+		diagnostics.error("scene.measure.short_turn.return_station", "The return service does not leave from the station where the train turns",
+			file, "measure", measure.id, path + ".return_service", returning->id, "Choose a return service that calls there and runs on");
+	if (returning->standby && !returning->stops.empty() && !measure.fromStationId.empty()
+		&& returning->stops.front().stationId != measure.fromStationId)
+		diagnostics.error("scene.measure.short_turn.return_start",
+			"The standby train " + returning->id + " starts at " + returning->stops.front().stationId + ", not at "
+				+ measure.fromStationId + " where the train turns",
+			file, "measure", measure.id, path + ".station", returning->id);
+	if (arriving == nullptr)
+		return;
+	if (arriving == returning && measure.occurrence == measure.returnOccurrence)
+		diagnostics.error("scene.measure.short_turn.self", "A train cannot continue as itself", file, "measure", measure.id,
+			path + ".return_occurrence", "", "Choose another occurrence or service");
+	if (arriving->composition != returning->composition)
+		diagnostics.error("scene.measure.short_turn.composition", "The two services have different compositions, but one train runs both",
+			file, "measure", measure.id, path + ".return_service", returning->composition, "Choose a return service with the same composition");
+}
+
 std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable,
 	const SceneRunSelection& selectedOccurrences = {},
 	std::optional<double> effectiveDurationOverride = std::nullopt) {
@@ -894,6 +1194,16 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
 			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
 	}
+	if (scene.settings.defaultTurnaroundSeconds < 0 || scene.settings.defaultTurnaroundSeconds > kMaxTurnaroundSeconds) {
+		diagnostics.error("scene.turnaround.invalid", "The minimum turnaround must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+	}
+	if (scene.settings.defaultSplitSeconds < 0 || scene.settings.defaultSplitSeconds > kMaxTurnaroundSeconds)
+		diagnostics.error("scene.split.invalid", "The minimum split time must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_split_seconds", "", "Use a whole number of seconds from 0 to 86400");
+	if (scene.settings.defaultJoinSeconds < 0 || scene.settings.defaultJoinSeconds > kMaxTurnaroundSeconds)
+		diagnostics.error("scene.join.invalid", "The minimum join time must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_join_seconds", "", "Use a whole number of seconds from 0 to 86400");
 	if (scene.settings.passengerNoRouteWaitSeconds < 0
 		|| scene.settings.passengerNoRouteWaitSeconds > kMaxPassengerNoRouteWaitSeconds) {
 		diagnostics.error("scene.passenger.no_route_wait.invalid", "The wait of a passenger with no train must be from 0 to 86400 s",
@@ -971,6 +1281,19 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		diagnostics.error("scene.authority.margin.invalid", "The margin of the ends of authority must be from 1 to 500 m",
 			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
 			"Use a margin from 1 to 500 m");
+	}
+	if (!safetyMarginKindNamed(scene.settings.safetyMarginKind)) {
+		diagnostics.error("scene.safety_margin.kind.invalid",
+			"The safety margin kind must be \"fixed\", \"time_gap\" or \"relative_braking\"", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\" or \"relative_braking\"");
+	}
+	if (outside(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.time_gap.invalid", "The time gap of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_time_gap_seconds", "", "Use a time gap from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.delay.invalid", "The delay of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_delay_seconds", "", "Use a delay from 0 to 60 s");
 	}
 	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
 		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
@@ -1278,6 +1601,19 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (station.hasPosition && !std::isfinite(station.positionKm))
 			diagnostics.error("scene.station.position.invalid", "Station position must be a number", "stations.json",
 				"station", station.id, path + ".position_km", "", "Enter the position in kilometres");
+		if (station.hasMinimumDwell && (station.minimumDwellSeconds < 0 || station.minimumDwellSeconds > kMaxStationMinimumDwellSeconds))
+			diagnostics.error("scene.station.minimum_dwell.invalid",
+				"Minimum dwell must be from 0 to " + std::to_string(kMaxStationMinimumDwellSeconds) + " s", "stations.json", "station",
+				station.id, path + ".minimum_dwell_seconds", "",
+				"Use a whole number of seconds from 0 to " + std::to_string(kMaxStationMinimumDwellSeconds));
+		if (std::any_of(station.minimumDwellReason.begin(), station.minimumDwellReason.end(),
+				[](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
+			diagnostics.error("scene.station.minimum_dwell.reason", "Minimum dwell reason must not hold a tab, a line break or another control character",
+				"stations.json", "station", station.id, path + ".minimum_dwell_reason", "", "Write the reason on one line");
+		if (station.hasArea
+			&& !(std::isfinite(station.areaStartKm) && std::isfinite(station.areaEndKm) && station.areaStartKm < station.areaEndKm))
+			diagnostics.error("scene.station.area.invalid", "Station area must start before it ends", "stations.json",
+				"station", station.id, path + ".area_start_km", "", "Enter the start and the end of the area in kilometres, start first");
 		if (!station.hasPosition && station.platforms.empty())
 			diagnostics.error("scene.station.anchor.missing", "Station has no position and no platform",
 				"stations.json", "station", station.id, path, "", "Set a position or add a bound platform");
@@ -1651,10 +1987,29 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene", "", "simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]", id,
 				"Add service " + id + " or remove it from the services that couple");
 	}
+	// A misspelt exception would give that service the minimum dwell without a word.
+	for (std::size_t index = 0; index < scene.stations.size(); ++index) {
+		const SceneStation& station = scene.stations[index];
+		for (std::size_t item = 0; item < station.minimumDwellExceptServices.size(); ++item) {
+			const std::string& id = station.minimumDwellExceptServices[item];
+			if (!hasId(serviceIds, id))
+				diagnostics.error("scene.station.minimum_dwell.service", "Minimum dwell exception names unknown service " + id,
+					"stations.json", "station", station.id,
+					"stations[" + std::to_string(index) + "].minimum_dwell_except_services[" + std::to_string(item) + "]", id,
+					"Add service " + id + " or remove it from the exceptions");
+		}
+	}
 	for (std::size_t index = 0; index < scene.services.size(); ++index) {
 		const SceneService& service = scene.services[index];
 		services.emplace(service.id, &service);
 		const std::string path = "services[" + service.id + "]";
+		if (service.standby && !std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [&service](const SceneScenario& scenario) {
+				return std::any_of(scenario.measures.begin(), scenario.measures.end(), [&service](const SceneMeasure& measure) {
+					return measure.type == MeasureType::ShortTurn && measure.returnServiceId == service.id;
+				});
+			}))
+			diagnostics.warning("scene.service.standby.unused", "Standby service " + service.id + " never runs: no short turn continues as it",
+				"services.json", "service", service.id, path + ".standby");
 		if (!hasId(compositionIds, service.composition))
 			diagnostics.unresolved(service.composition, "Service " + service.id, "composition",
 				"Service refers to unknown composition", "services.json", "service", service.id, path + ".composition");
@@ -1705,7 +2060,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (service.hasEntryTime && (!std::isfinite(service.entryTimeSeconds) || service.entryTimeSeconds < 0.0))
 			diagnostics.error("scene.time.entry.invalid", "Entry time must be 0 or more",
 				"services.json", "service", service.id, path + ".entry_time_seconds");
-		bool hasPreviousEvent = service.hasEntryTime && std::isfinite(service.entryTimeSeconds);
+		// A standby service starts at its first stop whatever its entry time, so the planned times need not follow that.
+		bool hasPreviousEvent = !service.standby && service.hasEntryTime && std::isfinite(service.entryTimeSeconds);
 		double previousEvent = service.entryTimeSeconds;
 		const SceneRoute* serviceRoute = nullptr;
 		for (const auto& candidate : scene.routes)
@@ -1826,8 +2182,20 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					"Minimum dwell is longer than the time from arrival to departure", "services.json", "service", service.id,
 					stopPath + ".dwell_seconds");
 			}
+			// The planned stop: from the planned arrival to the planned departure, or the dwell of the stop before a planned
+			// departure without an arrival. The timetable is input, so a shorter plan is only warned about.
+			const int stationMinimum = station == stations.end() ? 0 : sceneStationMinimumDwellSeconds(*station->second, service.id);
+			const double plannedStop = stop.hasPlannedArrival ? stop.plannedDepartureSeconds - stop.plannedArrivalSeconds : stop.dwellSeconds;
+			if (!context && stop.hasPlannedDeparture && plannedStop < stationMinimum)
+				diagnostics.warning("scene.station.minimum_dwell.late",
+					"The planned stop is shorter than the minimum dwell of station " + stop.stationId + " ("
+						+ std::to_string(stationMinimum) + " s), so the train leaves late there",
+					"services.json", "service", service.id, stopPath + ".planned_departure_seconds", stop.stationId,
+					"Plan the stop for at least the minimum dwell of the station");
 		}
 	}
+
+	validateRollingStockConnections(scene, services, serviceOccurrences, stationIds, effectiveDurationSeconds, diagnostics);
 
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;
@@ -2102,6 +2470,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			if (service == services.end())
 				diagnostics.unresolved(measure.serviceId, entry, "service", "Measure refers to unknown service", "scenarios.json",
 					"measure", measure.id, path + ".service");
+			const bool shortTurn = measure.type == MeasureType::ShortTurn;
+			if (shortTurn && !measure.hasOccurrence)
+				diagnostics.error("scene.occurrence.invalid", "A short turn names one occurrence of the service", "scenarios.json", "measure",
+					measure.id, path + ".occurrence", "", "Choose the occurrence of the train that turns");
 			if (measure.hasOccurrence || measure.occurrence != 1) {
 				if (measure.occurrence <= 0)
 					diagnostics.error("scene.occurrence.invalid", "Measure occurrence must be positive", "scenarios.json", "measure",
@@ -2111,20 +2483,23 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"scenarios.json", "measure", measure.id, path + ".occurrence",
 						measure.serviceId + "-" + std::to_string(measure.occurrence), "Choose an occurrence of the service");
 			}
-			if (!measure.fromStationId.empty()) {
+			const std::string stationPath = path + (shortTurn ? ".station" : ".from_station");
+			if (!measure.fromStationId.empty() || shortTurn) {
 				if (!hasId(stationIds, measure.fromStationId)) {
 					diagnostics.unresolved(measure.fromStationId, entry, "station", "Measure refers to unknown station",
-						"scenarios.json", "measure", measure.id, path + ".from_station");
+						"scenarios.json", "measure", measure.id, stationPath);
 				} else if (service != services.end()
 					&& std::none_of(service->second->stops.begin(), service->second->stops.end(),
 						[&measure](const SceneStop& stop) { return stop.stationId == measure.fromStationId; })) {
 					diagnostics.error("scene.measure.station", "Measure station is not a stop of the service", "scenarios.json",
-						"measure", measure.id, path + ".from_station", measure.fromStationId, "Choose a stop of the service");
+						"measure", measure.id, stationPath, measure.fromStationId, "Choose a stop of the service");
 				}
 			}
-			if (measure.type != MeasureType::CancelService)
+			if (shortTurn)
+				validateShortTurn(measure, path, service != services.end() ? service->second : nullptr, services, serviceOccurrences, diagnostics);
+			if (measure.type == MeasureType::HoldConnection)
 				diagnostics.error("scene.measure.type", std::string("A scenario cannot hold the measure type ") + measureTypeName(measure.type),
-					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service");
+					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service or short_turn");
 			if (!std::isfinite(measure.timeSeconds) || measure.timeSeconds < 0.0)
 				diagnostics.error("scene.measure.time", "Measure time must be 0 or more", "scenarios.json", "measure", measure.id,
 					path + ".time_seconds");
@@ -2145,6 +2520,13 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		const ScenePassenger& passenger = scene.passengers[passengerIndex];
 		const std::string passengerPath = "passengers[" + std::to_string(passengerIndex) + "]";
 		rejectFieldSeparators(diagnostics, passenger.id, "passengers.json", "passenger", passengerPath + ".id");
+		// The result files write the name in a tab-separated column, as they write the ID.
+		if (passenger.name && passenger.name->empty())
+			diagnostics.error("scene.passenger.name", "Passenger name must not be empty", "passengers.json", "passenger", passenger.id,
+				passengerPath + ".name", "", "Write a name, or remove the name to use a generated one");
+		else if (passenger.name && passenger.name->find_first_of("\t\r\n") != std::string::npos)
+			diagnostics.error("scene.passenger.name", "Passenger name must not hold a tab or a line break", "passengers.json", "passenger",
+				passenger.id, passengerPath + ".name", "", "Remove the tab or line break from the name");
 		if (!passengerIds.insert(passenger.id).second)
 			diagnostics.error("scene.id.duplicate", "Duplicate passenger ID", "passengers.json", "passenger",
 				passenger.id, passengerPath + ".id", passenger.id);
@@ -2207,6 +2589,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"Passenger leg refers to unknown service", "passengers.json", "leg", leg.id, legPath + ".service");
 				const auto service = services.find(leg.serviceId);
 				if (service != services.end()) {
+					if (service->second->standby)
+						diagnostics.error("scene.passenger.leg.standby",
+							"A passenger leg cannot ride standby service " + leg.serviceId + ": it runs only when a short turn starts it",
+							"passengers.json", "leg", leg.id, legPath + ".service", leg.serviceId);
 					const bool hasOriginStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),
 						[&leg](const SceneStop& stop) { return stop.stationId == leg.originStationId; });
 					const bool hasDestinationStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),

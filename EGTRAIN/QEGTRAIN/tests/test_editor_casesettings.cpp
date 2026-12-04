@@ -1,7 +1,11 @@
+#include "app/DispatchController.h"
 #include "editors/CaseSettingsPanel.h"
 #include "scene/SceneReferences.h"
 #include "scene/SceneValidator.h"
 #include "scene/SceneWriter.h"
+#include "simulation/InitialParameters.h"
+#include "simulation/RollingStock.h"
+#include "simulation/SimulationRun.h"
 #include "support/EditHistory.h"
 #include "widgets/FocusWheel.h"
 
@@ -14,13 +18,19 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
+#include <QScopeGuard>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -114,10 +124,15 @@ private slots:
 	void accessibilityStepsBySingleStep();
 	void namesCommandLineOverrides();
 	void editsPassengerTransfers();
+	void editsDefaultTurnaround();
+	/// The separate split and join defaults are undoable and retain untouched invalid stored values.
+	void editsDefaultSplitAndJoinTimes();
 	void editsPassengerWalkingTime();
 	void editsPassengerLateThreshold();
 	void editsPassengerNoRouteWait();
 	void editsVirtualCouplingNumbers();
+	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo.
+	void editsSafetyMargin();
 	void editsVirtualCouplingServices();
 	void keepsRenamedCouplingService_data();
 	void keepsRenamedCouplingService();
@@ -128,7 +143,32 @@ private slots:
 	/// Edits the dwell control settings of a case.
 	void editsDwellControl();
 	void editsRouteChoiceWeights();
+	/// Shows the defaults of the dwell model for a case without its keys and edits each kind of field with Undo and Redo.
+	void editsDwellModel();
+	/// Restore defaults leaves the dwell model keys out of the case as one Undo step.
+	void restoresDwellModelDefaults();
+	/// Opening and saving a case without editing the dwell model keeps its scene files as they were.
+	void savesUneditedDwellModelUnchanged();
+	/// The next run takes an edited dwell coefficient from the document, without a save.
+	void runUsesEditedDwellModel();
+	/// Runs unsaved checkbox edits and Undo through the first coupling, checking both participants.
+	void runUsesEditedCouplingServices();
 };
+
+// The dwell model fields of `panel`: the eight coefficients and the two shares.
+static std::vector<QDoubleSpinBox*> dwellNumberFields(const CaseSettingsPanel& panel) {
+	std::vector<QDoubleSpinBox*> fields;
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		fields.push_back(panel.dwellCoefficientEdit(beta));
+	fields.push_back(panel.platformCrowdingEdit());
+	fields.push_back(panel.onboardCrowdingEdit());
+	return fields;
+}
+
+// Paimpol as it loads from the committed scenes, which give no dwell model keys.
+static SceneLoadResult loadPaimpol() {
+	return loadScene(std::string(EGTRAIN_SCENES_DIR) + "/Paimpol");
+}
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
 // range reaches the saved file and the validation as it is while the user does not edit it, even when the field has the
@@ -225,6 +265,63 @@ void TestCaseSettingsPanel::editsPassengerTransfers() {
 	g.panel.commitPendingEditors();
 	typeAndLeave(g.panel.nameEdit(), "Renamed");
 	QCOMPARE(g.document.model().settings.passengerMaxTransfers, 12);
+}
+
+// The default minimum turnaround of the rolling stock connections is shown with its default and edited as one Undo step.
+void TestCaseSettingsPanel::editsDefaultTurnaround() {
+	CaseFixture f(caseScene("Case T", "08:00:00"));
+	QCOMPARE(f.panel.turnaroundSecondsEdit()->value(), kDefaultTurnaroundSeconds);
+	QCOMPARE(f.panel.turnaroundSecondsEdit()->maximum(), kMaxTurnaroundSeconds);
+	QVERIFY(f.panel.turnaroundSecondsEdit()->isEnabled());
+	const quint64 revision = f.document.revision();
+	f.panel.turnaroundSecondsEdit()->setValue(300);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+}
+
+void TestCaseSettingsPanel::editsDefaultSplitAndJoinTimes() {
+	CaseSettingsPanel empty;
+	QVERIFY(!empty.splitSecondsEdit()->isEnabled());
+	QVERIFY(!empty.joinSecondsEdit()->isEnabled());
+	CaseFixture f(caseScene("Case S", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), kDefaultSplitSeconds);
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), kDefaultJoinSeconds);
+	for (QSpinBox* field : {f.panel.splitSecondsEdit(), f.panel.joinSecondsEdit()}) {
+		QVERIFY(field->isEnabled());
+		QCOMPARE(field->minimum(), 0);
+		QCOMPARE(field->maximum(), kMaxTurnaroundSeconds);
+	}
+	const quint64 revision = f.document.revision();
+	f.panel.splitSecondsEdit()->setValue(240);
+	f.panel.joinSecondsEdit()->setValue(600);
+	QCOMPARE(f.document.revision(), revision + 2);
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, 240);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, 600);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	QVERIFY(history.undo());
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), kDefaultJoinSeconds);
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), 240);
+	QVERIFY(history.undo());
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), kDefaultSplitSeconds);
+	QVERIFY(history.redo());
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), 240);
+	QVERIFY(history.redo());
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), 600);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, 240);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, 600);
+	SceneModel invalid = caseScene("Invalid times", "08:00:00");
+	invalid.settings.defaultSplitSeconds = -1;
+	invalid.settings.defaultJoinSeconds = kMaxTurnaroundSeconds + 1;
+	CaseFixture stored(invalid);
+	typeAndLeave(stored.panel.nameEdit(), "Still invalid");
+	QCOMPARE(stored.document.model().settings.defaultSplitSeconds, -1);
+	QCOMPARE(stored.document.model().settings.defaultJoinSeconds, kMaxTurnaroundSeconds + 1);
 }
 
 // The walking time per platform is shown with its default, edited as one Undo step and kept when another field is edited.
@@ -330,6 +427,84 @@ void TestCaseSettingsPanel::editsVirtualCouplingNumbers() {
 	QVERIFY(history.undo());
 	QCOMPARE_EQ(f.document.model().settings.virtualCouplingDistanceM, kDefaultVirtualCouplingDistanceM);
 	QCOMPARE_EQ(f.panel.couplingDistanceEdit()->value(), kDefaultVirtualCouplingDistanceM);
+}
+
+// The kind of safety margin is in the group "Virtual coupling" and starts at Fixed. The time gap is enabled only for the kind Time
+// gap and the delay only for Relative braking. Each edit is one Undo step, and Undo and Redo show the restored values.
+void TestCaseSettingsPanel::editsSafetyMargin() {
+	CaseFixture f(couplingScene());
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseVirtualCouplingGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Virtual coupling");
+	QComboBox* const kind = f.panel.safetyMarginKindCombo();
+	QVERIFY(group->isAncestorOf(kind));
+	QVERIFY(group->isAncestorOf(f.panel.safetyMarginTimeGapEdit()));
+	QVERIFY(group->isAncestorOf(f.panel.safetyMarginDelayEdit()));
+	QCOMPARE(kind->currentText(), "Fixed");
+	QCOMPARE(kind->count(), 3);
+	QCOMPARE_EQ(f.panel.safetyMarginTimeGapEdit()->value(), kDefaultSafetyMarginTimeGapSeconds);
+	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
+	for (const QDoubleSpinBox* edit : {f.panel.safetyMarginTimeGapEdit(), f.panel.safetyMarginDelayEdit()}) {
+		QCOMPARE_EQ(edit->minimum(), 0.0);
+		QCOMPARE_EQ(edit->maximum(), kMaxSafetyMarginSeconds);
+	}
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+
+	const quint64 revision = f.document.revision();
+	kind->setCurrentIndex(kind->findData(QStringLiteral("time_gap")));
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("time_gap"));
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	f.panel.safetyMarginTimeGapEdit()->setValue(2.5);
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+	kind->setCurrentIndex(kind->findData(QStringLiteral("relative_braking")));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	f.panel.safetyMarginDelayEdit()->setValue(1.5);
+	QCOMPARE(f.document.revision(), revision + 4);
+	// Another field keeps the safety margin.
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("relative_braking"));
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 1.5);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, kDefaultSafetyMarginDelaySeconds);
+	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
+	QVERIFY(history.undo());
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("time_gap"));
+	QCOMPARE(kind->currentText(), "Time gap");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(history.redo());
+	QCOMPARE(kind->currentText(), "Relative braking");
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+
+	// A delay that is being typed is stored by commitPendingEditors, as one Undo step.
+	const quint64 typed = f.document.revision();
+	f.panel.show();
+	f.panel.activateWindow();
+	QVERIFY(giveFocus(f.panel.safetyMarginDelayEdit()));
+	spinText(f.panel.safetyMarginDelayEdit())->setText("2.5");
+	f.panel.commitPendingEditors();
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
+	QCOMPARE(f.document.revision(), typed + 1);
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), typed + 1);
+
+	// Back at Fixed, both numbers are disabled and keep their values.
+	kind->setCurrentIndex(kind->findData(QStringLiteral("fixed")));
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("fixed"));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
@@ -567,6 +742,277 @@ void TestCaseSettingsPanel::editsRouteChoiceWeights() {
 	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
 }
 
+// The fields of the group "Dwell model" show the defaults of a case without the keys, with the ranges of the schema. An edit of a
+// coefficient stores all eight, an edit of a threshold only that threshold, each as one Undo step, and Undo leaves the key out
+// again.
+void TestCaseSettingsPanel::editsDwellModel() {
+	CaseFixture f(caseScene("Case M", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseDwellModelGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Dwell model");
+	QCOMPARE(group->title(), "Dwell model");
+	for (QDoubleSpinBox* edit : dwellNumberFields(f.panel)) {
+		QVERIFY(group->isAncestorOf(edit));
+		QVERIFY(edit->isEnabled());
+		QCOMPARE_EQ(edit->minimum(), 0.0);
+	}
+	QVERIFY(group->isAncestorOf(f.panel.carBoardingEdit()));
+	QVERIFY(group->isAncestorOf(f.panel.dwellModelRestoreButton()));
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), kDefaultPassengerDwellCoefficients[beta]);
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->maximum(), kMaxPassengerDwellCoefficient);
+		QVERIFY(f.panel.dwellCoefficientEdit(beta)->toolTip().startsWith(QStringLiteral("beta%1:").arg(beta)));
+	}
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), kDefaultPassengerPlatformCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->maximum(), 1.0);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->maximum(), 1.0);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->minimum(), 0);
+	// Showing the defaults sets no key.
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QVERIFY(!f.document.isDirty());
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellCoefficientEdit(4)->setValue(0.025);
+	std::vector<double> expected(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+	expected[4] = 0.025;
+	QVERIFY2(f.document.model().settings.passengerDwellCoefficients == expected, "an edit of beta4 stores all eight coefficients");
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	// A coefficient edit sets no threshold.
+	QVERIFY(!f.document.model().settings.passengerPlatformCrowdingThreshold);
+	QVERIFY(!f.document.model().settings.passengerCarBoardingThreshold);
+	f.panel.onboardCrowdingEdit()->setValue(0.85);
+	f.panel.carBoardingEdit()->setValue(20);
+	QCOMPARE(f.document.revision(), revision + 3);
+	QCOMPARE(f.document.model().settings.passengerOnboardCrowdingThreshold, std::optional<double>(0.85));
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(20));
+	QVERIFY(!f.document.model().settings.passengerPlatformCrowdingThreshold);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	// A name edit keeps the dwell model.
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == expected);
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(20));
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	// Undo of the threshold edits leaves both keys out again, and the fields show the defaults.
+	QVERIFY(!f.document.model().settings.passengerOnboardCrowdingThreshold);
+	QVERIFY(!f.document.model().settings.passengerCarBoardingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	QVERIFY(history.undo());
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(4)->value(), kDefaultPassengerDwellCoefficients[4]);
+	QVERIFY(history.redo());
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == expected);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(4)->value(), 0.025);
+
+	// An edit back to the default value keeps the key, with the default in it.
+	f.panel.dwellCoefficientEdit(4)->setValue(kDefaultPassengerDwellCoefficients[4]);
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients
+		== std::vector<double>(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end()));
+}
+
+// Restore defaults gives every field of the dwell model its default and leaves the four keys out, as one Undo step that Undo
+// takes back whole. With no key set it adds no step.
+void TestCaseSettingsPanel::restoresDwellModelDefaults() {
+	SceneModel scene = caseScene("Case D", "08:00:00");
+	const std::vector<double> calibrated{6.0, 0.5, 2.0, 0.6, 5.0, 3.0, 0.1, 0.7};
+	scene.settings.passengerDwellCoefficients = calibrated;
+	scene.settings.passengerPlatformCrowdingThreshold = 0.5;
+	scene.settings.passengerOnboardCrowdingThreshold = 0.6;
+	scene.settings.passengerCarBoardingThreshold = 12;
+	CaseFixture f(scene);
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), calibrated[beta]);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), 0.5);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), 12);
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellModelRestoreButton()->click();
+	const SceneSimulationSettings& settings = f.document.model().settings;
+	QVERIFY(!settings.passengerDwellCoefficients);
+	QVERIFY(!settings.passengerPlatformCrowdingThreshold);
+	QVERIFY(!settings.passengerOnboardCrowdingThreshold);
+	QVERIFY(!settings.passengerCarBoardingThreshold);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Restore dwell model defaults");
+	QCOMPARE(f.events.log, (Log{"documentChanged", "panelChanged"}));
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), kDefaultPassengerDwellCoefficients[beta]);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), kDefaultPassengerPlatformCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	// The restored fields store nothing when they are committed.
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), revision + 1);
+	// A second click has nothing to restore.
+	f.panel.dwellModelRestoreButton()->click();
+	QCOMPARE(f.document.revision(), revision + 1);
+
+	QVERIFY(history.undo());
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == calibrated);
+	QCOMPARE(f.document.model().settings.passengerPlatformCrowdingThreshold, std::optional<double>(0.5));
+	QCOMPARE(f.document.model().settings.passengerOnboardCrowdingThreshold, std::optional<double>(0.6));
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(12));
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(0)->value(), 6.0);
+	QVERIFY(history.redo());
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(0)->value(), kDefaultPassengerDwellCoefficients[0]);
+}
+
+// A case saved without the dwell model keys, and one that gives each key its default, are saved byte for byte as they were
+// after the panel has shown them and its fields have been visited and committed.
+void TestCaseSettingsPanel::savesUneditedDwellModelUnchanged() {
+	const SceneLoadResult paimpol = loadPaimpol();
+	QVERIFY2(!hasErrors(paimpol.diagnostics), "Paimpol loads cleanly");
+	SceneModel explicitDefaults = paimpol.scene;
+	explicitDefaults.settings.passengerDwellCoefficients =
+		std::vector<double>(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+	explicitDefaults.settings.passengerPlatformCrowdingThreshold = kDefaultPassengerPlatformCrowdingThreshold;
+	explicitDefaults.settings.passengerOnboardCrowdingThreshold = kDefaultPassengerOnboardCrowdingThreshold;
+	explicitDefaults.settings.passengerCarBoardingThreshold = kDefaultPassengerCarBoardingThreshold;
+	for (const SceneModel& scene : {paimpol.scene, explicitDefaults}) {
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const std::string opened = directory.filePath("opened").toStdString();
+		QVERIFY(saveScene(scene, opened).success());
+		const SceneLoadResult loaded = loadScene(opened);
+		QVERIFY(!hasErrors(loaded.diagnostics));
+		CaseFixture f(loaded.scene);
+		f.panel.show();
+		f.panel.activateWindow();
+		for (QDoubleSpinBox* field : dwellNumberFields(f.panel)) {
+			QVERIFY(giveFocus(field));
+			f.panel.commitPendingEditors();
+		}
+		QVERIFY(giveFocus(f.panel.carBoardingEdit()));
+		f.panel.commitPendingEditors();
+		QVERIFY(giveFocus(f.panel.nameEdit()));
+		f.panel.commit();
+		QVERIFY(!f.document.isDirty());
+		const SceneSaveResult saved = saveScene(f.document.model(), directory.filePath("saved").toStdString());
+		QVERIFY(saved.success());
+		QVERIFY2(saved.inputSnapshot == loaded.inputSnapshot, "the scene files are saved as they were opened");
+	}
+}
+
+// A run that starts after an edit of a coefficient, before any save, uses the edited value: the run of the window prepares the
+// model of the document with the controller of the process, as here.
+void TestCaseSettingsPanel::runUsesEditedDwellModel() {
+	const SceneLoadResult paimpol = loadPaimpol();
+	QVERIFY2(!hasErrors(paimpol.diagnostics), "Paimpol loads cleanly");
+	CaseFixture f(paimpol.scene);
+	f.panel.dwellCoefficientEdit(0)->setValue(9.5);
+	f.panel.platformCrowdingEdit()->setValue(0.4);
+
+	QTemporaryDir output;
+	QVERIFY(output.isValid());
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	initial_variables.InputMainFolder.clear();
+	std::ostringstream sink;
+	std::streambuf* saved = std::cout.rdbuf(sink.rdbuf());
+	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(f.document.model());
+	std::cout.rdbuf(saved);
+	QVERIFY2(!hasErrors(diagnostics), "Paimpol prepares cleanly");
+	const InitialParameters& settings = simulation.run().settings;
+	QCOMPARE_EQ(settings.passengerDwellCoefficients[0], 9.5);
+	QCOMPARE_EQ(settings.passengerDwellCoefficients[1], kDefaultPassengerDwellCoefficients[1]);
+	QCOMPARE_EQ(settings.passengerPlatformCrowdingThreshold, 0.4);
+	QCOMPARE(settings.passengerCarBoardingThreshold, kDefaultPassengerCarBoardingThreshold);
+}
+
+void TestCaseSettingsPanel::runUsesEditedCouplingServices() {
+	SceneLoadResult loaded = loadScene(std::string(EGTRAIN_SCENES_DIR) + "/Assignment_Gvc_Gdg_Ut");
+	QVERIFY(!hasErrors(loaded.diagnostics));
+	for (SceneSignallingArea& area : loaded.scene.signallingAreas)
+		area.level = 4;
+	loaded.scene.settings.hasDuration = true;
+	loaded.scene.settings.durationSeconds = 3600.0;
+	loaded.scene.settings.virtualCouplingServices.clear();
+	CaseFixture f(loaded.scene);
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QListWidget* const list = f.panel.couplingServiceList();
+	const auto leaderItems = list->findItems("IC1723", Qt::MatchExactly);
+	const auto followerItems = list->findItems("S19825", Qt::MatchExactly);
+	QCOMPARE(leaderItems.size(), 1);
+	QCOMPARE(followerItems.size(), 1);
+
+	QTemporaryDir output;
+	QVERIFY(output.isValid());
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	initial_variables.InputMainFolder.clear();
+	initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+	std::ostringstream sink;
+	std::streambuf* const saved = std::cout.rdbuf(sink.rdbuf());
+	const auto cleanup = qScopeGuard([&] {
+		std::cout.rdbuf(saved);
+		simulation.setSnapshotsEnabled(false);
+		initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+	});
+	const auto run = [&](bool mayCouple, bool overrideLevel3 = false) {
+		f.panel.commitPendingEditors();
+		const QStringList services = mayCouple ? QStringList{"IC1723", "S19825"} : QStringList{"IC1723"};
+		QCOMPARE(checkedServices(list), services);
+		QVERIFY(f.document.isDirty());
+		SceneModel scene = f.document.model();
+		if (overrideLevel3) {
+			for (SceneSignallingArea& area : scene.signallingAreas)
+				area.level = 3;
+		}
+		initial_variables.signallingLevelOverride = overrideLevel3 ? SignallingLevelOverride::Level3To4 : SignallingLevelOverride::None;
+		const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(scene);
+		QVERIFY(!hasErrors(diagnostics));
+		QVERIFY(simulation.run().settings.virtualCouplingServices == scene.settings.virtualCouplingServices);
+		QString invalidCoupling;
+		int steps = 0;
+		simulation.setSnapshotsEnabled(true);
+		const auto connection = QObject::connect(&simulation, &DispatchController::snapshotAvailable, &f.panel, [&] {
+			const auto snapshot = simulation.takeSimulationSnapshot();
+			if (!snapshot)
+				return;
+			if (snapshot->timestep != steps)
+				invalidCoupling = "a simulation step was not checked";
+			++steps;
+			for (const Train& train : simulation.run().trains) {
+				if (!train.IsTrainCoupling && !train.IsTrainInFollowingMode && !train.IsInUnintentionalDecoupling)
+					continue;
+				const std::string& leaderId = train.IsTrainInFollowingMode ? train.LeadingTrainInFollowingMode : train.Predicted_MA_To_CoupleAt.TrainInfo.trainDescription;
+				const Train* const leader = simulation.run().trainNamed(leaderId);
+				if (!mayCouple || !leader || train.serviceId != "S19825" || leader->serviceId != "IC1723")
+					invalidCoupling = QString::fromStdString(train.trainDescription + " follows " + leaderId);
+			}
+		});
+		simulation.runSimulation();
+		QObject::disconnect(connection);
+		QCOMPARE(steps, 3600);
+		QVERIFY2(invalidCoupling.isEmpty(), qPrintable(invalidCoupling));
+		const auto& notices = simulation.run().vcMsgText;
+		const auto coupled = std::count(notices.begin(), notices.end(), "Virtually coupled");
+		QCOMPARE(coupled > 0, mayCouple);
+	};
+
+	leaderItems.front()->setCheckState(Qt::Checked);
+	run(false);
+	followerItems.front()->setCheckState(Qt::Checked);
+	run(true);
+	QVERIFY(history.undo());
+	run(false);
+	list->findItems("S19825", Qt::MatchExactly).front()->setCheckState(Qt::Checked);
+	run(true, true);
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -579,6 +1025,9 @@ void TestCaseSettingsPanel::namesFields() {
 	QVERIFY(labels.contains("Demand arrivals"));
 	QVERIFY(labels.contains("Passenger history"));
 	QVERIFY(labels.contains("Transfer penalty (s)"));
+	QVERIFY(labels.contains("Fixed time of a stop (s)"));
+	QVERIFY(labels.contains("Alighting speed-up per passenger at a door"));
+	QVERIFY(labels.contains("Car crowded above (boarding passengers)"));
 	QVERIFY2(panel.baseTimeEdit()->placeholderText() == "HH:MM:SS", "the base time field shows the format it expects");
 }
 
@@ -594,11 +1043,19 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
 	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
 	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.
 	QVERIFY(!panel.nameEdit()->isEnabled());
 	QVERIFY(!panel.recoveryPercentEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
+	panel.refresh();
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
 	typeAndLeave(panel.nameEdit(), "typed");
 	// A field edited while the document holds no scene changes nothing.
 	QVERIFY(document.model().name.empty());

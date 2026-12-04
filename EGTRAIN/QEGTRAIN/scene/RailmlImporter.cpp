@@ -478,7 +478,10 @@ struct PiecePath {
 
 struct ServiceDraft {
 	SceneService service;
-	std::vector<std::string> partIds;
+	/// Number of original train parts represented in the import report by this draft.
+	std::size_t sourceCount = 0;
+	/// Original lead-part visit for each stop of a split/join segment; empty for ordinary services.
+	std::vector<std::pair<std::string, std::size_t>> stopSources = {};
 	std::vector<double> stopArrival;   // absolute seconds, NaN when none
 	std::vector<double> stopDeparture; // absolute seconds, NaN when none
 	std::vector<std::string> stopStations;
@@ -2964,6 +2967,21 @@ void reportOpposingTraffic(Context& context) {
 		"track", "", "Add passing loops and single-track restrictions in the editor where trains cross");
 }
 
+/// Adds whole days when a present timetable time runs back by more than twelve hours; missing times keep the state unchanged.
+std::optional<double> normalizeTimetableTime(std::optional<double> value, double& previous, double& shift, bool& shifted) {
+	if (!value)
+		return std::nullopt;
+	double time = *value + shift;
+	if (time < previous - 43200.0) {
+		const double days = std::ceil((previous - 43200.0 - time) / 86400.0);
+		shift += days * 86400.0;
+		time += days * 86400.0;
+		shifted = true;
+	}
+	previous = time;
+	return time;
+}
+
 void buildTimetable(Context& context) {
 	SceneModel& scene = context.scene;
 	SceneImportReportRow& partRow = reportRow(context, "trainPart");
@@ -2978,6 +2996,10 @@ void buildTimetable(Context& context) {
 		std::string number;
 		std::string category;
 		std::vector<const TrainPart*> parts;
+		/// Original visit at which this segment starts.
+		std::size_t firstVisit = 0;
+		/// Original train parts counted by this segment; unset for an ordinary group.
+		std::optional<std::size_t> sourceCount = std::nullopt;
 	};
 	std::vector<Group> groups;
 	std::set<std::string> grouped;
@@ -3058,16 +3080,203 @@ void buildTimetable(Context& context) {
 		if (section.connectionDerived)
 			switchSections[section.sourceConnectionId].push_back(&section);
 
+	// Only qualifying sequences enter this path; the existing groups and their order otherwise stay unchanged.
+	std::deque<TrainPart> slicedParts;
+	std::vector<SceneRollingStockConnection> splitJoinConnections;
+	std::set<std::string> connectionIds;
+	std::vector<std::string> renamedConnections;
+	int splitJoinTrains = 0;
+	int splitJoinMidnights = 0;
+	std::vector<Group> expanded;
+	for (const Group& group : groups) {
+		const auto& leadVisits = group.parts.front()->visits;
+		std::size_t prefix = leadVisits.size();
+		std::size_t suffix = leadVisits.size();
+		bool identical = true;
+		for (const TrainPart* part : group.parts) {
+			const auto& visits = part->visits;
+			std::size_t common = 0;
+			while (common < std::min(prefix, visits.size()) && leadVisits[common].ocp == visits[common].ocp)
+				++common;
+			prefix = common;
+			common = 0;
+			while (common < std::min(suffix, visits.size())
+				&& leadVisits[leadVisits.size() - common - 1].ocp == visits[visits.size() - common - 1].ocp)
+				++common;
+			suffix = common;
+			identical = identical && visits.size() == leadVisits.size() && prefix == leadVisits.size();
+		}
+		bool split = !identical && prefix >= 2;
+		bool join = !identical && suffix >= 2;
+		for (const TrainPart* part : group.parts) {
+			if (split && !isStop(part->visits[prefix - 1]))
+				split = false;
+			if (join && !isStop(part->visits[part->visits.size() - suffix]))
+				join = false;
+		}
+		bool eligible = split || join;
+		if (!eligible) {
+			expanded.push_back(group);
+			continue;
+		}
+		std::vector<std::vector<std::string>> remainders;
+		std::vector<std::vector<const TrainPart*>> remainderParts;
+		for (const TrainPart* part : group.parts) {
+			const std::size_t first = split ? prefix - 1 : 0;
+			const std::size_t last = part->visits.size() - (join ? suffix : 1);
+			if (first >= last) {
+				eligible = false;
+				break;
+			}
+			std::vector<std::string> remainder;
+			for (std::size_t index = first; index <= last; ++index)
+				remainder.push_back(part->visits[index].ocp);
+			if (remainders.empty() || remainders.back() != remainder) {
+				if (std::find(remainders.begin(), remainders.end(), remainder) != remainders.end())
+					eligible = false;
+				remainders.push_back(std::move(remainder));
+				remainderParts.push_back({});
+			}
+			remainderParts.back().push_back(part);
+		}
+		if (!eligible || remainderParts.size() < 2) {
+			expanded.push_back(group);
+			continue;
+		}
+
+		const std::size_t sliceStart = slicedParts.size();
+		int midnights = 0;
+		/// A combined common stretch or one group of consecutive parts between the common stretches.
+		enum class Stretch {
+			Prefix,	   ///< Combined stretch before the split.
+			Remainder, ///< Consecutive parts between the common stretches.
+			Suffix,	   ///< Combined stretch after the join.
+		};
+		/// Copies an inclusive segment, preserving midnight offsets from the original part before slicing it.
+		const auto segment = [&](const std::vector<const TrainPart*>& parts, Stretch stretch) {
+			Group result = group;
+			result.parts.clear();
+			if (stretch == Stretch::Suffix)
+				result.firstVisit = parts.front()->visits.size() - suffix;
+			else
+				result.firstVisit = stretch == Stretch::Remainder && split ? prefix - 1 : 0;
+			result.sourceCount = 0;
+			for (const TrainPart* part : parts) {
+				TrainPart copy = *part;
+				const std::size_t first = stretch == Stretch::Suffix ? copy.visits.size() - suffix : result.firstVisit;
+				const std::size_t end = stretch == Stretch::Prefix ? prefix
+																   : copy.visits.size() - (stretch == Stretch::Remainder && join ? suffix - 1 : 0);
+				double previous = -std::numeric_limits<double>::infinity();
+				double shift = 0.0;
+				bool shifted = false;
+				for (OcpVisit& visit : copy.visits) {
+					visit.arrival = normalizeTimetableTime(visit.arrival, previous, shift, shifted);
+					visit.departure = normalizeTimetableTime(visit.departure, previous, shift, shifted);
+				}
+				if (shifted && first == 0)
+					++midnights;
+				copy.visits = std::vector<OcpVisit>(copy.visits.begin() + static_cast<std::ptrdiff_t>(first),
+					copy.visits.begin() + static_cast<std::ptrdiff_t>(end));
+				slicedParts.push_back(std::move(copy));
+				result.parts.push_back(&slicedParts.back());
+			}
+			return result;
+		};
+		std::vector<Group> segments;
+		if (split)
+			segments.push_back(segment(group.parts, Stretch::Prefix));
+		for (const auto& parts : remainderParts)
+			segments.push_back(segment(parts, Stretch::Remainder));
+		if (join)
+			segments.push_back(segment(group.parts, Stretch::Suffix));
+
+		// Check each segment before replacing the original group, so an unusable branch keeps the lead-part fallback.
+		for (const Group& candidate : segments) {
+			const TrainPart& part = *candidate.parts.front();
+			bool unresolved = false;
+			const auto tracks = partTracks(context, part, unresolved);
+			PiecePath path;
+			std::string reason;
+			SceneRoute route;
+			if (unresolved || !buildPath(context, part, tracks, path, reason)
+				|| !pathSections(context, path, switchSections, route.blocks)) {
+				eligible = false;
+				break;
+			}
+			route.reversed = context.pieces[path.legs.front().piece].sign * path.legs.front().dir < 0;
+			if (route.blocks.size() == 1 && route.reversed) {
+				PiecePath longer = path;
+				const OcpVisit& first = part.visits.front();
+				const bool hasEntry = !isStop(first) && (first.arrival || first.departure);
+				if ((!hasEntry && extendPath(context, longer, true)) || extendPath(context, longer, false))
+					pathSections(context, longer, switchSections, route.blocks);
+			}
+			if (route.blocks.size() == 1 && route.reversed)
+				eligible = false;
+			const SceneRouteTraversal traversal = buildSceneRouteTraversal(scene, route, inventory);
+			std::size_t cursor = 0;
+			for (const OcpVisit& visit : part.visits) {
+				if (!isStop(visit))
+					continue;
+				while (cursor < traversal.visits.size() && traversal.visits[cursor].stationId != visit.ocp)
+					++cursor;
+				if (cursor == traversal.visits.size()) {
+					eligible = false;
+					break;
+				}
+				++cursor;
+			}
+		}
+		if (!eligible) {
+			slicedParts.resize(sliceStart);
+			expanded.push_back(group);
+			continue;
+		}
+
+		segments.front().sourceCount = group.parts.size();
+		// The two combined stretches of a split then join need different service ids.
+		const std::string joinedId = split && join ? uniqueId(serviceIds, group.id + ".joined", renamedServices) : group.id;
+		const std::size_t firstRemainder = split ? 1 : 0;
+		for (std::size_t index = 0; index < remainderParts.size(); ++index) {
+			Group& remainder = segments[firstRemainder + index];
+			remainder.id = uniqueId(serviceIds, group.id + "." + remainder.parts.front()->id, renamedServices);
+			/// Creates one part-ordered link, leaving the connection time at the scene default.
+			const auto connect = [&](bool atSplit, const std::string& combined) {
+				SceneRollingStockConnection connection;
+				connection.id = uniqueId(connectionIds, group.id + (atSplit ? ".split." : ".join.") + std::to_string(index + 1), renamedConnections);
+				connection.fromServiceId = atSplit ? combined : remainder.id;
+				connection.toServiceId = atSplit ? remainder.id : combined;
+				connection.stationId = atSplit ? remainder.parts.front()->visits.front().ocp : remainder.parts.front()->visits.back().ocp;
+				connection.hasPart = true;
+				connection.part = static_cast<int>(index + 1);
+				splitJoinConnections.push_back(std::move(connection));
+			};
+			if (split)
+				connect(true, group.id);
+			if (join)
+				connect(false, joinedId);
+		}
+		if (join)
+			segments.back().id = joinedId;
+		expanded.insert(expanded.end(), segments.begin(), segments.end());
+		++splitJoinTrains;
+		splitJoinMidnights += midnights;
+	}
+	groups = std::move(expanded);
+	std::set<std::pair<std::string, std::size_t>> convertedSegmentStops;
+	std::set<std::pair<std::string, std::size_t>> defaultSegmentDwells;
+
 	std::map<std::string, std::vector<std::string>> unresolvedServices; // reason to ids
 	std::vector<ServiceDraft> drafts;
 	std::map<std::vector<std::string>, std::string> compositionByUnits;
 	std::set<std::string> compositionIds;
 	std::vector<std::string> renamedCompositions;
 	int coupledMismatch = 0;
-	int rolledOver = 0;
+	int rolledOver = splitJoinMidnights;
 	int defaultDwell = 0;
 	for (const Group& group : groups) {
 		const TrainPart& lead = *group.parts.front();
+		const std::size_t sourceCount = group.sourceCount.value_or(group.parts.size());
 		for (std::size_t index = 1; index < group.parts.size(); ++index) {
 			const auto& visits = group.parts[index]->visits;
 			if (visits.size() != lead.visits.size()
@@ -3081,16 +3290,17 @@ void buildTimetable(Context& context) {
 		std::string reason;
 		if (unresolvedTracks) {
 			unresolvedServices["a track reference names no track, has no direction, or a section has no track"].push_back(group.id);
-			partRow.unresolvedReferences += static_cast<int>(group.parts.size());
+			partRow.unresolvedReferences += static_cast<int>(sourceCount);
 			continue;
 		}
 		if (lead.visits.size() < 2 || !buildPath(context, lead, tracks, path, reason)) {
 			unresolvedServices[lead.visits.size() < 2 ? std::string("it has fewer than two OCPs") : reason].push_back(group.id);
-			partRow.skippedCount += static_cast<int>(group.parts.size());
+			partRow.skippedCount += static_cast<int>(sourceCount);
 			continue;
 		}
 		ServiceDraft draft;
 		SceneService& service = draft.service;
+		draft.sourceCount = sourceCount;
 		service.id = group.id;
 		service.operatingCode = !group.number.empty() ? group.number : lead.number;
 		const std::string categoryRef = !group.category.empty() ? group.category : lead.category;
@@ -3104,7 +3314,6 @@ void buildTimetable(Context& context) {
 		}
 		std::vector<std::string> units;
 		for (const TrainPart* part : group.parts) {
-			draft.partIds.push_back(part->id);
 			if (context.formationIndex.count(part->formation) > 0)
 				units.push_back(part->formation);
 			else {
@@ -3135,23 +3344,10 @@ void buildTimetable(Context& context) {
 		double previous = -std::numeric_limits<double>::infinity();
 		double shift = 0.0;
 		bool shifted = false;
-		const auto absolute = [&](std::optional<double> value) {
-			if (!value)
-				return std::numeric_limits<double>::quiet_NaN();
-			double time = *value + shift;
-			if (time < previous - 43200.0) {
-				const double days = std::ceil((previous - 43200.0 - time) / 86400.0);
-				shift += days * 86400.0;
-				time += days * 86400.0;
-				shifted = true;
-			}
-			previous = time;
-			return time;
-		};
 		for (std::size_t index = 0; index < lead.visits.size(); ++index) {
 			const OcpVisit& visit = lead.visits[index];
-			const double arrival = absolute(visit.arrival);
-			const double departure = absolute(visit.departure);
+			const double arrival = normalizeTimetableTime(visit.arrival, previous, shift, shifted).value_or(std::numeric_limits<double>::quiet_NaN());
+			const double departure = normalizeTimetableTime(visit.departure, previous, shift, shifted).value_or(std::numeric_limits<double>::quiet_NaN());
 			if (index == 0 && !isStop(visit)) {
 				draft.hasEntry = !std::isnan(departure) || !std::isnan(arrival);
 				draft.entry = !std::isnan(departure) ? departure : arrival;
@@ -3162,7 +3358,10 @@ void buildTimetable(Context& context) {
 			draft.stopArrival.push_back(index == 0 ? std::numeric_limits<double>::quiet_NaN() : arrival);
 			draft.stopDeparture.push_back(index + 1 == lead.visits.size() ? std::numeric_limits<double>::quiet_NaN() : departure);
 			draft.stopDwell.push_back(visit.minimalStop.value_or(0.0));
-			if (!visit.minimalStop)
+			if (group.sourceCount)
+				draft.stopSources.emplace_back(lead.id, group.firstVisit + index);
+			if (!visit.minimalStop
+				&& (!group.sourceCount || defaultSegmentDwells.emplace(lead.id, group.firstVisit + index).second))
 				++defaultDwell;
 		}
 		if (shifted)
@@ -3172,7 +3371,7 @@ void buildTimetable(Context& context) {
 		const int direction = context.pieces[path.legs.front().piece].sign * path.legs.front().dir;
 		if (!pathSections(context, path, switchSections, sections)) {
 			unresolvedServices["its route has a link without a switch section"].push_back(group.id);
-			partRow.skippedCount += static_cast<int>(group.parts.size());
+			partRow.skippedCount += static_cast<int>(sourceCount);
 			continue;
 		}
 		if (sections.size() == 1 && direction < 0) {
@@ -3182,18 +3381,22 @@ void buildTimetable(Context& context) {
 		}
 		if (sections.size() == 1 && direction < 0) {
 			unresolvedServices["its route of one block runs down the chainage, which a route of one section cannot"].push_back(group.id);
-			partRow.skippedCount += static_cast<int>(group.parts.size());
+			partRow.skippedCount += static_cast<int>(sourceCount);
 			continue;
 		}
 		draft.routeBlocks = sections;
 		draft.reversed = direction < 0;
 		drafts.push_back(std::move(draft));
-		partRow.convertedCount += static_cast<int>(group.parts.size());
+		partRow.convertedCount += static_cast<int>(sourceCount);
 	}
 	for (const auto& entry : unresolvedServices)
 		addDiagnostic(context, SceneSeverity::Warning, "scene.import.railml.service_skipped",
 			std::to_string(entry.second.size()) + " trains are not imported because " + entry.first + ": "
 				+ namedList(entry.second),
+			"trainPart");
+	if (splitJoinTrains > 0)
+		addDiagnostic(context, SceneSeverity::Info, "scene.import.railml.split_join",
+			std::to_string(splitJoinTrains) + " trains split or join on the way; they are imported as separate services with rolling stock connections",
 			"trainPart");
 	if (coupledMismatch > 0)
 		addDiagnostic(context, SceneSeverity::Warning, "scene.import.railml.coupled",
@@ -3256,6 +3459,8 @@ void buildTimetable(Context& context) {
 	int droppedStops = 0;
 	std::vector<std::string> splitServices;
 	std::vector<std::string> droppedServices;
+	/// First and last emitted service ids, including services divided at the runtime stop limit.
+	std::map<std::string, std::pair<std::string, std::string>> serviceEndpoints;
 	for (ServiceDraft& draft : drafts) {
 		// A copy: routes added below would move the routes of the scene.
 		const SceneRoute sceneRoute = routeFor(draft.routeBlocks, draft.reversed, draft.service.id);
@@ -3293,18 +3498,20 @@ void buildTimetable(Context& context) {
 			stop.dwellSeconds = draft.stopDwell[index];
 			service.stops.push_back(stop);
 			stopVisits.push_back(traversal.visits[found].sectionIndex);
-			++stopRow.convertedCount;
+			if (draft.stopSources.empty() || convertedSegmentStops.insert(draft.stopSources[index]).second)
+				++stopRow.convertedCount;
 			visitIndex = found + 1;
 		}
 		if (service.stops.empty() && !service.hasEntryTime) {
 			droppedServices.push_back(service.id);
-			partRow.convertedCount -= static_cast<int>(draft.partIds.size());
-			partRow.skippedCount += static_cast<int>(draft.partIds.size());
+			partRow.convertedCount -= static_cast<int>(draft.sourceCount);
+			partRow.skippedCount += static_cast<int>(draft.sourceCount);
 			continue;
 		}
 		const std::size_t limit = static_cast<std::size_t>(RuntimeLimits::kMaxTimetableStops);
 		if (service.stops.size() <= limit) {
 			scene.services.push_back(service);
+			serviceEndpoints[service.id] = {service.id, service.id};
 			continue;
 		}
 		// More stops than a service holds: consecutive services that meet at a shared stop.
@@ -3337,9 +3544,26 @@ void buildTimetable(Context& context) {
 			const std::vector<std::string> blocks(sceneRoute.blocks.begin() + static_cast<std::ptrdiff_t>(firstSection),
 				sceneRoute.blocks.begin() + static_cast<std::ptrdiff_t>(lastSection) + 1);
 			chunk.route = routeFor(blocks, sceneRoute.reversed, chunk.id).id;
+			auto& endpoints = serviceEndpoints[service.id];
+			if (endpoints.first.empty())
+				endpoints.first = chunk.id;
+			endpoints.second = chunk.id;
 			scene.services.push_back(chunk);
 			start = stop;
 		}
+	}
+	for (SceneRollingStockConnection& connection : splitJoinConnections) {
+		const auto fromEndpoint = serviceEndpoints.find(connection.fromServiceId);
+		const auto toEndpoint = serviceEndpoints.find(connection.toServiceId);
+		if (fromEndpoint == serviceEndpoints.end() || toEndpoint == serviceEndpoints.end()) {
+			addDiagnostic(context, SceneSeverity::Error, "scene.import.railml.invalid",
+				"A split or join names a service that could not be imported, so the converted scene is not written",
+				"connection", connection.id);
+			return;
+		}
+		connection.fromServiceId = fromEndpoint->second.second;
+		connection.toServiceId = toEndpoint->second.first;
+		scene.rollingStockConnections.push_back(std::move(connection));
 	}
 	// Passing times, stops that are left out and the train parts of other periods are not converted.
 	stopRow.skippedCount = stopRow.sourceCount - stopRow.convertedCount;
@@ -3372,6 +3596,7 @@ void buildTimetable(Context& context) {
 			"service");
 	reportRenamed(context, "service", renamedServices);
 	reportRenamed(context, "composition", renamedCompositions);
+	reportRenamed(context, "connection", renamedConnections);
 	reportOpposingTraffic(context);
 	if (scene.services.size() > static_cast<std::size_t>(RuntimeLimits::kMaxExpandedTrains))
 		addDiagnostic(context, SceneSeverity::Warning, "scene.import.railml.capacity",

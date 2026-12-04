@@ -12,6 +12,7 @@ class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
+class QFormLayout;
 class QListWidget;
 class QPushButton;
 class QSpinBox;
@@ -50,6 +51,17 @@ public:
 	void commitSeconds();
 	/// Takes the station at `index` of the station combo; the first entry cancels the service completely.
 	void commitStation(int index);
+	/// Takes the type at `index` of the type combo. A short turn names one occurrence; a cancellation drops the fields of a short
+	/// turn.
+	void commitType(int index);
+	/// Takes the return service at `index` of the return service combo, with its first occurrence.
+	void commitReturnService(int index);
+	/// Takes the occurrence of the return service from its spin box.
+	void commitReturnOccurrence();
+	/// Takes the turnaround of the case when useDefault, otherwise that of the turnaround spin box.
+	void commitDefaultTurnaround(bool useDefault);
+	/// Takes the turnaround from its spin box.
+	void commitTurnaround();
 
 	/// The selected measure, or null when none is selected or the scene cannot be edited.
 	const SceneMeasure* selectedMeasure() const;
@@ -58,6 +70,16 @@ public:
 	QListWidget* listWidget() const { return m_listWidget; }
 	/// The services of the scene, each with its id as the data. A service that the scene lacks is shown as missing.
 	QComboBox* serviceCombo() const { return m_serviceCombo; }
+	/// The type of the measure: a cancellation or a short turn.
+	QComboBox* typeCombo() const { return m_typeCombo; }
+	/// A short turn: the services of the scene, each with its id as the data, for the train that the train continues as.
+	QComboBox* returnServiceCombo() const { return m_returnServiceCombo; }
+	/// A short turn: the occurrence of the return service, counted from 1.
+	QSpinBox* returnOccurrenceEdit() const { return m_returnOccurrenceEdit; }
+	/// A short turn: checked to take the turnaround of the case.
+	QCheckBox* defaultTurnaroundCheck() const { return m_defaultTurnaroundCheck; }
+	/// A short turn: the turnaround in seconds; enabled while defaultTurnaroundCheck is not checked.
+	QSpinBox* turnaroundEdit() const { return m_turnaroundEdit; }
 	/// Checked when the measure applies to every occurrence of the service.
 	QCheckBox* everyOccurrenceCheck() const { return m_everyOccurrenceCheck; }
 	/// The occurrence of the service, counted from 1; disabled while every occurrence is chosen.
@@ -92,6 +114,12 @@ private:
 	// Refreshes, says that the panel changed and selects `row`.
 	void showEdited(int row);
 
+	QFormLayout* m_detailLayout = nullptr;		   ///< The fields of the measure; the rows of a short turn show only for one.
+	QComboBox* m_typeCombo = nullptr;			   ///< See typeCombo.
+	QComboBox* m_returnServiceCombo = nullptr;	   ///< See returnServiceCombo.
+	QSpinBox* m_returnOccurrenceEdit = nullptr;	   ///< See returnOccurrenceEdit.
+	QCheckBox* m_defaultTurnaroundCheck = nullptr; ///< See defaultTurnaroundCheck.
+	QSpinBox* m_turnaroundEdit = nullptr;		   ///< See turnaroundEdit.
 	QListWidget* m_listWidget = nullptr;
 	QPushButton* m_addButton = nullptr;
 	QPushButton* m_duplicateButton = nullptr;

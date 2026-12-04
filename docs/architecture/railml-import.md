@@ -135,8 +135,17 @@ the first free suffix, `railml_default.2`.
   several sequences), and one per train part in no sequence, with the id of the train part. A service id that another
   service already has, such as that of two sequences without a number, gets the first free suffix `.2`, `.3`, ...
   (`scene.import.railml.renamed`). A train without an id is skipped, and its train parts become services of their own.
-  Coupled parts of one sequence run as the first part. Operating code from `trainNumber`, maximum speed from
+  Coupled parts with identical OCP lists run as one service. Operating code from `trainNumber`, maximum speed from
   `formationTT speed`.
+- Split and join: parts of one sequence share a prefix or suffix of at least two OCPs and stop at its boundary.
+  The common stretch runs with all formations in position order and the first part's times. Distinct remainders
+  become services `<group>.<first part id>`, with their own times and formations. Equal remainders must be
+  consecutive in position order. Connections `<group>.split.<k>` or `<group>.join.<k>` give `part` from 1 at the
+  front, and use the case's default split or join time; `minimalTime` stays the stop dwell. A sequence can split
+  and rejoin when its common stretches do not overlap; the joined common service is `<group>.joined`.
+  A segment with more than 40 stops uses its first or last emitted service as the connection endpoint. If these
+  conditions fail, or a segment cannot be routed through its stops, the service follows the first part as before
+  (`scene.import.railml.coupled` when the OCP lists differ). Connections across different sequences are not inferred.
 - Stops: `ocpTT` of type stop, begin or end, with the scheduled times (`times scope="scheduled"`, else the first
   `times`), `arrivalDay`/`departureDay`, and `stopTimes minimalTime` as the dwell (0 s when missing). A time may end in
   `Z` or a UTC offset such as `+01:00`, and may have a fraction of a second (`06:00:00.0000000+01:00`). The clock time
@@ -179,6 +188,7 @@ have get no row.
 | `scene.import.railml.layout` | info | geographic or schematic layout |
 | `scene.import.railml.profile_merged` | info | changes merged into neighbouring arcs |
 | `scene.import.railml.midnight` | info | train parts past midnight without a day offset |
+| `scene.import.railml.split_join` | info | sequences imported as separate services with part-ordered rolling stock connections |
 | `scene.import.railml.skipped` | info, warning | elements that cannot be converted, such as an OCP on no track |
 | `scene.import.railml.unresolved` | warning | references to elements that the file does not hold |
 | `scene.import.railml.topology` | info, warning | links left out of the chainage |

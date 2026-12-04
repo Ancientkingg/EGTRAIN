@@ -147,6 +147,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& incident : scenario.incidents)
 				if (incident.endAtStation == id && incident.endAtStation != kEndAtNextStation)
 					add("breakdown incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+		for (const auto& connection : model.rollingStockConnections)
+			if (connection.stationId == id)
+				add("rolling stock connection " + quoted(connection.id));
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys) {
 				if (journey.originStationId == id || journey.destinationStationId == id)
@@ -191,7 +194,7 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 				if (delay.serviceId == id)
 					add("entrance delay in scenario " + quoted(scenario.id));
 			for (const auto& measure : scenario.measures)
-				if (measure.serviceId == id)
+				if (measure.serviceId == id || measure.returnServiceId == id)
 					add("measure " + quoted(measure.id) + " in scenario " + quoted(scenario.id));
 		}
 		for (const auto& passenger : model.passengers)
@@ -199,9 +202,17 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 				for (const auto& leg : journey.legs)
 					if (leg.serviceId == id)
 						add("passenger " + quoted(passenger.id) + " leg " + quoted(leg.id));
+		for (const auto& connection : model.rollingStockConnections)
+			if (connection.fromServiceId == id || connection.toServiceId == id)
+				add("rolling stock connection " + quoted(connection.id));
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
 			add("the services that couple in Case Settings");
+		for (const auto& station : model.stations) {
+			const std::vector<std::string>& excepted = station.minimumDwellExceptServices;
+			if (std::find(excepted.begin(), excepted.end(), id) != excepted.end())
+				add("the minimum dwell exceptions of station " + quoted(station.id));
+		}
 	}
 	return consumers;
 }
@@ -289,6 +300,8 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 			if (incident.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
 				replaceId(incident.endAtStation, oldId, newId);
 	}
+	for (auto& connection : model.rollingStockConnections)
+		replaceId(connection.stationId, oldId, newId);
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys) {
 			replaceId(journey.originStationId, oldId, newId);
@@ -351,8 +364,10 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 		for (auto& incident : scenario.incidents)
 			if (incident.type == IncidentType::TrainBreakdown)
 				replaceId(incident.target, oldId, newId);
-		for (auto& measure : scenario.measures)
+		for (auto& measure : scenario.measures) {
 			replaceId(measure.serviceId, oldId, newId);
+			replaceId(measure.returnServiceId, oldId, newId);
+		}
 	}
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys)
@@ -360,6 +375,13 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 				replaceId(leg.serviceId, oldId, newId);
 	for (auto& service : model.settings.virtualCouplingServices)
 		replaceId(service, oldId, newId);
+	for (auto& station : model.stations)
+		for (auto& service : station.minimumDwellExceptServices)
+			replaceId(service, oldId, newId);
+	for (auto& connection : model.rollingStockConnections) {
+		replaceId(connection.fromServiceId, oldId, newId);
+		replaceId(connection.toServiceId, oldId, newId);
+	}
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

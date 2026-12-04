@@ -38,6 +38,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <QTimer>
@@ -192,17 +193,22 @@ QString cell(const QTableWidget* tableWidget, int row, int column) {
 	return tableWidget && tableWidget->item(row, column) ? tableWidget->item(row, column)->text() : QString();
 }
 
+// The cells of the row in the shown columns. A hidden column, such as that of the rolling stock connections in a run without them,
+// comes after the shown ones.
 QStringList rowTexts(const QTableWidget* tableWidget, int row) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << cell(tableWidget, row, column);
+		if (!tableWidget->isColumnHidden(column))
+			texts << cell(tableWidget, row, column);
 	return texts;
 }
 
+// The headers of the shown columns, as rowTexts.
 QStringList headerTexts(const QTableWidget* tableWidget) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << tableWidget->horizontalHeaderItem(column)->text();
+		if (!tableWidget->isColumnHidden(column))
+			texts << tableWidget->horizontalHeaderItem(column)->text();
 	return texts;
 }
 
@@ -386,6 +392,9 @@ class TestDelayAnalysisWindow : public QObject {
 
 private slots:
 	void listsCallsOfFollowLevel0();
+	void showsTurnaroundOfFormedTrain();
+	/// A join names the train whose arrival set the ready time.
+	void showsTrainThatSetTheReadyTimeOfJoin();
 	void showsFiguresInPanel();
 	void scrollsBodyWithLargeFont();
 	void summarizesFollowLevel0();
@@ -397,6 +406,8 @@ private slots:
 	void agreesPunctualityWithSummary();
 	void filtersOccurrencesAndStations();
 	void comparesAgainstBaseline();
+	/// The window and CSV identify a started standby train absent from the baseline.
+	void showsStandbyTrainNotRunInBaseline();
 	void alignsNumberColumnsRight();
 	void showsEvidenceAndInputDelay();
 	void showsMissingCall();
@@ -412,6 +423,59 @@ private slots:
 
 // H1: follow-level-0. The arrival delays are F1 -269 at B and -167 at C, F2 +157 at B and -10 at C. A has no
 // arrival to plan or to simulate. The tab order, the columns and the call rows.
+// The column of the rolling stock connections appears in a run where one formed a train, and names the train it was formed from
+// and the delay its turnaround passed on at the departure from its first stop.
+void TestDelayAnalysisWindow::showsTurnaroundOfFormedTrain() {
+	TrainRunResult formed = trainResult("TB", 1);
+	formed.formedFromTrainId = "TA-1";
+	formed.turnaroundDelaySeconds = 178.0;
+	DelayAnalysisWindow window(snapshot("turnaround-late-level-0",
+								   {makeRow("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
+									   makeRow("TA", 1, "B", 2, 1, {340.0, kNone, 558.0, kNone}),
+									   makeRow("TB", 1, "B", 1, 1, {kNone, 800.0, 590.0, 978.0}),
+									   makeRow("TB", 1, "A", 2, 1, {1100.0, kNone, 1251.0, kNone})},
+								   {trainResult("TA", 1), formed}),
+		std::nullopt);
+	window.show();
+	chooseEvents(window, 1);
+	QApplication::processEvents();
+	const QTableWidget* calls = table(window, "delayCalls");
+	const int column = static_cast<int>(headerTexts(calls).indexOf("Formed from / turnaround delay (s)"));
+	QVERIFY(column >= 0);
+	QStringList turnarounds;
+	for (int row = 0; row < rows(calls); ++row)
+		turnarounds << rowTexts(calls, row).at(column);
+	QCOMPARE(turnarounds.filter("TA-1: 178").size(), 1);
+	QCOMPARE(turnarounds.filter(QRegularExpression(".+")).size(), 1);
+	QCOMPARE(turnarounds.filter("after").size(), 0);
+}
+
+// A train joined from two names both and the one whose arrival set its ready time.
+void TestDelayAnalysisWindow::showsTrainThatSetTheReadyTimeOfJoin() {
+	TrainRunResult formed = trainResult("TB", 1);
+	formed.formedFromTrainId = "TA-1, TC-1";
+	formed.formedFromTrainIds = {"TA-1", "TC-1"};
+	formed.readyAfterTrainId = "TC-1";
+	formed.turnaroundDelaySeconds = 178.0;
+	DelayAnalysisWindow window(snapshot("join-late-level-0",
+								   {makeRow("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
+									   makeRow("TA", 1, "B", 2, 1, {340.0, kNone, 558.0, kNone}),
+									   makeRow("TB", 1, "B", 1, 1, {kNone, 800.0, 590.0, 978.0}),
+									   makeRow("TB", 1, "A", 2, 1, {1100.0, kNone, 1251.0, kNone})},
+								   {trainResult("TA", 1), formed}),
+		std::nullopt);
+	window.show();
+	chooseEvents(window, 1);
+	QApplication::processEvents();
+	const QTableWidget* calls = table(window, "delayCalls");
+	const int column = static_cast<int>(headerTexts(calls).indexOf("Formed from / turnaround delay (s)"));
+	QVERIFY(column >= 0);
+	QStringList turnarounds;
+	for (int row = 0; row < rows(calls); ++row)
+		turnarounds << rowTexts(calls, row).at(column);
+	QCOMPARE(turnarounds.filter(QRegularExpression("^TA-1, TC-1: 178.* \\(after TC-1\\)$")).size(), 1);
+}
+
 void TestDelayAnalysisWindow::listsCallsOfFollowLevel0() {
 	DelayAnalysisWindow window(lineSnapshot("follow-level-0", kFollowLevel0), std::nullopt);
 	window.show();
@@ -971,6 +1035,64 @@ void TestDelayAnalysisWindow::comparesAgainstBaseline() {
 	QVERIFY2(!window.findChild<QComboBox*>("delayAnalysisEvents")->isEnabled(), "the events choice is off on the baseline tab");
 	showTab(window, 0);
 	QVERIFY2(window.findChild<QComboBox*>("delayAnalysisEvents")->isEnabled(), "the events choice is on for the calls");
+}
+
+/// Only comparisons with a scenario-only standby train append the count after the turnaround CSV columns.
+void TestDelayAnalysisWindow::showsStandbyTrainNotRunInBaseline() {
+	const DelayRunSnapshot baseline = snapshot("baseline",
+		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone})}, {trainResult("TA", 1)});
+	DelayRunSnapshot scenario = baseline;
+	scenario.scenarioId = "short-turn";
+	const std::string plainCsv = delayBaselineCsv(compareAgainstBaseline(baseline, scenario));
+	QVERIFY(plainCsv.find("Not run in baseline") == std::string::npos);
+	TrainRunResult standby = trainResult("TS", 1);
+	standby.standby = true;
+	standby.formedFromTrainId = "TA-1";
+	standby.turnaroundDelaySeconds = 20.0;
+	scenario.run.trains.push_back(standby);
+	scenario.timetable.push_back(makeRow("TS", 1, "B", 1, 1, {kNone, 120.0, kNone, 140.0}));
+	scenario.timetable.push_back(makeRow("TS", 1, "A", 2, 1, {200.0, kNone, 220.0, kNone}));
+	DelayAnalysisWindow window(scenario, baseline);
+	window.show();
+	showTab(window, 3);
+	QCOMPARE(labelText(window, "delayBaselineTotals"),
+		"2 trains. At the final arrival: 1 same, 1 not run in baseline. Added delay 0 s, net 0 s.");
+	const QTableWidget* occurrences = table(window, "delayBaselineOccurrences");
+	QCOMPARE(rows(occurrences), 2);
+	const int changeColumn = static_cast<int>(headerTexts(occurrences).indexOf("Change"));
+	QVERIFY(changeColumn >= 0);
+	QCOMPARE(cell(occurrences, 1, changeColumn), "Not run in baseline");
+	const QTableWidget* calls = table(window, "delayBaselineCalls");
+	for (const QString& name : {QStringLiteral("Arrival: Change"), QStringLiteral("Departure: Change")}) {
+		const int column = static_cast<int>(headerTexts(calls).indexOf(name));
+		QVERIFY(column >= 0);
+		QCOMPARE(cell(calls, 1, column), "Not run in baseline");
+		QCOMPARE(cell(calls, 2, column), "Not run in baseline");
+	}
+	QCOMPARE(delayChangeText(DelayChange::NotInBaseline), "Not run in baseline");
+
+	const auto comparison = compareAgainstBaseline(baseline, scenario);
+	const QString csv = QString::fromStdString(delayBaselineCsv(comparison));
+	QVERIFY(csv.startsWith(QString::fromStdString(plainCsv.substr(0, plainCsv.find("\r\n")))
+		+ ",Formed from,Turnaround delay[s],Not run in baseline\r\n"));
+	const QStringList csvRows = csv.split("\r\n", Qt::SkipEmptyParts);
+	const QStringList header = csvRows[0].split(',');
+	QCOMPARE(header.last(), "Not run in baseline");
+	for (qsizetype index = 1; index < csvRows.size(); ++index) {
+		const QStringList fields = csvRows[index].split(',');
+		QCOMPARE(fields.size(), header.size());
+		QCOMPARE(fields.last(), index + 1 == csvRows.size() ? "1" : "");
+	}
+	QVERIFY(csv.contains("Not run in baseline"));
+	QVERIFY(csv.contains(",TA-1,20,\r\n"));
+
+	QTemporaryDir directory;
+	QVERIFY(directory.isValid());
+	const QString path = directory.filePath("comparison.csv");
+	QVERIFY(window.exportCsvTo(path));
+	QCOMPARE(fileText(path), csv);
+	QVERIFY(setChecked(window, "delayAnalysisOccurrences", "TS #1", false));
+	QVERIFY(!labelText(window, "delayBaselineTotals").contains("not run in baseline"));
 }
 
 // The columns whose cells lie at the right, which are the columns of numbers: the first row of each table of the window.

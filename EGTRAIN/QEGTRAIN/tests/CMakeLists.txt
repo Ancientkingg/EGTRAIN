@@ -437,6 +437,11 @@ egtrain_add_test(test_capacityanalysis
 	LIBS egtrain_diagrams
 	LABELS unit)
 
+egtrain_add_test(test_macroscopicmodel
+	SOURCES ${SRC_DIR}/tests/test_macroscopicmodel.cpp
+	LIBS egtrain_sim
+	LABELS unit)
+
 egtrain_add_test(test_areacapacity
 	SOURCES ${SRC_DIR}/tests/test_areacapacity.cpp
 	LIBS egtrain_diagrams
@@ -624,9 +629,10 @@ egtrain_add_test(test_guardedapplication
 	LABELS unit gui
 	SKIP_RETURN_CODE 77)
 
-egtrain_add_test(test_editor_casesettings
+egtrain_add_test(test_editor_casesettings SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_editor_casesettings.cpp
-	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LIBS egtrain_editors egtrain_dispatch Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
 egtrain_add_test(test_editor_composition
@@ -699,6 +705,16 @@ egtrain_add_test(test_editor_entrancedelay
 egtrain_add_test(test_editor_measure
 	SOURCES ${SRC_DIR}/tests/test_editor_measure.cpp
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_connection
+	SOURCES ${SRC_DIR}/tests/test_editor_connection.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_shortturndialog
+	SOURCES ${SRC_DIR}/tests/test_shortturndialog.cpp
+	LIBS egtrain_widgets Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
 egtrain_add_test(test_cancelservicedialog
@@ -814,6 +830,11 @@ egtrain_add_test(test_routereferencechoice
 	LIBS egtrain_diagrams egtrain_telemetry egtrain_scene Qt::Network Qt::Core Qt::Gui Qt::Widgets
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
+
+egtrain_add_test(test_rollingstockconnections
+	SOURCES ${SRC_DIR}/tests/test_rollingstockconnections.cpp
+	LIBS egtrain_scene Qt::Core
+	LABELS unit)
 
 egtrain_add_test(test_scenevalidator
 	SOURCES ${SRC_DIR}/tests/test_scenevalidator.cpp
@@ -981,6 +1002,11 @@ egtrain_add_test(test_passengerhistory SIMULATION_HEADERS
 	LIBS egtrain_sim
 	LABELS unit)
 
+egtrain_add_test(test_passengernames SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengernames.cpp
+	LIBS egtrain_sim
+	LABELS unit)
+
 egtrain_add_test(test_passengermonitor SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_passengermonitor.cpp
 	LIBS egtrain_dispatch
@@ -999,6 +1025,11 @@ egtrain_add_test(test_stopdwell SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
 	LABELS scene-v1 unit)
 
+egtrain_add_test(test_safetymargin
+	SOURCES ${SRC_DIR}/tests/test_safetymargin.cpp
+	LIBS egtrain_scene
+	LABELS unit)
+
 egtrain_add_test(test_operationsbuilder SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_operationsbuilder.cpp
 	LIBS egtrain_diagrams egtrain_sim Qt::Core Qt::Gui Qt::Widgets Qt::Charts
@@ -1014,6 +1045,22 @@ egtrain_add_test(test_completedrun SIMULATION_HEADERS
 	TIMEOUT 300)
 
 # Runs a line fixture and Paimpol in this process, in the order that the test explains.
+egtrain_add_test(test_splitjoin SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_splitjoin.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_LINE_FIXTURE="${SRC_DIR}/tests/fixtures/scenes/line"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
+egtrain_add_test(test_rollingstockhandover SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_rollingstockhandover.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
 egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationrun.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets

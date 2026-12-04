@@ -21,6 +21,7 @@ class ScenarioPanel;
 class SceneDocument;
 class SceneEditorPanel;
 class SceneSession;
+class ServiceConnectionPanel;
 class ServicePanel;
 class TimetableStopsPanel;
 class TrainUnitPanel;
@@ -117,6 +118,8 @@ public:
 	ServicePanel* servicePanel() const { return m_servicePanel; }
 	/// The ordered stops of the selected service, inside the Services panel.
 	TimetableStopsPanel* timetableStopsPanel() const { return m_timetableStopsPanel; }
+	/// The Connections tab of the Services dock: the rolling stock connections between the services.
+	ServiceConnectionPanel* serviceConnectionPanel() const { return m_serviceConnectionPanel; }
 	/// The Services dock.
 	QDockWidget* serviceDock() const { return m_serviceDock; }
 	/// The Scenario tab of the Scenarios dock: the scenario library.
@@ -158,6 +161,7 @@ private:
 	QDockWidget* m_serviceDock = nullptr;
 	ServicePanel* m_servicePanel = nullptr;
 	TimetableStopsPanel* m_timetableStopsPanel = nullptr;
+	ServiceConnectionPanel* m_serviceConnectionPanel = nullptr;
 	QDockWidget* m_incidentDock = nullptr;
 	ScenarioPanel* m_scenarioPanel = nullptr;
 	IncidentPanel* m_incidentPanel = nullptr;

@@ -27,10 +27,10 @@ every build.
 | --- | --- | --- |
 | `scene.json` | schema version, identity, units, base time, simulation settings, and optional import report | required |
 | `infrastructure.json` | tracks, nodes, arcs, blocks, and connections | required |
-| `stations.json` | stations, positions, platforms, and platform nodes | required |
+| `stations.json` | stations, positions, platforms, platform nodes, and optional minimum dwells | required |
 | `signalling.json` | signals, routes, signalling areas, dependencies, single-track restrictions, and station boundaries | required |
 | `rolling_stock.json` | train units, physical data, traction curves, and compositions | required |
-| `services.json` | services, explicit route/composition links, stops, planned times, dwell, and repetition | required |
+| `services.json` | services, explicit route/composition links, stops, planned times, dwell, repetition, and rolling stock connections | required |
 | `scenarios.json` | default scenario, named scenarios, incidents, entrance delays, and dispatching measures | optional on load; always written by `SceneWriter` |
 | `passengers.json` | passenger journeys and legs | optional |
 | `views.json` | optional track levels, double switch drawing and station display geometry; consumed only by preview/runtime layout | optional |
@@ -83,6 +83,8 @@ header of `simulation/`. It lists its exceptions with their reasons:
 sidecar of a legacy folder and `base_time` as a key of the settings sidecar. The limits of the native runtime, which the validator
 and the builders check against, are in `scene/RuntimeLimits.h`.
 
+Rolling stock connections may carry a front-first `part` position. `sceneRollingStockComponents` groups their expanded occurrence links by arrival end and departure start, keeping consecutive handovers separate. It identifies turnarounds, splits, joins and invalid many-to-many groups, and resolves the longest minimum time using the default for that kind. The native builder still consumes individual links; component-based split and join execution is not implemented yet.
+
 ## Model ownership
 
 `SceneModel` owns the canonical values, not a second flat copy of legacy
@@ -129,12 +131,25 @@ writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the opt
 (`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
-`end_of_authority_margin_m` and the list `virtual_coupling_services`, which the
-writer leaves out while they have their defaults (30 m, 0.278 m/s, 50 m and an
-empty list). The operations builder copies them into `InitialParameters`, so a run
+`end_of_authority_margin_m`, the list `virtual_coupling_services` and the safety
+margin keys `safety_margin_kind`, `safety_margin_time_gap_seconds` and
+`safety_margin_delay_seconds`, which the writer leaves out while they have their
+defaults (30 m, 0.278 m/s, 50 m, an empty list, `"fixed"`, 1 s and 0.5 s). The operations builder copies them into `InitialParameters`, so a run
 reads them from `SimulationRun::settings` and not from the scene. Legacy case
 counts, GUI flags, output paths, and network feature flags are not scene-model
 settings.
+
+Passenger dwell uses the busiest door's combined boarding and alighting time,
+plus the fixed stop time. `Train::computePaxDependentDwellTimeAtStations`
+computes `B * (beta2 + beta3 * delta1 + beta4 * delta2)` plus
+`A * (beta5 * exp(-beta6 * A) + beta7 * delta3)` for each door, using the
+crowding thresholds of the run. The defaults are the Santiago de Chile metro
+calibration in `scene/PassengerDwellModel.h`; the formula, thresholds and
+references are in the [scene schema](../guides/scene-schema.md#servicesjson).
+The boarding capacity during a shortened dwell divides the time remaining
+after the fixed and alighting times by the full boarding cost per passenger.
+Boarding splits are drawn for all cars before alighting splits, preserving
+the random stream across dwell calculations.
 
 With weights other than the defaults a passenger compares routes by their cost
 (`passenger_routing::CostWeights`), and a waiting passenger changes to a new
@@ -165,6 +180,18 @@ origin arrival for pre-departure dwell. Invalid numbers and chronology block
 Run; incomplete intermediate departures and insufficient dwell windows remain
 warnings for historical schedules. These checks do not predict physical running
 time. Inert off-route context retains historical finite negative offsets.
+
+A station may give its calls a minimum dwell (`minimum_dwell_seconds`, with a
+reason and services excepted from it). The operations builder resolves it once
+per stop of a train: the planned dwell of the stop becomes the longer of its
+`dwell_seconds` and the minimum of the station (`sceneStopDwellSeconds`), unless
+the service is excepted. The runtime, dwell control and the passenger dwell
+therefore see it as the planned dwell and need no rule of their own; a train
+that passes the station has no stop there. Planned times are not moved: the
+validator warns (`scene.station.minimum_dwell.late`) when a planned stop is
+shorter than the minimum. The timetable editor and the Timetable result table
+mark the calls whose dwell the minimum made longer; the result files are
+unchanged.
 
 Validation also warns, once per route and composition used by a service, when
 arcs of the route are steeper than the composition can brake on or start on
@@ -463,16 +490,22 @@ bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
 `loadSceneBundle` in `SceneBundle.cpp`), so no older version number exists.
 From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
 that ends the run of a train at a station (`end_at_station`), is written as
-`schema_version` 2 (`sceneSchemaVersionToWrite`); every other case is still
-written as `schema_version` 1. The loader reads 1 and 2 as current, with no
-migration, and the bundle version stays 1. The older scenes that exist differ from today's in
+`schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
+has `minimum_dwell_seconds` above 0, with a rolling stock connection
+(`rolling_stock_connections` in `services.json`), with a
+`safety_margin_kind` other than `"fixed"`, with a standby service, or with a `short_turn` measure, is
+written as `schema_version` 3, whatever else it holds. Every other case is
+still written as `schema_version` 1 or 2. The loader
+reads 1 to 3 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
 layout, not in number. The format has grown only by optional keys and optional
 files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 `signalling.json`, the service keys `category` and `visualization_color`, and
 `double_switch` in the track views of `views.json`. None of them changed a
-number. The `measures` list of a scenario and the `end_at_station` key of a
-breakdown are the only optional keys that did, for the reason given after the
-table.
+number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
+the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
+list and service `standby` flag of `services.json`, and the `safety_margin_kind` of `simulation_settings`
+are the only optional keys that did, together with the `short_turn` measure
+type, for the reason given after the table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -501,12 +534,12 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, or 2 for a case with measures or with a breakdown that ends a run at a station, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 or 2 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, or 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 3 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
-| Newer | `schema_version` above 2 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
+| Newer | `schema_version` above 3 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
 | Unreadable | `schema_version` (in a bundle also `bundle_version`) missing, not an integer, or outside the integer range; a `saved_with_app_version` that is not a string; a directory without a readable `scene.json`; in a bundle also a `format` other than `"egscene"`, a bad manifest, a missing `scene.json`, an unsafe archive, and, for `bundle_version` 1, an entry that is not part of the format or another missing required entry. | The scene is not opened. The dialog is "Cannot Open Case". Its text gives the file name and a sentence that the file is damaged or is not an EGTRAIN case (for a folder, that the folder holds no EGTRAIN case or that its `scene.json` is damaged), then the message and fix of each of the first three errors, with the file that it is about when the message does not name it and the path in that file, and "1 more error" or "N more errors" for the rest (`diagnosticsDialogText` in `editors/EditorHelpers.h`). The same title and text are used when a scene passes the probe and the loader then reports errors, so the title alone does not mean that a version is unreadable. A window start with a file name shows the same message. |
-| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has schema 1 or 2, both read as current; neither a migration nor a no-op migration is registered. |
+| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has schema 1, 2 or 3, all read as current; neither a migration nor a no-op migration is registered. |
 
 A scene with one number above the newest it reads and the other below 1 is
 treated as newer.
@@ -523,7 +556,14 @@ the next save, without a message. Written as schema 2, the same case is refused
 there as a newer case ("Newer Case"), so the measures are never lost silently.
 The same holds for `end_at_station`: such a release would run the train to the
 end of its route. A case without either stays schema 1 and still opens in those
-releases. An
+releases. A station minimum dwell raises the schema to 3, because releases that
+read 1 and 2 would drop it the same way and run its calls with the dwell of each
+stop. Rolling stock connections raise it to 3 as well: release 1.2 reads
+`services.json` without complaint about `rolling_stock_connections`, and would
+run every train of a connected service on its own and drop the connections on
+save. A safety margin kind other than `"fixed"` raises it to 3 too: those
+releases would run the case with the fixed margin and drop the kind. Grading
+takes the highest number that a key of the case needs. An
 optional key that an older release would drop on save, and whose loss changes
 what a run does, therefore raises the schema of the cases that use it.
 `test_sceneversions` enforces the rule: raising `schema_version` or
@@ -565,7 +605,7 @@ the train then ends has ridden nothing, so that trip is dropped and planned
 again. A train that has
 not entered and is cancelled completely, or from its first stop, never enters.
 A breakdown with `end_at_station` ends the run of its train through the same
-path. The value `next` names the next station where the train calls, so the
+path, and so does a rolling stock handover (below). The value `next` names the next station where the train calls, so the
 validator reserves `next` as a station ID, and a station rename never turns a
 named end into `next`. It acts on each train that it targets and that is in the network while
 the breakdown is active: `applyBreakdownRunEnds` calls `endTrainRun`, which a
@@ -590,7 +630,181 @@ it at its later stops plan again in the first step of the breakdown, as for a
 cancellation. A train whose run ends at a stop does not ask for a single-track
 zone that begins at that stop or after it, and the entry checks of other trains
 (`Train::entryConflictsWithCrossover`, `Train::entryCutsOffTrain`) do not count
-on it passing a point beyond that stop.
+on it passing a point beyond that stop. Nor do they count on a train behind
+passing the signal of a fixed-block section that a train entering through a
+handover takes over (`Train::takeoverSectionIds`): its predecessors keep that
+section occupied in the step, so the signal stays at danger.
+
+A short turn (`MeasureType::ShortTurn`) reuses the rolling stock handover
+below instead of a path of its own. `applyMeasure` first checks the measure
+(`shortTurnLayoutRefusal` for the timetables, platforms and routes, then
+whether the train has passed the station, the return train has entered, or
+pending handovers would make the return form itself). A refused short turn
+changes nothing and is logged with its code. Otherwise it dissolves the
+pending handovers that formed the return train or in which the train
+continued, ends the run of the train with `endTrainRun`, as a cancellation
+from the station does, makes the return start at its call there
+(`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
+from the train to the return at that stop. The return then enters standing at
+the stop, only through the handover. Its stops before `runStartStop` are never
+reached and get no arrival in the results (`Train::startAtStop`,
+`Train::Determine_Actual_Station_Arrivals`), and the stop where it starts has a
+departure but no arrival (`Train::computeArrivalAndDepartureAtLocation`), so
+that the delay analysis does not score the step of the handover against the
+planned arrival there. The delay analysis gives the train it was formed from
+and the delay of its turnaround at that stop (`TrainRunResult::firstJourneyIndex`).
+`haltsAtStop` and `advanceFirstStop` skip the stops before it, so passengers who
+wait there plan again, and passengers who come there later miss it, both with
+the reason that the train was cancelled (`PassengerJourneys::missedReason`); the
+passengers on board the arriving train are set down at the station
+(`setDownEndedTrain`). The routing timetables are not rebuilt: a return whose
+first stop is the station, where it took no passengers before a train formed
+it, is opened for boarding there in the router once the short turn applies
+(`passenger_routing::Router::allowBoarding`). At levels 3 and 4 the
+authorities of the train do not keep the return out while the handover is
+pending (`Train::checkEntrance`), although the return enters on the other
+route and need not stand on the sections that the train held. Nor does a
+single-track zone that only the train holds, or its closed way in: the return
+may stand on and enter sections that the zone closes to its route, as at a
+station at the end of the zone (`singleTrackHeldOnlyByPredecessors`). A
+cancellation of the return before it enters that reaches back to the stop
+where it starts takes it out of the run, which dissolves the handover. When the
+handover is dissolved later, the return keeps its start at the station and
+enters there on its own. The layout check also runs when the run is prepared,
+for the short turns of the scenario (`buildOperationsFromScene`, errors that
+stop the run), and the window uses it to list the short turns that a train
+can take by hand. Only an existing occurrence can be the return.
+
+A standby service (`SceneService::standby`, optional `standby: true`) supplies
+its own route and stops for a short-turn return. Its occurrences are built at
+stop 0 regardless of entry time and count toward the run's train and memory
+limits. `Train::dormant()` stays true until a short turn sets `formedIn`.
+`waitsToBeFormed` keeps a dormant train out of entry and single-track locking;
+it holds no sections, switch locks or movement authority. The router includes
+its stops from the start with closed departures. `ensureStates` opens every
+served departure once it is formed, before passenger planning in that step,
+without rebuilding the router. Passengers without a route can then plan it.
+A refused or unapplied short turn leaves it dormant and absent from Run Results
+and timetable results. A started standby train has no arrival at its first
+stop and otherwise uses the existing handover, authority and result paths.
+Its occurrence missing from a baseline has `DelayChange::NotInBaseline` and
+is counted separately from compared occurrences; the comparison stays compatible.
+A standby service cannot appear in any rolling stock connection, including
+split or join parts, or in an authored passenger leg. Existing short-turn
+refusals and dissolution rules for split and join parts still apply.
+
+A rolling stock connection lets the train of one service continue as another at
+the last stop of the first, which is the first stop of the second.
+`sceneRollingStockLinks` (`scene/RollingStockConnections.h`) expands each
+connection to the occurrence pairs that it links within the run duration, with
+the occurrence filter and offset applied and the minimum turnaround resolved
+against `default_turnaround_seconds`. The operations builder turns the pairs of
+the selected occurrences into `RollingStockHandover` records
+(`simulation/RollingStockHandover.h`, `SimulationRun::handovers`): the
+predecessors, the successors and the stop where each predecessor ends its run.
+It sets the predecessor's `Train::runEndStop` to that stop and `continuesIn`,
+and the successor's `formedIn` and `formedFrom`; a successor of a connection
+starts at its first stop, and of a short turn at `runStartStop`, and its entry
+time is ignored. A successor whose predecessor is
+not in the selected occurrences runs on its own. Passengers can board a
+successor at its first stop (`haltsAtStop`). The two stops must be on the same
+platform (`scene.native.connection.platform`); a successor that stands on other
+sections than its predecessor, as after a reversal on a section boundary, gives
+the warning `scene.native.connection.footprint`.
+
+The builder makes one handover of each component of connections
+(`sceneRollingStockComponents`): a turnaround has one predecessor and one
+successor, a split one predecessor and its parts as successors, front first, and
+a join its arriving trains, front first, and one successor. Its minimum time is
+the longest resolved time of the connections of the component. All trains of a
+split or join run in the same direction (`scene.native.connection.direction`).
+Each rear part of a split starts `Train::startAtStop(stop, behindMetres)` with
+the lengths of the parts ahead of it behind the stop node, and calls there: its
+short call (`Train::shortCallStop`, `shortCallMetres`), which
+`Train::stopRouteMetres` gives in place of the node, the braking computation
+targets as a stop, and `standingTrainStep` serves as the stop. It names the part
+directly ahead of it (`Train::partAhead`) and does not leave its first stop
+while a part ahead of it stands in its way (`Train::partInTheWay`, read in
+`serviceStopStep`): at a fixed-block level while the tail of that part is on the
+section of its head, at levels 3 and 4 while that tail is not more than
+`endOfAuthorityMarginM` ahead. Every part ahead counts, also beyond one that has
+left the network at the stop, as after a cancellation. The parts of a split enter together, and the
+entry checks and the single-track rules do not count one part against another
+(`Train::takesOverFrom`, `singleTrackHeldOnlyByPredecessors`).
+
+A join closes its trains up at the station. `updateJoinApproaches`, right after
+`applyRollingStockHandovers`, gives each arriving train of a pending join that
+has not stood at its stop yet a short call `kJoinGapM` (2 m) behind the tail of
+the rearmost one that stands there, and names that one its partner
+(`Train::joinPartner`, `joinStandMetres`). When another train of the join comes
+to stand behind the partner, the train moves its partner and its short call to
+that one, until it is committed to its approach. From the positions of the step
+before it decides whether the approach is clear (`Train::joinApproachClear`): no
+train other than those that stand at the station for the join has its body on
+the sections from the head of the train to the partner's tail or on a section
+connected to them, and no signal failure, closure, single-track zone held the
+other way or reservation of the other direction lies there. A reservation of a
+train of the same direction does not close it, since that train follows. While
+it is clear, a zero aspect at an arc end before the partner's tail is the
+approach speed `kJoinApproachSpeedMs` (20 km/h), or the lower limit of the track
+beyond, in `arcEndTargetSpeed`, a red signal there does
+not hold the train in `standingTrainStep`, nor does the end of a section of level
+3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a zero signal speed limit does not
+apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
+`closestEndOfAuthority` and `checkIfMovementAuthorityStillValid`), and from
+`joinCapFromMetres` (the start of the section of the partner's tail at a
+fixed-block level, `endOfAuthorityMarginM` before the stand at levels 3 and 4)
+the train runs at no more than the approach speed. Signal failures, closures,
+single-track authorities and every other train still apply. Once the train can
+no longer stop before `joinCapFromMetres`, the approach stays clear while the
+partner is in the network (`joinApproachLatched`). The partner is found by the
+distance of its tail from the stop node, which is exact because the builder
+refuses a join whose arriving trains do not run over the same arcs over the
+length of the joined train before the station, or whose routes do not reach that
+far back (`scene.native.connection.join_track`). The handover is due once
+every arriving train has dwelt, and the joined train enters with its head where
+the head of the first train stood.
+
+In each step, right after `applyBreakdownRunEnds` and before the trains move,
+`applyRollingStockHandovers` does the handovers that are due: once each
+predecessor has dwelt at its stop and no breakdown holds it, each successor
+enters through
+`Train::checkEntrance` with `Train::takeoverSectionIds` set to the sections
+under the predecessors, which it may take over although they show occupied, and
+each predecessor leaves the network with `Train::leaveNetworkAtStop`, keeping
+the sections that a successor stands on occupied. Either every successor enters
+or none does. An entering train puts every section under it in
+`SimulationRun::blocksOccupied` at once. The platform sections are therefore
+never free between the arrival and the departure, which the characterization
+cases `turnaround-*` check step by step. The successor enters however late its
+own entry is, and stands at its first stop until
+`Train::earliestDepartureAt`: the later of its planned departure and
+`Train::departureNotBefore`, the arrival of the predecessor plus the minimum
+turnaround. Its departure delay is therefore the arrival delay of the
+predecessor less the slack of the timetable beyond the turnaround
+(`turnaroundDelaySeconds`). The entry checks and the single-track rules do not
+count the predecessors against their successors: a successor that stands only
+on sections of its predecessors may start in a single-track zone, or on its
+closed way out, that only its predecessors hold
+(`singleTrackHeldOnlyByPredecessors`), since it takes their place there, and at
+levels 3 and 4 neither the authorities of its predecessors nor their approach
+from the other direction (`entryMeetsOpposingTrain`) keep it out. Until its
+handover a successor takes no part in the single-track rule
+(`updateSingleTrackLocks`), so it neither reserves a zone nor is kept out of
+one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
+predecessor no longer runs to its stop, a breakdown ends its run at the stop,
+or a successor will not run, as after a cancellation; the predecessor then leaves the
+network at the end of its run and the successor enters on its own, the return
+of a short turn at the stop where it was to be formed. A dissolved split or
+join is dissolved as a whole; a rear part keeps its place behind the part ahead,
+and a joining train keeps its short call. A short turn dissolves the pending
+handovers of the train that turns and of its return. Each run with handovers
+writes `TrainTrajectories/RollingStockHandovers.txt`, one row per successor, and
+the run results and the delay analysis show the trains that a train was formed
+from, the delay that its turnaround, split or join passed on and, for a join,
+the train whose arrival set the ready time (`TrainRunResult::readyAfterTrainId`,
+" (after C-1)"). The train paths of the route diagram draw a dashed handover
+line from each predecessor to each successor, which the export leaves out.
 Connection holding is off by default. With `connection_holding` on, a departing
 train can wait up to `connection_hold_max_s` (default 180 s) for at least
 `connection_hold_min_passengers` transfers from one feeder (default 5).

@@ -10,9 +10,12 @@
 namespace {
 constexpr std::int32_t kSectionPrepared = 1;
 constexpr std::int32_t kSectionBlocked = 2;
+// The bits of the value of a train in the slot trainOut: it has left the network, and it has entered.
+constexpr std::int32_t kTrainOut = 1;
+constexpr std::int32_t kTrainEntered = 2;
 // Values that a listed passenger takes: the string numbers of id, status, waiting platform, next train, next destination and
-// final destination, and the waiting group.
-constexpr std::size_t kStringsPerEntry = 7;
+// final destination, the waiting group and the string number of the name.
+constexpr std::size_t kStringsPerEntry = 8;
 // Entries of the table of handed-out snapshots at which expired ones are removed.
 constexpr std::size_t kHandedOutLimit = 32;
 
@@ -23,7 +26,7 @@ constexpr std::size_t kHandedOutLimit = 32;
 // Compares what stays the same for a train during a run.
 bool sameStatic(const GuiTrainState& a, const GuiTrainState& b) {
 	[[maybe_unused]] const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection,
-		wagonCount, length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers,
+		wagonCount, length, departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers,
 		holdText, wagonHeadPositions, wagonTailPositions, occupiedArcs] = a;
 	return index == b.index && id == b.id && type == b.type && description == b.description && operatingCode == b.operatingCode
 		&& serviceId == b.serviceId && occurrence == b.occurrence && routeIndex == b.routeIndex && reversedDirection == b.reversedDirection
@@ -62,6 +65,7 @@ template <class T> void release(std::vector<T>& values) {
 // The changing fields of a prototype go back to their defaults.
 void resetChanging(GuiTrainState& train) {
 	const GuiTrainState defaults;
+	train.entered = defaults.entered;
 	train.outOfSimulation = defaults.outOfSimulation;
 	train.routeAxisPosition = defaults.routeAxisPosition;
 	train.speedKmh = defaults.speedKmh;
@@ -374,6 +378,7 @@ void GuiReplayHistory::internEntries(const std::vector<GuiPassengerState>& liste
 		entries.push_back(intern(passenger.nextDestination));
 		entries.push_back(intern(passenger.finalDestination));
 		entries.push_back(passenger.group);
+		entries.push_back(intern(passenger.name));
 	}
 }
 
@@ -406,7 +411,7 @@ bool GuiReplayHistory::sameEntries(const std::vector<GuiPassengerState>& listed,
 		const std::uint32_t* at = &entries[i * kStringsPerEntry];
 		if (strings_[at[0]] != passenger.id || strings_[at[1]] != passenger.status || strings_[at[2]] != passenger.waitingPlatform
 			|| strings_[at[3]] != passenger.nextTrain || strings_[at[4]] != passenger.nextDestination
-			|| strings_[at[5]] != passenger.finalDestination || at[6] != passenger.group)
+			|| strings_[at[5]] != passenger.finalDestination || at[6] != passenger.group || strings_[at[7]] != passenger.name)
 			return false;
 	}
 	return true;
@@ -489,7 +494,7 @@ void GuiReplayHistory::startInterval(const GuiSimulationSnapshot& snapshot) {
 	currentArcs_.assign(snapshot.trains.size(), {});
 	for (std::size_t i = 0; i < snapshot.trains.size(); ++i) {
 		const GuiTrainState& train = snapshot.trains[i];
-		current_[slots_.trainOut + i] = train.outOfSimulation ? 1 : 0;
+		current_[slots_.trainOut + i] = (train.outOfSimulation ? kTrainOut : 0) | (train.entered ? kTrainEntered : 0);
 		current_[slots_.trainOnboard + i] = train.currentOnboardPassengers;
 		currentArcs_[i] = train.occupiedArcs;
 		current_[slots_.trainArcs + i] = addArcList(interval, currentArcs_[i]);
@@ -553,7 +558,7 @@ void GuiReplayHistory::addChanges(const GuiSimulationSnapshot& snapshot) {
 	}
 	for (std::size_t i = 0; i < snapshot.trains.size(); ++i) {
 		const GuiTrainState& train = snapshot.trains[i];
-		putValue(slots_.trainOut + i, train.outOfSimulation ? 1 : 0);
+		putValue(slots_.trainOut + i, (train.outOfSimulation ? kTrainOut : 0) | (train.entered ? kTrainEntered : 0));
 		putValue(slots_.trainOnboard + i, train.currentOnboardPassengers);
 		if (!sameArcs(currentArcs_[i], train.occupiedArcs)) {
 			currentArcs_[i] = train.occupiedArcs;
@@ -674,7 +679,8 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 	snapshot->trains = layout_.trains;
 	for (std::size_t i = 0; i < snapshot->trains.size(); ++i) {
 		GuiTrainState& train = snapshot->trains[i];
-		train.outOfSimulation = values[slots_.trainOut + i] != 0;
+		train.entered = (values[slots_.trainOut + i] & kTrainEntered) != 0;
+		train.outOfSimulation = (values[slots_.trainOut + i] & kTrainOut) != 0;
 		train.currentOnboardPassengers = values[slots_.trainOnboard + i];
 		train.holdText = strings_[static_cast<std::size_t>(values[slots_.trainHold + i])];
 		const auto list = static_cast<std::size_t>(values[slots_.trainArcs + i]);
@@ -723,7 +729,7 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		platform.passengers.reserve((to - from) / kStringsPerEntry);
 		for (std::size_t k = from; k < to; k += kStringsPerEntry) {
 			const std::uint32_t* at = &interval.platformEntries[k];
-			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], static_cast<PassengerWait::Group>(at[6])});
+			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], static_cast<PassengerWait::Group>(at[6]), strings_[at[7]]});
 		}
 	}
 

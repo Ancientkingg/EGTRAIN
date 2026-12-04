@@ -461,7 +461,12 @@ void TestSceneReferences::renamesComposition() {
 
 void TestSceneReferences::renamesService() {
 	SceneModel scene = referenceScene();
+	const std::size_t usesBefore = consumers(scene, "service", "service-1").size();
+	scene.scenarios[0].measures.push_back({"turn", MeasureType::ShortTurn, "service-2", true, 1, 150.0, "station-1", "service-1", 1});
+	QCOMPARE(consumers(scene, "service", "service-1").size(), usesBefore + 1);
 	sceneRewriteServiceReferences(scene, "service-1", "service-x");
+	QCOMPARE(scene.scenarios[0].measures[0].returnServiceId, std::string("service-x"));
+	QCOMPARE(scene.scenarios[0].measures[0].serviceId, std::string("service-2"));
 	// A service rename reaches entrance delays.
 	QCOMPARE(scene.scenarios[0].entranceDelays[0].serviceId, "service-x");
 	// A service rename reaches the target of a breakdown.
@@ -480,6 +485,11 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(coupling, "service-1", "service-x");
 	// A service rename reaches the services that couple and keeps the others.
 	QVERIFY(coupling.settings.virtualCouplingServices == std::vector<std::string>({"service-2", "service-x"}));
+	SceneModel dwell = referenceScene();
+	dwell.stations[1].minimumDwellExceptServices = {"service-2", "service-1"};
+	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
+	// A service rename reaches the minimum dwell exceptions of a station and keeps the others.
+	QVERIFY(dwell.stations[1].minimumDwellExceptServices == std::vector<std::string>({"service-2", "service-x"}));
 }
 
 void TestSceneReferences::renamesScenario() {
@@ -536,6 +546,10 @@ void TestSceneReferences::listsDeleteConsumers() {
 	coupling.settings.virtualCouplingServices = {"service-2"};
 	// A service is used by the list of the services that couple.
 	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
+	SceneModel dwell = referenceScene();
+	dwell.stations[1].minimumDwellExceptServices = {"service-2"};
+	// A service is used by the minimum dwell exceptions of a station, so it cannot be deleted while a station lists it.
+	QCOMPARE(consumers(dwell, "service", "service-2"), Names({"the minimum dwell exceptions of station 'station-2'"}));
 	QVERIFY2(consumers(scene, "arcs", "arc-a1").empty(), "an arc has no consumers");
 	QVERIFY2(consumers(scene, "tracks", "track-unknown").empty(), "an unknown id has no consumers");
 }

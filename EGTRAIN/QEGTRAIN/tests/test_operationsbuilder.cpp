@@ -29,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -41,11 +42,14 @@
 #include <iterator>
 #include <limits>
 #include <list>
+#include <map>
 #include <memory>
 #include <new>
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
+#include <utility>
 #include <vector>
 
 #if defined(__SANITIZE_ADDRESS__)
@@ -146,6 +150,11 @@ private slots:
 	void ambiguousSignalFailureIsRejected();
 	void reducedBreakdownTargetsOneOccurrence();
 	void breakdownEndAtStationNamesTheRunStation();
+	void refusesConnectedTrainThatCannotStartAtItsStop();
+	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
+	void buildsDormantStandbyAtFirstStop();
+	/// Standby returns retain the shared platform and reversal validation.
+	void standbyReturnLayoutIsChecked();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -182,6 +191,7 @@ private slots:
 	void reducedPerformanceBrakesBeforeLowerTrackSpeed();
 	void reducedPerformanceKeepsSignalSpeed();
 	void serviceWithoutEntryTimeStartsAtFirstStop();
+	void callGetsStationMinimumDwell();
 	void zeroStopThroughServiceStaysSafe();
 	void stationStatisticsOfSmallPopulations();
 	void passengerRatesAndDwellTerms();
@@ -191,8 +201,11 @@ private slots:
 	void platformListKeepsTheFirstPassengersAndDestinationsCountAll();
 	void boardingWithoutPassengerGuiKeepsPlatformList();
 	void brakingPointSearch();
+	void brakingPointAtGradientChange();
 	void brakingTargetsStayPerTrain();
 	void movingBlockEndOfAuthorityWinsTieWithStop();
+	void safetyMarginKeepsTheTailTarget_data();
+	void safetyMarginKeepsTheTailTarget();
 	void brakingStartCacheMatchesComputation();
 	void brakingStartCacheBelongsToOneTrain();
 	void drawsBrakingCurveThatReachesSpeed();
@@ -203,6 +216,9 @@ private slots:
 	void inverseStepsSolveForwardModel_data();
 	void inverseStepsSolveForwardModel();
 	void lateNativeStateUsesFallback();
+	/// A train that stops for a train ahead and brakes in full, because no plan reaches its target, stops no further on than its
+	/// braking curve from the same state, also where it gains speed on a fall before a rise.
+	void trainAheadFallbackStaysOnCurve();
 	void zeroSpeedTerminalsKeepCoordinate();
 	void changedLateTargetKeepsHistory();
 	void rejectsInvalidInverseBranches();
@@ -371,8 +387,7 @@ static const unsigned long kSeedB = 987654321;
 static double seededDwellTime(Train& train, double platformRate, int boarding = 40, int alighting = 20,
 	unsigned long seed = kSeedA) {
 	defaultRun().numberGenerator = NumberGenerator(seed);
-	return train.computePaxDependentDwellTimeAtStations(boarding, alighting, platformRate,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
+	return train.computePaxDependentDwellTimeAtStations(boarding, alighting, platformRate, kDefaultPassengerDwellCoefficients);
 }
 
 // Draws of the generator for fixed seeds, recorded from the algorithm as it is.
@@ -657,6 +672,18 @@ void TestOperationsBuilder::buildsCompleteFixture() {
 
 	const auto diagnostics = buildOperationsFromScene(defaultRun(), scene, "scenario.selected");
 	QVERIFY2(!hasErrors(diagnostics), "M3 operations builder accepts the complete fixture");
+	// A short turn names the station where the train turns.
+	SceneModel turnWithoutStation = scene;
+	SceneMeasure turn;
+	turn.id = "turn";
+	turn.type = MeasureType::ShortTurn;
+	turn.serviceId = turn.returnServiceId = scene.services[0].id;
+	turn.hasOccurrence = true;
+	turn.occurrence = 1;
+	for (SceneScenario& scenario : turnWithoutStation.scenarios)
+		scenario.measures.push_back(turn);
+	QVERIFY2(hasCode(buildOperationsFromScene(defaultRun(), turnWithoutStation, "scenario.selected"), "scene.native.measure.station"),
+		"native operations rejects a short turn without a station");
 	// Historical through flag does not discard scheduled stops.
 	QCOMPARE(defaultRun().trains[0].numStations, 3);
 	SceneModel tooManyStops = completeScene();
@@ -777,6 +804,87 @@ void TestOperationsBuilder::ambiguousSignalFailureIsRejected() {
 
 // A breakdown that ends the run at a station needs no end time and names the station as the run names it; it does not hold the
 // train. A station that the service does not call at is refused.
+// A train that a rolling stock connection forms starts at its first stop, which must lie past the start of its route; the first stop
+// of the fixture lies at the start of the route, so the run is refused. Without the connection, or without the arriving train in
+// the run, the train enters there as before.
+void TestOperationsBuilder::refusesConnectedTrainThatCannotStartAtItsStop() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	scene.services.push_back(second);
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(defaultRun().handovers.empty());
+	scene.rollingStockConnections = {{"turn", "service.native", "service.second", "station.2"}};
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.connection.start"));
+	// A run without the arriving train does not form the other one, which enters as before.
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base", {{"service.second", 1}})));
+	QVERIFY(defaultRun().handovers.empty());
+}
+
+void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {
+	SceneModel scene = completeScene();
+	SceneService standby = scene.services[0];
+	standby.id = "service.standby";
+	standby.hasRepeat = false;
+	standby.standby = true;
+	scene.services.push_back(standby);
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// Its first stop is at the start of its route, where it cannot stand.
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.standby.start"));
+	SceneService& service = scene.services.back();
+	service.stops.erase(service.stops.begin());
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(!defaultRun().trains.front().standby);
+	const Train& train = defaultRun().trains.back();
+	QVERIFY(train.standby);
+	QVERIFY(train.dormant());
+	QVERIFY(!train.CanEnter);
+	QCOMPARE(train.runStartStop, 0);
+	QCOMPARE(train.formedIn, -1);
+	QCOMPARE(train.Start_Node_X, 1.0 - kStopHoldbackM / 1000);
+	// It stands at its first stop from its arrival there, whatever its entry time of 100 s.
+	QCOMPARE(train.departure_time, 120.0);
+	service.stops.front().hasPlannedDeparture = false;
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.standby.start"));
+}
+
+void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
+	SceneModel scene = std::move(loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/line").scene);
+	SceneService& returning = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	returning.standby = true;
+	returning.stops.erase(returning.stops.begin());
+	SceneMeasure measure;
+	measure.id = "turn";
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = "F1";
+	measure.hasOccurrence = true;
+	measure.fromStationId = "B";
+	measure.returnServiceId = "R1";
+	scene.scenarios[0].measures = {measure};
+	const SceneRunSelection selection = {{"F1", 1}, {"R1", 1}};
+	const std::string scenario = scene.scenarios[0].id;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	// The platform at B is shorter than the train.
+	ScenePlatform& platform = std::find_if(scene.stations.begin(), scene.stations.end(), [](const SceneStation& candidate) {
+		return candidate.id == "B";
+	})->platforms.front();
+	platform.hasLength = true;
+	platform.lengthM = 1.0;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.platform"));
+	platform.hasLength = false;
+	platform.lengthM = kDefaultPlatformLengthM;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// A route from B to C runs the same way as F1.
+	returning.route = "route0";
+	returning.stops.back().stationId = "C";
+	returning.stops.back().platformId = "C.platform.1";
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.turn"));
+}
+
 void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {
 	SceneModel scene = completeScene();
 	SceneIncident& breakdown = scene.scenarios[1].incidents[1];
@@ -1157,11 +1265,9 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 		defaultRun().numberGenerator = NumberGenerator(kDefaultRandomSeed);
 	});
 	const auto dwellOf = [](const Train& train, double platformRate) {
-		const float* beta = train.GibsonDwellTimeParameters;
 		defaultRun().numberGenerator = NumberGenerator(kSeedA);
 		Train formula = train;
-		return formula.computePaxDependentDwellTimeAtStations(800, 800, platformRate, beta[0], beta[1], beta[2], beta[3], beta[4], beta[5],
-			beta[6], beta[7]);
+		return formula.computePaxDependentDwellTimeAtStations(40, 20, platformRate, defaultRun().settings.passengerDwellCoefficients);
 	};
 	const auto build = [](const SceneModel& scene) {
 		buildInfrastructureAndSignallingFromScene(defaultRun(), scene);
@@ -1169,15 +1275,14 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 	};
 
 	QVERIFY(!hasErrors(build(completeScene())));
-	const float defaults[] = {7.0f, 0.32f, 1.823f, 0.564f, 4.838f, 2.224f, 0.04f, 0.562f};
-	for (std::size_t index = 0; index < 8; ++index)
-		QCOMPARE(defaultRun().trains[0].GibsonDwellTimeParameters[index], defaults[index]);
+	const std::array<double, kPassengerDwellCoefficientCount> defaults{5.631, 0.0, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562};
+	QVERIFY(initial_variables.passengerDwellCoefficients == defaults);
 	QCOMPARE_EQ(initial_variables.passengerPlatformCrowdingThreshold, 0.65);
 	QCOMPARE_EQ(initial_variables.passengerOnboardCrowdingThreshold, 0.7);
 	QCOMPARE(initial_variables.passengerCarBoardingThreshold, 15);
 	Train train = defaultRun().trains[0];
 	train.run_ = &defaultRun();
-	train.number_of_wagons = 3.0;
+	train.number_of_wagons = 0.0;
 	train.MAX_OnBoard_Passengers = trainPassengerCapacity(train.number_of_wagons);
 	defaultRun().settings = initial_variables;
 	const double unset = dwellOf(train, 0.5);
@@ -1190,37 +1295,32 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 	explicitDefaults.settings.passengerOnboardCrowdingThreshold = 0.7;
 	explicitDefaults.settings.passengerCarBoardingThreshold = 15;
 	QVERIFY(!hasErrors(build(explicitDefaults)));
-	Train explicitTrain = train;
-	for (std::size_t index = 0; index < 8; ++index)
-		explicitTrain.GibsonDwellTimeParameters[index] = defaultRun().trains[0].GibsonDwellTimeParameters[index];
 	defaultRun().settings = initial_variables;
-	QCOMPARE_EQ(dwellOf(explicitTrain, 0.5), unset);
+	QCOMPARE_EQ(dwellOf(train, 0.5), unset);
 
 	// A changed beta0 changes the dwell time by the same amount.
 	SceneModel changed = completeScene();
-	changed.settings.passengerDwellCoefficients = std::vector<double>{9.0, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562};
+	changed.settings.passengerDwellCoefficients = std::vector<double>{7.631, 0.0, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562};
 	QVERIFY(!hasErrors(build(changed)));
-	QCOMPARE(defaultRun().trains[0].GibsonDwellTimeParameters[0], 9.0f);
-	Train changedTrain = train;
-	for (std::size_t index = 0; index < 8; ++index)
-		changedTrain.GibsonDwellTimeParameters[index] = defaultRun().trains[0].GibsonDwellTimeParameters[index];
+	QCOMPARE_EQ(initial_variables.passengerDwellCoefficients[0], 7.631);
 	defaultRun().settings = initial_variables;
-	QVERIFY2(near(dwellOf(changedTrain, 0.5) - unset, 2.0), "beta0 is the fixed time of a stop");
+	QVERIFY2(near(dwellOf(train, 0.5) - unset, 2.0), "beta0 is the fixed time of a stop");
 
-	// The thresholds of the run settings decide when a crowding term applies.
+	// The thresholds of the run settings decide when a crowding term applies. The seed puts 13 and 27 boarding and 7 and 13
+	// alighting passengers at the two doors, so the second door decides and each crowding term counts its passengers there.
 	defaultRun().settings = InitialParameters(0);
-	QVERIFY2(near(dwellOf(train, 0.7) - dwellOf(train, 0.6), static_cast<double>(0.32f) + 0.564f), "platform crowding applies above 0.65");
+	QVERIFY2(near(dwellOf(train, 0.7) - dwellOf(train, 0.6), 27.0 * 0.564), "platform crowding applies above 0.65");
 	defaultRun().settings.passengerPlatformCrowdingThreshold = 0.8;
 	QVERIFY2(near(dwellOf(train, 0.7), dwellOf(train, 0.6)), "a platform threshold of 0.8 leaves 0.7 uncrowded");
 	defaultRun().settings = InitialParameters(0);
 	const double crowdedCars = dwellOf(train, 0.5);
 	defaultRun().settings.passengerCarBoardingThreshold = 1000;
-	QVERIFY2(near(crowdedCars - dwellOf(train, 0.5), 4.838f), "a car threshold of 1000 removes beta4");
+	QVERIFY2(near(crowdedCars - dwellOf(train, 0.5), 27.0 * 0.016), "a car threshold of 1000 removes beta4");
 	defaultRun().settings = InitialParameters(0);
-	train.Current_OnBoard_Passengers = 960;
+	train.Current_OnBoard_Passengers = 240;
 	const double crowdedTrain = dwellOf(train, 0.5);
 	defaultRun().settings.passengerOnboardCrowdingThreshold = 0.9;
-	QVERIFY2(near(crowdedTrain - dwellOf(train, 0.5), 0.562f), "an on-board threshold of 0.9 leaves 80 percent uncrowded");
+	QVERIFY2(near(crowdedTrain - dwellOf(train, 0.5), 13.0 * 0.562), "an on-board threshold of 0.9 leaves 80 percent uncrowded");
 }
 
 void TestOperationsBuilder::steppedOperatingCodesReachOccurrences() {
@@ -2041,6 +2141,62 @@ void TestOperationsBuilder::serviceWithoutEntryTimeStartsAtFirstStop() {
 	QCOMPARE_EQ(defaultRun().trains[0].departure_time, 60.0);
 }
 
+// A call at a station with a minimum dwell gets the longer of the dwell of its stop and the minimum. A service that the station
+// lists as an exception keeps its own dwell, and a train that passes the station has no stop there.
+void TestOperationsBuilder::callGetsStationMinimumDwell() {
+	const QString fixture = QDir(QStringLiteral(EGTRAIN_TEST_SOURCE_DIR)).filePath("fixtures/scenes/line");
+	SceneLoadResult loaded = loadScene(fixture.toStdString());
+	QVERIFY(!hasErrors(loaded.diagnostics));
+	SceneModel& scene = loaded.scene;
+	QCOMPARE(scene.stations[1].id, std::string("B"));
+	scene.stations[1].hasMinimumDwell = true;
+	scene.stations[1].minimumDwellSeconds = 300;
+	scene.stations[1].minimumDwellReason = "crew change";
+	scene.stations[1].minimumDwellExceptServices = {"F1"};
+	scene.stations[2].hasMinimumDwell = true;
+	scene.stations[2].minimumDwellSeconds = 50;
+	SceneService passing = scene.services[0];
+	passing.id = passing.operatingCode = "P1";
+	passing.stops.erase(passing.stops.begin() + 1);
+	scene.services.push_back(passing);
+	const SceneRunSelection selection{{"T1", 1}, {"F1", 1}, {"L1", 1}, {"P1", 1}};
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "baseline", selection)));
+	const auto train = [](const char* description) -> const Train& {
+		return *std::find_if(defaultRun().trains.begin(), defaultRun().trains.end(),
+			[description](const Train& candidate) { return candidate.trainDescription == description; });
+	};
+	const Train& called = train("T1-1");
+	// T1 stops at A with no minimum, at B for 300 s instead of 60 s and at C for 50 s instead of 0 s.
+	QCOMPARE_EQ(called.Stations[0].dwellTime, 0.0);
+	QCOMPARE_EQ(called.Stations[1].dwellTime, 300.0);
+	QCOMPARE_EQ(called.Stations[1].StopTime, 300.0 / timestep);
+	QCOMPARE_EQ(called.Stations[2].dwellTime, 50.0);
+	// F1 is an exception at B, and the 100 s of L1 at C are longer than the minimum there.
+	QCOMPARE_EQ(train("F1-1").Stations[1].dwellTime, 60.0);
+	QCOMPARE_EQ(train("L1-1").Stations[2].dwellTime, 100.0);
+	// P1 passes B: it stops at A and C only.
+	const Train& passed = train("P1-1");
+	QCOMPARE(passed.numStations, 2);
+	QCOMPARE(passed.Stations[0].stationName, std::string("A"));
+	QCOMPARE(passed.Stations[1].stationName, std::string("C"));
+	QCOMPARE_EQ(passed.Stations[1].dwellTime, 50.0);
+
+	// The timetable of the run notes the calls that the minimum dwell of their station made longer, and only those.
+	const CompletedRunData captured = captureCompletedRun(defaultRun(), &scene, 0, RunProvenance());
+	std::map<std::pair<std::string, int>, std::string> notes;
+	for (const TimetableResultRow& row : captured.timetable)
+		notes[{row.trainId, row.journeyIndex}] = row.dwellNote;
+	QCOMPARE(notes.size(), std::size_t(11));
+	const auto note = [&notes](const char* trainId, int journeyIndex) { return notes[std::make_pair(std::string(trainId), journeyIndex)]; };
+	QCOMPARE(note("T1-1", 1), std::string());
+	QCOMPARE(note("T1-1", 2), std::string("Minimum dwell 300 s (crew change)"));
+	QCOMPARE(note("T1-1", 3), std::string("Minimum dwell 50 s"));
+	QCOMPARE(note("F1-1", 2), std::string());
+	QCOMPARE(note("L1-1", 3), std::string());
+	QCOMPARE(note("P1-1", 2), std::string("Minimum dwell 50 s"));
+}
+
 void TestOperationsBuilder::zeroStopThroughServiceStaysSafe() {
 	const SceneModel trajectoryPerformance = trajectoryPerformanceScene(50.0);
 	const auto safetyInfrastructure = buildInfrastructureAndSignallingFromScene(defaultRun(), trajectoryPerformance);
@@ -2368,20 +2524,20 @@ void TestOperationsBuilder::passengerRatesAndDwellTerms() {
 	train.run_ = &defaultRun();
 	train.number_of_wagons = 3.0;
 	train.MAX_OnBoard_Passengers = trainPassengerCapacity(train.number_of_wagons);
-	const float beta1 = 0.32f, beta3 = 0.564f, beta7 = 0.562f;
+	const double beta3 = 0.564, beta7 = 0.562;
 
 	train.Current_OnBoard_Passengers = 600; // 50 percent of 1200
 	const double lowOnboard = seededDwellTime(train, 0.5);
 	QVERIFY2(near(lowOnboard, seededDwellTime(train, 0.5)), "equal seeds give equal dwell times");
 	train.Current_OnBoard_Passengers = 960; // 80 percent of 1200
 	const double highOnboard = seededDwellTime(train, 0.5);
-	QVERIFY2(near(highOnboard - lowOnboard, beta7),
+	QVERIFY2(near(highOnboard - lowOnboard, 3.0 * beta7),
 		"on-board congestion above 0.7 adds its term to the dwell time");
 
 	train.Current_OnBoard_Passengers = 0;
 	const double lowPlatform = seededDwellTime(train, 0.6);
 	const double highPlatform = seededDwellTime(train, 0.7);
-	QVERIFY2(near(highPlatform - lowPlatform, static_cast<double>(beta1) + beta3),
+	QVERIFY2(near(highPlatform - lowPlatform, 7.0 * beta3),
 		"platform congestion above 0.65 adds its terms to the dwell time");
 }
 
@@ -2853,6 +3009,275 @@ void TestOperationsBuilder::movingBlockEndOfAuthorityWinsTieWithStop() {
 	QVERIFY2(live.BrakingForEoA, "the end of authority wins the tie with the stop on its node");
 }
 
+// A train inside the safety margin of the train ahead keeps the tail of that train as its target, even when another target
+// further on asks it to start braking before its head: the front end of the leader at level 3, a failed signal or a stop at
+// level 4. With the relative braking margin, a leader that brakes stops no further than its own braking distance beyond the end
+// with the minimum margin, also when this train is slower than the leader. A tail that the head has passed sets a target only for
+// a train ahead, and not for a coupled train behind a leader that does not brake. A tail reported at the start of its section is
+// taken where the front of that train shows it to be.
+void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
+	QTest::addColumn<QString>("situation");
+	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
+			 "relative braking, inside the margin", "train behind at level 3", "train behind at level 4", "coupled at the end at level 4",
+			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section"})
+		QTest::newRow(situation) << QString::fromLatin1(situation);
+}
+
+void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
+	QFETCH(QString, situation);
+	const QString fixture = QDir(QStringLiteral(EGTRAIN_TEST_SOURCE_DIR)).filePath("fixtures/scenes/crossovers");
+	const auto loaded = loadScene(fixture.toStdString());
+	const SceneRunSelection firstF1{{"F1", 1}};
+	if (hasErrors(loaded.diagnostics) || hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), loaded.scene))
+		|| hasErrors(buildOperationsFromScene(defaultRun(), loaded.scene, "baseline", firstF1)) || defaultRun().numTrains != 1)
+		QFAIL("crossovers fixture prepares native stock");
+	const Train stock = defaultRun().trains[0];
+	Route& route = defaultRun().infra.routes[stock.indexOfRoute];
+	const Route savedRoute = route;
+	const auto savedAuthorities = defaultRun().etcsMa;
+	const auto savedTrains = defaultRun().trains;
+	const SafetyMarginRule savedRule = defaultRun().settings.safetyMargin;
+	const double savedMinimum = defaultRun().settings.endOfAuthorityMarginM;
+	const auto restore = qScopeGuard([&] {
+		route = savedRoute;
+		defaultRun().etcsMa = savedAuthorities;
+		defaultRun().trains = savedTrains;
+		defaultRun().settings.safetyMargin = savedRule;
+		defaultRun().settings.endOfAuthorityMarginM = savedMinimum;
+	});
+	constexpr double kMinimum = 50.0;
+	defaultRun().settings.endOfAuthorityMarginM = kMinimum;
+	// Two sections of 5 km; the stop of the train is the end node of the first.
+	std::vector<Section> sections = brakingRoute(0, 5, 0);
+	sections.push_back(brakingRoute(5, 10, 0).front());
+	const auto useLevel = [&](int level) {
+		for (std::size_t index = 0; index < sections.size(); ++index) {
+			Section& section = sections[index];
+			section.ID = "margin." + std::to_string(index);
+			section.SignallingLevel = level;
+			section.GeoXBegNode = section.start_node.X * 1000;
+			Arc& arc = section.arcs_in_signalling_block_section[0];
+			arc.speedLimit = arc.signalSpeedLimit = arc.speedInBraking = stock.max_train_speed;
+		}
+		route.sequence_of_block_sections = sections;
+		route.N_Block_Sections = 2;
+		route.x_of_end_node = 10;
+		route.reversed_direction = false;
+	};
+	const auto end = [](AuthorityKind kind, double position, const std::string& train) {
+		MovementAuthority authority;
+		authority.BSID = "margin.0";
+		authority.type = kind;
+		authority.typePart = AuthorityTrainEnd::Tale;
+		authority.ReversedDirection = false;
+		authority.AbsPosEoA = authority.RelativePosEoA = position;
+		authority.TrainInfo.trainDescription = train;
+		authority.TrainInfo.NextSectionID = kNoneId;
+		authority.TrainInfo.TrainSpeed = authority.TrainInfo.Acceleration = 0;
+		return authority;
+	};
+	const auto follower = [&](double speed) {
+		Train live = stock;
+		live.numStations = 0;
+		live.IsTrainInFollowingMode = live.IsTrainCoupling = live.IsInUnintentionalDecoupling = false;
+		live.previousXob = live.previousVob = 0;
+		live.instant_train_speed[0] = speed;
+		return live;
+	};
+	SafetyMarginRule timeGap;
+	timeGap.kind = SafetyMarginKind::TimeGap;
+	timeGap.timeGapSeconds = 3.0;
+	defaultRun().settings.safetyMargin = timeGap;
+	const double deceleration = stock.max_train_decelaration;
+	// The speed at which braking for a target that lies `distance` metres ahead of the head starts 20 m behind the head.
+	const auto speedFor = [&](double distance) { return std::sqrt(2 * deceleration * (distance + 20)); };
+
+	if (situation == "front at level 3") {
+		// Level 3: the leader stands with its tail end at 5000 m and its front end at 5220 m. The train at 4980 m is inside the
+		// time gap; its braking point for the front end lies behind its head.
+		useLevel(3);
+		const double V = speedFor(240);
+		Train live = follower(V);
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5220, "LEADER");
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 5000, "LEADER"), front};
+		Node closest;
+		closest.X = 9999999999;
+		double closestSpeed = -1;
+		bool insideMargin = false;
+		live.closestEndOfAuthority(4980, V, V, route.sequence_of_block_sections.data(), 2, 0, 1, closest, closestSpeed, insideMargin);
+		QCOMPARE_EQ(closest.X, 5000.0);
+		QCOMPARE_EQ(closestSpeed, 0.0);
+		QVERIFY(insideMargin);
+	}
+	if (situation == "failed signal at level 4") {
+		// Level 4: the leader stands with its tail end at 5030 m before a failed signal at 5200 m.
+		useLevel(4);
+		const double V = speedFor(210);
+		Train live = follower(V);
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 5030, "LEADER"), end(AuthorityKind::SignalFailure, 5200, "track_closure:margin")};
+		Node closest;
+		closest.X = 9999999999;
+		double closestSpeed = -1;
+		bool insideMargin = false;
+		live.closestEndOfAuthority(4990, V, V, route.sequence_of_block_sections.data(), 2, 0, 1, closest, closestSpeed, insideMargin);
+		QCOMPARE_EQ(closest.X, 5030.0);
+		QVERIFY(insideMargin);
+	}
+	if (situation == "stop at level 4") {
+		// Level 4: the leader stands at the stop of this train at 5000 m with its tail end at 4830 m. The stop asks for braking
+		// before the head at 4790 m; the tail still wins.
+		useLevel(4);
+		const double V = speedFor(260);
+		Train live = follower(V);
+		live.numStations = 1;
+		live.stationBlockSection[0] = 0;
+		live.stationArc[0] = 0;
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 4830, "LEADER")};
+		bool cached = false;
+		live.europeanVitalComputerWithListsImproved(4790, V, 0, route.sequence_of_block_sections.data(), 2, cached);
+		QCOMPARE_EQ(live.Xobmin, 4830.0);
+		QCOMPARE_EQ(live.Vobmin, 0.0);
+		QVERIFY(live.BrakingForEoA);
+	}
+	if (situation.startsWith("relative braking")) {
+		// Relative braking, this train braking at half the deceleration of the leader, which reports its tail end at 4950 m at
+		// 20 m/s and brakes.
+		useLevel(4);
+		SafetyMarginRule relative;
+		relative.kind = SafetyMarginKind::RelativeBraking;
+		relative.delaySeconds = 0.5;
+		defaultRun().settings.safetyMargin = relative;
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		leader.max_train_decelaration = 2 * deceleration;
+		defaultRun().trains.push_back(leader);
+		MovementAuthority braking = end(AuthorityKind::TrainEnd, 4950, "LEADER");
+		braking.TrainInfo.TrainSpeed = 20;
+		braking.TrainInfo.Acceleration = -1;
+		defaultRun().etcsMa = {braking};
+		const double leaderStop = 4950 + safetyBrakingDistanceM(20, leader.max_train_decelaration);
+		// Slower than the leader, with the margin ahead of its head at 4910 m, or inside the margin at 4948 m.
+		Train slower = follower(11);
+		const double head = situation == "relative braking, slower" ? 4910 : 4948;
+		const auto target = slower.authorityTarget(braking, route.sequence_of_block_sections.data(), 2, 0, head, 11, 11);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_LE(target.position, leaderStop);
+	}
+	if (situation.startsWith(QLatin1String("train behind"))) {
+		// A margin of 500 m. The train of 120 m behind stands from 5010 m to 5130 m; its tail lies within the margin of the start of
+		// margin.1, so it reports its tail end there, and its front end at 5630 m. This train, with its head at 5400 m, is ahead
+		// of it and does not stop for it, also at level 4, where the tail end within the margin of the head would make the train
+		// behind a leader ahead.
+		const bool level4 = situation.endsWith(QLatin1String("4"));
+		useLevel(level4 ? 4 : 3);
+		defaultRun().settings.endOfAuthorityMarginM = 500;
+		Train behind = stock;
+		behind.trainDescription = "BEHIND";
+		behind.train_length = 120;
+		defaultRun().trains.push_back(behind);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "BEHIND");
+		tail.BSID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5630, "BEHIND");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(20);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 1, 5400, 20, 20);
+		QVERIFY(!target.insideMargin);
+		if (level4)
+			QCOMPARE_EQ(target.speed, -1.0);
+	}
+	if (situation == "front held back") {
+		// A leader reports its front end held back at a single-track zone, 10 m ahead of its head instead of the margin. With its
+		// tail reported at 4000 m, within its section, the tail is taken there. With its tail reported at the start of margin.1,
+		// where it lies up to the margin further back, it is taken no further back than that margin and not ahead of the start.
+		useLevel(4);
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		const double length = leader.train_length;
+		for (const auto& [tailAt, headAt, index] : {std::tuple{4000.0, 4050.0 + length, 0}, std::tuple{5000.0, 5020.0 + length, 1}}) {
+			MovementAuthority tail = end(AuthorityKind::TrainEnd, tailAt, "LEADER");
+			tail.BSID = "margin." + std::to_string(index);
+			MovementAuthority front = end(AuthorityKind::TrainEnd, headAt + 10, "LEADER");
+			front.BSID = tail.BSID;
+			front.typePart = AuthorityTrainEnd::Front;
+			defaultRun().etcsMa = {tail, front};
+			Train live = follower(20);
+			const double taken = live.unsnappedTail(tail, tailAt);
+			if (index == 0)
+				QCOMPARE_EQ(taken, tailAt);
+			else {
+				QCOMPARE_GE(taken, tailAt - kMinimum);
+				QCOMPARE_LT(taken, tailAt);
+			}
+		}
+	}
+	if (situation == "standing leader, tail copied onto a switch section") {
+		// The same leader on margin.1, whose tail end is copied onto the switch section switch.1 that shares the start of margin.1
+		// (elaborateRbcMas). This train runs over switch.1, which is not on the route of the leader, and stops at 4994 m too.
+		useLevel(3);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.BSID = "switch.1";
+		tail.TrainInfo.CurrentSectionID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5044 + leader.train_length + kMinimum, "LEADER");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		std::vector<Section> overSwitch = route.sequence_of_block_sections;
+		overSwitch[1].ID = "switch.1";
+		Train live = follower(10);
+		const auto target = live.authorityTarget(tail, overSwitch.data(), 2, 1, 4800, 10, 10);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_EQ(target.position, 4994.0);
+	}
+	if (situation == "standing leader, tail at a section start") {
+		// A leader that stands with its tail at 5044 m reports its tail end at the start of margin.1, 6 m ahead of 4994 m, and its
+		// front end the margin ahead of its head. A train at level 3 behind it stops at 4994 m.
+		useLevel(3);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.BSID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5044 + leader.train_length + kMinimum, "LEADER");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(10);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 1, 4800, 10, 10);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_EQ(target.position, 4994.0);
+	}
+	if (situation == "coupled at the end at level 4") {
+		// A coupled train with its head at the end with the minimum margin of a leader that runs at 20 m/s and does not brake, which
+		// reports its tail end at 4800 m. The leader is at least the margin ahead; the train keeps following it at its speed.
+		useLevel(4);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 4800, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 4800 + 2 * kMinimum + leader.train_length, "LEADER");
+		front.typePart = AuthorityTrainEnd::Front;
+		front.TrainInfo.TrainSpeed = 20;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(20);
+		live.IsTrainInFollowingMode = true;
+		live.LeadingTrainInFollowingMode = "LEADER";
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 20, 20);
+		QVERIFY(!target.insideMargin);
+		QCOMPARE_GT(target.speed, 0.0);
+	}
+}
+
 void TestOperationsBuilder::brakingPointSearch() {
 	const auto at = [](double value, double expected) { return std::fabs(value - expected) <= 1e-6; };
 	Train train = brakingTrain(1.0);
@@ -2924,6 +3349,54 @@ static std::vector<Section> brakingRouteOfTwoArcs(double splitKm, double endKm, 
 	section.arcs_in_signalling_block_section[1].gradient = secondGradient;
 	section.arcs_in_signalling_block_section[1].curvature = 0.0;
 	return route;
+}
+
+// Where the gradient changes from a fall to a rise just before the target, a braking run that starts earlier can end further on
+// than one that starts later. The braking point is still found, for a stop, for a stop at the end of the route and for a lower
+// speed, full braking from it meets the target, and a cutoff above an earlier point does not hide that point.
+void TestOperationsBuilder::brakingPointAtGradientChange() {
+	const double inf = std::numeric_limits<double>::infinity();
+	std::vector<std::string> failures;
+	int checked = 0;
+	for (const double speed : {3.3, 5.0, 8.0, 12.0, 20.0})
+		for (const double split : {0.9961, 0.9965, 0.9969, 0.9975, 0.9985, 0.9995})
+			for (const auto& [fall, rise] : {std::pair{-0.032, 0.024}, std::pair{-0.04, 0.04}, std::pair{-0.02, 0.03}})
+				for (const double endKm : {10.0, 1.0})
+					for (const double targetSpeed : {0.0, 1.0}) {
+						if (targetSpeed > 0 && endKm < 5)
+							continue;
+						++checked;
+						Train train = brakingTrain(0.75);
+						std::vector<Section> route = brakingRouteOfTwoArcs(split, endKm, fall, rise);
+						const double target = targetSpeed > 0 ? 1000.002 : 1000.0;
+						const double anchor = target - 0.002;
+						const std::string where = "speed " + std::to_string(speed) + " to " + std::to_string(targetSpeed) + ", change at "
+							+ std::to_string(split * 1000) + " m, " + std::to_string(fall) + "/" + std::to_string(rise) + ", route end "
+							+ std::to_string(endKm * 1000) + " m: ";
+						const double point = train.uncachedBrakDistBlock(speed, targetSpeed, target, route.data(), 1, inf);
+						// The braking point is found and full braking from it meets the target speed by the target.
+						double end = 0.0;
+						if (point == -1) {
+							failures.push_back(where + "no braking point");
+							continue;
+						}
+						if (!train.predictBraking(point, speed, targetSpeed, route.data(), 1, end) || end > anchor + 1e-9) {
+							failures.push_back(where + "braking from " + std::to_string(point) + " ends at " + std::to_string(end));
+							continue;
+						}
+						// A cutoff above the braking point does not hide it.
+						for (const double above : {0.01, 0.1, 1.0}) {
+							const double cut = train.uncachedBrakDistBlock(speed, targetSpeed, target, route.data(), 1, point + above);
+							if (cut != point) {
+								failures.push_back(where + "cutoff gives " + std::to_string(cut) + " for " + std::to_string(point));
+								break;
+							}
+						}
+					}
+	for (const std::string& failure : failures)
+		qWarning("%s", failure.c_str());
+	QCOMPARE(checked, 5 * 6 * 3 * 3);
+	QVERIFY2(failures.empty(), (std::to_string(failures.size()) + " cases fail").c_str());
 }
 
 // Within a step of a run BrakDist_Block answers from the cache of the train with the result of the computation, for the
@@ -3391,6 +3864,25 @@ void TestOperationsBuilder::lateNativeStateUsesFallback() {
 	QCOMPARE(run.eq[2], 54);
 	QVERIFY(near(run.position.back(), 5002.9173234323098));
 	QCOMPARE_EQ(run.speed.back(), 0.0);
+}
+
+// A train braking at 0.25 m/s2 gains speed on a fall of 4 % that ends 10.04 m ahead of it, before a rise of 4 %. Its target, the
+// end of a train ahead, lies 1 mm short of where its braking curve stops, so that no plan reaches it and every step is a full
+// braking step. Advancing by the mean of the old and the new speed on the fall keeps it there longer, where it gains more speed,
+// so that it would stop about 11 m further on than its braking curve.
+void TestOperationsBuilder::trainAheadFallbackStaysOnCurve() {
+	auto route = brakingRouteOfTwoArcs(1.0, 10.0, -0.04, 0.04);
+	Train train = brakingTrain(0.25);
+	const double head = 989.96, speed = 10.0;
+	double end = 0.0;
+	QVERIFY(train.predictBraking(head, speed, 0, route.data(), 1, end));
+	QVERIFY(end > 1000.0);
+	train.stopsForTrainAhead = true;
+	const auto run = brakingRun(train, route, head, speed, 0, end + 0.002 - 0.001, 120);
+	QCOMPARE(run.eq[2], 54);
+	QCOMPARE_EQ(run.speed.back(), 0.0);
+	QVERIFY2(run.position.back() <= end + 1e-9,
+		("stops at " + std::to_string(run.position.back()) + ", its braking curve at " + std::to_string(end)).c_str());
 }
 
 // The terminal vertical step and a duplicate zero-speed state require no geometry snap.
@@ -4793,14 +5285,14 @@ void TestOperationsBuilder::level4Transitions() {
 		auto diverging = authority(1200, "OTHER");
 		diverging.TrainInfo.NextSectionID = "elsewhere";
 		diverging.TrainInfo.TrainSpeed = 15;
-		const auto other = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20);
+		const auto other = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20, 20);
 		QCOMPARE_EQ(other.speed, 0.0);
 		QVERIFY(!other.moved);
 		diverging.TrainInfo.trainDescription = "LEADER";
-		const auto own = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20);
+		const auto own = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 20, 20);
 		QCOMPARE_EQ(own.speed, 0.0);
 		QVERIFY(own.moved && own.position > other.position);
-		const auto matched = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 15);
+		const auto matched = live.authorityTarget(diverging, route.sequence_of_block_sections.data(), 1, 0, 1000, 15, 15);
 		QCOMPARE_EQ(matched.speed, 15.0);
 	}
 	{
@@ -5200,10 +5692,8 @@ void TestOperationsBuilder::seedsGiveRepeatableDraws() {
 
 	// Draws continue from the generator state instead of restarting for every car.
 	defaultRun().numberGenerator = NumberGenerator(kSeedA);
-	const double firstStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
-	const double secondStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
+	const double firstStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5, kDefaultPassengerDwellCoefficients);
+	const double secondStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5, kDefaultPassengerDwellCoefficients);
 	// A second stop draws on from the first.
 	QVERIFY(near(firstStop, dwellA));
 	QVERIFY(!near(firstStop, secondStop));
@@ -5579,6 +6069,21 @@ void TestOperationsBuilder::singleTrackLocks() {
 		return std::find(list.begin(), list.end(), id) != list.end();
 	};
 	defaultRun().numTrains = 2;
+	place(0, 0, 3000.0, true);
+	place(1, 1, 3000.0, false);
+	Train& standby = defaultRun().trains[0];
+	standby.CanEnter = false;
+	standby.standby = true;
+	standby.Start_Node_X = 3.0;
+	// A dormant train due inside the zone must neither occupy it nor reserve its entrance.
+	updateSingleTrackLocks(defaultRun(), 100);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 0);
+	QVERIFY(std::all_of(defaultRun().infra.singleTrackReservations.begin(), defaultRun().infra.singleTrackReservations.end(),
+		[](const auto& reservation) { return reservation.empty(); }));
+	standby.standby = false;
+	updateSingleTrackLocks(defaultRun(), 100);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 1);
+	resetSingleTrackLocks(defaultRun());
 	place(0, 0, 3000.0, true);	// forward, in lock.1
 	place(1, 1, 3000.0, false); // reversed, not in the network
 	defaultRun().blocksOccupied.clear();
@@ -6629,7 +7134,7 @@ void TestOperationsBuilder::rollingStockMessages() {
 		follow();
 		train.leaveFollowingModeWhenLeaderIsGone(7);
 		shows(capture.take(),
-			{{Category::SimEvents, Level::Info, "At time instant 7 train T1 is decoupled from train L1, which reports no position on this route any more\n"}},
+			{{Category::SimEvents, Level::Info, "At time instant 7 train T1 is decoupled from train L1, which is no longer available to follow on this route\n"}},
 			"a train whose leader reports no position any more");
 		if (QTest::currentTestFailed())
 			return;

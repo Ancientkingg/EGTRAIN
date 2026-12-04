@@ -410,6 +410,8 @@ json encodeServices(const SceneModel& scene) {
 			value["maximum_speed_kmh"] = service.maximumSpeedKmh;
 		if (service.through)
 			value["through"] = true;
+		if (service.standby)
+			value["standby"] = true;
 		if (service.hasEntryTime)
 			value["entry_time_seconds"] = service.entryTimeSeconds;
 		if (service.hasRepeat) {
@@ -421,7 +423,30 @@ json encodeServices(const SceneModel& scene) {
 		}
 		services.push_back(value);
 	}
-	return {{"services", services}};
+	json file = {{"services", services}};
+	// A case without connections keeps the shape that older releases read and write.
+	if (!scene.rollingStockConnections.empty()) {
+		json connections = json::array();
+		for (const SceneRollingStockConnection& connection : scene.rollingStockConnections) {
+			json value = {
+				{"id", connection.id},
+				{"from_service", connection.fromServiceId},
+				{"to_service", connection.toServiceId},
+				{"station", connection.stationId},
+			};
+			if (connection.hasPart)
+				value["part"] = connection.part;
+			if (connection.hasMinTurnaround)
+				value["min_turnaround_seconds"] = connection.minTurnaroundSeconds;
+			if (!connection.occurrences.empty())
+				value["occurrences"] = connection.occurrences;
+			if (connection.occurrenceOffset != 0)
+				value["occurrence_offset"] = connection.occurrenceOffset;
+			connections.push_back(std::move(value));
+		}
+		file["rolling_stock_connections"] = std::move(connections);
+	}
+	return file;
 }
 
 static json writeScenarioValue(const SceneScenario& scenario) {
@@ -483,10 +508,17 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 				{"service", measure.serviceId},
 				{"time_seconds", measure.timeSeconds},
 			};
-			if (measure.hasOccurrence || measure.occurrence != 1)
+			if (measure.type == MeasureType::ShortTurn || measure.hasOccurrence || measure.occurrence != 1)
 				measureValue["occurrence"] = measure.occurrence;
-			if (!measure.fromStationId.empty())
+			if (measure.type == MeasureType::ShortTurn) {
+				measureValue["station"] = measure.fromStationId;
+				measureValue["return_service"] = measure.returnServiceId;
+				measureValue["return_occurrence"] = measure.returnOccurrence;
+				if (measure.hasTurnaroundSeconds)
+					measureValue["turnaround_seconds"] = measure.turnaroundSeconds;
+			} else if (!measure.fromStationId.empty()) {
 				measureValue["from_station"] = measure.fromStationId;
+			}
 			measures.push_back(std::move(measureValue));
 		}
 		value["measures"] = std::move(measures);
@@ -558,6 +590,8 @@ json encodePassengers(const std::vector<ScenePassenger>& passengers, const std::
 	json values = json::array();
 	for (const auto& passenger : passengers) {
 		json value = {{"id", passenger.id}, {"journeys", json::array()}};
+		if (passenger.name)
+			value["name"] = *passenger.name;
 		for (const auto& journey : passenger.journeys) {
 			json journeyValue = {
 				{"id", journey.id},
@@ -657,6 +691,16 @@ json encodeStations(const SceneModel& scene) {
 		json value = {{"id", station.id}, {"name", station.name}, {"platforms", json::array()}};
 		if (station.hasPosition)
 			value["position_km"] = station.positionKm;
+		if (station.hasMinimumDwell)
+			value["minimum_dwell_seconds"] = station.minimumDwellSeconds;
+		if (!station.minimumDwellReason.empty())
+			value["minimum_dwell_reason"] = station.minimumDwellReason;
+		if (!station.minimumDwellExceptServices.empty())
+			value["minimum_dwell_except_services"] = station.minimumDwellExceptServices;
+		if (station.hasArea) {
+			value["area_start_km"] = station.areaStartKm;
+			value["area_end_km"] = station.areaEndKm;
+		}
 		for (const auto& platform : station.platforms) {
 			json platformValue = {{"id", platform.id}, {"nodes", platform.nodeIds}};
 			if (platform.hasLength)
@@ -746,6 +790,12 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_transfer_penalty_seconds"] = scene.settings.passengerTransferPenaltySeconds;
 	if (scene.settings.passengerCrowdingWeight != kDefaultPassengerCrowdingWeight)
 		settings["passenger_crowding_weight"] = scene.settings.passengerCrowdingWeight;
+	if (scene.settings.defaultTurnaroundSeconds != kDefaultTurnaroundSeconds)
+		settings["default_turnaround_seconds"] = scene.settings.defaultTurnaroundSeconds;
+	if (scene.settings.defaultSplitSeconds != kDefaultSplitSeconds)
+		settings["default_split_seconds"] = scene.settings.defaultSplitSeconds;
+	if (scene.settings.defaultJoinSeconds != kDefaultJoinSeconds)
+		settings["default_join_seconds"] = scene.settings.defaultJoinSeconds;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)
@@ -760,6 +810,12 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["virtual_coupling_speed_tolerance_ms"] = scene.settings.virtualCouplingSpeedToleranceMs;
 	if (scene.settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM)
 		settings["end_of_authority_margin_m"] = scene.settings.endOfAuthorityMarginM;
+	if (scene.settings.safetyMarginKind != kDefaultSafetyMarginKind)
+		settings["safety_margin_kind"] = scene.settings.safetyMarginKind;
+	if (scene.settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds)
+		settings["safety_margin_time_gap_seconds"] = scene.settings.safetyMarginTimeGapSeconds;
+	if (scene.settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds)
+		settings["safety_margin_delay_seconds"] = scene.settings.safetyMarginDelaySeconds;
 	if (!scene.settings.virtualCouplingServices.empty())
 		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
 	if (scene.settings.dwellControl)

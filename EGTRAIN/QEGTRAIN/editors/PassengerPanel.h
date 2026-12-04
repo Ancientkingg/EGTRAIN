@@ -60,6 +60,8 @@ public:
 	QListWidget* passengerList() const { return m_passengerList; }
 	/// The field of the id of the selected passenger. An empty or used id is refused.
 	QLineEdit* passengerIdEdit() const { return m_passengerIdEdit; }
+	/// The field of the name of the selected passenger; empty for a name that the run generates.
+	QLineEdit* passengerNameEdit() const { return m_passengerNameEdit; }
 	/// The button that adds a passenger without journeys.
 	QPushButton* addPassengerButton() const { return m_addPassengerButton; }
 	/// The button that deletes the selected passenger and its journeys.
@@ -143,6 +145,7 @@ private:
 	void importPassengers();
 
 	void commitPassengerId();
+	void commitPassengerName();
 	void commitJourneyId();
 	void commitJourneyActivity();
 	void commitJourneyStation(bool origin);
@@ -160,6 +163,7 @@ private:
 	QPushButton* m_deletePassengerButton = nullptr;
 	QPushButton* m_importButton = nullptr;
 	QLineEdit* m_passengerIdEdit = nullptr;
+	QLineEdit* m_passengerNameEdit = nullptr;
 	QLabel* m_diagnosticLabel = nullptr;
 	QLabel* m_warningLabel = nullptr;
 	QTabWidget* m_tabs = nullptr;

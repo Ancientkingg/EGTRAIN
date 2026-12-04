@@ -246,6 +246,37 @@ std::string downLine(int stops, int signalled) {
 		+ "        </ocpsTT>\n      </trainPart>\n    </trainParts>\n  </timetable>\n</railml>\n";
 }
 
+/// A coupled sequence on the existing long-line infrastructure; each inner list gives the OCPs of one part.
+std::string splitJoinLine(const std::vector<std::vector<int>>& calls, int firstMinute = 360) {
+	int lastOcp = 0;
+	for (const auto& part : calls)
+		for (int ocp : part)
+			lastOcp = std::max(lastOcp, ocp);
+	std::string document = longLine(lastOcp);
+	document.erase(document.find("  <timetable"));
+	document += "  <timetable id=\"tt\"><trainParts>\n";
+	std::string references;
+	for (std::size_t part = 0; part < calls.size(); ++part) {
+		const std::string id = "p" + std::to_string(part + 1);
+		document += "    <trainPart id=\"" + id + "\"><ocpsTT>\n";
+		for (int ocp : calls[part]) {
+			const int minute = (firstMinute + ocp) % (24 * 60);
+			char arrival[16] = {};
+			char departure[16] = {};
+			std::snprintf(arrival, sizeof arrival, "%02d:%02d:00", minute / 60, minute % 60);
+			std::snprintf(departure, sizeof departure, "%02d:%02d:30", minute / 60, minute % 60);
+			document += "      <ocpTT ocpRef=\"ocp_" + std::to_string(ocp) + "\" ocpType=\"stop\"><times arrival=\""
+				+ arrival + "\" departure=\"" + departure + "\"/><stopDescription><stopTimes minimalTime=\"PT20S\"/></stopDescription>"
+				+ "<sectionTT id=\"" + id + "_" + std::to_string(ocp) + "\"><trackRef ref=\"t\" dir=\"up\"/></sectionTT></ocpTT>\n";
+		}
+		document += "    </ocpsTT></trainPart>\n";
+		// Put the references in reverse XML order to exercise the position sort.
+		references = "<trainPartRef ref=\"" + id + "\" position=\"" + std::to_string(part + 1) + "\"/>" + references;
+	}
+	return document + "  </trainParts><trains><train id=\"T\" type=\"operational\"><trainPartSequence sequence=\"1\">"
+		+ references + "</trainPartSequence></train></trains></timetable></railml>\n";
+}
+
 } // namespace
 
 class TestRailmlImporter : public QObject {
@@ -276,6 +307,18 @@ private slots:
 	void splitsTrainsWithManyStops();
 	void extendsOneBlockPartRoutes();
 	void listsOperatingPeriods();
+	/// Imports split and join sequences with formations and explicit part order.
+	void importsSplitJoinSequences();
+	/// Imports disjoint common stretches as one split followed by one join.
+	void importsSplitThenJoin();
+	/// Keeps unsupported or ambiguous sequences on the existing lead-part path.
+	void keepsCoupledFallback();
+	/// Carries midnight offsets into the services created after a split.
+	void preservesSplitJoinMidnight();
+	/// Resolves links to the first and last emitted service when the stop limit divides a segment.
+	void connectsSplitJoinChunks();
+	/// Uses the collision-resolved service id in every new connection.
+	void connectsRenamedSplitServices();
 };
 
 void TestRailmlImporter::importsMicroscopicInfrastructure() {
@@ -341,6 +384,8 @@ void TestRailmlImporter::importsMicroscopicTimetable() {
 	const SceneService* up = findId(scene.services, "tr_101");
 	QVERIFY(up != nullptr);
 	QCOMPARE(up->composition, std::string("f_ic"));
+	QVERIFY(scene.rollingStockConnections.empty());
+	QVERIFY(findDiagnostic(diagnostics, "scene.import.railml.split_join") == nullptr);
 	QCOMPARE(up->stops.size(), std::size_t(3));
 	QCOMPARE(up->stops[0].stationId, std::string("ocp_a"));
 	QCOMPARE(up->stops[0].plannedDepartureSeconds, 0.0);
@@ -889,6 +934,213 @@ void TestRailmlImporter::listsOperatingPeriods() {
 	QVERIFY(listRailmlOperatingPeriods(fixture("macroscopic.railml")).periods.size() == 1);
 	QVERIFY(listRailmlOperatingPeriods(fixture("railml3.railml")).periods.empty());
 	QVERIFY(listRailmlOperatingPeriods((temp.path / "missing.railml").string()).periods.empty());
+}
+
+void TestRailmlImporter::importsSplitJoinSequences() {
+	TempDir temp;
+	std::vector<SceneDiagnostic> diagnostics;
+	const SceneModel scene = importFixture("split-join.railml", temp, diagnostics);
+	if (QTest::currentTestFailed())
+		return;
+	QCOMPARE(scene.services.size(), std::size_t(6));
+	QCOMPARE(scene.rollingStockConnections.size(), std::size_t(4));
+	const std::vector<SceneDiagnostic> validation = validateScene(scene);
+	QVERIFY2(!hasErrors(validation), errorText(validation).c_str());
+	QVERIFY(findDiagnostic(diagnostics, "scene.import.railml.coupled") == nullptr);
+	const SceneDiagnostic* converted = findDiagnostic(diagnostics, "scene.import.railml.split_join", "2 trains");
+	if (converted == nullptr)
+		QFAIL("The split/join diagnostic is missing");
+	QCOMPARE(converted->severity, SceneSeverity::Info);
+	const SceneService* split = findId(scene.services, "split");
+	const SceneService* joined = findId(scene.services, "join");
+	if (split == nullptr || joined == nullptr)
+		QFAIL("The combined services are missing");
+	QCOMPARE(split->stops.back().stationId, std::string("b"));
+	QVERIFY(!split->stops.back().hasPlannedDeparture);
+	QCOMPARE(joined->stops.front().stationId, std::string("e"));
+	QVERIFY(!joined->stops.front().hasPlannedArrival);
+	QCOMPARE(joined->stops.front().plannedDepartureSeconds, 4380.0);
+	const SceneComposition* composition = findId(scene.compositions, split->composition);
+	if (composition == nullptr)
+		QFAIL("The combined composition is missing");
+	QCOMPARE(composition->units, (std::vector<std::string>{"f1", "f2"}));
+	QCOMPARE(joined->composition, split->composition);
+	for (int part = 1; part <= 2; ++part) {
+		const std::string tail = part == 1 ? "front" : "rear";
+		const SceneService* leaving = findId(scene.services, "split.sp_" + tail);
+		const SceneService* arriving = findId(scene.services, "join.jn_" + tail);
+		const SceneRollingStockConnection* splitLink = findId(scene.rollingStockConnections, "split.split." + std::to_string(part));
+		const SceneRollingStockConnection* joinLink = findId(scene.rollingStockConnections, "join.join." + std::to_string(part));
+		if (leaving == nullptr || arriving == nullptr || splitLink == nullptr || joinLink == nullptr)
+			QFAIL("An imported part or its connection is missing");
+		QCOMPARE(leaving->composition, "f" + std::to_string(part));
+		QCOMPARE(arriving->composition, leaving->composition);
+		QCOMPARE(leaving->stops.front().dwellSeconds, 20.0);
+		QCOMPARE(leaving->stops.front().plannedDepartureSeconds, part == 1 ? 540.0 : 660.0);
+		QVERIFY(splitLink->hasPart);
+		QVERIFY(joinLink->hasPart);
+		QCOMPARE(splitLink->part, part);
+		QCOMPARE(joinLink->part, part);
+		QCOMPARE(splitLink->fromServiceId, split->id);
+		QCOMPARE(splitLink->toServiceId, leaving->id);
+		QCOMPARE(splitLink->stationId, std::string("b"));
+		QCOMPARE(joinLink->fromServiceId, arriving->id);
+		QCOMPARE(joinLink->toServiceId, joined->id);
+		QCOMPARE(joinLink->stationId, std::string("e"));
+		QVERIFY(!splitLink->hasMinTurnaround);
+		QVERIFY(!joinLink->hasMinTurnaround);
+	}
+	const SceneImportReportRow* parts = findRow(scene, "trainPart");
+	const SceneImportReportRow* stops = findRow(scene, "ocpTT");
+	if (parts == nullptr || stops == nullptr)
+		QFAIL("The source element counts are missing");
+	QCOMPARE(parts->convertedCount, 4);
+	QCOMPARE(stops->skippedCount, 2);
+}
+
+void TestRailmlImporter::importsSplitThenJoin() {
+	TempDir temp;
+	const SceneImportResult result = importText(temp, splitJoinLine({{1, 2, 3, 5, 6}, {1, 2, 4, 5, 6}}));
+	const SceneModel scene = loadRunnable(temp, result);
+	if (QTest::currentTestFailed())
+		return;
+	QCOMPARE(scene.services.size(), std::size_t(4));
+	QCOMPARE(scene.rollingStockConnections.size(), std::size_t(4));
+	const SceneService* prefix = findId(scene.services, "T");
+	const SceneService* suffix = findId(scene.services, "T.joined");
+	if (prefix == nullptr || suffix == nullptr)
+		QFAIL("The common stretches are missing");
+	QCOMPARE(prefix->stops.back().stationId, std::string("ocp_2"));
+	QCOMPARE(suffix->stops.front().stationId, std::string("ocp_5"));
+	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections) {
+		if (connection.stationId == "ocp_2")
+			QCOMPARE(connection.fromServiceId, prefix->id);
+		else {
+			QCOMPARE(connection.stationId, std::string("ocp_5"));
+			QCOMPARE(connection.toServiceId, suffix->id);
+		}
+	}
+	const SceneImportReportRow* parts = findRow(scene, "trainPart");
+	const SceneImportReportRow* stops = findRow(scene, "ocpTT");
+	if (parts == nullptr || stops == nullptr)
+		QFAIL("The source element counts are missing");
+	QCOMPARE(parts->convertedCount, 2);
+	QCOMPARE(stops->skippedCount, 2);
+
+	TempDir groupedTemp;
+	const SceneImportResult groupedResult = importText(groupedTemp, splitJoinLine({{1, 2, 3}, {1, 2, 3}, {1, 2, 4}}));
+	const SceneModel grouped = loadRunnable(groupedTemp, groupedResult);
+	if (QTest::currentTestFailed())
+		return;
+	QCOMPARE(grouped.rollingStockConnections.size(), std::size_t(2));
+	const SceneService* front = findId(grouped.services, "T.p1");
+	if (front == nullptr)
+		QFAIL("The consecutive parts were not grouped");
+	const SceneComposition* frontComposition = findId(grouped.compositions, front->composition);
+	if (frontComposition == nullptr)
+		QFAIL("The grouped composition is missing");
+	QCOMPARE(frontComposition->units.size(), std::size_t(2));
+}
+
+void TestRailmlImporter::keepsCoupledFallback() {
+	const std::vector<std::vector<std::vector<int>>> calls = {
+		{{1, 2, 3}, {1, 2, 3}},			   // Identical lists stay one service.
+		{{1, 3}, {1, 4}},				   // Only one common OCP.
+		{{1, 2, 3}, {1, 2, 4}, {1, 2, 3}}, // Equal remainders are not consecutive.
+		{{1, 2, 3}, {1, 2, 2, 3}},		   // The prefix and suffix overlap.
+		{{1, 2, 3}, {}},				   // An empty part keeps the lead-part fallback.
+		{{1, 2}, {1, 2, 3}},			   // A remainder has no path.
+	};
+	for (std::size_t index = 0; index < calls.size() + 2; ++index) {
+		std::string text = splitJoinLine(index < calls.size() ? calls[index] : std::vector<std::vector<int>>{{1, 2, 3}, {1, 2, 4}});
+		if (index == calls.size())
+			text = replaced(text, R"(ocpRef="ocp_2" ocpType="stop")", R"(ocpRef="ocp_2" ocpType="pass")");
+		if (index == calls.size() + 1)
+			text = replaced(text, R"(id="p2_2"><trackRef ref="t")", R"(id="p2_2"><trackRef ref="missing")");
+		TempDir temp;
+		const SceneImportResult result = importText(temp, text);
+		const SceneModel scene = loadRunnable(temp, result);
+		if (QTest::currentTestFailed())
+			return;
+		QCOMPARE(scene.services.size(), std::size_t(1));
+		QCOMPARE(scene.services.front().id, std::string("T"));
+		QVERIFY(scene.rollingStockConnections.empty());
+		QVERIFY(findDiagnostic(result.diagnostics, "scene.import.railml.split_join") == nullptr);
+		QCOMPARE(findDiagnostic(result.diagnostics, "scene.import.railml.coupled") != nullptr, index != 0);
+	}
+}
+
+void TestRailmlImporter::preservesSplitJoinMidnight() {
+	TempDir temp;
+	const SceneImportResult result = importText(temp, splitJoinLine({{1, 6, 7}, {1, 6, 8}}, 23 * 60 + 55));
+	const SceneModel scene = loadRunnable(temp, result);
+	if (QTest::currentTestFailed())
+		return;
+	QCOMPARE(scene.baseTime, std::string("23:56:00"));
+	for (const std::string& id : {std::string("T.p1"), std::string("T.p2")}) {
+		const SceneService* part = findId(scene.services, id);
+		if (part == nullptr)
+			QFAIL("The service after midnight is missing");
+		QCOMPARE(part->stops.front().plannedDepartureSeconds, 330.0);
+		QVERIFY(part->stops.back().plannedArrivalSeconds > part->stops.front().plannedDepartureSeconds);
+	}
+	QVERIFY(findDiagnostic(result.diagnostics, "scene.import.railml.midnight") != nullptr);
+}
+
+void TestRailmlImporter::connectsSplitJoinChunks() {
+	std::vector<int> front;
+	std::vector<int> rear;
+	for (int ocp = 1; ocp <= 42; ++ocp) {
+		front.push_back(ocp);
+		rear.push_back(ocp);
+	}
+	front.push_back(43);
+	rear.push_back(44);
+	for (int ocp = 46; ocp <= 87; ++ocp) {
+		front.push_back(ocp);
+		rear.push_back(ocp);
+	}
+	TempDir temp;
+	const SceneImportResult result = importText(temp, splitJoinLine({front, rear}));
+	const SceneModel scene = loadRunnable(temp, result);
+	if (QTest::currentTestFailed())
+		return;
+	QCOMPARE(scene.rollingStockConnections.size(), std::size_t(4));
+	QVERIFY(findId(scene.services, "T") == nullptr);
+	QVERIFY(findId(scene.services, "T.joined") == nullptr);
+	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections) {
+		const SceneService* from = findId(scene.services, connection.fromServiceId);
+		const SceneService* to = findId(scene.services, connection.toServiceId);
+		if (from == nullptr || to == nullptr)
+			QFAIL("A connection names a service that was divided at the stop limit");
+		QCOMPARE(from->stops.back().stationId, connection.stationId);
+		QCOMPARE(to->stops.front().stationId, connection.stationId);
+		if (connection.stationId == "ocp_42")
+			QCOMPARE(from->id, std::string("T_2"));
+		else
+			QCOMPARE(to->id, std::string("T.joined_1"));
+	}
+}
+
+void TestRailmlImporter::connectsRenamedSplitServices() {
+	std::string text = splitJoinLine({{1, 2, 3}, {1, 2, 4}});
+	text = replaced(text, "</trainParts>",
+		"<trainPart id=\"T.p1\"><ocpsTT>"
+		"<ocpTT ocpRef=\"ocp_1\" ocpType=\"stop\"><times departure=\"07:00:00\"/>"
+		"<sectionTT><trackRef ref=\"t\" dir=\"up\"/></sectionTT></ocpTT>"
+		"<ocpTT ocpRef=\"ocp_4\" ocpType=\"stop\"><times arrival=\"07:04:00\"/></ocpTT>"
+		"</ocpsTT></trainPart></trainParts>");
+	TempDir temp;
+	const SceneImportResult result = importText(temp, text);
+	const SceneModel scene = loadRunnable(temp, result);
+	if (QTest::currentTestFailed())
+		return;
+	const SceneRollingStockConnection* connection = findId(scene.rollingStockConnections, "T.split.1");
+	if (connection == nullptr)
+		QFAIL("The split connection is missing");
+	QCOMPARE(connection->toServiceId, std::string("T.p1.2"));
+	QVERIFY(findId(scene.services, connection->toServiceId) != nullptr);
+	QVERIFY(findDiagnostic(result.diagnostics, "scene.import.railml.renamed", "T.p1 -> T.p1.2") != nullptr);
 }
 
 QTEST_APPLESS_MAIN(TestRailmlImporter)

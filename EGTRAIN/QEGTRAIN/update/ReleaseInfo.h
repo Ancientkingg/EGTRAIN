@@ -21,7 +21,8 @@ struct StableRelease {
 	SemanticVersion version; ///< The version of the tag.
 	QString tag;			 ///< The tag, "vX.Y.Z".
 	/// The release notes with LF line ends, without trailing spaces and with at most one blank line in a
-	/// row. Notes longer than 360 characters are cut and end with a line that points to the release page.
+	/// row. Notes longer than 360 characters keep the paragraphs and list items that fit, and at least the first
+	/// paragraph, never end with a heading, and end with a line that points to the release page.
 	QString notes;
 	/// The page of the release on the EGTRAIN website, `https://egtrain.samuelbruin.com/releases/<version>/`, where
 	/// version is the tag without its v.

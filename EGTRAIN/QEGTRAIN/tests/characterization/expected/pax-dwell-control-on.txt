@@ -3,7 +3,7 @@
 # run: scenario=baseline services=D1,D2,D3,D4 level=0 passengers=dwell-control-on pax_gui=0 capacity=built horizon=2200
 # known-wrong: none
 run steps=2200 trains=4
-train D1-1 active start=60 end=852
+train D1-1 active start=60 end=845
 train D1-1 sample t=60 x=0.615074 v=1.230149
 train D1-1 sample t=120 x=1278.266026 v=31.292706
 train D1-1 sample t=180 x=3385.817167 v=32.566466
@@ -18,14 +18,14 @@ train D1-1 sample t=660 x=10925.197152 v=36.111111
 train D1-1 sample t=720 x=13091.863819 v=36.111111
 train D1-1 sample t=780 x=15258.366654 v=35.947280
 train D1-1 sample t=840 x=15999.999900 v=0.000000
-train D1-1 sample t=852 x=16000.000100 v=0.000100
+train D1-1 sample t=845 x=16000.000100 v=0.000100
 train D1-1 stop t_first=220 t_last=370 x=3999.998000 dwell=150
 train D1-1 braking t=176 x=3250.193838 v=36.111111 stop_t=220
 train D1-1 stop t_first=531 t_last=552 x=7999.998000 dwell=21
 train D1-1 braking t=487 x=7250.197152 v=36.111111 stop_t=531
-train D1-1 stop t_first=824 t_last=852 x=15999.998000 dwell=28
+train D1-1 stop t_first=824 t_last=845 x=15999.998000 dwell=21
 train D1-1 braking t=779 x=15222.419374 v=36.111111 stop_t=824
-train D2-1 active start=382 end=1106
+train D2-1 active start=382 end=1092
 train D2-1 sample t=382 x=0.615074 v=1.230149
 train D2-1 sample t=442 x=1278.266026 v=31.292706
 train D2-1 sample t=502 x=3147.636964 v=36.111111
@@ -33,20 +33,19 @@ train D2-1 sample t=562 x=3999.999900 v=0.000000
 train D2-1 sample t=622 x=4086.310965 v=13.539226
 train D2-1 sample t=682 x=5636.247837 v=33.807246
 train D2-1 sample t=742 x=7686.591531 v=23.063416
-train D2-1 sample t=802 x=7999.999900 v=0.000000
-train D2-1 sample t=862 x=9035.245454 v=29.452034
-train D2-1 sample t=922 x=11105.752707 v=36.111111
-train D2-1 sample t=982 x=13272.419374 v=36.111111
-train D2-1 sample t=1042 x=15424.651077 v=31.479652
-train D2-1 sample t=1102 x=15999.999900 v=0.000000
-train D2-1 sample t=1106 x=16000.000100 v=0.000100
+train D2-1 sample t=802 x=8005.533858 v=3.687806
+train D2-1 sample t=862 x=9341.307684 v=31.745985
+train D2-1 sample t=922 x=11466.863819 v=36.111111
+train D2-1 sample t=982 x=13633.530485 v=36.111111
+train D2-1 sample t=1042 x=15691.774656 v=22.870598
+train D2-1 sample t=1092 x=16000.000100 v=0.000100
 train D2-1 stop t_first=549 t_last=610 x=3999.998000 dwell=61
 train D2-1 braking t=504 x=3219.859186 v=36.111111 stop_t=549
-train D2-1 stop t_first=771 t_last=809 x=7999.998000 dwell=38
+train D2-1 stop t_first=771 t_last=799 x=7999.998000 dwell=28
 train D2-1 braking t=727 x=7250.197152 v=36.111111 stop_t=771
-train D2-1 stop t_first=1081 t_last=1106 x=15999.998000 dwell=25
-train D2-1 braking t=1036 x=15222.419374 v=36.111111 stop_t=1081
-train D3-1 active start=660 end=1342
+train D2-1 stop t_first=1071 t_last=1092 x=15999.998000 dwell=21
+train D2-1 braking t=1026 x=15222.419374 v=36.111111 stop_t=1071
+train D3-1 active start=660 end=1332
 train D3-1 sample t=660 x=0.615074 v=1.230149
 train D3-1 sample t=720 x=1278.266026 v=31.292706
 train D3-1 sample t=780 x=3385.817167 v=32.566466
@@ -54,18 +53,18 @@ train D3-1 sample t=840 x=3999.999900 v=0.000000
 train D3-1 sample t=900 x=4947.957819 v=28.736858
 train D3-1 sample t=960 x=6997.419374 v=36.111111
 train D3-1 sample t=1020 x=7999.999900 v=0.000000
-train D3-1 sample t=1080 x=8449.943248 v=23.360420
-train D3-1 sample t=1140 x=10311.308263 v=36.111111
-train D3-1 sample t=1200 x=12477.974930 v=36.111111
-train D3-1 sample t=1260 x=14644.641596 v=36.111111
-train D3-1 sample t=1320 x=15999.998000 v=0.197322
-train D3-1 sample t=1342 x=16000.000100 v=0.000100
+train D3-1 sample t=1080 x=8699.489805 v=26.429713
+train D3-1 sample t=1140 x=10672.419374 v=36.111111
+train D3-1 sample t=1200 x=12839.086041 v=36.111111
+train D3-1 sample t=1260 x=15005.752707 v=36.111111
+train D3-1 sample t=1320 x=15999.999900 v=0.000000
+train D3-1 sample t=1332 x=16000.000100 v=0.000100
 train D3-1 stop t_first=820 t_last=850 x=3999.998000 dwell=30
 train D3-1 braking t=776 x=3250.193838 v=36.111111 stop_t=820
-train D3-1 stop t_first=1011 t_last=1049 x=7999.998000 dwell=38
+train D3-1 stop t_first=1011 t_last=1039 x=7999.998000 dwell=28
 train D3-1 braking t=967 x=7250.197152 v=36.111111 stop_t=1011
-train D3-1 stop t_first=1321 t_last=1342 x=15999.998000 dwell=21
-train D3-1 braking t=1276 x=15222.419374 v=36.111111 stop_t=1321
+train D3-1 stop t_first=1311 t_last=1332 x=15999.998000 dwell=21
+train D3-1 braking t=1266 x=15222.419374 v=36.111111 stop_t=1311
 train D4-1 active start=960 end=1616
 train D4-1 sample t=960 x=0.615074 v=1.230149
 train D4-1 sample t=1020 x=1278.266026 v=31.292706
@@ -86,36 +85,36 @@ train D4-1 braking t=1258 x=7250.197152 v=36.111111 stop_t=1302
 train D4-1 stop t_first=1595 t_last=1616 x=15999.998000 dwell=21
 train D4-1 braking t=1550 x=15222.419374 v=36.111111 stop_t=1595
 separation D1-1>D2-1 min_gap_t=550 min_gap=3930.000000
-separation D2-1>D3-1 min_gap_t=813 min_gap=3953.977542
-separation D3-1>D4-1 min_gap_t=1087 min_gap=4962.209440
+separation D2-1>D3-1 min_gap_t=807 min_gap=4026.184318
+separation D3-1>D4-1 min_gap_t=1085 min_gap=5229.508929
 aspect route0 @0-B0@ 0:270 60:0 144:75 381:180 382:0 470:75 621:180 660:0 744:75 861:180 935:270 960:0 1044:75 1152:180 1226:270
 aspect route0 @1-B0@ 0:270 142:0 381:75 455:180 468:0 621:75 695:180 742:0 861:75 935:180 1042:0 1152:75 1226:180 1334:270
-aspect route0 @2-B0@ 0:270 370:0 455:75 563:180 610:0 695:75 820:180 850:0 935:75 1060:180 1134:270 1141:0 1226:75 1334:180 1408:270
-aspect route0 @3-B0@ 0:270 453:0 563:75 637:180 692:270 693:0 820:75 894:180 933:0 1060:75 1134:180 1189:270 1224:0 1334:75 1408:180 1463:270
-aspect route0 @4-B0@ 0:270 552:0 637:75 692:180 748:270 809:0 894:75 949:180 1005:270 1049:0 1134:75 1189:180 1245:270 1323:0 1408:75 1463:180 1519:270
-aspect route0 @5-B0@ 0:270 635:0 692:75 748:180 853:270 892:0 949:75 1005:180 1107:270 1132:0 1189:75 1245:180 1343:270 1406:0 1463:75 1519:180 1617:270
-aspect route0 @6-B0@ 0:270 690:0 748:75 853:270 947:0 1005:75 1107:270 1187:0 1245:75 1343:270 1461:0 1519:75 1617:270
-aspect route0 @7-B0@ 0:270 746:0 853:270 1003:0 1107:270 1243:0 1343:270 1517:0 1617:270
+aspect route0 @2-B0@ 0:270 370:0 455:75 563:180 610:0 695:75 810:180 850:0 935:75 1050:180 1124:270 1141:0 1226:75 1334:180 1408:270
+aspect route0 @3-B0@ 0:270 453:0 563:75 637:180 692:270 693:0 810:75 884:180 933:0 1050:75 1124:180 1179:270 1224:0 1334:75 1408:180 1463:270
+aspect route0 @4-B0@ 0:270 552:0 637:75 692:180 748:270 799:0 884:75 939:180 995:270 1039:0 1124:75 1179:180 1235:270 1323:0 1408:75 1463:180 1519:270
+aspect route0 @5-B0@ 0:270 635:0 692:75 748:180 846:270 882:0 939:75 995:180 1093:270 1122:0 1179:75 1235:180 1333:270 1406:0 1463:75 1519:180 1617:270
+aspect route0 @6-B0@ 0:270 690:0 748:75 846:270 937:0 995:75 1093:270 1177:0 1235:75 1333:270 1461:0 1519:75 1617:270
+aspect route0 @7-B0@ 0:270 746:0 846:270 993:0 1093:270 1233:0 1333:270 1517:0 1617:270
 result D1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result D1-1 P planned_arr=220.000000 planned_dep=240.000000 sim_arr=220.000000 sim_dep=369.000000 arr_delay=0.000000 dep_delay=129.000000
 result D1-1 B planned_arr=400.000000 planned_dep=420.000000 sim_arr=531.000000 sim_dep=551.000000 arr_delay=131.000000 dep_delay=131.000000
-result D1-1 C planned_arr=700.000000 planned_dep=n/a sim_arr=824.000000 sim_dep=851.000000 arr_delay=124.000000 dep_delay=n/a
+result D1-1 C planned_arr=700.000000 planned_dep=n/a sim_arr=824.000000 sim_dep=844.000000 arr_delay=124.000000 dep_delay=n/a
 result D2-1 A planned_arr=n/a planned_dep=420.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result D2-1 P planned_arr=520.000000 planned_dep=540.000000 sim_arr=549.000000 sim_dep=609.000000 arr_delay=29.000000 dep_delay=69.000000
-result D2-1 B planned_arr=700.000000 planned_dep=720.000000 sim_arr=771.000000 sim_dep=808.000000 arr_delay=71.000000 dep_delay=88.000000
-result D2-1 C planned_arr=1000.000000 planned_dep=n/a sim_arr=1081.000000 sim_dep=1105.000000 arr_delay=81.000000 dep_delay=n/a
+result D2-1 B planned_arr=700.000000 planned_dep=720.000000 sim_arr=771.000000 sim_dep=798.000000 arr_delay=71.000000 dep_delay=78.000000
+result D2-1 C planned_arr=1000.000000 planned_dep=n/a sim_arr=1071.000000 sim_dep=1091.000000 arr_delay=71.000000 dep_delay=n/a
 result D3-1 A planned_arr=n/a planned_dep=720.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result D3-1 P planned_arr=820.000000 planned_dep=840.000000 sim_arr=820.000000 sim_dep=849.000000 arr_delay=0.000000 dep_delay=9.000000
-result D3-1 B planned_arr=1000.000000 planned_dep=1020.000000 sim_arr=1011.000000 sim_dep=1048.000000 arr_delay=11.000000 dep_delay=28.000000
-result D3-1 C planned_arr=1300.000000 planned_dep=n/a sim_arr=1321.000000 sim_dep=1341.000000 arr_delay=21.000000 dep_delay=n/a
+result D3-1 B planned_arr=1000.000000 planned_dep=1020.000000 sim_arr=1011.000000 sim_dep=1038.000000 arr_delay=11.000000 dep_delay=18.000000
+result D3-1 C planned_arr=1300.000000 planned_dep=n/a sim_arr=1311.000000 sim_dep=1331.000000 arr_delay=11.000000 dep_delay=n/a
 result D4-1 A planned_arr=n/a planned_dep=1020.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result D4-1 P planned_arr=1120.000000 planned_dep=1140.000000 sim_arr=1120.000000 sim_dep=1140.000000 arr_delay=0.000000 dep_delay=0.000000
 result D4-1 B planned_arr=1300.000000 planned_dep=1320.000000 sim_arr=1302.000000 sim_dep=1322.000000 arr_delay=2.000000 dep_delay=2.000000
 result D4-1 C planned_arr=1600.000000 planned_dep=n/a sim_arr=1595.000000 sim_dep=1615.000000 arr_delay=-5.000000 dep_delay=n/a
-departures B min_gap=240.000000 max_gap=274.000000 spread=34.000000 mean_passenger_delay=103.793103 mean_travel=560.517241 completed=58 refusals=16 refused_passengers=16
-run_result D1-1 start=60.000000 end=852.000000 travel=792.000000
-run_result D2-1 start=382.000000 end=1106.000000 travel=724.000000
-run_result D3-1 start=660.000000 end=1342.000000 travel=682.000000
+departures B min_gap=240.000000 max_gap=284.000000 spread=44.000000 mean_passenger_delay=73.068966 mean_travel=529.793103 completed=58 refusals=10 refused_passengers=10
+run_result D1-1 start=60.000000 end=845.000000 travel=785.000000
+run_result D2-1 start=382.000000 end=1092.000000 travel=710.000000
+run_result D3-1 start=660.000000 end=1332.000000 travel=672.000000
 run_result D4-1 start=960.000000 end=1616.000000 travel=656.000000
 network start=60.000000 end=1616.000000 travel=1556.000000
 train D1-1 direct_incident count=1 ids=hold-d1 first_time=230.000000 first_location=3999.999900
@@ -127,27 +126,27 @@ blocktime D1-1 @3-B0@ level=-99999999 complete=1 start_occ=363.500000 end_occ=56
 blocktime D1-1 @4-B0@ level=-99999999 complete=1 start_occ=446.500000 end_occ=639.000000 start_run=551.000000 end_run=634.000000 end_clear=636.000000
 blocktime D1-1 @5-B0@ level=-99999999 complete=1 start_occ=545.500000 end_occ=694.000000 start_run=634.000000 end_run=689.000000 end_clear=691.000000
 blocktime D1-1 @6-B0@ level=-99999999 complete=1 start_occ=628.500000 end_occ=750.000000 start_run=689.000000 end_run=745.000000 end_clear=747.000000
-blocktime D1-1 @7-B0@ level=-99999999 complete=1 start_occ=683.500000 end_occ=854.000000 start_run=745.000000 end_run=851.000000 end_clear=851.000000
+blocktime D1-1 @7-B0@ level=-99999999 complete=1 start_occ=683.500000 end_occ=847.000000 start_run=745.000000 end_run=844.000000 end_clear=844.000000
 train D2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime D2-1 n=8 complete=8
 blocktime D2-1 @0-B0@ level=-99999999 complete=1 start_occ=381.000000 end_occ=472.000000 start_run=381.000000 end_run=467.000000 end_clear=469.000000
 blocktime D2-1 @1-B0@ level=-99999999 complete=1 start_occ=375.500000 end_occ=623.000000 start_run=467.000000 end_run=609.000000 end_clear=620.000000
 blocktime D2-1 @2-B0@ level=-99999999 complete=1 start_occ=461.500000 end_occ=697.000000 start_run=609.000000 end_run=692.000000 end_clear=694.000000
-blocktime D2-1 @3-B0@ level=-99999999 complete=1 start_occ=603.500000 end_occ=822.000000 start_run=692.000000 end_run=808.000000 end_clear=819.000000
-blocktime D2-1 @4-B0@ level=-99999999 complete=1 start_occ=686.500000 end_occ=896.000000 start_run=808.000000 end_run=891.000000 end_clear=893.000000
-blocktime D2-1 @5-B0@ level=-99999999 complete=1 start_occ=802.500000 end_occ=951.000000 start_run=891.000000 end_run=946.000000 end_clear=948.000000
-blocktime D2-1 @6-B0@ level=-99999999 complete=1 start_occ=885.500000 end_occ=1007.000000 start_run=946.000000 end_run=1002.000000 end_clear=1004.000000
-blocktime D2-1 @7-B0@ level=-99999999 complete=1 start_occ=940.500000 end_occ=1108.000000 start_run=1002.000000 end_run=1105.000000 end_clear=1105.000000
+blocktime D2-1 @3-B0@ level=-99999999 complete=1 start_occ=603.500000 end_occ=812.000000 start_run=692.000000 end_run=798.000000 end_clear=809.000000
+blocktime D2-1 @4-B0@ level=-99999999 complete=1 start_occ=686.500000 end_occ=886.000000 start_run=798.000000 end_run=881.000000 end_clear=883.000000
+blocktime D2-1 @5-B0@ level=-99999999 complete=1 start_occ=792.500000 end_occ=941.000000 start_run=881.000000 end_run=936.000000 end_clear=938.000000
+blocktime D2-1 @6-B0@ level=-99999999 complete=1 start_occ=875.500000 end_occ=997.000000 start_run=936.000000 end_run=992.000000 end_clear=994.000000
+blocktime D2-1 @7-B0@ level=-99999999 complete=1 start_occ=930.500000 end_occ=1094.000000 start_run=992.000000 end_run=1091.000000 end_clear=1091.000000
 train D3-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime D3-1 n=8 complete=8
 blocktime D3-1 @0-B0@ level=-99999999 complete=1 start_occ=659.000000 end_occ=746.000000 start_run=659.000000 end_run=741.000000 end_clear=743.000000
 blocktime D3-1 @1-B0@ level=-99999999 complete=1 start_occ=653.500000 end_occ=863.000000 start_run=741.000000 end_run=849.000000 end_clear=860.000000
 blocktime D3-1 @2-B0@ level=-99999999 complete=1 start_occ=735.500000 end_occ=937.000000 start_run=849.000000 end_run=932.000000 end_clear=934.000000
-blocktime D3-1 @3-B0@ level=-99999999 complete=1 start_occ=843.500000 end_occ=1062.000000 start_run=932.000000 end_run=1048.000000 end_clear=1059.000000
-blocktime D3-1 @4-B0@ level=-99999999 complete=1 start_occ=926.500000 end_occ=1136.000000 start_run=1048.000000 end_run=1131.000000 end_clear=1133.000000
-blocktime D3-1 @5-B0@ level=-99999999 complete=1 start_occ=1042.500000 end_occ=1191.000000 start_run=1131.000000 end_run=1186.000000 end_clear=1188.000000
-blocktime D3-1 @6-B0@ level=-99999999 complete=1 start_occ=1125.500000 end_occ=1247.000000 start_run=1186.000000 end_run=1242.000000 end_clear=1244.000000
-blocktime D3-1 @7-B0@ level=-99999999 complete=1 start_occ=1180.500000 end_occ=1344.000000 start_run=1242.000000 end_run=1341.000000 end_clear=1341.000000
+blocktime D3-1 @3-B0@ level=-99999999 complete=1 start_occ=843.500000 end_occ=1052.000000 start_run=932.000000 end_run=1038.000000 end_clear=1049.000000
+blocktime D3-1 @4-B0@ level=-99999999 complete=1 start_occ=926.500000 end_occ=1126.000000 start_run=1038.000000 end_run=1121.000000 end_clear=1123.000000
+blocktime D3-1 @5-B0@ level=-99999999 complete=1 start_occ=1032.500000 end_occ=1181.000000 start_run=1121.000000 end_run=1176.000000 end_clear=1178.000000
+blocktime D3-1 @6-B0@ level=-99999999 complete=1 start_occ=1115.500000 end_occ=1237.000000 start_run=1176.000000 end_run=1232.000000 end_clear=1234.000000
+blocktime D3-1 @7-B0@ level=-99999999 complete=1 start_occ=1170.500000 end_occ=1334.000000 start_run=1232.000000 end_run=1331.000000 end_clear=1331.000000
 train D4-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime D4-1 n=8 complete=8
 blocktime D4-1 @0-B0@ level=-99999999 complete=1 start_occ=959.000000 end_occ=1046.000000 start_run=959.000000 end_run=1041.000000 end_clear=1043.000000
@@ -159,10 +158,10 @@ blocktime D4-1 @5-B0@ level=-99999999 complete=1 start_occ=1316.500000 end_occ=1
 blocktime D4-1 @6-B0@ level=-99999999 complete=1 start_occ=1399.500000 end_occ=1521.000000 start_run=1460.000000 end_run=1516.000000 end_clear=1518.000000
 blocktime D4-1 @7-B0@ level=-99999999 complete=1 start_occ=1454.500000 end_occ=1618.000000 start_run=1516.000000 end_run=1615.000000 end_clear=1615.000000
 incident hold-d1 type=train_breakdown target=D1 start=230.000000 has_end=1 end=370.000000 sections=-
-measure dwell-control D1-1 t=532 effect=dwell_shortened_by_15_s_at_B
+measure dwell-control D1-1 t=532 effect=dwell_shortened_by_11_s_at_B
 measure dwell-control D2-1 t=550 effect=dwell_extended_by_40_s_at_P
 measure dwell-control D3-1 t=821 effect=dwell_extended_by_9_s_at_P
-measure dwell-control D3-1 t=1012 effect=dwell_extended_by_17_s_at_B
+measure dwell-control D3-1 t=1012 effect=dwell_extended_by_7_s_at_B
 boundary t=229 authorities=0 blocked=-
 boundary t=230 authorities=0 blocked=-
 boundary t=370 authorities=0 blocked=-
@@ -171,18 +170,18 @@ stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 stats B Av_Delay=53.750000 Std_Delay=59.918700 Total_Delay=215.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=215.000000 Max_Cons_Delay=131.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=4.000000
-stats C Av_Delay=75.333300 Std_Delay=51.733300 Total_Delay=226.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=226.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
+stats C Av_Delay=68.666700 Std_Delay=56.536100 Total_Delay=206.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=206.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
 stats P Av_Delay=29.000000 Std_Delay=0.000000 Total_Delay=29.000000 Max_Tot_Delay=29.000000 Cum_Cons_Delay=29.000000 Max_Cons_Delay=29.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=1.000000
-stats TOTALS Av_Delay=52.694400 Std_Delay=37.217300 Total_Delay=470.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=470.000000 Max_Cons_Delay=131.000000 Perc_Delayed=66.666700 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
-stats Final_Station Av_Delay=75.333300 Std_Delay=51.733300 Total_Delay=226.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=226.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
+stats TOTALS Av_Delay=50.472200 Std_Delay=38.818300 Total_Delay=450.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=450.000000 Max_Cons_Delay=131.000000 Perc_Delayed=66.666700 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=68.666700 Std_Delay=56.536100 Total_Delay=206.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=206.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
 signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 signed_stats B Av_Delay=53.750000 Std_Delay=59.918700 Total_Delay=215.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=215.000000 Max_Cons_Delay=131.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=4.000000
-signed_stats C Av_Delay=55.250000 Std_Delay=58.288800 Total_Delay=221.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=221.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
+signed_stats C Av_Delay=50.250000 Std_Delay=59.055800 Total_Delay=201.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=201.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
 signed_stats P Av_Delay=7.250000 Std_Delay=14.500000 Total_Delay=29.000000 Max_Tot_Delay=29.000000 Cum_Cons_Delay=29.000000 Max_Cons_Delay=29.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=1.000000
-signed_stats TOTALS Av_Delay=38.750000 Std_Delay=44.235800 Total_Delay=465.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=465.000000 Max_Cons_Delay=131.000000 Perc_Delayed=66.666700 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
-signed_stats Final_Station Av_Delay=55.250000 Std_Delay=58.288800 Total_Delay=221.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=221.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
+signed_stats TOTALS Av_Delay=37.083300 Std_Delay=44.491500 Total_Delay=445.000000 Max_Tot_Delay=131.000000 Cum_Cons_Delay=445.000000 Max_Cons_Delay=131.000000 Perc_Delayed=66.666700 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=50.250000 Std_Delay=59.055800 Total_Delay=201.000000 Max_Tot_Delay=124.000000 Cum_Cons_Delay=201.000000 Max_Cons_Delay=124.000000 Perc_Delayed=75.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=3.000000
 pax r1 state t=140 in=1 status=OnPlatform journey=r1.1 trip=r1.1.live1 waiting=P/P.platform.1 to_wait=D1-1 boarded=None arrival=C
 gui_platform P P.platform.1 t=140 ids=- count=1
 pax r2 state t=144 in=1 status=OnPlatform journey=r2.1 trip=r2.1.live1 waiting=P/P.platform.1 to_wait=D1-1 boarded=None arrival=C
@@ -301,7 +300,12 @@ pax p5 state t=532 in=1 status=OnBoard journey=p5.1 trip=p5.1.live1 waiting=None
 pax p6 state t=532 in=1 status=OnBoard journey=p6.1 trip=p6.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
 pax p7 state t=532 in=1 status=OnBoard journey=p7.1 trip=p7.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
 pax p8 state t=532 in=1 status=OnBoard journey=p8.1 trip=p8.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
-pax p14 state t=532 in=1 status=OnPlatform journey=p14.1 trip=p14.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
+pax p9 state t=532 in=1 status=OnBoard journey=p9.1 trip=p9.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
+pax p10 state t=532 in=1 status=OnBoard journey=p10.1 trip=p10.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
+pax p11 state t=532 in=1 status=OnBoard journey=p11.1 trip=p11.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
+pax p12 state t=532 in=1 status=OnBoard journey=p12.1 trip=p12.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
+pax p13 state t=532 in=1 status=OnBoard journey=p13.1 trip=p13.1.live1 waiting=None/None to_wait=None boarded=D1-1 arrival=C
+pax p14 state t=532 in=1 status=OnBoard journey=p14.1 trip=p14.1.live2 waiting=None/None to_wait=None boarded=D1-1 arrival=C
 pax p15 state t=532 in=1 status=OnPlatform journey=p15.1 trip=p15.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p16 state t=532 in=1 status=OnPlatform journey=p16.1 trip=p16.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p17 state t=532 in=1 status=OnPlatform journey=p17.1 trip=p17.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
@@ -312,14 +316,8 @@ pax p21 state t=532 in=1 status=OnPlatform journey=p21.1 trip=p21.1.live2 waitin
 pax p22 state t=532 in=1 status=OnPlatform journey=p22.1 trip=p22.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p23 state t=532 in=1 status=OnPlatform journey=p23.1 trip=p23.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
 pax p24 state t=532 in=1 status=OnPlatform journey=p24.1 trip=p24.1.live2 waiting=B/B.platform.1 to_wait=D1-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=532 ids=- count=16 new_route=11
-onboard D1-1 t=532 n=28 max=300
-pax p9 state t=551 in=1 status=OnPlatform journey=p9.1 trip=p9.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-pax p10 state t=551 in=1 status=OnPlatform journey=p10.1 trip=p10.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-pax p11 state t=551 in=1 status=OnPlatform journey=p11.1 trip=p11.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-pax p12 state t=551 in=1 status=OnPlatform journey=p12.1 trip=p12.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-pax p13 state t=551 in=1 status=OnPlatform journey=p13.1 trip=p13.1.live2 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-pax p14 state t=551 in=1 status=OnPlatform journey=p14.1 trip=p14.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
+gui_platform B B.platform.1 t=532 ids=- count=10 new_route=10
+onboard D1-1 t=532 n=34 max=300
 pax p15 state t=551 in=1 status=OnPlatform journey=p15.1 trip=p15.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p16 state t=551 in=1 status=OnPlatform journey=p16.1 trip=p16.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p17 state t=551 in=1 status=OnPlatform journey=p17.1 trip=p17.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
@@ -330,33 +328,27 @@ pax p21 state t=551 in=1 status=OnPlatform journey=p21.1 trip=p21.1.live3 waitin
 pax p22 state t=551 in=1 status=OnPlatform journey=p22.1 trip=p22.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p23 state t=551 in=1 status=OnPlatform journey=p23.1 trip=p23.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
 pax p24 state t=551 in=1 status=OnPlatform journey=p24.1 trip=p24.1.live3 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=551 ids=- count=16 left_behind=16
+gui_platform B B.platform.1 t=551 ids=- count=10 left_behind=10
 pax p25 state t=560 in=1 status=OnPlatform journey=p25.1 trip=p25.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=560 ids=- count=17 left_behind=16
+gui_platform B B.platform.1 t=560 ids=- count=11 left_behind=10
 pax p26 state t=590 in=1 status=OnPlatform journey=p26.1 trip=p26.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=590 ids=- count=18 left_behind=16
+gui_platform B B.platform.1 t=590 ids=- count=12 left_behind=10
 pax p27 state t=620 in=1 status=OnPlatform journey=p27.1 trip=p27.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=620 ids=- count=19 left_behind=16
+gui_platform B B.platform.1 t=620 ids=- count=13 left_behind=10
 pax p28 state t=650 in=1 status=OnPlatform journey=p28.1 trip=p28.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=650 ids=- count=20 left_behind=16
+gui_platform B B.platform.1 t=650 ids=- count=14 left_behind=10
 pax p29 state t=680 in=1 status=OnPlatform journey=p29.1 trip=p29.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=680 ids=- count=21 left_behind=16
+gui_platform B B.platform.1 t=680 ids=- count=15 left_behind=10
 pax p30 state t=710 in=1 status=OnPlatform journey=p30.1 trip=p30.1.live1 waiting=B/B.platform.1 to_wait=D2-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=710 ids=- count=22 left_behind=16
+gui_platform B B.platform.1 t=710 ids=- count=16 left_behind=10
 pax p31 state t=730 in=1 status=OnPlatform journey=p31.1 trip=p31.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=730 ids=- count=23 left_behind=16
+gui_platform B B.platform.1 t=730 ids=- count=17 left_behind=10
 pax p32 state t=740 in=1 status=OnPlatform journey=p32.1 trip=p32.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=740 ids=- count=24 left_behind=16
+gui_platform B B.platform.1 t=740 ids=- count=18 left_behind=10
 pax p33 state t=750 in=1 status=OnPlatform journey=p33.1 trip=p33.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=750 ids=- count=25 left_behind=16
+gui_platform B B.platform.1 t=750 ids=- count=19 left_behind=10
 pax p34 state t=760 in=1 status=OnPlatform journey=p34.1 trip=p34.1.live1 waiting=B/B.platform.1 to_wait=D3-1 boarded=None arrival=C
-gui_platform B B.platform.1 t=760 ids=- count=26 left_behind=16
-pax p9 state t=772 in=1 status=OnBoard journey=p9.1 trip=p9.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
-pax p10 state t=772 in=1 status=OnBoard journey=p10.1 trip=p10.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
-pax p11 state t=772 in=1 status=OnBoard journey=p11.1 trip=p11.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
-pax p12 state t=772 in=1 status=OnBoard journey=p12.1 trip=p12.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
-pax p13 state t=772 in=1 status=OnBoard journey=p13.1 trip=p13.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
-pax p14 state t=772 in=1 status=OnBoard journey=p14.1 trip=p14.1.live3 waiting=None/None to_wait=None boarded=D2-1 arrival=C
+gui_platform B B.platform.1 t=760 ids=- count=20 left_behind=10
 pax p15 state t=772 in=1 status=OnBoard journey=p15.1 trip=p15.1.live3 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 pax p16 state t=772 in=1 status=OnBoard journey=p16.1 trip=p16.1.live3 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 pax p17 state t=772 in=1 status=OnBoard journey=p17.1 trip=p17.1.live3 waiting=None/None to_wait=None boarded=D2-1 arrival=C
@@ -378,7 +370,7 @@ pax p32 state t=772 in=1 status=OnBoard journey=p32.1 trip=p32.1.live2 waiting=N
 pax p33 state t=772 in=1 status=OnBoard journey=p33.1 trip=p33.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 pax p34 state t=772 in=1 status=OnBoard journey=p34.1 trip=p34.1.live2 waiting=None/None to_wait=None boarded=D2-1 arrival=C
 gui_platform B B.platform.1 t=772 ids=-
-onboard D2-1 t=772 n=26 max=300
+onboard D2-1 t=772 n=20 max=300
 pax p1 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax p2 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax p3 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
@@ -387,6 +379,12 @@ pax p5 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_
 pax p6 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax p7 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax p8 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p9 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p10 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p11 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p12 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p13 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p14 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax r1 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax r2 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
 pax r3 state t=825 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
@@ -422,38 +420,32 @@ pax p37 state t=1012 in=1 status=OnBoard journey=p37.1 trip=p37.1.live1 waiting=
 pax p38 state t=1012 in=1 status=OnBoard journey=p38.1 trip=p38.1.live1 waiting=None/None to_wait=None boarded=D3-1 arrival=C
 gui_platform B B.platform.1 t=1012 ids=-
 onboard D3-1 t=1012 n=4 max=300
-pax p9 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p10 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p11 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p12 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p13 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p14 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p15 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p16 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p17 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p18 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p19 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p20 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p21 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p22 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p23 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p24 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p25 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p26 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p27 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p28 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p29 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p30 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p31 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p32 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p33 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p34 state t=1082 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-onboard D2-1 t=1082 n=0 max=300
-pax p35 state t=1322 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p36 state t=1322 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p37 state t=1322 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-pax p38 state t=1322 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-onboard D3-1 t=1322 n=0 max=300
+pax p15 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p16 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p17 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p18 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p19 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p20 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p21 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p22 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p23 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p24 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p25 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p26 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p27 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p28 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p29 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p30 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p31 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p32 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p33 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p34 state t=1072 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+onboard D2-1 t=1072 n=0 max=300
+pax p35 state t=1312 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p36 state t=1312 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p37 state t=1312 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+pax p38 state t=1312 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+onboard D3-1 t=1312 n=0 max=300
 journey p1 p1.1 started=1 completed=1 dep=25500.000000 arr=26025.000000 walking=0.000000 waiting=232.000000 delay=125
 trip p1 p1.1.live1 started=1 completed=1 dep=25500 arr=26025 delay=125
 journey p2 p2.1 started=1 completed=1 dep=25510.000000 arr=26025.000000 walking=0.000000 waiting=222.000000 delay=125
@@ -470,66 +462,66 @@ journey p7 p7.1 started=1 completed=1 dep=25560.000000 arr=26025.000000 walking=
 trip p7 p7.1.live1 started=1 completed=1 dep=25560 arr=26025 delay=125
 journey p8 p8.1 started=1 completed=1 dep=25570.000000 arr=26025.000000 walking=0.000000 waiting=162.000000 delay=125
 trip p8 p8.1.live1 started=1 completed=1 dep=25570 arr=26025 delay=125
-journey p9 p9.1 started=1 completed=1 dep=25580.000000 arr=26282.000000 walking=0.000000 waiting=392.000000 delay=382 replanned=1
-trip p9 p9.1.live2 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p10 p10.1 started=1 completed=1 dep=25590.000000 arr=26282.000000 walking=0.000000 waiting=382.000000 delay=382 replanned=1
-trip p10 p10.1.live2 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p11 p11.1 started=1 completed=1 dep=25600.000000 arr=26282.000000 walking=0.000000 waiting=372.000000 delay=382 replanned=1
-trip p11 p11.1.live2 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p12 p12.1 started=1 completed=1 dep=25610.000000 arr=26282.000000 walking=0.000000 waiting=362.000000 delay=382 replanned=1
-trip p12 p12.1.live2 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p13 p13.1 started=1 completed=1 dep=25620.000000 arr=26282.000000 walking=0.000000 waiting=352.000000 delay=382 replanned=1
-trip p13 p13.1.live2 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p14 p14.1 started=1 completed=1 dep=25630.000000 arr=26282.000000 walking=0.000000 waiting=342.000000 delay=82 replanned=1
-trip p14 p14.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p15 p15.1 started=1 completed=1 dep=25640.000000 arr=26282.000000 walking=0.000000 waiting=332.000000 delay=82 replanned=1
-trip p15 p15.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p16 p16.1 started=1 completed=1 dep=25650.000000 arr=26282.000000 walking=0.000000 waiting=322.000000 delay=82 replanned=1
-trip p16 p16.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p17 p17.1 started=1 completed=1 dep=25660.000000 arr=26282.000000 walking=0.000000 waiting=312.000000 delay=82 replanned=1
-trip p17 p17.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p18 p18.1 started=1 completed=1 dep=25670.000000 arr=26282.000000 walking=0.000000 waiting=302.000000 delay=82 replanned=1
-trip p18 p18.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p19 p19.1 started=1 completed=1 dep=25680.000000 arr=26282.000000 walking=0.000000 waiting=292.000000 delay=82 replanned=1
-trip p19 p19.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p20 p20.1 started=1 completed=1 dep=25690.000000 arr=26282.000000 walking=0.000000 waiting=282.000000 delay=82 replanned=1
-trip p20 p20.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p21 p21.1 started=1 completed=1 dep=25700.000000 arr=26282.000000 walking=0.000000 waiting=272.000000 delay=82 replanned=1
-trip p21 p21.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p22 p22.1 started=1 completed=1 dep=25710.000000 arr=26282.000000 walking=0.000000 waiting=262.000000 delay=82 replanned=1
-trip p22 p22.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p23 p23.1 started=1 completed=1 dep=25720.000000 arr=26282.000000 walking=0.000000 waiting=252.000000 delay=82 replanned=1
-trip p23 p23.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p24 p24.1 started=1 completed=1 dep=25730.000000 arr=26282.000000 walking=0.000000 waiting=242.000000 delay=82 replanned=1
-trip p24 p24.1.live3 started=1 completed=1 dep=25751 arr=26282 delay=82
-journey p25 p25.1 started=1 completed=1 dep=25760.000000 arr=26282.000000 walking=0.000000 waiting=212.000000 delay=82
-trip p25 p25.1.live1 started=1 completed=1 dep=25760 arr=26282 delay=82
-journey p26 p26.1 started=1 completed=1 dep=25790.000000 arr=26282.000000 walking=0.000000 waiting=182.000000 delay=82
-trip p26 p26.1.live1 started=1 completed=1 dep=25790 arr=26282 delay=82
-journey p27 p27.1 started=1 completed=1 dep=25820.000000 arr=26282.000000 walking=0.000000 waiting=152.000000 delay=82
-trip p27 p27.1.live1 started=1 completed=1 dep=25820 arr=26282 delay=82
-journey p28 p28.1 started=1 completed=1 dep=25850.000000 arr=26282.000000 walking=0.000000 waiting=122.000000 delay=82
-trip p28 p28.1.live1 started=1 completed=1 dep=25850 arr=26282 delay=82
-journey p29 p29.1 started=1 completed=1 dep=25880.000000 arr=26282.000000 walking=0.000000 waiting=92.000000 delay=82
-trip p29 p29.1.live1 started=1 completed=1 dep=25880 arr=26282 delay=82
-journey p30 p30.1 started=1 completed=1 dep=25910.000000 arr=26282.000000 walking=0.000000 waiting=62.000000 delay=82
-trip p30 p30.1.live1 started=1 completed=1 dep=25910 arr=26282 delay=82
-journey p31 p31.1 started=1 completed=1 dep=25930.000000 arr=26282.000000 walking=0.000000 waiting=42.000000 delay=-218 replanned=1
-trip p31 p31.1.live2 started=1 completed=1 dep=25972 arr=26282 delay=82
-journey p32 p32.1 started=1 completed=1 dep=25940.000000 arr=26282.000000 walking=0.000000 waiting=32.000000 delay=-218 replanned=1
-trip p32 p32.1.live2 started=1 completed=1 dep=25972 arr=26282 delay=82
-journey p33 p33.1 started=1 completed=1 dep=25950.000000 arr=26282.000000 walking=0.000000 waiting=22.000000 delay=-218 replanned=1
-trip p33 p33.1.live2 started=1 completed=1 dep=25972 arr=26282 delay=82
-journey p34 p34.1 started=1 completed=1 dep=25960.000000 arr=26282.000000 walking=0.000000 waiting=12.000000 delay=-218 replanned=1
-trip p34 p34.1.live2 started=1 completed=1 dep=25972 arr=26282 delay=82
-journey p35 p35.1 started=1 completed=1 dep=26050.000000 arr=26522.000000 walking=0.000000 waiting=162.000000 delay=22
-trip p35 p35.1.live1 started=1 completed=1 dep=26050 arr=26522 delay=22
-journey p36 p36.1 started=1 completed=1 dep=26100.000000 arr=26522.000000 walking=0.000000 waiting=112.000000 delay=22
-trip p36 p36.1.live1 started=1 completed=1 dep=26100 arr=26522 delay=22
-journey p37 p37.1 started=1 completed=1 dep=26150.000000 arr=26522.000000 walking=0.000000 waiting=62.000000 delay=22
-trip p37 p37.1.live1 started=1 completed=1 dep=26150 arr=26522 delay=22
-journey p38 p38.1 started=1 completed=1 dep=26200.000000 arr=26522.000000 walking=0.000000 waiting=12.000000 delay=22
-trip p38 p38.1.live1 started=1 completed=1 dep=26200 arr=26522 delay=22
+journey p9 p9.1 started=1 completed=1 dep=25580.000000 arr=26025.000000 walking=0.000000 waiting=152.000000 delay=125
+trip p9 p9.1.live1 started=1 completed=1 dep=25580 arr=26025 delay=125
+journey p10 p10.1 started=1 completed=1 dep=25590.000000 arr=26025.000000 walking=0.000000 waiting=142.000000 delay=125
+trip p10 p10.1.live1 started=1 completed=1 dep=25590 arr=26025 delay=125
+journey p11 p11.1 started=1 completed=1 dep=25600.000000 arr=26025.000000 walking=0.000000 waiting=132.000000 delay=125
+trip p11 p11.1.live1 started=1 completed=1 dep=25600 arr=26025 delay=125
+journey p12 p12.1 started=1 completed=1 dep=25610.000000 arr=26025.000000 walking=0.000000 waiting=122.000000 delay=125
+trip p12 p12.1.live1 started=1 completed=1 dep=25610 arr=26025 delay=125
+journey p13 p13.1 started=1 completed=1 dep=25620.000000 arr=26025.000000 walking=0.000000 waiting=112.000000 delay=125
+trip p13 p13.1.live1 started=1 completed=1 dep=25620 arr=26025 delay=125
+journey p14 p14.1 started=1 completed=1 dep=25630.000000 arr=26025.000000 walking=0.000000 waiting=102.000000 delay=-175 replanned=1
+trip p14 p14.1.live2 started=1 completed=1 dep=25732 arr=26025 delay=125
+journey p15 p15.1 started=1 completed=1 dep=25640.000000 arr=26272.000000 walking=0.000000 waiting=332.000000 delay=72 replanned=1
+trip p15 p15.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p16 p16.1 started=1 completed=1 dep=25650.000000 arr=26272.000000 walking=0.000000 waiting=322.000000 delay=72 replanned=1
+trip p16 p16.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p17 p17.1 started=1 completed=1 dep=25660.000000 arr=26272.000000 walking=0.000000 waiting=312.000000 delay=72 replanned=1
+trip p17 p17.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p18 p18.1 started=1 completed=1 dep=25670.000000 arr=26272.000000 walking=0.000000 waiting=302.000000 delay=72 replanned=1
+trip p18 p18.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p19 p19.1 started=1 completed=1 dep=25680.000000 arr=26272.000000 walking=0.000000 waiting=292.000000 delay=72 replanned=1
+trip p19 p19.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p20 p20.1 started=1 completed=1 dep=25690.000000 arr=26272.000000 walking=0.000000 waiting=282.000000 delay=72 replanned=1
+trip p20 p20.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p21 p21.1 started=1 completed=1 dep=25700.000000 arr=26272.000000 walking=0.000000 waiting=272.000000 delay=72 replanned=1
+trip p21 p21.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p22 p22.1 started=1 completed=1 dep=25710.000000 arr=26272.000000 walking=0.000000 waiting=262.000000 delay=72 replanned=1
+trip p22 p22.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p23 p23.1 started=1 completed=1 dep=25720.000000 arr=26272.000000 walking=0.000000 waiting=252.000000 delay=72 replanned=1
+trip p23 p23.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p24 p24.1 started=1 completed=1 dep=25730.000000 arr=26272.000000 walking=0.000000 waiting=242.000000 delay=72 replanned=1
+trip p24 p24.1.live3 started=1 completed=1 dep=25751 arr=26272 delay=72
+journey p25 p25.1 started=1 completed=1 dep=25760.000000 arr=26272.000000 walking=0.000000 waiting=212.000000 delay=72
+trip p25 p25.1.live1 started=1 completed=1 dep=25760 arr=26272 delay=72
+journey p26 p26.1 started=1 completed=1 dep=25790.000000 arr=26272.000000 walking=0.000000 waiting=182.000000 delay=72
+trip p26 p26.1.live1 started=1 completed=1 dep=25790 arr=26272 delay=72
+journey p27 p27.1 started=1 completed=1 dep=25820.000000 arr=26272.000000 walking=0.000000 waiting=152.000000 delay=72
+trip p27 p27.1.live1 started=1 completed=1 dep=25820 arr=26272 delay=72
+journey p28 p28.1 started=1 completed=1 dep=25850.000000 arr=26272.000000 walking=0.000000 waiting=122.000000 delay=72
+trip p28 p28.1.live1 started=1 completed=1 dep=25850 arr=26272 delay=72
+journey p29 p29.1 started=1 completed=1 dep=25880.000000 arr=26272.000000 walking=0.000000 waiting=92.000000 delay=72
+trip p29 p29.1.live1 started=1 completed=1 dep=25880 arr=26272 delay=72
+journey p30 p30.1 started=1 completed=1 dep=25910.000000 arr=26272.000000 walking=0.000000 waiting=62.000000 delay=72
+trip p30 p30.1.live1 started=1 completed=1 dep=25910 arr=26272 delay=72
+journey p31 p31.1 started=1 completed=1 dep=25930.000000 arr=26272.000000 walking=0.000000 waiting=42.000000 delay=-228 replanned=1
+trip p31 p31.1.live2 started=1 completed=1 dep=25972 arr=26272 delay=72
+journey p32 p32.1 started=1 completed=1 dep=25940.000000 arr=26272.000000 walking=0.000000 waiting=32.000000 delay=-228 replanned=1
+trip p32 p32.1.live2 started=1 completed=1 dep=25972 arr=26272 delay=72
+journey p33 p33.1 started=1 completed=1 dep=25950.000000 arr=26272.000000 walking=0.000000 waiting=22.000000 delay=-228 replanned=1
+trip p33 p33.1.live2 started=1 completed=1 dep=25972 arr=26272 delay=72
+journey p34 p34.1 started=1 completed=1 dep=25960.000000 arr=26272.000000 walking=0.000000 waiting=12.000000 delay=-228 replanned=1
+trip p34 p34.1.live2 started=1 completed=1 dep=25972 arr=26272 delay=72
+journey p35 p35.1 started=1 completed=1 dep=26050.000000 arr=26512.000000 walking=0.000000 waiting=162.000000 delay=12
+trip p35 p35.1.live1 started=1 completed=1 dep=26050 arr=26512 delay=12
+journey p36 p36.1 started=1 completed=1 dep=26100.000000 arr=26512.000000 walking=0.000000 waiting=112.000000 delay=12
+trip p36 p36.1.live1 started=1 completed=1 dep=26100 arr=26512 delay=12
+journey p37 p37.1 started=1 completed=1 dep=26150.000000 arr=26512.000000 walking=0.000000 waiting=62.000000 delay=12
+trip p37 p37.1.live1 started=1 completed=1 dep=26150 arr=26512 delay=12
+journey p38 p38.1 started=1 completed=1 dep=26200.000000 arr=26512.000000 walking=0.000000 waiting=12.000000 delay=12
+trip p38 p38.1.live1 started=1 completed=1 dep=26200 arr=26512 delay=12
 journey r1 r1.1 started=1 completed=1 dep=25340.000000 arr=26025.000000 walking=0.000000 waiting=81.000000 delay=125
 trip r1 r1.1.live1 started=1 completed=1 dep=25340 arr=26025 delay=125
 journey r2 r2.1 started=1 completed=1 dep=25344.000000 arr=26025.000000 walking=0.000000 waiting=77.000000 delay=125
@@ -580,36 +572,36 @@ file JourneyDelays.txt p5 p5.1 125
 file JourneyDelays.txt p6 p6.1 125
 file JourneyDelays.txt p7 p7.1 125
 file JourneyDelays.txt p8 p8.1 125
-file JourneyDelays.txt p9 p9.1 382
-file JourneyDelays.txt p10 p10.1 382
-file JourneyDelays.txt p11 p11.1 382
-file JourneyDelays.txt p12 p12.1 382
-file JourneyDelays.txt p13 p13.1 382
-file JourneyDelays.txt p14 p14.1 82
-file JourneyDelays.txt p15 p15.1 82
-file JourneyDelays.txt p16 p16.1 82
-file JourneyDelays.txt p17 p17.1 82
-file JourneyDelays.txt p18 p18.1 82
-file JourneyDelays.txt p19 p19.1 82
-file JourneyDelays.txt p20 p20.1 82
-file JourneyDelays.txt p21 p21.1 82
-file JourneyDelays.txt p22 p22.1 82
-file JourneyDelays.txt p23 p23.1 82
-file JourneyDelays.txt p24 p24.1 82
-file JourneyDelays.txt p25 p25.1 82
-file JourneyDelays.txt p26 p26.1 82
-file JourneyDelays.txt p27 p27.1 82
-file JourneyDelays.txt p28 p28.1 82
-file JourneyDelays.txt p29 p29.1 82
-file JourneyDelays.txt p30 p30.1 82
-file JourneyDelays.txt p31 p31.1 -218
-file JourneyDelays.txt p32 p32.1 -218
-file JourneyDelays.txt p33 p33.1 -218
-file JourneyDelays.txt p34 p34.1 -218
-file JourneyDelays.txt p35 p35.1 22
-file JourneyDelays.txt p36 p36.1 22
-file JourneyDelays.txt p37 p37.1 22
-file JourneyDelays.txt p38 p38.1 22
+file JourneyDelays.txt p9 p9.1 125
+file JourneyDelays.txt p10 p10.1 125
+file JourneyDelays.txt p11 p11.1 125
+file JourneyDelays.txt p12 p12.1 125
+file JourneyDelays.txt p13 p13.1 125
+file JourneyDelays.txt p14 p14.1 -175
+file JourneyDelays.txt p15 p15.1 72
+file JourneyDelays.txt p16 p16.1 72
+file JourneyDelays.txt p17 p17.1 72
+file JourneyDelays.txt p18 p18.1 72
+file JourneyDelays.txt p19 p19.1 72
+file JourneyDelays.txt p20 p20.1 72
+file JourneyDelays.txt p21 p21.1 72
+file JourneyDelays.txt p22 p22.1 72
+file JourneyDelays.txt p23 p23.1 72
+file JourneyDelays.txt p24 p24.1 72
+file JourneyDelays.txt p25 p25.1 72
+file JourneyDelays.txt p26 p26.1 72
+file JourneyDelays.txt p27 p27.1 72
+file JourneyDelays.txt p28 p28.1 72
+file JourneyDelays.txt p29 p29.1 72
+file JourneyDelays.txt p30 p30.1 72
+file JourneyDelays.txt p31 p31.1 -228
+file JourneyDelays.txt p32 p32.1 -228
+file JourneyDelays.txt p33 p33.1 -228
+file JourneyDelays.txt p34 p34.1 -228
+file JourneyDelays.txt p35 p35.1 12
+file JourneyDelays.txt p36 p36.1 12
+file JourneyDelays.txt p37 p37.1 12
+file JourneyDelays.txt p38 p38.1 12
 file JourneyDelays.txt r1 r1.1 125
 file JourneyDelays.txt r2 r2.1 125
 file JourneyDelays.txt r3 r3.1 125
@@ -630,78 +622,78 @@ file JourneyDelays.txt r17 r17.1 125
 file JourneyDelays.txt r18 r18.1 125
 file JourneyDelays.txt r19 r19.1 125
 file JourneyDelays.txt r20 r20.1 125
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome
-file PassengerJourneys.txt p1 p1.1 live B C 25500 D1-1 232 0 293 26025 125 0 completed
-file PassengerJourneys.txt p2 p2.1 live B C 25510 D1-1 222 0 293 26025 125 0 completed
-file PassengerJourneys.txt p3 p3.1 live B C 25520 D1-1 212 0 293 26025 125 0 completed
-file PassengerJourneys.txt p4 p4.1 live B C 25530 D1-1 202 0 293 26025 125 0 completed
-file PassengerJourneys.txt p5 p5.1 live B C 25540 D1-1 192 0 293 26025 125 0 completed
-file PassengerJourneys.txt p6 p6.1 live B C 25550 D1-1 182 0 293 26025 125 0 completed
-file PassengerJourneys.txt p7 p7.1 live B C 25560 D1-1 172 0 293 26025 125 0 completed
-file PassengerJourneys.txt p8 p8.1 live B C 25570 D1-1 162 0 293 26025 125 0 completed
-file PassengerJourneys.txt p9 p9.1 live B C 25580 D2-1 392 0 310 26282 382 1 completed
-file PassengerJourneys.txt p10 p10.1 live B C 25590 D2-1 382 0 310 26282 382 1 completed
-file PassengerJourneys.txt p11 p11.1 live B C 25600 D2-1 372 0 310 26282 382 1 completed
-file PassengerJourneys.txt p12 p12.1 live B C 25610 D2-1 362 0 310 26282 382 1 completed
-file PassengerJourneys.txt p13 p13.1 live B C 25620 D2-1 352 0 310 26282 382 1 completed
-file PassengerJourneys.txt p14 p14.1 live B C 25630 D2-1 342 0 310 26282 82 1 completed
-file PassengerJourneys.txt p15 p15.1 live B C 25640 D2-1 332 0 310 26282 82 1 completed
-file PassengerJourneys.txt p16 p16.1 live B C 25650 D2-1 322 0 310 26282 82 1 completed
-file PassengerJourneys.txt p17 p17.1 live B C 25660 D2-1 312 0 310 26282 82 1 completed
-file PassengerJourneys.txt p18 p18.1 live B C 25670 D2-1 302 0 310 26282 82 1 completed
-file PassengerJourneys.txt p19 p19.1 live B C 25680 D2-1 292 0 310 26282 82 1 completed
-file PassengerJourneys.txt p20 p20.1 live B C 25690 D2-1 282 0 310 26282 82 1 completed
-file PassengerJourneys.txt p21 p21.1 live B C 25700 D2-1 272 0 310 26282 82 1 completed
-file PassengerJourneys.txt p22 p22.1 live B C 25710 D2-1 262 0 310 26282 82 1 completed
-file PassengerJourneys.txt p23 p23.1 live B C 25720 D2-1 252 0 310 26282 82 1 completed
-file PassengerJourneys.txt p24 p24.1 live B C 25730 D2-1 242 0 310 26282 82 1 completed
-file PassengerJourneys.txt p25 p25.1 live B C 25760 D2-1 212 0 310 26282 82 0 completed
-file PassengerJourneys.txt p26 p26.1 live B C 25790 D2-1 182 0 310 26282 82 0 completed
-file PassengerJourneys.txt p27 p27.1 live B C 25820 D2-1 152 0 310 26282 82 0 completed
-file PassengerJourneys.txt p28 p28.1 live B C 25850 D2-1 122 0 310 26282 82 0 completed
-file PassengerJourneys.txt p29 p29.1 live B C 25880 D2-1 92 0 310 26282 82 0 completed
-file PassengerJourneys.txt p30 p30.1 live B C 25910 D2-1 62 0 310 26282 82 0 completed
-file PassengerJourneys.txt p31 p31.1 live B C 25930 D2-1 42 0 310 26282 -218 1 completed
-file PassengerJourneys.txt p32 p32.1 live B C 25940 D2-1 32 0 310 26282 -218 1 completed
-file PassengerJourneys.txt p33 p33.1 live B C 25950 D2-1 22 0 310 26282 -218 1 completed
-file PassengerJourneys.txt p34 p34.1 live B C 25960 D2-1 12 0 310 26282 -218 1 completed
-file PassengerJourneys.txt p35 p35.1 live B C 26050 D3-1 162 0 310 26522 22 0 completed
-file PassengerJourneys.txt p36 p36.1 live B C 26100 D3-1 112 0 310 26522 22 0 completed
-file PassengerJourneys.txt p37 p37.1 live B C 26150 D3-1 62 0 310 26522 22 0 completed
-file PassengerJourneys.txt p38 p38.1 live B C 26200 D3-1 12 0 310 26522 22 0 completed
-file PassengerJourneys.txt r1 r1.1 live P C 25340 D1-1 81 0 604 26025 125 0 completed
-file PassengerJourneys.txt r2 r2.1 live P C 25344 D1-1 77 0 604 26025 125 0 completed
-file PassengerJourneys.txt r3 r3.1 live P C 25348 D1-1 73 0 604 26025 125 0 completed
-file PassengerJourneys.txt r4 r4.1 live P C 25352 D1-1 69 0 604 26025 125 0 completed
-file PassengerJourneys.txt r5 r5.1 live P C 25356 D1-1 65 0 604 26025 125 0 completed
-file PassengerJourneys.txt r6 r6.1 live P C 25360 D1-1 61 0 604 26025 125 0 completed
-file PassengerJourneys.txt r7 r7.1 live P C 25364 D1-1 57 0 604 26025 125 0 completed
-file PassengerJourneys.txt r8 r8.1 live P C 25368 D1-1 53 0 604 26025 125 0 completed
-file PassengerJourneys.txt r9 r9.1 live P C 25372 D1-1 49 0 604 26025 125 0 completed
-file PassengerJourneys.txt r10 r10.1 live P C 25376 D1-1 45 0 604 26025 125 0 completed
-file PassengerJourneys.txt r11 r11.1 live P C 25380 D1-1 41 0 604 26025 125 0 completed
-file PassengerJourneys.txt r12 r12.1 live P C 25384 D1-1 37 0 604 26025 125 0 completed
-file PassengerJourneys.txt r13 r13.1 live P C 25388 D1-1 33 0 604 26025 125 0 completed
-file PassengerJourneys.txt r14 r14.1 live P C 25392 D1-1 29 0 604 26025 125 0 completed
-file PassengerJourneys.txt r15 r15.1 live P C 25396 D1-1 25 0 604 26025 125 0 completed
-file PassengerJourneys.txt r16 r16.1 live P C 25400 D1-1 21 0 604 26025 125 0 completed
-file PassengerJourneys.txt r17 r17.1 live P C 25404 D1-1 17 0 604 26025 125 0 completed
-file PassengerJourneys.txt r18 r18.1 live P C 25408 D1-1 13 0 604 26025 125 0 completed
-file PassengerJourneys.txt r19 r19.1 live P C 25412 D1-1 9 0 604 26025 125 0 completed
-file PassengerJourneys.txt r20 r20.1 live P C 25416 D1-1 5 0 604 26025 125 0 completed
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt p1 p1.1 live B C 25500 D1-1 232 0 293 26025 125 0 completed Beatriz Meijer
+file PassengerJourneys.txt p2 p2.1 live B C 25510 D1-1 222 0 293 26025 125 0 completed Michael Le Cam
+file PassengerJourneys.txt p3 p3.1 live B C 25520 D1-1 212 0 293 26025 125 0 completed Mariana Le Berre
+file PassengerJourneys.txt p4 p4.1 live B C 25530 D1-1 202 0 293 26025 125 0 completed Gwendal Green
+file PassengerJourneys.txt p5 p5.1 live B C 25540 D1-1 192 0 293 26025 125 0 completed Petra Quere
+file PassengerJourneys.txt p6 p6.1 live B C 25550 D1-1 182 0 293 26025 125 0 completed Jesse Faure
+file PassengerJourneys.txt p7 p7.1 live B C 25560 D1-1 172 0 293 26025 125 0 completed Kwame Schmitt
+file PassengerJourneys.txt p8 p8.1 live B C 25570 D1-1 162 0 293 26025 125 0 completed Alejandro Ricci
+file PassengerJourneys.txt p9 p9.1 live B C 25580 D1-1 152 0 293 26025 125 0 completed Paula Georgiou
+file PassengerJourneys.txt p10 p10.1 live B C 25590 D1-1 142 0 293 26025 125 0 completed Mathilde Willems
+file PassengerJourneys.txt p11 p11.1 live B C 25600 D1-1 132 0 293 26025 125 0 completed Poppy Dijkstra
+file PassengerJourneys.txt p12 p12.1 live B C 25610 D1-1 122 0 293 26025 125 0 completed Antonio Fontana
+file PassengerJourneys.txt p13 p13.1 live B C 25620 D1-1 112 0 293 26025 125 0 completed Mael Christensen
+file PassengerJourneys.txt p14 p14.1 live B C 25630 D1-1 102 0 293 26025 -175 1 completed Claire Maas
+file PassengerJourneys.txt p15 p15.1 live B C 25640 D2-1 332 0 300 26272 72 1 completed Ayse Gutierrez
+file PassengerJourneys.txt p16 p16.1 live B C 25650 D2-1 322 0 300 26272 72 1 completed Chiara Ruiz
+file PassengerJourneys.txt p17 p17.1 live B C 25660 D2-1 312 0 300 26272 72 1 completed Julia Huang
+file PassengerJourneys.txt p18 p18.1 live B C 25670 D2-1 302 0 300 26272 72 1 completed Helene Kerboul
+file PassengerJourneys.txt p19 p19.1 live B C 25680 D2-1 292 0 300 26272 72 1 completed Fleur Brouwer
+file PassengerJourneys.txt p20 p20.1 live B C 25690 D2-1 282 0 300 26272 72 1 completed Mads van Beek
+file PassengerJourneys.txt p21 p21.1 live B C 25700 D2-1 272 0 300 26272 72 1 completed Nolwenn van der Linden
+file PassengerJourneys.txt p22 p22.1 live B C 25710 D2-1 262 0 300 26272 72 1 completed Tristan Le Corre
+file PassengerJourneys.txt p23 p23.1 live B C 25720 D2-1 252 0 300 26272 72 1 completed Wilma Zhang
+file PassengerJourneys.txt p24 p24.1 live B C 25730 D2-1 242 0 300 26272 72 1 completed Joao Robert
+file PassengerJourneys.txt p25 p25.1 live B C 25760 D2-1 212 0 300 26272 72 0 completed Mikko Faure
+file PassengerJourneys.txt p26 p26.1 live B C 25790 D2-1 182 0 300 26272 72 0 completed Olivia Demir
+file PassengerJourneys.txt p27 p27.1 live B C 25820 D2-1 152 0 300 26272 72 0 completed Rayan Ferrara
+file PassengerJourneys.txt p28 p28.1 live B C 25850 D2-1 122 0 300 26272 72 0 completed Isla Lewandowski
+file PassengerJourneys.txt p29 p29.1 live B C 25880 D2-1 92 0 300 26272 72 0 completed Camila Choi
+file PassengerJourneys.txt p30 p30.1 live B C 25910 D2-1 62 0 300 26272 72 0 completed Kwame Petit
+file PassengerJourneys.txt p31 p31.1 live B C 25930 D2-1 42 0 300 26272 -228 1 completed Matthew Navarro
+file PassengerJourneys.txt p32 p32.1 live B C 25940 D2-1 32 0 300 26272 -228 1 completed Katarzyna Wang
+file PassengerJourneys.txt p33 p33.1 live B C 25950 D2-1 22 0 300 26272 -228 1 completed Carmen Bianchi
+file PassengerJourneys.txt p34 p34.1 live B C 25960 D2-1 12 0 300 26272 -228 1 completed Giorgia Moreno
+file PassengerJourneys.txt p35 p35.1 live B C 26050 D3-1 162 0 300 26512 12 0 completed Sofia Madsen
+file PassengerJourneys.txt p36 p36.1 live B C 26100 D3-1 112 0 300 26512 12 0 completed Edward Chevalier
+file PassengerJourneys.txt p37 p37.1 live B C 26150 D3-1 62 0 300 26512 12 0 completed Ines Vermeulen
+file PassengerJourneys.txt p38 p38.1 live B C 26200 D3-1 12 0 300 26512 12 0 completed Elena Krueger
+file PassengerJourneys.txt r1 r1.1 live P C 25340 D1-1 81 0 604 26025 125 0 completed Mikkel Riou
+file PassengerJourneys.txt r2 r2.1 live P C 25344 D1-1 77 0 604 26025 125 0 completed Sofie Le Bihan
+file PassengerJourneys.txt r3 r3.1 live P C 25348 D1-1 73 0 604 26025 125 0 completed Monika Horvat
+file PassengerJourneys.txt r4 r4.1 live P C 25352 D1-1 69 0 604 26025 125 0 completed Katharina Morin
+file PassengerJourneys.txt r5 r5.1 live P C 25356 D1-1 65 0 604 26025 125 0 completed Olivier Laurent
+file PassengerJourneys.txt r6 r6.1 live P C 25360 D1-1 61 0 604 26025 125 0 completed Pauline Riou
+file PassengerJourneys.txt r7 r7.1 live P C 25364 D1-1 57 0 604 26025 125 0 completed Omar Zimmermann
+file PassengerJourneys.txt r8 r8.1 live P C 25368 D1-1 53 0 604 26025 125 0 completed Yasmina Kowalski
+file PassengerJourneys.txt r9 r9.1 live P C 25372 D1-1 49 0 604 26025 125 0 completed Giulia Kovacs
+file PassengerJourneys.txt r10 r10.1 live P C 25376 D1-1 45 0 604 26025 125 0 completed Can Laurent
+file PassengerJourneys.txt r11 r11.1 live P C 25380 D1-1 41 0 604 26025 125 0 completed Anjali Duval
+file PassengerJourneys.txt r12 r12.1 live P C 25384 D1-1 37 0 604 26025 125 0 completed Zeynep Pedersen
+file PassengerJourneys.txt r13 r13.1 live P C 25388 D1-1 33 0 604 26025 125 0 completed Roberto Morin
+file PassengerJourneys.txt r14 r14.1 live P C 25392 D1-1 29 0 604 26025 125 0 completed Mathieu Esposito
+file PassengerJourneys.txt r15 r15.1 live P C 25396 D1-1 25 0 604 26025 125 0 completed Sem Vermeulen
+file PassengerJourneys.txt r16 r16.1 live P C 25400 D1-1 21 0 604 26025 125 0 completed Maximilian Silva
+file PassengerJourneys.txt r17 r17.1 live P C 25404 D1-1 17 0 604 26025 125 0 completed Louis Hill
+file PassengerJourneys.txt r18 r18.1 live P C 25408 D1-1 13 0 604 26025 125 0 completed Uwe Faure
+file PassengerJourneys.txt r19 r19.1 live P C 25412 D1-1 9 0 604 26025 125 0 completed Yannick Molina
+file PassengerJourneys.txt r20 r20.1 live P C 25416 D1-1 5 0 604 26025 125 0 completed Gert Rodriguez
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor DwellWon DwellAdded
 file StationStops.txt D1-1 P P.platform.1 25421 25570 20 0 0 20 300 0.067 0 0
-file StationStops.txt D1-1 B B.platform.1 25732 25752 8 0 16 28 300 0.093 15 0
-file StationStops.txt D1-1 C C.platform.1 26025 26052 0 28 0 0 300 0.000 0 0
+file StationStops.txt D1-1 B B.platform.1 25732 25752 14 0 10 34 300 0.113 11 0
+file StationStops.txt D1-1 C C.platform.1 26025 26045 0 34 0 0 300 0.000 0 0
 file StationStops.txt D2-1 P P.platform.1 25750 25810 0 0 0 0 300 0.000 0 40
-file StationStops.txt D2-1 B B.platform.1 25972 26009 26 0 0 26 300 0.087 0 0
-file StationStops.txt D2-1 C C.platform.1 26282 26306 0 26 0 0 300 0.000 0 0
+file StationStops.txt D2-1 B B.platform.1 25972 25999 20 0 0 20 300 0.067 0 0
+file StationStops.txt D2-1 C C.platform.1 26272 26292 0 20 0 0 300 0.000 0 0
 file StationStops.txt D3-1 P P.platform.1 26021 26050 0 0 0 0 300 0.000 0 9
-file StationStops.txt D3-1 B B.platform.1 26212 26249 4 0 0 4 300 0.013 0 17
-file StationStops.txt D3-1 C C.platform.1 26522 26542 0 4 0 0 300 0.000 0 0
+file StationStops.txt D3-1 B B.platform.1 26212 26239 4 0 0 4 300 0.013 0 7
+file StationStops.txt D3-1 C C.platform.1 26512 26532 0 4 0 0 300 0.000 0 0
 file StationStops.txt D4-1 P P.platform.1 26321 26341 0 0 0 0 300 0.000 0 0
 file StationStops.txt D4-1 B B.platform.1 26503 26523 0 0 0 0 300 0.000 0 0
 file StationStops.txt D4-1 C C.platform.1 26796 26816 0 0 0 0 300 0.000 0 0
 file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay NoRouteWait MeanNoRouteWait
-file ODSummary.txt B C 38 38 0 208.579 382 515.000 92.632 0 -
+file ODSummary.txt B C 38 38 0 170.684 322 468.105 45.737 0 -
 file ODSummary.txt P C 20 20 0 43.000 77 647.000 125.000 0 -

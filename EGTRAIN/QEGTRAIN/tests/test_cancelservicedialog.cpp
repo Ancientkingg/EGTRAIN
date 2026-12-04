@@ -2,10 +2,15 @@
 
 #include "widgets/CancelServiceDialog.h"
 
+#include <QAbstractItemView>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QPushButton>
 #include <QRadioButton>
+#include <QScrollBar>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QTest>
 
 class TestCancelServiceDialog : public QObject {
@@ -15,6 +20,10 @@ private slots:
 	void startsWithACompleteCancellation();
 	void offersEachStationAheadOnce();
 	void offersNoStationWithoutStopsAhead();
+	/// Covers short and long station names.
+	void fitsStationNames_data();
+	/// Station names fit the popup even when the field is narrow.
+	void fitsStationNames();
 };
 
 void TestCancelServiceDialog::startsWithACompleteCancellation() {
@@ -46,6 +55,39 @@ void TestCancelServiceDialog::offersNoStationWithoutStopsAhead() {
 	QVERIFY(!dialog.fromStationButton()->isEnabled());
 	QVERIFY(dialog.completeButton()->isChecked());
 	QCOMPARE(dialog.fromStation(), QString());
+}
+
+void TestCancelServiceDialog::fitsStationNames_data() {
+	QTest::addColumn<QString>("station");
+	QTest::newRow("short") << QStringLiteral("Amsterdam");
+	QTest::newRow("long") << QStringLiteral("A station with a long imported name");
+}
+
+void TestCancelServiceDialog::fitsStationNames() {
+	QFETCH(QString, station);
+	CancelServiceDialog dialog("Q1-1", {"B", station});
+	QFile qss(QFINDTESTDATA("../resources/styles/egtrain.qss"));
+	QVERIFY(qss.open(QIODevice::ReadOnly));
+	dialog.setStyleSheet(QString::fromUtf8(qss.readAll()));
+	dialog.fromStationButton()->setChecked(true);
+	dialog.show();
+	QApplication::processEvents();
+	QComboBox* box = dialog.stationCombo();
+	box->setCurrentIndex(1);
+	box->resize(box->sizeHint());
+	QStyleOptionComboBox option;
+	option.initFrom(box);
+	const QRect field = box->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, box);
+	QCOMPARE_GE(field.width(), box->fontMetrics().boundingRect(station).width());
+	box->resize(100, box->height());
+	box->showPopup();
+	QApplication::processEvents();
+	QAbstractItemView* list = box->view();
+	const int requiredWidth = list->sizeHintForColumn(0) + 2 * list->frameWidth() + list->verticalScrollBar()->sizeHint().width();
+	const int actualWidth = list->width();
+	box->hidePopup();
+	QCOMPARE_GE(actualWidth, requiredWidth);
+	QCOMPARE(dialog.fromStation(), station);
 }
 
 QTEST_MAIN(TestCancelServiceDialog)

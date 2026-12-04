@@ -45,10 +45,10 @@ train R2-1 sample t=780 x=8497.344569 v=24.036178
 train R2-1 sample t=840 x=9862.873272 v=5.619599
 train R2-1 sample t=900 x=9879.996000 v=0.000000
 train R2-1 sample t=960 x=9879.996000 v=0.000000
-train R2-1 sample t=1020 x=10037.233022 v=17.030225
-train R2-1 sample t=1080 x=11682.339109 v=35.002112
-train R2-1 sample t=1140 x=13846.508854 v=36.111111
-train R2-1 sample t=1200 x=15743.451937 v=15.232032
+train R2-1 sample t=1020 x=10034.621116 v=17.030225
+train R2-1 sample t=1080 x=11678.151804 v=35.002112
+train R2-1 sample t=1140 x=13842.321549 v=36.111111
+train R2-1 sample t=1200 x=15741.712495 v=15.325511
 train R2-1 sample t=1246 x=16000.000100 v=0.000100
 train R2-1 stop t_first=387 t_last=662 x=7879.997900 dwell=275
 train R2-1 braking t=343 x=7114.082727 v=36.111111 stop_t=387
@@ -61,7 +61,7 @@ aspect route1 @7-B0@ 0:270 60:0 204:270
 aspect route1 @6-B0@ 0:270 142:0 199:270 202:0 259:270
 aspect route1 @5-B0@ 0:270 197:0 255:270 257:0 315:270
 aspect route1 @4-B0@ 0:270 253:0 758:270
-aspect route1 @3-B0@ 0:270 661:0 1022:270
+aspect route1 @3-B0@ 0:270 661:0 1023:270
 aspect route1 @2-B0@ 0:270 400:0 1001:270 1002:0 1091:270
 aspect route1 @1-B0@ 0:270 1085:0 1147:270
 aspect route1 @0-B0@ 0:270 1140:0 1247:270

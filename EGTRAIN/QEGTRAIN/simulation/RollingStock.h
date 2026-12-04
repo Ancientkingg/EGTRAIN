@@ -18,6 +18,7 @@
 #define EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #undef signals
 #endif
+#include "scene/PassengerDwellModel.h"
 #include "scene/SceneModel.h"
 #ifdef EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #define signals Q_SIGNALS
@@ -374,12 +375,93 @@ public:
 	/// while it runs its whole route. The train calls there, dwells, stands until runEndStandUntil and leaves the network
 	/// (leaveNetworkAtStop); it does not call at the later stops.
 	int runEndStop = -1;
+	/// The stop at which the train starts its run: 0, or the stop where a short turn forms it from another train (applyMeasure). The
+	/// train does not call at the stops before it.
+	int runStartStop = 0;
+	std::string compositionId; ///< The ID of the scene composition of the service, which a short turn checks.
+	/// Makes the train start at stopIndex: it enters standing just before it (kStopHoldbackM), on the section of that place
+	/// (entrySection), and does not call at the stops before it (runStartStop). With behindMetres above 0 it stands that much
+	/// further back, with a short call there (shortCallStop), as the rear part of a split does; otherwise it has no short call.
+	/// It no longer starts behind another part (partAhead).
+	void startAtStop(int stopIndex, double behindMetres = 0.0);
+	/// The stop at which the train calls short of its stop node, or -1: the rear part of a split at its first stop, and the train
+	/// that closes up to another one in a join at its last stop. It stands there with its head shortCallMetres (plus
+	/// kStopHoldbackM) before the node, and the node itself is no stop of the train (isStopArc).
+	int shortCallStop = -1;
+	/// How far in metres before the stop node of shortCallStop the train calls there; 0 without a short call.
+	double shortCallMetres = 0.0;
+	/// The index in SimulationRun::trains of the part of its split that stands directly ahead of this rear part at its first stop,
+	/// or -1. The train does not leave that stop while the part ahead stands in its way (heldBehindPartAhead).
+	int partAhead = -1;
+	/// The index in SimulationRun::trains of the part ahead of this train (partAhead, its partAhead and so on) that stands in the
+	/// way of this train leaving its first stop in step: at the end of the step before, its tail had not left the section of this
+	/// train's head at a fixed-block level, or was not more than the safety margin of the run (InitialParameters::endOfAuthorityMarginM)
+	/// ahead of the head at levels 3 and 4. A part that is not in the network, such as one cancelled after the split, is passed over
+	/// for the parts ahead of it. -1 when none is in the way, and for a train without a part ahead.
+	int partInTheWay(int step) const;
+	/// True when the train with index other is one of the parts ahead of this train at their split: partAhead, its partAhead and so on.
+	bool isPartAhead(int other) const;
+	/// True when the train with index other is one that this train joins on a clear join approach: joinPartner, the partner of that
+	/// one and so on, the trains that stand for the join ahead of it.
+	bool joinsOnto(int other) const;
+	/// The index in SimulationRun::trains of the train of the same pending join that this train closes up to at its last stop: the
+	/// rearmost one that stands there (updateJoinApproaches); -1 for none. It moves to a train that comes to stand behind it until this
+	/// train is committed to its approach (joinApproachLatched), and then stays set.
+	int joinPartner = -1;
+	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail. It is the short
+	/// call of this train at its last stop.
+	double joinStandMetres = 0.0;
+	/// The route position (m) from which this train runs at no more than kJoinApproachSpeedMs toward joinPartner: the start of
+	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
+	/// and 4.
+	double joinCapFromMetres = 0.0;
+	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way, and
+	/// nothing but the partner closes it.
+	bool joinApproachClear = false;
+	/// True once this train could no longer stop before joinCapFromMetres while its approach was clear: it then stays clear while
+	/// joinPartner is in the network, so that the train does not lose it when it can no longer stop for a zero aspect.
+	bool joinApproachLatched = false;
+	/// True when the join approach of this train is clear and routeMetres is not beyond the tail of joinPartner, so that a zero
+	/// aspect there does not stop it.
+	bool inJoinApproach(double routeMetres) const;
+	/// True when authority belongs to joinPartner while the join approach of this train is clear: the train closes up to the
+	/// partner, so the authority does not hold it.
+	bool joinsBehind(const MovementAuthority& authority) const;
+	/// The route position (m) of the place where the head of the train stops at stop s: the node of the stop, or shortCallMetres
+	/// before it at shortCallStop. -1 for a stop that is not on the route.
+	double stopRouteMetres(int s) const;
+	/// The route position (m) of the node of stop s: stopRouteMetres without the short call. -1 for a stop that is not on the route.
+	double stopNodeMetres(int s) const;
+	/// A copy of arc that ends at the short call of shortCallStop instead (stopRouteMetres), as a stop without a train order, for
+	/// serviceStopStep.
+	Arc shortCallArc(const Arc& arc) const;
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
 	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
 	double runEndStandUntil = 0.0;
 	/// True once the train has left the network at runEndStop (leaveNetworkAtStop). Its blocking times then end when it left.
 	bool leftNetworkAtStop = false;
+	/// The index in SimulationRun::handovers of the rolling stock handover (RollingStockHandover) in which the train continues as
+	/// another one at runEndStop, or -1. While that handover is pending the train stands there.
+	int continuesIn = -1;
+	/// The index in SimulationRun::handovers of the rolling stock handover that forms the train from another one, or -1. While that
+	/// handover is pending the train enters only through it.
+	int formedIn = -1;
+	/// True for a train of a standby service, which runs only when a short turn forms it.
+	bool standby = false;
+	/// True until a short turn forms this standby train: it cannot enter, reserve track or carry planned passengers.
+	bool dormant() const { return standby && formedIn < 0; }
+	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
+	/// train that is not formed from another one or whose handover was dissolved.
+	std::string formedFrom;
+	/// The trainDescription of each train in formedFrom, from the front, set and cleared with it.
+	std::vector<std::string> formedFromTrains;
+	/// The earliest time in seconds of the run at which the train may leave its first stop (runStartStop): the arrival of the train it
+	/// is formed from plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
+	double departureNotBefore = -1.0;
+	/// While the handover lets the train enter: the IDs of the sections that the trains it is formed from hold, which checkEntrance
+	/// takes as free for this train. Empty otherwise.
+	std::vector<std::string> takeoverSectionIds;
 	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
 	/// (holdConnections), or -1 while none does. The train does not leave the stop while it is set.
 	int connectionHold = -1;
@@ -389,7 +471,7 @@ public:
 	/// First step at which dwell and timetable allow departure at this call, or -1 before then.
 	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
-	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop.
+	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop (startAtStop).
 	int entrySection = 0;		  ///< Index in the route of the section of Start_Node_X.
 	std::string TrainRouteID;	  ///< ID of the route of the train.
 	int indexOfRoute;			  ///< Index of the route in RunInfrastructure::routes, from 0.
@@ -477,7 +559,9 @@ public:
 
 	/// Index of the last entry of the stored braking plan; -1 when there is none.
 	int BrakStep;
-	bool BrakingForEoA = false;					///< True while the train brakes for an ETCS end of authority on the route.
+	bool BrakingForEoA = false; ///< True while the train brakes for an ETCS end of authority on the route.
+	/// True when the braking target of this step (europeanVitalComputerWithListsImproved) is a stop at the end of a train ahead.
+	bool stopsForTrainAhead = false;
 	MovementAuthority Predicted_MA_To_CoupleAt; ///< Authority where the train is predicted to couple virtually to the train ahead.
 	MovementAuthority Last_Received_MA;			///< Last movement authority applied to the train.
 	MovementAuthority Last_MA_StoppedAt;		///< Last movement authority the train has stopped at.
@@ -498,7 +582,6 @@ public:
 	/// Arrival and departure at each station node on the route, where the train stops or not (ComputeTimetablingPoints).
 	std::list<TrainEvent> TimetablePoints;
 
-	float GibsonDwellTimeParameters[8]; ///< The eight parameters of the passenger dwell model (computePaxDependentDwellTimeAtStations); -1 until set.
 	/// Passenger capacity of the train (trainPassengerCapacity).
 	int MAX_OnBoard_Passengers, Current_OnBoard_Passengers; ///< Passengers on board now; the train starts empty.
 	/// Most passengers on board after any step of the run in which the train was in service; 0 until the first such step.
@@ -518,12 +601,12 @@ public:
 	void cacheStationPositions();
 	/// True when the end node of arc arc of route section section is a stop of this train (stationBlockSection and stationArc).
 	/// The route is shared by the trains that run on it, so a stop is a property of the train and not of the route. False when
-	/// section or arc is -1, the index of a stop that is not the end of an arc of the route.
+	/// section or arc is -1, the index of a stop that is not the end of an arc of the route, and for the node of shortCallStop.
 	bool isStopArc(int section, int arc) const {
 		if (section < 0 || arc < 0)
 			return false;
 		for (int s = 0; s < numStations; s++)
-			if (stationBlockSection[s] == section && stationArc[s] == arc)
+			if (s != shortCallStop && stationBlockSection[s] == section && stationArc[s] == arc)
 				return true;
 		return false;
 	}
@@ -563,9 +646,6 @@ public:
 	/// Virtual so that a test can replace the resistances.
 	virtual double total_train_resistances(double V, double G, double R);
 
-	/// Stores the eight parameters of the passenger dwell model in GibsonDwellTimeParameters.
-	void Initialise_Gibson_Dwell_Time_Parameters(float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7);
-
 	/// Adds the energy of step t to instant_train_energy_consumption and returns the total in MJ.
 	double train_energy_consumption(int t);
 
@@ -588,18 +668,31 @@ public:
 	/// fixed-block level, or behind its tail at levels 3 and 4. A train that stands right at that point counts, as it can leave.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
+	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
+	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
+	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered. The trains that this
+	/// train takes over from (takesOverFrom) do not count.
+	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
+
+	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: a predecessor,
+	/// which leaves the network in the step in which this train enters, or another successor of a split, which enters with it right
+	/// ahead of or behind it. The entry checks do not look at it.
+	bool takesOverFrom(const Train& other) const;
+
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where
 	/// it enters (entrySection) allows it. Where that section has a level, the entering train occupies it at once. The rules are
 	/// under "Route entry" in docs/guides/signalling-levels.md.
 	void checkEntrance(int i, Section* BS);
 
-	/// Passenger-dependent dwell time (s) by the Fernandez et al. (2007) extension of Gibson et al. (1989), with passengers spread over
-	/// the doors at random; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
+	/// Passenger-dependent dwell time (s) of Gibson et al. (1989) as used by Fernandez et al. (2007), with the coefficients beta0 to
+	/// beta7 in beta and passengers spread over the doors at random: beta0 + beta1 * delta1 plus the longest door time
+	/// B * (beta2 + beta3 * delta1 + beta4 * delta2) + A * (beta5 * exp(-beta6 * A) + beta7 * delta3), for B boarding and A alighting
+	/// at the door; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
 	/// (passengerPlatformCrowdingThreshold, passengerOnboardCrowdingThreshold and passengerCarBoardingThreshold).
 	/// Before boarding, pass places to count how many of the N_BoardPax passengers fit within boardingWindow seconds; the on-board
 	/// load then counts them as on board already, as it does after boarding when places is null.
-	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7,
-		double boardingWindow = 0.0, int* places = nullptr);
+	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate,
+		const std::array<double, kPassengerDwellCoefficientCount>& beta, double boardingWindow = 0.0, int* places = nullptr);
 
 	/// True when the aspect of the block section is restrictive: red, or red-red at level 5.
 	bool isAspectRestrictive(const Section& BS) const;
@@ -609,8 +702,10 @@ public:
 	/// direction of its route, so only trains of that direction obey it, and of its route only when it names one.
 	inline bool obeysAuthority(const MovementAuthority& authority) const;
 
-	/// True while a signal failure of section, where this train enters its route, holds it at its entry
-	bool isEntrySectionFailed(const Section& section) const;
+	/// True while a signal failure of section, where this train enters its route, holds it at its entry in step, or a single-track
+	/// zone held against its route does, unless handedOver: it enters through its handover, and the trains it is formed from alone
+	/// hold the zone (singleTrackHeldOnlyByPredecessors).
+	bool isEntrySectionFailed(const Section& section, int step, bool handedOver) const;
 
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;
@@ -621,8 +716,22 @@ public:
 	/// that has come inside the margin.
 	bool leaderTailAhead(double authorityPosition, double head) const;
 
+	/// False when the train named leader cannot be followed: it is not in the network, stands at a service stop or has reached its
+	/// last stop, after which its run ends.
+	bool canFollowLeader(const std::string& leader) const;
+
+	/// The safety margin (InitialParameters::safetyMargin) that this train at speed (m/s) keeps behind the tail of the train that
+	/// reported tail, a "TrainEnd" "Tale" authority, beyond the minimum margin (InitialParameters::endOfAuthorityMarginM) that the
+	/// authority already lies behind that tail: 0 for the fixed kind. The braking part (SafetyMarginRule::brakingMarginM) compares
+	/// the braking distances at speed, but at no more than the leader's speed, which tail carries; the time gap or the delay
+	/// (SafetyMarginRule::speedMarginM) is run at runningSpeed (m/s). Both braking distances use max_train_decelaration, the
+	/// deceleration of the braking curves.
+	double extraSafetyMargin(const MovementAuthority& tail, double speed, double runningSpeed) const;
+
 	/// The "TrainEnd" "Tale" authority of this step of the train ahead (the leader in following mode, else the train to couple at), on a level 4 section from the one at head (m) to
-	/// eight sections further, and lies ahead of head by leaderTailAhead; nullptr when there is none. leaderHead receives its route position (m).
+	/// eight sections further, and lies ahead of head by leaderTailAhead; nullptr when there is none. leaderHead receives its route
+	/// position (m) where the tail lies (unsnappedTail), less extraSafetyMargin at the speed of the train ahead, from which coupling
+	/// and decoupling are measured.
 	const MovementAuthority* currentFollowingAuthority(double head, double& leaderHead) const;
 
 	/// When IsTrainStoppedForEoA is set, keeps it only while the train stands (speed 0) on section, the section of the authority it
@@ -631,9 +740,12 @@ public:
 	/// target is chosen, so that an old hold cannot clear the new one.
 	void checkIfMovementAuthorityStillValid(double speed, double head, const Section& section);
 
-	/// A leader that cannot be followed any more ends following mode: one that reports no movement authority, and one that reports
+	/// A leader that dwells at a service stop or has left the network ends following mode, as does one that reports
 	/// none on a section of this train's route, because the routes have split and its tail has passed the split. Its last
 	/// authority would keep this train in following mode, with the leader's last speed and acceleration as its target.
+	/// Following mode also ends when the head of this train is on a section of another level than 4: the train then keeps the
+	/// separation of that level, which the speed of the leader would override. It ends too when the leader runs on into a
+	/// fixed-block section ahead that this train has to brake for now (fixedBlockBorder), where this train stops at the signal.
 	void leaveFollowingModeWhenLeaderIsGone(int time_seconds);
 
 	/// Braking distance (m) from V1 to V2 (m/s) by the closed formula, on the mean gradient and curvature of the arcs of BS that end in
@@ -727,13 +839,21 @@ public:
 	/// The route position (m) where a train at speed V1 (m/s) has to start full braking to reach V2 (m/s) 0.002 m before X0 (m).
 	/// X0 when V1 is not above V2, a position before the route when braking has to start there, and -1 when no position is found.
 	/// Linear interpolation of inverse X/V samples is not a solution of the nonlinear forward flow.
-	/// When that result is -1 or not below cutoff (m), a position not below cutoff can come back instead.
+	/// When that result is -1 or not below cutoff (m), a position not below cutoff can come back instead. Where the gradient
+	/// changes the step-wise run is not monotonic in its start. Where the exact search finds no point there, the result is the last
+	/// position found from which full braking meets V2 no further than 0.002 m before X0, also for a target at the end of the
+	/// route, at most one step of the curve early. A result not below cutoff is one from which full braking meets V2 in time.
 	/// Within a step the result can come from stepCache. Virtual so that a test can make the lookup fail.
 	virtual double BrakDist_Block(double V1, double V2, double X0, Section* BS, int Blocks,
 		double cutoff = std::numeric_limits<double>::infinity());
 
 	/// BrakDist_Block without stepCache.
 	double uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS, int Blocks, double cutoff);
+	/// For V2 > 0 (m/s), the braking point of uncachedBrakDistBlock between head and nextHead (m), the positions of step and of
+	/// step - 1 of the curve back from anchor (m): the first position from which step - 1 steps of full braking from V1 (m/s) and a
+	/// last step at no more than V2 end at anchor. -1 when there is none in that interval, as where the gradient changes there.
+	double refinedPositiveBrakingStart(double V1, double V2, double anchor, double head, double nextHead, int step, Section* BS, int Blocks,
+		const BrakingArcCursor& fromHead);
 
 	/// The results that the train reuses within the steps of a run.
 	mutable TrainStepCache stepCache;
@@ -746,6 +866,10 @@ public:
 	/// departure there has not passed or it holds a connection there (connectionHold). Signals and authorities that may hold it
 	/// longer are not looked at.
 	bool dwellsAtServiceStop(int step) const;
+
+	/// The earliest time in seconds of the run at which the train may leave stop s: its planned departure, or at its first stop
+	/// (runStartStop) departureNotBefore when that is later.
+	double earliestDepartureAt(int s) const;
 
 	/// The position along the route, in metres, of the stop runEndStop where the train ends its run; infinity while it runs its
 	/// whole route. The train does not run past it.
@@ -766,6 +890,47 @@ public:
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
 
+	/// Route position (m) where this train, at S (m), waits for the train of the other direction that reported authority on
+	/// BS[section]: the margin of the run (InitialParameters::endOfAuthorityMarginM) before the first section from the one at S
+	/// that shares track with a section that the other train still has to run over, from the section of the reported end on.
+	/// Standing there, this train reports no end on that track, so the other train can leave it. Infinity when that point is not
+	/// ahead of S.
+	double opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const;
+
+	/// The start (route metres) of the first section of a fixed-block level on BS after section endSection, where the train
+	/// leader has an end of authority, when the route of leader runs into that section and this train, at S (m) and V (m/s), has
+	/// to brake now to stop there; NaN otherwise. The leader will occupy the block beyond that signal, so a train at level 4
+	/// stops at it instead of following the leader into the block.
+	double fixedBlockBorder(const std::string& leader, int endSection, Section* BS, int Blocks, double S, double V);
+
+	/// The lowest route position (m) on the Blocks sections of BS of the front authority reported by the train that reports the tail
+	/// authority tail; NaN when there is none on them. That front lies the safety margin ahead of the head of the train.
+	double reportedFrontOnRoute(const MovementAuthority& tail, const Section* BS, int Blocks) const;
+
+	/// The route position (m) of the tail authority tail of a train ahead, reported at reported (m, a route position of this train),
+	/// at the safety margin behind the tail of that train. A tail within the margin of the start of its section is reported at that
+	/// start (ReportPositionToRBC), up to the margin ahead. For a tail reported there on the route of the train ahead, also when it
+	/// is a copy on a diverging switch section that this train runs over (by TrainInfo.CurrentSectionID), the position is the front
+	/// authority of that train on its route (reportedFrontOnRoute) less twice the margin and its length, kept from the margin
+	/// behind the start up to the start, moved onto the route of this train by the offset of that section. A front held back at a
+	/// single-track zone lies closer to the head, so the position then lies no further on than it should. Without that front,
+	/// and for every other tail, it is reported.
+	double unsnappedTail(const MovementAuthority& tail, double reported) const;
+
+	/// The front authority (m) that leader, which reports the tail authority tail at reported (m, a route position of this train),
+	/// reports on its own route (reportedFrontOnRoute), as a route position of this train by the offset of the section of tail
+	/// between the two routes (for a copy on a switch section the block it was reported for), also where the front lies on track
+	/// that this train does not run over; NaN when there is none.
+	double leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const;
+
+	/// How far (m) leader, which reports the tail authority tail at raw (m, a route position of this train) and runs at speed (m/s),
+	/// runs when it brakes in full from its head on its own route, where it may leave the route of this train; NaN when that run
+	/// leaves its route or the section of tail is not on it. The head lies the safety margin and the length of leader ahead of
+	/// reported (m, the position of the tail authority on the route of this train, unsnappedTail), moved onto the route of leader
+	/// by the offset of the section of tail between the two routes. A leader that does not brake (the acceleration of tail is not
+	/// below 0) may also brake one step later at speed, and the run ends where the shorter of the two stops.
+	double leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const;
+
 	/// An end of authority as a braking target: where the train has to meet which speed.
 	struct AuthorityTarget {
 		double position = 0; ///< Route position (m) of the target.
@@ -775,22 +940,44 @@ public:
 		bool moved = false;
 		double distance = 0;	///< The distance (m) by which a moved position lies ahead of the authority.
 		bool canCouple = false; ///< True when the train can start to couple virtually to the train ahead.
+		/// True when the train is inside the safety margin of the train ahead, which lies at position, and has to brake now.
+		bool insideMargin = false;
+		/// The route position (m) of the end of the safety margin at the speed of the train ahead, where a train couples; NaN with the
+		/// fixed margin, where it couples at the authority.
+		double couplingPosition = std::numeric_limits<double>::quiet_NaN();
 	};
 
 	/// The target that authority, on section BS[section] of the Blocks sections of the route, sets for the train at S (m) and V
-	/// (m/s). The speed is 0 for a signal failure and on ETCS Level 3. With virtual coupling it is 0 for an occupied diverging
+	/// (m/s). The tail of a train ahead in the same direction is taken where it lies (unsnappedTail). The speed is 0 for a signal
+	/// failure and on ETCS Level 3. With virtual coupling it is 0 for an occupied diverging
 	/// switch the train does not share and for a train ahead that runs the other way or does not go on to the next section of this
 	/// route, and otherwise the speed of the train ahead. A train that is faster than the train ahead, or whose train ahead brakes,
-	/// stops instead at the point where the train ahead would stop from its speed. An end of a train in the same direction that is
-	/// not its tail ahead of S sets no target. Two trains whose services may not couple (InitialParameters::virtualCouplingServices)
-	/// count as on ETCS Level 3.
-	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V);
+	/// stops instead at the point where the train ahead would stop from its speed. The tail of a train ahead in the same direction lies
+	/// extraSafetyMargin further back at speed, the speed of the train at the start of the step (m/s), or at the speed of the leader
+	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority, insideMargin,
+	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
+	/// margin back while that is ahead of S. When the tail authority is not ahead of S either, the train ahead is still ahead (leaderTailAhead)
+	/// and its front authority on its own route (leaderFrontOnRoute) less the margin and its length lies ahead of S, the target is that tail,
+	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With the relative braking margin the point where the leader would stop lies its own
+	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
+	/// towards it where that comes first. With the other margins a leader that brakes harder than this train stops where its own
+	/// braking curve from its speed ends, or where its full braking from its head ends, when that comes before the end of the curve
+	/// of this train; this train keeps its braking distance to that point at every speed. With every margin and brake the point where
+	/// the train ahead would stop lies no further than where the run of its full braking from its head over the
+	/// track ahead ends, on its own route (leaderBrakingRun), less the minimum margin and the time gap or the delay, where that is more than 2 mm earlier (the distance
+	/// by which a braking curve ends short of its target), as on an uphill stretch after a downhill one. A leader that runs on into a
+	/// fixed-block section that this train has to brake for now (fixedBlockBorder) makes the start of that section a stop target,
+	/// and the train may not couple to it. An end of a train in the same direction that is not its tail ahead of S sets no target.
+	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
+	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
 	/// Finds, on the sections BS[first] to BS[last] of the Blocks sections of the route, the end of authority where the train at S
-	/// (m) and V (m/s) has to start braking the earliest. closest receives it as a signalled braking target and closestSpeed its
-	/// speed (m/s); both keep their values when there is none. Sets Last_Received_MA and, for a target where the train can couple,
+	/// (m) and V (m/s), with speed (m/s) at the start of the step, has to start braking the earliest. closest receives it as a
+	/// signalled braking target and closestSpeed its speed (m/s); both keep their values when there is none. insideMargin tells whether
+	/// that target is AuthorityTarget::insideMargin. Sets Last_Received_MA and, for a target where the train can couple,
 	/// Predicted_MA_To_CoupleAt.
-	void closestEndOfAuthority(double S, double V, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed);
+	void closestEndOfAuthority(double S, double V, double speed, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed,
+		bool& insideMargin);
 
 	/// Stores in Sbrak, Vbrak and BrakStep the full braking curve from V1 down to V2 (m/s) that ends 0.002 m before X0 (m), built
 	/// backwards with inverseBrakingStep. False, with BrakStep -1, when V1 is not above V2 or no curve is found in 2000 steps.
@@ -800,8 +987,16 @@ public:
 	/// then full braking steps. On success Sbrak, Vbrak and BrakStep hold the plan.
 	bool planBraking(double head, double speed, const Arc& arc, Section* sections, int count);
 
+	/// True when the train stops for the end of a train ahead in this step (stopsForTrainAhead) and its full braking from head (m)
+	/// and speed (m/s) ends beyond the end of its braking curve, 2 mm before Xobmin. Each braking step takes the gradient where it
+	/// starts, so where the gradient changes, full braking from a state before the braking point can end further on than from the
+	/// braking point. The train then brakes now instead of taking the step to that state.
+	bool overrunsTrainAhead(double head, double speed);
+
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
-	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1.
+	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A train that
+	/// brakes with full force for the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve,
+	/// not by the mean speed of fullBrakingStep, so that it stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
@@ -859,8 +1054,9 @@ public:
 	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
 	/// runEndStandUntil: sets End_Time and
 	/// OutOfSimulation, writes -9999 as its position and power, releases the sections under it as leaveRouteAtEnd releases the
-	/// last one, and ends a virtual coupling to the train ahead.
-	void leaveNetworkAtStop(int time_seconds);
+	/// last one, and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed
+	/// from this one stands on them (applyRollingStockHandovers).
+	void leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep = {});
 
 	/// The virtual coupling of step time_seconds, once the speed and position of the step are set. The train couples to liveLeader,
 	/// the leader that currentFollowingAuthority found, when it is within the coupling distance of the run
@@ -899,6 +1095,12 @@ public:
 	/// Adds the ends of authority of the train in step i on the level 3 and 4 sections of its route to run.etcsMa: the tail less
 	/// ETCS3SafetyMargin (m) as "Tale", the head plus the margin as "Front", and the locks of the switches it covers.
 	void ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin);
+
+	/// The front end (m on its route) that the train reports with its head at head: the head plus margin, but not past an end of
+	/// authority of a single-track zone ahead (Apply_Single_Track_Authorities_Mixed_Signalling), where it stops. A train held in
+	/// front of a zone so does not claim, or lock the switches of, the zone or the way out that a train of the other direction
+	/// takes to leave it. BS holds the N_BS sections of its route.
+	double reportedFront(double head, double margin, const Section* BS, int N_BS) const;
 
 	/// Appends the blocking time of route section IndexCurrentBS at a fixed-block level; method picks the approach rule. Times are
 	/// simulation steps (s) found by searching from step EntryTime + 1; setup, release and sight and reaction times are seconds.
@@ -955,7 +1157,7 @@ public:
 
 	/// The index of the call at the station called name that the train halts at now, or -1 when no stop has that name. A halt belongs to
 	/// one call: the stop that the train stands at, or else the first stop of that name after the latest stop it has stood at. When
-	/// the train has stood at every stop of that name, the last one.
+	/// the train has stood at every stop of that name, the last one. Stops before runStartStop do not count.
 	int serviceStopOf(const std::string& name) const;
 	/// Records time_seconds * timestep as the arrival (s) at the call of CurrentServiceStop (serviceStopOf) when it has none yet.
 	void recordCurrentServiceStopArrival(int time_seconds);

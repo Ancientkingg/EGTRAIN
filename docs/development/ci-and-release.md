@@ -264,8 +264,9 @@ scripts that build, sign and check the release packages.
 
 A file `docs/releases/X.Y.Z.md` names release X.Y.Z and holds its notes. Its first line is `# Title` and the notes
 follow. The release is called `EGTRAIN vX.Y.Z: Title`, and the GitHub release, its page and the update feed on the
-website, and the update check of the application show the notes. The update check shows about the first 360
-characters, so the notes open with a short paragraph that stands alone. A release without such a file is called
+website, and the update check of the application show the notes. The update check shows the paragraphs and list
+items that fit in 360 characters, and at least the first paragraph, so the notes open with a short paragraph that
+stands alone. A release without such a file is called
 `EGTRAIN vX.Y.Z` and has the standard text. `tools/release/version.py name TAG` and `version.py notes TAG` print the
 name and the notes that the release job uses. Add a new notes file to the Release contents in `docs/index.md`.
 

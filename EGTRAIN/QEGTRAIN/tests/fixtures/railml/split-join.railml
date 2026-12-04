@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- A made-up line with a split at B and a join at E. Position 1 is the front unit. -->
+<railml xmlns="https://www.railml.org/schemas/2018" version="2.4">
+  <infrastructure id="inf">
+    <tracks>
+      <track id="main"><trackTopology>
+        <trackBegin id="main_begin" pos="0"><macroscopicNode ocpRef="a"/></trackBegin>
+        <trackEnd id="main_end" pos="5000"><macroscopicNode ocpRef="b"/></trackEnd>
+      </trackTopology></track>
+      <track id="front"><trackTopology>
+        <trackBegin id="front_begin" pos="5000"><macroscopicNode ocpRef="b"/></trackBegin>
+        <trackEnd id="front_end" pos="15000"><macroscopicNode ocpRef="e"/></trackEnd>
+        <crossSections><crossSection id="front_cs" pos="10000" ocpRef="c"/></crossSections>
+      </trackTopology></track>
+      <track id="rear"><trackTopology>
+        <trackBegin id="rear_begin" pos="5000"><macroscopicNode ocpRef="b"/></trackBegin>
+        <trackEnd id="rear_end" pos="15000"><macroscopicNode ocpRef="e"/></trackEnd>
+        <crossSections><crossSection id="rear_cs" pos="10000" ocpRef="d"/></crossSections>
+      </trackTopology></track>
+      <track id="end"><trackTopology>
+        <trackBegin id="end_begin" pos="15000"><macroscopicNode ocpRef="e"/></trackBegin>
+        <trackEnd id="end_end" pos="20000"><macroscopicNode ocpRef="f"/></trackEnd>
+      </trackTopology></track>
+    </tracks>
+    <operationControlPoints>
+      <ocp id="a" name="Station A"/>
+      <ocp id="b" name="Station B"/>
+      <ocp id="c" name="Station C"/>
+      <ocp id="d" name="Station D"/>
+      <ocp id="e" name="Station E"/>
+      <ocp id="f" name="Station F"/>
+    </operationControlPoints>
+  </infrastructure>
+  <rollingstock id="rs">
+    <vehicles>
+      <vehicle id="v1" length="50" speed="120" bruttoWeight="80" numberDrivenAxles="4"/>
+      <vehicle id="v2" length="60" speed="120" bruttoWeight="90" numberDrivenAxles="4"/>
+    </vehicles>
+    <formations>
+      <formation id="f1"><trainOrder><vehicleRef orderNumber="1" vehicleRef="v1"/></trainOrder></formation>
+      <formation id="f2"><trainOrder><vehicleRef orderNumber="1" vehicleRef="v2"/></trainOrder></formation>
+    </formations>
+  </rollingstock>
+  <timetable id="tt">
+    <trainParts>
+      <trainPart id="sp_front"><formationTT formationRef="f1"/><ocpsTT>
+        <ocpTT ocpRef="a" sequence="1" ocpType="stop"><times scope="scheduled" departure="06:00:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="main" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="b" sequence="2" ocpType="stop"><times scope="scheduled" arrival="06:05:00" departure="06:09:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="front" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="c" sequence="3" ocpType="stop"><times scope="scheduled" arrival="06:15:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription></ocpTT>
+      </ocpsTT></trainPart>
+      <trainPart id="sp_rear"><formationTT formationRef="f2"/><ocpsTT>
+        <ocpTT ocpRef="a" sequence="1" ocpType="stop"><times scope="scheduled" departure="06:00:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="main" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="b" sequence="2" ocpType="stop"><times scope="scheduled" arrival="06:05:00" departure="06:11:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="rear" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="d" sequence="3" ocpType="stop"><times scope="scheduled" arrival="06:18:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription></ocpTT>
+      </ocpsTT></trainPart>
+      <trainPart id="jn_front"><formationTT formationRef="f1"/><ocpsTT>
+        <ocpTT ocpRef="c" sequence="1" ocpType="stop"><times scope="scheduled" departure="07:00:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="front" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="e" sequence="2" ocpType="stop"><times scope="scheduled" arrival="07:05:00" departure="07:13:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="end" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="f" sequence="3" ocpType="stop"><times scope="scheduled" arrival="07:18:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription></ocpTT>
+      </ocpsTT></trainPart>
+      <trainPart id="jn_rear"><formationTT formationRef="f2"/><ocpsTT>
+        <ocpTT ocpRef="d" sequence="1" ocpType="stop"><times scope="scheduled" departure="07:02:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="rear" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="e" sequence="2" ocpType="stop"><times scope="scheduled" arrival="07:07:00" departure="07:13:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription><sectionTT><trackRef ref="end" dir="up"/></sectionTT></ocpTT>
+        <ocpTT ocpRef="f" sequence="3" ocpType="stop"><times scope="scheduled" arrival="07:18:00"/><stopDescription><stopTimes minimalTime="PT20S"/></stopDescription></ocpTT>
+      </ocpsTT></trainPart>
+    </trainParts>
+    <trains>
+      <train id="split" type="operational"><trainPartSequence sequence="1">
+        <trainPartRef ref="sp_rear" position="2"/><trainPartRef ref="sp_front" position="1"/>
+      </trainPartSequence></train>
+      <train id="join" type="operational"><trainPartSequence sequence="1">
+        <trainPartRef ref="jn_rear" position="2"/><trainPartRef ref="jn_front" position="1"/>
+      </trainPartSequence></train>
+    </trains>
+  </timetable>
+</railml>

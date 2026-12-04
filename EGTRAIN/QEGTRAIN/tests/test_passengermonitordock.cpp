@@ -34,6 +34,7 @@ PassengerLegRecord leg(int train, int board, int alight, int departure, int arri
 CompletedPassengerHistory finishedRun() {
 	CompletedPassengerHistory completed;
 	completed.passengerIds = {"bob"};
+	completed.passengerNames.give("bob", "Marie Le Goff");
 	completed.trainNames = {"T1", "T2"};
 	completed.names = {"B", "C", "work"};
 	completed.journeys = {{0, 1, 2}};
@@ -111,10 +112,12 @@ void TestPassengerMonitorDock::showsAPassengerOfAFinishedRun() {
 	QCOMPARE(watched.count(), 1);
 	QCOMPARE(monitor.watchedPassengers(), (std::vector<std::string>{"bob"}));
 	QCOMPARE(monitor.whereLabel()->text(), QStringLiteral("Waiting for the run to show the passenger"));
+	QCOMPARE(monitor.titleLabel()->text(), QStringLiteral("Passenger bob"));
 	QVERIFY(!monitor.exportButton()->isEnabled());
 
+	// Once the run shows the passenger, the title names it with its ID, as names are not unique.
 	monitor.setPassengers({monitoredPassenger(finishedRun(), "bob", INT_MAX)}, QStringLiteral("Replay at 08:30:00"));
-	QCOMPARE(monitor.titleLabel()->text(), QStringLiteral("Passenger bob"));
+	QCOMPARE(monitor.titleLabel()->text(), QStringLiteral("Passenger Marie Le Goff (bob)"));
 	QCOMPARE(monitor.journeyLabel()->text(), QStringLiteral("B to C, work"));
 	QCOMPARE(monitor.whereLabel()->text(), QStringLiteral("On board T2"));
 	QCOMPARE(monitor.trainLabel()->text(), QStringLiteral("Rides T2"));
@@ -142,6 +145,7 @@ void TestPassengerMonitorDock::showsAPassengerOfAFinishedRun() {
 	QVERIFY(monitor.pin("bob"));
 	QCOMPARE(monitor.pinnedTable()->horizontalHeaderItem(2)->text(), QStringLiteral("Late by"));
 	QCOMPARE(monitor.pinnedTable()->item(0, 2)->text(), QStringLiteral("+3:40"));
+	QCOMPARE(monitor.pinnedTable()->item(0, 0)->text(), QStringLiteral("Marie Le Goff (bob)"));
 
 	monitor.clear();
 	QVERIFY(monitor.shownPassenger().empty());
@@ -196,6 +200,7 @@ void TestPassengerMonitorDock::searchShowsOnlyTheLatestResult() {
 	for (int at = 0; at < 200; ++at) {
 		PassengerMatch match;
 		match.id = "p" + std::to_string(at);
+		match.name = "Ann de Wit";
 		match.where = PassengerWhere::Waiting;
 		match.station = "A";
 		match.origin = "A";
@@ -205,6 +210,7 @@ void TestPassengerMonitorDock::searchShowsOnlyTheLatestResult() {
 	monitor.showSearchResult(result);
 	QCOMPARE(monitor.matchesTable()->rowCount(), 200);
 	QVERIFY(monitor.matchesLabel()->text().endsWith(QStringLiteral("the first 200 of 250 passengers")));
+	QCOMPARE(monitor.matchesTable()->item(0, 0)->text(), QStringLiteral("Ann de Wit (p0)"));
 	QCOMPARE(monitor.matchesTable()->item(0, 1)->text(), QStringLiteral("Waiting at A"));
 
 	PassengerQuery station;
