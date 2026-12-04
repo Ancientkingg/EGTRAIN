@@ -112,6 +112,8 @@ class TestSceneExporter : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Standby trains are omitted with a warning instead of becoming ordinary legacy services.
+	void leavesOutStandbyServices();
 	void minimalFixtureExportFails();
 	void keepsSlashBlockReference();
 	void warnsAboutUnitPassengerCapacity();
@@ -1545,6 +1547,39 @@ void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
 	while (inf.good() && line.empty() && std::getline(inf, line)) {
 	}
 	QVERIFY2(line.empty(), line.c_str());
+}
+
+void TestSceneExporter::leavesOutStandbyServices() {
+	TempDir sceneDir, outDir;
+	fs::path scene(sceneDir.dir);
+	std::ofstream(scene / "scene.json") << R"({"schema_version":3,"name":"Standby"})" << "\n";
+	std::ofstream(scene / "infrastructure.json") << R"({"nodes":[],"arcs":[]})" << "\n";
+	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+	std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["Depot/1"]}]})" << "\n";
+	std::ofstream(scene / "rolling_stock.json")
+		<< R"({"train_units":[{"id":"unit","physical":{"mass_of_traction_unit_kg":1,"mass_of_a_wagon_kg":1,"number_of_wagons":0,"max_speed_ms":1,"max_deceleration_ms2":1,"frontal_area_m2":1,"resistance_coefficient":1,"jerk_ms3":1,"length_m":1},"traction_curve":[[0,1,1,0,0]]}],"compositions":[{"id":"comp","units":["unit"]}]})"
+		<< "\n";
+	std::ofstream(scene / "services.json")
+		<< R"({"services":[{"id":"svc","composition":"comp","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
+		<< "\n";
+
+	QVERIFY(exportLegacyScene(sceneDir.dir, outDir.dir).success());
+	const auto original = snapshot(outDir.dir);
+	auto services = nlohmann::json::parse(readText(scene / "services.json"));
+	auto standby = services["services"][0];
+	standby["id"] = "return";
+	standby["standby"] = true;
+	services["services"].push_back(standby);
+	std::ofstream(scene / "services.json") << services.dump();
+	const auto result = exportLegacyScene(sceneDir.dir, outDir.dir);
+	QVERIFY(result.success());
+	QVERIFY(snapshot(outDir.dir) == original);
+	QVERIFY(!fs::exists(fs::path(outDir.dir) / "Trains" / "return.txt"));
+	QVERIFY(!fs::exists(fs::path(outDir.dir) / "TimeTable" / "return.txt"));
+	QVERIFY(std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.export.compatibility" && diagnostic.severity == SceneSeverity::Warning
+			&& diagnostic.file == "return" && diagnostic.message.find("standby services have no legacy form") != std::string::npos;
+	}));
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

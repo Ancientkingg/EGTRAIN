@@ -1453,6 +1453,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 	// Process Services
 	std::vector<std::string> trainFiles;
 	for (const auto& svc : scene.services) {
+		if (svc.standby) {
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
+			continue;
+		}
 		std::string sId = svc.id;
 		std::string sFile = sanitizeFilename(sId);
 		if (sFile.empty()) {
