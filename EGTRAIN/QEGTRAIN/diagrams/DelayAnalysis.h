@@ -183,10 +183,11 @@ DelayHistogram delayHistogram(const std::vector<DelayEvent>& events);
 
 /// The sign of an additional delay.
 enum class DelayChange {
-	NotAvailable, ///< One of the two times is missing
-	Earlier,	  ///< Additional delay below 0
-	Same,		  ///< Additional delay exactly 0
-	Later		  ///< Additional delay above 0
+	NotAvailable,  ///< One of the two times is missing
+	NotInBaseline, ///< The standby train ran only in the scenario run.
+	Earlier,	   ///< Additional delay below 0
+	Same,		   ///< Additional delay exactly 0
+	Later		   ///< Additional delay above 0
 };
 
 /// The simulated time of one event in the baseline and in the scenario run.
@@ -247,16 +248,17 @@ bool hasFormedTrainOccurrences(const std::vector<BaselineOccurrence>& occurrence
 
 /// The totals are over the final arrival of each occurrence.
 struct BaselineTotals {
-	int occurrences = 0;  ///< Occurrences compared
-	int later = 0;		  ///< Occurrences with DelayChange::Later
-	int same = 0;		  ///< Occurrences with DelayChange::Same
-	int earlier = 0;	  ///< Occurrences with DelayChange::Earlier
-	int notAvailable = 0; ///< Occurrences with DelayChange::NotAvailable
+	int occurrences = 0;   ///< Occurrences compared
+	int later = 0;		   ///< Occurrences with DelayChange::Later
+	int same = 0;		   ///< Occurrences with DelayChange::Same
+	int earlier = 0;	   ///< Occurrences with DelayChange::Earlier
+	int notAvailable = 0;  ///< Occurrences with DelayChange::NotAvailable
+	int notInBaseline = 0; ///< Occurrences with DelayChange::NotInBaseline, excluded from sums and completeness.
 	/// Sum of the positive additional delays in seconds. It and netSeconds are unavailable when no occurrence has a
 	/// difference, and they leave out the occurrences that have none.
 	RunResultValue positiveSeconds;
 	RunResultValue netSeconds; ///< Sum of all additional delays, in seconds
-	/// True when there is an occurrence and every one has a difference.
+	/// True when there is a comparable occurrence and every comparable occurrence has a difference.
 	bool complete = false;
 };
 

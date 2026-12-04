@@ -406,6 +406,8 @@ private slots:
 	void agreesPunctualityWithSummary();
 	void filtersOccurrencesAndStations();
 	void comparesAgainstBaseline();
+	/// The window and CSV identify a started standby train absent from the baseline.
+	void showsStandbyTrainNotRunInBaseline();
 	void alignsNumberColumnsRight();
 	void showsEvidenceAndInputDelay();
 	void showsMissingCall();
@@ -1033,6 +1035,64 @@ void TestDelayAnalysisWindow::comparesAgainstBaseline() {
 	QVERIFY2(!window.findChild<QComboBox*>("delayAnalysisEvents")->isEnabled(), "the events choice is off on the baseline tab");
 	showTab(window, 0);
 	QVERIFY2(window.findChild<QComboBox*>("delayAnalysisEvents")->isEnabled(), "the events choice is on for the calls");
+}
+
+/// Only comparisons with a scenario-only standby train append the count after the turnaround CSV columns.
+void TestDelayAnalysisWindow::showsStandbyTrainNotRunInBaseline() {
+	const DelayRunSnapshot baseline = snapshot("baseline",
+		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone})}, {trainResult("TA", 1)});
+	DelayRunSnapshot scenario = baseline;
+	scenario.scenarioId = "short-turn";
+	const std::string plainCsv = delayBaselineCsv(compareAgainstBaseline(baseline, scenario));
+	QVERIFY(plainCsv.find("Not run in baseline") == std::string::npos);
+	TrainRunResult standby = trainResult("TS", 1);
+	standby.standby = true;
+	standby.formedFromTrainId = "TA-1";
+	standby.turnaroundDelaySeconds = 20.0;
+	scenario.run.trains.push_back(standby);
+	scenario.timetable.push_back(makeRow("TS", 1, "B", 1, 1, {kNone, 120.0, kNone, 140.0}));
+	scenario.timetable.push_back(makeRow("TS", 1, "A", 2, 1, {200.0, kNone, 220.0, kNone}));
+	DelayAnalysisWindow window(scenario, baseline);
+	window.show();
+	showTab(window, 3);
+	QCOMPARE(labelText(window, "delayBaselineTotals"),
+		"2 trains. At the final arrival: 1 same, 1 not run in baseline. Added delay 0 s, net 0 s.");
+	const QTableWidget* occurrences = table(window, "delayBaselineOccurrences");
+	QCOMPARE(rows(occurrences), 2);
+	const int changeColumn = static_cast<int>(headerTexts(occurrences).indexOf("Change"));
+	QVERIFY(changeColumn >= 0);
+	QCOMPARE(cell(occurrences, 1, changeColumn), "Not run in baseline");
+	const QTableWidget* calls = table(window, "delayBaselineCalls");
+	for (const QString& name : {QStringLiteral("Arrival: Change"), QStringLiteral("Departure: Change")}) {
+		const int column = static_cast<int>(headerTexts(calls).indexOf(name));
+		QVERIFY(column >= 0);
+		QCOMPARE(cell(calls, 1, column), "Not run in baseline");
+		QCOMPARE(cell(calls, 2, column), "Not run in baseline");
+	}
+	QCOMPARE(delayChangeText(DelayChange::NotInBaseline), "Not run in baseline");
+
+	const auto comparison = compareAgainstBaseline(baseline, scenario);
+	const QString csv = QString::fromStdString(delayBaselineCsv(comparison));
+	QVERIFY(csv.startsWith(QString::fromStdString(plainCsv.substr(0, plainCsv.find("\r\n")))
+		+ ",Formed from,Turnaround delay[s],Not run in baseline\r\n"));
+	const QStringList csvRows = csv.split("\r\n", Qt::SkipEmptyParts);
+	const QStringList header = csvRows[0].split(',');
+	QCOMPARE(header.last(), "Not run in baseline");
+	for (qsizetype index = 1; index < csvRows.size(); ++index) {
+		const QStringList fields = csvRows[index].split(',');
+		QCOMPARE(fields.size(), header.size());
+		QCOMPARE(fields.last(), index + 1 == csvRows.size() ? "1" : "");
+	}
+	QVERIFY(csv.contains("Not run in baseline"));
+	QVERIFY(csv.contains(",TA-1,20,\r\n"));
+
+	QTemporaryDir directory;
+	QVERIFY(directory.isValid());
+	const QString path = directory.filePath("comparison.csv");
+	QVERIFY(window.exportCsvTo(path));
+	QCOMPARE(fileText(path), csv);
+	QVERIFY(setChecked(window, "delayAnalysisOccurrences", "TS #1", false));
+	QVERIFY(!labelText(window, "delayBaselineTotals").contains("not run in baseline"));
 }
 
 // The columns whose cells lie at the right, which are the columns of numbers: the first row of each table of the window.

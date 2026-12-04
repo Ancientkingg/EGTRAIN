@@ -277,7 +277,7 @@ std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Tr
 		return results;
 
 	for (const Train* trainPtr : trains) {
-		if (!trainPtr)
+		if (!trainPtr || trainPtr->dormant())
 			continue;
 		const Train& train = *trainPtr;
 		if (train.Stations.empty() || train.numStations <= 0)
@@ -324,7 +324,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 
 	results.trains.reserve(trains.size());
 	for (const Train* trainPtr : trains) {
-		if (!trainPtr)
+		if (!trainPtr || trainPtr->dormant())
 			continue;
 		const Train& train = *trainPtr;
 		TrainRunResult row;
@@ -332,6 +332,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.operatingCode = train.operatingCode;
 		row.serviceId = train.serviceId;
 		row.occurrence = train.serviceOccurrence;
+		row.standby = train.standby;
 		row.performancePercent = train.servicePerformancePercent;
 		row.hasConfiguredMaximumSpeed = train.hasConfiguredMaximumSpeed;
 		row.configuredMaximumSpeedKmh = train.configuredMaximumSpeedKmh;

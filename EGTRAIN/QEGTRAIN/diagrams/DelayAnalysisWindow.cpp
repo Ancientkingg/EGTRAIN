@@ -197,7 +197,8 @@ QString totalsText(const BaselineTotals& totals) {
 		return QStringLiteral("No train is selected.");
 	QStringList counts;
 	const std::pair<int, const char*> parts[] = {
-		{totals.later, "later"}, {totals.same, "same"}, {totals.earlier, "earlier"}, {totals.notAvailable, "not available"}};
+		{totals.later, "later"}, {totals.same, "same"}, {totals.earlier, "earlier"}, {totals.notAvailable, "not available"},
+		{totals.notInBaseline, "not run in baseline"}};
 	for (const auto& part : parts)
 		if (part.first > 0)
 			counts << QString("%1 %2").arg(part.first).arg(part.second);
@@ -270,6 +271,7 @@ QString delayClassText(DelayClass delayClass) {
 QString delayChangeText(DelayChange change) {
 	switch (change) {
 		case DelayChange::NotAvailable: return QStringLiteral("Not available");
+		case DelayChange::NotInBaseline: return QStringLiteral("Not run in baseline");
 		case DelayChange::Earlier: return QStringLiteral("Earlier");
 		case DelayChange::Same: return QStringLiteral("Same");
 		case DelayChange::Later: return QStringLiteral("Later");
@@ -464,6 +466,13 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 			rows[index].push_back(occurrence.formedFromTrainId.empty() ? std::string() : csv::formatDouble(occurrence.turnaroundDelaySeconds));
 		}
 	}
+	// The count of the standby trains that only the scenario ran is a column of the total row, after those, and only when there is one.
+	const bool includeNotInBaseline = comparison.totals.notInBaseline > 0;
+	if (includeNotInBaseline) {
+		header.emplace_back("Not run in baseline");
+		for (auto& row : rows)
+			row.resize(header.size());
+	}
 	for (const BaselineCall& call : comparison.calls) {
 		std::vector<std::string> row = newRow("call");
 		row[kService] = call.serviceId;
@@ -491,6 +500,8 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 	total[kPositive] = csvValue(comparison.totals.positiveSeconds);
 	total[kNet] = csvValue(comparison.totals.netSeconds);
 	total[kComplete] = comparison.totals.complete ? "yes" : "no";
+	if (includeNotInBaseline)
+		total.back() = std::to_string(comparison.totals.notInBaseline);
 	rows.push_back(std::move(total));
 	return csv::makeDocument(header, rows);
 }
