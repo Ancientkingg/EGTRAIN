@@ -402,7 +402,10 @@ void TestCaseSettingsPanel::editsSafetyMargin() {
 	QCOMPARE(kind->count(), 3);
 	QCOMPARE_EQ(f.panel.safetyMarginTimeGapEdit()->value(), kDefaultSafetyMarginTimeGapSeconds);
 	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
-	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->maximum(), kMaxSafetyMarginSeconds);
+	for (const QDoubleSpinBox* edit : {f.panel.safetyMarginTimeGapEdit(), f.panel.safetyMarginDelayEdit()}) {
+		QCOMPARE_EQ(edit->minimum(), 0.0);
+		QCOMPARE_EQ(edit->maximum(), kMaxSafetyMarginSeconds);
+	}
 	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
 	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
 
@@ -438,6 +441,26 @@ void TestCaseSettingsPanel::editsSafetyMargin() {
 	QCOMPARE(kind->currentText(), "Relative braking");
 	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
 	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+
+	// A delay that is being typed is stored by commitPendingEditors, as one Undo step.
+	const quint64 typed = f.document.revision();
+	f.panel.show();
+	f.panel.activateWindow();
+	QVERIFY(giveFocus(f.panel.safetyMarginDelayEdit()));
+	spinText(f.panel.safetyMarginDelayEdit())->setText("2.5");
+	f.panel.commitPendingEditors();
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
+	QCOMPARE(f.document.revision(), typed + 1);
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), typed + 1);
+
+	// Back at Fixed, both numbers are disabled and keep their values.
+	kind->setCurrentIndex(kind->findData(QStringLiteral("fixed")));
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("fixed"));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
@@ -976,11 +999,19 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
 	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
 	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.
 	QVERIFY(!panel.nameEdit()->isEnabled());
 	QVERIFY(!panel.recoveryPercentEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
+	panel.refresh();
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
 	typeAndLeave(panel.nameEdit(), "typed");
 	// A field edited while the document holds no scene changes nothing.
 	QVERIFY(document.model().name.empty());

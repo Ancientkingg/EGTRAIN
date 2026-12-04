@@ -1623,6 +1623,23 @@ void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
 	QVERIFY(numbersScene["simulation_settings"]["safety_margin_time_gap_seconds"] == 2.5);
 	QVERIFY(numbersScene["simulation_settings"]["safety_margin_delay_seconds"] == 0.75);
 	QVERIFY2(!numbersScene["simulation_settings"].contains("safety_margin_kind"), "the fixed kind is not written");
+	// A case that needs schema 2 for a measure stays at schema 2 with the fixed kind and other numbers.
+	SceneModel measured = source;
+	measured.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 120.0, ""});
+	const fs::path measuredPath = temp.path / "measured";
+	QVERIFY2(saveScene(measured, measuredPath.string()).success(), "the case saves with a measure and the fixed kind");
+	QVERIFY(readJsonFile(measuredPath / "scene.json")["schema_version"] == kMeasuresSceneSchemaVersion);
+
+	// A kind other than fixed needs schema 3 even with the default numbers, which are not written.
+	SceneModel defaults = authoredScene();
+	defaults.settings.safetyMarginKind = "time_gap";
+	const fs::path kindOnly = temp.path / "kind-only";
+	QVERIFY2(saveScene(defaults, kindOnly.string()).success(), "the case saves with the time gap kind");
+	const json kindOnlyScene = readJsonFile(kindOnly / "scene.json");
+	QVERIFY(kindOnlyScene["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(kindOnlyScene["simulation_settings"]["safety_margin_kind"] == "time_gap");
+	for (const char* const key : {"safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
+		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(key), key);
 
 	for (const char* const kind : {"time_gap", "relative_braking"}) {
 		source.settings.safetyMarginKind = kind;
