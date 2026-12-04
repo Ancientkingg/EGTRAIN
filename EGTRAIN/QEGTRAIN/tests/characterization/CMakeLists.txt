@@ -218,6 +218,16 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-split-level-4
 	vc-merge-level-3
 	vc-merge-level-4
+	vc-track-closure-level-3
+	vc-track-closure-level-4
+	vc-speed-restriction-level-3
+	vc-speed-restriction-level-4
+	vc-single-track-level-3
+	vc-single-track-level-4
+	vc-weak-follower-level-4
+	vc-border-4-3
+	vc-breakdown-end-at-b-level-4
+	vc-follower-ends-at-b-level-4
 	track-closure-level-0
 	track-closure-level-4
 	speed-restriction-level-0
@@ -410,20 +420,18 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 	TIMEOUT 60
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
-# Netherlands with every area at level 4 brings every train that finishes at level 0 to the end of its route.
-add_test(NAME characterization_virtual_coupling_netherlands
-	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
-		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Netherlands)
-set_tests_properties(characterization_virtual_coupling_netherlands PROPERTIES
-	LABELS "characterization;integration"
-	TIMEOUT 120
-	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-
-# Paimpol, whose single-track stretches meet switches close to the stations, at levels 3 and 4 likewise.
-add_test(NAME characterization_virtual_coupling_paimpol
-	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
-		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Paimpol --levels 0 3 4)
-set_tests_properties(characterization_virtual_coupling_paimpol PROPERTIES
+# Every committed scene with every area at level 3, at level 4, and at level 3 run at level 4 by --signalling-level-override 3to4
+# brings every train that finishes at level 0 to the end of its route. Paimpol has single-track stretches that meet switches close
+# to the stations. Copenhagen, the largest scene, has no entry: it takes minutes on the Windows runner. Run it by hand before a
+# release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
+foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol)
+	string(TOLOWER ${scene} scene_name)
+	add_test(NAME characterization_virtual_coupling_${scene_name}
+		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
+			--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/${scene} --levels 0 3 4 3to4)
+	list(APPEND EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS characterization_virtual_coupling_${scene_name})
+endforeach()
+set_tests_properties(${EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS} PROPERTIES
 	LABELS "characterization;integration"
 	TIMEOUT 120
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")

@@ -20,6 +20,7 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "VirtualCouplingInvariants.h"
 #ifdef signals
 #undef signals
 #endif
@@ -107,6 +108,7 @@ struct Variant {
 	// virtual_coupling_distance_m and virtual_coupling_services of the scene.
 	double couplingDistanceM = kDefaultVirtualCouplingDistanceM;
 	std::vector<std::string> couplingServices;
+	double couplingSpeedToleranceMs = kDefaultVirtualCouplingSpeedToleranceMs; ///< virtual_coupling_speed_tolerance_ms of the scene.
 	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the scene.
 	std::string safetyMarginKind = kDefaultSafetyMarginKind;
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
@@ -204,6 +206,7 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 		addSplitRoute(loaded.scene);
 	loaded.scene.settings.virtualCouplingDistanceM = variant.couplingDistanceM;
 	loaded.scene.settings.virtualCouplingServices = variant.couplingServices;
+	loaded.scene.settings.virtualCouplingSpeedToleranceMs = variant.couplingSpeedToleranceMs;
 	loaded.scene.settings.safetyMarginKind = variant.safetyMarginKind;
 	loaded.scene.settings.safetyMarginTimeGapSeconds = variant.timeGapSeconds;
 	loaded.scene.settings.safetyMarginDelaySeconds = variant.delaySeconds;
@@ -246,11 +249,13 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 	}
 	outcome.steps.resize(static_cast<std::size_t>(initial_variables.times));
 	simulation.setSnapshotsEnabled(true);
+	VirtualCouplingInvariants invariants;
 	const auto connection = QObject::connect(&simulation, &DispatchController::snapshotAvailable, [&] {
 		const auto snapshot = simulation.takeSimulationSnapshot();
 		if (!snapshot)
 			return;
 		const int step = snapshot->timestep;
+		invariants.check(simulation.run(), step);
 		if (simulation.run().numTrains != 2)
 			return;
 		const Train& leader = simulation.run().trains[0];
@@ -269,6 +274,13 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 		simulation.runSimulation();
 	QObject::disconnect(connection);
 	std::cout.rdbuf(saved);
+	invariants.finish(simulation.run());
+	// The fixed margin does not protect a follower that brakes weaker than its leader (docs/architecture/virtual-coupling.md): coupled
+	// behind a leader that brakes for its last stop, it runs into it. The fixed margin runs of checkDynamicMargin with such a follower
+	// are controls for the margins that do protect it, so their invariants are not checked.
+	if (variant.safetyMarginKind != kDefaultSafetyMarginKind || variant.followerDecelerationMs2 <= 0.0)
+		for (const std::string& problem : invariants.problems())
+			outcome.problems.push_back("invariant: " + problem);
 	if (timestep != 1.0) {
 		outcome.problems.push_back("the test indexes trajectories by whole seconds; timestep is " + std::to_string(timestep));
 		return outcome;
@@ -695,6 +707,49 @@ void checkCouplingDistance(const std::string& fixture, std::vector<std::string>&
 	checkCouplesWhileRunning(fixture, kWindowLeaderKmh, failures, wide, ", coupling distance " + number(kWideCouplingDistance) + " m", kWideSettledSteps);
 }
 
+// The coupling distance and the speed tolerance at the limits that Case Settings allows. With the widest window the follower couples
+// earlier than with the defaults, and with a speed difference within the wide tolerance; with the narrowest it couples later, if at
+// all while the leader cruises. In every run the follower keeps the margin behind the leader up to its last stop, and the invariants
+// of the run hold.
+void checkCouplingLimits(const std::string& fixture, std::vector<std::string>& failures) {
+	const Outcome defaults = runScenario(fixture, 4, kFastLeaderKmh);
+	Variant widest;
+	widest.couplingDistanceM = kMaxVirtualCouplingDistanceM;
+	widest.couplingSpeedToleranceMs = kMaxVirtualCouplingSpeedToleranceMs;
+	const Outcome wide = runScenario(fixture, 4, kFastLeaderKmh, widest);
+	Variant narrowest;
+	narrowest.couplingDistanceM = kMinVirtualCouplingDistanceM;
+	narrowest.couplingSpeedToleranceMs = kMinVirtualCouplingSpeedToleranceMs;
+	const Outcome narrow = runScenario(fixture, 4, kFastLeaderKmh, narrowest);
+	const std::string assertion = "level 4, leader at " + number(kFastLeaderKmh) + " km/h, coupling limits";
+	for (const Outcome* outcome : {&defaults, &wide, &narrow})
+		for (const std::string& problem : outcome->problems)
+			failures.push_back(assertion + ": " + problem);
+	if (!defaults.problems.empty() || !wide.problems.empty() || !narrow.problems.empty())
+		return;
+	const auto firstFollowing = [](const Outcome& outcome) {
+		for (int t = outcome.bothFirst; t <= outcome.bothLast; ++t)
+			if (outcome.steps[static_cast<std::size_t>(t)].following)
+				return t;
+		return -1;
+	};
+	const int usual = firstFollowing(defaults);
+	const int early = firstFollowing(wide);
+	const int late = firstFollowing(narrow);
+	if (usual < 0 || early < 0 || early >= usual)
+		failures.push_back(assertion + ": with a coupling distance of 500 m and a speed tolerance of 10 m/s the follower couples at step "
+			+ std::to_string(early) + ", and with the defaults at step " + std::to_string(usual));
+	else if (const Step& step = wide.steps[static_cast<std::size_t>(early)]; std::fabs(step.speed - step.leaderSpeed) > wide.couplingSpeedDifference + 1e-6)
+		failures.push_back(assertion + ": the follower couples with a speed difference of " + number(std::fabs(step.speed - step.leaderSpeed)) + " m/s");
+	if (late >= 0 && late < usual)
+		failures.push_back(assertion + ": with a coupling distance of 1 m and a speed tolerance of 0.01 m/s the follower couples at step "
+			+ std::to_string(late) + ", before step " + std::to_string(usual) + " of the defaults");
+	for (const Outcome* outcome : {&wide, &narrow})
+		checkMarginUntilEnd(assertion, *outcome, failures);
+	std::cout << assertion << ": coupled at step " << early << " with the widest window, " << usual << " with the defaults and " << late
+			  << " with the narrowest\n";
+}
+
 // The step from which the two runs differ in a position or a speed of either train, or -1 when they are the same.
 int firstDifference(const Outcome& first, const Outcome& second) {
 	const std::vector<double> Outcome::* const series[] = {&Outcome::leaderPositions, &Outcome::leaderSpeeds, &Outcome::positions, &Outcome::speeds};
@@ -1020,6 +1075,7 @@ int main(int argc, char** argv) {
 	checkShortLeaderCruises(fixture, failures);
 	checkBlockLevel(fixture, 3, failures);
 	checkCouplingDistance(fixture, failures);
+	checkCouplingLimits(fixture, failures);
 	checkCouplingServices(fixture, failures);
 	checkDynamicMargins(fixture, failures);
 	checkDynamicMarginKeepsMinimum(fixture, failures);

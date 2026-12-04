@@ -680,6 +680,8 @@ public:
 	/// A leader that dwells at a service stop or has left the network ends following mode, as does one that reports
 	/// none on a section of this train's route, because the routes have split and its tail has passed the split. Its last
 	/// authority would keep this train in following mode, with the leader's last speed and acceleration as its target.
+	/// Following mode also ends when the head of this train is on a section of another level than 4: the train then keeps the
+	/// separation of that level, which the speed of the leader would override.
 	void leaveFollowingModeWhenLeaderIsGone(int time_seconds);
 
 	/// Braking distance (m) from V1 to V2 (m/s) by the closed formula, on the mean gradient and curvature of the arcs of BS that end in

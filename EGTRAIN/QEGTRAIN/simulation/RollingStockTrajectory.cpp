@@ -191,13 +191,24 @@ void Train::leaveFollowingModeWhenLeaderIsGone(int time_seconds) {
 	if (IsTrainInFollowingMode == 0)
 		return;
 	const Route& route = run_->infra.routes[indexOfRoute];
-	if (canFollowLeader(LeadingTrainInFollowingMode))
+	// The level of the section of the head at the end of the last step; a head on no section of the route leaves it as it is.
+	bool virtualCoupling = true;
+	if (time_seconds >= 1 && static_cast<std::size_t>(time_seconds) <= instant_spatial_position.size()) {
+		const double head = instant_spatial_position[static_cast<std::size_t>(time_seconds - 1)];
+		for (int block = 0; block < route.N_Block_Sections; ++block) {
+			const Section& section = route.sequence_of_block_sections[block];
+			if (head >= section.start_node.X * 1000 && head < section.end_node.X * 1000)
+				virtualCoupling = section.SignallingLevel == levelValue(SignallingLevel::VirtualCoupling);
+		}
+	}
+	if (virtualCoupling && canFollowLeader(LeadingTrainInFollowingMode))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.type == AuthorityKind::TrainEnd && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)
 				for (int block = 0; block < route.N_Block_Sections; ++block)
 					if (route.sequence_of_block_sections[block].ID == authority.BSID)
 						return;
-	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode << ", which is no longer available to follow on this route\n";
+	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode
+							<< (virtualCoupling ? ", which is no longer available to follow on this route\n" : ", because it has left level 4\n");
 	run_->vcMsgTimestep.push_back(time_seconds);
 	run_->vcMsgTrain.push_back(trainDescription);
 	run_->vcMsgText.push_back("Decoupled");

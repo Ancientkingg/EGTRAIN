@@ -59,6 +59,7 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "VirtualCouplingInvariants.h"
 #ifdef signals
 #undef signals
 #endif
@@ -68,6 +69,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -313,6 +315,8 @@ struct CaseSpec {
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
 	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
 	double followerDecelerationMs2 = 0.0;
+	// When below 1, the tractive effort of F2 is this share of that of the unit of the fixture.
+	double followerTractionShare = 1.0;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -740,6 +744,47 @@ std::vector<CaseSpec> buildCaseTable() {
 			spec.couplingLines = true;
 			cases.push_back(spec);
 		}
+	// The pair of the vc-* cases, F1 at 72 km/h and F2 coupled behind it, without B stops, meets a disruption ahead, which ends
+	// while the pair stands or runs: a track closure of 5-B0 from 420 s to 600 s, or a speed restriction of 40 km/h on 5-B0 from 420 s
+	// to 650 s. Or it runs through a single-track restriction from 5-B0 to 6-B0, protected by 4-B0 and 7-B0, which F1 holds and which
+	// does not hold F2 (#1546). Level 3 is the control.
+	for (const char* const disruption : {"track-closure", "speed-restriction", "single-track"})
+		for (int level = 3; level <= 4; ++level) {
+			const bool singleTrack = std::string(disruption) == "single-track";
+			CaseSpec spec{"vc-" + std::string(disruption) + "-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, "", singleTrack};
+			if (singleTrack)
+				spec.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
+			spec.leaderKmh = 72.0;
+			spec.passB = true;
+			spec.couplingLines = true;
+			cases.push_back(spec);
+		}
+	// The pair of vc-breakdown-hold with F2 at half the tractive effort: it couples later, falls behind F1 when both start again, and
+	// couples again when it has caught up.
+	CaseSpec weakFollower{"vc-weak-follower-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	weakFollower.leaderKmh = 72.0;
+	weakFollower.passB = true;
+	weakFollower.couplingLines = true;
+	weakFollower.followerTractionShare = 0.5;
+	cases.push_back(weakFollower);
+	// The pair of the vc-* cases runs from level 4 into level 3 at B. F2 is decoupled when its head has passed B, and keeps its
+	// braking distance to F1 from there.
+	CaseSpec intoLevel3{"vc-border-4-3", "baseline", {"F1", "F2"}, 4, ""};
+	intoLevel3.borderKm = kBorderKm;
+	intoLevel3.secondLevel = 3;
+	intoLevel3.leaderKmh = 72.0;
+	intoLevel3.passB = true;
+	intoLevel3.couplingLines = true;
+	cases.push_back(intoLevel3);
+	// The coupled pair of vc-service-dwell-level-4 at the end of a run at B: a breakdown of F1 from 420 s to 700 s ends its run at its
+	// next station, B (#1494), or a measure cancels F2, which does not call at B in the other cases, from B at 420 s (#1474).
+	for (const char* const name : {"vc-breakdown-end-at-b-level-4", "vc-follower-ends-at-b-level-4"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = std::string(name) == "vc-breakdown-end-at-b-level-4";
+		cases.push_back(spec);
+	}
 	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
 	// there until 700 s, when it leaves the network, and F2 waits behind it until then.
 	cases.push_back({"breakdown-end-at-b-level-0", "baseline", {"F1", "F2"}, 0, ""});
@@ -1360,9 +1405,9 @@ std::string missedConnections(const SimulationRun& run) {
 }
 
 // At level 4 a follower that is coupled when the first incident starts is coupled again at some time after the last incident
-// has ended, before its leader leaves it at the end of the run.
+// has ended, before its leader leaves it at the end of the run. A case in which the leader ends its run at B has no leader then.
 std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const SimulationRun& run, const std::vector<SceneIncident>& incidents) {
-	if (!spec.couplingLines || spec.level != 4 || incidents.empty())
+	if (!spec.couplingLines || spec.level != 4 || incidents.empty() || spec.serviceLifecycle)
 		return {};
 	double firstStart = std::numeric_limits<double>::infinity();
 	double lastEnd = 0.0;
@@ -2872,6 +2917,34 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.name.find("vc-signal-failure-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"fail-5", IncidentType::SignalFailure, "5-B0", 420.0, 600.0});
+	if (spec.name.find("vc-track-closure-") == 0 || spec.name.find("vc-speed-restriction-") == 0) {
+		SceneIncident disruption;
+		disruption.id = "disrupt-5";
+		disruption.type = spec.name.find("vc-track-closure-") == 0 ? IncidentType::TrackClosure : IncidentType::SpeedRestriction;
+		disruption.sections = {"5-B0"};
+		disruption.startSeconds = 420.0;
+		disruption.endSeconds = disruption.type == IncidentType::TrackClosure ? 600.0 : 650.0;
+		disruption.hasEndSeconds = true;
+		if (disruption.type == IncidentType::SpeedRestriction)
+			disruption.maxSpeedKmh = 40.0;
+		loaded.scene.scenarios[0].incidents.push_back(disruption);
+	}
+	if (spec.name == "vc-weak-follower-level-4")
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
+	if (spec.name == "vc-breakdown-end-at-b-level-4") {
+		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 420.0, 700.0};
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
+	if (spec.name == "vc-follower-ends-at-b-level-4") {
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F1")
+				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
+					return stop.stationId == "B";
+				}),
+					service.stops.end());
+		loaded.scene.scenarios[0].measures.push_back({"end-f2", MeasureType::CancelService, "F2", false, 1, 420.0, "B"});
+	}
 	if (spec.name == "breakdown-end-at-b-level-0") {
 		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 700.0};
 		end.endAtStation = kEndAtNextStation;
@@ -2936,10 +3009,14 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	loaded.scene.settings.safetyMarginKind = spec.safetyMarginKind;
 	loaded.scene.settings.safetyMarginTimeGapSeconds = spec.timeGapSeconds;
 	loaded.scene.settings.safetyMarginDelaySeconds = spec.delaySeconds;
-	if (spec.followerDecelerationMs2 > 0.0) {
+	if (spec.followerDecelerationMs2 > 0.0 || spec.followerTractionShare < 1.0) {
 		SceneTrainUnit unit = loaded.scene.trainUnits.front();
 		unit.id = "followerUnit";
-		unit.physical.max_deceleration_ms2 = spec.followerDecelerationMs2;
+		if (spec.followerDecelerationMs2 > 0.0)
+			unit.physical.max_deceleration_ms2 = spec.followerDecelerationMs2;
+		for (std::array<double, 5>& row : unit.tractionCurve)
+			for (std::size_t coefficient = 2; coefficient < row.size(); ++coefficient)
+				row[coefficient] *= spec.followerTractionShare;
 		loaded.scene.trainUnits.push_back(unit);
 		loaded.scene.compositions.push_back({"followerComposition", {"followerUnit"}});
 		for (SceneService& service : loaded.scene.services)
@@ -3029,8 +3106,14 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	int reservationDirection = 0, movingApproaches = 0;
 	std::vector<double> approachSpeeds;
 	std::string handoverProblem;
+	// The cases with an area at level 3 or 4, or run at level 4 by the override, check the invariants of the moving block levels.
+	const bool movingBlock = isMovingBlockLevel(spec.level) || isMovingBlockLevel(spec.secondLevel)
+		|| spec.signallingLevelOverride == SignallingLevelOverride::Level3To4;
+	VirtualCouplingInvariants movingBlockInvariants;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
+		if (checkInvariants && movingBlock)
+			movingBlockInvariants.check(simulation.run(), recorder.callbacks() - 1);
 		if (!spec.virtualCouplingServices.empty())
 			for (int i = 0; i < simulation.run().numTrains; ++i) {
 				const Train& train = simulation.run().trains[i];
@@ -3389,6 +3472,11 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		}
 		if (!misplacedSwitchLock.empty())
 			outcome.invariantFailures.push_back(misplacedSwitchLock);
+		if (movingBlock && spec.knownWrong.empty()) {
+			movingBlockInvariants.finish(simulation.run());
+			outcome.invariantFailures.insert(outcome.invariantFailures.end(), movingBlockInvariants.problems().begin(),
+				movingBlockInvariants.problems().end());
+		}
 		if (spec.serviceLifecycle) {
 			if (!coupledBeforeDwell)
 				outcome.invariantFailures.push_back("F2 does not couple to moving F1 before its service dwell");
@@ -3401,7 +3489,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			if (followsExitedAt >= 0)
 				outcome.invariantFailures.push_back("F2 follows OutOfSimulation F1 at t=" + std::to_string(followsExitedAt));
 			bool followerFinished = false, leaderFinished = false;
-			const bool endsAtB = spec.name == "vc-end-at-b-level-4";
+			const bool endsAtB = spec.name == "vc-end-at-b-level-4" || spec.name == "vc-breakdown-end-at-b-level-4";
 			for (const TimetableResultRow& row : rows) {
 				if (row.trainId == "F2-1" && row.stationId == "C" && row.simulatedArrivalSeconds.available)
 					followerFinished = true;
@@ -3466,6 +3554,7 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ (spec.safetyMarginKind == "time_gap" ? " time_gap=" + formatReal(spec.timeGapSeconds) : std::string())
 		+ (spec.safetyMarginKind == "relative_braking" ? " delay=" + formatReal(spec.delaySeconds) : std::string())
 		+ (spec.followerDecelerationMs2 > 0.0 ? " f2_deceleration=" + formatReal(spec.followerDecelerationMs2) : std::string())
+		+ (spec.followerTractionShare < 1.0 ? " f2_traction=" + formatReal(spec.followerTractionShare) : std::string())
 		+ " horizon=" + std::to_string(horizon);
 }
 
