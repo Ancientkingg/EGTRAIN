@@ -689,9 +689,49 @@ not in the selected occurrences runs on its own. Passengers can board a
 successor at its first stop (`haltsAtStop`). The two stops must be on the same
 platform (`scene.native.connection.platform`); a successor that stands on other
 sections than its predecessor, as after a reversal on a section boundary, gives
-the warning `scene.native.connection.footprint`. The vectors of predecessors
-and successors are where splitting and joining trains will add more trains to
-a handover.
+the warning `scene.native.connection.footprint`.
+
+The builder makes one handover of each component of connections
+(`sceneRollingStockComponents`): a turnaround has one predecessor and one
+successor, a split one predecessor and its parts as successors, front first, and
+a join its arriving trains, front first, and one successor. Its minimum time is
+the longest resolved time of the connections of the component. All trains of a
+split or join run in the same direction (`scene.native.connection.direction`).
+Each rear part of a split starts `Train::startAtStop(stop, behindMetres)` with
+the lengths of the parts ahead of it behind the stop node, and calls there: its
+short call (`Train::shortCallStop`, `shortCallMetres`), which
+`Train::stopRouteMetres` gives in place of the node, the braking computation
+targets as a stop, and `standingTrainStep` serves as the stop. It names the part
+directly ahead of it (`Train::partAhead`) and does not leave its first stop
+while that part stands in its way (`Train::heldBehindPartAhead`, read in
+`serviceStopStep`): at a fixed-block level while the tail of the part ahead is
+on the section of its head, at levels 3 and 4 while that tail is not more than
+`endOfAuthorityMarginM` ahead. The parts of a split enter together, and the
+entry checks and the single-track rules do not count one part against another
+(`Train::takesOverFrom`, `singleTrackHeldOnlyByPredecessors`).
+
+A join closes its trains up at the station. `updateJoinApproaches`, right after
+`applyRollingStockHandovers`, gives each arriving train of a pending join that
+has not stood at its stop yet a short call `kJoinGapM` (2 m) behind the tail of
+the rearmost one that stands there, and names that one its partner
+(`Train::joinPartner`, `joinStandMetres`). From the positions of the step
+before it decides whether the approach is clear (`Train::joinApproachClear`): no
+other train has its body on the sections from the head of the train to the
+partner's tail or on a section connected to them, and no signal failure,
+closure or single-track zone of another train lies there. While it is clear, a
+zero aspect at an arc end before the partner's tail is the approach speed
+`kJoinApproachSpeedMs` (20 km/h) in `arcEndTargetSpeed`, a red signal there does
+not hold the train in `standingTrainStep`, a zero signal speed limit does not
+apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
+`closestEndOfAuthority` and `checkIfMovementAuthorityStillValid`), and from
+`joinCapFromMetres` (the start of the section of the partner's tail at a
+fixed-block level, `endOfAuthorityMarginM` before the stand at levels 3 and 4)
+the train runs at no more than the approach speed. Signal failures, closures,
+single-track authorities and every other train still apply. Once the train can
+no longer stop before `joinCapFromMetres`, the approach stays clear while the
+partner is in the network (`joinApproachLatched`). The handover is due once
+every arriving train has dwelt, and the joined train enters with its head where
+the head of the first train stood.
 
 In each step, right after `applyBreakdownRunEnds` and before the trains move,
 `applyRollingStockHandovers` does the handovers that are due: once each
@@ -723,10 +763,16 @@ one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
 predecessor no longer runs to its stop, a breakdown ends its run at the stop,
 or a successor will not run, as after a cancellation; the predecessor then leaves the
 network at the end of its run and the successor enters on its own, the return
-of a short turn at the stop where it was to be formed. Each run with
-handovers writes `TrainTrajectories/RollingStockHandovers.txt`, and the run
-results and the delay analysis show the train that a train was formed from and
-the delay that its turnaround passed on.
+of a short turn at the stop where it was to be formed. A dissolved split or
+join is dissolved as a whole; a rear part keeps its place behind the part ahead,
+and a joining train keeps its short call. A short turn dissolves the pending
+handovers of the train that turns and of its return. Each run with handovers
+writes `TrainTrajectories/RollingStockHandovers.txt`, one row per successor, and
+the run results and the delay analysis show the trains that a train was formed
+from, the delay that its turnaround, split or join passed on and, for a join,
+the train whose arrival set the ready time (`TrainRunResult::readyAfterTrainId`,
+" (after C-1)"). The train paths of the route diagram draw a dashed handover
+line from each predecessor to each successor, which the export leaves out.
 Connection holding is off by default. With `connection_holding` on, a departing
 train can wait up to `connection_hold_max_s` (default 180 s) for at least
 `connection_hold_min_passengers` transfers from one feeder (default 5).

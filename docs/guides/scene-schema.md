@@ -601,7 +601,13 @@ key out. Each connection has:
 }
 ```
 
-A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. The validator accepts these scene structures, but the native builder still handles individual connections; component-based split and join execution is not yet available.
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
+
+At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once the part ahead of it no longer stands in its way: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than the safety margin ahead.
+
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure or single-track zone of another train lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or the safety margin before its stand at levels 3 and 4, it runs at no more than 20 km/h. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+
+A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
 
 The train stands on its platform from its arrival as `from_service` to its
 departure as `to_service`, so the platform sections are never free in between.
@@ -632,8 +638,9 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
 | `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
-| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop |
-| `scene.native.connection.footprint` | warning when a run starts | the leaving train stands on other sections than the arriving one, and the sections that it does not cover are freed at the handover |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a rear part of a split or of a joined train does not reach far enough back for it to stand there |
+| `scene.native.connection.direction` | error when a run starts | the trains of a split or join do not all run in the same direction |
+| `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
 
 Legacy export skips connections with the warning `scene.export.compatibility`.
 

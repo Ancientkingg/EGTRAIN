@@ -78,6 +78,16 @@ before or inside the zone, or a breakdown. Such a train leaves as soon as the
 cause is gone, so it still needs the zone. If it gave up its reservation, trains
 that asked later could take its turn.
 
+The trains of a rolling stock handover count as one train
+(`singleTrackHeldOnlyByPredecessors`): a train formed at a station in a zone
+takes the place of the trains that it is formed from, and the parts of a split
+do not keep each other out. The trains of a join run in the same direction, so
+they hold a zone together. The join approach, which lets a train close up to the
+train that it joins, never overrides a single-track authority, a closed way out,
+a zone held the other way or a reservation of another train: while one of these
+lies between the two trains, the approach is not clear and the train waits as
+any other.
+
 ## Ways out
 
 A train that enters a zone has to leave it on the other side. The track right
