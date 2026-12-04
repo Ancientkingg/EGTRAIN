@@ -702,6 +702,11 @@ egtrain_add_test(test_editor_measure
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
+egtrain_add_test(test_editor_connection
+	SOURCES ${SRC_DIR}/tests/test_editor_connection.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_cancelservicedialog
 	SOURCES ${SRC_DIR}/tests/test_cancelservicedialog.cpp
 	LIBS egtrain_widgets Qt::Core Qt::Gui Qt::Widgets

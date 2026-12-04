@@ -9,6 +9,7 @@
 #include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/SceneDocument.h"
+#include "editors/ServiceConnectionPanel.h"
 #include "editors/ServicePanel.h"
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitPanel.h"
@@ -226,17 +227,24 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_compositionPanel, &CompositionPanel::tractionPlotRequested, m_window, plotUnitTraction);
 
 	// service editor: dockable panel for the service-level fields, with the timetable (stops)
-	// of the selected service below them. Tabbed alongside Compositions.
+	// of the selected service below them, and a tab with the rolling stock connections between
+	// the services. Tabbed alongside Compositions.
 	m_serviceDock = new QDockWidget("Services", m_window);
 	m_serviceDock->setObjectName("serviceDock");
 	m_serviceDock->setProperty("manualSection", QStringLiteral("services-editor"));
-	m_servicePanel = new ServicePanel(m_serviceDock);
+	QTabWidget* serviceEditorTabs = new QTabWidget(m_serviceDock);
+	serviceEditorTabs->setObjectName("serviceEditorTabs");
+	m_servicePanel = new ServicePanel(serviceEditorTabs);
 
 	m_timetableStopsPanel = new TimetableStopsPanel(m_servicePanel);
 	m_timetableStopsPanel->setProperty("manualSection", QStringLiteral("timetable-editor"));
 	m_servicePanel->setTimetableWidget(m_timetableStopsPanel);
+	serviceEditorTabs->addTab(m_servicePanel, "Services");
+	m_serviceConnectionPanel = new ServiceConnectionPanel(serviceEditorTabs);
+	serviceEditorTabs->addTab(m_serviceConnectionPanel, "Connections");
+	serviceEditorTabs->setMinimumSize(0, 0);
 
-	m_serviceDock->setWidget(m_servicePanel);
+	m_serviceDock->setWidget(serviceEditorTabs);
 	m_window->addDockWidget(Qt::RightDockWidgetArea, m_serviceDock);
 	m_serviceDock->hide();
 	m_window->tabifyDockWidget(m_compositionDock, m_serviceDock);
@@ -437,9 +445,12 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_servicePanel, &ServicePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_servicePanel->setDocument(m_document);
 	m_timetableStopsPanel->setDocument(m_document);
+	m_serviceConnectionPanel->setPrompts(prompts);
+	m_serviceConnectionPanel->setDocument(m_document);
+	QObject::connect(m_serviceConnectionPanel, &ServiceConnectionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_serviceDock->widget()->setEnabled(false);
 	m_panels = {m_caseSettingsPanel, m_trainUnitPanel, m_infrastructurePanel, m_passengerPanel, m_demandPanel, m_compositionPanel,
-		m_servicePanel, m_timetableStopsPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
+		m_servicePanel, m_timetableStopsPanel, m_serviceConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,
 			[this](const QString& text, int timeoutMs) { m_window->statusBar()->showMessage(text, timeoutMs); });
