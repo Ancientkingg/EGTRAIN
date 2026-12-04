@@ -1481,7 +1481,7 @@ void TestSceneWriter::writesBreakdownEndAtStationWithSchemaTwo() {
 
 // A scenario saved on its own holds only scenario data, reads back, and is replaced by the next save.
 // The minimum dwell of a station is written with its reason and exceptions as schema 3, so that releases that read only schema 1
-// or 2 refuse the case instead of dropping it. It reads back and saves to the same bytes; without it the keys are left out and
+// or 2 refuse the case instead of dropping it; a minimum of 0 does not raise it. It reads back and saves to the same bytes; without it the keys are left out and
 // the case is schema 1 again.
 void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 	TempDir temp;
@@ -1515,6 +1515,11 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
 	QVERIFY2(sameDirectoryBytes(first, second, "station minimum dwell"), "the second save equals the first byte for byte");
 
+	loaded.stations[1].minimumDwellSeconds = 0;
+	const fs::path zero = temp.path / "zero";
+	QVERIFY2(saveScene(loaded, zero.string()).success(), "the case saves with a minimum dwell of 0");
+	QVERIFY2(readJsonFile(zero / "scene.json")["schema_version"] == kOldestCurrentSceneSchemaVersion,
+		"a minimum dwell of 0 changes no run, so it does not raise the schema");
 	loaded.stations[1].hasMinimumDwell = false;
 	loaded.stations[1].minimumDwellReason.clear();
 	loaded.stations[1].minimumDwellExceptServices.clear();

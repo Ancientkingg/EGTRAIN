@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0 ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -226,8 +226,8 @@ stop stands there for the longer dwell before its planned departure. Dwell
 control never shortens a call below the minimum. Renaming a service in the editor rewrites the exceptions,
 and a service that a station lists cannot be deleted. The legacy export writes
 the longer dwell in the timetable of each stop, since the original program has
-no minimum dwell of a station. A station with `minimum_dwell_seconds` makes the
-case schema version 3 ([Versions](#versions)).
+no minimum dwell of a station. A station with `minimum_dwell_seconds` above 0 makes
+the case schema version 3; a minimum of 0 changes no run and leaves the version as it is ([Versions](#versions)).
 
 ## `signalling.json`
 
@@ -1037,12 +1037,12 @@ The `name` of a passenger came after release 1.2.0 and is part of schema version
 without passenger names, and leave the key out when they save the case, so
 the names set in a case are lost when an older release saves it.
 
-A case with a station that has `minimum_dwell_seconds` is written as schema
+A case with a station that has `minimum_dwell_seconds` above 0 is written as schema
 version 3, and every other case as before. Releases up to 1.2.0 read version
 1 or 2 and would run such a case without the minimum and drop it on save, so
 they refuse it as a newer case. A station with only `minimum_dwell_reason` or
-`minimum_dwell_except_services` keeps the version of the case: without the
-minimum the two keys change nothing.
+`minimum_dwell_except_services`, or with a minimum of 0, keeps the version of
+the case: without a minimum above 0 the keys change nothing.
 
 ## Case files
 

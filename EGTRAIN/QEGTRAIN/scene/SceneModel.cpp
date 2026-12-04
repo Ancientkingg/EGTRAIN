@@ -516,7 +516,7 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
-	if (std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) { return station.hasMinimumDwell; }))
+	if (std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) { return station.hasMinimumDwell && station.minimumDwellSeconds > 0; }))
 		return kCurrentSceneSchemaVersion;
 	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
 		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {

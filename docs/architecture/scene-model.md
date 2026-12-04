@@ -488,7 +488,7 @@ bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
 From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
 that ends the run of a train at a station (`end_at_station`), is written as
 `schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
-has `minimum_dwell_seconds` is written as `schema_version` 3, whatever else it
+has `minimum_dwell_seconds` above 0 is written as `schema_version` 3, whatever else it
 holds. Every other case is still written as `schema_version` 1. The loader
 reads 1 to 3 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
 layout, not in number. The format has grown only by optional keys and optional
