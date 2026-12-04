@@ -110,9 +110,10 @@ bool hasError(const std::vector<SceneDiagnostic>& diagnostics, const std::string
 	});
 }
 
-// The service with id in scene.
-SceneService& serviceOf(SceneModel& scene, const std::string& id) {
-	return *std::find_if(scene.services.begin(), scene.services.end(), [&id](const SceneService& service) { return service.id == id; });
+// The service with id in scene. The id is a C string so that a call with a literal does not return a reference next to a
+// temporary string.
+SceneService& serviceOf(SceneModel& scene, const char* id) {
+	return *std::find_if(scene.services.begin(), scene.services.end(), [id](const SceneService& service) { return service.id == id; });
 }
 
 // Adds a unit of lengthMetres and the route of the fixture from 6 km on, and lets the trains of the split or join at B that do not
@@ -130,7 +131,7 @@ void shortenRoutes(SceneModel& scene, double lengthMetres, const std::vector<std
 	route.blocks = {"3-B0", "4-B0", "5-B0", "6-B0", "7-B0"};
 	scene.routes.push_back(route);
 	for (const std::string& id : leaving)
-		serviceOf(scene, id).route = route.id;
+		serviceOf(scene, id.c_str()).route = route.id;
 }
 
 // What a checked run (runChecked) found.
@@ -192,18 +193,21 @@ CheckedRun runChecked(const SceneModel& scene, const std::string& scenario = "ba
 	return result;
 }
 
-// The train of the run of service id.
-const Train& trainOf(const std::string& id) {
+// The index of the train of service id in the run; -1 when there is none.
+int indexOf(const char* id) {
 	const SimulationRun& run = simulation.run();
-	const auto found = std::find_if(run.trains.begin(), run.trains.end(), [&id](const Train& train) { return train.serviceId == id; });
-	if (found == run.trains.end())
-		qFatal("no train of service %s", id.c_str());
-	return *found;
+	for (std::size_t index = 0; index < run.trains.size(); ++index)
+		if (run.trains[index].serviceId == id)
+			return static_cast<int>(index);
+	return -1;
 }
 
-// The index of the train of service id in the run.
-int indexOf(const std::string& id) {
-	return static_cast<int>(&trainOf(id) - simulation.run().trains.data());
+// The train of the run of service id, as a C string for the reason of serviceOf.
+const Train& trainOf(const char* id) {
+	const int index = indexOf(id);
+	if (index < 0)
+		qFatal("no train of service %s", id);
+	return simulation.run().trains[static_cast<std::size_t>(std::max(index, 0))];
 }
 
 // The first step in which train has left stop s (Train::StationDepartures holds the step after it); -1 before.

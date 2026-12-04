@@ -1971,7 +1971,9 @@ void TestCompletedRun::connectsTheTrainsOfASplit() {
 	// The export has the samples only.
 	QCOMPARE(routeDiagramCsvRows(data, false, 0).size(), std::size_t(6));
 	// The timetable graph has none.
-	for (const RouteDiagramSeries& series : routeDiagramData(data, true, 0)->series)
+	const std::optional<RouteDiagramData> timetable = routeDiagramData(data, true, 0);
+	QVERIFY(timetable);
+	for (const RouteDiagramSeries& series : timetable->series)
 		QVERIFY(series.kind != RouteDiagramSeries::Kind::Handover);
 }
 
