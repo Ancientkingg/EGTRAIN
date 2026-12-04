@@ -37,8 +37,14 @@ later than in the fixture, with D in place of C. The cases
 `vc-service-dwell-level-4` and `vc-end-at-b-level-4` keep the B stop of `F1`
 and take it out of `F2` only. The `opposing-entry-*` cases add the route
 `routeBA`, from B back to A over `3-B0` to `0-B0`, in the test; `R1` takes it,
-due at 300 s, without its stop at C. The `opposing-junction-*` cases add the
-branch of the `vc-merge-*` cases and run `F1` and `R2` with their B stops.
+due at 300 s, without its stop at C; the `opposing-approach-*` cases are the
+same with `R1` due at 240 s. The `opposing-junction-*` cases add the branch of
+the `vc-merge-*` cases and run `F1` and `R2` with their B stops. The
+`opposing-switch-*` and `opposing-branch-*` cases add the branch too and run
+`F2` on `routeSplit`. In `opposing-switch-*` `R1` is due 200 s later than in
+the fixture. `opposing-branch-*` adds station `E` at 9.55 km on `B1` and the
+route `routeBranchIn`, from D to E over `2-B1`, `1-B1` and `0-B1`; `R2` takes it,
+due at 600 s.
 
 The passenger cases add station `P`, services `Q1` to `Q4` and passengers in the
 test. Transfer cases also add `Platform_4` on B: its numeric label reaches the
@@ -134,7 +140,10 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-service-dwell-level-4` | trains `F1` and `F2`, of which only `F1` calls at B; `F2` couples to `F1` at 316 s and is decoupled at 483 s, when `F1` stops at B. `F2` stands 50 m behind `F1` until `F1` leaves B at 661 s, couples again at 661 s, follows `F1` to C and is decoupled at 1085 s, when `F1` reaches C, its last stop |
 | `vc-end-at-b-level-4` | the same trains with a measure that cancels `F1` from B at 420 s; `F2` is decoupled at 483 s, when `F1` stops at B, stands 50 m behind it and runs on to C alone after `F1` has left the network at 543 s |
 | `opposing-entry-level-3`, `-4` | trains `S1` on `routeAB`, which ends at B, and `R1` on `routeBA`, due at B at 300 s while `S1` is on `3-B0`; `R1` enters at 335 s, after `S1` has left the network at 333 s, and reaches A |
+| `opposing-approach-level-3`, `-4` | the same trains with `R1` due at 240 s, when `S1` runs on `2-B0` at line speed and can no longer stop before `3-B0`; `R1` enters at 335 s, after `S1` has left the network at 333 s, and reaches A |
 | `opposing-junction-level-3`, `-4` | trains `F1` on `route0` and `R2` on `routeMerge`, both calling at B; `F1` stands at B from 331 s to 660 s, and `R2` waits on `B1` 50 m before the switch from 426 s and sets off at 733 s, once `F1` has passed the switch, then calls at B and reaches A |
+| `opposing-switch-level-3`, `-4` | trains `F2` on `routeSplit` and `R1` from C to A, both calling at B; `F2` stands at B from 391 s to 721 s, and `R1` waits on `4-B0` 50 m before the switch from 488 s and sets off at 794 s, once `F2` has passed it, then calls at B and reaches A |
+| `opposing-branch-level-3`, `-4` | trains `F2` on `routeSplit` and `R2` on `routeBranchIn`; `F2` leaves B at 721 s and waits on its switch section 50 m before the switch from 807 s until `R2` has left the network at E at 840 s, then runs on to D |
 | `vc-split-level-3`, `-4` | trains `F1` on `route0` and `F2` on `routeSplit`; at level 4 `F2` stays coupled to `F1` up to the switch and is decoupled at 551 s, the step after the tail of `F1` has passed the switch; `F2` passes it from 552 s, 69 m behind the tail of `F1` at the closest, and runs on to D. At level 3 `F2` stays at least 285 m behind |
 | `vc-merge-level-3`, `-4` | trains `R1` on `route1` and `R2` on `routeMerge`; `R1` passes the switch from 393 s to 399 s and `R2` from 407 s; at level 4 `R2` couples to `R1` behind the switch at 491 s and follows it to A |
 | `track-closure-level-0`, `-4` | trains `F1` and `F2` with a `track_closure` incident closing `4-B0` and `5-B0` from 400 s to 1000 s; both trains are held before the closed stretch and recover after 1000 s with delays recorded |
@@ -437,12 +446,13 @@ train that is coupled when the incident starts must be coupled again at some
 time after it ends. In `vc-service-dwell-level-4` and `vc-end-at-b-level-4` `F2`
 couples to `F1` before B, is never coupled to `F1` while `F1` dwells at a stop or
 after it has left the network, and both trains reach their last stops. In an
-`opposing-entry-*` case `R1` enters only after `S1` has left the network, and
-both trains reach their last stops; in an `opposing-junction-*` case both
-trains reach their last stops, and the stop of `R2` before the switch counts as
-a permitted stop. In the `vc-split-*`, `vc-merge-*` and `opposing-junction-*`
-cases every switch lock lies at the switch, at 9.5 km on `B0` or 9.55 km on
-`B1`. In a `single-track-*` case `S1` and
+`opposing-entry-*` or `opposing-approach-*` case `R1` enters only after `S1`
+has left the network, and both trains reach their last stops; in an
+`opposing-junction-*`, `opposing-switch-*` or `opposing-branch-*` case both
+trains reach their last stops, and the stop of the waiting train 50 m before
+the switch counts as a permitted stop. In the `vc-split-*`, `vc-merge-*`,
+`opposing-junction-*`, `opposing-switch-*` and `opposing-branch-*` cases every switch lock lies at the
+switch, at 9.5 km on `B0` or 9.55 km on `B1`. In a `single-track-*` case `S1` and
 `R1` are never inside the restricted section at the same time. In a stub case
 both trains reach their last stop and are never inside the stub together. The
 terminating running approaches also must all reach their last stop, and every

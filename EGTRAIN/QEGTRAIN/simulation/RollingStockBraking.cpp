@@ -38,28 +38,63 @@ bool mayCouple(const std::vector<std::string>& services, const std::string& serv
 		&& std::binary_search(services.begin(), services.end(), leader.substr(0, separator));
 }
 
-// True when the two sections share track: they are the same section, or one lies over the other (Section::IDConnectedBS).
+// True when the diverging switch sections a and b lie on one block over a common stretch: the part before the switch of a first block
+// (ConnectedSectionIdentity) or the part after the switch of a second block.
+bool switchSectionsOverlap(const Section& a, const Section& b) {
+	ConnectedSectionIdentity first;
+	ConnectedSectionIdentity second;
+	if (!a.withSwitchDiv || !b.withSwitchDiv || !parseConnectedSectionIdentity(a.ID, first) || !parseConnectedSectionIdentity(b.ID, second))
+		return false;
+	return first.firstBlockId == second.firstBlockId || first.secondBlockId == second.secondBlockId
+		|| (first.firstBlockId == second.secondBlockId && second.secondCoordinate < first.firstCoordinate)
+		|| (first.secondBlockId == second.firstBlockId && first.secondCoordinate < second.firstCoordinate);
+}
+
+// True when the two sections share track: they are the same section, one lies over the other (Section::IDConnectedBS), or both are
+// diverging switch sections that overlap on a block (switchSectionsOverlap).
 bool sharesTrack(const Section& a, const Section& b) {
 	const auto lists = [](const Section& over, const std::string& id) {
 		return std::find(over.IDConnectedBS, over.IDConnectedBS + over.N_ConnectedBS, id) != over.IDConnectedBS + over.N_ConnectedBS;
 	};
-	return a.ID == b.ID || lists(a, b.ID) || lists(b, a.ID);
+	return a.ID == b.ID || lists(a, b.ID) || lists(b, a.ID) || switchSectionsOverlap(a, b);
 }
 
 // Route position (m) where a train that runs over section of its route, reversed or not, comes onto the track of other, with which
-// it shares track: the switch on section when only the part of one of them after the switch, in the direction of the train,
-// lies on the other, and otherwise the start of section.
+// it shares track: the switch on section when other lies only on the block that section runs onto after the switch, the switch of
+// other when section is that block of other, and otherwise the start of section.
 double sharedTrackEntry(const Section& section, const Section& other, bool reversed) {
 	ConnectedSectionIdentity identity;
-	if (section.ID != other.ID && section.withSwitchDiv && parseConnectedSectionIdentity(section.ID, identity)
-		&& other.ID == (reversed ? identity.firstBlockId : identity.secondBlockId))
-		return section.XStartSwitch * 1000;
-	if (section.ID != other.ID && other.withSwitchDiv && parseConnectedSectionIdentity(other.ID, identity)
+	if (section.ID != other.ID && section.withSwitchDiv && parseConnectedSectionIdentity(section.ID, identity)) {
+		const std::string& before = reversed ? identity.secondBlockId : identity.firstBlockId;
+		const std::string& after = reversed ? identity.firstBlockId : identity.secondBlockId;
+		ConnectedSectionIdentity otherIdentity;
+		const bool otherAfterOnly = other.withSwitchDiv && parseConnectedSectionIdentity(other.ID, otherIdentity)
+			? otherIdentity.firstBlockId != before && otherIdentity.secondBlockId != before
+			: other.ID == after;
+		if (otherAfterOnly)
+			return section.XStartSwitch * 1000;
+	}
+	if (section.ID != other.ID && !section.withSwitchDiv && other.withSwitchDiv && parseConnectedSectionIdentity(other.ID, identity)
 		&& section.ID == (reversed ? identity.firstBlockId : identity.secondBlockId)) {
 		const double point = (reversed ? identity.firstCoordinate : identity.secondCoordinate) * 1000;
-		return reversed ? section.GeoXBegNode - point + section.start_node.X * 1000 : point;
+		return reversed ? section.GeoXBegNode - point + section.start_node.X * 1000 : section.start_node.X * 1000 + point - section.GeoXBegNode;
 	}
 	return section.start_node.X * 1000;
+}
+
+// The earliest route position (m) at which a train that runs over BS[first] to BS[last] of its route, reversed or not, comes onto
+// track that it shares with a section from ahead to aheadEnd, minus margin (m); infinity when none of them shares track.
+double sharedTrackHold(const Section* BS, int first, int last, bool reversed, const Section* ahead, const Section* aheadEnd, double margin) {
+	for (int block = first; block <= last; ++block) {
+		double entry = std::numeric_limits<double>::infinity();
+		for (const Section* shared = ahead; shared != aheadEnd; ++shared)
+			if (sharesTrack(BS[block], *shared))
+				entry = std::min(entry, sharedTrackEntry(BS[block], *shared, reversed));
+		// A later section starts where this one ends, so its entry cannot come first.
+		if (std::isfinite(entry))
+			return entry - margin;
+	}
+	return std::numeric_limits<double>::infinity();
 }
 
 struct GradientAndCurvature {
@@ -665,10 +700,8 @@ int Train::cachedBrakingSuccessor(int previousInstant, const Arc& arc, double ta
 }
 
 double Train::opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const {
-	const auto other = std::find_if(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
-		return train.trainDescription == authority.TrainInfo.trainDescription;
-	});
-	if (other == run_->trains.end())
+	const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
+	if (!other)
 		return std::numeric_limits<double>::infinity();
 	const Route& way = run_->infra.routes[other->indexOfRoute];
 	const Section* const wayEnd = way.sequence_of_block_sections.data() + way.N_Block_Sections;
@@ -678,16 +711,40 @@ double Train::opposingTrainHold(const MovementAuthority& authority, const Sectio
 	int first = section;
 	while (first > 0 && BS[first - 1].end_node.X * 1000 > S)
 		--first;
+	const double hold = sharedTrackHold(BS, first, section, run_->infra.routes[indexOfRoute].reversed_direction,
+		reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd, run_->settings.endOfAuthorityMarginM);
+	return hold > S ? hold : std::numeric_limits<double>::infinity();
+}
+
+bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
+	if (step <= 0)
+		return false;
 	const bool reversed = run_->infra.routes[indexOfRoute].reversed_direction;
-	for (int block = first; block <= section; ++block) {
-		const Section* const shared = std::find_if(reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd,
-			[&](const Section& ahead) { return sharesTrack(BS[block], ahead); });
-		if (shared != wayEnd) {
-			const double hold = sharedTrackEntry(BS[block], *shared, reversed) - run_->settings.endOfAuthorityMarginM;
-			return hold > S ? hold : std::numeric_limits<double>::infinity();
-		}
+	for (Train& other : run_->trains) {
+		if (&other == this || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
+			|| other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed)
+			continue;
+		const int previous = step - 1;
+		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
+			return true;
+		const double head = other.instant_spatial_position[previous];
+		const double speed = other.instant_train_speed[previous];
+		if (!std::isfinite(head) || !std::isfinite(speed))
+			return true;
+		Route& route = run_->infra.routes[other.indexOfRoute];
+		Section* const sections = route.sequence_of_block_sections.data();
+		int current = 0; // the section of the head of other
+		while (current + 1 < route.N_Block_Sections && sections[current].end_node.X * 1000 <= head)
+			++current;
+		const double hold = sharedTrackHold(sections, current, route.N_Block_Sections - 1, route.reversed_direction, &entry, &entry + 1,
+			run_->settings.endOfAuthorityMarginM);
+		// A train that ends its run before that point does not come onto the track.
+		if (std::isfinite(hold) && other.runEndRouteMetres() > hold
+			&& other.mayPassStopPoint(head, speed, hold, sections, route.N_Block_Sections))
+			return true;
 	}
-	return std::numeric_limits<double>::infinity();
+	return false;
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V) {

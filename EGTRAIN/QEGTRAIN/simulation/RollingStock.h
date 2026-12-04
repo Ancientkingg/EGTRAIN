@@ -585,6 +585,11 @@ public:
 	/// fixed-block level, or behind its tail at levels 3 and 4. A train that stands right at that point counts, as it can leave.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
+	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
+	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
+	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered.
+	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
+
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where
 	/// it enters (entrySection) allows it. Where that section has a level, the entering train occupies it at once. The rules are
 	/// under "Route entry" in docs/guides/signalling-levels.md.

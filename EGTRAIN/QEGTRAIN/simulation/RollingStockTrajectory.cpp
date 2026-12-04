@@ -95,6 +95,9 @@ void Train::checkEntrance(int i, Section* BS) {
 				}
 			}
 		}
+		// Nor while a train of the other direction can no longer stop before the track of the entry section.
+		if (!IsRouteStartingPointOccupied && i >= departure_time)
+			IsRouteStartingPointOccupied = entryMeetsOpposingTrain(i, entry);
 		if ((i >= departure_time) && (IsRouteStartingPointOccupied == 0)) {
 			counter2++;
 			if (counter2 == 1)
@@ -281,11 +284,10 @@ bool Train::leaderTailAhead(double authorityPosition, double head) const {
 }
 
 bool Train::canFollowLeader(const std::string& leader) const {
-	return std::none_of(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
-		return train.trainDescription == leader
-			&& (!train.CanEnter || train.OutOfSimulation || train.StoppedForServiceStop
-				|| (train.numStations > 0 && train.Stations[train.numStations - 1].StepStopped > 0));
-	});
+	const Train* const train = run_->trainNamed(leader);
+	return !train
+		|| (train->CanEnter && !train->OutOfSimulation && !train->StoppedForServiceStop
+			&& (train->numStations == 0 || train->Stations[train->numStations - 1].StepStopped == 0));
 }
 
 const MovementAuthority* Train::currentFollowingAuthority(double head, double& leaderHead) const {

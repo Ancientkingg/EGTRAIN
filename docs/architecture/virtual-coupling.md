@@ -57,16 +57,23 @@ Two rules keep that from happening where one of them can wait.
 - A train does not enter while a train of the other direction reports an end
   anywhere on the first section of its route, not only at its entry point
   (`checkEntrance`). A train that turns at a terminal track therefore waits
-  until the arriving train has left the network there.
+  until the arriving train has left the network there. Nor does it enter while
+  a train of the other direction that will run onto the track of that section
+  can no longer stop the safety margin before it, where the second rule would
+  hold it (`entryMeetsOpposingTrain`). The check uses the position and speed of
+  that train in the step before, as the other entry checks do.
 - A train that meets an end of a train of the other direction waits the safety
   margin before the first section, from its own on, that shares track with a
   section that the other train still has to run over (`opposingTrainHold`). Two
-  sections share track when they are the same section or one lies over the
-  other (`Section::IDConnectedBS`). When only the part after a diverging switch
-  is shared, the train waits the margin before the switch instead of before the
-  start of the section. Standing there, it reports no end on the track that the
-  other train needs, so that train can leave it. When that point is not ahead of
-  the train, the end itself stays the target.
+  sections share track when they are the same section, one lies over the other
+  (`Section::IDConnectedBS`), or both are diverging switch sections that lie
+  over one stretch of a block. When only the part after a diverging switch is
+  shared, the train waits the margin before the switch instead of before the
+  start of the section; when the section shares track with several sections of
+  the other train, the earliest of these points counts. Standing there, it
+  reports no end on the track that the other train needs, so that train can
+  leave it. When that point is not ahead of the train, the end itself stays the
+  target.
 
 The second rule holds an arriving train on its own branch of a crossover or
 junction while a departing train still has to cross the shared track. It does
@@ -163,4 +170,6 @@ plain block are not passed on to a second switch section that shares the same
 block. Two trains on two switch sections that leave the same block at different
 switches, for example one on `@4-B0@-8.5/@0-B2@-8.55` at 8.3 km and one on
 `@4-B0@-9.5/@0-B1@-9.55` at 8.0 km, do not see each other on that block. No
-characterization case has such a layout.
+characterization case has such a layout. `opposingTrainHold` treats two such
+sections as sharing track, but it only acts on ends that a train sees, so it
+does not close this gap.

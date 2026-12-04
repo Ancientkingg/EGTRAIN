@@ -255,6 +255,12 @@ struct CaseSpec {
 	bool opposingEntry = false;
 	// With merge, R2 comes from the branch to B while F1 calls at B and runs on to C over the track between B and the switch.
 	bool opposingJunction = false;
+	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the switch to D, and R1, due 200 s later than in the fixture,
+	// from C to A: R1 waits on B0 before the switch while F2 still has to run over it.
+	bool opposingSwitch = false;
+	// Adds the branch of addBranch, station E at 9.55 km on B1 and the route routeBranchIn from D to E over the plain blocks of B1.
+	// F2 runs on routeSplit and R2, due at 600 s, on routeBranchIn: F2 waits on B0 before the switch until R2 has left the network.
+	bool opposingBranch = false;
 	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the diverging switch to D, behind F1, which stays on the
 	// line to C.
 	bool split = false;
@@ -620,6 +626,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.departureEntry = 300.0;
 		cases.push_back(spec);
 	}
+	// R1 is due at B when S1, on 2-B0, can no longer stop before 3-B0: it enters after S1 has left the network at B.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-approach-level-" + std::to_string(level), "baseline", {"S1", "R1"}, level, ""};
+		spec.opposingEntry = true;
+		spec.departureEntry = 240.0;
+		cases.push_back(spec);
+	}
 	// R2 comes from D towards B while F1 stands at B, on the track from B to the switch that R2 runs over: R2 waits on the branch
 	// until F1 has passed the switch.
 	for (int level = 3; level <= 4; ++level) {
@@ -628,6 +641,17 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.opposingJunction = true;
 		cases.push_back(spec);
 	}
+	// Two holds of the train that comes towards a switch: R1 on the plain block before the switch, and F2 on the switch section, of
+	// which R2 runs over the branch part.
+	for (const char* const holding : {"switch", "branch"})
+		for (int level = 3; level <= 4; ++level) {
+			const bool onBlock = std::string(holding) == "switch";
+			CaseSpec spec{"opposing-" + std::string(holding) + "-level-" + std::to_string(level), "baseline",
+				{"F2", onBlock ? "R1" : "R2"}, level, ""};
+			spec.opposingSwitch = onBlock;
+			spec.opposingBranch = !onBlock;
+			cases.push_back(spec);
+		}
 	// The junction of addBranch. F2 couples to F1, which runs at 72 km/h, before their routes split at the diverging switch; R2
 	// comes from the branch behind R1, which runs at 72 km/h, and couples to it after the switch. Level 3 is the control.
 	for (const char* junction : {"split", "merge"})
@@ -1370,9 +1394,14 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			}
 			// A breakdown stops a train wherever its braking ends.
 			const bool brokenDown = Incident_Holds_Train(simulation.run(), track.name, stop.first);
-			// R2 waits for F1 the safety margin before the switch, on the branch.
-			const bool junctionHold = spec.opposingJunction
-				&& std::abs(stop.position - ((kFixtureLengthKm - kBranchKm) * 1000 - simulation.run().settings.endOfAuthorityMarginM)) < kStopTolerance;
+			// The train that waits for the other at the switch stands the safety margin before it: R2 on the branch, R1 on B0 and F2 on
+			// its switch section.
+			const double margin = simulation.run().settings.endOfAuthorityMarginM;
+			const double hold = spec.opposingJunction ? (kFixtureLengthKm - kBranchKm) * 1000 - margin
+				: spec.opposingSwitch				  ? (kFixtureLengthKm - kSwitchKm) * 1000 - margin
+				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
+													  : -1.0;
+			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
 			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));
@@ -1413,7 +1442,8 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				}
 			}
 	}
-	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || spec.opposingEntry || spec.opposingJunction
+	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
+			|| spec.opposingBranch
 			|| (spec.runningConflict && !spec.runningThrough))
 		&& !waived)
 		for (const TrainTrack& track : tracks) {
@@ -2174,6 +2204,50 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			}
 		}
 	}
+	if (spec.opposingSwitch || spec.opposingBranch) {
+		addBranch(loaded.scene);
+		const auto shift = [](SceneService& service, double entry) {
+			const double offset = entry - service.entryTimeSeconds;
+			service.entryTimeSeconds = entry;
+			for (SceneStop& stop : service.stops) {
+				if (stop.hasPlannedArrival)
+					stop.plannedArrivalSeconds += offset;
+				if (stop.hasPlannedDeparture)
+					stop.plannedDepartureSeconds += offset;
+			}
+		};
+		const auto rename = [](SceneStop& stop, const std::string& station, const std::string& platform) {
+			stop.stationId = station;
+			stop.platformId = platform;
+		};
+		if (spec.opposingBranch) {
+			SceneStation e;
+			e.id = e.name = "E";
+			e.hasPosition = true;
+			e.positionKm = kBranchKm;
+			e.platforms = {{"E.platform.1", {"B1.node.2"}}};
+			loaded.scene.stations.push_back(e);
+			SceneRoute in;
+			in.id = "routeBranchIn";
+			in.blocks = {"2-B1", "1-B1", "0-B1"};
+			loaded.scene.routes.push_back(in);
+		}
+		for (SceneService& service : loaded.scene.services) {
+			if (service.id == "F2") {
+				service.route = "routeSplit";
+				rename(service.stops.back(), "D", "D.platform.1");
+			}
+			if (spec.opposingSwitch && service.id == "R1")
+				shift(service, service.entryTimeSeconds + 200.0);
+			if (spec.opposingBranch && service.id == "R2") {
+				service.route = "routeBranchIn";
+				service.stops = {service.stops.front(), service.stops.back()};
+				rename(service.stops.front(), "D", "D.platform.1");
+				rename(service.stops.back(), "E", "E.platform.1");
+				shift(service, 600.0);
+			}
+		}
+	}
 	if (spec.passB)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "F2" || service.id == "R1" || service.id == "R2")
@@ -2577,7 +2651,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
 		// A train that runs over the diverging switch locks it at the switch, on both blocks.
-		if (spec.split || spec.merge)
+		if (spec.split || spec.merge || spec.opposingSwitch || spec.opposingBranch)
 			for (const MovementAuthority& authority : simulation.run().etcsMa)
 				if (authority.type == AuthorityKind::DivergingSwitchOccupied && misplacedSwitchLock.empty()
 					&& std::abs(authority.AbsPosEoA - kSwitchKm * 1000) > 0.001 && std::abs(authority.AbsPosEoA - kBranchKm * 1000) > 0.001)

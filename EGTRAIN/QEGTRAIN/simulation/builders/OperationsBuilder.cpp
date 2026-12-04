@@ -1588,6 +1588,9 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	initial_variables = stagedParameters;
 	run.trains = std::move(storage);
 	run.numTrains = static_cast<int>(trains.size());
+	run.trainIndex.clear();
+	for (std::size_t index = 0; index < run.trains.size(); ++index)
+		run.trainIndex.emplace(run.trains[index].trainDescription, static_cast<int>(index));
 	run.platforms = std::move(stagedPlatforms);
 	run.numPlatforms = static_cast<int>(run.platforms.size());
 	run.passengers = std::move(stagedPassengers);

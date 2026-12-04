@@ -2,6 +2,8 @@
 #include "simulation/RollingStock.h"
 #include "simulation/Simulation.h"
 
+#include <algorithm>
+
 using namespace std;
 
 void RunInfrastructure::reset() {
@@ -79,10 +81,20 @@ void SimulationRun::reset() {
 	finalStation = DelayStats();
 	std::vector<Train>().swap(trains);
 	numTrains = 0;
+	trainIndex.clear();
 	numberGenerator = NumberGenerator(kDefaultRandomSeed);
 	signallingDelay = 0;
 	compTimeEgtrain = 0;
 	compTimeRoma = 0;
+}
+
+const Train* SimulationRun::trainNamed(const std::string& description) const {
+	const auto indexed = trainIndex.find(description);
+	if (indexed != trainIndex.end() && indexed->second >= 0 && static_cast<std::size_t>(indexed->second) < trains.size()
+		&& trains[static_cast<std::size_t>(indexed->second)].trainDescription == description)
+		return &trains[static_cast<std::size_t>(indexed->second)];
+	const auto found = std::find_if(trains.begin(), trains.end(), [&](const Train& train) { return train.trainDescription == description; });
+	return found == trains.end() ? nullptr : &*found;
 }
 
 void SimulationRun::resetInfrastructure() {
