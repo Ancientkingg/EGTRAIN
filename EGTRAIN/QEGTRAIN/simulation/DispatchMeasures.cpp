@@ -154,9 +154,11 @@ std::string shortTurnRefusalText(const std::string& code) {
 namespace {
 // True when train is formed from returning through a chain of pending handovers, so that returning would wait for itself.
 bool isFormedFrom(const SimulationRun& run, const Train& train, const Train& returning) {
-	for (const Train* formed = &train; isPendingHandover(run, formed->formedIn);) {
-		formed = &run.trains[static_cast<std::size_t>(run.handovers[static_cast<std::size_t>(formed->formedIn)].predecessors.front())];
-		if (formed == &returning)
+	if (!isPendingHandover(run, train.formedIn))
+		return false;
+	for (const int index : run.handovers[static_cast<std::size_t>(train.formedIn)].predecessors) {
+		const Train& predecessor = run.trains[static_cast<std::size_t>(index)];
+		if (&predecessor == &returning || isFormedFrom(run, predecessor, returning))
 			return true;
 	}
 	return false;

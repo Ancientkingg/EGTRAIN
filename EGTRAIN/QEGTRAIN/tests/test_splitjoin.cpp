@@ -7,6 +7,7 @@
 #include "characterization/SplitJoinScene.h"
 #include "characterization/VirtualCouplingInvariants.h"
 #include "simulation/InitialParameters.h"
+#include "simulation/PassengerJourneys.h"
 #include "util/TimeFormat.h"
 #include "scene/SceneModel.h"
 #include "simulation/RollingStock.h"
@@ -70,6 +71,27 @@ std::string unfinishedTrains(const std::vector<std::string>& cancelled) {
 	return unfinished;
 }
 
+// Adds to the scenario of scene a measure that short turns service at B at seconds, where it continues as returning.
+void shortTurnAtB(SceneModel& scene, const std::string& service, const std::string& returning, double seconds) {
+	SceneMeasure measure;
+	measure.id = "turn-" + service;
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = service;
+	measure.timeSeconds = seconds;
+	measure.fromStationId = "B";
+	measure.hasOccurrence = true;
+	measure.returnServiceId = returning;
+	scene.scenarios.front().measures.push_back(measure);
+}
+
+// Adds a route from B to A, routeBA.
+void addRouteBA(SceneModel& scene) {
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+}
+
 // The diagnostics of building the run of scene, infrastructure first.
 std::vector<SceneDiagnostic> build(const SceneModel& scene) {
 	std::ostringstream sink;
@@ -118,8 +140,8 @@ struct CheckedRun {
 	std::map<std::string, std::vector<std::string>> holdTexts; ///< Each different hold text of each train, in the order they appeared.
 };
 
-// Runs scene with scenario to its end, checking the invariants in every step.
-CheckedRun runChecked(const SceneModel& scene, const std::string& scenario = "baseline") {
+// Runs scene with scenario to its end, checking the invariants in every step, and calls each, when given, after every step.
+CheckedRun runChecked(const SceneModel& scene, const std::string& scenario = "baseline", const std::function<void(int)>& each = {}) {
 	CheckedRun result;
 	QTemporaryDir output;
 	initial_variables.GUI = 0;
@@ -141,6 +163,8 @@ CheckedRun runChecked(const SceneModel& scene, const std::string& scenario = "ba
 			if (!snapshot)
 				return;
 			invariants.check(simulation.run(), snapshot->timestep);
+			if (each)
+				each(snapshot->timestep);
 			for (const Train& train : simulation.run().trains) {
 				const std::string text = rollingStockHoldText(simulation.run(), train, snapshot->timestep);
 				std::vector<std::string>& texts = result.holdTexts[train.trainDescription];
@@ -222,6 +246,9 @@ private slots:
 	void joinsAtTheStation();
 	/// A late JC makes JD late by the delay that the slack of JD does not take up.
 	void lateTrainDelaysTheJoinedTrain();
+	/// While the join is pending, a passenger's view of JD has it leave the join time after the latest predicted arrival of JB and
+	/// JC, not of JB alone.
+	void joinedTrainIsPredictedFromTheLatestTrain();
 	/// A third train that stands between JC and JB, here broken down until after the run, keeps the join approach of JC closed: JC stops
 	/// behind it as behind any train.
 	void thirdTrainKeepsTheApproachClosed_data();
@@ -235,6 +262,11 @@ private slots:
 	/// JB; past the call-on point it finishes its approach while JB is there.
 	void dissolvedJoinLetsEveryTrainRunAlone_data();
 	void dissolvedJoinLetsEveryTrainRunAlone();
+	/// Cancellations, breakdowns and short turns of a train of a split or join: one that breaks the split or join dissolves it as
+	/// a whole, and every train then runs on its own, held only by other trains, with no overlap and nobody standing for ever. A
+	/// plain breakdown of a train that stands for the split or join only delays it.
+	void measuresKeepEveryTrainSafe_data();
+	void measuresKeepEveryTrainSafe();
 };
 
 void TestSplitJoin::refusesTrainsOfDifferentDirections() {
@@ -411,6 +443,20 @@ void TestSplitJoin::lateTrainDelaysTheJoinedTrain() {
 	QCOMPARE(checked.holdTexts.at("JD-1"), (std::vector<std::string>{"Joined from JB-1, JC-1, ready at " + readyText}));
 }
 
+void TestSplitJoin::joinedTrainIsPredictedFromTheLatestTrain() {
+	// JC breaks down from 500 s to 1100 s and is still on its way to B at 1300 s, after its planned arrival at 1080 s.
+	double predicted = -1.0;
+	const CheckedRun checked = runChecked(splitJoinScene("join-late", 0), "baseline", [&predicted](int step) {
+		if (step == 1300)
+			predicted = liveTrainProgress(simulation.run(), trainOf("JD"), 0, step).delay;
+	});
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const Train& closing = trainOf("JC");
+	QVERIFY(closing.StationArrivals[1] > 1300.0);
+	// JC is at least 1300 - 1080 s late, so JD at least that plus the join time after 1080 s minus its plan of 1500 s.
+	QVERIFY2(predicted >= 1300.0 + kDefaultJoinSeconds - 1500.0, std::to_string(predicted).c_str());
+}
+
 void TestSplitJoin::thirdTrainKeepsTheApproachClosed_data() {
 	QTest::addColumn<int>("level");
 	for (const int level : {0, 4})
@@ -493,6 +539,78 @@ void TestSplitJoin::dissolvedJoinLetsEveryTrainRunAlone() {
 	}
 	if (cancelled != "JD")
 		QVERIFY(trainOf("JD").StationArrivals[1] >= 0.0);
+}
+
+void TestSplitJoin::measuresKeepEveryTrainSafe_data() {
+	QTest::addColumn<QString>("variant");
+	QTest::addColumn<QString>("what");
+	QTest::addColumn<QString>("cancelled");
+	QTest::addColumn<bool>("dissolved");
+	QTest::addRow("split, SA breaks down and ends its run at B") << "split" << "breakdown-end" << "" << true;
+	QTest::addRow("split, SA breaks down at B") << "split" << "breakdown-at-B" << "" << false;
+	QTest::addRow("split, SA cancelled") << "split" << "cancel" << "SA" << true;
+	QTest::addRow("split, SB cancelled") << "split" << "cancel" << "SB" << true;
+	QTest::addRow("split, SC cancelled") << "split" << "cancel" << "SC" << true;
+	QTest::addRow("split, SA short turned at B") << "split" << "turn-arriving" << "" << true;
+	QTest::addRow("split, a train short turned into SC") << "split" << "turn-into" << "" << true;
+	QTest::addRow("join, JB breaks down and ends its run at B") << "join" << "breakdown-end" << "" << true;
+	QTest::addRow("join, JB breaks down at B") << "join" << "breakdown-at-B" << "" << false;
+	QTest::addRow("join, a train short turned into JD") << "join" << "turn-into" << "" << true;
+}
+
+void TestSplitJoin::measuresKeepEveryTrainSafe() {
+	QFETCH(QString, variant);
+	QFETCH(QString, what);
+	QFETCH(QString, cancelled);
+	QFETCH(bool, dissolved);
+	const bool split = variant == "split";
+	SceneModel scene = splitJoinScene(variant.toStdString(), 0);
+	const std::string arriving = split ? "SA" : "JB";
+	std::vector<std::string> gone;
+	if (what == "breakdown-end" || what == "breakdown-at-B") {
+		// SA or JB arrives at B at about 390 s and dwells there for 30 s.
+		const bool ends = what == "breakdown-end";
+		SceneIncident breakdown{"breakdown", IncidentType::TrainBreakdown, arriving, ends ? 300.0 : 400.0, ends ? 600.0 : 900.0};
+		breakdown.hasEndSeconds = true;
+		if (ends)
+			breakdown.endAtStation = "B";
+		scene.scenarios.front().incidents.push_back(breakdown);
+	} else if (what == "cancel") {
+		cancel(scene, cancelled.toStdString(), 30.0);
+		gone.push_back(cancelled.toStdString());
+	} else if (what == "turn-arriving") {
+		addRouteBA(scene);
+		scene.services.push_back(splitjoin::service("R", "routeBA", "SLT_Sprinter_x2", -1.0, {splitjoin::stop("B", -1, 800, 30), splitjoin::stop("A", 1100, -1, 0)}));
+		shortTurnAtB(scene, "SA", "R", 200.0);
+	} else {
+		// X comes from C on route1 with the composition of the train that it forms at B.
+		const std::string formed = split ? "SC" : "JD";
+		const std::string composition = split ? "SLT_Sprinter" : "SLT_Sprinter_x2";
+		scene.services.push_back(splitjoin::service("X", "route1", composition, -1.0,
+			{splitjoin::stop("C", -1, 100, 0), splitjoin::stop("B", 400, -1, 30), splitjoin::stop("A", 700, -1, 0)}));
+		shortTurnAtB(scene, "X", formed, 200.0);
+	}
+	// A train of two units turns at B only at a platform that holds it.
+	for (SceneStation& station : scene.stations)
+		if (station.id == "B")
+			for (ScenePlatform& platform : station.platforms) {
+				platform.hasLength = true;
+				platform.lengthM = 200.0;
+			}
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const RollingStockHandover& handover = simulation.run().handovers.front();
+	QCOMPARE(handover.state == RollingStockHandover::State::Dissolved, dissolved);
+	QVERIFY(dissolved || handover.state == RollingStockHandover::State::Done);
+	if (what == "breakdown-at-B")
+		QVERIFY(handover.step >= 900);
+	// A short turn forms its return by a handover of its own, after the one of the split or join.
+	if (what.startsWith("turn")) {
+		QCOMPARE(simulation.run().handovers.size(), std::size_t{2});
+		QVERIFY(simulation.run().handovers.back().state == RollingStockHandover::State::Done);
+	}
+	const std::string unfinished = unfinishedTrains(gone);
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }
 
 QTEST_GUILESS_MAIN(TestSplitJoin)
