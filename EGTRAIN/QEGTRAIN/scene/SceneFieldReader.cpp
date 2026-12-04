@@ -1030,6 +1030,12 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 			else
 				service.through = value["through"].get<bool>();
 		}
+		if (value.contains("standby")) {
+			if (!value["standby"].is_boolean())
+				reader.report("scene.field.missing", "standby must be a boolean", path + ".standby");
+			else
+				service.standby = value["standby"].get<bool>();
+		}
 		service.hasEntryTime = reader.numberField(value, "entry_time_seconds", path,
 			service.entryTimeSeconds, false);
 		if (value.contains("repeat")) {

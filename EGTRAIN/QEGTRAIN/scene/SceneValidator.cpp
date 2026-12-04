@@ -887,6 +887,12 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 		if (to == nullptr)
 			diagnostics.unresolved(connection.toServiceId, entry, "service that leaves", "Connection refers to unknown service", file, type,
 				connection.id, path + ".to_service");
+		if (from != nullptr && from->standby)
+			diagnostics.error("scene.connection.standby", "A rolling stock connection cannot use standby service " + from->id,
+				file, type, connection.id, path + ".from_service", from->id);
+		if (to != nullptr && to->standby)
+			diagnostics.error("scene.connection.standby", "A rolling stock connection cannot use standby service " + to->id,
+				file, type, connection.id, path + ".to_service", to->id);
 		if (!hasId(stationIds, connection.stationId)) {
 			diagnostics.unresolved(connection.stationId, entry, "station", "Connection refers to unknown station", file, type,
 				connection.id, path + ".station");
@@ -1117,6 +1123,12 @@ void validateShortTurn(const SceneMeasure& measure, const std::string& path, con
 	if (!measure.fromStationId.empty() && (call == returning->stops.end() || call + 1 == returning->stops.end()))
 		diagnostics.error("scene.measure.short_turn.return_station", "The return service does not leave from the station where the train turns",
 			file, "measure", measure.id, path + ".return_service", returning->id, "Choose a return service that calls there and runs on");
+	if (returning->standby && !returning->stops.empty() && !measure.fromStationId.empty()
+		&& returning->stops.front().stationId != measure.fromStationId)
+		diagnostics.error("scene.measure.short_turn.return_start",
+			"The standby train " + returning->id + " starts at " + returning->stops.front().stationId + ", not at "
+				+ measure.fromStationId + " where the train turns",
+			file, "measure", measure.id, path + ".station", returning->id);
 	if (arriving == nullptr)
 		return;
 	if (arriving == returning && measure.occurrence == measure.returnOccurrence)
@@ -1991,6 +2003,13 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		const SceneService& service = scene.services[index];
 		services.emplace(service.id, &service);
 		const std::string path = "services[" + service.id + "]";
+		if (service.standby && !std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [&service](const SceneScenario& scenario) {
+				return std::any_of(scenario.measures.begin(), scenario.measures.end(), [&service](const SceneMeasure& measure) {
+					return measure.type == MeasureType::ShortTurn && measure.returnServiceId == service.id;
+				});
+			}))
+			diagnostics.warning("scene.service.standby.unused", "Standby service " + service.id + " never runs: no short turn continues as it",
+				"services.json", "service", service.id, path + ".standby");
 		if (!hasId(compositionIds, service.composition))
 			diagnostics.unresolved(service.composition, "Service " + service.id, "composition",
 				"Service refers to unknown composition", "services.json", "service", service.id, path + ".composition");
@@ -2569,6 +2588,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"Passenger leg refers to unknown service", "passengers.json", "leg", leg.id, legPath + ".service");
 				const auto service = services.find(leg.serviceId);
 				if (service != services.end()) {
+					if (service->second->standby)
+						diagnostics.error("scene.passenger.leg.standby",
+							"A passenger leg cannot ride standby service " + leg.serviceId + ": it runs only when a short turn starts it",
+							"passengers.json", "leg", leg.id, legPath + ".service", leg.serviceId);
 					const bool hasOriginStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),
 						[&leg](const SceneStop& stop) { return stop.stationId == leg.originStationId; });
 					const bool hasDestinationStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),

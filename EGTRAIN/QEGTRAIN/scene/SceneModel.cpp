@@ -517,6 +517,7 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
+		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
 			   return std::any_of(scenario.measures.begin(), scenario.measures.end(), [](const SceneMeasure& measure) {
 				   return measure.type == MeasureType::ShortTurn;

@@ -836,8 +836,8 @@ void TestSceneImporter::importsPassengersOnly() {
 	writeText(passengerDir / "RouteChoiceFC_EQ1.csv", routes);
 	SceneModel scene;
 	scene.stations = {{"origin", "Origin", false, 0.0, {}}, {"destination", "Destination", false, 1.0, {}}};
-	scene.services.push_back({"Guin-Paim-EXPRESS-1", "Guin-Paim-EXPRESS-1", {}, {}, 100.0, false, 0.0, false, false, 0.0,
-		false, 0.0, false, 0, false, 0, {}, {}, {}});
+	scene.services.push_back({"Guin-Paim-EXPRESS-1", "Guin-Paim-EXPRESS-1", {}, {}, 100.0, false, 0.0, false, false, false,
+		0.0, false, 0.0, false, 0, false, 0, {}, {}, {}});
 	scene.services[0].stops = {{"origin", ""}, {"destination", ""}};
 	const ScenePassengerImportResult imported = importLegacyPassengers(root.dir, scene);
 	// Passenger tokens normalize separators and omit unresolved dangling legs.

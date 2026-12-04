@@ -410,6 +410,8 @@ json encodeServices(const SceneModel& scene) {
 			value["maximum_speed_kmh"] = service.maximumSpeedKmh;
 		if (service.through)
 			value["through"] = true;
+		if (service.standby)
+			value["standby"] = true;
 		if (service.hasEntryTime)
 			value["entry_time_seconds"] = service.entryTimeSeconds;
 		if (service.hasRepeat) {

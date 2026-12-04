@@ -482,6 +482,7 @@ struct SceneService {
 	/// Speed cap of the service in km/h. The lower of it and the composition maximum applies.
 	double maximumSpeedKmh = 0.0;
 	bool through = false;			   ///< The legacy through flag. The stops decide the calls.
+	bool standby = false;			   ///< True when the service runs only as the return of a short turn that forms it.
 	bool hasEntryTime = false;		   ///< True when entry_time_seconds is given.
 	double entryTimeSeconds = 0.0;	   ///< Entry into the network in seconds after the base time.
 	bool hasRepeat = false;			   ///< True when the service repeats.
