@@ -237,6 +237,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-downhill-hold-level-4
 	vc-breakdown-end-at-b-level-4
 	vc-follower-ends-at-b-level-4
+	vc-hold-connection-level-4
+	vc-dwell-control-level-4
+	vc-hold-follower-level-4
 	track-closure-level-0
 	track-closure-level-4
 	speed-restriction-level-0
