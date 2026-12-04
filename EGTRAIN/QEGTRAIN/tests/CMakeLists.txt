@@ -1015,6 +1015,11 @@ egtrain_add_test(test_stopdwell SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
 	LABELS scene-v1 unit)
 
+egtrain_add_test(test_safetymargin
+	SOURCES ${SRC_DIR}/tests/test_safetymargin.cpp
+	LIBS egtrain_scene
+	LABELS unit)
+
 egtrain_add_test(test_operationsbuilder SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_operationsbuilder.cpp
 	LIBS egtrain_diagrams egtrain_sim Qt::Core Qt::Gui Qt::Widgets Qt::Charts

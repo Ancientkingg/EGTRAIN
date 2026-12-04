@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0 or with rolling stock connections ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0 or `services.json` has `rolling_stock_connections`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -108,7 +108,10 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_car_boarding_threshold` | integer, 0 or more | 15 | boarding passengers per car above which the car is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `virtual_coupling_distance_m` | number, 1 to 500 | 30 m | distance to the end of authority of the train ahead within which a train couples at level 4, and the lead beyond which a coupled train leaves the following mode | `scene.virtual_coupling.distance.invalid` |
 | `virtual_coupling_speed_tolerance_ms` | number, 0.01 to 10 | 0.278 m/s | difference in speed below which a train couples | `scene.virtual_coupling.speed_tolerance.invalid` |
-| `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head | `scene.authority.margin.invalid` |
+| `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head; the smallest safety margin of every kind | `scene.authority.margin.invalid` |
+| `safety_margin_kind` | `"fixed"`, `"time_gap"` or `"relative_braking"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
+| `safety_margin_time_gap_seconds` | number, 0 to 60 | 1 s | time gap of the kind `"time_gap"` | `scene.safety_margin.time_gap.invalid` |
+| `safety_margin_delay_seconds` | number, 0 to 60 | 0.5 s | delay of the kind `"relative_braking"` | `scene.safety_margin.delay.invalid` |
 | `virtual_coupling_services` | array of service ids | empty | the services whose trains may couple; empty lets every train in a level 4 area couple | `scene.virtual_coupling.service.unknown` |
 
 Route choice. With the five weights at their defaults, a plan takes the
@@ -162,6 +165,23 @@ Virtual coupling. When `virtual_coupling_services` lists services, a train
 couples only to a train when both services are listed. Any other pair in a
 level 4 area is separated as at level 3. The blocking times stay those of
 level 4.
+
+Safety margin. A train at level 3 or 4 keeps the safety margin m behind the
+tail of the train ahead in the same direction; at level 3 it stops m behind
+that tail, and at level 4 it couples and follows m behind it. The margin is
+computed for each pair of trains in each step, from the speed vF of the
+follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
+
+- `"fixed"`: m = m0.
+- `"time_gap"`: m = m0 + vF times `safety_margin_time_gap_seconds`.
+- `"relative_braking"`: m = m0 + max(0, dF - dL) + vF times
+  `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
+  of a train at its speed v with the braking deceleration b of its train unit
+  (`max_deceleration_ms2`, of the composition as described under
+  [rolling stock](#rolling_stockjson)).
+
+The ends of authority that the trains report and the margin that a train keeps
+from a train of the other direction stay m0.
 
 Older releases. Release 1.1.2 and older skip the keys that came in 1.2.0
 without a message, run the case with their own rules, and leave the keys out
@@ -1125,9 +1145,15 @@ the case: without a minimum above 0 the keys change nothing.
 A case with `rolling_stock_connections` is also written as schema version 3.
 Release 1.2.0 would open such a case, run every train on its own and drop the
 connections when it saves, so it refuses version 3 as a newer case instead. A
-case without connections and without a station minimum dwell keeps version 1 or 2. `default_turnaround_seconds` is
+case without connections, without a station minimum dwell and with the fixed safety margin keeps version 1 or 2. `default_turnaround_seconds` is
 part of schema version 1: without connections it changes nothing, and older
 releases skip it.
+
+A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
+also written as schema version 3, for the same reason: an older release would
+run it with the fixed margin and drop the kind on save. The keys
+`safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
+version of the case, because with the kind `"fixed"` they change nothing.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

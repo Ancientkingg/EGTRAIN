@@ -704,6 +704,8 @@ private slots:
 	void warnsAboutDemandWithoutService();
 	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
+	/// The kind of safety margin is one of its three keys, and its time gap and delay are from 0 to 60 s.
+	void validatesSafetyMargin();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -1658,6 +1660,43 @@ void TestSceneValidator::rejectsUnknownVirtualCouplingService() {
 	QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.virtual_coupling.service.unknown", "simulation_settings.virtual_coupling_services[1]"),
 		"an unknown service is rejected");
 	QVERIFY2(hasErrors(validateScene(scene)), "an unknown service blocks the run");
+}
+
+void TestSceneValidator::validatesSafetyMargin() {
+	const char* const kindCode = "scene.safety_margin.kind.invalid";
+	const char* const kindPath = "simulation_settings.safety_margin_kind";
+	for (const char* const allowed : {"fixed", "time_gap", "relative_braking"}) {
+		SceneModel scene = completeScene();
+		scene.settings.safetyMarginKind = allowed;
+		QVERIFY2(!hasErrors(validateScene(scene)), allowed);
+	}
+	for (const char* const refused : {"", "Fixed", "time gap", "absolute_braking"}) {
+		SceneModel scene = completeScene();
+		scene.settings.safetyMarginKind = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), kindCode, kindPath), refused);
+	}
+	const struct {
+		double SceneSimulationSettings::* field;
+		const char* code;
+		const char* path;
+	} numbers[] = {
+		{&SceneSimulationSettings::safetyMarginTimeGapSeconds, "scene.safety_margin.time_gap.invalid",
+			"simulation_settings.safety_margin_time_gap_seconds"},
+		{&SceneSimulationSettings::safetyMarginDelaySeconds, "scene.safety_margin.delay.invalid",
+			"simulation_settings.safety_margin_delay_seconds"},
+	};
+	for (const auto& number : numbers) {
+		for (const double allowed : {0.0, 2.5, 60.0}) {
+			SceneModel scene = completeScene();
+			scene.settings.*number.field = allowed;
+			QVERIFY2(!hasErrors(validateScene(scene)), number.path);
+		}
+		for (const double refused : {-0.1, 60.5, std::numeric_limits<double>::quiet_NaN()}) {
+			SceneModel scene = completeScene();
+			scene.settings.*number.field = refused;
+			QVERIFY2(hasCodeAndPath(validateScene(scene), number.code, number.path), number.path);
+		}
+	}
 }
 
 void TestSceneValidator::validatesPassengerDemandArrivals() {

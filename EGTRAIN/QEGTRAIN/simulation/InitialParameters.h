@@ -2,6 +2,7 @@
 #define INITIALPARAMETERS_H
 
 #include "scene/PassengerDwellModel.h"
+#include "scene/SafetyMargin.h"
 #include "scene/SignallingLevel.h"
 
 #include <array>
@@ -101,6 +102,9 @@ public:
 	/// The margin in metres of the ends of authority that the trains report at levels 3 and 4
 	/// (simulation_settings.end_of_authority_margin_m).
 	double endOfAuthorityMarginM = 50;
+	/// The safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead, with endOfAuthorityMarginM as its
+	/// minimum (simulation_settings.safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds).
+	SafetyMarginRule safetyMargin;
 	/// The services whose trains may couple virtually, sorted and without repeats (simulation_settings.virtual_coupling_services).
 	/// Empty lets every train couple.
 	std::vector<std::string> virtualCouplingServices;

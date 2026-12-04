@@ -2,6 +2,7 @@
 #define SCENEMODEL_H
 
 #include "scene/PassengerDwellModel.h"
+#include "scene/SafetyMargin.h"
 #include "scene/SceneDiagnostic.h"
 #include <array>
 #include <cstddef>
@@ -12,8 +13,8 @@
 #include <vector>
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
-/// of stations and the rolling stock connections of services.json, which releases that read only schema 1 or 2 would drop without
-/// a message.
+/// of stations, the rolling stock connections of services.json and the kinds of safety margin other than "fixed", which releases
+/// that read only schema 1 or 2 would drop without a message.
 inline constexpr int kCurrentSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
 /// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
@@ -200,6 +201,16 @@ struct SceneSimulationSettings {
 	/// of every train (end_of_authority_margin_m, 1 to 500). Always counts; the scene file holds it only when it differs from the
 	/// default.
 	double endOfAuthorityMarginM = kDefaultEndOfAuthorityMarginM;
+	/// The kind of safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead (safety_margin_kind,
+	/// "fixed", "time_gap" or "relative_braking"). The minimum margin is endOfAuthorityMarginM. Always counts; the scene file holds
+	/// it only when it differs from the default.
+	std::string safetyMarginKind = kDefaultSafetyMarginKind;
+	/// The time gap in seconds of the time gap kind (safety_margin_time_gap_seconds, 0 to 60). Always counts; the scene file holds
+	/// it only when it differs from the default.
+	double safetyMarginTimeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
+	/// The delay in seconds of the relative braking kind (safety_margin_delay_seconds, 0 to 60). Always counts; the scene file
+	/// holds it only when it differs from the default.
+	double safetyMarginDelaySeconds = kDefaultSafetyMarginDelaySeconds;
 	/// The services whose trains may couple virtually (virtual_coupling_services). A train couples to the train ahead only when
 	/// both of their services are listed. Empty lets every train in a level 4 area couple; the scene file holds the list only
 	/// when it is not empty.
@@ -882,9 +893,9 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell or the scene has
-/// rolling stock connections, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run
-/// of a train at a station
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell, the scene has
+/// rolling stock connections or the safety margin kind is not "fixed", otherwise kMeasuresSceneSchemaVersion when a scenario has
+/// measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

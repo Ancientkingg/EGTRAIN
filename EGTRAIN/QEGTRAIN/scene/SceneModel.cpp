@@ -516,7 +516,7 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
-	if (!scene.rollingStockConnections.empty()
+	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) {
 			   return station.hasMinimumDwell && station.minimumDwellSeconds > 0;
 		   }))

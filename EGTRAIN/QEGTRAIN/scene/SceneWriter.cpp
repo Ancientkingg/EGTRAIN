@@ -795,6 +795,12 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["virtual_coupling_speed_tolerance_ms"] = scene.settings.virtualCouplingSpeedToleranceMs;
 	if (scene.settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM)
 		settings["end_of_authority_margin_m"] = scene.settings.endOfAuthorityMarginM;
+	if (scene.settings.safetyMarginKind != kDefaultSafetyMarginKind)
+		settings["safety_margin_kind"] = scene.settings.safetyMarginKind;
+	if (scene.settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds)
+		settings["safety_margin_time_gap_seconds"] = scene.settings.safetyMarginTimeGapSeconds;
+	if (scene.settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds)
+		settings["safety_margin_delay_seconds"] = scene.settings.safetyMarginDelaySeconds;
 	if (!scene.settings.virtualCouplingServices.empty())
 		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
 	if (scene.settings.dwellControl)

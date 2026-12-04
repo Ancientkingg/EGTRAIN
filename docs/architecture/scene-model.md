@@ -129,9 +129,10 @@ writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the opt
 (`passenger_dwell_coefficients` and the three crowding thresholds), which
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
-`end_of_authority_margin_m` and the list `virtual_coupling_services`, which the
-writer leaves out while they have their defaults (30 m, 0.278 m/s, 50 m and an
-empty list). The operations builder copies them into `InitialParameters`, so a run
+`end_of_authority_margin_m`, the list `virtual_coupling_services` and the safety
+margin keys `safety_margin_kind`, `safety_margin_time_gap_seconds` and
+`safety_margin_delay_seconds`, which the writer leaves out while they have their
+defaults (30 m, 0.278 m/s, 50 m, an empty list, `"fixed"`, 1 s and 0.5 s). The operations builder copies them into `InitialParameters`, so a run
 reads them from `SimulationRun::settings` and not from the scene. Legacy case
 counts, GUI flags, output paths, and network feature flags are not scene-model
 settings.
@@ -488,19 +489,20 @@ bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
 From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
 that ends the run of a train at a station (`end_at_station`), is written as
 `schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
-has `minimum_dwell_seconds` above 0, or with a rolling stock connection
-(`rolling_stock_connections` in `services.json`), is written as
-`schema_version` 3, whatever else it holds. Every other case is still written
-as `schema_version` 1 or 2. The loader
+has `minimum_dwell_seconds` above 0, with a rolling stock connection
+(`rolling_stock_connections` in `services.json`), or with a
+`safety_margin_kind` other than `"fixed"`, is written as `schema_version` 3,
+whatever else it holds. Every other case is still written as `schema_version`
+1 or 2. The loader
 reads 1 to 3 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
 layout, not in number. The format has grown only by optional keys and optional
 files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 `signalling.json`, the service keys `category` and `visualization_color`, and
 `double_switch` in the track views of `views.json`. None of them changed a
 number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
-the `minimum_dwell_seconds` key of a station and the `rolling_stock_connections`
-list of `services.json` are the only optional keys that did, for the reason
-given after the table.
+the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
+list of `services.json` and the `safety_margin_kind` of `simulation_settings`
+are the only optional keys that did, for the reason given after the table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -529,7 +531,7 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, or 3 for a case with a station minimum dwell or with rolling stock connections, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 3 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, or 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 3 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
 | Newer | `schema_version` above 3 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
@@ -556,7 +558,9 @@ read 1 and 2 would drop it the same way and run its calls with the dwell of each
 stop. Rolling stock connections raise it to 3 as well: release 1.2 reads
 `services.json` without complaint about `rolling_stock_connections`, and would
 run every train of a connected service on its own and drop the connections on
-save. Grading takes the highest number that a key of the case needs. An
+save. A safety margin kind other than `"fixed"` raises it to 3 too: those
+releases would run the case with the fixed margin and drop the kind. Grading
+takes the highest number that a key of the case needs. An
 optional key that an older release would drop on save, and whose loss changes
 what a run does, therefore raises the schema of the cases that use it.
 `test_sceneversions` enforces the rule: raising `schema_version` or

@@ -1120,6 +1120,19 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
 			"Use a margin from 1 to 500 m");
 	}
+	if (!safetyMarginKindNamed(scene.settings.safetyMarginKind)) {
+		diagnostics.error("scene.safety_margin.kind.invalid",
+			"The safety margin kind must be \"fixed\", \"time_gap\" or \"relative_braking\"", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\" or \"relative_braking\"");
+	}
+	if (outside(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.time_gap.invalid", "The time gap of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_time_gap_seconds", "", "Use a time gap from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.delay.invalid", "The delay of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
 	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
 		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
 			"scene.json", "scene", "", "simulation_settings.dwell_control_min_s", "",
