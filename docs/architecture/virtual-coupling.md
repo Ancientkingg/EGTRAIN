@@ -83,6 +83,24 @@ need the locking of [single-track sections](single-track-locking.md) for that.
 
 ## Coupling and decoupling
 
+`virtual_coupling_services` controls both members of a pair. With a nonempty
+list, the follower and the leader must both belong to listed services. Any
+other pair in a level 4 area uses level 3 separation: the leader's authority is
+a stop target, and the follower cannot enter coupling or following mode. An
+empty list allows every service. The list names service IDs, independent of
+operating codes and their repeat `code_step`. A runtime train is named
+`<service-id>-<occurrence>`; the final hyphen separates the occurrence, so
+service IDs may themselves contain hyphens. Imported railML services use their
+imported service IDs too, rather than their numeric operating codes.
+
+Case Settings writes checkbox edits to the scene document immediately. Undo
+and Redo restore the list with the rest of the scene. The next window run
+builds the current document without requiring a save. The operations builder
+sorts and deduplicates the list, and the run keeps its own copy. Edits during
+a run apply to the next run. The `3to4` signalling override changes only the
+run's area levels and keeps the same eligibility list. These paths are checked
+by `test_editor_casesettings` and the `vc-services-*` characterization cases.
+
 A train couples to the train ahead when its predicted coupling point is within
 the coupling distance (`virtual_coupling_distance_m`, 30 m) and its speed differs
 from that of the train ahead by less than the speed tolerance

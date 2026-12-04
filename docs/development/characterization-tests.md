@@ -28,8 +28,9 @@ baseline scenario, in the test. The case `sf-other-platform-level-none` adds
 `3-B0` from 150 s to 500 s, and its B stops have no planned arrival.
 The `vc-*` cases limit `F1` and `R1` to 72 km/h and take the B stops out of
 `F1`, `F2`, `R1` and `R2`, so that the second train catches up with the first
-and, at level 4, couples to it. The `vc-split-*` and `vc-merge-*` cases add a
-branch in the test: a diverging switch from `B0` at 9.5 km to track `B1` at
+and, at level 4, couples to it when both services may couple. The `vc-split-*`
+and `vc-merge-*` cases add a branch in the test: a diverging switch from `B0` at
+9.5 km to track `B1` at
 9.55 km. `B1` runs from 9.5 km in three blocks to 16 km and ends at station `D`. The
 route `routeSplit` runs from A over the switch to D and `routeMerge` from D over
 the switch to A. `F2` takes `routeSplit` and `R2` takes `routeMerge`, due 80 s
@@ -137,6 +138,9 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-breakdown-hold-level-3`, `-4` | trains `F1` and `F2` with a breakdown of `F1` from 420 s to 540 s; at level 4 `F2` has coupled at 316 s and brakes with `F1`, which stands at 7251 m from 444 s; `F2` stands 50 m behind its tail and stays coupled, decouples unintentionally at 564 s while both start again and couples again at 574 s. At level 3 `F2` brakes from its braking distance and stands at the same point from 458 s |
 | `vc-breakdown-slow-level-3`, `-4` | the same trains with a breakdown of `F1` from 420 s to 600 s that caps its speed at 40 km/h; at level 4 `F2` stays coupled and runs at 40 km/h behind `F1` |
 | `vc-signal-failure-level-3`, `-4` | the same trains with a signal failure on `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, at level 4 `F2` stands 50 m behind it coupled, decouples unintentionally after the restart at 614 s and couples again at 626 s |
+| `vc-services-leader-only-level-4`, `-override-3to4`, `-border-3-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, with only `F1` in `virtual_coupling_services`; neither train may couple or produce a coupling notice |
+| `vc-services-follower-only-level-4`, `-override-3to4`, `-border-3-4` | the same run with only `F2` selected; neither train may couple or produce a coupling notice |
+| `vc-services-both-level-4`, `-override-3to4`, `-border-3-4` | the same run with both `F1` and `F2` selected; `F2` must follow `F1` and produce a **Virtually coupled** notice |
 | `vc-service-dwell-level-4` | trains `F1` and `F2`, of which only `F1` calls at B; `F2` couples to `F1` at 316 s and is decoupled at 483 s, when `F1` stops at B. `F2` stands 50 m behind `F1` until `F1` leaves B at 661 s, couples again at 661 s, follows `F1` to C and is decoupled at 1085 s, when `F1` reaches C, its last stop |
 | `vc-end-at-b-level-4` | the same trains with a measure that cancels `F1` from B at 420 s; `F2` is decoupled at 483 s, when `F1` stops at B, stands 50 m behind it and runs on to C alone after `F1` has left the network at 543 s |
 | `opposing-entry-level-3`, `-4` | trains `S1` on `routeAB`, which ends at B, and `R1` on `routeBA`, due at B at 300 s while `S1` is on `3-B0`; `R1` enters at 335 s, after `S1` has left the network at 333 s, and reaches A |
@@ -161,6 +165,14 @@ its own CTest entry and process, labelled `characterization` and `unit`:
 cmake --build build --target test_characterization test_crossover_chain test_signalling_aspects
 ctest --test-dir build -L characterization --output-on-failure
 ```
+
+The service-selection cases set `CaseSpec::virtualCouplingServices` on the scene
+before it is prepared. Their `-override-3to4` variants start with level 3 and set
+`CaseSpec::signallingLevelOverride` to `SignallingLevelOverride::Level3To4`, so
+the real `prepareScene` override builds the run at level 4. Their `-border-3-4`
+variants have level 3 from A to 8 km and level 4 from there to C. The golden
+header records the selected services and any override, alongside the scene's
+levels and border.
 
 `characterization_repeatable` runs several cases in one process and then the
 first one again. The two runs of that case must be identical, with no
@@ -443,7 +455,13 @@ checked for overlap and the margin only while the second train is on `B0`,
 whichever of them is ahead, and a stop counts as behind the other train only
 there. At level 4 in a `vc-*` case with an incident, a
 train that is coupled when the incident starts must be coupled again at some
-time after it ends. In `vc-service-dwell-level-4` and `vc-end-at-b-level-4` `F2`
+time after it ends. In the `vc-services-*` cases both trains must reach C. With
+only one service selected, neither train may enter the coupling phase,
+following mode or unintentional decoupling at any step, and every coupling
+notice list must stay empty. With both services selected, `F2` must follow `F1`
+at some step and the run must contain a **Virtually coupled** notice. These
+checks apply to level 4, the 3-to-4 override and the level 3/4 border.
+In `vc-service-dwell-level-4` and `vc-end-at-b-level-4` `F2`
 couples to `F1` before B, is never coupled to `F1` while `F1` dwells at a stop or
 after it has left the network, and both trains reach their last stops. In an
 `opposing-entry-*` or `opposing-approach-*` case `R1` enters only after `S1`
