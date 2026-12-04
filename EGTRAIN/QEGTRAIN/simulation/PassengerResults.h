@@ -2,6 +2,7 @@
 #define PASSENGERRESULTS_H
 
 #include "simulation/GuiSimulationSnapshot.h"
+#include "simulation/PassengerNames.h"
 #include "simulation/PassengerSummary.h"
 #include "simulation/Passengers.h"
 #include <list>
@@ -61,13 +62,15 @@ std::vector<OriginDestinationSummary> summariseOriginDestinations(const std::lis
 /// passenger step counted (Journey::MissedConnections). The delays count the completed journeys only (PassengerRunSummary).
 PassengerRunSummary summarisePassengerRun(const SimulationRun& run);
 
-/// The text of PassengerJourneys.txt: a header row and a tab-separated row for every journey of every passenger.
-/// When includeHeld is true, appends a Held column with the time held at a station entrance in seconds.
-std::string passengerJourneysText(const std::list<Passenger>& passengers, bool includeHeld = false);
+/// The text of PassengerJourneys.txt: a header row and a tab-separated row for every journey of every passenger. When includeHeld
+/// is true, a Held column gives the time held at a station entrance in seconds. The last column is the name of the passenger
+/// from names.
+std::string passengerJourneysText(const std::list<Passenger>& passengers, const PassengerNames& names, bool includeHeld = false);
 
 /// The text of PassengerEvents.txt: a header row and a tab-separated row for every event of the passenger history of the run, oldest
 /// first: the time in seconds of the day, the passenger, the journey, the event and its reason, the station, platform and train
-/// ("-" where they do not apply), the legs of a plan (passengerLegsText) and the arrival that the plan expects in seconds of the day.
+/// ("-" where they do not apply), the legs of a plan (passengerLegsText), the arrival that the plan expects in seconds of the day and
+/// the name of the passenger (SimulationRun::passengerNames).
 std::string passengerEventsText(const SimulationRun& run);
 
 /// The text of StationStops.txt: a header row and a tab-separated row for every stop where a train of the run stood. Arrival and

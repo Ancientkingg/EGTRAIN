@@ -41,7 +41,7 @@ const char* modeName(JourneyMode mode) {
 	return mode == JourneyMode::Live ? "live" : "assigned";
 }
 
-string journeyRow(const Passenger& passenger, const Journey& journey, bool includeHeld) {
+string journeyRow(const Passenger& passenger, const string& name, const Journey& journey, bool includeHeld) {
 	double inVehicle = 0;
 	const string trains = ridden(journey, inVehicle);
 	const bool completed = journey.IsJourneyCompleted;
@@ -53,7 +53,7 @@ string journeyRow(const Passenger& passenger, const Journey& journey, bool inclu
 	row += string("\t") + (journey.IsReplanned ? "1" : "0") + "\t" + journeyOutcomeName(journey.Outcome);
 	if (includeHeld)
 		row += "\t" + formatSeconds(journey.Heldtime);
-	row += "\n";
+	row += "\t" + name + "\n";
 	return row;
 }
 
@@ -280,10 +280,11 @@ PassengerRunSummary summarisePassengerRun(const SimulationRun& run) {
 }
 
 namespace {
-const char* const kJourneysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\n";
-const char* const kJourneysHeaderWithHeld = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tHeld\n";
+// Name is the last column, so the columns before it keep the places that they had before it came.
+const char* const kJourneysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tName\n";
+const char* const kJourneysHeaderWithHeld = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tHeld\tName\n";
 
-const char* const kEventsHeader = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\n";
+const char* const kEventsHeader = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\tName\n";
 
 // The trainDescription of every train of the run, by index.
 vector<string> trainNamesOf(const SimulationRun& run) {
@@ -313,7 +314,7 @@ void forEachEventRow(const SimulationRun& run, Emit&& emit) {
 		row += "\t" + orDash(text.station) + "\t" + orDash(text.platform) + "\t" + orDash(text.train) + "\t" + passengerLegsText(text.legs) + "\t";
 		// The arrival that the plan expects: the predicted arrival of its last leg, or its arrival in the timetable.
 		const int arrival = text.legs.empty() ? -1 : (text.legs.back().predictedArrival >= 0 ? text.legs.back().predictedArrival : text.legs.back().plannedArrival);
-		row += (arrival >= 0 ? to_string(arrival) : string("-")) + "\n";
+		row += (arrival >= 0 ? to_string(arrival) : string("-")) + "\t" + (passenger != nullptr ? run.passengerNames.of(passenger->ID) : string("-")) + "\n";
 		emit(row);
 	}
 }
@@ -327,21 +328,25 @@ void writePassengerEvents(const string& path, const SimulationRun& run) {
 }
 
 // Writes the rows to the file as they are made, so the whole text is never in memory.
-void writePassengerJourneys(const string& path, const list<Passenger>& passengers, bool includeHeld) {
+void writePassengerJourneys(const string& path, const list<Passenger>& passengers, const PassengerNames& names, bool includeHeld) {
 	ofstream file = openRunOutputFile(path, ios::binary);
 	file << (includeHeld ? kJourneysHeaderWithHeld : kJourneysHeader);
-	for (const Passenger& passenger : passengers)
+	for (const Passenger& passenger : passengers) {
+		const string name = names.of(passenger.ID);
 		for (const Journey& journey : passenger.Journeys)
-			file << journeyRow(passenger, journey, includeHeld);
+			file << journeyRow(passenger, name, journey, includeHeld);
+	}
 	closeRunOutputFile(file, path);
 }
 } // namespace
 
-string passengerJourneysText(const list<Passenger>& passengers, bool includeHeld) {
+string passengerJourneysText(const list<Passenger>& passengers, const PassengerNames& names, bool includeHeld) {
 	string text = includeHeld ? kJourneysHeaderWithHeld : kJourneysHeader;
-	for (const Passenger& passenger : passengers)
+	for (const Passenger& passenger : passengers) {
+		const string name = names.of(passenger.ID);
 		for (const Journey& journey : passenger.Journeys)
-			text += journeyRow(passenger, journey, includeHeld);
+			text += journeyRow(passenger, name, journey, includeHeld);
+	}
 	return text;
 }
 
@@ -379,7 +384,7 @@ string originDestinationSummaryText(const list<Passenger>& passengers) {
 }
 
 void printPassengerResultFiles(const SimulationRun& run, const string& mainFolder) {
-	writePassengerJourneys(mainFolder + "/PassengerJourneys.txt", run.passengers, run.settings.passengerPlatformCapacityLimit);
+	writePassengerJourneys(mainFolder + "/PassengerJourneys.txt", run.passengers, run.passengerNames, run.settings.passengerPlatformCapacityLimit);
 	writeText(mainFolder + "/StationStops.txt", stationStopsText(run));
 	writeText(mainFolder + "/ODSummary.txt", originDestinationSummaryText(run.passengers));
 	if (run.settings.passengerHistory)

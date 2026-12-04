@@ -65,6 +65,7 @@ void SimulationRun::reset() {
 	numPlatforms = 0;
 	passengers.clear();
 	numPassengers = 0;
+	passengerNames = PassengerNames();
 	passengerIndex.clear();
 	platformIndex.clear();
 	passengerFlow.clear();
