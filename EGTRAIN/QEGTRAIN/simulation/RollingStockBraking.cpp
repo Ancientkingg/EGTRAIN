@@ -765,6 +765,9 @@ double Train::extraSafetyMargin(const MovementAuthority& tail, double speed, dou
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
 	AuthorityTarget target;
 	target.position = authorityRoutePosition(authority, BS[section]);
+	// The reported position of the end, and the part of the safety margin that is run in the time gap or the delay.
+	const double reported = target.position;
+	double speedPart = 0;
 	// Two trains that may not couple are separated as at level 3.
 	const int level = BS[section].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)
 			&& !mayCouple(run_->settings.virtualCouplingServices, serviceId, authority.TrainInfo.trainDescription)
@@ -778,12 +781,14 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 		// it couples where the margin at the speed of the leader ends.
 		const double leaderSpeed = authority.TrainInfo.TrainSpeed;
 		const bool coupled = IsTrainInFollowingMode && !IsInUnintentionalDecoupling && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode;
-		const double extra = extraSafetyMargin(authority, speed, coupled ? std::max(speed, leaderSpeed) : speed);
+		const double runningSpeed = coupled ? std::max(speed, leaderSpeed) : speed;
+		const double extra = extraSafetyMargin(authority, speed, runningSpeed);
 		if (run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed)
 			target.couplingPosition = target.position - extraSafetyMargin(authority, leaderSpeed, leaderSpeed);
-		if (target.position - extra > S)
+		if (target.position - extra > S) {
 			target.position -= extra;
-		else if (target.position > S) {
+			speedPart = run_->settings.safetyMargin.speedMarginM(runningSpeed);
+		} else if (target.position > S) {
 			// The margin reaches past the head while the minimum does not. A coupled train at level 4 behind a leader that runs and
 			// does not brake keeps only the braking part of the margin as its target, and coasts back for the rest (FollowLeader in
 			// trajectoryComputationIncludingMovingBlock). Every other train brakes now towards the end with the minimum margin.
@@ -852,17 +857,38 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 				if ((authority.TrainInfo.NextSectionID == NextBlockID) || (isNoneId(authority.TrainInfo.NextSectionID)) || (IsTrainInFollowingMode && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)) { // when the trains have the same next block section, the leading train is approaching the end of its route, or this train is coupled to it and keeps its gap until the routes split
 					target.speed = authority.TrainInfo.TrainSpeed;																																							  // the speed is the one of the train ahead if the trains are following the same direction and ahve at least one more block section in common
 
+					const double leaderSpeed = authority.TrainInfo.TrainSpeed;
+					const double routeEnd = run_->infra.routes[this->indexOfRoute].x_of_end_node * 1000;
+					// With the relative braking margin the projection starts where the margin at the leader's speed ends, so that the
+					// braking distance of this train from that speed, added below, and the braking part of the margin leave the
+					// braking distance of the leader, also when this train is slower than the leader. A tail that is not ahead of the
+					// head is projected as with the fixed margin.
+					const bool relativeBraking = run_->settings.safetyMargin.kind == SafetyMarginKind::RelativeBraking
+						&& authority.typePart == AuthorityTrainEnd::Tale && reported > S;
+					const double projectedFrom =
+						relativeBraking ? reported - extraSafetyMargin(authority, leaderSpeed, 0.0) - speedPart : target.position;
+					const double LeaderBrakingStart = BrakDist_Block(leaderSpeed, 0, projectedFrom, BS, Blocks);
+					// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
+					const double LeaderStandstill = LeaderBrakingStart < 0 || leaderSpeed == 0
+						? target.position
+						: std::min(projectedFrom + ((projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart), routeEnd);
+					// A train slower than a leader that does not brake runs up to the speed of the leader at the end of the margin. With
+					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
+					// that makes it brake earlier, because the margin grows as this train speeds up.
+					const double deceleration = this->max_train_decelaration;
+					const bool stopsEarlier = relativeBraking && LeaderBrakingStart >= 0 && leaderSpeed > 0
+						&& LeaderStandstill - V * V / (2 * deceleration) < target.position - (V * V - leaderSpeed * leaderSpeed) / (2 * deceleration);
 					if ((authority.TrainInfo.Acceleration < 0) || (V > target.speed)) {
 						// The leader can brake at any moment and then stops where this train would stop from the speed of the leader. A train
 						// that is faster than the leader, or behind a leader that brakes, keeps its braking distance to that point, so that it
 						// can always stop behind the leader. Without a braking distance (-1) the end of authority stays where the leader
 						// reported it. A train that is not coupled, or that lost its coupling, can couple to a leader that does not brake.
 						target.canCouple = ((this->IsTrainInFollowingMode == 0) || (this->IsInUnintentionalDecoupling == 1)) && (authority.TrainInfo.Acceleration >= 0);
-						const double LeaderBrakingStart = BrakDist_Block(authority.TrainInfo.TrainSpeed, 0, target.position, BS, Blocks);
-						// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
-						const double LeaderStandstill = LeaderBrakingStart < 0 || authority.TrainInfo.TrainSpeed == 0
-							? target.position
-							: std::min(target.position + ((target.position - kBrakingCurveEndMarginM) - LeaderBrakingStart), run_->infra.routes[this->indexOfRoute].x_of_end_node * 1000);
+						target.distance = LeaderStandstill - target.position;
+						target.position = LeaderStandstill;
+						target.moved = true;
+						target.speed = 0;
+					} else if (stopsEarlier) {
 						target.distance = LeaderStandstill - target.position;
 						target.position = LeaderStandstill;
 						target.moved = true;
@@ -898,10 +924,9 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 			const AuthorityTarget target = authorityTarget(authority, BS, Blocks, section, S, V, speed);
 			if (target.speed > -1) { // if we have a valid MA and the SpeedForEoa is therefore different from -1
 				// let us compute the approximate abscissa to Brake at for EoA
-				// A train inside the safety margin of the train ahead has to brake now.
-				const double AbscissaToBrakeAtForEoA = target.insideMargin
-					? S
-					: target.position - (pow(V, 2) - pow(target.speed, 2)) / (2 * this->max_train_decelaration);
+				// A train inside the safety margin of the train ahead has to brake now, or earlier if its braking curve says so.
+				const double standard = target.position - (pow(V, 2) - pow(target.speed, 2)) / (2 * this->max_train_decelaration);
+				const double AbscissaToBrakeAtForEoA = target.insideMargin ? std::min(S, standard) : standard;
 
 				if ((target.position > S) && (AbscissaToBrakeAtForEoA < ClosestPointToBrakeForETCS)) {
 					ClosestPointToBrakeForETCS = AbscissaToBrakeAtForEoA; // if the AbscissaToBrakeAtForEoA is lower then ClosestPointToBrakeForETCS then this one becomes the ClosestPointToBrakeAt
@@ -1070,8 +1095,8 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 				point = S;
 		} else if (stopWithinStep && (point == -1 || point > S))
 			point = S;
-		// The end of authority of a train ahead whose safety margin this train is inside: braking starts now.
-		if (insideMargin && target.node == &ClosestETCSBrakingPoint)
+		// The end of authority of a train ahead whose safety margin this train is inside: braking starts now at the latest.
+		if (insideMargin && target.node == &ClosestETCSBrakingPoint && (point == -1 || point > S))
 			point = S;
 		// Under moving block there is no red aspect at a platform coinciding with a section boundary, so an end of
 		// authority at the same braking point wins the tie against a stop or arc target with no lower speed, and holds a

@@ -29,22 +29,22 @@ train F2-1 sample t=300 x=4321.473326 v=20.861948
 train F2-1 sample t=360 x=5546.208104 v=20.159513
 train F2-1 sample t=420 x=6751.118501 v=20.018725
 train F2-1 sample t=480 x=7554.671149 v=11.524907
-train F2-1 sample t=540 x=8231.173551 v=11.037308
-train F2-1 sample t=600 x=8896.787861 v=11.091037
-train F2-1 sample t=660 x=9952.232135 v=19.864555
-train F2-1 sample t=720 x=11149.911484 v=19.934124
-train F2-1 sample t=780 x=12349.833472 v=19.936463
-train F2-1 sample t=840 x=13548.745479 v=19.969085
-train F2-1 sample t=900 x=14749.064111 v=19.959531
-train F2-1 sample t=960 x=15814.132021 v=8.447006
+train F2-1 sample t=540 x=8230.476894 v=11.073003
+train F2-1 sample t=600 x=8896.432834 v=11.109172
+train F2-1 sample t=660 x=9968.621053 v=19.374144
+train F2-1 sample t=720 x=11151.285407 v=19.893236
+train F2-1 sample t=780 x=12349.060826 v=19.959744
+train F2-1 sample t=840 x=13547.944328 v=19.993128
+train F2-1 sample t=900 x=14748.161427 v=19.986636
+train F2-1 sample t=960 x=15813.849417 v=8.465442
 train F2-1 sample t=993 x=16000.000100 v=0.000100
-separation F1-1>F2-1 min_gap_t=964 min_gap=87.337238
+separation F1-1>F2-1 min_gap_t=964 min_gap=87.546401
 aspect route0 @0-B0@ 0:270 60:0 206:270
 aspect route0 @1-B0@ 0:270 169:0 289:270
 aspect route0 @2-B0@ 0:270 269:0 386:270
 aspect route0 @3-B0@ 0:270 369:0 526:270
 aspect route0 @4-B0@ 0:270 504:0 666:270
-aspect route0 @5-B0@ 0:270 649:0 766:270
+aspect route0 @5-B0@ 0:270 649:0 767:270
 aspect route0 @6-B0@ 0:270 749:0 867:270
 aspect route0 @7-B0@ 0:270 849:0 994:270
 result F1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
@@ -66,7 +66,7 @@ vc_notice t=489 train=F2-1 text=Virtually_coupled
 vc_notice t=511 train=F2-1 text=Unintentional_decoupling
 vc_notice t=515 train=F2-1 text=Virtually_coupled
 vc_notice t=653 train=F2-1 text=Unintentional_decoupling
-vc_notice t=655 train=F2-1 text=Virtually_coupled
+vc_notice t=654 train=F2-1 text=Virtually_coupled
 vc_notice t=753 train=F2-1 text=Unintentional_decoupling
 vc_notice t=755 train=F2-1 text=Virtually_coupled
 vc_notice t=853 train=F2-1 text=Unintentional_decoupling

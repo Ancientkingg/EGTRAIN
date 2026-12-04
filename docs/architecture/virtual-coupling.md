@@ -82,21 +82,39 @@ and forth; a train that is not coupled, or that has lost its coupling, takes
 its own speed. A follower couples where the margin at vL ends.
 
 When the end of the margin is not ahead of the head of the follower but the
-tail authority is, the follower brakes at once towards that authority
-(`AuthorityTarget::insideMargin`), as for any end of authority: the authority
-is never dropped. The exception is a coupled train at level 4 whose leader runs
-and does not brake. When a coupled pair speeds up, the margin grows faster than
-the follower falls back. That train keeps only the braking part of the margin
-as its target while that part is ahead of its head, cuts traction and coasts
-for the rest (the `FollowLeader` step), and takes traction again once the gap
-plus the distance that it still loses while speeding up to vL is as long as the
-margin. A leader that brakes or stands makes the whole margin a braking target
-again.
+tail authority is, the follower brakes towards that authority
+(`AuthorityTarget::insideMargin`) no later than now, or earlier where its
+braking curve asks for it, as for any end of authority: the authority is never
+dropped, and another target further on cannot take its place. The exception is
+a coupled train at level 4 whose leader runs and does not brake. When a coupled
+pair speeds up, the margin grows faster than the follower falls back. That
+train keeps only the braking part of the margin as its target while that part
+is ahead of its head, cuts traction and coasts for the rest (the `FollowLeader`
+step), and takes traction again once the gap plus the distance that it still
+loses while speeding up to vL is as long as the margin. Where coasting does not
+slow it, downhill, it brakes gently (a tenth of its service deceleration) while
+it is not slower than the leader. A leader that brakes or stands makes the whole
+margin a braking target again.
+
+At level 4 a train that is faster than its leader, or whose leader brakes,
+brakes towards the point where the leader would stop. That point is where the
+margin ends plus the braking distance of the follower from vL. With the relative
+braking margin the projection starts where the margin at vL ends, so that it
+lies the leader's braking distance dL(vL) beyond the end with the minimum
+margin, less the time gap or the delay, also when the follower is slower than
+the leader. The leader's stop point is fixed while the follower speeds up, but
+the end of the margin moves back. So with the relative braking margin a train
+that is slower than its leader also brakes towards that point whenever that
+asks for braking earlier than the end of the margin at vL does. With the time
+gap the projection starts at the end of the margin, so it never lies further
+than with the fixed margin.
 
 The checks of `test_virtual_coupling` (`checkDynamicMargin` and
 `checkDynamicMarginKeepsMinimum`) and the cases `vc-time-gap-level-3`,
 `vc-time-gap-level-4` and `vc-relative-braking-level-4` cover this, with
-leaders that stop for a breakdown or a dwell at levels 3 and 4.
+leaders that stop for a breakdown or a dwell at levels 3 and 4 and followers
+that do not couple. `safetyMarginKeepsTheTailTarget` in `test_operationsbuilder`
+checks the targets directly.
 
 A coupled train copies the braking of its leader, so when the leader slows down
 it keeps the gap of the higher speed while the margin shrinks. It then loses

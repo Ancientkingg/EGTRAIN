@@ -198,6 +198,8 @@ private slots:
 	void brakingPointSearch();
 	void brakingTargetsStayPerTrain();
 	void movingBlockEndOfAuthorityWinsTieWithStop();
+	void safetyMarginKeepsTheTailTarget_data();
+	void safetyMarginKeepsTheTailTarget();
 	void brakingStartCacheMatchesComputation();
 	void brakingStartCacheBelongsToOneTrain();
 	void drawsBrakingCurveThatReachesSpeed();
@@ -2922,6 +2924,160 @@ void TestOperationsBuilder::movingBlockEndOfAuthorityWinsTieWithStop() {
 	QCOMPARE_EQ(live.Xobmin, 5000.0);
 	QCOMPARE_EQ(live.Vobmin, 0.0);
 	QVERIFY2(live.BrakingForEoA, "the end of authority wins the tie with the stop on its node");
+}
+
+// A train inside the safety margin of the train ahead keeps the tail of that train as its target, even when another target
+// further on asks it to start braking before its head: the front end of the leader at level 3, a failed signal or a stop at
+// level 4. With the relative braking margin, a leader that brakes stops no further than its own braking distance beyond the end
+// with the minimum margin, also when this train is slower than the leader.
+void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
+	QTest::addColumn<QString>("situation");
+	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
+			 "relative braking, inside the margin"})
+		QTest::newRow(situation) << QString::fromLatin1(situation);
+}
+
+void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
+	QFETCH(QString, situation);
+	const QString fixture = QDir(QStringLiteral(EGTRAIN_TEST_SOURCE_DIR)).filePath("fixtures/scenes/crossovers");
+	const auto loaded = loadScene(fixture.toStdString());
+	const SceneRunSelection firstF1{{"F1", 1}};
+	if (hasErrors(loaded.diagnostics) || hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), loaded.scene))
+		|| hasErrors(buildOperationsFromScene(defaultRun(), loaded.scene, "baseline", firstF1)) || defaultRun().numTrains != 1)
+		QFAIL("crossovers fixture prepares native stock");
+	const Train stock = defaultRun().trains[0];
+	Route& route = defaultRun().infra.routes[stock.indexOfRoute];
+	const Route savedRoute = route;
+	const auto savedAuthorities = defaultRun().etcsMa;
+	const auto savedTrains = defaultRun().trains;
+	const SafetyMarginRule savedRule = defaultRun().settings.safetyMargin;
+	const double savedMinimum = defaultRun().settings.endOfAuthorityMarginM;
+	const auto restore = qScopeGuard([&] {
+		route = savedRoute;
+		defaultRun().etcsMa = savedAuthorities;
+		defaultRun().trains = savedTrains;
+		defaultRun().settings.safetyMargin = savedRule;
+		defaultRun().settings.endOfAuthorityMarginM = savedMinimum;
+	});
+	constexpr double kMinimum = 50.0;
+	defaultRun().settings.endOfAuthorityMarginM = kMinimum;
+	// Two sections of 5 km; the stop of the train is the end node of the first.
+	std::vector<Section> sections = brakingRoute(0, 5, 0);
+	sections.push_back(brakingRoute(5, 10, 0).front());
+	const auto useLevel = [&](int level) {
+		for (std::size_t index = 0; index < sections.size(); ++index) {
+			Section& section = sections[index];
+			section.ID = "margin." + std::to_string(index);
+			section.SignallingLevel = level;
+			section.GeoXBegNode = section.start_node.X * 1000;
+			Arc& arc = section.arcs_in_signalling_block_section[0];
+			arc.speedLimit = arc.signalSpeedLimit = arc.speedInBraking = stock.max_train_speed;
+		}
+		route.sequence_of_block_sections = sections;
+		route.N_Block_Sections = 2;
+		route.x_of_end_node = 10;
+		route.reversed_direction = false;
+	};
+	const auto end = [](AuthorityKind kind, double position, const std::string& train) {
+		MovementAuthority authority;
+		authority.BSID = "margin.0";
+		authority.type = kind;
+		authority.typePart = AuthorityTrainEnd::Tale;
+		authority.ReversedDirection = false;
+		authority.AbsPosEoA = authority.RelativePosEoA = position;
+		authority.TrainInfo.trainDescription = train;
+		authority.TrainInfo.NextSectionID = kNoneId;
+		authority.TrainInfo.TrainSpeed = authority.TrainInfo.Acceleration = 0;
+		return authority;
+	};
+	const auto follower = [&](double speed) {
+		Train live = stock;
+		live.numStations = 0;
+		live.IsTrainInFollowingMode = live.IsTrainCoupling = live.IsInUnintentionalDecoupling = false;
+		live.previousXob = live.previousVob = 0;
+		live.instant_train_speed[0] = speed;
+		return live;
+	};
+	SafetyMarginRule timeGap;
+	timeGap.kind = SafetyMarginKind::TimeGap;
+	timeGap.timeGapSeconds = 3.0;
+	defaultRun().settings.safetyMargin = timeGap;
+	const double deceleration = stock.max_train_decelaration;
+	// The speed at which braking for a target that lies `distance` metres ahead of the head starts 20 m behind the head.
+	const auto speedFor = [&](double distance) { return std::sqrt(2 * deceleration * (distance + 20)); };
+
+	if (situation == "front at level 3") {
+		// Level 3: the leader stands with its tail end at 5000 m and its front end at 5220 m. The train at 4980 m is inside the
+		// time gap; its braking point for the front end lies behind its head.
+		useLevel(3);
+		const double V = speedFor(240);
+		Train live = follower(V);
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5220, "LEADER");
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 5000, "LEADER"), front};
+		Node closest;
+		closest.X = 9999999999;
+		double closestSpeed = -1;
+		bool insideMargin = false;
+		live.closestEndOfAuthority(4980, V, V, route.sequence_of_block_sections.data(), 2, 0, 1, closest, closestSpeed, insideMargin);
+		QCOMPARE_EQ(closest.X, 5000.0);
+		QCOMPARE_EQ(closestSpeed, 0.0);
+		QVERIFY(insideMargin);
+	}
+	if (situation == "failed signal at level 4") {
+		// Level 4: the leader stands with its tail end at 5030 m before a failed signal at 5200 m.
+		useLevel(4);
+		const double V = speedFor(210);
+		Train live = follower(V);
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 5030, "LEADER"), end(AuthorityKind::SignalFailure, 5200, "track_closure:margin")};
+		Node closest;
+		closest.X = 9999999999;
+		double closestSpeed = -1;
+		bool insideMargin = false;
+		live.closestEndOfAuthority(4990, V, V, route.sequence_of_block_sections.data(), 2, 0, 1, closest, closestSpeed, insideMargin);
+		QCOMPARE_EQ(closest.X, 5030.0);
+		QVERIFY(insideMargin);
+	}
+	if (situation == "stop at level 4") {
+		// Level 4: the leader stands at the stop of this train at 5000 m with its tail end at 4830 m. The stop asks for braking
+		// before the head at 4790 m; the tail still wins.
+		useLevel(4);
+		const double V = speedFor(260);
+		Train live = follower(V);
+		live.numStations = 1;
+		live.stationBlockSection[0] = 0;
+		live.stationArc[0] = 0;
+		defaultRun().etcsMa = {end(AuthorityKind::TrainEnd, 4830, "LEADER")};
+		bool cached = false;
+		live.europeanVitalComputerWithListsImproved(4790, V, 0, route.sequence_of_block_sections.data(), 2, cached);
+		QCOMPARE_EQ(live.Xobmin, 4830.0);
+		QCOMPARE_EQ(live.Vobmin, 0.0);
+		QVERIFY(live.BrakingForEoA);
+	}
+	if (situation.startsWith("relative braking")) {
+		// Relative braking, this train braking at half the deceleration of the leader, which reports its tail end at 4950 m at
+		// 20 m/s and brakes.
+		useLevel(4);
+		SafetyMarginRule relative;
+		relative.kind = SafetyMarginKind::RelativeBraking;
+		relative.delaySeconds = 0.5;
+		defaultRun().settings.safetyMargin = relative;
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		leader.max_train_decelaration = 2 * deceleration;
+		defaultRun().trains.push_back(leader);
+		MovementAuthority braking = end(AuthorityKind::TrainEnd, 4950, "LEADER");
+		braking.TrainInfo.TrainSpeed = 20;
+		braking.TrainInfo.Acceleration = -1;
+		defaultRun().etcsMa = {braking};
+		const double leaderStop = 4950 + safetyBrakingDistanceM(20, leader.max_train_decelaration);
+		// Slower than the leader, with the margin ahead of its head at 4910 m, or inside the margin at 4948 m.
+		Train slower = follower(11);
+		const double head = situation == "relative braking, slower" ? 4910 : 4948;
+		const auto target = slower.authorityTarget(braking, route.sequence_of_block_sections.data(), 2, 0, head, 11, 11);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_LE(target.position, leaderStop);
+	}
 }
 
 void TestOperationsBuilder::brakingPointSearch() {

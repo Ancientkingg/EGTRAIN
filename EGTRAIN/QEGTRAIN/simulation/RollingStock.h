@@ -840,7 +840,9 @@ public:
 	/// extraSafetyMargin further back at speed, the speed of the train at the start of the step (m/s), or at the speed of the leader
 	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority, insideMargin,
 	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
-	/// margin back while that is ahead of S. An end of a train in the same direction that is not its tail ahead of S sets no target.
+	/// margin back while that is ahead of S. With the relative braking margin the point where the leader would stop lies its own
+	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
+	/// towards it where that comes first. An end of a train in the same direction that is not its tail ahead of S sets no target.
 	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 

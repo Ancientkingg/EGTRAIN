@@ -874,6 +874,9 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 			dwell.leaderHeldFromSeconds = dwell.leaderHeldToSeconds = -1.0;
 			dwell.leaderStopsAtB = true;
 			cases.push_back({"leader dwelling at B", level, dwell});
+			Variant bothDwell = dwell;
+			bothDwell.followerStopsAtB = true;
+			cases.push_back({"both dwelling at B", level, bothDwell});
 		}
 	}
 	Variant hardBraking;
@@ -888,6 +891,17 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 	timeGapBraking.timeGapSeconds = 3.0;
 	timeGapBraking.followerDecelerationMs2 = 0.0;
 	cases.push_back({"leader braking hard while the pair speeds up", 4, timeGapBraking});
+	// A follower that does not couple runs up to the speed of its leader as the pair speeds up, while the relative braking margin
+	// grows with that speed, and the leader then brakes hard: with brakes at 0.5 and at half those of the leader.
+	for (const auto& [deceleration, heldFrom] : {std::pair{0.5, 3.0}, std::pair{0.375, 6.0}}) {
+		Variant uncoupled = hardBraking;
+		uncoupled.couplingDistanceM = kMinVirtualCouplingDistanceM;
+		uncoupled.followerDecelerationMs2 = deceleration;
+		uncoupled.leaderHeldFromSeconds = kSlowedToSeconds + heldFrom;
+		uncoupled.leaderHeldToSeconds = kSlowedToSeconds + heldFrom + 90.0;
+		cases.push_back({"uncoupled follower braking at " + number(deceleration) + " m/s2, leader braking hard while the pair speeds up", 4,
+			uncoupled});
+	}
 	for (const Case& item : cases) {
 		const std::string assertion = "level " + std::to_string(item.level) + ", " + item.variant.safetyMarginKind + " margin, " + item.what;
 		const Outcome outcome = runScenario(fixture, item.level, kFastLeaderKmh, item.variant);
