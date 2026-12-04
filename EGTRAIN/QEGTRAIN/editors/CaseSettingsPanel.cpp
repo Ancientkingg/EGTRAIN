@@ -1,6 +1,7 @@
 #include "editors/CaseSettingsPanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "widgets/ChoiceComboBox.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -42,6 +43,12 @@ std::array<double, kPassengerDwellCoefficientCount> dwellCoefficients(const Scen
 	if (settings.passengerDwellCoefficients && settings.passengerDwellCoefficients->size() == kPassengerDwellCoefficientCount)
 		std::copy_n(settings.passengerDwellCoefficients->begin(), kPassengerDwellCoefficientCount, coefficients.begin());
 	return coefficients;
+}
+
+// The key of the kind of safety margin that settings give, with "fixed" for a key that names no kind.
+QString safetyMarginKindKey(const SceneSimulationSettings& settings) {
+	return safetyMarginKindNamed(settings.safetyMarginKind) ? QString::fromStdString(settings.safetyMarginKind)
+															: QString::fromLatin1(kDefaultSafetyMarginKind);
 }
 } // namespace
 
@@ -271,8 +278,26 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 		kMaxVirtualCouplingSpeedToleranceMs, 0.1, "A train couples to the train ahead when their speeds differ by less than this");
 	couplingLayout->addRow("Speed tolerance (m/s)", m_couplingSpeedToleranceEdit);
 	m_authorityMarginEdit = couplingNumber("caseAuthorityMarginEdit", kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM, 1.0,
-		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head");
+		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head; "
+		"it is the smallest safety margin of every kind");
 	couplingLayout->addRow("Authority margin, levels 3 and 4 (m)", m_authorityMarginEdit);
+	m_safetyMarginKindCombo = new ChoiceComboBox(coupling);
+	m_safetyMarginKindCombo->setObjectName("caseSafetyMarginKindCombo");
+	m_safetyMarginKindCombo->addItem("Fixed", QStringLiteral("fixed"));
+	m_safetyMarginKindCombo->addItem("Time gap", QStringLiteral("time_gap"));
+	m_safetyMarginKindCombo->addItem("Relative braking", QStringLiteral("relative_braking"));
+	m_safetyMarginKindCombo->setToolTip("The distance that a train at level 3 or 4 keeps behind the tail of the train ahead: the "
+										"authority margin at every speed, the authority margin plus its speed times the time gap, or "
+										"the authority margin plus the braking distance that it needs beyond that of the train ahead "
+										"plus its speed times the delay");
+	couplingLayout->addRow("Safety margin", m_safetyMarginKindCombo);
+	m_safetyMarginTimeGapEdit = couplingNumber("caseSafetyMarginTimeGapEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+		"The time gap of the kind Time gap: a train keeps its speed times this behind the authority margin of the train ahead");
+	couplingLayout->addRow("Time gap (s)", m_safetyMarginTimeGapEdit);
+	m_safetyMarginDelayEdit = couplingNumber("caseSafetyMarginDelayEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+		"The delay of the kind Relative braking, for the reaction and the communication between the trains: a train keeps its "
+		"speed times this on top of the braking distances");
+	couplingLayout->addRow("Delay (s)", m_safetyMarginDelayEdit);
 	m_couplingServiceList = new QListWidget(coupling);
 	m_couplingServiceList->setObjectName("caseCouplingServiceList");
 	m_couplingServiceList->setToolTip("A train of a checked service couples only to a train of a checked service; the other trains "
@@ -288,9 +313,10 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_descriptionEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	connect(m_baseTimeEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
-			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_platformCrowdingEdit, m_onboardCrowdingEdit})
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit,
+			 m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit,
+			 m_inVehicleWeightEdit, m_waitingWeightEdit, m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit,
+			 m_platformCrowdingEdit, m_onboardCrowdingEdit})
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
 	for (QDoubleSpinBox* edit : m_dwellCoefficientEdits)
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
@@ -303,6 +329,10 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_noRouteWaitEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_couplingServiceList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { commitCouplingServices(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
+	connect(m_safetyMarginKindCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+		commit();
+		enableSafetyMarginFields();
+	});
 	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	connect(m_passengerHistoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
@@ -321,8 +351,9 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
 		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
 		m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_couplingDistanceEdit,
-		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList, m_platformCrowdingEdit, m_onboardCrowdingEdit,
-		m_carBoardingEdit, m_dwellModelRestoreButton};
+		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginKindCombo, m_safetyMarginTimeGapEdit,
+		m_safetyMarginDelayEdit, m_couplingServiceList, m_platformCrowdingEdit, m_onboardCrowdingEdit, m_carBoardingEdit,
+		m_dwellModelRestoreButton};
 	for (QObject* field : fields)
 		field->disconnect(this);
 	for (QObject* field : m_dwellCoefficientEdits)
@@ -486,6 +517,20 @@ void CaseSettingsPanel::refresh() {
 		m_authorityMarginEdit->setValue(model.settings.endOfAuthorityMarginM);
 		m_authorityMarginEdit->setEnabled(loaded);
 	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginKindCombo);
+		m_safetyMarginKindCombo->setCurrentIndex(m_safetyMarginKindCombo->findData(safetyMarginKindKey(model.settings)));
+		m_safetyMarginKindCombo->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginTimeGapEdit);
+		m_safetyMarginTimeGapEdit->setValue(model.settings.safetyMarginTimeGapSeconds);
+	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginDelayEdit);
+		m_safetyMarginDelayEdit->setValue(model.settings.safetyMarginDelaySeconds);
+	}
+	enableSafetyMarginFields();
 	const std::vector<std::string>& listed = model.settings.virtualCouplingServices;
 	{
 		const QSignalBlocker blocker(m_couplingServiceList);
@@ -519,9 +564,10 @@ void CaseSettingsPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 void CaseSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
-			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_platformCrowdingEdit, m_onboardCrowdingEdit}) {
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit,
+			 m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit,
+			 m_inVehicleWeightEdit, m_waitingWeightEdit, m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit,
+			 m_platformCrowdingEdit, m_onboardCrowdingEdit}) {
 		if (hasEditorFocus(edit))
 			edit->interpretText();
 	}
@@ -603,7 +649,14 @@ void CaseSettingsPanel::commit() {
 	const bool speedToleranceEdited = shownValue(m_couplingSpeedToleranceEdit, model.settings.virtualCouplingSpeedToleranceMs) != speedTolerance;
 	const double authorityMargin = m_authorityMarginEdit->value();
 	const bool authorityMarginEdited = shownValue(m_authorityMarginEdit, model.settings.endOfAuthorityMarginM) != authorityMargin;
-	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
+	const QString marginKind = m_safetyMarginKindCombo->currentData().toString();
+	const bool marginKindEdited = safetyMarginKindKey(model.settings) != marginKind;
+	const double timeGap = m_safetyMarginTimeGapEdit->value();
+	const bool timeGapEdited = shownValue(m_safetyMarginTimeGapEdit, model.settings.safetyMarginTimeGapSeconds) != timeGap;
+	const double marginDelay = m_safetyMarginDelayEdit->value();
+	const bool marginDelayEdited = shownValue(m_safetyMarginDelayEdit, model.settings.safetyMarginDelaySeconds) != marginDelay;
+	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited || marginKindEdited
+		|| timeGapEdited || marginDelayEdited;
 	// The route choice weights that differ from what their fields show of the model.
 	const auto routes = routeFields();
 	std::vector<bool> routeEdited(routes.size());
@@ -681,6 +734,12 @@ void CaseSettingsPanel::commit() {
 				edited.settings.virtualCouplingSpeedToleranceMs = speedTolerance;
 			if (authorityMarginEdited)
 				edited.settings.endOfAuthorityMarginM = authorityMargin;
+			if (marginKindEdited)
+				edited.settings.safetyMarginKind = marginKind.toStdString();
+			if (timeGapEdited)
+				edited.settings.safetyMarginTimeGapSeconds = timeGap;
+			if (marginDelayEdited)
+				edited.settings.safetyMarginDelaySeconds = marginDelay;
 			if (demandArrivalsEdited)
 				edited.settings.passengerDemandArrivals = demandArrivals;
 			if (platformCapacityLimitEdited)
@@ -759,6 +818,12 @@ void CaseSettingsPanel::restoreDwellModelDefaults() {
 		return;
 	showDwellModel(m_document->model().settings, true);
 	emit changed();
+}
+
+void CaseSettingsPanel::enableSafetyMarginFields() {
+	const QString kind = m_safetyMarginKindCombo->currentData().toString();
+	m_safetyMarginTimeGapEdit->setEnabled(hasScene() && kind == QLatin1String("time_gap"));
+	m_safetyMarginDelayEdit->setEnabled(hasScene() && kind == QLatin1String("relative_braking"));
 }
 
 void CaseSettingsPanel::commitCouplingServices() {

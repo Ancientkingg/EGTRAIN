@@ -162,12 +162,16 @@ void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, S
 		output.passengerCarBoardingThreshold = carThreshold;
 }
 
-// Reads the optional virtual coupling keys and the margin of the ends of authority of simulation_settings. A key that is absent
-// keeps its default, and a service that is not a string is reported and left out. The validator checks the values.
+// Reads the optional virtual coupling keys, the margin of the ends of authority and the safety margin keys of simulation_settings.
+// A key that is absent keeps its default, and a service that is not a string is reported and left out. The validator checks the
+// values.
 void decodeVirtualCouplingSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	reader.numberField(settings, "virtual_coupling_distance_m", "simulation_settings", output.virtualCouplingDistanceM, false);
 	reader.numberField(settings, "virtual_coupling_speed_tolerance_ms", "simulation_settings", output.virtualCouplingSpeedToleranceMs, false);
 	reader.numberField(settings, "end_of_authority_margin_m", "simulation_settings", output.endOfAuthorityMarginM, false);
+	reader.stringField(settings, "safety_margin_kind", "simulation_settings", output.safetyMarginKind, false);
+	reader.numberField(settings, "safety_margin_time_gap_seconds", "simulation_settings", output.safetyMarginTimeGapSeconds, false);
+	reader.numberField(settings, "safety_margin_delay_seconds", "simulation_settings", output.safetyMarginDelaySeconds, false);
 	if (!reader.arraySection(settings, "virtual_coupling_services", "simulation_settings", false))
 		return;
 	const json& services = settings["virtual_coupling_services"];

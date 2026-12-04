@@ -247,6 +247,11 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"dwell_control":false,"dwell_control_min_s":20,"dwell_control_max_hold_s":60,"dwell_control_headway_fraction":0.8,"dwell_control_late_threshold_s":60})"), 0);
 	QCOMPARE(warningCount(R"({"dwell_control":true})"), 1);
 	QCOMPARE(warningCount(R"({"dwell_control_min_s":15})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_kind":"fixed","safety_margin_time_gap_seconds":1,"safety_margin_delay_seconds":0.5})"), 0);
+	QCOMPARE(warningCount(R"({"safety_margin_kind":"time_gap"})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_kind":"relative_braking"})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_time_gap_seconds":2})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_delay_seconds":1})"), 1);
 	// Several settings still give one warning.
 	QCOMPARE(warningCount(R"({"passenger_max_transfers":3,"passenger_car_boarding_threshold":10,"virtual_coupling_distance_m":60})"), 1);
 }

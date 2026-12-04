@@ -25,6 +25,9 @@ constexpr double kAtPointM = 4;
 constexpr double kRestartOffsetM = 0.0001;
 // The speed in m/s at which a train that stood at a point leaves it.
 constexpr double kRestartSpeedMs = 0.0001;
+// The share of its service braking deceleration with which a coupled train drops back inside a grown safety margin where coasting
+// does not slow it.
+constexpr double kDropBackBrakingShare = 0.1;
 } // namespace
 
 double Train::train_energy_consumption(int t) {
@@ -346,9 +349,11 @@ const MovementAuthority* Train::currentFollowingAuthority(double head, double& l
 			if (authority.BSID == section.ID && authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale
 				&& authority.ReversedDirection == route.reversed_direction
 				&& authority.TrainInfo.trainDescription == leader) {
-				leaderHead = authorityRoutePosition(authority, section);
-				if (leaderTailAhead(leaderHead, head))
+				const double reported = authorityRoutePosition(authority, section);
+				if (leaderTailAhead(reported, head)) {
+					leaderHead = reported - extraSafetyMargin(authority, authority.TrainInfo.TrainSpeed, authority.TrainInfo.TrainSpeed);
 					return &authority;
+				}
 			}
 	}
 	return nullptr;
@@ -577,6 +582,20 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					const double maximum = std::max(0.0, speed + (tractiveEffort(speed) - resistance) / mass * timestep);
 					// Hold the speed of the leader plus the step of its acceleration, within the force bounds of this train.
 					double proposedSpeed = liveLeader->TrainInfo.TrainSpeed + liveLeader->TrainInfo.Acceleration * timestep;
+					// Inside a safety margin that grew with speed, cut traction and coast until the gap is as long as the margin again,
+					// less the distance that the gap still grows by while this train speeds up to the leader. Where coasting would not
+					// slow the train, downhill, a train that is not slower than its leader brakes gently, so that the gap still opens.
+					if (run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed) {
+						const double behind = std::max(0.0, liveLeader->TrainInfo.TrainSpeed - speed);
+						const double gain = (maximum - speed) / timestep;
+						const double growth = gain > 0 ? behind * behind / (2 * gain) : 0.0;
+						if (head - growth > leaderHead) {
+							double coasting = speed - resistance / mass * timestep;
+							if (coasting >= speed && speed >= liveLeader->TrainInfo.TrainSpeed)
+								coasting = speed - kDropBackBrakingShare * max_train_decelaration * timestep;
+							proposedSpeed = std::min(proposedSpeed, std::min(speed, coasting));
+						}
+					}
 					// Bound the final leader-relative intent by this train's own actual-start force interval.
 					proposedSpeed = std::min(V_lim, std::max(minimum, std::min(maximum, std::max(0.0, proposedSpeed))));
 					const double proposedHead = head + speed * timestep;

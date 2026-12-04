@@ -745,6 +745,9 @@ private slots:
 	void writesBreakdownEndAtStationWithSchemaTwo();
 	void writesStationMinimumDwellWithSchemaThree();
 	void writesRollingStockConnectionsWithSchemaThree();
+	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
+	/// schema 3.
+	void writesSafetyMarginWithSchemaThree();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1597,6 +1600,64 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 	QVERIFY2(saveScene(authoredScene(), authored.string()).success(), "the case without a minimum dwell saves");
 	QVERIFY2(readBytes(without / "stations.json") == readBytes(authored / "stations.json"),
 		"without the minimum dwell the stations are written as before");
+}
+
+// A kind other than fixed changes what a run does, so releases that read only schema 1 or 2 must refuse the case instead of
+// dropping the kind; the time gap and the delay alone change nothing with the fixed kind and keep the schema. The keys read back
+// and save to the same bytes.
+void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	const fs::path plain = temp.path / "plain";
+	QVERIFY2(saveScene(source, plain.string()).success(), "the case saves with the default safety margin");
+	const json plainSettings = readJsonFile(plain / "scene.json").value("simulation_settings", json::object());
+	for (const char* const key : {"safety_margin_kind", "safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
+		QVERIFY2(!plainSettings.contains(key), key);
+
+	source.settings.safetyMarginTimeGapSeconds = 2.5;
+	source.settings.safetyMarginDelaySeconds = 0.75;
+	const fs::path numbers = temp.path / "numbers";
+	QVERIFY2(saveScene(source, numbers.string()).success(), "the case saves with a time gap and a delay");
+	const json numbersScene = readJsonFile(numbers / "scene.json");
+	QVERIFY2(numbersScene["schema_version"] == kOldestCurrentSceneSchemaVersion, "the numbers alone keep the schema");
+	QVERIFY(numbersScene["simulation_settings"]["safety_margin_time_gap_seconds"] == 2.5);
+	QVERIFY(numbersScene["simulation_settings"]["safety_margin_delay_seconds"] == 0.75);
+	QVERIFY2(!numbersScene["simulation_settings"].contains("safety_margin_kind"), "the fixed kind is not written");
+	// A case that needs schema 2 for a measure stays at schema 2 with the fixed kind and other numbers.
+	SceneModel measured = source;
+	measured.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 120.0, ""});
+	const fs::path measuredPath = temp.path / "measured";
+	QVERIFY2(saveScene(measured, measuredPath.string()).success(), "the case saves with a measure and the fixed kind");
+	QVERIFY(readJsonFile(measuredPath / "scene.json")["schema_version"] == kMeasuresSceneSchemaVersion);
+
+	// A kind other than fixed needs schema 3 even with the default numbers, which are not written.
+	SceneModel defaults = authoredScene();
+	defaults.settings.safetyMarginKind = "time_gap";
+	const fs::path kindOnly = temp.path / "kind-only";
+	QVERIFY2(saveScene(defaults, kindOnly.string()).success(), "the case saves with the time gap kind");
+	const json kindOnlyScene = readJsonFile(kindOnly / "scene.json");
+	QVERIFY(kindOnlyScene["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(kindOnlyScene["simulation_settings"]["safety_margin_kind"] == "time_gap");
+	for (const char* const key : {"safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
+		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(key), key);
+
+	for (const char* const kind : {"time_gap", "relative_braking"}) {
+		source.settings.safetyMarginKind = kind;
+		const fs::path first = temp.path / (std::string(kind) + "-first");
+		QVERIFY2(saveScene(source, first.string()).success(), kind);
+		const json written = readJsonFile(first / "scene.json");
+		QVERIFY2(written["schema_version"] == kCurrentSceneSchemaVersion, kind);
+		QVERIFY(written["simulation_settings"]["safety_margin_kind"] == kind);
+		SceneModel loaded;
+		QVERIFY(loadHasNoErrors(first, loaded));
+		QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+		QCOMPARE(loaded.settings.safetyMarginKind, std::string(kind));
+		QCOMPARE_EQ(loaded.settings.safetyMarginTimeGapSeconds, 2.5);
+		QCOMPARE_EQ(loaded.settings.safetyMarginDelaySeconds, 0.75);
+		const fs::path second = temp.path / (std::string(kind) + "-second");
+		QVERIFY2(saveScene(loaded, second.string()).success(), kind);
+		QVERIFY2(sameDirectoryBytes(first, second, kind), "the second save equals the first byte for byte");
+	}
 }
 
 void TestSceneWriter::savesStandaloneScenario() {

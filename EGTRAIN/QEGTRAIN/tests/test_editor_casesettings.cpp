@@ -129,6 +129,8 @@ private slots:
 	void editsPassengerLateThreshold();
 	void editsPassengerNoRouteWait();
 	void editsVirtualCouplingNumbers();
+	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo.
+	void editsSafetyMargin();
 	void editsVirtualCouplingServices();
 	void keepsRenamedCouplingService_data();
 	void keepsRenamedCouplingService();
@@ -381,6 +383,84 @@ void TestCaseSettingsPanel::editsVirtualCouplingNumbers() {
 	QVERIFY(history.undo());
 	QCOMPARE_EQ(f.document.model().settings.virtualCouplingDistanceM, kDefaultVirtualCouplingDistanceM);
 	QCOMPARE_EQ(f.panel.couplingDistanceEdit()->value(), kDefaultVirtualCouplingDistanceM);
+}
+
+// The kind of safety margin is in the group "Virtual coupling" and starts at Fixed. The time gap is enabled only for the kind Time
+// gap and the delay only for Relative braking. Each edit is one Undo step, and Undo and Redo show the restored values.
+void TestCaseSettingsPanel::editsSafetyMargin() {
+	CaseFixture f(couplingScene());
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseVirtualCouplingGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Virtual coupling");
+	QComboBox* const kind = f.panel.safetyMarginKindCombo();
+	QVERIFY(group->isAncestorOf(kind));
+	QVERIFY(group->isAncestorOf(f.panel.safetyMarginTimeGapEdit()));
+	QVERIFY(group->isAncestorOf(f.panel.safetyMarginDelayEdit()));
+	QCOMPARE(kind->currentText(), "Fixed");
+	QCOMPARE(kind->count(), 3);
+	QCOMPARE_EQ(f.panel.safetyMarginTimeGapEdit()->value(), kDefaultSafetyMarginTimeGapSeconds);
+	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
+	for (const QDoubleSpinBox* edit : {f.panel.safetyMarginTimeGapEdit(), f.panel.safetyMarginDelayEdit()}) {
+		QCOMPARE_EQ(edit->minimum(), 0.0);
+		QCOMPARE_EQ(edit->maximum(), kMaxSafetyMarginSeconds);
+	}
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+
+	const quint64 revision = f.document.revision();
+	kind->setCurrentIndex(kind->findData(QStringLiteral("time_gap")));
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("time_gap"));
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	f.panel.safetyMarginTimeGapEdit()->setValue(2.5);
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+	kind->setCurrentIndex(kind->findData(QStringLiteral("relative_braking")));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	f.panel.safetyMarginDelayEdit()->setValue(1.5);
+	QCOMPARE(f.document.revision(), revision + 4);
+	// Another field keeps the safety margin.
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("relative_braking"));
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 1.5);
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, kDefaultSafetyMarginDelaySeconds);
+	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
+	QVERIFY(history.undo());
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("time_gap"));
+	QCOMPARE(kind->currentText(), "Time gap");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(history.redo());
+	QCOMPARE(kind->currentText(), "Relative braking");
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+
+	// A delay that is being typed is stored by commitPendingEditors, as one Undo step.
+	const quint64 typed = f.document.revision();
+	f.panel.show();
+	f.panel.activateWindow();
+	QVERIFY(giveFocus(f.panel.safetyMarginDelayEdit()));
+	spinText(f.panel.safetyMarginDelayEdit())->setText("2.5");
+	f.panel.commitPendingEditors();
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
+	QCOMPARE(f.document.revision(), typed + 1);
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), typed + 1);
+
+	// Back at Fixed, both numbers are disabled and keep their values.
+	kind->setCurrentIndex(kind->findData(QStringLiteral("fixed")));
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("fixed"));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
+	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
@@ -919,11 +999,19 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.passengerHistoryCombo()->isEnabled());
 	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
 	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	// A panel stays disabled while its document holds no scene.
 	QVERIFY(!panel.nameEdit()->isEnabled());
 	QVERIFY(!panel.recoveryPercentEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
+	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());
+	panel.refresh();
+	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
 	typeAndLeave(panel.nameEdit(), "typed");
 	// A field edited while the document holds no scene changes nothing.
 	QVERIFY(document.model().name.empty());

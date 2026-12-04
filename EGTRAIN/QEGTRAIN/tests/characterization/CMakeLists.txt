@@ -196,6 +196,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-services-both-level-4
 	vc-services-both-override-3to4
 	vc-services-both-border-3-4
+	vc-time-gap-level-3
+	vc-time-gap-level-4
+	vc-relative-braking-level-4
 	vc-service-dwell-level-4
 	vc-end-at-b-level-4
 	opposing-entry-level-3

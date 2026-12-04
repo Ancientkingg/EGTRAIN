@@ -307,6 +307,12 @@ struct CaseSpec {
 	// The transfer penalty in seconds and the crowding weight of the route choice of the passengers.
 	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
 	double crowdingWeight = kDefaultPassengerCrowdingWeight;
+	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the case, and, when above 0, the
+	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed" slows F1 as vc-breakdown-slow does.
+	std::string safetyMarginKind = kDefaultSafetyMarginKind;
+	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
+	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
+	double followerDecelerationMs2 = 0.0;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -648,6 +654,25 @@ std::vector<CaseSpec> buildCaseTable() {
 			cases.push_back(spec);
 		}
 	}
+	// The pair of vc-breakdown-slow under a safety margin that grows with speed: a time gap of 3 s, and the relative braking margin
+	// of F2 braking at 0.5 m/s2 behind F1 at 0.75 m/s2. F2 keeps a longer distance at 72 km/h than at 40 km/h. The time gap at
+	// level 3 is the control.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec timeGap{"vc-time-gap-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		timeGap.leaderKmh = 72.0;
+		timeGap.passB = true;
+		timeGap.couplingLines = true;
+		timeGap.safetyMarginKind = "time_gap";
+		timeGap.timeGapSeconds = 3.0;
+		cases.push_back(timeGap);
+	}
+	CaseSpec relativeBraking{"vc-relative-braking-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	relativeBraking.leaderKmh = 72.0;
+	relativeBraking.passB = true;
+	relativeBraking.couplingLines = true;
+	relativeBraking.safetyMarginKind = "relative_braking";
+	relativeBraking.followerDecelerationMs2 = 0.5;
+	cases.push_back(relativeBraking);
 	// F1 runs at 72 km/h and calls at B, where F2 does not call: F2 couples to F1 before B and is decoupled when F1 stops there.
 	// In the second case a measure cancels F1 from B at 420 s, so that it leaves the network at B and F2 runs on alone to C.
 	for (const char* name : {"vc-service-dwell-level-4", "vc-end-at-b-level-4"}) {
@@ -2726,7 +2751,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", true, 1, 300.0, ""});
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
-	if (spec.name.find("vc-breakdown-slow-") == 0) {
+	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind) {
 		SceneIncident slow{"slow-f1", IncidentType::TrainBreakdown, "F1", 420.0, 600.0};
 		slow.hasReducedSpeed = true;
 		slow.reducedSpeedKmh = 40.0;
@@ -2795,6 +2820,19 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
 	if (!spec.virtualCouplingServices.empty())
 		loaded.scene.settings.virtualCouplingServices = spec.virtualCouplingServices;
+	loaded.scene.settings.safetyMarginKind = spec.safetyMarginKind;
+	loaded.scene.settings.safetyMarginTimeGapSeconds = spec.timeGapSeconds;
+	loaded.scene.settings.safetyMarginDelaySeconds = spec.delaySeconds;
+	if (spec.followerDecelerationMs2 > 0.0) {
+		SceneTrainUnit unit = loaded.scene.trainUnits.front();
+		unit.id = "followerUnit";
+		unit.physical.max_deceleration_ms2 = spec.followerDecelerationMs2;
+		loaded.scene.trainUnits.push_back(unit);
+		loaded.scene.compositions.push_back({"followerComposition", {"followerUnit"}});
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F2")
+				service.composition = "followerComposition";
+	}
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
@@ -3305,6 +3343,10 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
 		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
 		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))
+		+ (spec.safetyMarginKind == kDefaultSafetyMarginKind ? std::string() : " safety_margin=" + spec.safetyMarginKind)
+		+ (spec.safetyMarginKind == "time_gap" ? " time_gap=" + formatReal(spec.timeGapSeconds) : std::string())
+		+ (spec.safetyMarginKind == "relative_braking" ? " delay=" + formatReal(spec.delaySeconds) : std::string())
+		+ (spec.followerDecelerationMs2 > 0.0 ? " f2_deceleration=" + formatReal(spec.followerDecelerationMs2) : std::string())
 		+ " horizon=" + std::to_string(horizon);
 }
 

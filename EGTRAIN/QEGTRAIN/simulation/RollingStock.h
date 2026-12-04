@@ -651,8 +651,17 @@ public:
 	/// last stop, after which its run ends.
 	bool canFollowLeader(const std::string& leader) const;
 
+	/// The safety margin (InitialParameters::safetyMargin) that this train at speed (m/s) keeps behind the tail of the train that
+	/// reported tail, a "TrainEnd" "Tale" authority, beyond the minimum margin (InitialParameters::endOfAuthorityMarginM) that the
+	/// authority already lies behind that tail: 0 for the fixed kind. The braking part (SafetyMarginRule::brakingMarginM) compares
+	/// the braking distances at speed, but at no more than the leader's speed, which tail carries; the time gap or the delay
+	/// (SafetyMarginRule::speedMarginM) is run at runningSpeed (m/s). Both braking distances use max_train_decelaration, the
+	/// deceleration of the braking curves.
+	double extraSafetyMargin(const MovementAuthority& tail, double speed, double runningSpeed) const;
+
 	/// The "TrainEnd" "Tale" authority of this step of the train ahead (the leader in following mode, else the train to couple at), on a level 4 section from the one at head (m) to
-	/// eight sections further, and lies ahead of head by leaderTailAhead; nullptr when there is none. leaderHead receives its route position (m).
+	/// eight sections further, and lies ahead of head by leaderTailAhead; nullptr when there is none. leaderHead receives its route
+	/// position (m), less extraSafetyMargin at the speed of the train ahead, from which coupling and decoupling are measured.
 	const MovementAuthority* currentFollowingAuthority(double head, double& leaderHead) const;
 
 	/// When IsTrainStoppedForEoA is set, keeps it only while the train stands (speed 0) on section, the section of the authority it
@@ -816,22 +825,34 @@ public:
 		bool moved = false;
 		double distance = 0;	///< The distance (m) by which a moved position lies ahead of the authority.
 		bool canCouple = false; ///< True when the train can start to couple virtually to the train ahead.
+		/// True when the train is inside the safety margin of the train ahead, which lies at position, and has to brake now.
+		bool insideMargin = false;
+		/// The route position (m) of the end of the safety margin at the speed of the train ahead, where a train couples; NaN with the
+		/// fixed margin, where it couples at the authority.
+		double couplingPosition = std::numeric_limits<double>::quiet_NaN();
 	};
 
 	/// The target that authority, on section BS[section] of the Blocks sections of the route, sets for the train at S (m) and V
 	/// (m/s). The speed is 0 for a signal failure and on ETCS Level 3. With virtual coupling it is 0 for an occupied diverging
 	/// switch the train does not share and for a train ahead that runs the other way or does not go on to the next section of this
 	/// route, and otherwise the speed of the train ahead. A train that is faster than the train ahead, or whose train ahead brakes,
-	/// stops instead at the point where the train ahead would stop from its speed. An end of a train in the same direction that is
-	/// not its tail ahead of S sets no target. Two trains whose services may not couple (InitialParameters::virtualCouplingServices)
-	/// count as on ETCS Level 3.
-	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V);
+	/// stops instead at the point where the train ahead would stop from its speed. The tail of a train ahead in the same direction lies
+	/// extraSafetyMargin further back at speed, the speed of the train at the start of the step (m/s), or at the speed of the leader
+	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority, insideMargin,
+	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
+	/// margin back while that is ahead of S. With the relative braking margin the point where the leader would stop lies its own
+	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
+	/// towards it where that comes first. An end of a train in the same direction that is not its tail ahead of S sets no target.
+	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
+	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
 	/// Finds, on the sections BS[first] to BS[last] of the Blocks sections of the route, the end of authority where the train at S
-	/// (m) and V (m/s) has to start braking the earliest. closest receives it as a signalled braking target and closestSpeed its
-	/// speed (m/s); both keep their values when there is none. Sets Last_Received_MA and, for a target where the train can couple,
+	/// (m) and V (m/s), with speed (m/s) at the start of the step, has to start braking the earliest. closest receives it as a
+	/// signalled braking target and closestSpeed its speed (m/s); both keep their values when there is none. insideMargin tells whether
+	/// that target is AuthorityTarget::insideMargin. Sets Last_Received_MA and, for a target where the train can couple,
 	/// Predicted_MA_To_CoupleAt.
-	void closestEndOfAuthority(double S, double V, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed);
+	void closestEndOfAuthority(double S, double V, double speed, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed,
+		bool& insideMargin);
 
 	/// Stores in Sbrak, Vbrak and BrakStep the full braking curve from V1 down to V2 (m/s) that ends 0.002 m before X0 (m), built
 	/// backwards with inverseBrakingStep. False, with BrakStep -1, when V1 is not above V2 or no curve is found in 2000 steps.

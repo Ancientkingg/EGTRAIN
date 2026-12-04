@@ -687,6 +687,9 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.virtualCouplingDistanceM != kDefaultVirtualCouplingDistanceM
 		|| settings.virtualCouplingSpeedToleranceMs != kDefaultVirtualCouplingSpeedToleranceMs
 		|| settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM || !settings.virtualCouplingServices.empty()
+		|| settings.safetyMarginKind != kDefaultSafetyMarginKind
+		|| settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds
+		|| settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds
 		|| settings.dwellControl
 		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
 		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
@@ -696,7 +699,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
 		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, connection holding, "
-					"the virtual coupling settings and the margin of the ends of authority in EGTRAINInitialParameters.json and uses its "
+					"the virtual coupling settings, the margin of the ends of authority and the safety margin in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";
 		result.diagnostics.push_back(d);

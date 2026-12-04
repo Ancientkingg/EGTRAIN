@@ -1070,6 +1070,9 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 		kMinVirtualCouplingSpeedToleranceMs, kMaxVirtualCouplingSpeedToleranceMs);
 	stagedParameters.endOfAuthorityMarginM =
 		std::clamp(scene.settings.endOfAuthorityMarginM, kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM);
+	stagedParameters.safetyMargin = {safetyMarginKindNamed(scene.settings.safetyMarginKind).value_or(SafetyMarginKind::Fixed),
+		limited(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginTimeGapSeconds),
+		limited(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginDelaySeconds)};
 	std::vector<std::string> couplingServices = scene.settings.virtualCouplingServices;
 	std::sort(couplingServices.begin(), couplingServices.end());
 	couplingServices.erase(std::unique(couplingServices.begin(), couplingServices.end()), couplingServices.end());
