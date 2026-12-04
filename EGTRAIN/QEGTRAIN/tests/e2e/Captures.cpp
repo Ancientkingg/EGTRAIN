@@ -10,6 +10,7 @@
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/ServiceConnectionPanel.h"
 #include "editors/ServicePanel.h"
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitPanel.h"
@@ -32,6 +33,7 @@
 #include <QDockWidget>
 #include <QDoubleSpinBox>
 #include <QEvent>
+#include <QGroupBox>
 #include <QFile>
 #include <QFileInfo>
 #include <QHeaderView>
@@ -91,12 +93,12 @@ constexpr int kShownTrains = 6;
 constexpr double kSecondRunHeadway = 3600.0;
 constexpr double kArcZoom = 20.0;
 // The second of the replay of Paimpol that the picture of the passengers shows, 07:36:40 with the base time 07:10:40, and
-// the zoom of the view on Guingamp, where 269 people wait then. The all-stops train reaches the station at 07:36:57.
+// the zoom of the view on Guingamp, where 269 people wait then. The all-stops train reaches the station at 07:36:56.
 constexpr int kPassengerReplaySecond = 1560;
 constexpr double kPassengerZoom = 50.0;
 constexpr double kPassengerBarsMargin = 12.0;
 // The second of the replay of Paimpol whose context menu of a train the how-to shows, 08:10:20, while
-// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux_Halte.
+// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux.
 constexpr int kReplayMenuSecond = 3580;
 // The second of the replay of Paimpol that the picture of the Passenger Monitor shows, 08:20:40, the width of the dock, and
 // the zoom of the view at which the passengers of a platform show as figures in the narrower view.
@@ -105,12 +107,12 @@ constexpr int kMonitorDockWidth = 430;
 constexpr double kMonitorZoom = 100.0;
 // The track works of the pictures of scenarios.md: three sections of B0 next to Guingamp, closed or restricted to
 // kRestrictionKmh from 08:30:00 to 09:30:00 (4760 s to 8360 s of the run, which starts at 07:10:40). The pictures show the
-// replay at kTrackWorksSecond, 08:44:40, zoomed in on the stretch, where a train then runs at 40 km/h under the restriction.
+// replay at kTrackWorksSecond, 08:45:40, zoomed in on the stretch, where a train then runs at 40 km/h under the restriction.
 const std::array<const char*, 3> kTrackWorksSections = {"B0 0.230 to 0.310 km", "B0 0.310 to 0.610 km", "B0 0.610 to 0.910 km"};
 constexpr double kTrackWorksStart = 4760.0;
 constexpr double kTrackWorksEnd = 8360.0;
 constexpr double kRestrictionKmh = 40.0;
-constexpr int kTrackWorksSecond = 5640;
+constexpr int kTrackWorksSecond = 5700;
 constexpr double kTrackWorksZoom = 30.0;
 // The pause between two steps, and between two looks at a step that waits.
 constexpr int kStepPauseMs = 300;
@@ -323,6 +325,16 @@ bool chooseText(QComboBox* combo, const QString& text) {
 	combo->setCurrentIndex(index);
 	settle();
 	return true;
+}
+
+// Scrolls the nearest scroll area around the widget until it shows the widget, as Tab does when it reaches it.
+void scrollIntoView(QWidget* widget) {
+	for (QWidget* parent = widget->parentWidget(); parent; parent = parent->parentWidget())
+		if (auto* area = qobject_cast<QScrollArea*>(parent)) {
+			area->ensureWidgetVisible(widget);
+			break;
+		}
+	settle();
 }
 
 int rowWithText(const QTableWidget* table, int column, const QString& text) {
@@ -575,7 +587,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			return failCaptures(QStringLiteral("the stopping train has no context menu"));
 		const bool saved = saveCapture(withMenu(w, *w.m_sceneContextMenu, w.networkView->viewport()->mapTo(&w, below)),
 			QStringLiteral("how-to-replay-menu.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("replay at %1 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux_Halte, its context menu open").arg(kReplayMenuSecond));
+			QStringLiteral("replay at %1 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux, its context menu open").arg(kReplayMenuSecond));
 		w.m_sceneContextMenu->close();
 		return saved;
 	});
@@ -861,8 +873,11 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			return failCaptures(QStringLiteral("the stops of new_service could not be added"));
 		showOnly({trainUnitDock(w), compositionDock(w), serviceDock(w)});
 		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
+		// The tab bar of the dock keeps the focus that it had before the dialogs, which draws a ring around the tab Services.
+		if (QWidget* focused = QApplication::focusWidget())
+			focused->clearFocus();
 		return saveCapture(windowShot(), QStringLiteral("tutorial-minimal-service.png"), QStringLiteral("Minimal line"),
-			QStringLiteral("the finished case, Services on the timetable of new_service"));
+			QStringLiteral("the finished case, Services on its tab Services, on the timetable of new_service"));
 	});
 
 	// How-to: the recipes, on Paimpol as it is committed. A run of baseline gives Train paths, and then the express gets a
@@ -932,7 +947,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		// The seven other services run once and the express twice.
 		return repeated && servicePanel(w)->occurrenceTable()->rowCount() == 9
 			? saveCapture(windowShot(), QStringLiteral("how-to-add-a-train.png"), QStringLiteral("Paimpol"),
-				  QStringLiteral("the express repeated after 3600 s for 2 runs, Services on Run occurrences"))
+				  QStringLiteral("the express repeated after 3600 s for 2 runs, Services on its tab Services, on Run occurrences"))
 			: failCaptures(QStringLiteral("the express could not be given a second run"));
 	});
 	steps.push_back([&w, showOnly, windowShot, addStop] {
@@ -949,7 +964,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		showOnly({serviceDock(w)});
 		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
 		return saveCapture(windowShot(), QStringLiteral("how-to-add-a-service.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("new_service on route6 with stops at Guingamp and Paimpol, Services on Service"));
+			QStringLiteral("new_service on route6 with stops at Guingamp and Paimpol, Services on its tab Services, on Service with Standby unticked"));
 	});
 	steps.push_back([&w, showOnly, windowShot, facet, setCell, selectRow] {
 		w.revealEditorDock(infrastructureDock(w));
@@ -993,20 +1008,42 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		showOnly({incidentDock(w)});
 		w.resizeDocks({incidentDock(w)}, {480}, Qt::Horizontal);
 		settle();
-		// The form scrolls when it is taller than the dock. It is scrolled to show Terminate at destination, as Tab does
-		// when it reaches the check box.
-		QCheckBox* terminate = incidentPanel(w)->terminateAtDestinationCheck();
-		for (QWidget* parent = terminate->parentWidget(); parent; parent = parent->parentWidget())
-			if (auto* form = qobject_cast<QScrollArea*>(parent)) {
-				form->ensureWidgetVisible(terminate);
-				break;
-			}
-		settle();
+		// The form scrolls when it is taller than the dock. It is scrolled to show Terminate at destination.
+		scrollIntoView(incidentPanel(w)->terminateAtDestinationCheck());
 		if (w.m_presenter->selectionMark())
 			return failCaptures(QStringLiteral("the view still marks a row of Infrastructure"));
 		return ok ? saveCapture(windowShot(), QStringLiteral("how-to-add-an-incident.png"), QStringLiteral("Paimpol"),
 						QStringLiteral("a train breakdown of the express from 900 s to 1200 s in Express breakdown, Scenarios on Incidents"))
 				  : failCaptures(QStringLiteral("the incident of Express breakdown could not be entered"));
+	});
+
+	// Editing a case: the group Dwell model of Case Settings with the default coefficients, and a rolling stock connection on
+	// the tab Connections of Services, by which the train of the first express continues as Paim-Guin-EXPRESS-4 at Paimpol.
+	steps.push_back([&w, showOnly, windowShot] {
+		w.revealEditorDock(caseSettingsDock(w));
+		showOnly({caseSettingsDock(w)});
+		w.resizeDocks({caseSettingsDock(w)}, {760}, Qt::Horizontal);
+		settle();
+		auto* dwellModel = caseSettingsPanel(w)->findChild<QGroupBox*>(QStringLiteral("caseDwellModelGroup"));
+		if (!dwellModel)
+			return failCaptures(QStringLiteral("Case Settings has no group Dwell model"));
+		scrollIntoView(dwellModel);
+		return saveCapture(windowShot(), QStringLiteral("editing-a-case-dwell-model.png"), QStringLiteral("Paimpol"),
+			QStringLiteral("Case Settings scrolled to the group Dwell model, with the default coefficients and thresholds"));
+	});
+	steps.push_back([&w, showOnly, windowShot] {
+		ServiceConnectionPanel* connections = w.m_editorDocks.serviceConnectionPanel();
+		w.revealEditorDock(serviceDock(w));
+		showTab(serviceDock(w), QStringLiteral("Connections"));
+		connections->addButton()->click();
+		settle();
+		const bool connected = chooseText(connections->fromServiceCombo(), QStringLiteral("Guin-Paim-EXPRESS-1"))
+			&& chooseText(connections->toServiceCombo(), QStringLiteral("Paim-Guin-EXPRESS-4")) && connections->listWidget()->count() == 1;
+		showOnly({serviceDock(w)});
+		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
+		return connected ? saveCapture(windowShot(), QStringLiteral("editing-a-case-connections.png"), QStringLiteral("Paimpol"),
+							   QStringLiteral("Services on Connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol"))
+						 : failCaptures(QStringLiteral("the rolling stock connection of the express could not be added"));
 	});
 
 	// Scenarios: Paimpol as it is committed, with a copy of baseline whose incident closes three sections of B0 and then
@@ -1059,7 +1096,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([trackWorksShot] {
 		return trackWorksShot(TrackOverlayStyle::TrackClosure, QStringLiteral("scenarios-track-closure.png"),
-			QStringLiteral("replay of Track works at 08:44:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
+			QStringLiteral("replay of Track works at 08:45:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
 	});
 	steps.push_back([&w, showOnly] {
 		showOnly({incidentDock(w)});
@@ -1078,7 +1115,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([&w, trackWorksShot] {
 		const bool saved = trackWorksShot(TrackOverlayStyle::SpeedRestriction, QStringLiteral("scenarios-speed-restriction.png"),
-			QStringLiteral("replay of Track works at 08:44:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
+			QStringLiteral("replay of Track works at 08:45:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
 						   "map key open"));
 		w.m_document->markSaved();
 		return saved;

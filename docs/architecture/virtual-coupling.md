@@ -355,8 +355,12 @@ the leader would stop.
 A coupled train that falls more than the coupling distance behind its leader
 starts an unintentional decoupling and the window shows **Unintentional
 decoupling**. It couples again, with a new **Virtually coupled**, once the
-coupling conditions hold again. In the characterization runs this also happens
-for about 2 s each time the leader's tail passes a block boundary.
+coupling conditions hold again. In the characterization runs this happens when
+the leader sets off again after a stop and the follower falls behind while it
+starts ([Disruptions](#disruptions)), when the follower brakes for a stop that
+the leader does not make, and with a margin that grows with speed
+([Safety margin](#safety-margin)). A tail that passes the start of a section
+does not cause it ([Gradients](#gradients)).
 
 A train couples to, or stays coupled to, only a leader that it can follow
 (`canFollowLeader`): one that is in the network, does not stand at a service
@@ -381,7 +385,10 @@ A dispatching measure that holds the leader at its stop, connection holding or
 dwell control, only makes that dwell longer: the follower is decoupled in the
 step in which the leader's stop begins, stands the margin behind it and couples
 again when the leader leaves (`vc-hold-connection-level-4`,
-`vc-dwell-control-level-4`). A follower that calls at a stop where its leader
+`vc-dwell-control-level-4`). As after a breakdown, it then falls behind while
+the two trains start and couples again about 10 s later: in
+`vc-hold-connection-level-4` the leader leaves at 567 s and the follower is
+unintentionally decoupled from 592 s to 602 s. A follower that calls at a stop where its leader
 does not falls behind while it brakes and decouples unintentionally; it keeps
 that leader, but runs uncoupled. A measure that holds it at that stop changes
 nothing of this, and it couples again once it has caught up with the leader
@@ -447,9 +454,11 @@ behaviour below; the `-level-3` cases are the same runs at level 3.
   The leader stops in front of it and the follower stands the margin behind the
   leader, as for a breakdown, and couples again after the restart. A track
   closure ahead acts the same way.
-- A speed restriction ahead: both trains brake for it, and the follower
-  decouples unintentionally while they slow down. It runs the margin behind the
-  leader through the restriction and couples again when the restriction ends.
+- A speed restriction ahead: both trains brake for it and the follower stays
+  coupled. It runs the margin behind the leader through the restriction at the
+  reduced speed and speeds up with it after; in `vc-speed-restriction-level-4`
+  it stays coupled from 317 s until the leader reaches its last stop, where it
+  is decoupled at 923 s.
 - A single-track section ahead: the leader holds the section and the follower,
   on the same next section, runs into it coupled (#1546).
 
@@ -485,7 +494,9 @@ next section, and at level 3 for every train. The follower, whose next section
 is on the other branch, therefore cannot enter the switch before the leader's
 tail has cleared it. In the step after the leader's tail has passed
 the switch, the leader reports no end on the follower's route and the follower
-is **Decoupled** there. It then runs on its own branch with the authority of its
+is **Decoupled** there. In `vc-split-level-4` the follower falls more than the
+coupling distance behind the leader's end at 547 s, while the leader passes the
+switch, and shows **Unintentional decoupling** before **Decoupled** at 551 s. It then runs on its own branch with the authority of its
 own route.
 
 **Merge.** A train that comes from the branch is held at the switch while a

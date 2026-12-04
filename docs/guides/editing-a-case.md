@@ -12,6 +12,8 @@ Nodes and platforms have a column **Station** with the name of the station that 
 
 The table of tracks places each track on the map with **Layout region**, **Level**, **Shown on map** and **Double switch**, the track rows of `views.json` ([scene schema](scene-schema.md#viewsjson-and-runtime-metadata)). **Layout region** offers **None** and the regions of the station layout that can place a track, each named by its number and its first four stations by position, such as `0: Ut, Uto, Bhv, Dld...` in Netherlands. A region can place a track when its stations lie at two different places along the tracks, so a region with one station is not offered, and typing its number is refused; a track that already has such a region keeps it in its list. A track in a region is drawn along the stations of that region. A track with **None** has no layout: the map draws it next to a track it connects to, or below the network when it connects to none, and its other three cells cannot be edited. **None** is refused for a track that is hidden or a double switch, because the map would then draw it whole next to the network: clear **Double switch** and tick **Shown on map** first. **Level** takes a whole number and draws the track above (higher numbers) or below the other tracks of its region. Clearing **Shown on map** leaves the track off the map; runs still use it. **Double switch** draws only the middle of the track, without its first and last arc. A case without a station layout offers only **None**, and the tooltip of the cell says why. Each change is one step for **Undo**.
 
+The table of stations has the columns **Minimum dwell (s)**, **Dwell reason** and **Dwell exceptions** after **Position km**. **Minimum dwell (s)** is the least time that a train stands at every call at the station, for example for a crew change: a whole number of seconds from 0 to 86400, or empty for no minimum. **Dwell reason** says why, such as `crew change`, and may not hold a tab or a line break; the tooltips of the timetable show it with the minimum. **Dwell exceptions** lists, separated by commas, the services whose calls at the station keep their own dwell. A call lasts the longest of the dwell of its stop, the minimum of the station and the time that its passengers need ([the dwell model](dwell-model.md)). A train that passes the station is not affected, and the planned times stay as they are: when a planned stop is shorter than the minimum, validation warns that the train leaves late there. Renaming a service rewrites the exceptions, and a service that a station lists cannot be deleted. **Has area**, **Area start km** and **Area end km** set the stretch of track, in km of chainage, whose blocks give the headways of the station in the `MacroProcesses.csv` of a run ([run output](run-output.md)). Without an area a station uses the blocks of each train's route at the station. The area changes only that file, not the run.
+
 While the dock **Infrastructure** is in view, the canvas marks the selected row in violet, under the tracks, and a line under the table says what it marks, such as "route2: 124 sections on B3, B0, B4, B5 and B2" or "Gourland.platform.1: node B0.node.41 at 2.520 km". A track is marked along its whole length, an arc or a connection along the line between its ends, and a block along its section. A node, a station mark, the platform nodes of a station, the nodes of a platform and the heads of a signal get a ring, and the bar of a platform an outline. A signalling area is marked over its kilometres, and a single-track restriction, a station boundary and a block dependency over the sections they name. A route is marked over all its sections and connections, with a disc at its start and an arrowhead at its end when its direction is known, and the section chosen under **Route sections** is drawn over it in light amber. Choosing another row moves only the mark: the canvas keeps its zoom and position, and centres on the new mark only when none of it is in view. An edit draws the canvas again. Closing the dock, or bringing another editor to the front of its tabs, hides the mark. It comes back for the same row when the dock is shown again, and the canvas keeps its zoom and position.
 
 To find the row of something on the canvas, click it. A click on a node, a station, a track line, a connection or a signal head selects its row, and the list above the table switches to its kind. A track line selects its arc, or its track where no arc joins the two nodes. A station node selects its platform under Platforms. A signal head selects the block of its section under Blocks, and the track filter shows the track of that block. A filter that hides the row is cleared. The canvas keeps its zoom and position, and **Details** still shows the item. **Edit in Infrastructure** in the menu of the item does the same and brings the dock to the front. While a run or its results are on the canvas, a click only shows the item in **Details**.
@@ -27,7 +29,7 @@ These buttons are under the table of their kind. Each works on the selected row 
 
 ## Services
 
-The dock **Services** has a list of services above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes.
+The dock **Services** has two tabs, **Services** and **Connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, splits into or joins, with the station and the minimum time, such as `Continues as IC101 at B (420 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
 
 In Services, Category offers Intercity, Regional, High speed/international,
 Freight, Metro/urban, Suburban and No category. Unknown imported values remain
@@ -67,9 +69,57 @@ drafts can be saved, but incompatible stop instructions cannot run. Historical
 blank-platform rows outside the route remain schedule context, not simulated
 stops.
 
+## Rolling stock connections
+
+A rolling stock connection says that the train of one service continues as
+another service at a station, after a turnaround. The tab **Connections** of the
+dock **Services** lists the connections of the case, each with what it does, such
+as `turn: IC100 continues as IC101 at B, 420 s`. **Add** adds a connection from
+the first service to the second at the last stop of the first, and **Delete**
+removes the selected one. The fields of the selected connection are:
+
+- **Arriving service**: the service whose train arrives and stands at its last stop.
+- **Continues as**: the service that the train leaves as, from its first stop.
+- **At station**: where the train turns, the last stop of the arriving service and
+  the first stop of the other one.
+- **Own minimum time** and **Minimum time (s)**: the least time from the arrival
+  of the train to its departure as the next service. Unchecked, the case setting
+  **Minimum turnaround (s)** applies, or **Minimum split (s)** or **Minimum join
+  (s)** for a split or a join (420, 180 and 300 s by default).
+- **Part**: the position of the service in a split or a join, counted from 1 at
+  the front. **None** for a plain turnaround.
+- **Occurrences**: the occurrences of the arriving service that continue, such as
+  `1, 3`. Empty means every occurrence.
+- **Occurrence offset**: occurrence n of the arriving service continues as
+  occurrence n + offset of the other service.
+
+![The dock Services of Paimpol on its tab Connections. Under Rolling stock connections the list holds one row, turn: Guin-Paim-EXPRESS-1 continues as Paim-Guin-EXPRESS-4 at Paimpol, 420 s, with Add and Delete below it. The fields of that connection read Arriving service Guin-Paim-EXPRESS-1-1 (route route6, +10 s), Continues as Paim-Guin-EXPRESS-4-1 (route route11, +4000 s) and At station Paimpol; Own minimum time is unticked, so Minimum time (s) shows 420 dimmed; Part reads None, Occurrences is empty with the hint Every occurrence, and Occurrence offset is 0.](../images/editing-a-case-connections.png)
+
+A split is one arriving train with several leaving trains, and a join several
+arriving trains with one leaving train: give each connection of the group its own
+**Part**, from 1 without gaps. The compositions of the parts, front first, must
+make up the whole train. The train waits on its platform at least the minimum time
+after it arrives, and leaves no earlier than the planned departure of the next
+service, so a late arrival makes that service late by what the plan does not
+absorb. During a run, the inspector and the follow status at the right of the
+status bar say why such a train stands, such as `Continues as IC101-1`,
+`Splits into SB-1, SC-1`, `Waits to join JC-1 as JD-1`, `Joining JB-1`,
+`Turnaround after IC100-1, ready at 08:12:00` or `Waits for SB-1 to clear`.
+A service that a connection names cannot be deleted until the connection
+is changed or removed. A standby service cannot be part of a connection. Case Validation reports a connection that cannot run, and
+the rules for splits and joins are in the
+[scene schema](scene-schema.md#rolling-stock-connections). The connection is
+dropped, and both trains run on their own, when a measure cancels either train
+completely or ends the run of the arriving train before the station, when a
+breakdown ends the run of the arriving train, or when a short turn involves either
+train ([measures](scenarios.md#measures)).
+
 ## Timetable stops
 
 Click a timetable row to edit its station, platform, dwell, arrival and departure.
+When the minimum dwell of the station is longer than the dwell of a stop, the
+cell **Minimum dwell (s)** shows both, such as `30 → 300`, and its tooltip names
+the minimum of the station and its reason.
 OK applies the fields together; Cancel leaves the row unchanged. Add Stop
 uses the same dialog with an Insert position chooser: "At the start of the
 timetable" or "After stop k" for each stop, so a station that occurs twice has two
@@ -105,7 +155,10 @@ see the [migration matrix](v1-scene-migration-matrix.md) instead of inferring
 behavior from a filename.
 
 The dock **Passengers** has two tabs, **Passengers** and **Demand**. On the tab
-**Passengers**, the four window fields of a journey, **Departure start**,
+**Passengers**, **Name** under **Passenger ID** gives the passenger a name that a
+run shows with its ID. Left empty, it reads Generated: the run makes up a name
+from the ID and the random seed. A name may not hold a tab or a line break, and
+the passengers of demand slices always get generated names. The four window fields of a journey, **Departure start**,
 **Departure end**, **Arrival start** and **Arrival end**, show and accept a time of day. Type
 `07:38:00`, or `+1d 00:00:30` for a time on the next day. `passengers.json` still
 stores seconds from midnight, and a fraction of a second that it holds shows as
@@ -184,7 +237,8 @@ of the status bar.
 
 The group **Dwell control**, with the check box **Shorten or extend dwells to keep
 headways even**, shortens the dwell of a train that arrives more than **Late
-threshold (s)** late, down to **Minimum dwell (s)** or its planned dwell, and holds a
+threshold (s)** late, down to **Minimum dwell (s)** or its planned dwell, never
+below the minimum dwell of the station, and holds a
 train that would leave less than **Target headway fraction** of its planned headway
 after the train ahead of it, for at most **Maximum hold (s)** after the model dwell.
 Passengers who cannot board in a shortened dwell are left behind and plan again.
@@ -233,11 +287,20 @@ Five rules decide the plan of a passenger:
    new route starts, when its first train has room there. The journey counts as
    planned again, and its delay stays measured against its first plan.
 
-The model of the passenger-dependent dwell
-time has no field: its coefficients and the three crowding thresholds are optional
-keys of `simulation_settings`, listed in the
-[scene schema](scene-schema.md#scenejson), and a case that does not set them uses
-the defaults.
+The group **Dwell model** holds the coefficients of the passenger-dependent
+dwell, each labelled by what it adds: **Fixed time of a stop (s)**, **Extra time
+on a crowded platform (s)**, **Time per boarding passenger (s)**, **Extra per
+boarding passenger, crowded platform (s)**, **Extra per boarding passenger,
+crowded car (s)**, **Time per alighting passenger (s)**, **Alighting speed-up per
+passenger at a door** and **Extra per alighting passenger, crowded train (s)**
+(beta0 to beta7, each 0 to 1,000,000; the tooltip names the beta). Below them,
+**Platform crowded above (share of capacity)** and **Train crowded above (share
+of capacity)** (0 to 1) and **Car crowded above (boarding passengers)** (0 or
+more) decide when the crowding terms apply. A case that sets none of them shows
+the defaults. Changing a field writes it to `scene.json`, also when you set it
+back to the default, and **Restore defaults** gives every field its default again
+and removes the keys from the case. [The dwell model](dwell-model.md) explains
+the formula, the defaults and a worked example.
 
 The tab **Physical** of the dock **Rolling Stock Units** has **Passenger capacity**,
 the number of passengers that the unit carries, 0 for a locomotive. Its lowest value
@@ -320,5 +383,6 @@ does not know has a value other than its default, or when the case sets one of
 the four dwell model keys at all: the original program ignores
 it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import
 reads it back. A track closure goes to `Incidents.txt` as signal failures of its
-plain sections, without its switch sections; speed restrictions and measures are
-left out. Each of these gets a warning.
+plain sections, without its switch sections; speed restrictions, measures and
+rolling stock connections are left out. Each of these gets a warning. A station
+minimum dwell is written as the longer dwell of each stop that it raises.
