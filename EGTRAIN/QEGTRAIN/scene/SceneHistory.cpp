@@ -50,7 +50,9 @@ struct SceneBytes {
 	static std::size_t heap(const SceneBlock& value) { return texts(value.id, value.trackId); }
 	static std::size_t heap(const SceneConnection& value) { return texts(value.id, value.fromNodeId, value.toNodeId); }
 	static std::size_t heap(const ScenePlatform& value) { return texts(value.id) + block(value.nodeIds); }
-	static std::size_t heap(const SceneStation& value) { return texts(value.id, value.name) + block(value.platforms); }
+	static std::size_t heap(const SceneStation& value) {
+		return texts(value.id, value.name, value.minimumDwellReason) + block(value.platforms) + block(value.minimumDwellExceptServices);
+	}
 	static std::size_t heap(const SceneStationView& value) { return texts(value.stationId) + block(value.regions) + block(value.corridors); }
 	static std::size_t heap(const SceneSignal& value) { return texts(value.id, value.protectedSection); }
 	static std::size_t heap(const SceneSignallingArea& value) { return texts(value.id, value.trackId); }

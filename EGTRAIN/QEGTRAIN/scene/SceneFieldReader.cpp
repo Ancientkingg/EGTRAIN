@@ -563,6 +563,21 @@ void decodeStations(const SceneFieldReader& reader, const json& root, SceneModel
 		reader.stringField(value, "name", stationPath, station.name, true, SceneFieldReader::Empty::Allowed);
 		station.hasPosition = reader.numberField(value, "position_km", stationPath,
 			station.positionKm, false);
+		// The optional minimum dwell keys; a station that is no object has been reported by the fields above.
+		if (value.is_object()) {
+			station.hasMinimumDwell = reader.integerField(value, "minimum_dwell_seconds", stationPath, station.minimumDwellSeconds, false);
+			reader.stringField(value, "minimum_dwell_reason", stationPath, station.minimumDwellReason, false);
+			if (reader.arraySection(value, "minimum_dwell_except_services", stationPath, false)) {
+				const json& services = value["minimum_dwell_except_services"];
+				for (std::size_t serviceIndex = 0; serviceIndex < services.size(); ++serviceIndex) {
+					if (services[serviceIndex].is_string())
+						station.minimumDwellExceptServices.push_back(services[serviceIndex].get<std::string>());
+					else
+						reader.reportInvalidField("Service reference must be a string",
+							stationPath + ".minimum_dwell_except_services[" + std::to_string(serviceIndex) + "]");
+				}
+			}
+		}
 		if (value.contains("platforms")) {
 			if (!value["platforms"].is_array()) {
 				reader.report("scene.field.missing", "platforms must be an array",

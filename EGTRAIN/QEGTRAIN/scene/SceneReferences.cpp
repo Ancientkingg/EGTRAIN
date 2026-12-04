@@ -202,6 +202,11 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
 			add("the services that couple in Case Settings");
+		for (const auto& station : model.stations) {
+			const std::vector<std::string>& excepted = station.minimumDwellExceptServices;
+			if (std::find(excepted.begin(), excepted.end(), id) != excepted.end())
+				add("the minimum dwell exceptions of station " + quoted(station.id));
+		}
 	}
 	return consumers;
 }
@@ -360,6 +365,9 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 				replaceId(leg.serviceId, oldId, newId);
 	for (auto& service : model.settings.virtualCouplingServices)
 		replaceId(service, oldId, newId);
+	for (auto& station : model.stations)
+		for (auto& service : station.minimumDwellExceptServices)
+			replaceId(service, oldId, newId);
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

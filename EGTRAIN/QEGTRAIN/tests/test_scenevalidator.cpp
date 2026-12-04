@@ -592,6 +592,8 @@ private slots:
 	void looksUpServiceColour();
 	void ordersTimetableEvents();
 	void keepsShortDwellWindowAdvisory();
+	void checksStationMinimumDwell();
+	void warnsWhenPlannedStopIsShorterThanStationMinimum();
 	void rejectsInvalidTimes_data();
 	void rejectsInvalidTimes();
 	void ignoresNegativeOffRouteContext();
@@ -941,6 +943,69 @@ void TestSceneValidator::keepsShortDwellWindowAdvisory() {
 	// Short dwell window remains advisory for historical schedules.
 	QVERIFY(hasCodeAndSeverity(validateScene(timetable), "scene.dwell.exceeds_window", SceneSeverity::Warning));
 	QVERIFY(!hasErrors(validateScene(timetable)));
+}
+
+// The minimum dwell of a station is 0 to 86400 s, its reason holds no control character and its exceptions name services.
+void TestSceneValidator::checksStationMinimumDwell() {
+	SceneModel scene = completeScene();
+	SceneStation& station = scene.stations[1];
+	station.hasMinimumDwell = true;
+	station.minimumDwellSeconds = kMaxStationMinimumDwellSeconds;
+	station.minimumDwellReason = "crew change";
+	station.minimumDwellExceptServices = {"service-1"};
+	QVERIFY2(!hasErrors(validateScene(scene)), "a minimum dwell of one day with a reason and an exception is valid");
+	station.minimumDwellSeconds = 0;
+	QVERIFY(!hasErrors(validateScene(scene)));
+	for (const int invalid : {-1, kMaxStationMinimumDwellSeconds + 1}) {
+		station.minimumDwellSeconds = invalid;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.station.minimum_dwell.invalid", "stations[1].minimum_dwell_seconds"),
+			std::to_string(invalid).c_str());
+	}
+	station.minimumDwellSeconds = 300;
+	for (const char* const reason : {"crew\nchange", "crew\tchange", "crew\rchange"}) {
+		station.minimumDwellReason = reason;
+		QVERIFY(hasCodeAndPath(validateScene(scene), "scene.station.minimum_dwell.reason", "stations[1].minimum_dwell_reason"));
+	}
+	station.minimumDwellReason = "crew change";
+	station.minimumDwellExceptServices = {"service-1", "service-9"};
+	const std::vector<SceneDiagnostic> unknown = validateScene(scene);
+	QVERIFY(hasCodeAndPath(unknown, "scene.station.minimum_dwell.service", "stations[1].minimum_dwell_except_services[1]"));
+	QVERIFY2(!hasCodeAndPath(unknown, "scene.station.minimum_dwell.service", "stations[1].minimum_dwell_except_services[0]"),
+		"a known service is a valid exception");
+}
+
+// A planned stop shorter than the minimum dwell of its station is a warning, because the train leaves late there. The planned
+// stop runs from the planned arrival to the planned departure, or is the dwell of a stop with a departure and no arrival. A
+// stop without a planned departure and a service that is an exception are not warned about.
+void TestSceneValidator::warnsWhenPlannedStopIsShorterThanStationMinimum() {
+	SceneModel scene = completeScene();
+	SceneStation& station = scene.stations[0];
+	station.hasMinimumDwell = true;
+	station.minimumDwellSeconds = 300;
+	SceneStop& stop = scene.services[0].stops[0];
+	const auto late = [&scene] {
+		const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+		const SceneDiagnostic* found = findCode(diagnostics, "scene.station.minimum_dwell.late");
+		if (found != nullptr && (found->severity != SceneSeverity::Warning || found->path != "services[service-1].stops[0].planned_departure_seconds"))
+			return false;
+		return found != nullptr && !hasErrors(diagnostics);
+	};
+	QVERIFY2(late(), "a departure with a dwell of 0 s is planned shorter than 300 s");
+	stop.dwellSeconds = 300.0;
+	QVERIFY2(!late(), "a dwell of 300 s covers the minimum");
+	stop.dwellSeconds = 30.0;
+	stop.hasPlannedArrival = true;
+	stop.plannedArrivalSeconds = 40.0;
+	QVERIFY2(late(), "60 s from arrival to departure are shorter than 300 s");
+	stop.plannedDepartureSeconds = 340.0;
+	scene.services[0].stops[1].plannedArrivalSeconds = 500.0;
+	QVERIFY2(!late(), "300 s from arrival to departure cover the minimum, whatever the dwell");
+	stop.plannedDepartureSeconds = 100.0;
+	station.minimumDwellExceptServices = {"service-1"};
+	QVERIFY2(!late(), "an excepted service keeps its own dwell");
+	station.minimumDwellExceptServices.clear();
+	stop.hasPlannedDeparture = false;
+	QVERIFY2(!late(), "without a planned departure the train cannot leave late");
 }
 
 void TestSceneValidator::rejectsInvalidTimes_data() {

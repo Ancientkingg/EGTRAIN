@@ -738,6 +738,7 @@ private slots:
 	void writesScenarios();
 	void writesMeasuresWithSchemaTwo();
 	void writesBreakdownEndAtStationWithSchemaTwo();
+	void writesStationMinimumDwellWithSchemaThree();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1479,6 +1480,53 @@ void TestSceneWriter::writesBreakdownEndAtStationWithSchemaTwo() {
 }
 
 // A scenario saved on its own holds only scenario data, reads back, and is replaced by the next save.
+// The minimum dwell of a station is written with its reason and exceptions as schema 3, so that releases that read only schema 1
+// or 2 refuse the case instead of dropping it. It reads back and saves to the same bytes; without it the keys are left out and
+// the case is schema 1 again.
+void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	SceneStation& station = source.stations[1];
+	station.hasMinimumDwell = true;
+	station.minimumDwellSeconds = 300;
+	station.minimumDwellReason = "crew change";
+	station.minimumDwellExceptServices = {"service-1"};
+	const fs::path first = temp.path / "first";
+	QVERIFY2(saveScene(source, first.string()).success(), "a case with a station minimum dwell saves");
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	const json stations = readJsonFile(first / "stations.json")["stations"];
+	QVERIFY(stations[1]["minimum_dwell_seconds"] == 300);
+	QVERIFY(stations[1]["minimum_dwell_reason"] == "crew change");
+	QVERIFY(stations[1]["minimum_dwell_except_services"] == json::array({"service-1"}));
+	QVERIFY2(!stations[0].contains("minimum_dwell_seconds") && !stations[0].contains("minimum_dwell_reason")
+			&& !stations[0].contains("minimum_dwell_except_services"),
+		"a station without a minimum dwell is written without its keys");
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first, loaded));
+	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	const SceneStation& read = loaded.stations[1];
+	QVERIFY(read.hasMinimumDwell);
+	QCOMPARE(read.minimumDwellSeconds, 300);
+	QCOMPARE(read.minimumDwellReason, std::string("crew change"));
+	QCOMPARE(read.minimumDwellExceptServices, std::vector<std::string>({"service-1"}));
+	QVERIFY(!loaded.stations[0].hasMinimumDwell);
+	const fs::path second = temp.path / "second";
+	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
+	QVERIFY2(sameDirectoryBytes(first, second, "station minimum dwell"), "the second save equals the first byte for byte");
+
+	loaded.stations[1].hasMinimumDwell = false;
+	loaded.stations[1].minimumDwellReason.clear();
+	loaded.stations[1].minimumDwellExceptServices.clear();
+	const fs::path without = temp.path / "without";
+	QVERIFY2(saveScene(loaded, without.string()).success(), "the case saves without the minimum dwell");
+	QVERIFY(readJsonFile(without / "scene.json")["schema_version"] == kOldestCurrentSceneSchemaVersion);
+	const fs::path authored = temp.path / "authored";
+	QVERIFY2(saveScene(authoredScene(), authored.string()).success(), "the case without a minimum dwell saves");
+	QVERIFY2(readBytes(without / "stations.json") == readBytes(authored / "stations.json"),
+		"without the minimum dwell the stations are written as before");
+}
+
 void TestSceneWriter::savesStandaloneScenario() {
 	TempDir temp;
 	const SceneModel source = authoredScene();

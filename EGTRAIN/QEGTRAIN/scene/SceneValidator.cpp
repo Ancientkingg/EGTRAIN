@@ -1278,6 +1278,15 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (station.hasPosition && !std::isfinite(station.positionKm))
 			diagnostics.error("scene.station.position.invalid", "Station position must be a number", "stations.json",
 				"station", station.id, path + ".position_km", "", "Enter the position in kilometres");
+		if (station.hasMinimumDwell && (station.minimumDwellSeconds < 0 || station.minimumDwellSeconds > kMaxStationMinimumDwellSeconds))
+			diagnostics.error("scene.station.minimum_dwell.invalid",
+				"Minimum dwell must be from 0 to " + std::to_string(kMaxStationMinimumDwellSeconds) + " s", "stations.json", "station",
+				station.id, path + ".minimum_dwell_seconds", "",
+				"Use a whole number of seconds from 0 to " + std::to_string(kMaxStationMinimumDwellSeconds));
+		if (std::any_of(station.minimumDwellReason.begin(), station.minimumDwellReason.end(),
+				[](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
+			diagnostics.error("scene.station.minimum_dwell.reason", "Minimum dwell reason must not hold a tab, a line break or another control character",
+				"stations.json", "station", station.id, path + ".minimum_dwell_reason", "", "Write the reason on one line");
 		if (!station.hasPosition && station.platforms.empty())
 			diagnostics.error("scene.station.anchor.missing", "Station has no position and no platform",
 				"stations.json", "station", station.id, path, "", "Set a position or add a bound platform");
@@ -1651,6 +1660,18 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene", "", "simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]", id,
 				"Add service " + id + " or remove it from the services that couple");
 	}
+	// A misspelt exception would give that service the minimum dwell without a word.
+	for (std::size_t index = 0; index < scene.stations.size(); ++index) {
+		const SceneStation& station = scene.stations[index];
+		for (std::size_t item = 0; item < station.minimumDwellExceptServices.size(); ++item) {
+			const std::string& id = station.minimumDwellExceptServices[item];
+			if (!hasId(serviceIds, id))
+				diagnostics.error("scene.station.minimum_dwell.service", "Minimum dwell exception names unknown service " + id,
+					"stations.json", "station", station.id,
+					"stations[" + std::to_string(index) + "].minimum_dwell_except_services[" + std::to_string(item) + "]", id,
+					"Add service " + id + " or remove it from the exceptions");
+		}
+	}
 	for (std::size_t index = 0; index < scene.services.size(); ++index) {
 		const SceneService& service = scene.services[index];
 		services.emplace(service.id, &service);
@@ -1826,6 +1847,16 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					"Minimum dwell is longer than the time from arrival to departure", "services.json", "service", service.id,
 					stopPath + ".dwell_seconds");
 			}
+			// The planned stop: from the planned arrival to the planned departure, or the dwell of the stop before a planned
+			// departure without an arrival. The timetable is input, so a shorter plan is only warned about.
+			const int stationMinimum = station == stations.end() ? 0 : sceneStationMinimumDwellSeconds(*station->second, service.id);
+			const double plannedStop = stop.hasPlannedArrival ? stop.plannedDepartureSeconds - stop.plannedArrivalSeconds : stop.dwellSeconds;
+			if (!context && stop.hasPlannedDeparture && plannedStop < stationMinimum)
+				diagnostics.warning("scene.station.minimum_dwell.late",
+					"The planned stop is shorter than the minimum dwell of station " + stop.stationId + " ("
+						+ std::to_string(stationMinimum) + " s), so the train leaves late there",
+					"services.json", "service", service.id, stopPath + ".planned_departure_seconds", stop.stationId,
+					"Plan the stop for at least the minimum dwell of the station");
 		}
 	}
 
