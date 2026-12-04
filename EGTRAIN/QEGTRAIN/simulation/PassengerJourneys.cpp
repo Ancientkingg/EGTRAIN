@@ -327,6 +327,20 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 		if (planned >= 0 && planned + progress.delay < elapsed)
 			progress.delay = elapsed - planned;
 	}
+	// A train formed from another one leaves its first stop no earlier than its turnaround allows: once the other one has handed
+	// over, at Train::departureNotBefore; before that, the turnaround after the arrival at which the other one is predicted.
+	if (!arrived && !train.formedFrom.empty() && train.ScheduledDepartures[0] >= 0) {
+		double ready = train.departureNotBefore;
+		if (ready < 0 && isPendingHandover(run, train.formedIn)) {
+			const RollingStockHandover& handover = run.handovers[static_cast<size_t>(train.formedIn)];
+			const Train& predecessor = run.trains[static_cast<size_t>(handover.predecessors.front())];
+			const size_t stop = static_cast<size_t>(handover.predecessorStops.front());
+			if (predecessor.ScheduledArrivals[stop] >= 0)
+				ready = predecessor.ScheduledArrivals[stop]
+					+ liveTrainProgress(run, predecessor, max(0, lastStoodAt(predecessor)), elapsed).delay + handover.minTurnaroundSeconds;
+		}
+		progress.delay = max(progress.delay, ready - train.ScheduledDepartures[0]);
+	}
 
 	// The route position of a stop in metres; only a stop on the route has one.
 	const auto onRoute = [&train](int stop) { return train.stationBlockSection[stop] >= 0; };

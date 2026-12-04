@@ -1,4 +1,5 @@
 #include "simulation/RollingStock.h"
+#include "scene/RollingStockConnections.h"
 #include "scene/SceneModel.h"
 #include "scene/SectionInventory.h"
 #include "simulation/Passengers.h"
@@ -1260,6 +1261,57 @@ unsigned long deriveDemandRandomSeed(unsigned long runSeed) {
 	return std::clamp((runSeed ^ kDemandSeedMixConstant) & 0x7fffffffUL, 1UL, kMaxRandomSeed);
 }
 
+namespace {
+// The handovers of the links whose two trains the run builds (occurrenceIndex), with the stop of the arriving train in its plan. A
+// link whose trains do not stand on the same platform is an error; one whose leaving train needs sections that the arriving train
+// does not hold, which must then be free, is a warning.
+std::vector<RollingStockHandover> nativeRollingStockHandovers(const SimulationRun& run, const SceneModel& scene,
+	const std::vector<SceneRollingStockLink>& links, const std::map<SceneServiceOccurrence, std::size_t>& occurrenceIndex,
+	const std::vector<NativeTrainPlan>& trains, std::vector<SceneDiagnostic>& diagnostics) {
+	std::vector<RollingStockHandover> handovers;
+	for (const SceneRollingStockLink& link : links) {
+		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
+		const auto from = occurrenceIndex.find({connection.fromServiceId, link.fromOccurrence});
+		const auto to = occurrenceIndex.find({connection.toServiceId, link.toOccurrence});
+		if (from == occurrenceIndex.end() || to == occurrenceIndex.end())
+			continue;
+		const NativeTrainPlan& arriving = trains[from->second];
+		const NativeTrainPlan& leaving = trains[to->second];
+		if (arriving.stops.empty() || leaving.stops.empty() || !leaving.startsAtFirstStop)
+			continue;
+		const NativeStopPlan& last = arriving.stops.back();
+		const NativeStopPlan& first = leaving.stops.front();
+		const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
+		if (last.stationId != connection.stationId || first.stationId != connection.stationId || last.platformId.empty()
+			|| last.platformId != first.platformId) {
+			addNativeDiagnostic(diagnostics, "scene.native.connection.platform",
+				"Train " + arriving.trainDescription + " does not stand at the platform of " + connection.stationId + " where train "
+					+ leaving.trainDescription + " leaves",
+				"services.json", "rolling_stock_connection", connection.id, path + ".station", leaving.trainDescription,
+				"Let both services stop at the same platform of the station");
+			continue;
+		}
+		const std::vector<std::string> held = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(arriving.routeIndex)],
+			last.node.X * 1000 - kStopHoldbackM, arriving.physical.length_m);
+		const std::vector<std::string> needed = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(leaving.routeIndex)],
+			first.node.X * 1000 - kStopHoldbackM, leaving.physical.length_m);
+		if (!std::all_of(needed.begin(), needed.end(),
+				[&held](const std::string& id) { return std::find(held.begin(), held.end(), id) != held.end(); }))
+			addNativeDiagnostic(diagnostics, "scene.native.connection.footprint",
+				"Train " + leaving.trainDescription + " stands on sections that train " + arriving.trainDescription
+					+ " does not hold, so it leaves only once they are free",
+				"services.json", "rolling_stock_connection", connection.id, path, leaving.trainDescription, {}, SceneSeverity::Warning);
+		RollingStockHandover handover;
+		handover.predecessors = {static_cast<int>(from->second)};
+		handover.successors = {static_cast<int>(to->second)};
+		handover.predecessorStops = {static_cast<int>(arriving.stops.size()) - 1};
+		handover.minTurnaroundSeconds = link.turnaroundSeconds;
+		handovers.push_back(std::move(handover));
+	}
+	return handovers;
+}
+} // namespace
+
 std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const SceneModel& scene,
 	const std::string& selectedScenarioId, const SceneRunSelection& selectedOccurrences) {
 	// The passenger windows below and every draw of the run come from this generator.
@@ -1294,6 +1346,11 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 	std::vector<NativeTrainPlan> trains;
 	std::map<SceneServiceOccurrence, std::size_t> occurrenceIndex;
+	// The trains that a rolling stock connection forms from another one start at their first stop, where the other one stands.
+	const std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
+	std::set<SceneServiceOccurrence> formedTrains;
+	for (const SceneRollingStockLink& link : rollingStockLinks)
+		formedTrains.insert({scene.rollingStockConnections[link.connection].toServiceId, link.toOccurrence});
 	nativeCheckSelection(selectedOccurrences, serviceById, repeatCounts, diagnostics);
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	for (const SceneService& service : scene.services) {
@@ -1388,12 +1445,21 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 		// A service without an entry time starts at its first stop when that stop has a planned departure and lies past the
 		// start of the route. At the start of the route there is no arc that ends at the stop, so the train cannot stand at it.
-		const bool startsAtFirstStop = !service.hasEntryTime && !baseStops.empty() && baseStops.front().sourceStopIndex == 0
+		// A train that a rolling stock connection forms starts there whatever its entry time.
+		const bool canStartAtFirstStop = !baseStops.empty() && baseStops.front().sourceStopIndex == 0
 			&& stopResolutions.front().status == SceneStopResolutionStatus::Resolved && baseStops.front().hasPlannedDeparture
 			&& baseStops.front().node.X > runtimeRoute.x_of_start_node;
+		const bool startsAtFirstStop = !service.hasEntryTime && canStartAtFirstStop;
 		for (const int occurrence : occurrencesToBuild) {
+			const bool formed = formedTrains.count({service.id, occurrence}) != 0;
+			if (formed && !canStartAtFirstStop)
+				addNativeDiagnostic(diagnostics, "scene.native.connection.start",
+					"Train " + service.id + "-" + std::to_string(occurrence)
+						+ " is formed from another train but cannot stand at its first stop: the stop must lie past the start of its route and have a planned departure",
+					"services.json", "service", service.id, "services[" + service.id + "].stops[0]", {},
+					"Start the route of the service before its first stop");
 			NativeTrainPlan plan = nativeTrainPlan(service, composition, routeIt->second, occurrence, headway, baseStops,
-				startsAtFirstStop);
+				startsAtFirstStop || formed);
 			occurrenceIndex.emplace(SceneServiceOccurrence{service.id, occurrence}, trains.size());
 			trains.push_back(std::move(plan));
 		}
@@ -1564,6 +1630,8 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 		}
 		stagedPassengers.push_back(std::move(passenger));
 	}
+	const std::vector<RollingStockHandover> stagedHandovers = nativeRollingStockHandovers(run, scene, rollingStockLinks, occurrenceIndex,
+		trains, diagnostics);
 	if (hasErrors(diagnostics))
 		return diagnostics;
 
@@ -1620,5 +1688,20 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.measures = std::move(stagedMeasures);
 	run.nextMeasure = 0;
 	run.appliedMeasures.clear();
+	run.handovers = stagedHandovers;
+	for (std::size_t index = 0; index < run.handovers.size(); ++index) {
+		const RollingStockHandover& handover = run.handovers[index];
+		std::string from;
+		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
+			Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
+			predecessor.continuesIn = static_cast<int>(index);
+			predecessor.runEndStop = handover.predecessorStops[k];
+			from += (from.empty() ? "" : ", ") + predecessor.trainDescription;
+		}
+		for (const int successor : handover.successors) {
+			run.trains[static_cast<std::size_t>(successor)].formedIn = static_cast<int>(index);
+			run.trains[static_cast<std::size_t>(successor)].formedFrom = from;
+		}
+	}
 	return diagnostics;
 }

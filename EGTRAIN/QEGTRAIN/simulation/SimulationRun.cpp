@@ -60,6 +60,7 @@ void SimulationRun::reset() {
 	nextMeasure = 0;
 	appliedMeasures.clear();
 	breakdownRunEnds.clear();
+	handovers.clear();
 	vcMsgTimestep.clear();
 	vcMsgTrain.clear();
 	vcMsgText.clear();
