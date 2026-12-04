@@ -18,6 +18,7 @@
 #define EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #undef signals
 #endif
+#include "scene/PassengerDwellModel.h"
 #include "scene/SceneModel.h"
 #ifdef EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #define signals Q_SIGNALS
@@ -498,7 +499,6 @@ public:
 	/// Arrival and departure at each station node on the route, where the train stops or not (ComputeTimetablingPoints).
 	std::list<TrainEvent> TimetablePoints;
 
-	float GibsonDwellTimeParameters[8]; ///< The eight parameters of the passenger dwell model (computePaxDependentDwellTimeAtStations); -1 until set.
 	/// Passenger capacity of the train (trainPassengerCapacity).
 	int MAX_OnBoard_Passengers, Current_OnBoard_Passengers; ///< Passengers on board now; the train starts empty.
 	/// Most passengers on board after any step of the run in which the train was in service; 0 until the first such step.
@@ -563,9 +563,6 @@ public:
 	/// Virtual so that a test can replace the resistances.
 	virtual double total_train_resistances(double V, double G, double R);
 
-	/// Stores the eight parameters of the passenger dwell model in GibsonDwellTimeParameters.
-	void Initialise_Gibson_Dwell_Time_Parameters(float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7);
-
 	/// Adds the energy of step t to instant_train_energy_consumption and returns the total in MJ.
 	double train_energy_consumption(int t);
 
@@ -593,13 +590,15 @@ public:
 	/// under "Route entry" in docs/guides/signalling-levels.md.
 	void checkEntrance(int i, Section* BS);
 
-	/// Passenger-dependent dwell time (s) by the Fernandez et al. (2007) extension of Gibson et al. (1989), with passengers spread over
-	/// the doors at random; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
+	/// Passenger-dependent dwell time (s) of Gibson et al. (1989) as used by Fernandez et al. (2007), with the coefficients beta0 to
+	/// beta7 in beta and passengers spread over the doors at random: beta0 + beta1 * delta1 plus the longest door time
+	/// B * (beta2 + beta3 * delta1 + beta4 * delta2) + A * (beta5 * exp(-beta6 * A) + beta7 * delta3), for B boarding and A alighting
+	/// at the door; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
 	/// (passengerPlatformCrowdingThreshold, passengerOnboardCrowdingThreshold and passengerCarBoardingThreshold).
 	/// Before boarding, pass places to count how many of the N_BoardPax passengers fit within boardingWindow seconds; the on-board
 	/// load then counts them as on board already, as it does after boarding when places is null.
-	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7,
-		double boardingWindow = 0.0, int* places = nullptr);
+	double computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate,
+		const std::array<double, kPassengerDwellCoefficientCount>& beta, double boardingWindow = 0.0, int* places = nullptr);
 
 	/// True when the aspect of the block section is restrictive: red, or red-red at level 5.
 	bool isAspectRestrictive(const Section& BS) const;

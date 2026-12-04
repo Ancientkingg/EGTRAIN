@@ -29,6 +29,7 @@
 #endif
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cmath>
 #include <cstddef>
@@ -371,8 +372,7 @@ static const unsigned long kSeedB = 987654321;
 static double seededDwellTime(Train& train, double platformRate, int boarding = 40, int alighting = 20,
 	unsigned long seed = kSeedA) {
 	defaultRun().numberGenerator = NumberGenerator(seed);
-	return train.computePaxDependentDwellTimeAtStations(boarding, alighting, platformRate,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
+	return train.computePaxDependentDwellTimeAtStations(boarding, alighting, platformRate, kDefaultPassengerDwellCoefficients);
 }
 
 // Draws of the generator for fixed seeds, recorded from the algorithm as it is.
@@ -1157,11 +1157,9 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 		defaultRun().numberGenerator = NumberGenerator(kDefaultRandomSeed);
 	});
 	const auto dwellOf = [](const Train& train, double platformRate) {
-		const float* beta = train.GibsonDwellTimeParameters;
 		defaultRun().numberGenerator = NumberGenerator(kSeedA);
 		Train formula = train;
-		return formula.computePaxDependentDwellTimeAtStations(800, 800, platformRate, beta[0], beta[1], beta[2], beta[3], beta[4], beta[5],
-			beta[6], beta[7]);
+		return formula.computePaxDependentDwellTimeAtStations(40, 20, platformRate, defaultRun().settings.passengerDwellCoefficients);
 	};
 	const auto build = [](const SceneModel& scene) {
 		buildInfrastructureAndSignallingFromScene(defaultRun(), scene);
@@ -1169,15 +1167,14 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 	};
 
 	QVERIFY(!hasErrors(build(completeScene())));
-	const float defaults[] = {7.0f, 0.32f, 1.823f, 0.564f, 4.838f, 2.224f, 0.04f, 0.562f};
-	for (std::size_t index = 0; index < 8; ++index)
-		QCOMPARE(defaultRun().trains[0].GibsonDwellTimeParameters[index], defaults[index]);
+	const std::array<double, kPassengerDwellCoefficientCount> defaults{5.631, 0.0, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562};
+	QVERIFY(initial_variables.passengerDwellCoefficients == defaults);
 	QCOMPARE_EQ(initial_variables.passengerPlatformCrowdingThreshold, 0.65);
 	QCOMPARE_EQ(initial_variables.passengerOnboardCrowdingThreshold, 0.7);
 	QCOMPARE(initial_variables.passengerCarBoardingThreshold, 15);
 	Train train = defaultRun().trains[0];
 	train.run_ = &defaultRun();
-	train.number_of_wagons = 3.0;
+	train.number_of_wagons = 0.0;
 	train.MAX_OnBoard_Passengers = trainPassengerCapacity(train.number_of_wagons);
 	defaultRun().settings = initial_variables;
 	const double unset = dwellOf(train, 0.5);
@@ -1190,37 +1187,32 @@ void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {
 	explicitDefaults.settings.passengerOnboardCrowdingThreshold = 0.7;
 	explicitDefaults.settings.passengerCarBoardingThreshold = 15;
 	QVERIFY(!hasErrors(build(explicitDefaults)));
-	Train explicitTrain = train;
-	for (std::size_t index = 0; index < 8; ++index)
-		explicitTrain.GibsonDwellTimeParameters[index] = defaultRun().trains[0].GibsonDwellTimeParameters[index];
 	defaultRun().settings = initial_variables;
-	QCOMPARE_EQ(dwellOf(explicitTrain, 0.5), unset);
+	QCOMPARE_EQ(dwellOf(train, 0.5), unset);
 
 	// A changed beta0 changes the dwell time by the same amount.
 	SceneModel changed = completeScene();
-	changed.settings.passengerDwellCoefficients = std::vector<double>{9.0, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562};
+	changed.settings.passengerDwellCoefficients = std::vector<double>{7.631, 0.0, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562};
 	QVERIFY(!hasErrors(build(changed)));
-	QCOMPARE(defaultRun().trains[0].GibsonDwellTimeParameters[0], 9.0f);
-	Train changedTrain = train;
-	for (std::size_t index = 0; index < 8; ++index)
-		changedTrain.GibsonDwellTimeParameters[index] = defaultRun().trains[0].GibsonDwellTimeParameters[index];
+	QCOMPARE_EQ(initial_variables.passengerDwellCoefficients[0], 7.631);
 	defaultRun().settings = initial_variables;
-	QVERIFY2(near(dwellOf(changedTrain, 0.5) - unset, 2.0), "beta0 is the fixed time of a stop");
+	QVERIFY2(near(dwellOf(train, 0.5) - unset, 2.0), "beta0 is the fixed time of a stop");
 
-	// The thresholds of the run settings decide when a crowding term applies.
+	// The thresholds of the run settings decide when a crowding term applies. The seed puts 13 and 27 boarding and 7 and 13
+	// alighting passengers at the two doors, so the second door decides and each crowding term counts its passengers there.
 	defaultRun().settings = InitialParameters(0);
-	QVERIFY2(near(dwellOf(train, 0.7) - dwellOf(train, 0.6), static_cast<double>(0.32f) + 0.564f), "platform crowding applies above 0.65");
+	QVERIFY2(near(dwellOf(train, 0.7) - dwellOf(train, 0.6), 27.0 * 0.564), "platform crowding applies above 0.65");
 	defaultRun().settings.passengerPlatformCrowdingThreshold = 0.8;
 	QVERIFY2(near(dwellOf(train, 0.7), dwellOf(train, 0.6)), "a platform threshold of 0.8 leaves 0.7 uncrowded");
 	defaultRun().settings = InitialParameters(0);
 	const double crowdedCars = dwellOf(train, 0.5);
 	defaultRun().settings.passengerCarBoardingThreshold = 1000;
-	QVERIFY2(near(crowdedCars - dwellOf(train, 0.5), 4.838f), "a car threshold of 1000 removes beta4");
+	QVERIFY2(near(crowdedCars - dwellOf(train, 0.5), 27.0 * 0.016), "a car threshold of 1000 removes beta4");
 	defaultRun().settings = InitialParameters(0);
-	train.Current_OnBoard_Passengers = 960;
+	train.Current_OnBoard_Passengers = 240;
 	const double crowdedTrain = dwellOf(train, 0.5);
 	defaultRun().settings.passengerOnboardCrowdingThreshold = 0.9;
-	QVERIFY2(near(crowdedTrain - dwellOf(train, 0.5), 0.562f), "an on-board threshold of 0.9 leaves 80 percent uncrowded");
+	QVERIFY2(near(crowdedTrain - dwellOf(train, 0.5), 13.0 * 0.562), "an on-board threshold of 0.9 leaves 80 percent uncrowded");
 }
 
 void TestOperationsBuilder::steppedOperatingCodesReachOccurrences() {
@@ -2368,20 +2360,20 @@ void TestOperationsBuilder::passengerRatesAndDwellTerms() {
 	train.run_ = &defaultRun();
 	train.number_of_wagons = 3.0;
 	train.MAX_OnBoard_Passengers = trainPassengerCapacity(train.number_of_wagons);
-	const float beta1 = 0.32f, beta3 = 0.564f, beta7 = 0.562f;
+	const double beta3 = 0.564, beta7 = 0.562;
 
 	train.Current_OnBoard_Passengers = 600; // 50 percent of 1200
 	const double lowOnboard = seededDwellTime(train, 0.5);
 	QVERIFY2(near(lowOnboard, seededDwellTime(train, 0.5)), "equal seeds give equal dwell times");
 	train.Current_OnBoard_Passengers = 960; // 80 percent of 1200
 	const double highOnboard = seededDwellTime(train, 0.5);
-	QVERIFY2(near(highOnboard - lowOnboard, beta7),
+	QVERIFY2(near(highOnboard - lowOnboard, 3.0 * beta7),
 		"on-board congestion above 0.7 adds its term to the dwell time");
 
 	train.Current_OnBoard_Passengers = 0;
 	const double lowPlatform = seededDwellTime(train, 0.6);
 	const double highPlatform = seededDwellTime(train, 0.7);
-	QVERIFY2(near(highPlatform - lowPlatform, static_cast<double>(beta1) + beta3),
+	QVERIFY2(near(highPlatform - lowPlatform, 7.0 * beta3),
 		"platform congestion above 0.65 adds its terms to the dwell time");
 }
 
@@ -5200,10 +5192,8 @@ void TestOperationsBuilder::seedsGiveRepeatableDraws() {
 
 	// Draws continue from the generator state instead of restarting for every car.
 	defaultRun().numberGenerator = NumberGenerator(kSeedA);
-	const double firstStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
-	const double secondStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5,
-		7.0f, 0.32f, 18.23f, 0.564f, 4.838f, 22.24f, 0.04f, 0.562f);
+	const double firstStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5, kDefaultPassengerDwellCoefficients);
+	const double secondStop = train.computePaxDependentDwellTimeAtStations(800, 800, 0.5, kDefaultPassengerDwellCoefficients);
 	// A second stop draws on from the first.
 	QVERIFY(near(firstStop, dwellA));
 	QVERIFY(!near(firstStop, secondStop));

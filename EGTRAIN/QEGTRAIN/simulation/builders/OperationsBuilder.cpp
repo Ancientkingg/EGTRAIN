@@ -197,7 +197,7 @@ int nativeResolveRuntimeSection(SimulationRun& run, const std::string& runtimeSe
 	return -1;
 }
 
-void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, const InitialParameters& parameters, Train& train, int vectorSize) {
+void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train& train, int vectorSize) {
 	train.run_ = &run;
 	train.g = kSceneGravityMs2;
 	train.ID = plan.occurrence;
@@ -257,10 +257,6 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, const 
 	train.EntranceDelay = plan.entranceDelay;
 	train.entranceDelayStationId = plan.entranceDelayStationId;
 	train.TotalInputDelays = plan.entranceDelay;
-	const auto& beta = parameters.passengerDwellCoefficients;
-	train.Initialise_Gibson_Dwell_Time_Parameters(static_cast<float>(beta[0]), static_cast<float>(beta[1]), static_cast<float>(beta[2]),
-		static_cast<float>(beta[3]), static_cast<float>(beta[4]), static_cast<float>(beta[5]), static_cast<float>(beta[6]),
-		static_cast<float>(beta[7]));
 	train.numStations = static_cast<int>(plan.stops.size());
 	train.Stations.resize(plan.stops.size());
 	for (int index = 0; index < train.numStations; ++index) {
@@ -1578,7 +1574,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 		nativeStageDemandPassengers(scene, stationById, stagedPassengers, initial_variables.randomSeed);
 		storage = std::vector<Train>(trains.size());
 		for (std::size_t index = 0; index < trains.size(); ++index)
-			nativeCopyTrainPlan(run, trains[index], stagedParameters, storage[index], vectorSize);
+			nativeCopyTrainPlan(run, trains[index], storage[index], vectorSize);
 	} catch (const std::bad_alloc&) {
 		// Frees the passengers and trains built so far before the message is made.
 		storage = std::vector<Train>();

@@ -1798,6 +1798,10 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	} else if (set == "dwell-control-off" || set == "dwell-control-on") {
 		scene.settings.durationSeconds = 2200.0;
 		scene.settings.dwellControl = set == "dwell-control-on";
+		// Boarding takes 2 s per passenger instead of 0.815 s, so that the late D1 needs more than its planned dwell at B.
+		std::vector<double> coefficients(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+		coefficients[2] = 2.0;
+		scene.settings.passengerDwellCoefficients = coefficients;
 		for (int k = 0; k < 4; ++k) {
 			const double offset = k * 300.0;
 			SceneService train;

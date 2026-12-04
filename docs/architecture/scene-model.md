@@ -136,6 +136,18 @@ reads them from `SimulationRun::settings` and not from the scene. Legacy case
 counts, GUI flags, output paths, and network feature flags are not scene-model
 settings.
 
+Passenger dwell uses the busiest door's combined boarding and alighting time,
+plus the fixed stop time. `Train::computePaxDependentDwellTimeAtStations`
+computes `B * (beta2 + beta3 * delta1 + beta4 * delta2)` plus
+`A * (beta5 * exp(-beta6 * A) + beta7 * delta3)` for each door, using the
+crowding thresholds of the run. The defaults are the Santiago de Chile metro
+calibration in `scene/PassengerDwellModel.h`; the formula, thresholds and
+references are in the [scene schema](../guides/scene-schema.md#servicesjson).
+The boarding capacity during a shortened dwell divides the time remaining
+after the fixed and alighting times by the full boarding cost per passenger.
+Boarding splits are drawn for all cars before alighting splits, preserving
+the random stream across dwell calculations.
+
 With weights other than the defaults a passenger compares routes by their cost
 (`passenger_routing::CostWeights`), and a waiting passenger changes to a new
 plan when a prediction changes and the new plan costs more than 60 s less

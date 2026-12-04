@@ -24,6 +24,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <cstddef>
 #include <cstring>
@@ -177,9 +178,9 @@ double dwellWithChangeOnPlatform(const Train& native, int capacity) {
 
 // The dwell of the passengers when one passenger boards: the fixed time of the stop and the time of that passenger at
 // the one door that is used.
-double boardingOnlyDwell(const Train& train) {
-	const float* beta = train.GibsonDwellTimeParameters;
-	return static_cast<double>(beta[0]) + beta[2];
+double boardingOnlyDwell() {
+	const auto& beta = defaultRun().settings.passengerDwellCoefficients;
+	return beta[0] + beta[2];
 }
 
 const Train& nativeTrain() {
@@ -201,8 +202,20 @@ private slots:
 	void stationPositionsCacheMatchesComputation();
 	void fractionalWagonCount_data();
 	void fractionalWagonCount();
-	/// Dwell at the legacy calibration point: 10 boarding and 10 alighting passengers per door.
-	void legacyCalibrationPoint();
+	/// Hand-computed alighting times at each door, including the falling part of the curve.
+	void alightingDoorFormula_data();
+	/// Checks the alighting formula with and without on-board crowding.
+	void alightingDoorFormula();
+	/// Boarding crowding costs apply to every passenger, with strict threshold boundaries.
+	void boardingCrowdingAndCapacity_data();
+	/// Checks the dwell and boarding capacity using the same passenger cost.
+	void boardingCrowdingAndCapacity();
+	/// Uneven car counts keep their remainder, door split and subsequent random draw.
+	void unevenCarsPreserveRandomDraws();
+	/// Capacity reserves fixed and alighting time, including the predicted on-board crowding.
+	void boardingCapacityIncludesAlighting();
+	/// The largest combined door time decides the dwell, including when fewer alight at that door.
+	void busiestDoorDecides();
 	/// Dwell control shortens a late train's dwell to max(min, scheduled), leaves excess passengers behind and records the measure,
 	/// but not for lateness that its own holds at earlier stops caused.
 	void dwellControlShortensLateTrainAndLeavesBehind();
@@ -214,7 +227,7 @@ private slots:
 
 
 private:
-	// The dwell that one boarding passenger needs (8 s with the parameters of the builder), and planned dwells below and
+	// The dwell that one boarding passenger needs (6 s with the parameters of the builder), and planned dwells below and
 	// above it.
 	int m_needed = 0;
 	int m_below = 0;
@@ -230,7 +243,7 @@ void TestStopDwell::initTestCase() {
 	QCOMPARE(defaultRun().numTrains, 1);
 	defaultRun().settings.PAX_GUI = true;
 	eglog::setSink([](eglog::Category, eglog::Level, const std::string&) {});
-	m_needed = static_cast<int>(boardingOnlyDwell(nativeTrain()));
+	m_needed = static_cast<int>(boardingOnlyDwell());
 	m_below = 4;
 	m_above = m_needed + 15;
 }
@@ -240,12 +253,12 @@ void TestStopDwell::initTestCase() {
 void TestStopDwell::passengerDwell() {
 	Train formula = nativeTrain();
 	formula.Current_OnBoard_Passengers = 0;
-	const float* beta = formula.GibsonDwellTimeParameters;
-	const auto dwell = [&formula, beta](int boarding, int alighting) {
-		return formula.computePaxDependentDwellTimeAtStations(boarding, alighting, 0.0, beta[0], beta[1], beta[2], beta[3], beta[4], beta[5], beta[6], beta[7]);
+	const auto& beta = kDefaultPassengerDwellCoefficients;
+	const auto dwell = [&formula](int boarding, int alighting) {
+		return formula.computePaxDependentDwellTimeAtStations(boarding, alighting, 0.0, kDefaultPassengerDwellCoefficients);
 	};
-	const double boardingOnly = boardingOnlyDwell(formula);
-	const double alightingOnly = static_cast<double>(beta[0]) + beta[5] * std::exp(-static_cast<double>(beta[6]));
+	const double boardingOnly = boardingOnlyDwell();
+	const double alightingOnly = beta[0] + beta[5] * std::exp(-beta[6]);
 	QCOMPARE_EQ(dwell(0, 0), 0.0);
 	QVERIFY2(near(dwell(1, 0), boardingOnly), "one boarding passenger: the fixed time and one boarding time");
 	QVERIFY2(near(dwell(0, 1), alightingOnly), "one alighting passenger: the fixed time and one alighting time");
@@ -368,36 +381,141 @@ void TestStopDwell::fractionalWagonCount() {
 		formula.number_of_wagons = count;
 		formula.Current_OnBoard_Passengers = 0;
 		defaultRun().numberGenerator = draws;
-		const float* beta = formula.GibsonDwellTimeParameters;
-		return formula.computePaxDependentDwellTimeAtStations(boarding, alighting, 0.0, beta[0], beta[1], beta[2], beta[3], beta[4], beta[5], beta[6], beta[7]);
+		return formula.computePaxDependentDwellTimeAtStations(boarding, alighting, 0.0, kDefaultPassengerDwellCoefficients);
 	};
-	QCOMPARE(dwell(wagons, 1, 0), boardingOnlyDwell(nativeTrain()));
+	QCOMPARE(dwell(wagons, 1, 0), boardingOnlyDwell());
 	QCOMPARE_EQ(dwell(wagons, 40, 20), dwell(std::floor(wagons), 40, 20));
 }
 
-// A door with 10 boarding and 10 alighting passengers gives the legacy calibration dwell of 40 s (within rounding
-// of beta6) with no crowding terms.
-void TestStopDwell::legacyCalibrationPoint() {
+void TestStopDwell::alightingDoorFormula_data() {
+	QTest::addColumn<int>("alightingPerDoor");
+	QTest::addColumn<double>("doorSeconds");
+	// A * 2.012 * exp(-0.086 * A), evaluated independently of the implementation.
+	QTest::newRow("1") << 1 << 1.846199593214944;
+	QTest::newRow("25") << 25 << 5.859153136006897;
+	QTest::newRow("75") << 75 << 0.238500795262295;
+	QTest::newRow("150") << 150 << 0.000753911588347;
+}
+
+void TestStopDwell::alightingDoorFormula() {
+	QFETCH(int, alightingPerDoor);
+	QFETCH(double, doorSeconds);
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
+	Train formula = nativeTrain();
+	formula.number_of_wagons = 0;
+	formula.MAX_OnBoard_Passengers = 1000;
+	const auto& beta = kDefaultPassengerDwellCoefficients;
+	for (const int onboard : {700, 701}) {
+		formula.Current_OnBoard_Passengers = onboard;
+		// Seed 56 gives equal alighting counts at both doors after the boarding draw, even at 150 per door.
+		defaultRun().numberGenerator = NumberGenerator(56);
+		const double dwell = formula.computePaxDependentDwellTimeAtStations(
+			0, 2 * alightingPerDoor, 0.0, beta);
+		const double crowding = onboard > 700 ? alightingPerDoor * 0.562 : 0.0;
+		QVERIFY2(near(dwell, 5.631 + doorSeconds + crowding), "beta7 is per alighting passenger and outside the exponential");
+	}
+}
+
+void TestStopDwell::boardingCrowdingAndCapacity_data() {
+	QTest::addColumn<double>("platformRate");
+	QTest::addColumn<int>("carThreshold");
+	QTest::addColumn<double>("secondsPerPassenger");
+	QTest::newRow("neither at thresholds") << 0.65 << 20 << 0.815;
+	QTest::newRow("platform") << 0.66 << 20 << 1.379;
+	QTest::newRow("car") << 0.65 << 19 << 0.831;
+	QTest::newRow("platform and car") << 0.66 << 19 << 1.395;
+}
+
+void TestStopDwell::boardingCrowdingAndCapacity() {
+	QFETCH(double, platformRate);
+	QFETCH(int, carThreshold);
+	QFETCH(double, secondsPerPassenger);
+	const InitialParameters savedSettings = defaultRun().settings;
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restore = qScopeGuard([savedSettings, savedDraws] {
+		defaultRun().settings = savedSettings;
+		defaultRun().numberGenerator = savedDraws;
+	});
+	defaultRun().settings.passengerCarBoardingThreshold = carThreshold;
 	Train formula = nativeTrain();
 	formula.number_of_wagons = 0;
 	formula.Current_OnBoard_Passengers = 0;
-	constexpr unsigned long kSeedB = 987654321;
-	const NumberGenerator savedDraws = defaultRun().numberGenerator;
-	// The seed splits 20 boarding and 20 alighting passengers into exactly 10 of each on both doors of the car.
-	defaultRun().numberGenerator = NumberGenerator(kSeedB);
-	const int previousThreshold = defaultRun().settings.passengerCarBoardingThreshold;
-	defaultRun().settings.passengerCarBoardingThreshold = 25;
-	const auto restoreSettings = qScopeGuard([savedDraws, previousThreshold] {
-		defaultRun().settings.passengerCarBoardingThreshold = previousThreshold;
-		defaultRun().numberGenerator = savedDraws;
-	});
-	const float* beta = formula.GibsonDwellTimeParameters;
+	const auto& beta = kDefaultPassengerDwellCoefficients;
+	// The seed splits 20 boarding passengers into 10 at each door.
+	defaultRun().numberGenerator = NumberGenerator(987654321);
+	int places = -1;
 	const double dwell = formula.computePaxDependentDwellTimeAtStations(
-		20, 20, 0.0, beta[0], beta[1], beta[2], beta[3], beta[4], beta[5], beta[6], beta[7]);
-	const double expected = static_cast<double>(beta[0]) + 10.0 * beta[2]
-		+ 10.0 * (beta[5] * std::exp(-static_cast<double>(beta[6]) * 10.0));
-	QVERIFY2(near(dwell, expected), "10 boarding and 10 alighting passengers give the calibrated dwell");
-	QVERIFY2(near(dwell, 40.1379), "pins the dwell of 40.1379 s that beta6 = 0.04 gives");
+		20, 0, platformRate, beta,
+		5.631 + 4.5 * secondsPerPassenger, &places);
+	QVERIFY(near(dwell, 5.631 + 10 * secondsPerPassenger));
+	QCOMPARE(places, 8);
+	defaultRun().numberGenerator = NumberGenerator(987654321);
+	auto fixedCrowding = beta;
+	fixedCrowding[1] = 1.5;
+	const double withFixedCrowding = formula.computePaxDependentDwellTimeAtStations(20, 0, platformRate, fixedCrowding);
+	QVERIFY(near(withFixedCrowding - dwell, platformRate > 0.65 ? 1.5 : 0.0));
+	defaultRun().numberGenerator = NumberGenerator(987654321);
+	QCOMPARE_EQ(formula.computePaxDependentDwellTimeAtStations(
+					0, 0, platformRate, beta, 100.0, &places),
+		0.0);
+	QCOMPARE(places, 0);
+}
+
+void TestStopDwell::unevenCarsPreserveRandomDraws() {
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
+	Train formula = nativeTrain();
+	formula.number_of_wagons = 2;
+	defaultRun().numberGenerator = NumberGenerator(123456789);
+	// Three cars board 4/9, 4/9, 7/8 and alight 3/4, 3/4, 4/5: the last car takes the remainder. At 1 s per boarding and 100 s
+	// per alighting passenger the second door of the last car decides with 8 + 500 s.
+	QCOMPARE_EQ(formula.computePaxDependentDwellTimeAtStations(41, 23, 0.0, {0, 0, 1, 0, 0, 100, 0, 0}), 508.0);
+	QCOMPARE_EQ(defaultRun().numberGenerator.getUniformFloat(), 0.71447121478359732);
+}
+
+void TestStopDwell::boardingCapacityIncludesAlighting() {
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
+	Train formula = nativeTrain();
+	formula.number_of_wagons = 0;
+	formula.MAX_OnBoard_Passengers = 1000;
+	formula.Current_OnBoard_Passengers = 700;
+	const auto& beta = kDefaultPassengerDwellCoefficients;
+	defaultRun().numberGenerator = NumberGenerator(56);
+	int places = -1;
+	// Both doors alight 10; the 20 ready boarders lift the occupancy above 0.7 before boarding is committed.
+	const double window = 5.631 + 8.514021096233108 + 10 * 0.562 + 4.5 * 0.831;
+	formula.computePaxDependentDwellTimeAtStations(
+		20, 20, 0.0, beta, window, &places);
+	QCOMPARE(places, 8);
+	// Without a boarding time every ready passenger fits once the window covers the fixed and alighting times.
+	constexpr std::array<double, kPassengerDwellCoefficientCount> freeBoarding{5.631, 0, 0, 0, 0, 2.012, 0.086, 0.562};
+	defaultRun().numberGenerator = NumberGenerator(56);
+	formula.computePaxDependentDwellTimeAtStations(20, 20, 0.0, freeBoarding, 1.0, &places);
+	QCOMPARE(places, 0);
+	defaultRun().numberGenerator = NumberGenerator(56);
+	formula.computePaxDependentDwellTimeAtStations(20, 20, 0.0, freeBoarding, window, &places);
+	QCOMPARE(places, 20);
+}
+
+void TestStopDwell::busiestDoorDecides() {
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
+	Train formula = nativeTrain();
+	formula.number_of_wagons = 0;
+	formula.Current_OnBoard_Passengers = 0;
+	const auto& beta = kDefaultPassengerDwellCoefficients;
+	// Seed 123456789 gives alighting counts 12/20. The door with 12 takes longer than the door with 20.
+	defaultRun().numberGenerator = NumberGenerator(123456789);
+	QVERIFY(near(formula.computePaxDependentDwellTimeAtStations(
+					 0, 32, 0.0, beta),
+		14.233354131534618));
+	// With boarding counts 13/27, the second door decides: 5.631 + 27 * 0.831 + 20 * 2.012 * exp(-0.086 * 20).
+	defaultRun().numberGenerator = NumberGenerator(123456789);
+	QVERIFY(near(formula.computePaxDependentDwellTimeAtStations(
+					 40, 32, 0.0, beta),
+		35.27362179195849));
 }
 
 void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
@@ -420,7 +538,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 		StationPlatform platform;
 		platform.StationID = service.Stations[stop].stationName;
 		platform.ID = service.Stations[stop].stationPlatformId;
-		std::list<Passenger> passengers = waitingFor(service, 40, stop);
+		std::list<Passenger> passengers = waitingFor(service, 80, stop);
 		for (const Passenger& passenger : passengers)
 			platform.Current_List_Pax_On_Platform.emplace_back(passenger.ID, 0.0);
 		PassengerStepScope scope(defaultRun());
@@ -457,10 +575,10 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 		return std::make_tuple(stoodSteps, boarded, leftBehind, delta, stopsFile, measures, static_cast<int>(dwellRefusals), stationLeftBehind);
 	};
 
-	// Off: full model dwell, all 40 board, no dwell control columns in StationStops.txt.
+	// Off: full model dwell, all 80 board, no dwell control columns in StationStops.txt.
 	const auto [offDwell, offBoarded, offLeft, offDelta, offStops, offMeasures, offDwellRefusals, offCard] = runShortenCase(15.0, 20.0, 120.0, false, 0.0);
 	QCOMPARE_GT(offDwell, 35);
-	QCOMPARE(offBoarded, 40);
+	QCOMPARE(offBoarded, 80);
 	QCOMPARE(offLeft, 0);
 	QCOMPARE_EQ(offDelta, 0.0);
 	QVERIFY(offStops.find("DwellWon") == std::string::npos);
@@ -472,7 +590,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	const auto [minDwell, minBoarded, minLeft, minDelta, minStops, minMeasures, minDwellRefusals, minCard] = runShortenCase(15.0, 19.5, 120.0, true, 0.0);
 	QCOMPARE(minDwell, 20);
 	QCOMPARE_GT(minLeft, 0);
-	QCOMPARE(minBoarded + minLeft, 40);
+	QCOMPARE(minBoarded + minLeft, 80);
 	QCOMPARE_EQ(minDelta, -static_cast<double>(offDwell - 20));
 	QVERIFY(minStops.find("\tDwellWon\tDwellAdded\n") != std::string::npos);
 	QCOMPARE(minMeasures, std::size_t{1});
@@ -485,15 +603,15 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	const auto [schedDwell, schedBoarded, schedLeft, schedDelta, schedStops, schedMeasures, schedDwellRefusals, schedCard] = runShortenCase(25.0, 20.0, 120.0, true, 0.0);
 	QCOMPARE(schedDwell, 25);
 	QCOMPARE_GT(schedLeft, 0);
-	QCOMPARE(schedBoarded + schedLeft, 40);
+	QCOMPARE(schedBoarded + schedLeft, 80);
 	QCOMPARE_LT(schedDelta, 0.0);
 	QCOMPARE(schedMeasures, std::size_t{1});
 	QCOMPARE(schedDwellRefusals, schedLeft);
 
-	// On and at the lateness threshold: does not shorten, all 40 board.
+	// On and at the lateness threshold: does not shorten, all 80 board.
 	const auto [onTimeDwell, onTimeBoarded, onTimeLeft, onTimeDelta, onTimeStops, onTimeMeasures, onTimeDwellRefusals, onTimeCard] = runShortenCase(15.0, 20.0, 60.0, true, 0.0);
 	QCOMPARE(onTimeDwell, offDwell);
-	QCOMPARE(onTimeBoarded, 40);
+	QCOMPARE(onTimeBoarded, 80);
 	QCOMPARE(onTimeLeft, 0);
 	QCOMPARE_EQ(onTimeDelta, 0.0);
 	QCOMPARE(onTimeMeasures, std::size_t{0});
@@ -503,7 +621,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	// dwell is not shortened. After a hold of 50 s, 70 s remain and it is.
 	const auto [heldDwell, heldBoarded, heldLeft, heldDelta, heldStops, heldMeasures, heldDwellRefusals, heldCard] = runShortenCase(15.0, 20.0, 120.0, true, 70.0);
 	QCOMPARE(heldDwell, offDwell);
-	QCOMPARE(heldBoarded, 40);
+	QCOMPARE(heldBoarded, 80);
 	QCOMPARE(heldLeft, 0);
 	QCOMPARE_EQ(heldDelta, 0.0);
 	QCOMPARE(heldMeasures, std::size_t{0});
@@ -511,7 +629,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 	const auto [shortHoldDwell, shortHoldBoarded, shortHoldLeft, shortHoldDelta, shortHoldStops, shortHoldMeasures, shortHoldRefusals, shortHoldCard] =
 		runShortenCase(15.0, 20.0, 120.0, true, 50.0);
 	QCOMPARE(shortHoldDwell, 20);
-	QCOMPARE(shortHoldBoarded + shortHoldLeft, 40);
+	QCOMPARE(shortHoldBoarded + shortHoldLeft, 80);
 	QCOMPARE(shortHoldRefusals, shortHoldLeft);
 	QCOMPARE_LT(shortHoldDelta, 0.0);
 	QCOMPARE(shortHoldMeasures, std::size_t{1});
