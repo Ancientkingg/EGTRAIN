@@ -1,5 +1,6 @@
 #include "simulation/RollingStock.h"
 #include "scene/SignallingLevel.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
 
@@ -980,7 +981,8 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 			continue;
 		// Now identifying braking points due to ETCS MA
 		for (const MovementAuthority& authority : run_->etcsMa) {
-			if ((authority.BSID != BS[section].ID) || (authority.TrainInfo.trainDescription == trainDescription) || !obeysAuthority(authority))
+			if ((authority.BSID != BS[section].ID) || (authority.TrainInfo.trainDescription == trainDescription) || !obeysAuthority(authority)
+				|| joinsBehind(authority))
 				continue;
 			const AuthorityTarget target = authorityTarget(authority, BS, Blocks, section, S, V, speed);
 			if (target.speed > -1) { // if we have a valid MA and the SpeedForEoa is therefore different from -1
@@ -1027,6 +1029,9 @@ double Train::arcEndTargetSpeed(const Section* BS, int Blocks, int section, int 
 		: nextSection != section	 ? BS[nextSection].arcs_in_signalling_block_section[0]
 									 : current;
 	double target = servicePerformancePercent == 100.0 ? current.speedInBraking : std::min(current.speedInBraking, trackSpeedLimit(next));
+	// On its join approach the train passes a zero aspect toward its partner at the approach speed.
+	if (target == 0 && inJoinApproach(current.endNode.X * 1000))
+		target = kJoinApproachSpeedMs;
 	if (run_ && indexOfRoute >= 0 && static_cast<std::size_t>(indexOfRoute) < run_->infra.routes.size())
 		for (const RouteSpeedRestriction& restriction : run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].speedRestrictions)
 			if (restriction.section == nextSection && restriction.activeAt(step))
@@ -1102,6 +1107,14 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 		shortCallNode.emplace();
 		shortCallNode->X = stopRouteMetres(shortCallStop) / 1000;
 		BrakingPoints.push_back({&*shortCallNode, true, 0.0});
+	}
+
+	// On its join approach the train runs at no more than the approach speed from joinCapFromMetres.
+	std::optional<Node> joinCapNode;
+	if (joinPartner >= 0 && joinApproachClear && joinCapFromMetres >= S) {
+		joinCapNode.emplace();
+		joinCapNode->X = joinCapFromMetres / 1000;
+		BrakingPoints.push_back({&*joinCapNode, false, kJoinApproachSpeedMs});
 	}
 
 	// Identification of the closest EoA where the train needs to brake at (i.e. the EoA for which the train needs to brake the earliest to meet it)

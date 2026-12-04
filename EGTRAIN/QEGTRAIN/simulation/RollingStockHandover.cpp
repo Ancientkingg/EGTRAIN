@@ -1,5 +1,6 @@
 #include "simulation/RollingStockHandover.h"
 
+#include "scene/SignallingLevel.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
@@ -196,6 +197,135 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 	}
 }
 
+namespace {
+// The index of the section of route that holds metres, or -1.
+int sectionIndexAt(const Route& route, double metres) {
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		if (metres >= section.start_node.X * 1000 && metres < section.end_node.X * 1000)
+			return h;
+	}
+	return -1;
+}
+
+// Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1: no other train has
+// its body on a section from the section of the head of train to the one of the partner's tail, or on a section connected to one,
+// no signal failure, closure or single-track authority that train obeys lies on them, and no single-track zone on them is held,
+// reserved or closed against it by another train.
+bool joinApproachClear(SimulationRun& run, const Train& train, int t) {
+	const auto own = static_cast<int>(&train - run.trains.data());
+	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const auto previous = static_cast<std::size_t>(t - 1);
+	const int from = sectionIndexAt(route, train.instant_spatial_position[previous]);
+	const int to = sectionIndexAt(route, train.joinStandMetres + kJoinGapM);
+	if (from < 0 || to < from)
+		return false;
+	std::vector<std::string> stretch;
+	for (int h = from; h <= to; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		stretch.push_back(section.ID);
+		stretch.insert(stretch.end(), section.IDConnectedBS, section.IDConnectedBS + section.N_ConnectedBS);
+	}
+	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
+	for (std::size_t index = 0; index < run.trains.size(); ++index) {
+		const Train& other = run.trains[index];
+		if (static_cast<int>(index) == own || static_cast<int>(index) == train.joinPartner || !other.CanEnter || other.OutOfSimulation
+			|| previous >= other.instant_spatial_position.size())
+			continue;
+		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)],
+			other.instant_spatial_position[previous], other.train_length);
+		if (std::any_of(under.begin(), under.end(), onStretch))
+			return false;
+	}
+	for (const MovementAuthority& authority : run.etcsMa)
+		if (authority.type == AuthorityKind::SignalFailure && train.obeysAuthority(authority) && onStretch(authority.BSID))
+			return false;
+	const int direction = route.reversed_direction ? -1 : 1;
+	const std::size_t routes = run.infra.routes.size();
+	for (std::size_t l = 0; l < run.infra.singleTrackLimits.size(); ++l) {
+		const SingleTrackZone& zone = singleTrackZone(run, l, train.indexOfRoute);
+		const std::size_t slot = l * routes + static_cast<std::size_t>(train.indexOfRoute);
+		if (slot < run.infra.singleTrackClosures.size() && run.infra.singleTrackClosures[slot] >= 0 && run.infra.singleTrackClosures[slot] <= to)
+			return false;
+		if (zone.first < 0 || zone.first > to || zone.last < from)
+			continue;
+		if (l < run.infra.singleTrackHeld.size() && run.infra.singleTrackHeld[l] != 0 && run.infra.singleTrackHeld[l] != direction)
+			return false;
+		if (l < run.infra.singleTrackReservations.size())
+			for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
+				if (reservation.trainIndex != own && reservation.trainIndex != train.joinPartner)
+					return false;
+	}
+	return true;
+}
+} // namespace
+
+void updateJoinApproaches(SimulationRun& run, int t) {
+	if (t < 1)
+		return;
+	for (const RollingStockHandover& handover : run.handovers) {
+		if (!handover.isJoin())
+			continue;
+		const bool pending = handover.state == RollingStockHandover::State::Pending;
+		// The rearmost predecessor that stands at its stop, by the position of its tail from the stop node.
+		int partner = -1;
+		double partnerTail = 0.0;
+		for (std::size_t k = 0; pending && k < handover.predecessors.size(); ++k) {
+			const Train& standing = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
+			const int stop = handover.predecessorStops[k];
+			if (!standing.CanEnter || standing.OutOfSimulation || !standing.StoppedForServiceStop
+				|| standing.serviceStopOf(standing.CurrentServiceStop) != stop)
+				continue;
+			const double tail = standing.instant_spatial_position[static_cast<std::size_t>(t - 1)] - standing.stopNodeMetres(stop) - standing.train_length;
+			if (partner < 0 || tail < partnerTail) {
+				partner = handover.predecessors[k];
+				partnerTail = tail;
+			}
+		}
+		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
+			Train& train = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
+			const int stop = handover.predecessorStops[k];
+			if (train.joinPartner < 0 && partner >= 0 && partner != handover.predecessors[k] && train.Stations[static_cast<std::size_t>(stop)].StepStopped == 0
+				&& !train.OutOfSimulation) {
+				const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+				const double node = train.stopNodeMetres(stop);
+				train.joinPartner = partner;
+				train.joinStandMetres = node + partnerTail - kJoinGapM;
+				train.shortCallStop = stop;
+				train.shortCallMetres = node - train.joinStandMetres;
+				const int standSection = sectionIndexAt(route, train.joinStandMetres);
+				const int tailSection = sectionIndexAt(route, train.joinStandMetres + kJoinGapM);
+				if (standSection >= 0 && isMovingBlockLevel(route.sequence_of_block_sections[static_cast<std::size_t>(standSection)].SignallingLevel))
+					train.joinCapFromMetres = train.joinStandMetres - run.settings.endOfAuthorityMarginM;
+				else
+					train.joinCapFromMetres = tailSection >= 0 ? route.sequence_of_block_sections[static_cast<std::size_t>(tailSection)].start_node.X * 1000
+															   : train.joinStandMetres;
+				EG_LOG(SimEvents, Info) << "At time instant " << t << " train " << train.trainDescription << " closes up to train "
+										<< run.trains[static_cast<std::size_t>(partner)].trainDescription << " to join it, and stops at "
+										<< train.joinStandMetres << " m\n";
+			}
+			if (train.joinPartner < 0)
+				continue;
+			const Train& partnerTrain = run.trains[static_cast<std::size_t>(train.joinPartner)];
+			const bool running = train.CanEnter && !train.OutOfSimulation && !partnerTrain.OutOfSimulation
+				&& static_cast<std::size_t>(t - 1) < train.instant_spatial_position.size();
+			if (!running)
+				train.joinApproachClear = false;
+			else if (train.joinApproachLatched)
+				train.joinApproachClear = true;
+			else
+				train.joinApproachClear = pending && joinApproachClear(run, train, t);
+			// Once the train cannot stop before joinCapFromMetres any more, it is committed to its approach.
+			const auto previous = static_cast<std::size_t>(t - 1);
+			if (train.joinApproachClear
+				&& train.instant_spatial_position[previous]
+						+ train.instant_train_speed[previous] * train.instant_train_speed[previous] / (2 * train.max_train_decelaration)
+					>= train.joinCapFromMetres)
+				train.joinApproachLatched = true;
+		}
+	}
+}
+
 void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const std::string& reason) {
 	RollingStockHandover& record = run.handovers[static_cast<std::size_t>(handover)];
 	record.state = RollingStockHandover::State::Dissolved;
@@ -227,8 +357,12 @@ double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandove
 }
 
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step) {
-	if (train.OutOfSimulation || !train.CanEnter || !train.StoppedForServiceStop)
+	if (train.OutOfSimulation || !train.CanEnter)
 		return {};
+	if (!train.StoppedForServiceStop)
+		return train.joinPartner >= 0 && train.joinApproachClear && isPendingHandover(run, train.continuesIn)
+			? "Joining " + run.trains[static_cast<std::size_t>(train.joinPartner)].trainDescription
+			: std::string();
 	const int stop = train.serviceStopOf(train.CurrentServiceStop);
 	if (isPendingHandover(run, train.continuesIn) && stop == train.runEndStop) {
 		const RollingStockHandover& handover = run.handovers[static_cast<std::size_t>(train.continuesIn)];

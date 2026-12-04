@@ -1,4 +1,5 @@
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
 
 #include <algorithm>
@@ -48,6 +49,20 @@ double Train::stopRouteMetres(int s) const {
 		return -1;
 	const Section& section = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].sequence_of_block_sections[static_cast<std::size_t>(stationBlockSection[s])];
 	return section.arcs_in_signalling_block_section[stationArc[s]].endNode.X * 1000 - (s == shortCallStop ? shortCallMetres : 0.0);
+}
+
+double Train::stopNodeMetres(int s) const {
+	const double place = stopRouteMetres(s);
+	return place >= 0 && s == shortCallStop ? place + shortCallMetres : place;
+}
+
+bool Train::inJoinApproach(double routeMetres) const {
+	return joinPartner >= 0 && joinApproachClear && routeMetres <= joinStandMetres + kJoinGapM;
+}
+
+bool Train::joinsBehind(const MovementAuthority& authority) const {
+	return joinPartner >= 0 && joinApproachClear
+		&& authority.TrainInfo.trainDescription == run_->trains[static_cast<std::size_t>(joinPartner)].trainDescription;
 }
 
 void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainEvent& PassingPoint) {

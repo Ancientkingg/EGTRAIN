@@ -189,7 +189,7 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 	const double distance = saved.RelativePosEoA - head;
 	const bool applicable = obeysAuthority(saved) && (saved.type != AuthorityKind::TrainEnd || (saved.typePart == AuthorityTrainEnd::Tale && saved.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction) || (saved.typePart == AuthorityTrainEnd::Front && saved.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction));
 	bool valid = false;
-	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && applicable)
+	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && applicable && !joinsBehind(saved))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.BSID == saved.BSID && authority.type == saved.type && authority.typePart == saved.typePart
 				&& authority.ReversedDirection == saved.ReversedDirection && obeysAuthority(authority)
@@ -483,12 +483,17 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			double Speeds[3];
 			Speeds[0] = max_train_speed;
 			Speeds[1] = trackSpeedLimit(As);
-			Speeds[2] = As.signalSpeedLimit;
+			// On its join approach the train passes a zero signal speed limit toward the partner, and from joinCapFromMetres runs
+			// at no more than the approach speed (below).
+			const bool joinApproach = inJoinApproach(instant_spatial_position[time_seconds - 1]);
+			Speeds[2] = As.signalSpeedLimit == 0 && joinApproach ? max_train_speed : As.signalSpeedLimit;
 			V_lim = Speeds[0];
 			for (int k = 0; k < 3; k++) {
 				if (Speeds[k] <= V_lim)
 					V_lim = Speeds[k];
 			}
+			if (joinApproach && instant_spatial_position[time_seconds - 1] >= joinCapFromMetres)
+				V_lim = std::min(V_lim, kJoinApproachSpeedMs);
 			// A broken-down train may not run on: its speed limit is 0.
 			V_lim = brokenDown ? 0.0 : effectiveIncidentSpeedLimit(V_lim, time_seconds);
 			// A speed restriction holds from the head entering the first restricted section until the tail leaves the last.
@@ -915,7 +920,8 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		setStepBranch(TrajectoryBranch::AtSignal);
 
 		// also a signal can coincide with an ETCS3 EoA, that is why a train must stop at the signal also if this not red but and ETCS 3 EoA exists
-		if ((Bs.state == SignalState::Red) || (authorityHold == 1) || closedBorder) {
+		// On its join approach a red signal toward the partner does not hold the train.
+		if ((Bs.state == SignalState::Red && !inJoinApproach(As.endNode.X * 1000)) || (authorityHold == 1) || closedBorder) {
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 			instant_train_speed[time_seconds] = 0;
 		} else {
@@ -1098,9 +1104,8 @@ bool Train::heldBehindPartAhead(int step) const {
 		return std::find(under.begin(), under.end(), section->ID) != under.end();
 	}
 	// Both started at the node of the same stop, from where the tail of the part ahead is measured on this route.
-	const double node = stopRouteMetres(runStartStop) + (runStartStop == shortCallStop ? shortCallMetres : 0.0);
-	const double aheadNode = ahead.stopRouteMetres(ahead.runStartStop) + (ahead.runStartStop == ahead.shortCallStop ? ahead.shortCallMetres : 0.0);
-	return node + (aheadHead - aheadNode) - ahead.train_length - head <= run_->settings.endOfAuthorityMarginM;
+	const double aheadTail = stopNodeMetres(runStartStop) + aheadHead - ahead.stopNodeMetres(ahead.runStartStop) - ahead.train_length;
+	return aheadTail - head <= run_->settings.endOfAuthorityMarginM;
 }
 
 int Train::serviceStopOf(const std::string& name) const {

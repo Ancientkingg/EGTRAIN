@@ -1387,13 +1387,6 @@ std::vector<RollingStockHandover> nativeRollingStockHandovers(const SimulationRu
 				behind += plan.physical.length_m;
 			}
 		}
-		if (valid && join) {
-			addNativeDiagnostic(diagnostics, "scene.native.connection.split_join",
-				"Trains " + nativePlansText(trains, handover.predecessors) + " cannot yet join at "
-					+ firstConnection.stationId,
-				"services.json", "rolling_stock_connection", firstConnection.id, firstPath);
-			valid = false;
-		}
 		if (!valid)
 			continue;
 		const std::vector<std::string> held = nativeSectionsAtStop(run, trains, handover.predecessors, true, kJoinGapM);

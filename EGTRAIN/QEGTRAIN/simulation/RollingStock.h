@@ -398,9 +398,33 @@ public:
 	/// (InitialParameters::endOfAuthorityMarginM) ahead of the head at levels 3 and 4. False while the part ahead is not in the
 	/// network, and for a train without a part ahead.
 	bool heldBehindPartAhead(int step) const;
+	/// The index in SimulationRun::trains of the train of the same pending join that this train closes up to at its last stop, once
+	/// that one stands there (updateJoinApproaches); -1 for none. It stays set.
+	int joinPartner = -1;
+	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail. It is the short
+	/// call of this train at its last stop.
+	double joinStandMetres = 0.0;
+	/// The route position (m) from which this train runs at no more than kJoinApproachSpeedMs toward joinPartner: the start of
+	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
+	/// and 4.
+	double joinCapFromMetres = 0.0;
+	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way, and
+	/// nothing but the partner closes it.
+	bool joinApproachClear = false;
+	/// True once this train could no longer stop before joinCapFromMetres while its approach was clear: it then stays clear while
+	/// joinPartner is in the network, so that the train does not lose it when it can no longer stop for a zero aspect.
+	bool joinApproachLatched = false;
+	/// True when the join approach of this train is clear and routeMetres is not beyond the tail of joinPartner, so that a zero
+	/// aspect there does not stop it.
+	bool inJoinApproach(double routeMetres) const;
+	/// True when authority belongs to joinPartner while the join approach of this train is clear: the train closes up to the
+	/// partner, so the authority does not hold it.
+	bool joinsBehind(const MovementAuthority& authority) const;
 	/// The route position (m) of the place where the head of the train stops at stop s: the node of the stop, or shortCallMetres
 	/// before it at shortCallStop. -1 for a stop that is not on the route.
 	double stopRouteMetres(int s) const;
+	/// The route position (m) of the node of stop s: stopRouteMetres without the short call. -1 for a stop that is not on the route.
+	double stopNodeMetres(int s) const;
 	/// A copy of arc that ends at the short call of shortCallStop instead (stopRouteMetres), as a stop without a train order, for
 	/// serviceStopStep.
 	Arc shortCallArc(const Arc& arc) const;

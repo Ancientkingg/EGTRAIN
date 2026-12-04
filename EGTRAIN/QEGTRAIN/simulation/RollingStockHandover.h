@@ -67,6 +67,15 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 /// successor will not run, is dissolved first (dissolveRollingStockHandover).
 void applyRollingStockHandovers(SimulationRun& run, int t);
 
+/// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each
+/// other predecessor that has not stood at its own stop yet a short call kJoinGapM behind the tail of the rearmost one standing
+/// (Train::shortCallStop), and names that one its partner (Train::joinPartner). Then decides, from the positions of step t - 1,
+/// whether the join approach of each train with a partner is clear in step t (Train::joinApproachClear): while the join is
+/// pending, no other train has its body on the sections from the head of the train to the tail of the partner or on a section
+/// connected to one, and no signal failure, closure or single-track zone of another train is on them. Once the train can no longer
+/// stop before Train::joinCapFromMetres on a clear approach, the approach stays clear while the partner is in the network.
+void updateJoinApproaches(SimulationRun& run, int t);
+
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the
 /// network at the end of their run as other trains do, and the successors enter on their own at their departure time.
 void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const std::string& reason);
@@ -87,7 +96,7 @@ double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandove
 
 /// The text that the status and the train shown on the canvas give train in step while a handover holds it, empty otherwise. At its
 /// last stop, while the handover is pending: "Continues as B-1", "Splits into B-1, C-1" or, for a join, "Waits to join C-1 as D-1".
-/// At its first stop, after a planned departure that has passed, until Train::departureNotBefore: "Turnaround after A-1, ready at
+/// While it closes up to the partner of its join (Train::joinApproachClear): "Joining B-1". At its first stop, after a planned departure that has passed, until Train::departureNotBefore: "Turnaround after A-1, ready at
 /// 06:12:00", "Split from A-1, ready at ..." or "Joined from B-1, C-1, ready at ..."; once it could leave, a rear part of a split
 /// that the part ahead holds (Train::heldBehindPartAhead): "Waits for B-1 to clear".
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step);
