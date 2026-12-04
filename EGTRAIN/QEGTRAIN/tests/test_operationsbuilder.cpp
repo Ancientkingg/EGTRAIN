@@ -48,6 +48,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -196,6 +197,7 @@ private slots:
 	void platformListKeepsTheFirstPassengersAndDestinationsCountAll();
 	void boardingWithoutPassengerGuiKeepsPlatformList();
 	void brakingPointSearch();
+	void brakingPointAtGradientChange();
 	void brakingTargetsStayPerTrain();
 	void movingBlockEndOfAuthorityWinsTieWithStop();
 	void safetyMarginKeepsTheTailTarget_data();
@@ -2941,11 +2943,12 @@ void TestOperationsBuilder::movingBlockEndOfAuthorityWinsTieWithStop() {
 // A train inside the safety margin of the train ahead keeps the tail of that train as its target, even when another target
 // further on asks it to start braking before its head: the front end of the leader at level 3, a failed signal or a stop at
 // level 4. With the relative braking margin, a leader that brakes stops no further than its own braking distance beyond the end
-// with the minimum margin, also when this train is slower than the leader.
+// with the minimum margin, also when this train is slower than the leader. A tail that the head has passed sets a target only for
+// a train ahead, and not for a coupled train behind a leader that does not brake.
 void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
 	QTest::addColumn<QString>("situation");
 	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
-			 "relative braking, inside the margin"})
+			 "relative braking, inside the margin", "train behind at level 3", "coupled at the end at level 4", "front held back"})
 		QTest::newRow(situation) << QString::fromLatin1(situation);
 }
 
@@ -3090,6 +3093,77 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		QCOMPARE_EQ(target.speed, 0.0);
 		QCOMPARE_LE(target.position, leaderStop);
 	}
+	if (situation == "train behind at level 3") {
+		// A margin of 500 m. The train of 120 m behind stands from 5010 m to 5130 m; its tail lies within the margin of the start of
+		// margin.1, so it reports its tail end there, and its front end at 5630 m. This train, with its head at 5400 m, is ahead
+		// of it and does not stop for it.
+		useLevel(3);
+		defaultRun().settings.endOfAuthorityMarginM = 500;
+		Train behind = stock;
+		behind.trainDescription = "BEHIND";
+		behind.train_length = 120;
+		defaultRun().trains.push_back(behind);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "BEHIND");
+		tail.BSID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5630, "BEHIND");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(20);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 1, 5400, 20, 20);
+		QVERIFY(!target.insideMargin);
+	}
+	if (situation == "front held back") {
+		// A leader that brakes reports its front end held back at a single-track zone, 10 m ahead of its head instead of the margin.
+		// With its tail reported at 4000 m, within its section, its head lies at 4050 m plus its length. With its tail reported at
+		// the start of margin.1, where it lies up to the margin further on, its head lies no further back than that start plus its
+		// length.
+		useLevel(4);
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		const double length = leader.train_length;
+		for (const auto& [tailAt, headAt, index] : {std::tuple{4000.0, 4050.0 + length, 0}, std::tuple{5000.0, 5020.0 + length, 1}}) {
+			MovementAuthority tail = end(AuthorityKind::TrainEnd, tailAt, "LEADER");
+			tail.BSID = "margin." + std::to_string(index);
+			tail.TrainInfo.TrainSpeed = 20;
+			tail.TrainInfo.Acceleration = -1;
+			MovementAuthority front = end(AuthorityKind::TrainEnd, headAt + 10, "LEADER");
+			front.BSID = tail.BSID;
+			front.typePart = AuthorityTrainEnd::Front;
+			defaultRun().etcsMa = {tail, front};
+			Train live = follower(20);
+			Section* const sectionsOfRoute = route.sequence_of_block_sections.data();
+			const double head = live.leaderHeadOnRoute(tail, sectionsOfRoute[index], leader, sectionsOfRoute, 2);
+			if (index == 0)
+				QCOMPARE_EQ(head, headAt);
+			else {
+				QCOMPARE_GE(head, tailAt + length);
+				QCOMPARE_LE(head, headAt);
+			}
+		}
+	}
+	if (situation == "coupled at the end at level 4") {
+		// A coupled train with its head at the end with the minimum margin of a leader that runs at 20 m/s and does not brake, which
+		// reports its tail end at 4800 m. The leader is at least the margin ahead; the train keeps following it at its speed.
+		useLevel(4);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 4800, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 4800 + 2 * kMinimum + leader.train_length, "LEADER");
+		front.typePart = AuthorityTrainEnd::Front;
+		front.TrainInfo.TrainSpeed = 20;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(20);
+		live.IsTrainInFollowingMode = true;
+		live.LeadingTrainInFollowingMode = "LEADER";
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 20, 20);
+		QVERIFY(!target.insideMargin);
+		QCOMPARE_GT(target.speed, 0.0);
+	}
 }
 
 void TestOperationsBuilder::brakingPointSearch() {
@@ -3163,6 +3237,54 @@ static std::vector<Section> brakingRouteOfTwoArcs(double splitKm, double endKm, 
 	section.arcs_in_signalling_block_section[1].gradient = secondGradient;
 	section.arcs_in_signalling_block_section[1].curvature = 0.0;
 	return route;
+}
+
+// Where the gradient changes from a fall to a rise just before the target, a braking run that starts earlier can end further on
+// than one that starts later. The braking point is still found, for a stop and for a stop at the end of the route, full braking
+// from it meets the target, and a cutoff above an earlier point does not hide that point.
+void TestOperationsBuilder::brakingPointAtGradientChange() {
+	const double inf = std::numeric_limits<double>::infinity();
+	std::vector<std::string> failures;
+	int checked = 0;
+	for (const double speed : {3.3, 5.0, 8.0, 12.0, 20.0})
+		for (const double split : {0.9961, 0.9965, 0.9969, 0.9975, 0.9985, 0.9995})
+			for (const auto& [fall, rise] : {std::pair{-0.032, 0.024}, std::pair{-0.04, 0.04}, std::pair{-0.02, 0.03}})
+				for (const double endKm : {10.0, 1.0})
+					for (const double targetSpeed : {0.0}) {
+						if (targetSpeed > 0 && endKm < 5)
+							continue;
+						++checked;
+						Train train = brakingTrain(0.75);
+						std::vector<Section> route = brakingRouteOfTwoArcs(split, endKm, fall, rise);
+						const double target = targetSpeed > 0 ? 1000.002 : 1000.0;
+						const double anchor = target - 0.002;
+						const std::string where = "speed " + std::to_string(speed) + " to " + std::to_string(targetSpeed) + ", change at "
+							+ std::to_string(split * 1000) + " m, " + std::to_string(fall) + "/" + std::to_string(rise) + ", route end "
+							+ std::to_string(endKm * 1000) + " m: ";
+						const double point = train.uncachedBrakDistBlock(speed, targetSpeed, target, route.data(), 1, inf);
+						// The braking point is found and full braking from it meets the target speed by the target.
+						double end = 0.0;
+						if (point == -1) {
+							failures.push_back(where + "no braking point");
+							continue;
+						}
+						if (!train.predictBraking(point, speed, targetSpeed, route.data(), 1, end) || end > anchor + 1e-9) {
+							failures.push_back(where + "braking from " + std::to_string(point) + " ends at " + std::to_string(end));
+							continue;
+						}
+						// A cutoff above the braking point does not hide it.
+						for (const double above : {0.01, 0.1, 1.0}) {
+							const double cut = train.uncachedBrakDistBlock(speed, targetSpeed, target, route.data(), 1, point + above);
+							if (cut != point) {
+								failures.push_back(where + "cutoff gives " + std::to_string(cut) + " for " + std::to_string(point));
+								break;
+							}
+						}
+					}
+	for (const std::string& failure : failures)
+		qWarning("%s", failure.c_str());
+	QCOMPARE(checked, 5 * 6 * 3 * 2);
+	QVERIFY2(failures.empty(), (std::to_string(failures.size()) + " cases fail").c_str());
 }
 
 // Within a step of a run BrakDist_Block answers from the cache of the train with the result of the computation, for the
