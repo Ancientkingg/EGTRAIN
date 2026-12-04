@@ -97,7 +97,7 @@ The delay is simulated minus planned, signed; the tooltip of the header Delay (s
 
 When a rolling stock connection or a short turn formed a train, the departure from the stop where that train starts has one more cell, in the column Formed from / turnaround delay (s): the train it was formed from and the [turnaround delay](#definitions), such as "TA-1: 178". A train formed by a join lists the arriving trains and names the one whose arrival set the ready time, such as "B-1, C-1: 240 (after C-1)". The column shows only while a shown row has such a cell, and the tooltip of its header explains it.
 
-A short turn ([measures](scenarios.md#measures)) ends the run of a train at a station, as a cancellation from that station does, so its calls after the station are Not reached. The return train starts at that station: its calls before it are Not reached, and its departure from it has the cell Formed from with the train that turned.
+A short turn ([measures](scenarios.md#measures)) ends the run of a train at a station, as a cancellation from that station does, so its calls after the station are Not reached. The return train starts at that station: its calls before it are Not reached, and its departure from it has the cell Formed from with the train that turned. A standby return starts at its first stop, so it has no calls before the station, and it has no arrival there.
 
 ### Summary
 
@@ -129,7 +129,7 @@ The line above the chart counts the Available events and their trains, the event
 
 The tab shows the comparison of the run with the baseline ([rules](#delay-comparison-against-a-baseline)). Without a baseline it says "No baseline is set. In Run Results, click Set delay baseline after a run without incidents or entrance delays." When the baseline does not fit the run, it says "This run cannot be compared with the baseline:", lists each reason as a sentence in the column Reason, such as "The two runs have different durations.", and shows no difference. Otherwise it shows a line of totals and two tables.
 
-The Trains table has one row for each occurrence: the input delay (the entrance delay) and the station that it moved; whether direct incident evidence was recorded (Direct incident evidence), and the incident ids; the final station; the baseline and the scenario arrival there; the additional delay and the change (Later, Same, Earlier or Not available); and the secondary delay. The Calls table has one row for each call with the baseline time, the scenario time, the additional delay and the change, for the arrival and for the departure. The headers Input delay (s), Additional delay (s) and Secondary delay (s) have their definitions as tooltips. When a rolling stock connection or a short turn formed a shown occurrence in the scenario run, the Trains table ends with the column Formed from / turnaround delay (s) of [Calls](#calls).
+The Trains table has one row for each occurrence: the input delay (the entrance delay) and the station that it moved; whether direct incident evidence was recorded (Direct incident evidence), and the incident ids; the final station; the baseline and the scenario arrival there; the additional delay and the change (Later, Same, Earlier, Not available or Not run in baseline); and the secondary delay. The Calls table has one row for each call with the baseline time, the scenario time, the additional delay and the change, for the arrival and for the departure. The headers Input delay (s), Additional delay (s) and Secondary delay (s) have their definitions as tooltips. When a rolling stock connection or a short turn formed a shown occurrence in the scenario run, the Trains table ends with the column Formed from / turnaround delay (s) of [Calls](#calls).
 
 Two cases of the line fixture show how to read it. In both, the baseline is `follow-level-0` and the occurrences are the services F1 and F2.
 
@@ -151,6 +151,8 @@ An entrance delay (`entrance-delay-f2-level-0`, 120 s for F2 at A):
 
 In the line fixture a train is not held at the stop where it begins its route, so the 120 s do not change any simulated time. The additional delay is 0 and the secondary delay is 0 minus 120. That shows the arithmetic and not an effect on the train.
 
+A standby train that a short turn started in the scenario run, and that the baseline did not run, has the change "Not run in baseline" in both tables. It has no baseline times and no differences, and the sums leave it out. The line of totals counts it, such as "3 trains. At the final arrival: 2 later, 1 not run in baseline."
+
 When an occurrence has no arrival at its final call in the scenario run, its additional delay, change and secondary delay are "-" and the line of totals ends with "Sums leave out trains without a final arrival." In `breakdown-f1-level-0` the second train does not reach C, and the totals count one occurrence later and one not available, with a positive and net sum of 461 s over the first: "2 trains. At the final arrival: 1 later, 1 not available. Added delay +461 s, net +461 s. Sums leave out trains without a final arrival."
 
 ### Export
@@ -160,7 +162,7 @@ When an occurrence has no arrival at its final call in the scenario run, its add
 - Calls holds one record for each row of the table, with the columns Service, Occurrence, Train, Operating code, Station, Journey order, Call, Event, Planned[s], Simulated[s], Delay[s], Class and Status. When a shown row has a Formed from cell, the columns Formed from and Turnaround delay[s] follow, empty in the other records.
 - Summary holds a `station` record for each station and a `network` record, with the counts, the four figures and, for each threshold, the number of later events and its percentage.
 - Punctuality holds a record for each class, with the columns Event, Class, From[s], To[s], Events and Share[%], and then one record each for No plan, Not reached and No plan, not reached, with the count and no bounds or share. A class holds the delays above From up to and including To; Early has no From and Over 5 min late has no To. The tab has no file when no event is Available.
-- Against baseline holds an `occurrence` record for each occurrence (with the input delay, the direct incident evidence, its incident ids and the secondary delay), a `call` record for each call and one `total` record, with a column `Complete` that is `no` when the totals leave an occurrence out. When a shown occurrence was formed by a rolling stock connection or a short turn, the columns Formed from and Turnaround delay[s] follow, filled in the `occurrence` records only.
+- Against baseline holds an `occurrence` record for each occurrence (with the input delay, the direct incident evidence, its incident ids and the secondary delay), a `call` record for each call and one `total` record, with a column `Complete` that is `no` when the totals leave an occurrence out. When a shown occurrence was formed by a rolling stock connection or a short turn, the columns Formed from and Turnaround delay[s] follow, filled in the `occurrence` records only. When a standby train is not run in the baseline, a last column Not run in baseline follows, filled in the `total` record only.
 
 ## The station statistics files
 
@@ -214,7 +216,7 @@ The comparison reports how much later or earlier each call of a run with inciden
 
 - the two runs have different scenario ids;
 - they have the same case revision, base time, duration and timestep;
-- they have the same set of (service, occurrence) pairs;
+- they have the same set of (service, occurrence) pairs, apart from standby trains that a short turn started in the scenario run only;
 - each occurrence has the same calls in both runs: the same stations, journey order and call numbers;
 - the baseline has no incident and no entrance delay.
 
@@ -222,9 +224,9 @@ A baseline with a measure that changed a train never gets this far: **Set delay 
 
 When a check fails, the tab lists every reason that applies and shows no difference.
 
-For each call the comparison takes the simulated arrival and the simulated departure in both runs and reports the [additional delay](#definitions), scenario minus baseline, with the change Later, Same, Earlier or Not available. The final call of an occurrence is its last authored call. For each occurrence it also reports the entrance delay as the input delay, the direct incident evidence and the [secondary delay](#definitions). The comparison uses simulated times only, no planned times, so it works for a case without planned arrivals.
+For each call the comparison takes the simulated arrival and the simulated departure in both runs and reports the [additional delay](#definitions), scenario minus baseline, with the change Later, Same, Earlier or Not available, or Not run in baseline for a standby train that only the scenario ran. The final call of an occurrence is its last authored call. For each occurrence it also reports the entrance delay as the input delay, the direct incident evidence and the [secondary delay](#definitions). The comparison uses simulated times only, no planned times, so it works for a case without planned arrivals.
 
-The totals count the occurrences that are later, the same, earlier or not available at their final arrival, and give the sum of the positive additional delays and the net sum. An occurrence whose final arrival is missing in either run has no difference. It is counted as not available, the sums leave it out, and the tab says so. A difference that cannot be computed is never 0. In the line of totals, "Added delay" is the sum of the positive additional delays and "net" the sum of all of them; a count of 0 is left out.
+The totals count the occurrences that are later, the same, earlier or not available at their final arrival, and the standby trains not run in the baseline, and give the sum of the positive additional delays and the net sum. An occurrence whose final arrival is missing in either run has no difference. It is counted as not available, the sums leave it out, and the tab says so. A difference that cannot be computed is never 0. In the line of totals, "Added delay" is the sum of the positive additional delays and "net" the sum of all of them; a count of 0 is left out.
 
 An occurrence has direct evidence when the scenario run recorded a speed cap, a breakdown hold, a breakdown that ended its run, a speed restriction that limited it, a stop at the end of authority of a signal failure or track closure, or a stop at the red aspect before a failed or closed section ([which cases](#limits), item 7). The tab shows "None recorded" or "Yes" with the incident ids. An occurrence without recorded evidence is not shown to be delayed by propagation, and no part of a difference is attributed to a cause. The line "Incidents acted on k of n trains" of the Run Results dock counts the trains with at least one recorded incident id. It shows only when View > Advanced Details is checked.
 

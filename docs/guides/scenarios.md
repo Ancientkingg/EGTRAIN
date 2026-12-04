@@ -78,7 +78,8 @@ that station does not enter, and a train that has already left it ends its run a
 its next stop. Passengers who waited for the train at later stops plan again.
 
 A **Short turn** ends the run of one train at a station and sends the same train
-back the other way as another train of the timetable, the return train. Choose
+back the other way as another train, the return train: a train of the timetable
+or of a [standby service](#standby-return-services). Choose
 the **Service** and its **Occurrence**, **From time (s)**, the station in **Turn
 at**, the return train in **Continue as** and **Return occurrence**, and the
 turnaround: **Turnaround of the case** takes **Minimum turnaround (s)** of **Case
@@ -102,7 +103,8 @@ inspector. The dialog **Cancel Service** offers **Completely, from now** and
 **From a station on**; **Cancel Service** applies the measure at the next step
 and **Keep Running** closes the dialog. **Short turn at...** in the same menu
 opens **Turn Short**: **Turn at** lists the stations ahead where the train can
-turn, **Continue as** the return trains there that have not entered yet, and the
+turn, **Continue as** the return trains there that have not entered yet, with
+"(standby)" after a standby return, and the
 turnaround is the one of the case unless you untick it and enter another.
 **Turn Short** applies the measure at the next step. A replay takes no measure.
 
@@ -123,6 +125,39 @@ turnaround passed on.
 Connection holding and dwell control of **Case Settings** also record their
 actions as measures in that list. A run in which a measure changed a train
 cannot be the delay baseline.
+
+### Standby return services
+
+A short turn can continue as a train that the timetable does not run. Make a
+service for the return trip and tick **Standby: runs only as the return of a
+short turn** on its tab **Service** ([services](editing-a-case.md#services)). The
+service has its own route, stops, planned times and composition. Its first stop
+is the station where the train turns, on the platform where the train arrives,
+with a planned departure, and its route starts before that stop. It starts at
+that stop whatever its entry time, so validation does not check its planned
+times against the entry time. Choose it in **Continue as** of the short turn; the
+Measures tab marks it "(standby)".
+
+The trains of a standby service are built in every run but stay out of the
+network until a short turn forms them. Until then they hold no section, lock or
+authority, take no passengers, and a breakdown does not act on them. When the
+short turn applies, the standby train takes over the turning train at the
+platform, like any other return train. It leaves no earlier than its planned
+departure and no earlier than the turnaround after the turning train arrives,
+and then runs like any train. From then on passengers can plan their journeys
+with it, and the passengers who had found no route plan again. A scenario without a short
+turn onto the service does not run it, and a refused short turn leaves it
+unused; validation warns about a standby service that no short turn names. To
+replace a train of the timetable by the standby train, add a **Cancel service**
+for that train to the same scenario.
+
+A standby service cannot be part of a [rolling stock
+connection](editing-a-case.md#rolling-stock-connections), and a journey leg in
+`passengers.json` cannot name it. Run Results leaves out a standby train that did
+not run, and the [delay comparison](delay-analysis.md#against-baseline) shows one
+that ran as "Not run in baseline" without refusing the comparison. Export to the
+legacy format leaves standby services out, with a warning. A case with a standby
+service is saved as schema version 3 ([the keys](scene-schema.md#servicesjson)).
 
 ## Follow in detail
 

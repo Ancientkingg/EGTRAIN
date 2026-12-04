@@ -218,13 +218,25 @@ train has dwelt there, whatever its own departure time. It takes over the
 sections under the arriving trains, which count as clear for it, so these
 sections are never free in between. The ends of authority of the arriving
 trains, and a single-track stretch that only they hold, do not keep it out; the
-other entry rules still apply (`applyRollingStockHandovers`, `checkEntrance`). At a split the parts stand one
+other entry rules still apply (`applyRollingStockHandovers`, `checkEntrance`).
+It still waits while a train of the other direction stands on, or can no longer
+stop before, the stretch on which it leaves that single-track zone
+(`singleTrackHeldOnlyByPredecessors`). At a split the parts stand one
 behind the other where the arriving train stood. A rear part leaves no earlier
 than its own time, and only once the parts ahead of it are out of its way: at
 levels 0, 1, 2 and 5 when their bodies have left the section of its head, at
 levels 3 and 4 when their tails are more than the authority margin ahead of its
 head (`Train::partInTheWay`). Cases: `split-level-0` and `-4`,
 `split-late-level-0` and `-4`.
+
+A train of a [standby service](scenarios.md#standby-return-services), which runs
+only as the return of a short turn, stays out of the network until a short turn
+forms it: it holds no section, switch lock or authority, takes no part in
+single-track locking, and a breakdown does not act on it (`waitsToBeFormed`).
+Once formed it takes over like any other formed train. Cases:
+`short-turn-standby-level-*`, `short-turn-standby-single-track-level-0` and `-4`,
+`short-turn-standby-way-out-level-0`, `-3` and `-4`,
+`short-turn-standby-unused-level-0`.
 
 **Join approach.** At a join the first train to arrive stands at the platform
 as usual. Each later train calls 2 m behind the tail of the rearmost train that

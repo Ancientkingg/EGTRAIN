@@ -29,7 +29,7 @@ These buttons are under the table of their kind. Each works on the selected row 
 
 ## Services
 
-The dock **Services** has two tabs, **Services** and **Connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, splits into or joins, with the station and the minimum time, such as `Continues as IC101 at B (420 s)`, or `Runs on its own`.
+The dock **Services** has two tabs, **Services** and **Connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, splits into or joins, with the station and the minimum time, such as `Continues as IC101 at B (420 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
 
 In Services, Category offers Intercity, Regional, High speed/international,
 Freight, Metro/urban, Suburban and No category. Unknown imported values remain
@@ -104,7 +104,7 @@ status bar say why such a train stands, such as `Continues as IC101-1`,
 `Splits into SB-1, SC-1`, `Waits to join JC-1 as JD-1`, `Joining JB-1`,
 `Turnaround after IC100-1, ready at 08:12:00` or `Waits for SB-1 to clear`.
 A service that a connection names cannot be deleted until the connection
-is changed or removed. Case Validation reports a connection that cannot run, and
+is changed or removed. A standby service cannot be part of a connection. Case Validation reports a connection that cannot run, and
 the rules for splits and joins are in the
 [scene schema](scene-schema.md#rolling-stock-connections). The connection is
 dropped, and both trains run on their own, when a measure cancels either train

@@ -394,13 +394,13 @@ After the run, Run Results lists every applied measure under **Measures**, with 
 
 ## Turn a train short
 
-A short turn ends the run of a train at a station and sends the same train back as a train of the timetable that runs the other way, the return train. You need a return train that calls at the station and runs on from there in the other direction, with the same composition, from the platform where the train arrives.
+A short turn ends the run of a train at a station and sends the same train back as a train that runs the other way, the return train. The return train is a train of the timetable or of a [standby service](scenarios.md#standby-return-services), which runs only as the return of a short turn. You need a return train that calls at the station and runs on from there in the other direction, with the same composition, from the platform where the train arrives.
 
 1. During a run, right-click the train and choose **Short turn at...**.
-2. In the dialog **Turn Short**, choose the station in **Turn at** and the return train in **Continue as**. The lists hold only the stations ahead where the train can turn, and the return trains there that have not entered yet.
+2. In the dialog **Turn Short**, choose the station in **Turn at** and the return train in **Continue as**. The lists hold only the stations ahead where the train can turn, and the return trains there that have not entered yet. A standby return is marked "(standby)".
 3. Leave **Turnaround of the case** ticked, or untick it and enter the **Turnaround**. Click **Turn Short**.
 
-The status bar confirms the measure, which takes effect at the next step. The train runs to the station, its passengers alight there and plan again, and after the turnaround it leaves as the return train, which does not call at its stops before the station. **Keep Running** leaves the train as it is. To repeat the short turn in every run, add a measure on the tab **Measures** with **Measure** set to **Short turn**, or click **Save measures to scenario** after the run ([measures](scenarios.md#measures)).
+The status bar confirms the measure, which takes effect at the next step. The train runs to the station, its passengers alight there and plan again, and after the turnaround it leaves as the return train, which does not call at its stops before the station. **Keep Running** leaves the train as it is. A standby return does not take the place of a train of the timetable: to take that train out, cancel it too with **Cancel service...**. To repeat the short turn in every run, add a measure on the tab **Measures** with **Measure** set to **Short turn**, or click **Save measures to scenario** after the run ([measures](scenarios.md#measures)).
 
 ## Results and exports
 

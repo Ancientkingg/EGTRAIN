@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -1178,11 +1178,6 @@ scenario incident   -> signal/block or service target as appropriate
 
 ## Versions
 
-`standby: true` requires schema 3; no new schema number is introduced. Builds
-that already read schema 3 but predate standby services silently drop the key
-and run those services in every scenario, so open such cases only with a build
-that supports them.
-
 Application version, scene schema version, and `bundle_version` are independent.
 The saved-with application version is provenance and does not by itself prompt
 for an upgrade. An upgrade to a copy is offered only for a scene version that
@@ -1238,6 +1233,10 @@ case without connections, without a station minimum dwell and with the fixed saf
 part of schema version 1: without connections it changes nothing, and older
 releases skip it. `default_split_seconds` and `default_join_seconds` do not
 raise the version either, for the same reason.
+
+A case with a service that has `standby: true` is also written as schema
+version 3. An older release would run that service in every scenario and drop
+the key when it saves.
 
 A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
 also written as schema version 3, for the same reason: an older release would
