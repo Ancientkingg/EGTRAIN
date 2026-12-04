@@ -26,20 +26,20 @@ train F2-1 sample t=240 x=3156.071336 v=25.270526
 train F2-1 sample t=300 x=4482.274675 v=20.536433
 train F2-1 sample t=360 x=5694.057790 v=20.045054
 train F2-1 sample t=420 x=6895.021402 v=20.003599
-train F2-1 sample t=480 x=8037.765440 v=11.024616
-train F2-1 sample t=540 x=9071.271870 v=19.471374
-train F2-1 sample t=600 x=10259.960519 v=19.957736
-train F2-1 sample t=660 x=11459.056514 v=19.996623
-train F2-1 sample t=720 x=12658.984295 v=19.999730
-train F2-1 sample t=780 x=13858.978526 v=19.999978
-train F2-1 sample t=840 x=15058.978065 v=19.999998
+train F2-1 sample t=480 x=8033.848575 v=11.076044
+train F2-1 sample t=540 x=9071.059765 v=19.480490
+train F2-1 sample t=600 x=10259.943561 v=19.958465
+train F2-1 sample t=660 x=11459.055159 v=19.996682
+train F2-1 sample t=720 x=12658.984187 v=19.999735
+train F2-1 sample t=780 x=13858.978517 v=19.999979
+train F2-1 sample t=840 x=15058.978064 v=19.999998
 train F2-1 sample t=900 x=15985.125875 v=5.254967
 train F2-1 sample t=909 x=16000.000100 v=0.000100
 separation F1-1>F2-1 min_gap_t=466 min_gap=70.014052
 aspect route0 @0-B0@ 0:270 60:0 204:270
 aspect route0 @1-B0@ 0:270 169:0 281:270
 aspect route0 @2-B0@ 0:270 269:0 379:270
-aspect route0 @3-B0@ 0:270 369:0 483:270
+aspect route0 @3-B0@ 0:270 369:0 484:270
 aspect route0 @4-B0@ 0:270 469:0 591:270
 aspect route0 @5-B0@ 0:270 569:0 691:270
 aspect route0 @6-B0@ 0:270 669:0 791:270
@@ -56,7 +56,8 @@ blocktime F1-1 n=0 complete=0
 train F2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime F2-1 n=0 complete=0
 vc_notice t=317 train=F2-1 text=Virtually_coupled
-vc_notice t=478 train=F2-1 text=Decoupled
+vc_notice t=472 train=F2-1 text=Unintentional_decoupling
+vc_notice t=479 train=F2-1 text=Decoupled
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

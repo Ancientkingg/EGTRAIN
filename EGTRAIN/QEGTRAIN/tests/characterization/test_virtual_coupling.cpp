@@ -999,6 +999,13 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 // from 464 s on a line at 2 % stands with its tail just past the start of a section, where it reports its tail (#1581). On split
 // routes with equal brakes, B0 falls at 3 % up to B and rises after it while B1 is level: the leader stops with its head on the
 // rise, and the follower, coupled behind it and about to turn onto B1, keeps the margin to its tail on the track the two share.
+// Where the leader stops past the change of gradient, the follower brakes for an end that no braking plan reaches exactly, because
+// the end moves or the run of the plan jumps at the change, and brakes with full force on its braking curve: at levels 3 and 4
+// with equal brakes on a line that rises at 3 % to 4 km and falls after it, and under the relative braking margin at level 3 on
+// one that rises at 1 % and at level 4 on one that falls at 4 % (#1586). There, with equal brakes, a leader held from 264 s that
+// would stop shorter when it braked one step later sets where it would stop before it reaches that step, and a follower braking
+// at 0.5 m/s2 behind a leader held from 280 s does not speed up to a state from which its full braking ends beyond its target,
+// though that state lies before its braking point.
 void checkGradients(const std::string& fixture, std::vector<std::string>& failures) {
 	struct Case {
 		int level;
@@ -1006,12 +1013,15 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 		bool split;
 		double heldFrom; ///< Seconds from which the leader is held.
 		bool relative;	 ///< The relative braking margin with the follower braking at 0.5 m/s2; otherwise the default margin and equal brakes.
+		bool weak = {};	 ///< With the default margin, the follower brakes at 0.5 m/s2.
 	};
 	for (const Case& item : {Case{3, 0.03, false, 272, true}, Case{4, -0.01, false, 272, true}, Case{4, 0.04, false, 260, false},
-			 Case{4, 0.02, false, 464, false}, Case{4, 0.03, true, 452, false}, Case{4, 0.03, true, 456, false}}) {
+			 Case{4, 0.02, false, 464, false}, Case{4, 0.03, true, 452, false}, Case{4, 0.03, true, 456, false},
+			 Case{3, -0.03, false, 268, false}, Case{4, -0.03, false, 274, false}, Case{3, -0.01, false, 272, true},
+			 Case{4, 0.04, false, 284, true}, Case{4, 0.04, false, 264, false}, Case{4, 0.04, false, 280, false, true}}) {
 		Variant variant;
 		variant.safetyMarginKind = item.relative ? "relative_braking" : kDefaultSafetyMarginKind;
-		variant.followerDecelerationMs2 = item.relative ? 0.5 : 0.0;
+		variant.followerDecelerationMs2 = item.relative || item.weak ? 0.5 : 0.0;
 		variant.gradient = item.gradient;
 		variant.split = item.split;
 		variant.gradientBreakKm = item.split ? kSplitPosition / 1000 : 4.0;
@@ -1019,7 +1029,9 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 		variant.leaderHeldToSeconds = variant.leaderHeldFromSeconds + 60.0;
 		const int level = item.level;
 		const std::string assertion = "level " + std::to_string(level) + ", gradient " + number(item.gradient)
-			+ (item.split ? ", split routes" : "") + (item.relative ? "" : ", equal brakes") + ", leader held from "
+			+ (item.split ? ", split routes" : "") + (item.relative ? "" : item.weak ? ", weaker follower"
+																					 : ", equal brakes")
+			+ ", leader held from "
 			+ std::to_string(static_cast<int>(item.heldFrom)) + " s";
 		const Outcome outcome = runScenario(fixture, level, kFastLeaderKmh, variant);
 		for (const std::string& problem : outcome.problems)

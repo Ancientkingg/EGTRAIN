@@ -234,18 +234,47 @@ follower's own braking curve always took the gradient of each arc. A train on it
 clear join approach skips the authorities of its partner (see
 [Invariants](#invariants)), so none of these targets apply to the partner.
 
-Two cases on gradients can still bring a follower inside the minimum margin,
-though not into the train ahead:
+Three more causes let a follower stop up to 22 m inside the minimum margin,
+though not run into the train ahead, where the train ahead stops past a change
+of gradient (#1586):
 
-- At level 3 the tail of the train ahead is a stop target. Where the train
-  ahead stops just past a change from a rise to a fall, the target moves onto
-  the fall, where the follower brakes weaker, and the follower then needs more
-  braking distance than it kept to the nearer target. A follower braking at
-  0.5 m/s2 behind a leader held from 266 s on a line that rises at 2 % to 4 km
-  and falls after it stops 12 m inside the margin.
-- The relative braking margin compares the braking distances of the two
-  trains with their nominal decelerations, as on even track. Where the
-  follower brakes on a fall, it can stop up to 6 m inside the margin.
+- Every braking curve and braking plan advances a train by its new speed in
+  each step. When no plan reaches the target exactly, `Train::brakingStep`
+  falls back to `fullBrakingStep`, which advances it by the mean of its old
+  and new speeds: v / 2 further over a stop, and more where the track ahead
+  falls, because the train then reaches the fall faster. A plan for a stop
+  fails where the target moved back since the last step, as at level 4 when
+  the point where the train ahead would stop does, and where the run of the
+  plan jumps past the target at a change of gradient, so that no first speed
+  ends there.
+  A train whose target in this step is a stop at the end of a train ahead
+  (`Train::stopsForTrainAhead`, set by
+  `europeanVitalComputerWithListsImproved`) now advances by its new speed in
+  that fallback too, unless the mean is shorter, as on a descent where it
+  gains speed. It stays on its braking curve and stops at the end. Other
+  targets and level 0 keep the mean speed. On even track this moves a follower
+  that brakes in full for a train ahead up to 4 m further back in the
+  characterization cases.
+- Each step of `Train::leaderBrakingRun` takes the gradient where it starts, so
+  where the gradient changes ahead, a train ahead that brakes one step later
+  can stop shorter than one that brakes now. At level 4 the follower saw that
+  point only one step later, when its braking curve no longer reached it. For
+  a train ahead that does not brake, the run now ends where the shorter of the
+  two stops. On even track braking one step later always stops further on, so
+  nothing changes there.
+- The braking point of a target is a state of the braking curve run back from
+  it. Where the gradient changes, a run that starts before that point at the
+  same speed can end beyond the target, so a train could speed up to a state
+  short of the braking point from which no braking stops it in time. A train
+  that stops for the end of a train ahead now brakes instead of taking a step
+  after which its full braking from the new state ends beyond its braking
+  curve (`Train::overrunsTrainAhead`).
+
+`checkGradients` covers all three, at levels 3 and 4, with equal brakes, a
+weaker follower and the relative braking margin. The level 3 stop target at
+the tail and the relative braking margin with nominal decelerations were not
+causes: the follower's own braking curve to either target takes the gradient
+of each arc, and the relative margin only adds distance beyond the minimum.
 
 ## Trains of the other direction
 

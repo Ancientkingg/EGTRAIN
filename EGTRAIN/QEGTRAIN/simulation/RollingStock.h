@@ -559,7 +559,9 @@ public:
 
 	/// Index of the last entry of the stored braking plan; -1 when there is none.
 	int BrakStep;
-	bool BrakingForEoA = false;					///< True while the train brakes for an ETCS end of authority on the route.
+	bool BrakingForEoA = false; ///< True while the train brakes for an ETCS end of authority on the route.
+	/// True when the braking target of this step (europeanVitalComputerWithListsImproved) is a stop at the end of a train ahead.
+	bool stopsForTrainAhead = false;
 	MovementAuthority Predicted_MA_To_CoupleAt; ///< Authority where the train is predicted to couple virtually to the train ahead.
 	MovementAuthority Last_Received_MA;			///< Last movement authority applied to the train.
 	MovementAuthority Last_MA_StoppedAt;		///< Last movement authority the train has stopped at.
@@ -925,7 +927,8 @@ public:
 	/// runs when it brakes in full from its head on its own route, where it may leave the route of this train; NaN when that run
 	/// leaves its route or the section of tail is not on it. The head lies the safety margin and the length of leader ahead of
 	/// reported (m, the position of the tail authority on the route of this train, unsnappedTail), moved onto the route of leader
-	/// by the offset of the section of tail between the two routes.
+	/// by the offset of the section of tail between the two routes. A leader that does not brake (the acceleration of tail is not
+	/// below 0) may also brake one step later at speed, and the run ends where the shorter of the two stops.
 	double leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const;
 
 	/// An end of authority as a braking target: where the train has to meet which speed.
@@ -984,8 +987,16 @@ public:
 	/// then full braking steps. On success Sbrak, Vbrak and BrakStep hold the plan.
 	bool planBraking(double head, double speed, const Arc& arc, Section* sections, int count);
 
+	/// True when the train stops for the end of a train ahead in this step (stopsForTrainAhead) and its full braking from head (m)
+	/// and speed (m/s) ends beyond the end of its braking curve, 2 mm before Xobmin. Each braking step takes the gradient where it
+	/// starts, so where the gradient changes, full braking from a state before the braking point can end further on than from the
+	/// braking point. The train then brakes now instead of taking the step to that state.
+	bool overrunsTrainAhead(double head, double speed);
+
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
-	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1.
+	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A train that
+	/// brakes with full force for the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve,
+	/// not by the mean speed of fullBrakingStep, unless that is shorter.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.

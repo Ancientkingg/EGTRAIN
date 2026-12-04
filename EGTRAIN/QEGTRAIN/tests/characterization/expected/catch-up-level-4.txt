@@ -27,8 +27,8 @@ train F2-1 active start=120 end=1038
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=3394.638283 v=36.111111
-train F2-1 sample t=300 x=5420.121007 v=29.217617
-train F2-1 sample t=360 x=7032.808743 v=25.618106
+train F2-1 sample t=300 x=5419.944940 v=29.222965
+train F2-1 sample t=360 x=7032.782995 v=25.618978
 train F2-1 sample t=420 x=7879.996000 v=0.000000
 train F2-1 sample t=480 x=7879.996000 v=0.000000
 train F2-1 sample t=540 x=7879.996000 v=0.000000
@@ -42,7 +42,7 @@ train F2-1 sample t=960 x=14705.740286 v=33.881700
 train F2-1 sample t=1020 x=15914.096250 v=9.773998
 train F2-1 sample t=1038 x=16000.000100 v=0.000100
 train F2-1 stop t_first=410 t_last=662 x=7879.996000 dwell=252
-train F2-1 braking t=267 x=4367.826334 v=35.531447 stop_t=410
+train F2-1 braking t=267 x=4367.385550 v=35.542877 stop_t=410
 train F2-1 stop t_first=686 t_last=747 x=7999.998000 dwell=61
 train F2-1 braking t=671 x=7924.183598 v=10.843743 stop_t=686
 separation F1-1>F2-1 min_gap_t=409 min_gap=50.002000

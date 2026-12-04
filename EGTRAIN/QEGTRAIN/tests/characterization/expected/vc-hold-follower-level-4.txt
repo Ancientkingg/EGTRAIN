@@ -30,9 +30,9 @@ train F2-1 sample t=480 x=7976.165654 v=6.553067
 train F2-1 sample t=540 x=7999.999900 v=0.000000
 train F2-1 sample t=600 x=8497.344569 v=24.036178
 train F2-1 sample t=660 x=10383.530485 v=36.111111
-train F2-1 sample t=720 x=12527.305821 v=32.283488
-train F2-1 sample t=780 x=14055.652339 v=21.614217
-train F2-1 sample t=840 x=15291.752449 v=20.144244
+train F2-1 sample t=720 x=12526.949710 v=32.293311
+train F2-1 sample t=780 x=14055.605781 v=21.616074
+train F2-1 sample t=840 x=15291.748293 v=20.144423
 train F2-1 sample t=900 x=15978.811419 v=6.202977
 train F2-1 sample t=916 x=16000.000100 v=0.000100
 train F2-1 stop t_first=489 t_last=567 x=7999.998000 dwell=78
