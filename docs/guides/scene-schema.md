@@ -137,7 +137,8 @@ there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
 count. The group **Dwell model** of **Case Settings** edits the
 four keys: an edit sets the key that it changes, also to its default value,
-and **Restore defaults** leaves all four out.
+and **Restore defaults** leaves all four out. [The dwell model](dwell-model.md)
+explains the model, its assumptions and its defaults with a worked example.
 
 Dwell control. When a train comes to a stand at a stop, dwell control compares
 its departure with a target: the latest departure of another train of the same route from that
@@ -574,7 +575,8 @@ as used by Fernandez, Burgos and Cortes (2007)
 uncrowded alighting time of a door is largest at about 12 passengers and falls
 beyond that count, as in the source model. At a station with
 `minimum_dwell_seconds` the planned dwell of a call is the longer of
-`dwell_seconds` and that minimum ([`stations.json`](#stationsjson)).
+`dwell_seconds` and that minimum ([`stations.json`](#stationsjson)). The
+guide page [The dwell model](dwell-model.md) works through an example.
 
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
@@ -619,9 +621,9 @@ key out. Each connection has:
 
 A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
 
-At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than the safety margin ahead.
+At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than `end_of_authority_margin_m` ahead.
 
-At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or the safety margin before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
 
 A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
 

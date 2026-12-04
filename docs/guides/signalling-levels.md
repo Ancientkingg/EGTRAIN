@@ -63,7 +63,8 @@ The order is fixed in `runSimulationStep` (`simulation/Simulation.cpp`), which
    occupied sections and makes their ends of authority.
 4. `ReportAllTrainPositionsToRBC` makes the ends of authority of levels 3 and 4,
    with the authority margin of the case (`end_of_authority_margin_m`, 50 m by
-   default; see level 3 for the start of a section).
+   default; see level 3 for the start of a section and for the safety margin
+   that a following train keeps).
 5. `protectStationAreas` can mark the entrance section of a configured station
    boundary as occupied.
 6. `releaseMixedSignallingSystem` resets the sections that trains have left.
@@ -190,7 +191,8 @@ A train that is stopped for an end of authority also waits.
 
 **Route entry.** A train enters when its departure time has come and the entry
 rule of its level holds (code 270 or 180 at levels none, 0, 1, 2 and 5; no
-foreign end of authority at the start of the first section at levels 3 and 4).
+foreign end of authority at the start of the first section, and no train of the
+other direction on it, at levels 3 and 4).
 Where the first section has a level, only one train enters a route per step: the
 train that enters puts the first section in `blocksOccupied` at once, and the
 trains that wait are visited in the order in which they are due. A train waits
@@ -203,10 +205,38 @@ would stand on or cut off: one that is anywhere from its tail to its head, also
 where the tail lies behind the start of its route, or one that can no longer stop
 at the start of the first section under it (levels 0, 1, 2 and 5) or behind its
 tail (levels 3 and 4). A train that stands right at that point counts, because it
-can leave in the same step. A train of the other direction is left to the codes
-and the single-track rules (`entryCutsOffTrain`). Cases:
+can leave in the same step. A train of the other direction is left to the codes,
+the single-track rules and, at levels 3 and 4, the entry rule of level 3
+(`entryCutsOffTrain`). Cases:
 `same-entry-level-*`, `entry-order-level-0`, `-1` and `-2`, and
 `sf-first-level-0`, `-1`, `-2` and `-none`.
+
+**Trains formed at a station.** A train that a
+[rolling stock connection](scene-schema.md#rolling-stock-connections) forms, by
+a turnaround, a split or a join, enters at its first stop once every arriving
+train has dwelt there, whatever its own departure time. It takes over the
+sections under the arriving trains, which count as clear for it, so these
+sections are never free in between. The ends of authority of the arriving
+trains, and a single-track stretch that only they hold, do not keep it out; the
+other entry rules still apply (`applyRollingStockHandovers`, `checkEntrance`). At a split the parts stand one
+behind the other where the arriving train stood. A rear part leaves no earlier
+than its own time, and only once the parts ahead of it are out of its way: at
+levels 0, 1, 2 and 5 when their bodies have left the section of its head, at
+levels 3 and 4 when their tails are more than the authority margin ahead of its
+head (`Train::partInTheWay`). Cases: `split-level-0` and `-4`,
+`split-late-level-0` and `-4`.
+
+**Join approach.** At a join the first train to arrive stands at the platform
+as usual. Each later train calls 2 m behind the tail of the rearmost train that
+stands there. While no other train is on the stretch between them, or on a
+section connected to it, and no signal failure, closure or single-track stretch
+that the train has to obey lies there, the train passes the red aspects and the
+ends of authority of the train it joins. From the call-on point it runs at no
+more than 20 km/h, or the lower limit of the track. The call-on point is the
+start of the section of the partner's tail at levels 0, 1, 2 and 5, and the
+authority margin before the point where the train stops at levels 3 and 4
+(`updateJoinApproaches`). Cases:
+`join-level-0` and `-4`, `join-late-level-0` and `-4`.
 
 **Signal failure.** A `signal_failure` incident fails one or more sections from
 its start second to its end second. A case has to give the end second:
@@ -231,8 +261,9 @@ each step:
   is failed.
 - A train that is already inside the section when the failure starts is not
   stopped: the authority lies behind it (`sf-entered-level-none`).
-- A train that is closer to the authority than its braking distance when the
-  failure starts brakes with full force until it passes the authority. The
+- At every level, a train that is closer to the authority than its braking
+  distance when the failure starts cannot stop before it. It brakes with full
+  force until it passes the authority. The
   authority then lies behind it as for a train inside the section, so the train
   accelerates again and runs through the failed section (`sf-late-level-*`).
   The same holds when a second failure turns a speed target into a stop at the
@@ -296,8 +327,8 @@ the Simulation characterization tests page of the developer documentation.
 | 0 | fixed block | at the end of the block before it | yes | yes |
 | 1 | fixed block | at the end of the block before it | none | yes |
 | 2 | fixed block | at the end of the block before it | yes | yes |
-| 3 | moving block | the authority margin (50 m by default) behind its tail | yes, per infrastructure element | yes |
-| 4 | moving block, following mode | the authority margin (50 m by default) behind its tail, or at the speed of the train ahead | yes, per infrastructure element | yes |
+| 3 | moving block | the safety margin (by default the authority margin, 50 m) behind its tail | yes, per infrastructure element | yes |
+| 4 | moving block, following mode | the safety margin (by default the authority margin, 50 m) behind its tail, or at the speed of the train ahead | yes, per infrastructure element | yes |
 | 5 | fixed block, one block more | at the end of the second block before it | none | yes |
 
 The cases below use the characterization line. It is one track of 16 km in eight
@@ -312,7 +343,7 @@ ahead of `F2` and stands at the station at 8 km while `F2` arrives
 | 3 and 4 | 7880 m, 50 m behind the tail of `F1` | 50 m |
 | 5 | 4000 m, the end of the second block before the one that holds `F1` | 3930 m |
 
-The cases use the default margin of 50 m.
+The cases use the default fixed safety margin of 50 m.
 
 ### No level (`No signalling`)
 
@@ -399,23 +430,64 @@ differ in the blocking times only.
 - **Separation.** Moving block. For every train, the program makes an end of
   authority a margin behind its tail and one the same margin ahead of its head,
   each on the section of level 3 or 4 that holds that point
-  (`ReportPositionToRBC`). The margin is the case setting
+  (`ReportPositionToRBC`). The end ahead of the head reaches no further than
+  just before the end of authority of a single-track restriction ahead of the
+  train (`Train::reportedFront`). The margin is the case setting
   `end_of_authority_margin_m` (**Authority margin, levels 3 and 4 (m)** in the
   group **Virtual coupling** of **Case Settings**), from 1 to 500 m, 50 m by
-  default; levels 3 and 4 share it. A train looks at the authorities of other
+  default; levels 3 and 4 share it. It is the smallest safety margin; see
+  **Safety margin** below. A train looks at the authorities of other
   trains on its own section and the eight after it, where those have level 3 or
   4. While the tail has been inside its section for less than the margin, the
-  authority is at the start of that section instead. The authority is a stop
+  authority is at the start of that section instead. A train behind then takes
+  the tail where the end ahead of that train shows it (`Train::unsnappedTail`),
+  so it still keeps the margin behind the real tail. The authority is a stop
   target (speed 0).
-  The train brakes along its braking curve and stops before it. `follow-level-3`:
+  The train brakes along its braking curve, which takes the gradient of each
+  arc, and stops before it (`vc-downhill-hold-level-3`). `follow-level-3`:
   `F2` stops at 7880 m, 50 m behind the tail of `F1`, which stands at 8000 m.
+- **Safety margin.** The distance that a train keeps behind the tail of the
+  train ahead in the same direction is set by **Safety margin** in the group
+  **Virtual coupling** of **Case Settings** (`safety_margin_kind`; the formulas
+  are in [Simulation settings](scene-schema.md#simulation-settings)). With
+  **Fixed**, the default, it is the authority margin at every speed. With
+  **Time gap** it grows by the speed of the train times **Time gap (s)**, 1 s by
+  default: a train at 72 km/h keeps 20 m more. With **Relative braking** it grows
+  by the braking distance that the train needs beyond that of the train ahead,
+  plus its speed times **Delay (s)**, 0.5 s by default. Use it where trains with
+  weaker brakes follow trains with stronger brakes. The ends of authority that
+  the trains report, the distance to a train of the other direction and the
+  single-track restrictions keep the authority margin. A case with another
+  margin than **Fixed** is saved as schema version 3, which releases up to 1.2.0
+  refuse to open ([Versions](scene-schema.md#versions)). Cases:
+  `vc-time-gap-level-3` and `-4`, `vc-relative-braking-level-4`.
+- **Trains of the other direction.** The ends of a train that runs the other
+  way are stop targets. A train that meets them waits the authority margin
+  before the first section that shares track with a section that the other
+  train still has to run over, or before the switch when only the track after a
+  diverging switch is shared (`opposingTrainHold`). Standing there, it claims
+  none of that track, so the other train can pass. An arriving train therefore
+  waits on its branch of a crossover or junction while a departing train
+  crosses. Two trains that already face each other on one plain track still
+  stop, each at the end of the other; a single-track restriction keeps them
+  apart. Cases: `opposing-entry-level-3`, `opposing-approach-level-3`,
+  `opposing-switch-level-3`, `opposing-junction-level-3` and
+  `opposing-branch-level-3`, and the same cases at level 4.
 - **Codes.** `rbcSendsMasToRouteMixedSignalling` gives code 0 to an occupied
   section of level 3 or 4 and writes nothing else. The section shows only 0 and
   270, so the window shows red or green. The end speed of a section is 0 only if
   the next section has code 0 and is not of level 3 or 4.
 - **Platform and route entry.** A train enters when no other train has an
-  authority at the start node of the first section. The routines of this level
-  never set the state `red`, so at a platform at a block end only an authority
+  authority at the start node of the first section, no train of the other
+  direction reports an end anywhere on that section, and no train of the other
+  direction that will run onto the track of that section can no longer stop the
+  authority margin before it (`checkEntrance`, `entryMeetsOpposingTrain`). A
+  train that starts on a terminal track therefore waits there until the
+  arriving train has left the network, unless a rolling stock connection forms
+  it from that train. The routines of this level
+  never set the state `red`, so at a platform at a block end only an authority,
+  or an occupied section of a fixed-block level right after the block (see
+  [Sections of different levels](#sections-of-different-levels-on-one-route)),
   holds a train.
 - **Signal failure.** The failed section gets code 0 and the authority is the
   stop target. `F1` stops at 10000 m in `sf-forward-level-3`; `F2` stops at
@@ -429,7 +501,10 @@ differ in the blocking times only.
   the end of the section before the stretch, for as long as the stretch is held
   (`Apply_Single_Track_Authorities_Mixed_Signalling`). In `single-track-level-3`,
   `R1` waits 161 s. A train that follows the holder is not delayed
-  (`single-track-follow-level-3`).
+  (`single-track-follow-level-3`). A train that waits in front of the stretch
+  reports the end ahead of its head no further than that end of authority, so it
+  claims nothing in the stretch and locks no switch there
+  (`single-track-junction-level-3` and `-4`).
 - **Window.** Red on an occupied section, otherwise green.
 
 ### Level 4 (`4 Virtual coupling`)
@@ -441,8 +516,8 @@ failures. It adds a following mode.
   has the same next section, or is at the end of its route, has the speed of
   that train as its target, not 0. For a train end authority that does not meet
   these conditions the target is 0, as at level 3, except for a coupled train,
-  which keeps following its leader until the routes split. While a train crosses
-  a diverging switch, the switch is a stop target for every train except one
+  which keeps following its leader until it decouples (see Decoupling below).
+  While a train crosses a diverging switch, the switch is a stop target for every train except one
   whose route runs over the same switch section to the same next section as
   that train, whether it is already on the switch section or still approaching
   it. A train that is
@@ -452,10 +527,14 @@ failures. It adds a following mode.
   from that of the train ahead and it is within the coupling distance
   (`virtual_coupling_distance_m`, 30 m by default) of the authority. The
   authority that a leader reports is its tail minus the authority margin,
-  delayed by one step. On the `line` fixture the follower couples while both
-  run with the leader at 54, 72 and 90 km/h. With the leader at 108 km/h
-  or faster the follower stays about 80 m behind it and couples only once the
-  leader stands; with a coupling distance of 60 m it couples while both run
+  delayed by one step; with a safety margin other than **Fixed** the coupling
+  distance counts from the end of the safety margin at the speed of the leader.
+  A train couples only to a leader that it can follow: one that is in the
+  network, does not stand at a service stop and has not reached its last stop
+  (`Train::canFollowLeader`). The window shows **Virtually coupled**. On the
+  `line` fixture the follower couples while both run with the leader at 54, 72
+  and 90 km/h. With the leader at 108 km/h it does not couple while both run;
+  with a coupling distance of 60 m it does
   (`characterization_virtual_coupling`).
   When the case lists services that couple (`virtual_coupling_services`,
   **Services that couple** in the group **Virtual coupling** of **Case
@@ -463,7 +542,10 @@ failures. It adds a following mode.
   a listed service. Any other pair in a level 4 area is separated as at level 3:
   the authority of the train ahead is a stop target and the train never enters
   following mode. The blocking times of the section are still those of level 4.
-  Without a list every train can couple.
+  Without a list every train can couple. The list holds service IDs, not
+  operating codes, and covers every occurrence of a service. A change in
+  **Case Settings** applies to the next run, also when the case has not been
+  saved; a run that is already going keeps its list (`vc-services-*`).
   `follow-level-4`: `F2` stops 50 m behind the tail of `F1`, which stands at
   8000 m.
 - **Following mode.** Coupling requires a currently reported same-direction tail
@@ -475,17 +557,44 @@ failures. It adds a following mode.
   speed envelope, strictly before the selected braking point. Native braking,
   full-braking fallback, terminal stops and service holds take precedence.
   Accepted following effort includes actual-start resistance.
-  It stops following the leader (unintentional decoupling) when it falls
-  more than the coupling distance (30 m by default) behind the authority, and it
-  can couple again; when the leader's tail moves into the next section its
-  authority moves to the start of that section, up to the margin ahead, which
-  can start this for a few steps. When the
-  routes split it keeps its gap until the tail of the leader has cleared the
-  split; the leader then reports no authority on the route of this train, and
-  the train leaves the mode and drives on without braking for the leader. It
-  also leaves the mode when the leader reports no authority any more.
+  It stops following the leader (unintentional decoupling, the notice
+  **Unintentional decoupling**) when it falls more than the coupling distance
+  (30 m by default) behind the authority, and it couples again once the
+  conditions hold. This happens while both trains start after a stop, for
+  longer when the follower accelerates more slowly than the leader
+  (`vc-weak-follower-level-4`). With a safety margin that grows with speed, a
+  coupled train that speeds up with its leader cuts traction and coasts until
+  the gap is as long as the margin, instead of braking; as the leader slows down
+  and the margin shrinks, the follower decouples unintentionally for a while
+  (`vc-time-gap-level-4`, `vc-relative-braking-level-4`).
   The `vc-*` characterization cases record every coupling notice as `vc_notice`
   lines.
+- **Decoupling.** A coupled train decouples, with the notice **Decoupled**,
+  when its leader stops to dwell at a service stop, reaches its last stop
+  (also one where a measure or a breakdown ends its run), or leaves the
+  network; when the leader reports no end of authority on the route of the
+  train any more, as when their routes split; and when its own head is on a
+  section of another level than 4 (`leaveFollowingModeWhenLeaderIsGone`). It
+  then keeps the safety margin behind the leader as behind any train ahead, and
+  may couple again once the leader has left its stop
+  (`vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
+  `vc-breakdown-end-at-b-level-4`). A dispatching measure that holds the leader
+  at its stop makes the dwell longer, and the follower couples again when the
+  leader leaves (`vc-hold-connection-level-4`, `vc-dwell-control-level-4`). A
+  follower that calls at a stop where its leader does not falls behind while it
+  brakes, decouples unintentionally, and couples again once it has caught up
+  (`vc-hold-follower-level-4`). A follower that ends its own run at a station is
+  decoupled when it leaves the network (`vc-follower-ends-at-b-level-4`).
+- **A follower with weaker brakes.** A follower that brakes weaker than its
+  leader keeps its braking distance to the point where the leader would stop
+  at every speed, also while it is not faster than the leader. With **Fixed**
+  and **Time gap** it so keeps about the difference of the two braking
+  distances on top of the margin and does not couple: at 72 km/h, a follower
+  at 0.5 m/s² behind a leader at 0.75 m/s² stays about 180 m behind it with
+  **Fixed** and about 200 m with a time gap of 1 s (`vc-weak-brake-fixed-level-4`,
+  `vc-weak-brake-time-gap-level-4`). **Relative braking** holds that difference
+  in the margin itself, so such a follower couples, about 210 m behind the
+  leader at 72 km/h (`vc-relative-braking-level-4`).
 - **Blocking times.** Computed per infrastructure element, as at level 3
   (`ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved`).
   `follow-level-4` lists none.
@@ -495,25 +604,43 @@ failures. It adds a following mode.
   or that is slower than itself, as a leader that stops, whether it is coupled
   or not. The end of authority moves to
   where the leader comes to a stand, estimated with the braking curve of the
-  follower from the speed of the leader, and its target speed is 0. The inverse
+  follower from the speed of the leader, and its target speed is 0. Where the
+  leader would stop shorter because the track ahead of it rises, the follower
+  takes the point where the leader's own full braking from its head ends
+  (`Train::leaderBrakingRun`); for a leader with stronger brakes see
+  A follower with weaker brakes above. The inverse
   curve's 2 mm terminal holdback is not part of the predicted travel. At zero
-  leader speed the reported tail remains the target.
+  leader speed the reported tail remains the target. `vc-downhill-hold-level-4`
+  checks a follower that brakes down a fall towards a leader that stops on the
+  rise after it.
   `same-entry-level-4` checks separation and service stops when a train
   approaches a leader that brakes for a platform, and `catch-up-level-4` and
   `breakdown-line-speed-level-4` a faster train that catches up.
 - **Disruptions.** A coupled follower brakes with a leader that breaks down or
-  stops at a failed signal, stands the margin behind its tail and stays coupled;
-  after the restart it decouples unintentionally for a few seconds and couples
-  again. A leader whose speed a breakdown caps keeps its follower coupled at the
-  capped speed (`vc-breakdown-hold-level-4`, `vc-breakdown-slow-level-4`,
-  `vc-signal-failure-level-4`; the `-level-3` cases are the same runs at level 3,
-  where the follower never couples).
+  stops at a failed signal or a track closure, stands the margin behind its tail
+  and stays coupled; after the restart it decouples unintentionally for a few
+  seconds and couples again. A leader whose speed a breakdown caps keeps its
+  follower coupled at the capped speed, and so does a speed restriction. A
+  coupled follower with the same next section enters a single-track stretch
+  with its leader (`vc-breakdown-hold-level-4`, `vc-breakdown-slow-level-4`,
+  `vc-signal-failure-level-4`, `vc-track-closure-level-4`,
+  `vc-speed-restriction-level-4`, `vc-single-track-level-4`; the `-level-3`
+  cases are the same runs at level 3, where the follower never couples).
 - **Junctions.** A follower whose route parts from the leader's at a diverging
   switch stays coupled until the leader's tail has passed the switch and is then
   decoupled (`vc-split-level-4`). A train from a branch sees a train on the main
   line only once that train's tail has passed the merging switch, and may couple
   to it from then on (`vc-merge-level-4`). Trains on different branches never
   couple before the switch.
+- **Borders.** A coupled train whose head passes from level 4 into level 3 is
+  decoupled in the next step, and from then on keeps its braking distance to
+  the leader's tail (`vc-border-4-3`). A train at level 0, 1, 2 or 5 reports no
+  ends of authority, so a follower whose leader runs on into a section of such a
+  level is decoupled as soon as it has to brake to stop at the start of that
+  section (`Train::fixedBlockBorder`). It stops there while the leader occupies
+  the block and runs on when the block is free (`vc-border-4-0-4`). A follower
+  far enough behind finds the block free and runs on without stopping
+  (`vc-border-4-0-4-free`).
 
 A saved stopped authority holds the actual previous position only while its
 identity, direction, position and nonnegative distance below 4 m remain valid.
@@ -562,7 +689,9 @@ is the third section of the route. On both sides of a border between level 0
 and level 1 or 2, a section that a train occupies keeps code 0 and the section
 before it shows 75, as inside one level. A level 0 section that shows 75 next to
 a section of level 1 or 2 keeps its 11.111 m/s limit (`test_operationsbuilder`).
-No case has a border with level 4 or 5, or between levels 1 and 2.
+The cases `vc-border-4-3`, `vc-border-4-0-4`, `vc-border-4-0-4-free`,
+`vc-border-4-0-4-stop-b` and `vc-services-*-border-3-4` have a border with
+level 4. No case has a border with level 5, or between levels 1 and 2.
 
 - Which sections a routine writes on:
   - Levels 0, 1, 2 and 5 test the level of the section they write. They write
@@ -580,6 +709,12 @@ No case has a border with level 4 or 5, or between levels 1 and 2.
   next section. The pass of levels 3 and 4 sets 0 only when the next section has
   code 0 and is not of level 3 or 4. This is the one place that compares
   neighbouring levels (`manageEtcs3TransitionsToOtherSignalling`).
+- A section of level 3 or 4 has no aspect of its own. A train that stands at
+  its end, before a section of another level with code 0, is held there as at
+  a red signal, also after a dwell at a platform there, and runs on when that
+  section is free (`standingTrainStep`). In `vc-border-4-0-4-stop-b`, `F2`
+  stands at B, on the border, from 489 s to 721 s, well past its dwell of 60 s,
+  while a breakdown holds `F1` in the block after it.
 - An authority of level 3 or 4 is made only where its point lies in a section of
   level 3 or 4. The exception is a train whose tail is still before the start of
   its route, on a route that has at least one section of level 3 or 4: it gets
@@ -780,7 +915,7 @@ Other limits:
   stop at B.
   A follower on a route that splits from the route of the leader leaves following
   mode once the tail of the leader has cleared the split and drives on. At level 3
-  the follower never enters following mode. A leader at 108 km/h or faster is not
+  the follower never enters following mode. A leader at 108 km/h is not
   coupled to while it cruises (see Separation), unless the coupling distance is
   60 m. A follower whose service is not in the list of services that couple runs
   at level 4 exactly as at level 3.
@@ -818,14 +953,16 @@ source about a real system:
   at every block end match a real system;
 - whether level 3 matches a real moving block, and whether level 4 matches any
   real concept called virtual coupling; the default coupling distance of 30 m,
-  speed tolerance of 0.278 m/s and margin of 50 m are values of the model, which
-  a case can change in **Case Settings**, not values taken from a source;
+  speed tolerance of 0.278 m/s, margin of 50 m, time gap of 1 s and delay of
+  0.5 s are values of the model, which a case can change in **Case Settings**,
+  not values taken from a source;
 - whether level 5 matches a real system, and its double red block;
 - whether the level 0 of `Netherlands` and `Assignment_Gvc_Gdg_Ut` matches the
   Dutch signalling. The project assigned it, with no line and no year, and the
   assignment is not checked against a source;
 - what a real traffic controller allows at a failed signal. The model lets no
-  train enter a failed section until the failure ends.
+  train enter a failed section until the failure ends, except a train that can
+  no longer stop before it when the failure starts.
 
 Where the code does not settle a point, this page says so. Apart from the
 stop target at a diverging switch that a train crosses (see Level 4), it does

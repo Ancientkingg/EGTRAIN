@@ -65,24 +65,60 @@ while paused.
 
 A measure is a dispatching answer to a disruption, not an incident. The tab
 **Measures** lists the measures of the selected scenario. **Add** cancels every
-occurrence of the first service completely at 0 s. Choose the service in
-**Cancel service**, tick **Every occurrence** or enter an **Occurrence**, enter
-**From time (s)**, and choose **From station**: **(complete)** cancels the
-service completely, so that a train that has not entered does not enter and a
-train that runs ends its run at its next stop. A station lets the train run to it
-as timetabled; its passengers alight there and the train leaves the network.
-A train that has not entered and would start at that station does not enter,
-and a train that has already left it ends its run at its next stop.
-Passengers who waited for the train at later stops plan again.
+occurrence of the first service completely at 0 s. **Measure** chooses the type:
+**Cancel service** or **Short turn**.
 
-During a run you can also cancel a train by hand: right-click it and choose
+For **Cancel service**, choose the **Service**, tick **Every occurrence** or
+enter an **Occurrence**, enter **From time (s)**, and choose **From station**:
+**(complete)** cancels the service completely, so that a train that has not
+entered does not enter and a train that runs ends its run at its next stop. A
+station lets the train run to it as timetabled; its passengers alight there and
+the train leaves the network. A train that has not entered and would start at
+that station does not enter, and a train that has already left it ends its run at
+its next stop. Passengers who waited for the train at later stops plan again.
+
+A **Short turn** ends the run of one train at a station and sends the same train
+back the other way as another train of the timetable, the return train. Choose
+the **Service** and its **Occurrence**, **From time (s)**, the station in **Turn
+at**, the return train in **Continue as** and **Return occurrence**, and the
+turnaround: **Turnaround of the case** takes **Minimum turnaround (s)** of **Case
+Settings**, and unticked it takes the seconds in **Turnaround**. The train runs to
+the station as timetabled and does not call at its later stops; its passengers
+alight there and plan their journey again. The return train does not call at its
+stops before the station, so the passengers who wait for it there plan again too.
+It leaves the station no earlier than its planned departure and no earlier than
+the turnaround after the arrival of the train. The return train has to call at
+the station and run on from there in the other direction, with the same
+composition, from the platform where the train arrives, and that platform has to
+be long enough for the train. Validation reports a short turn that does not meet
+these conditions. A short turn drops a [rolling stock
+connection](editing-a-case.md#rolling-stock-connections) of either train. A case
+with a short turn is saved as schema version 3, which releases up to 1.2.0 refuse
+to open.
+
+During a run you can also take a measure by hand. Right-click a train and choose
 **Cancel service...**, or select it and click **Cancel service...** in its
 inspector. The dialog **Cancel Service** offers **Completely, from now** and
 **From a station on**; **Cancel Service** applies the measure at the next step
-and **Keep Running** closes the dialog. A replay takes no measure. After the
-run, Run Results lists the applied measures under **Measures**, and **Save
-measures to scenario** adds the ones taken by hand to the scenario of the run,
-so that running it again repeats them. **Edit > Undo** takes that edit back.
+and **Keep Running** closes the dialog. **Short turn at...** in the same menu
+opens **Turn Short**: **Turn at** lists the stations ahead where the train can
+turn, **Continue as** the return trains there that have not entered yet, and the
+turnaround is the one of the case unless you untick it and enter another.
+**Turn Short** applies the measure at the next step. A replay takes no measure.
+
+A short turn is refused, and the train runs on as before, when the return train
+has entered by the time the measure takes effect, when the train has passed the
+station, or when the return train is itself to form the train. Run Results says
+why. If a breakdown ends the run of the train before the station, the short turn
+falls through and the return train starts at the station on its own, at its
+planned time.
+
+After the run, Run Results lists the applied measures under **Measures**, and
+**Save measures to scenario** adds the ones taken by hand to the scenario of the
+run, so that running it again repeats them. **Edit > Undo** takes that edit back.
+The [delay analysis](delay-analysis.md) shows a train that turned short as ending
+at the station, and its return train as formed from it, with the delay that the
+turnaround passed on.
 
 Connection holding and dwell control of **Case Settings** also record their
 actions as measures in that list. A run in which a measure changed a train
