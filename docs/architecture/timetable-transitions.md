@@ -3,7 +3,7 @@
 This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
-agreed with the supervisor; nothing in it is implemented. Paths are relative to
+agreed with the supervisor; the proposed timetable switch is not implemented. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -69,6 +69,14 @@ behaviour is taken from that branch's additions to
   (`Train::runStartStop`); the return must be an existing occurrence.
 - **No fleet.** A train appears when it enters and disappears when its run
   ends. Only a connection ties two trains to one unit.
+
+A short turn can also form a standby service (`standby: true`) with its own
+route and stops. That service is built in every run at stop 0 but stays dormant
+until the measure forms it. Dormant trains reserve nothing and are absent from
+Run Results. Their router departures remain closed until formation, when all
+served departures open without rebuilding the router. If the short turn never
+applies, the return never runs. This supplies a return service for a measure;
+it does not implement the timetable transition proposed below.
 
 ## Terms
 
