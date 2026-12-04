@@ -239,7 +239,7 @@ struct CaseSpec {
 	std::vector<std::string> restriction = {"1-B0", "4-B0", "0-B0", "5-B0"};
 	/// Nonempty selects the services that may couple. These two-train cases check every step and notice when only one is selected,
 	/// and require F2 to follow F1 when both are selected.
-	std::vector<std::string> virtualCouplingServices;
+	std::vector<std::string> virtualCouplingServices = {};
 	// The restriction lies over a stub track, which a train enters and leaves at one end. The case adds the routes
 	// routeStubIn and routeStubOut and the services U1 (runs into the stub) and D1 (runs out of it) to the scene, due
 	// at these times in seconds. Each route lies inside the stub.
