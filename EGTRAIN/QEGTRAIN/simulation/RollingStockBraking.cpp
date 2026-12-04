@@ -824,48 +824,76 @@ double Train::reportedFrontOnRoute(const MovementAuthority& tail, const Section*
 	return position;
 }
 
-double Train::leaderHeadOnRoute(const MovementAuthority& tail, const Section& section, const Train& leader, const Section* BS, int Blocks) const {
+namespace {
+/// The index among the count sections of BS of the section of the tail authority tail: the section it is reported on, or for a
+/// copy on a diverging switch section that shares part of a block (elaborateRbcMas) the block it was reported for; -1 when
+/// neither is among them.
+int tailSectionIndex(const MovementAuthority& tail, const Section* BS, int count) {
+	int copied = -1;
+	for (int index = 0; index < count; ++index) {
+		if (BS[index].ID == tail.BSID)
+			return index;
+		if (BS[index].ID == tail.TrainInfo.CurrentSectionID)
+			copied = index;
+	}
+	return copied;
+}
+} // namespace
+
+double Train::unsnappedTail(const MovementAuthority& tail, double reported) const {
+	const Train* const leader = trainNamedIn(*run_, tail.TrainInfo.trainDescription);
+	if (!leader)
+		return reported;
+	const Route& route = run_->infra.routes[leader->indexOfRoute];
+	const Section* const own = route.sequence_of_block_sections.data();
+	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
+	const int index = tailSectionIndex(tail, own, count);
+	if (index < 0)
+		return reported;
+	// Only a tail reported at the start of its section on the route of the train ahead can lie further back, by up to the margin.
+	const double ownReported = authorityRoutePosition(tail, own[index]);
+	if (std::fabs(ownReported - own[index].start_node.X * 1000) > kSnappedTailToleranceM)
+		return reported;
+	const double front = reportedFrontOnRoute(tail, own, count);
+	if (std::isnan(front))
+		return reported;
 	const double margin = run_->settings.endOfAuthorityMarginM;
-	const double reported = authorityRoutePosition(tail, section);
-	const double head = reported + margin + leader.train_length;
-	// Only a tail reported at the start of its section can lie further on; its head then lies from there up to the margin back.
-	if (tail.TrainInfo.Acceleration >= 0 || std::fabs(reported - section.start_node.X * 1000) > kSnappedTailToleranceM)
-		return head;
-	const double front = reportedFrontOnRoute(tail, BS, Blocks);
-	return std::isnan(front) ? head : std::clamp(front - margin, reported + leader.train_length, head);
+	return reported + std::clamp(front - 2 * margin - leader->train_length, ownReported - margin, ownReported) - ownReported;
 }
 
 double Train::leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const {
-	Route& route = run_->infra.routes[leader.indexOfRoute];
-	Section* const own = route.sequence_of_block_sections.data();
+	const Route& route = run_->infra.routes[leader.indexOfRoute];
+	const Section* const own = route.sequence_of_block_sections.data();
 	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
-	for (int index = 0; index < count; ++index)
-		if (own[index].ID == tail.BSID)
-			return reportedFrontOnRoute(tail, own, count) + (reported - authorityRoutePosition(tail, own[index]));
-	return std::numeric_limits<double>::quiet_NaN();
+	const int index = tailSectionIndex(tail, own, count);
+	return index < 0 ? std::numeric_limits<double>::quiet_NaN()
+					 : reportedFrontOnRoute(tail, own, count) + (reported - authorityRoutePosition(tail, own[index]));
 }
 
-double Train::leaderBrakingRun(const MovementAuthority& tail, double reported, Train& leader, double speed, double& head) const {
+double Train::leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const {
 	Route& route = run_->infra.routes[leader.indexOfRoute];
 	Section* const own = route.sequence_of_block_sections.data();
 	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
-	for (int index = 0; index < count; ++index) {
-		if (own[index].ID != tail.BSID)
-			continue;
-		const double ownHead = leaderHeadOnRoute(tail, own[index], leader, own, count);
-		double stopsAt = 0;
-		if (!leader.predictBraking(ownHead, speed, 0, own, count, stopsAt))
-			break;
-		head = ownHead + (reported - authorityRoutePosition(tail, own[index]));
-		return std::max(stopsAt - ownHead, 0.0);
-	}
-	return std::numeric_limits<double>::quiet_NaN();
+	const int index = tailSectionIndex(tail, own, count);
+	if (index < 0)
+		return std::numeric_limits<double>::quiet_NaN();
+	const double head = reported - (raw - authorityRoutePosition(tail, own[index])) + run_->settings.endOfAuthorityMarginM + leader.train_length;
+	double stopsAt = 0;
+	return leader.predictBraking(head, speed, 0, own, count, stopsAt) ? std::max(stopsAt - head, 0.0) : std::numeric_limits<double>::quiet_NaN();
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
 	AuthorityTarget target;
-	target.position = authorityRoutePosition(authority, BS[section]);
-	// The reported position of the end, and the part of the safety margin that is run in the time gap or the delay.
+	// The position of the end as reported; a route position of the train ahead lies the offset of the section between the two
+	// routes from it (leaderFrontOnRoute). A tail of a train ahead in the same direction may have been reported at the start of
+	// its section, ahead of where it lies (unsnappedTail).
+	const double raw = authorityRoutePosition(authority, BS[section]);
+	target.position = authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale
+			&& authority.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction
+			&& authority.TrainInfo.trainDescription != trainDescription
+		? unsnappedTail(authority, raw)
+		: raw;
+	// The position of the end, and the part of the safety margin that is run in the time gap or the delay.
 	const double reported = target.position;
 	double speedPart = 0;
 	// Two trains that may not couple are separated as at level 3.
@@ -910,7 +938,7 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 			// that its tail is still ahead of the head, this train brakes now towards that tail. A coupled train behind a leader that
 			// runs and does not brake keeps following it.
 			const Train* const ahead = trainNamedIn(*run_, authority.TrainInfo.trainDescription);
-			if (ahead && leaderFrontOnRoute(authority, reported, *ahead) - run_->settings.endOfAuthorityMarginM - ahead->train_length > S) {
+			if (ahead && leaderFrontOnRoute(authority, raw, *ahead) - run_->settings.endOfAuthorityMarginM - ahead->train_length > S) {
 				target.position += run_->settings.endOfAuthorityMarginM;
 				target.speed = 0;
 				target.insideMargin = true;
@@ -990,9 +1018,8 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					// its head, on its own route. The run of the leader's full braking from its head there gives how far it really runs;
 					// NaN when that run leaves its route.
 					double leaderRun = std::numeric_limits<double>::quiet_NaN();
-					double leaderHead = 0;
 					if (leaderTrain && LeaderBrakingStart >= 0 && leaderSpeed > 0)
-						leaderRun = leaderBrakingRun(authority, reported, *leaderTrain, leaderSpeed, leaderHead);
+						leaderRun = leaderBrakingRun(authority, raw, reported, *leaderTrain, leaderSpeed);
 					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
 					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
 					// takes into account. Without a braking distance of the leader it may stop at once.
@@ -1011,19 +1038,21 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					// The point where it would stop is then the end of its run, with the minimum margin and the time gap or the delay.
 					// On even track the two differ only by rounding, well within the 2 mm by which a braking curve ends short of its
 					// target, so a difference that small is left alone.
+					bool leaderStopsShorter = false;
 					if (!std::isnan(leaderRun)) {
-						const double leaderStopsAt =
-							leaderHead - leaderTrain->train_length - run_->settings.endOfAuthorityMarginM - speedPart + leaderRun;
-						if (leaderStopsAt < LeaderStandstill - kBrakingCurveEndMarginM)
+						const double leaderStopsAt = reported - speedPart + leaderRun;
+						leaderStopsShorter = leaderStopsAt < LeaderStandstill - kBrakingCurveEndMarginM;
+						if (leaderStopsShorter)
 							LeaderStandstill = leaderStopsAt;
 					}
 					// A train slower than a leader that does not brake runs up to the speed of the leader at the end of the margin. With
 					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
 					// that makes it brake earlier, because the margin grows as this train speeds up.
 					const double deceleration = this->max_train_decelaration;
-					// A train that brakes weaker than its leader always keeps its braking distance to that point, even when it is not
-					// faster than the leader: at the speed of the leader it would run into the leader when the leader brakes.
-					const bool stopsEarlier = leaderMayStopShorter
+					// A train that brakes weaker than its leader, or whose leader stops shorter on the track ahead of it, always keeps its
+					// braking distance to that point, even when it is not faster than the leader: at the speed of the leader it would run
+					// into the leader, or inside its margin, when the leader brakes.
+					const bool stopsEarlier = leaderMayStopShorter || leaderStopsShorter
 						|| (relativeBraking && LeaderBrakingStart >= 0 && leaderSpeed > 0
 							&& LeaderStandstill - V * V / (2 * deceleration) < target.position - (V * V - leaderSpeed * leaderSpeed) / (2 * deceleration));
 					if ((authority.TrainInfo.Acceleration < 0) || (V > target.speed)) {

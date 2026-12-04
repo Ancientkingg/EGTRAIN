@@ -25,20 +25,20 @@ train F2-1 active start=120 end=992
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=3017.197563 v=24.521047
-train F2-1 sample t=300 x=4354.141606 v=20.907855
-train F2-1 sample t=360 x=5579.974941 v=20.164090
-train F2-1 sample t=420 x=6784.889318 v=20.021078
-train F2-1 sample t=480 x=7568.561837 v=11.414275
-train F2-1 sample t=540 x=8241.859172 v=11.076757
-train F2-1 sample t=600 x=8907.885132 v=11.109363
-train F2-1 sample t=660 x=9998.023191 v=19.507912
-train F2-1 sample t=720 x=11184.368833 v=19.915915
-train F2-1 sample t=780 x=12382.640331 v=19.967593
-train F2-1 sample t=840 x=13581.741544 v=19.994468
-train F2-1 sample t=900 x=14781.922529 v=19.989056
-train F2-1 sample t=960 x=15833.213188 v=7.413391
+train F2-1 sample t=300 x=4353.641780 v=20.922048
+train F2-1 sample t=360 x=5579.884603 v=20.166719
+train F2-1 sample t=420 x=6784.588784 v=20.029822
+train F2-1 sample t=480 x=7568.539836 v=11.415395
+train F2-1 sample t=540 x=8240.880071 v=11.126585
+train F2-1 sample t=600 x=8907.835319 v=11.111898
+train F2-1 sample t=660 x=9996.912173 v=19.541095
+train F2-1 sample t=720 x=11184.178998 v=19.921590
+train F2-1 sample t=780 x=12382.004229 v=19.986613
+train F2-1 sample t=840 x=13581.632871 v=19.997699
+train F2-1 sample t=900 x=14781.567936 v=19.999588
+train F2-1 sample t=960 x=15833.170501 v=7.416706
 train F2-1 sample t=992 x=16000.000100 v=0.000100
-separation F1-1>F2-1 min_gap_t=964 min_gap=72.604738
+separation F1-1>F2-1 min_gap_t=964 min_gap=72.634218
 aspect route0 @0-B0@ 0:270 60:0 205:270
 aspect route0 @1-B0@ 0:270 169:0 287:270
 aspect route0 @2-B0@ 0:270 269:0 385:270

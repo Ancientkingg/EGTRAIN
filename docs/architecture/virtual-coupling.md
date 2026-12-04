@@ -189,17 +189,27 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
   so runs there do not change. A train ahead with other resistances than the
   follower can stop more than 2 mm shorter on even track too; the follower
   then keeps its distance to where it really stops, which is the more cautious
-  of the two.
+  of the two. Where the train ahead stops shorter like this, the follower keeps
+  its braking distance to that point at every speed, also while it is not
+  faster than a train ahead that does not brake: at the same speed it would
+  otherwise come inside the margin when the train ahead brakes (#1581).
 - A tail within the margin of the start of its section is reported at that
   start (`ReportPositionToRBC`), up to the margin ahead of where it is. For a
-  train ahead that brakes and reports its tail there, the head comes from its
-  front authority less the margin (`Train::leaderHeadOnRoute`), kept between
-  that start plus its length and the head from the tail, so that the point
-  where it stops is not put up to 50 m too far. A front held back at a
-  single-track zone lies closer to the head than the margin and so cannot put
-  the head beyond where it is. A train ahead that does not brake, or reports
-  its tail elsewhere, keeps the head from the tail, which keeps runs on even
-  track as they were.
+  tail reported there, `authorityTarget` and the following mode
+  (`Train::currentFollowingAuthority`) take the tail where the front authority
+  of that train on its own route shows it, less twice the margin and its
+  length (`Train::unsnappedTail`), kept between the margin behind the start
+  and the start, for every train ahead in the same direction (#1581). A copy of
+  the tail on a diverging switch section that shares the block is resolved
+  through the block it was reported for. Before,
+  only a train ahead that braked had its head taken from its front, so a
+  follower stopped up to 50 m inside the margin of a train ahead that stood
+  just past a section start, and a coupled follower decoupled and coupled
+  again each time the tail of its leader passed one. With a margin longer
+  than a train, such a report could also lie within the margin of the head of
+  a train ahead of the train that reported it, so that a train braked for a
+  train behind it. A front held back at a single-track zone lies closer to the
+  head than the margin and so can only put the tail further back.
 - A follower whose head had run past the end with the minimum margin of the
   train ahead, by a few metres, lost that target: `closestEndOfAuthority` only
   takes targets ahead of the head. It then ran on under traction into the
@@ -215,26 +225,27 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
 The cases `vc-downhill-hold-level-0`, `-3` and `-4` cover this, with a line
 that falls at 3 % to 4 km and rises at 3 % after it. `checkGradients` in
 `test_virtual_coupling` covers the relative braking margin with a weaker
-follower and a follower that turns off at B behind a leader that stops on the
-rise after it, and `brakingPointAtGradientChange` and
-`safetyMarginKeepsTheTailTarget` in `test_operationsbuilder` cover the search
-and the tail target. Gradients do not change the moving-block rules otherwise: the
+follower, equal brakes behind a leader that stops shorter on a rise or stands
+just past a section start, and a follower that turns off at B behind a leader
+that stops on the rise after it, and `brakingPointAtGradientChange` and
+`safetyMarginKeepsTheTailTarget` in `test_operationsbuilder` cover the search,
+the tail target and the tail reported at a section start. Gradients do not change the moving-block rules otherwise: the
 follower's own braking curve always took the gradient of each arc. A train on its
 clear join approach skips the authorities of its partner (see
 [Invariants](#invariants)), so none of these targets apply to the partner.
 
-A tail reported at the start of its section while the train ahead does not
-brake, or before its delayed report shows that it brakes, still puts the end of
-authority up to 50 m too far, also on even track. A follower can then stop
-inside the minimum margin of a train ahead that stops just after a section
-border, though not run into it. The same holds for a follower coupled behind a
-leader that brakes as the routes split.
+Two cases on gradients can still bring a follower inside the minimum margin,
+though not into the train ahead:
 
-At level 4 a tail authority within the margin of the head of a train also
-makes the train ahead of it a forward leader (the projection of a tail that is
-not ahead of the head), whatever its front authority shows. With a margin
-longer than a train, the tail of a train behind can therefore stop a train
-that is ahead of it.
+- At level 3 the tail of the train ahead is a stop target. Where the train
+  ahead stops just past a change from a rise to a fall, the target moves onto
+  the fall, where the follower brakes weaker, and the follower then needs more
+  braking distance than it kept to the nearer target. A follower braking at
+  0.5 m/s2 behind a leader held from 266 s on a line that rises at 2 % to 4 km
+  and falls after it stops 12 m inside the margin.
+- The relative braking margin compares the braking distances of the two
+  trains with their nominal decelerations, as on even track. Where the
+  follower brakes on a fall, it can stop up to 6 m inside the margin.
 
 ## Trains of the other direction
 

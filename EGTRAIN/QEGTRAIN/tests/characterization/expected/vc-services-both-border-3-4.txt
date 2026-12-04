@@ -23,16 +23,16 @@ train F2-1 active start=120 end=910
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=2982.487818 v=23.034051
-train F2-1 sample t=300 x=4252.640419 v=20.267888
-train F2-1 sample t=360 x=5458.469118 v=20.021893
-train F2-1 sample t=420 x=6659.097897 v=19.994843
-train F2-1 sample t=480 x=7872.476753 v=23.223031
-train F2-1 sample t=540 x=9270.303550 v=21.030089
-train F2-1 sample t=600 x=10493.419289 v=20.072525
-train F2-1 sample t=660 x=11694.970400 v=20.005793
-train F2-1 sample t=720 x=12895.254817 v=19.993558
-train F2-1 sample t=780 x=14095.982342 v=19.962261
-train F2-1 sample t=840 x=15295.175144 v=19.996985
+train F2-1 sample t=300 x=4252.241420 v=20.284387
+train F2-1 sample t=360 x=5458.436498 v=20.023296
+train F2-1 sample t=420 x=6658.934765 v=20.001861
+train F2-1 sample t=480 x=7872.463934 v=23.223624
+train F2-1 sample t=540 x=9270.302343 v=21.030137
+train F2-1 sample t=600 x=10493.038742 v=20.088898
+train F2-1 sample t=660 x=11694.940004 v=20.007101
+train F2-1 sample t=720 x=12895.091875 v=20.000567
+train F2-1 sample t=780 x=14095.104007 v=20.000045
+train F2-1 sample t=840 x=15295.104977 v=20.000004
 train F2-1 sample t=900 x=15978.811419 v=6.202977
 train F2-1 sample t=910 x=16000.000100 v=0.000100
 separation F1-1>F2-1 min_gap_t=882 min_gap=50.002000
@@ -55,11 +55,7 @@ train F1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.
 blocktime F1-1 n=0 complete=0
 train F2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime F2-1 n=0 complete=0
-vc_notice t=576 train=F2-1 text=Virtually_coupled
-vc_notice t=673 train=F2-1 text=Unintentional_decoupling
-vc_notice t=675 train=F2-1 text=Virtually_coupled
-vc_notice t=773 train=F2-1 text=Unintentional_decoupling
-vc_notice t=775 train=F2-1 text=Virtually_coupled
+vc_notice t=573 train=F2-1 text=Virtually_coupled
 vc_notice t=883 train=F2-1 text=Decoupled
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

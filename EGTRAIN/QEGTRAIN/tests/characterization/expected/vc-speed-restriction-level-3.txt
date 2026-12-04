@@ -24,24 +24,24 @@ train F2-1 active start=120 end=949
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=2982.487818 v=23.034051
-train F2-1 sample t=300 x=4252.640419 v=20.267888
-train F2-1 sample t=360 x=5458.469118 v=20.021893
-train F2-1 sample t=420 x=6659.097897 v=19.994843
-train F2-1 sample t=480 x=7859.852919 v=19.962364
-train F2-1 sample t=540 x=9059.047918 v=19.996993
-train F2-1 sample t=600 x=10081.478199 v=11.111111
-train F2-1 sample t=660 x=10774.575919 v=14.455386
-train F2-1 sample t=720 x=11867.914534 v=19.594200
-train F2-1 sample t=780 x=13059.232221 v=19.967562
-train F2-1 sample t=840 x=14258.917983 v=19.981080
-train F2-1 sample t=900 x=15458.271569 v=19.844953
+train F2-1 sample t=300 x=4252.241420 v=20.284387
+train F2-1 sample t=360 x=5458.436498 v=20.023296
+train F2-1 sample t=420 x=6658.934765 v=20.001861
+train F2-1 sample t=480 x=7858.974569 v=20.000149
+train F2-1 sample t=540 x=9058.977749 v=20.000012
+train F2-1 sample t=600 x=10079.776145 v=11.111111
+train F2-1 sample t=660 x=10773.569723 v=14.512365
+train F2-1 sample t=720 x=11866.983707 v=19.634216
+train F2-1 sample t=780 x=13059.157818 v=19.970763
+train F2-1 sample t=840 x=14258.532456 v=19.997664
+train F2-1 sample t=900 x=15458.240770 v=19.846278
 train F2-1 sample t=949 x=16000.000100 v=0.000100
-separation F1-1>F2-1 min_gap_t=924 min_gap=95.992891
+separation F1-1>F2-1 min_gap_t=924 min_gap=96.001180
 aspect route0 @0-B0@ 0:270 60:0 205:270
 aspect route0 @1-B0@ 0:270 169:0 292:270
 aspect route0 @2-B0@ 0:270 269:0 391:270
 aspect route0 @3-B0@ 0:270 369:0 491:270
-aspect route0 @4-B0@ 0:270 469:0 599:270
+aspect route0 @4-B0@ 0:270 469:0 600:270
 aspect route0 @5-B0@ 0:270 572:0 731:270
 aspect route0 @6-B0@ 0:270 709:0 831:270
 aspect route0 @7-B0@ 0:270 809:0 950:270
@@ -54,7 +54,7 @@ run_result F2-1 start=120.000000 end=949.000000 travel=829.000000
 network start=60.000000 end=949.000000 travel=889.000000
 train F1-1 direct_incident count=1 ids=disrupt-5 first_time=573.000000 first_location=10011.109111
 blocktime F1-1 n=0 complete=0
-train F2-1 direct_incident count=1 ids=disrupt-5 first_time=594.000000 first_location=10003.700421
+train F2-1 direct_incident count=1 ids=disrupt-5 first_time=594.000000 first_location=10001.998367
 blocktime F2-1 n=0 complete=0
 incident disrupt-5 type=speed_restriction target=- start=420.000000 has_end=1 end=650.000000 sections=@5-B0@
 boundary t=419 authorities=0 blocked=-
