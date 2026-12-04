@@ -53,8 +53,8 @@ inline auto fields(const GuiSectionState& v) {
 
 /// The fields of a passenger, in declaration order.
 inline auto fields(const GuiPassengerState& v) {
-	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group] = v;
-	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group);
+	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group, name] = v;
+	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group, name);
 }
 
 /// Every field of the two passengers is equal.
@@ -133,8 +133,8 @@ inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "b
 inline const std::array<const char*, 8> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "waitingGroups", "passengers",
 	"destinations"};
 inline const std::array<const char*, 2> destinationNames{"destination", "count"};
-inline const std::array<const char*, 7> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
-	"group"};
+inline const std::array<const char*, 8> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
+	"group", "name"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
 inline const std::array<const char*, 5> trackClosureNames{"id", "startSeconds", "endSeconds", "sections", "maxSpeedKmh"};
 

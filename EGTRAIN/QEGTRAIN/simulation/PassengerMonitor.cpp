@@ -218,8 +218,10 @@ public:
 			m_state = State::NotEntered;
 	}
 
-	// The summary matches; trainMatches says whether the passenger rides the train of a Train query.
-	bool matches(string_view id, const Summary& summary, bool trainMatches) const {
+	// The summary matches; trainMatches says whether the passenger rides the train of a Train query. nameOf() gives the name of the
+	// passenger, which a Text query that is not a state compares when the ID, the origin and the destination do not match.
+	template <typename NameOf>
+	bool matches(string_view id, const Summary& summary, bool trainMatches, NameOf nameOf) const {
 		switch (m_query.kind) {
 			case PassengerQuery::Kind::Station:
 				return (summary.where == PassengerWhere::Waiting || summary.where == PassengerWhere::Held) && summary.station == m_query.text;
@@ -247,7 +249,8 @@ public:
 				break;
 		}
 		return !m_text.empty()
-			&& (containsLowered(id, m_text) || containsLowered(summary.origin, m_text) || containsLowered(summary.destination, m_text));
+			&& (containsLowered(id, m_text) || containsLowered(summary.origin, m_text) || containsLowered(summary.destination, m_text)
+				|| containsLowered(nameOf(), m_text));
 	}
 
 private:
@@ -264,12 +267,13 @@ private:
 	State m_state = State::None;
 };
 
-void addMatch(PassengerSearchResult& result, size_t limit, string_view id, const Summary& summary) {
+void addMatch(PassengerSearchResult& result, size_t limit, string_view id, string name, const Summary& summary) {
 	++result.total;
 	if (result.matches.size() >= limit)
 		return;
 	PassengerMatch match;
 	match.id = string(id);
+	match.name = std::move(name);
 	match.where = summary.where;
 	match.station = string(summary.station);
 	match.train = string(summary.train);
@@ -319,6 +323,7 @@ const char* passengerWhereWords(PassengerWhere where) {
 MonitoredPassenger monitoredPassenger(const SimulationRun& run, const Passenger& passenger, int clock, const vector<string>& trainNames) {
 	MonitoredPassenger monitored;
 	monitored.id = passenger.ID;
+	monitored.name = run.passengerNames.of(passenger.ID);
 	monitored.historyKept = run.passengerHistory.enabled();
 	const Summary summary = liveSummary(passenger);
 	monitored.where = summary.where;
@@ -361,6 +366,7 @@ MonitoredPassenger monitoredPassenger(const CompletedPassengerHistory& completed
 	if (found < 0)
 		return monitored;
 	const auto place = static_cast<uint32_t>(found);
+	monitored.name = completed.passengerNames.of(id);
 	const PassengerHistory& history = completed.history;
 	monitored.historyKept = history.enabled();
 	const EventState state = stateFromEvents(history, place, clock);
@@ -456,8 +462,9 @@ PassengerSearchResult findPassengers(const SimulationRun& run, const PassengerQu
 		return result;
 	for (const Passenger& passenger : run.passengers) {
 		const Summary summary = liveSummary(passenger);
-		if (matcher.matches(passenger.ID, summary, train != nullptr && summary.train == *train))
-			addMatch(result, limit, passenger.ID, summary);
+		const auto nameOf = [&run, &passenger] { return run.passengerNames.of(passenger.ID); };
+		if (matcher.matches(passenger.ID, summary, train != nullptr && summary.train == *train, nameOf))
+			addMatch(result, limit, passenger.ID, nameOf(), summary);
 	}
 	return result;
 }
@@ -488,8 +495,10 @@ PassengerSearchResult findPassengers(const CompletedPassengerHistory& completed,
 			summary.origin = completed.name(facts->origin);
 			summary.destination = completed.name(facts->destination);
 		}
-		if (matcher.matches(completed.passengerIds[at], summary, state.train == query.train))
-			addMatch(result, limit, completed.passengerIds[at], summary);
+		const string& id = completed.passengerIds[at];
+		const auto nameOf = [&completed, &id] { return completed.passengerNames.of(id); };
+		if (matcher.matches(id, summary, state.train == query.train, nameOf))
+			addMatch(result, limit, id, nameOf(), summary);
 	}
 	return result;
 }

@@ -180,9 +180,9 @@ private:
 		// List number k holds [ends[k - 1], ends[k]) of the values, from 0 for k = 0.
 		std::vector<GuiOccupiedArc> arcs;
 		std::vector<std::uint32_t> arcEnds;
-		// The passengers that the platforms list, seven values each: the string numbers of id, status, waiting platform, next
-		// train, next destination and final destination, and the waiting group. List number k holds the entries
-		// [ends[k - 1], ends[k]) of the values, counted in values.
+		// The passengers that the platforms list, eight values each: the string numbers of id, status, waiting platform, next
+		// train, next destination and final destination, the waiting group and the string number of the name. List number k
+		// holds the entries [ends[k - 1], ends[k]) of the values, counted in values.
 		std::vector<std::uint32_t> platformEntries;
 		std::vector<std::uint32_t> platformEnds;
 		// The destinations that the platforms list, two values each: string number and count. List number k holds the values

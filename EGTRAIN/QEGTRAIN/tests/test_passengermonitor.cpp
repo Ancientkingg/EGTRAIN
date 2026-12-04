@@ -1,5 +1,5 @@
 // What the Passenger Monitor reads (simulation/PassengerMonitor.h): a passenger of a run and of a finished run, the search by ID,
-// station, train and state with its limit, the expected arrival, the CSV of the history, and the snapshot of several watched
+// name, station, train and state with its limit, the expected arrival, the CSV of the history, and the snapshot of several watched
 // passengers.
 
 #include "app/DispatchController.h"
@@ -42,11 +42,20 @@ PassengerLegRecord leg(int train, int board, int alight, int departure, int arri
 	return record;
 }
 
+// Names for amy, bob and cat without the letters that the searches of the tests look for, so that only the searches by name find
+// a passenger by its name.
+void nameSamplePassengers(PassengerNames& names) {
+	names.give("amy", "Eve Lord");
+	names.give("bob", "Joe Kirk");
+	names.give("cat", "Ines Holt");
+}
+
 // A finished run of three passengers on trains T1 and T2 between A, B and C:
 // amy waits at A for T1 from 08:00; bob boarded T2 at B at 08:05 after T1 refused him; cat arrived at C at 08:10.
 CompletedPassengerHistory sampleCompletedRun() {
 	CompletedPassengerHistory completed;
 	completed.passengerIds = {"amy", "bob", "cat"};
+	nameSamplePassengers(completed.passengerNames);
 	completed.trainNames = {"T1", "T2"};
 	completed.names = {"A", "B", "C", "work"};
 	completed.journeys = {{0, 2, 3}, {1, 2, 3}, {0, 2, -1}};
@@ -94,6 +103,7 @@ private slots:
 	void searchOfACompletedRunFindsByIdStationTrainAndState();
 	void searchStopsAtTheLimitAndCountsAll();
 	void searchOfARunReadsThePassengers();
+	void searchFindsPartOfAName();
 	void expectedArrivalComparesFirstPlanWithCurrentPlan();
 	void durationsHaveTheirSign();
 	void historyCsvHasOneRowPerEvent();
@@ -117,6 +127,7 @@ void TestPassengerMonitor::completedPassengerIsWhereItsEventsLeaveIt() {
 	QCOMPARE(bob.legs.size(), std::size_t(1));
 	QCOMPARE(bob.legs[0].train, std::string("T2"));
 	QCOMPARE(bob.events.size(), std::size_t(6));
+	QCOMPARE(bob.name, std::string("Joe Kirk"));
 
 	const MonitoredPassenger riding = monitoredPassenger(completed, "bob", INT_MAX);
 	QVERIFY(riding.where == PassengerWhere::OnBoard);
@@ -130,6 +141,7 @@ void TestPassengerMonitor::completedPassengerIsWhereItsEventsLeaveIt() {
 	QCOMPARE(cat.arrived, 29400);
 	QVERIFY(cat.activity.empty());
 	QVERIFY(monitoredPassenger(completed, "nobody", INT_MAX).where == PassengerWhere::Unknown);
+	QVERIFY(monitoredPassenger(completed, "nobody", INT_MAX).name.empty());
 }
 
 // A search of a finished run finds a part of an ID, an origin or a destination, the passengers waiting at a station or on board a
@@ -236,6 +248,7 @@ void TestPassengerMonitor::searchOfARunReadsThePassengers() {
 	Passenger outside = passengerFor("cat", 2, "A", "C");
 	run.passengers = {waiting, riding, outside};
 	run.numPassengers = 3;
+	nameSamplePassengers(run.passengerNames);
 
 	const auto find = [&run](PassengerQuery::Kind kind, const std::string& text, int trainIndex = -1) {
 		PassengerQuery query;
@@ -252,6 +265,7 @@ void TestPassengerMonitor::searchOfARunReadsThePassengers() {
 	QCOMPARE(find(PassengerQuery::Kind::Text, "AM"), (std::vector<std::string>{"amy"}));
 
 	const MonitoredPassenger amy = monitoredPassenger(run, run.passengers.front(), 28900, {"T1"});
+	QCOMPARE(amy.name, std::string("Eve Lord"));
 	QVERIFY(amy.where == PassengerWhere::Waiting);
 	QCOMPARE(amy.platform, std::string("A.platform.1"));
 	QCOMPARE(amy.train, std::string("T1"));
@@ -261,6 +275,33 @@ void TestPassengerMonitor::searchOfARunReadsThePassengers() {
 	QCOMPARE(amy.legs.size(), std::size_t(1));
 	QCOMPARE(amy.legs[0].plannedArrival, 29600);
 	QCOMPARE(amy.legs[0].predictedArrival, -1);
+}
+
+// A search finds a passenger by a part of its name in any case, in a run and in a finished run, and each match carries the name:
+// the one that the case gave, else the generated one.
+void TestPassengerMonitor::searchFindsPartOfAName() {
+	CompletedPassengerHistory completed = sampleCompletedRun();
+	completed.passengerNames = PassengerNames(11);
+	completed.passengerNames.give("bob", "Marie Le Goff");
+	completed.passengerNames.give("cat", "Ines Holt");
+	PassengerQuery query;
+	query.text = "  le   GOFF";
+	const PassengerSearchResult found = findPassengers(completed, query, INT_MAX);
+	QCOMPARE(idsOf(found), (std::vector<std::string>{"bob"}));
+	QCOMPARE(found.matches[0].name, std::string("Marie Le Goff"));
+	query.text = "waiting";
+	QCOMPARE(findPassengers(completed, query, INT_MAX).matches[0].name, generatedPassengerName("amy", 11));
+
+	SimulationRun run;
+	run.passengers = {passengerFor("amy", 0, "A", "C"), passengerFor("bob", 1, "B", "C")};
+	run.numPassengers = 2;
+	run.passengerNames.give("amy", "Sofie Lund");
+	query.text = "sofie l";
+	const PassengerSearchResult live = findPassengers(run, query);
+	QCOMPARE(idsOf(live), (std::vector<std::string>{"amy"}));
+	QCOMPARE(live.matches[0].name, std::string("Sofie Lund"));
+	query.text = generatedPassengerName("bob", kDefaultRandomSeed);
+	QCOMPARE(idsOf(findPassengers(run, query)), (std::vector<std::string>{"bob"}));
 }
 
 // The expected arrival compares the planned arrival of the first plan with the predicted arrival of the current plan, or with

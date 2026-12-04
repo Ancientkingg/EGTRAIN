@@ -218,9 +218,10 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		return found.empty() ? nullptr : found.front();
 	};
 
-	const auto listPassenger = [](const Passenger& passenger) {
+	const auto listPassenger = [&run](const Passenger& passenger) {
 		GuiPassengerState state;
 		state.id = passenger.ID;
+		state.name = run.passengerNames.of(passenger.ID);
 		state.status = passengerStatusName(passenger.CurrentStatus);
 		state.waitingPlatform = passenger.Current_WaitingStationPlatformID;
 		state.nextTrain = passenger.Current_Train_To_Wait;
