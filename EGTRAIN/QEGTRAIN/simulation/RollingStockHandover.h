@@ -9,14 +9,20 @@ class Route;
 class Train;
 struct SimulationRun;
 
+/// The gap in metres that a train closing up to another one in a join leaves behind its tail.
+inline constexpr double kJoinGapM = 2.0;
+/// The highest speed in m/s at which a train closes up to another one in a join, from where it would otherwise stop for it.
+inline constexpr double kJoinApproachSpeedMs = 20.0 / 3.6;
+
 /// The trains of a run that run on as other trains at a station (scene rolling stock connections): the predecessors stand on their
 /// platform at their last stop, and in one step they leave the network and the successors enter there, on the sections that the
-/// predecessors held. Each train is its own Train with its own route and results; the handover links them. A rolling stock
-/// connection gives one predecessor and one successor, and so does a short turn (applyMeasure), whose predecessor ends its run at a
-/// stop that a measure chose and whose successor starts there (Train::runStartStop).
+/// predecessors held. Each train is its own Train with its own route and results; the handover links them. A turnaround has one
+/// predecessor and one successor, and so does a short turn (applyMeasure), whose predecessor ends its run at a stop that a measure
+/// chose and whose successor starts there (Train::runStartStop). A split has several successors, which stand one behind the other
+/// from the front, and a join several predecessors, the later ones closing up to those already there (updateJoinApproaches).
 struct RollingStockHandover {
-	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive.
-	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave.
+	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive, from the front in a join.
+	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave, from the front in a split.
 	std::vector<int> predecessorStops; ///< For each predecessor, the index in its Stations of the stop where it hands over.
 	/// The least seconds from the arrival of the predecessors to the departure of the successors (Train::departureNotBefore).
 	int minTurnaroundSeconds = 0;
@@ -32,6 +38,10 @@ struct RollingStockHandover {
 	double arrivalSeconds = -1.0;
 	int step = -1;		///< The step in which the handover was done or dissolved; -1 while it is pending.
 	std::string reason; ///< Why the handover was dissolved; empty otherwise.
+	/// True for a split: one train leaves as several.
+	bool isSplit() const { return successors.size() > 1; }
+	/// True for a join: several trains leave as one.
+	bool isJoin() const { return predecessors.size() > 1; }
 };
 
 /// True when handover is the index of a handover of run that has neither been done nor dissolved. False for -1.

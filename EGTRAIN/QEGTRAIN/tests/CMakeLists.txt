@@ -1045,6 +1045,14 @@ egtrain_add_test(test_completedrun SIMULATION_HEADERS
 	TIMEOUT 300)
 
 # Runs a line fixture and Paimpol in this process, in the order that the test explains.
+egtrain_add_test(test_splitjoin SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_splitjoin.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_LINE_FIXTURE="${SRC_DIR}/tests/fixtures/scenes/line"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
 egtrain_add_test(test_rollingstockhandover SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_rollingstockhandover.cpp
 	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets

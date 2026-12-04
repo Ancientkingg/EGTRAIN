@@ -380,8 +380,27 @@ public:
 	int runStartStop = 0;
 	std::string compositionId; ///< The ID of the scene composition of the service, which a short turn checks.
 	/// Makes the train start at stopIndex: it enters standing just before it (kStopHoldbackM), on the section of that place
-	/// (entrySection), and does not call at the stops before it (runStartStop).
-	void startAtStop(int stopIndex);
+	/// (entrySection), and does not call at the stops before it (runStartStop). With behindMetres above 0 it stands that much
+	/// further back, with a short call there (shortCallStop), as the rear part of a split does; otherwise it has no short call.
+	/// It no longer starts behind another part (partAhead).
+	void startAtStop(int stopIndex, double behindMetres = 0.0);
+	/// The stop at which the train calls short of its stop node, or -1: the rear part of a split at its first stop, and the train
+	/// that closes up to another one in a join at its last stop. It stands there with its head shortCallMetres (plus
+	/// kStopHoldbackM) before the node, and the node itself is no stop of the train (isStopArc).
+	int shortCallStop = -1;
+	/// How far in metres before the stop node of shortCallStop the train calls there; 0 without a short call.
+	double shortCallMetres = 0.0;
+	/// The index in SimulationRun::trains of the part of its split that stands directly ahead of this rear part at its first stop,
+	/// or -1. The train does not leave that stop while the part ahead stands in its way (heldBehindPartAhead).
+	int partAhead = -1;
+	/// True while partAhead stands in the way of this train leaving its first stop in step: at the end of the step before, its tail
+	/// had not left the section of this train's head at a fixed-block level, or was not more than the safety margin of the run
+	/// (InitialParameters::endOfAuthorityMarginM) ahead of the head at levels 3 and 4. False while the part ahead is not in the
+	/// network, and for a train without a part ahead.
+	bool heldBehindPartAhead(int step) const;
+	/// The route position (m) of the place where the head of the train stops at stop s: the node of the stop, or shortCallMetres
+	/// before it at shortCallStop. -1 for a stop that is not on the route.
+	double stopRouteMetres(int s) const;
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
 	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
@@ -540,12 +559,12 @@ public:
 	void cacheStationPositions();
 	/// True when the end node of arc arc of route section section is a stop of this train (stationBlockSection and stationArc).
 	/// The route is shared by the trains that run on it, so a stop is a property of the train and not of the route. False when
-	/// section or arc is -1, the index of a stop that is not the end of an arc of the route.
+	/// section or arc is -1, the index of a stop that is not the end of an arc of the route, and for the node of shortCallStop.
 	bool isStopArc(int section, int arc) const {
 		if (section < 0 || arc < 0)
 			return false;
 		for (int s = 0; s < numStations; s++)
-			if (stationBlockSection[s] == section && stationArc[s] == arc)
+			if (s != shortCallStop && stationBlockSection[s] == section && stationArc[s] == arc)
 				return true;
 		return false;
 	}

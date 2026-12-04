@@ -8,14 +8,17 @@
 
 using namespace std;
 
-void Train::startAtStop(int stopIndex) {
+void Train::startAtStop(int stopIndex, double behindMetres) {
 	runStartStop = stopIndex;
+	shortCallStop = behindMetres > 0.0 ? stopIndex : -1;
+	shortCallMetres = behindMetres > 0.0 ? behindMetres : 0.0;
+	partAhead = -1;
 	// Passages recorded while the train waited at the start of its route are not calls.
 	for (int s = 0; s < stopIndex && s < kMaxTimetableStations; ++s) {
 		StationArrivals[s] = -1;
 		StationArrivalNames[s] = kNoneId;
 	}
-	Start_Node_X = Stations[static_cast<std::size_t>(stopIndex)].X - kStopHoldbackM / 1000;
+	Start_Node_X = Stations[static_cast<std::size_t>(stopIndex)].X - (kStopHoldbackM + shortCallMetres) / 1000;
 	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
 	for (int section = 0; section < route.N_Block_Sections; ++section)
 		if (Start_Node_X >= route.sequence_of_block_sections[static_cast<std::size_t>(section)].start_node.X
@@ -38,6 +41,13 @@ void Train::cacheStationPositions() {
 			}
 		}
 	}
+}
+
+double Train::stopRouteMetres(int s) const {
+	if (s < 0 || s >= numStations || stationBlockSection[s] < 0 || stationArc[s] < 0)
+		return -1;
+	const Section& section = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].sequence_of_block_sections[static_cast<std::size_t>(stationBlockSection[s])];
+	return section.arcs_in_signalling_block_section[stationArc[s]].endNode.X * 1000 - (s == shortCallStop ? shortCallMetres : 0.0);
 }
 
 void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainEvent& PassingPoint) {
@@ -94,7 +104,11 @@ void Train::ComputeTimetablingPoints() {
 					TTPoint.SuccessorID = run_->infra.routes[indexOfRoute].sequence_of_block_sections[i].arcs_in_signalling_block_section[j].endNode.stationName; // this is the name of the location of the timetable point
 					TTPoint.trainDescription = this->trainDescription;																							  // Assigning the trainDescription to the Train Event
 																																								  // In this case we compute the arrival and departure of the train from the location and we assign these to the TrainEvent
-					computeArrivalAndDepartureAtLocation(run_->infra.routes[indexOfRoute].sequence_of_block_sections[i].arcs_in_signalling_block_section[j].endNode.X * 1000, TTPoint);
+					// At its short call the train stands, and is timed, before the node.
+					const bool shortCall = shortCallStop >= 0 && stationBlockSection[shortCallStop] == i && stationArc[shortCallStop] == j;
+					computeArrivalAndDepartureAtLocation(shortCall ? stopRouteMetres(shortCallStop)
+																   : run_->infra.routes[indexOfRoute].sequence_of_block_sections[i].arcs_in_signalling_block_section[j].endNode.X * 1000,
+						TTPoint);
 					// Compute the arrival and departure times of the train from the location and push it back into the TimeTablePoints List
 					this->TimetablePoints.push_back(TTPoint);
 				}
@@ -296,7 +310,7 @@ double Train::uncachedStationRoutePositionMeters(int stationIndex) const {
 			const double portion = run_->infra.routes[indexOfRoute].reversed_direction
 				? section.GeoXBegNode - stationMeters
 				: stationMeters - section.GeoXBegNode;
-			return section.start_node.X * 1000.0 + portion;
+			return section.start_node.X * 1000.0 + portion - (stationIndex == shortCallStop ? shortCallMetres : 0.0);
 		}
 	}
 
