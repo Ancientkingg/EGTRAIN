@@ -356,6 +356,11 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
 		row.formedFromTrainId = train.formedFrom;
+		for (std::size_t from = 0; from < train.formedFrom.size();) {
+			const std::size_t comma = std::min(train.formedFrom.find(", ", from), train.formedFrom.size());
+			row.formedFromTrainIds.push_back(train.formedFrom.substr(from, comma - from));
+			from = comma + 2;
+		}
 		row.firstJourneyIndex = train.runStartStop + 1;
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
@@ -448,6 +453,24 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		results.substationKWh = availableValue(substation);
 	if (substationWithRegenComplete)
 		results.substationWithRegenKWh = availableValue(substationWithRegen);
+	// Of several trains that formed a train, the one whose arrival at the stop where it ended its run came last.
+	for (TrainRunResult& row : results.trains) {
+		if (row.formedFromTrainIds.size() < 2)
+			continue;
+		double latest = -1.0;
+		for (const std::string& id : row.formedFromTrainIds) {
+			const auto found = std::find_if(trains.begin(), trains.end(), [&id](const Train* train) { return train->trainDescription == id; });
+			if (found == trains.end())
+				continue;
+			const Train& from = **found;
+			const int end = from.runEndStop >= 0 ? from.runEndStop : from.numStations - 1;
+			const double arrival = end >= 0 ? from.StationArrivals[end] : -1.0;
+			if (arrival > latest) {
+				latest = arrival;
+				row.readyAfterTrainId = id;
+			}
+		}
+	}
 	return results;
 }
 

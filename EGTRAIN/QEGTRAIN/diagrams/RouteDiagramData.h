@@ -44,7 +44,9 @@ struct RouteDiagramSeries {
 	enum class Kind { Trajectory, ///< Recorded positions of the train
 		Event,					  ///< One kind of planned or simulated stop event, over the stops of the train
 		/// A stop, from its arrival to its departure at one position
-		Dwell };
+		Dwell,
+		/// From the last point of the path of a train to the first point of a train formed from it (TrainRunResult::formedFromTrainIds)
+		Handover };
 	Kind kind = Kind::Trajectory;		   ///< What the line shows
 	std::string trainId;				   ///< Name of the train in the run
 	int trainIndex = 0;					   ///< Position of the train in the run

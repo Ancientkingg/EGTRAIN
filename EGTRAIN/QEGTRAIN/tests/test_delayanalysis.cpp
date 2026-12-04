@@ -325,6 +325,16 @@ void TestDelayAnalysis::marksTurnaroundDelayOfFormedTrain() {
 	QCOMPARE(comparison.occurrences[1].formedFromTrainId, "TA-1");
 	QCOMPARE(comparison.occurrences[1].turnaroundDelaySeconds, 178.0);
 	QVERIFY(comparison.occurrences[0].formedFromTrainId.empty());
+	QVERIFY(comparison.occurrences[1].readyAfterTrainId.empty());
+
+	// A train joined from two carries the one whose arrival set its ready time.
+	RunResults joinRun = run;
+	joinRun.trains[1].formedFromTrainId = "TA-1, TC-1";
+	joinRun.trains[1].formedFromTrainIds = {"TA-1", "TC-1"};
+	joinRun.trains[1].readyAfterTrainId = "TC-1";
+	const std::vector<DelayEvent> joinEvents = buildDelayEvents(rows, joinRun);
+	QVERIFY(std::any_of(joinEvents.begin(), joinEvents.end(), [](const DelayEvent& event) { return event.readyAfterTrainId == "TC-1"; }));
+	QCOMPARE(compareAgainstBaseline(baseline, snapshot("late", rows, joinRun.trains)).occurrences[1].readyAfterTrainId, "TC-1");
 
 	// After a short turn at B the return starts at its second stop, which carries the mark; its first stop, C, is not reached.
 	const std::vector<TimetableResultRow> turned = {

@@ -393,6 +393,8 @@ class TestDelayAnalysisWindow : public QObject {
 private slots:
 	void listsCallsOfFollowLevel0();
 	void showsTurnaroundOfFormedTrain();
+	/// A join names the train whose arrival set the ready time.
+	void showsTrainThatSetTheReadyTimeOfJoin();
 	void showsFiguresInPanel();
 	void scrollsBodyWithLargeFont();
 	void summarizesFollowLevel0();
@@ -443,6 +445,33 @@ void TestDelayAnalysisWindow::showsTurnaroundOfFormedTrain() {
 		turnarounds << rowTexts(calls, row).at(column);
 	QCOMPARE(turnarounds.filter("TA-1: 178").size(), 1);
 	QCOMPARE(turnarounds.filter(QRegularExpression(".+")).size(), 1);
+	QCOMPARE(turnarounds.filter("after").size(), 0);
+}
+
+// A train joined from two names both and the one whose arrival set its ready time.
+void TestDelayAnalysisWindow::showsTrainThatSetTheReadyTimeOfJoin() {
+	TrainRunResult formed = trainResult("TB", 1);
+	formed.formedFromTrainId = "TA-1, TC-1";
+	formed.formedFromTrainIds = {"TA-1", "TC-1"};
+	formed.readyAfterTrainId = "TC-1";
+	formed.turnaroundDelaySeconds = 178.0;
+	DelayAnalysisWindow window(snapshot("join-late-level-0",
+								   {makeRow("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
+									   makeRow("TA", 1, "B", 2, 1, {340.0, kNone, 558.0, kNone}),
+									   makeRow("TB", 1, "B", 1, 1, {kNone, 800.0, 590.0, 978.0}),
+									   makeRow("TB", 1, "A", 2, 1, {1100.0, kNone, 1251.0, kNone})},
+								   {trainResult("TA", 1), formed}),
+		std::nullopt);
+	window.show();
+	chooseEvents(window, 1);
+	QApplication::processEvents();
+	const QTableWidget* calls = table(window, "delayCalls");
+	const int column = static_cast<int>(headerTexts(calls).indexOf("Formed from / turnaround delay (s)"));
+	QVERIFY(column >= 0);
+	QStringList turnarounds;
+	for (int row = 0; row < rows(calls); ++row)
+		turnarounds << rowTexts(calls, row).at(column);
+	QCOMPARE(turnarounds.filter(QRegularExpression("^TA-1, TC-1: 178.* \\(after TC-1\\)$")).size(), 1);
 }
 
 void TestDelayAnalysisWindow::listsCallsOfFollowLevel0() {

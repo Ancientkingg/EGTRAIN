@@ -140,16 +140,19 @@ void setHeaderTip(QTableWidget* table, const QString& header, const QString& tip
 }
 
 // The cell "TA-1: 178.00" of the train that a rolling stock connection formed a train from and the delay its turnaround passed on;
-// empty for a train formed from none.
-QString turnaroundText(const std::string& formedFromTrainId, double turnaroundDelaySeconds) {
-	return formedFromTrainId.empty() ? QString() : fromStd(formedFromTrainId) + ": " + decimalText(turnaroundDelaySeconds);
+// for a join "B-1, C-1: 240.00 (after C-1)", with the train whose arrival set the ready time. Empty for a train formed from none.
+QString turnaroundText(const std::string& formedFromTrainId, double turnaroundDelaySeconds, const std::string& readyAfterTrainId) {
+	if (formedFromTrainId.empty())
+		return {};
+	const QString text = fromStd(formedFromTrainId) + ": " + decimalText(turnaroundDelaySeconds);
+	return readyAfterTrainId.empty() ? text : text + " (after " + fromStd(readyAfterTrainId) + ")";
 }
 
 QStringList callRow(const DelayEvent& event) {
 	return {fromStd(event.serviceId), QString::number(event.occurrence), fromStd(event.trainId), fromStd(event.operatingCode), fromStd(event.stationId),
 		QString::number(event.journeyIndex), QString::number(event.callIndex), eventName(event.kind), decimalText(event.plannedSeconds),
 		decimalText(event.simulatedSeconds), signedDecimalText(event.delaySeconds), delayClassText(event.delayClass),
-		delayStatusText(event.status), turnaroundText(event.formedFromTrainId, event.turnaroundDelaySeconds)};
+		delayStatusText(event.status), turnaroundText(event.formedFromTrainId, event.turnaroundDelaySeconds, event.readyAfterTrainId)};
 }
 
 QStringList summaryRow(const QString& label, const DelayStatistics& statistics) {
@@ -177,7 +180,7 @@ QStringList occurrenceRow(const BaselineOccurrence& occurrence) {
 	QStringList row = {fromStd(occurrence.serviceId), QString::number(occurrence.occurrence), fromStd(occurrence.trainId), fromStd(occurrence.operatingCode),
 		decimalText(occurrence.inputDelaySeconds), fromStd(occurrence.inputDelayStationId), evidenceText(occurrence), fromStd(occurrence.finalStationId)};
 	row << differenceCells(occurrence.finalArrival) << signedDecimalText(occurrence.secondarySeconds)
-		<< turnaroundText(occurrence.formedFromTrainId, occurrence.turnaroundDelaySeconds);
+		<< turnaroundText(occurrence.formedFromTrainId, occurrence.turnaroundDelaySeconds, occurrence.readyAfterTrainId);
 	return row;
 }
 

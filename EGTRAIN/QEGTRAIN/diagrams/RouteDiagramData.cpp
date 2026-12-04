@@ -149,6 +149,31 @@ std::optional<RouteDiagramData> buildRouteDiagram(const CompletedRunData& data, 
 			}
 		}
 	}
+	// A train formed from others continues their paths: a fork at a split, a merge at a join. The exports leave it out.
+	std::vector<RouteDiagramSeries> handovers;
+	for (const TrainRunResult& row : data.results.trains)
+		for (const std::string& from : timetable ? std::vector<std::string>{} : row.formedFromTrainIds) {
+			const RouteDiagramSeries* last = nullptr;
+			const RouteDiagramSeries* first = nullptr;
+			for (const RouteDiagramSeries& line : result.series) {
+				if (line.kind != RouteDiagramSeries::Kind::Trajectory || line.points.empty())
+					continue;
+				if (line.trainId == from)
+					last = &line;
+				if (line.trainId == row.trainId && first == nullptr)
+					first = &line;
+			}
+			if (last == nullptr || first == nullptr)
+				continue;
+			RouteDiagramSeries connector;
+			connector.kind = RouteDiagramSeries::Kind::Handover;
+			connector.trainId = from;
+			connector.trainIndex = last->trainIndex;
+			connector.event = "handover";
+			connector.points = {last->points.back(), first->points.front()};
+			handovers.push_back(std::move(connector));
+		}
+	result.series.insert(result.series.end(), handovers.begin(), handovers.end());
 	return result;
 }
 

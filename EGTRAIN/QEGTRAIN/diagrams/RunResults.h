@@ -120,6 +120,11 @@ struct TrainRunResult {
 	int dwellExtendedStops = 0;			///< Number of stops where dwell control extended this train's dwell
 	/// The trains that a rolling stock connection formed this train from, as Train::formedFrom; empty for a train formed from none.
 	std::string formedFromTrainId;
+	/// The same trains one by one: one for a turnaround or a split, the arriving trains from the front for a join.
+	std::vector<std::string> formedFromTrainIds = {};
+	/// Of several trains that formed this one, the one that arrived last, whose arrival set turnaroundReadySeconds; empty for a
+	/// train formed from one train or none.
+	std::string readyAfterTrainId = {};
 	/// When the train was ready to leave its first stop after its turnaround (Train::departureNotBefore), in seconds of the run;
 	/// unavailable for a train that no handover formed.
 	RunResultValue turnaroundReadySeconds;

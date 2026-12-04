@@ -1326,6 +1326,9 @@ private slots:
 	void keepsRepeatedResourceApart();
 	void showsTrainsOfSharedBlocks();
 	void mirrorsReversedRoutes();
+	/// A split forks the paths: a handover line from the last point of the arriving train to the first point of each part, in the
+	/// diagram but not in its export.
+	void connectsTheTrainsOfASplit();
 	void placesDelaysAtStations();
 	void ordersCapacityTrains();
 	void analysesCapacityRange();
@@ -1929,6 +1932,47 @@ void TestCompletedRun::showsTrainsOfSharedBlocks() {
 	QVERIFY(empty);
 	QVERIFY(empty->segments.empty());
 	QVERIFY(empty->plannedReferences.empty());
+}
+
+void TestCompletedRun::connectsTheTrainsOfASplit() {
+	CompletedRunData data;
+	data.settings.timestepSeconds = 1.0;
+	data.routes = {routeOf("east", {{"n0", 0.0}, {"n1", 2.0}, {"n2", 4.0}}, {{"e0", 0.0, 2.0}, {"e1", 2.0, 4.0}})};
+	const auto trainWith = [](const std::string& id, std::vector<double> positions, int firstSample) {
+		CompletedTrain train = trainOn(id, 0);
+		train.trajectory.firstSample = firstSample;
+		train.trajectory.position = std::move(positions);
+		train.trajectory.segments = {{firstSample, firstSample + 1}};
+		return train;
+	};
+	data.trains = {trainWith("A", {1000.0, 2000.0}, 0), trainWith("B", {2000.0, 3000.0}, 2), trainWith("C", {1930.0, 2500.0}, 2)};
+	TrainRunResult arriving, front, rear;
+	arriving.trainId = "A";
+	front.trainId = "B";
+	rear.trainId = "C";
+	front.formedFromTrainIds = rear.formedFromTrainIds = {"A"};
+	data.results.trains = {arriving, front, rear};
+	const auto paths = routeDiagramData(data, false, 0);
+	QVERIFY(paths.has_value());
+	std::vector<const RouteDiagramSeries*> handovers;
+	for (const RouteDiagramSeries& series : paths->series)
+		if (series.kind == RouteDiagramSeries::Kind::Handover)
+			handovers.push_back(&series);
+	QCOMPARE(handovers.size(), std::size_t(2));
+	for (const RouteDiagramSeries* handover : handovers) {
+		QCOMPARE(handover->trainId, "A");
+		QCOMPARE(handover->points.size(), std::size_t(2));
+		QCOMPARE_EQ(handover->points[0].positionKm, 2.0);
+		QCOMPARE_EQ(handover->points[0].seconds, 1.0);
+		QCOMPARE_EQ(handover->points[1].seconds, 2.0);
+	}
+	QCOMPARE_EQ(handovers[0]->points[1].positionKm, 2.0);
+	QCOMPARE_EQ(handovers[1]->points[1].positionKm, 1.93);
+	// The export has the samples only.
+	QCOMPARE(routeDiagramCsvRows(data, false, 0).size(), std::size_t(6));
+	// The timetable graph has none.
+	for (const RouteDiagramSeries& series : routeDiagramData(data, true, 0)->series)
+		QVERIFY(series.kind != RouteDiagramSeries::Kind::Handover);
 }
 
 void TestCompletedRun::mirrorsReversedRoutes() {
