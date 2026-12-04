@@ -89,7 +89,8 @@ The application, `scene_tool` and the tests link them.
 | Library | Sources | Depends on |
 | --- | --- | --- |
 | `egtrain_scene` | `scene/` except `SceneTool.cpp` | nlohmann-json, `egtrain_miniz`, `egtrain_util`, `egtrain_pugixml` |
-| `egtrain_sim` | `simulation/` except `RunControl` and `SimulationWorker` | `egtrain_scene`, `egtrain_util` |
+| `egtrain_blockingtime` | `diagrams/BlockingTimeDiagram.cpp`, `diagrams/CapacityAnalysis.cpp` | `egtrain_scene`, `egtrain_util` |
+| `egtrain_sim` | `simulation/` except `RunControl` and `SimulationWorker` | `egtrain_blockingtime`, `egtrain_scene`, `egtrain_util` |
 | `egtrain_util` | `util/*.cpp` | nlohmann-json |
 | `egtrain_live` | `io/LiveCommand.cpp`, `io/LiveFrame.cpp`, `io/LiveServer.cpp` | nlohmann-json, `egtrain_util`, cppzmq |
 | `egtrain_graphics` | `graphics/` | Qt Core, Gui and Widgets, `egtrain_scene`, `egtrain_util` |
@@ -103,10 +104,11 @@ The application, `scene_tool` and the tests link them.
 | `egtrain_recovery` | `recovery/` | Qt Core, Gui and Widgets, `egtrain_scene` |
 | `egtrain_telemetry` | `telemetry/` except `TelemetryConsentDialog` | Qt Core, Gui, Network and Widgets, `egtrain_http` |
 | `egtrain_dispatch` | `app/DispatchController.cpp`, `app/GuiReplayHistory.cpp`, `simulation/RunControl.cpp`, `simulation/SimulationWorker.cpp` | Qt Core, Gui and Widgets, `egtrain_live`, `egtrain_sim` |
-| `egtrain_diagrams` | `diagrams/` | Qt Core, Gui, Network, Widgets and Charts, `egtrain_sim` |
+| `egtrain_diagrams` | `diagrams/` except the two files of `egtrain_blockingtime` | Qt Core, Gui, Network, Widgets and Charts, `egtrain_sim` |
 
-`egtrain_miniz` holds the vendored zip code and `egtrain_pugixml` the vendored XML parser of the railML import, pugixml 1.16. The first four libraries and
-`scene_tool` use no Qt. The dependencies point one way; no library depends on `MainWindow`.
+`egtrain_miniz` holds the vendored zip code and `egtrain_pugixml` the vendored XML parser of the railML import, pugixml 1.16. The first five libraries and
+`scene_tool` use no Qt. `egtrain_blockingtime` holds the resource matcher of the blocking times and the pair headway of the
+capacity analysis, which the diagrams and the simulation share. The dependencies point one way; no library depends on `MainWindow`.
 `egtrain_recovery` is linked by `QEGTRAIN`, `test_recoverystore`, `test_recoverycontroller` and `test_recoveryprompt`.
 
 The update code and the telemetry sender make their HTTP requests through `HttpTransport`

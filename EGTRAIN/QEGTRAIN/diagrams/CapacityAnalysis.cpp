@@ -35,33 +35,11 @@ CapacityPairRow pairConstraint(const CapacityAnalysisTrain& leader,
 		row.scheduledHeadway = followerScheduled - leaderScheduled;
 	}
 
-	double maximumCandidate = -std::numeric_limits<double>::infinity();
-	for (const BlockingTimeDiagramInput& leaderOccupation : leader.occupations) {
-		if (!validBlockingTimeDiagramInput(leaderOccupation))
-			continue;
-		for (const BlockingTimeDiagramInput& followerOccupation : follower.occupations) {
-			if (!validBlockingTimeDiagramInput(followerOccupation)
-				|| !shareBlockingTimeResource(leaderOccupation, followerOccupation))
-				continue;
-			const double leaderOffset = leaderOccupation.endOccTime - leaderProfile;
-			const double followerOffset = followerOccupation.startOccTime - followerProfile;
-			const double candidate = leaderOffset - followerOffset;
-			if (!isFiniteValue(candidate))
-				continue;
-			if (!row.hasSharedConstraint || candidate > maximumCandidate + kBlockingTimeToleranceSeconds) {
-				row.governingEvidence.clear();
-				maximumCandidate = candidate;
-				row.hasSharedConstraint = true;
-			} else if (std::abs(candidate - maximumCandidate) > kBlockingTimeToleranceSeconds) {
-				continue;
-			}
-			if (row.hasSharedConstraint && std::abs(candidate - maximumCandidate) <= kBlockingTimeToleranceSeconds)
-				row.governingEvidence.push_back({leaderOccupation.blockId, followerOccupation.blockId,
-					leaderOffset, followerOffset, candidate});
-		}
-	}
+	CapacityPairHeadway headway = capacityPairHeadway(leader.occupations, follower.occupations, leaderProfile, followerProfile);
+	row.hasSharedConstraint = headway.hasSharedConstraint;
+	row.governingEvidence = std::move(headway.governingEvidence);
 	if (row.hasSharedConstraint) {
-		row.minimumHeadway = maximumCandidate;
+		row.minimumHeadway = headway.minimumHeadway;
 		if (isFiniteValue(row.scheduledHeadway))
 			row.buffer = row.scheduledHeadway - row.minimumHeadway;
 	}
@@ -88,6 +66,39 @@ bool conflicts(const std::vector<std::vector<BlockingTimeDiagramInput>>& occupat
 }
 
 } // namespace
+
+CapacityPairHeadway capacityPairHeadway(const std::vector<BlockingTimeDiagramInput>& leader,
+	const std::vector<BlockingTimeDiagramInput>& follower, double leaderReference, double followerReference) {
+	CapacityPairHeadway headway;
+	double maximumCandidate = -std::numeric_limits<double>::infinity();
+	for (const BlockingTimeDiagramInput& leaderOccupation : leader) {
+		if (!validBlockingTimeDiagramInput(leaderOccupation))
+			continue;
+		for (const BlockingTimeDiagramInput& followerOccupation : follower) {
+			if (!validBlockingTimeDiagramInput(followerOccupation)
+				|| !shareBlockingTimeResource(leaderOccupation, followerOccupation))
+				continue;
+			const double leaderOffset = leaderOccupation.endOccTime - leaderReference;
+			const double followerOffset = followerOccupation.startOccTime - followerReference;
+			const double candidate = leaderOffset - followerOffset;
+			if (!isFiniteValue(candidate))
+				continue;
+			if (!headway.hasSharedConstraint || candidate > maximumCandidate + kBlockingTimeToleranceSeconds) {
+				headway.governingEvidence.clear();
+				maximumCandidate = candidate;
+				headway.hasSharedConstraint = true;
+				headway.leaderCriticalOccupation = leaderOccupation.endOccTime - leaderOccupation.startOccTime;
+			} else if (std::abs(candidate - maximumCandidate) > kBlockingTimeToleranceSeconds) {
+				continue;
+			}
+			headway.governingEvidence.push_back({leaderOccupation.blockId, followerOccupation.blockId,
+				leaderOffset, followerOffset, candidate});
+		}
+	}
+	if (headway.hasSharedConstraint)
+		headway.minimumHeadway = maximumCandidate;
+	return headway;
+}
 
 CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>& trains,
 	double periodSeconds, const std::string& cycleEndIdentity) {
