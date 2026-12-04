@@ -376,3 +376,12 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 	LABELS "characterization;unit"
 	TIMEOUT 60
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Netherlands with every area at level 4 brings every train that finishes at level 0 to the end of its route.
+add_test(NAME characterization_virtual_coupling_netherlands
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
+		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Netherlands)
+set_tests_properties(characterization_virtual_coupling_netherlands PROPERTIES
+	LABELS "characterization;integration"
+	TIMEOUT 120
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
