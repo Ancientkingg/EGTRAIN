@@ -68,6 +68,7 @@ architecture/source-layout
 architecture/scene-model
 architecture/single-track-locking
 architecture/virtual-coupling
+architecture/timetable-transitions
 architecture/railml-import
 architecture/scene-editor-flow
 architecture/external-sharing
