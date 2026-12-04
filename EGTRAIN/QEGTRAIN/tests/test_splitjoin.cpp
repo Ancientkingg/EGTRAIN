@@ -32,6 +32,7 @@
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -244,6 +245,13 @@ private slots:
 	/// touching it. Once JC has dwelt there, JD is formed and leaves the join time after JC arrived at the earliest.
 	void joinsAtTheStation_data();
 	void joinsAtTheStation();
+	/// JC closes up to JB across a border between levels at 6 km, the start of the section of JB: a section end of level 3 or 4
+	/// before a fixed-block section that only JB occupies does not hold JC (isClosedBorder), nor does a red signal before a
+	/// section of level 3 or 4. JC stands kJoinGapM behind JB and JD leaves on time. Held at the border, a breakdown stops JB on
+	/// its section from 330 s to 800 s, so that JC first stops at the border while the section is occupied, and closes up from
+	/// there once JB stands at B.
+	void joinsAcrossALevelBorder_data();
+	void joinsAcrossALevelBorder();
 	/// A late JC makes JD late by the delay that the slack of JD does not take up.
 	void lateTrainDelaysTheJoinedTrain();
 	/// While the join is pending, a passenger's view of JD has it leave the join time after the latest predicted arrival of JB and
@@ -425,6 +433,60 @@ void TestSplitJoin::joinsAtTheStation() {
 	QVERIFY(checked.holdTexts.at("JD-1").empty());
 	QCOMPARE(checked.handoverRows.size(), 2);
 	QVERIFY(checked.handoverRows[1].startsWith("JB-1, JC-1\tJD-1\tB\t"));
+}
+
+void TestSplitJoin::joinsAcrossALevelBorder_data() {
+	QTest::addColumn<int>("before");
+	QTest::addColumn<int>("after");
+	QTest::addColumn<bool>("heldAtBorder");
+	for (const auto& [before, after] : std::vector<std::pair<int, int>>{{4, 0}, {3, 0}, {4, 2}, {0, 4}}) {
+		QTest::addRow("level %d to %d", before, after) << before << after << false;
+		QTest::addRow("level %d to %d, held at the border", before, after) << before << after << true;
+	}
+}
+
+void TestSplitJoin::joinsAcrossALevelBorder() {
+	QFETCH(int, before);
+	QFETCH(int, after);
+	QFETCH(bool, heldAtBorder);
+	SceneModel scene = splitJoinScene("join", before);
+	if (heldAtBorder) {
+		SceneIncident breakdown{"held-1", IncidentType::TrainBreakdown, "JB", 330.0, 800.0};
+		breakdown.hasEndSeconds = true;
+		scene.scenarios.front().incidents.push_back(breakdown);
+	}
+	scene.signallingAreas.front().endKm = 6.0;
+	SceneSignallingArea beyond = scene.signallingAreas.front();
+	beyond.id = "area.beyond";
+	beyond.startKm = 6.0;
+	beyond.endKm = 16.0;
+	beyond.level = after;
+	scene.signallingAreas.push_back(beyond);
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const SimulationRun& run = simulation.run();
+	QCOMPARE(run.handovers.size(), std::size_t{1});
+	const RollingStockHandover& handover = run.handovers.front();
+	QVERIFY(handover.state == RollingStockHandover::State::Done);
+	const Train& first = trainOf("JB");
+	const Train& closing = trainOf("JC");
+	const int t = handover.step;
+	const double stood = first.instant_spatial_position[static_cast<std::size_t>(t - 1)] - first.train_length
+		- closing.instant_spatial_position[static_cast<std::size_t>(t - 1)];
+	QVERIFY2(stood >= kJoinGapM && stood < kJoinGapM + kAtStopM, std::to_string(stood).c_str());
+	if (heldAtBorder) {
+		constexpr double kBorderMetres = 6000.0;
+		bool stoodAtBorder = false;
+		for (std::size_t at = static_cast<std::size_t>(closing.ScheduledDepartures[0]) + 1; at < static_cast<std::size_t>(t); ++at)
+			stoodAtBorder = stoodAtBorder
+				|| (closing.instant_train_speed[at] == 0.0 && closing.instant_spatial_position[at] <= kBorderMetres
+					&& kBorderMetres - closing.instant_spatial_position[at] < kAtStopM);
+		QVERIFY(stoodAtBorder);
+	}
+	const Train& joined = trainOf("JD");
+	if (!heldAtBorder)
+		QCOMPARE(firstDepartureSeconds(joined), joined.ScheduledDepartures[0]);
+	QVERIFY(joined.StationArrivals[joined.numStations - 1] >= 0.0);
 }
 
 void TestSplitJoin::lateTrainDelaysTheJoinedTrain() {

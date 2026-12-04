@@ -721,7 +721,8 @@ partner's tail or on a section connected to them, and no signal failure,
 closure or single-track zone of another train lies there. While it is clear, a
 zero aspect at an arc end before the partner's tail is the approach speed
 `kJoinApproachSpeedMs` (20 km/h) in `arcEndTargetSpeed`, a red signal there does
-not hold the train in `standingTrainStep`, a zero signal speed limit does not
+not hold the train in `standingTrainStep`, nor does the end of a section of level
+3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a zero signal speed limit does not
 apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
 `closestEndOfAuthority` and `checkIfMovementAuthorityStillValid`), and from
 `joinCapFromMetres` (the start of the section of the partner's tail at a

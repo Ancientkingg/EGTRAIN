@@ -878,7 +878,8 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim) {
 	// A replacement authority's approved stationary step also constrains node handling.
 	const bool authorityHold = IsTrainStoppedForEoA || (mustBrake && BrakingForEoA && instant_train_speed[time_seconds] == 0 && instant_spatial_position[time_seconds] == head);
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
+	// On its join approach the fixed-block section beyond holds only the partner, which the train closes up to.
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
 
 	// Calling short of the node of a stop (shortCallStop), at the place where the train stands, until it leaves there
 	const double shortCall = shortCallStop >= 0 && StationDepartures[shortCallStop] < 0 ? stopRouteMetres(shortCallStop) : -1.0;
@@ -1000,7 +1001,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	}
 
 
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
 	// The rear part of a split does not leave its first stop while the part ahead stands in its way.
 	const bool behindPartAhead = s >= 0 && s == runStartStop && heldBehindPartAhead(time_seconds);
 
