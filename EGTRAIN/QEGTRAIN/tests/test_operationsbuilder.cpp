@@ -149,6 +149,7 @@ private slots:
 	void ambiguousSignalFailureIsRejected();
 	void reducedBreakdownTargetsOneOccurrence();
 	void breakdownEndAtStationNamesTheRunStation();
+	void refusesConnectedTrainThatCannotStartAtItsStop();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -780,6 +781,21 @@ void TestOperationsBuilder::ambiguousSignalFailureIsRejected() {
 
 // A breakdown that ends the run at a station needs no end time and names the station as the run names it; it does not hold the
 // train. A station that the service does not call at is refused.
+// A train that a rolling stock connection forms starts at its first stop, which must lie past the start of its route; the first stop
+// of the fixture lies at the start of the route, so the run is refused. Without the connection the train enters there as before.
+void TestOperationsBuilder::refusesConnectedTrainThatCannotStartAtItsStop() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	scene.services.push_back(second);
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(defaultRun().handovers.empty());
+	scene.rollingStockConnections = {{"turn", "service.native", "service.second", "station.2"}};
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.connection.start"));
+}
+
 void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {
 	SceneModel scene = completeScene();
 	SceneIncident& breakdown = scene.scenarios[1].incidents[1];

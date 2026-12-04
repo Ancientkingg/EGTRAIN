@@ -301,6 +301,8 @@ struct CaseSpec {
 	bool capacityLines = false;
 	// Writes the delay lines of the run: the summary of the arrivals and departures of each station and the entrance delay of each train.
 	bool delayLines = false;
+	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
+	std::string turnaround = "";
 };
 
 // Cases whose current behaviour is wrong, as "#<issue> <reason>" with the open issue that describes it. The table is
@@ -679,6 +681,26 @@ std::vector<CaseSpec> buildCaseTable() {
 	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
 	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
 	cases.push_back(runEndBefore);
+	// TA runs from A to B, where its train continues as TB back to A after a turnaround of 420 s (addTurnaround). TB leaves at its
+	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
+	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
+	// own. At level 4 the train takes over the authorities of TA.
+	const struct {
+		const char* name;
+		const char* variant;
+		int level;
+	} turnarounds[] = {
+		{"turnaround-level-0", "plain", 0},
+		{"turnaround-late-level-0", "late", 0},
+		{"turnaround-occurrences-level-0", "occurrences", 0},
+		{"turnaround-level-4", "plain", 4},
+	};
+	for (const auto& turnaround : turnarounds) {
+		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
+		spec.turnaround = turnaround.variant;
+		spec.delayLines = true;
+		cases.push_back(spec);
+	}
 	return cases;
 }
 
@@ -1291,6 +1313,36 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 // The journeys for which the passenger history records another number of missed trains after a ride than Journey::MissedConnections
 // counts, as journey=events/counted, or empty. Both come from PassengerJourneys::missedTrain; a train whose call a measure or a
 // breakdown cut is not a missed connection.
+// What is wrong in step with the train that a rolling stock handover hands over at its station: from the stop of the
+// predecessor there to the departure of the successor exactly one of them stands there, and at a fixed-block level every section under
+// it has the code of an occupied section, 0, on its route. Empty when nothing is wrong.
+std::string handoverGap(const SimulationRun& run, int step) {
+	for (const RollingStockHandover& handover : run.handovers) {
+		const Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors.front())];
+		const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
+		const int stop = handover.predecessorStops.front();
+		if (handover.state == RollingStockHandover::State::Dissolved || predecessor.Stations[static_cast<std::size_t>(stop)].StepStopped == 0
+			|| successor.StationDepartures[0] >= 0)
+			continue;
+		const bool predecessorStands = !predecessor.OutOfSimulation && predecessor.StoppedForServiceStop
+			&& predecessor.serviceStopOf(predecessor.CurrentServiceStop) == stop;
+		const bool successorStands = successor.CanEnter && !successor.OutOfSimulation;
+		if (predecessorStands == successorStands)
+			return "at step " + std::to_string(step) + " " + (predecessorStands ? "both " : "neither ") + predecessor.trainDescription
+				+ " and " + successor.trainDescription + " stand at the station (" + predecessor.trainDescription + " at "
+				+ formatReal(predecessor.instant_spatial_position[static_cast<std::size_t>(step)]) + " m, arrived at "
+				+ formatReal(predecessor.StationArrivals[stop]) + " s)";
+		const Train& standing = predecessorStands ? predecessor : successor;
+		const Route& route = run.infra.routes[static_cast<std::size_t>(standing.indexOfRoute)];
+		const double head = standing.instant_spatial_position[static_cast<std::size_t>(step)];
+		for (const Section& section : route.sequence_of_block_sections)
+			if (section.end_node.X * 1000 > head - standing.train_length && section.start_node.X * 1000 <= head
+				&& isFixedBlockLevel(section.SignallingLevel) && section.code != 0)
+				return "at step " + std::to_string(step) + " section " + section.ID + " under " + standing.trainDescription + " is not occupied";
+	}
+	return {};
+}
+
 std::string missedEventMismatches(const SimulationRun& run) {
 	std::string mismatches;
 	if (!run.passengerHistory.enabled())
@@ -1603,6 +1655,59 @@ void addStationP(SceneModel& scene) {
 	station.positionKm = 4.0;
 	station.platforms = {{"P.platform.1", {"B0.node.3"}}};
 	scene.stations.push_back(station);
+}
+
+// TA runs from A to B on routeAB, which ends at B, and TB from B to A on routeBA, which runs from 10 km over B to A, so that TB
+// can stand at B before it leaves. TA arrives at B at about 331 s, 9 s before its plan; TB is planned to leave at 800 s. The
+// connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
+// "late" lets TA run at no more than 60 km/h, so that it arrives late. "occurrences" runs TA and TB twice, 1100 s apart in a run of 2400 s, and
+// connects only the second occurrence of TA, which leaves A after TB-1 has arrived there.
+void addTurnaround(SceneModel& scene, const std::string& variant) {
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	const auto stop = [](const std::string& station, double arrival, double departure, double dwell) {
+		SceneStop call;
+		call.stationId = station;
+		call.platformId = station + ".platform.1";
+		call.hasPlannedArrival = arrival >= 0.0;
+		call.plannedArrivalSeconds = std::max(arrival, 0.0);
+		call.hasPlannedDeparture = departure >= 0.0;
+		call.plannedDepartureSeconds = std::max(departure, 0.0);
+		call.dwellSeconds = dwell;
+		return call;
+	};
+	SceneService arriving;
+	arriving.id = arriving.operatingCode = "TA";
+	arriving.composition = "SLT_Sprinter";
+	arriving.route = "routeAB";
+	arriving.hasEntryTime = true;
+	arriving.entryTimeSeconds = 60.0;
+	arriving.stops = {stop("A", -1.0, 120.0, 0.0), stop("B", 340.0, -1.0, 30.0)};
+	SceneService leaving;
+	leaving.id = leaving.operatingCode = "TB";
+	leaving.composition = "SLT_Sprinter";
+	leaving.route = back.id;
+	leaving.stops = {stop("B", -1.0, 800.0, 30.0), stop("A", 1100.0, -1.0, 0.0)};
+	SceneRollingStockConnection connection{"turn-b", "TA", "TB", "B"};
+	if (variant == "occurrences") {
+		scene.settings.durationSeconds = 2400.0;
+		for (SceneService* service : {&arriving, &leaving}) {
+			service->hasRepeat = true;
+			service->headwaySeconds = 1100.0;
+			service->hasRepeatCount = true;
+			service->repeatCount = 2;
+		}
+		connection.occurrences = {2};
+	}
+	if (variant == "late") {
+		arriving.hasMaximumSpeed = true;
+		arriving.maximumSpeedKmh = 60.0;
+	}
+	scene.services.push_back(arriving);
+	scene.services.push_back(leaving);
+	scene.rollingStockConnections.push_back(connection);
 }
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
@@ -2176,6 +2281,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				service.stops.front().hasPlannedArrival = false;
 			}
 	}
+	if (!spec.turnaround.empty())
+		addTurnaround(loaded.scene, spec.turnaround);
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -2581,6 +2688,9 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	if (spec.name == "breakdown-end-repeat-level-0")
 		for (int occurrence = 2; occurrence <= 3; ++occurrence)
 			selection.insert({"F1", occurrence});
+	if (spec.turnaround == "occurrences")
+		for (const std::string& service : spec.services)
+			selection.insert({service, 2});
 
 	std::unique_ptr<QTemporaryDir> temporaryDir;
 	std::string outputDir = keptOutputDir;
@@ -2648,6 +2758,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	bool movingTie = false;
 	int reservationDirection = 0, movingApproaches = 0;
 	std::vector<double> approachSpeeds;
+	std::string handoverProblem;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
 		// A train that runs over the diverging switch locks it at the switch, on both blocks.
@@ -2680,6 +2791,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 					followsExitedAt = step;
 			}
 		}
+		if (checkInvariants && handoverProblem.empty())
+			handoverProblem = handoverGap(simulation.run(), recorder.callbacks() - 1);
 		if (!spec.runningConflict || reservationStep >= 0 || simulation.run().infra.singleTrackHeld.empty()
 			|| simulation.run().infra.singleTrackHeld[0] == 0)
 			return;
@@ -2711,6 +2824,10 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		return outcome;
 	}
 
+	if (!handoverProblem.empty()) {
+		outcome.error = "the train of a rolling stock handover left its station free: " + handoverProblem + "\n";
+		return outcome;
+	}
 	if (!recorder.signalChecker().problems().empty()) {
 		outcome.error = "the signal states of the snapshot differ from the route sections:\n";
 		for (const std::string& problem : recorder.signalChecker().problems())
@@ -2889,6 +3006,18 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		for (const MeasureEffect& effect : applied.effects)
 			add("measure " + applied.measure.id + " " + effect.trainDescription,
 				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
+	// Only a run with rolling stock connections has these lines.
+	for (const RollingStockHandover& handover : simulation.run().handovers) {
+		const Train& predecessor = simulation.run().trains[static_cast<std::size_t>(handover.predecessors.front())];
+		const Train& successor = simulation.run().trains[static_cast<std::size_t>(handover.successors.front())];
+		const char* state = handover.state == RollingStockHandover::State::Done ? "done"
+			: handover.state == RollingStockHandover::State::Pending			? "pending"
+																				: "dissolved";
+		add("handover " + predecessor.trainDescription + " " + successor.trainDescription,
+			{textField("state", state), integerField("t", handover.step), realField("arrival", handover.arrivalSeconds),
+				realField("ready", successor.departureNotBefore), realField("departure", successor.StationDepartures[0]),
+				realField("passed_on", handoverPassedOnDelay(simulation.run(), handover))});
+	}
 	if (const ConnectionHoldCount holds = countConnectionHolds(simulation.run().appliedMeasures); holds.held > 0)
 		add("connection_holds", {integerField("held", holds.held), integerField("passengers", holds.passengers)});
 	if (!simulation.run().appliedMeasures.empty() && !spec.couplingLines)

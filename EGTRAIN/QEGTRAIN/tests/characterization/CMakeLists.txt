@@ -208,7 +208,11 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	speed-restriction-level-0
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
-	breakdown-end-before-zone-level-0)
+	breakdown-end-before-zone-level-0
+	turnaround-level-0
+	turnaround-late-level-0
+	turnaround-occurrences-level-0
+	turnaround-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}

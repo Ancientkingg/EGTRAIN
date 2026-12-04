@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0 ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0 or with rolling stock connections ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` or `2`. The writer writes `2` only when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0 or `services.json` has `rolling_stock_connections`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -91,6 +91,7 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `connection_holding` | boolean | `false` | when `true`, a train that is due to leave waits for a late train that brings passengers who change to it | |
 | `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
+| `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
 | `dwell_control` | boolean | `false` | when `true`, dwell control shortens the dwell of a late train and extends the dwell of a train that runs too close behind the train ahead | |
 | `dwell_control_min_s` | number, 0 to 3600 | 20 s | shortest dwell of a shortened stop; a stop never gets less than its planned dwell | `scene.dwell_control.min.invalid` |
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
@@ -532,6 +533,64 @@ explicit entry. Departure before arrival blocks Run. Inert off-route context
 can retain finite historical negative offsets. Missing intermediate departures
 and dwell exceeding the arrival/departure window are advisory warnings, not
 physical running-time predictions.
+
+### Rolling stock connections
+
+The optional root array `rolling_stock_connections` says that the train of one
+service continues as another service. Without connections the writer leaves the
+key out. Each connection has:
+
+- `id`: required string, unique among the connections.
+- `from_service`: required id of the arriving service.
+- `to_service`: required id of the service that the train continues as.
+- `station`: required id of the station where the train turns: the last stop of
+  `from_service` and the first stop of `to_service`.
+- `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
+  from the arrival of the train to its departure as `to_service`. Without it
+  `simulation_settings.default_turnaround_seconds` applies.
+- `occurrences`: optional array of occurrences of `from_service`, counted from 1,
+  that continue. Without it every occurrence does.
+- `occurrence_offset`: optional integer, default 0. Occurrence n of
+  `from_service` continues as occurrence n + `occurrence_offset` of `to_service`;
+  an occurrence without such a partner runs on its own.
+
+```json
+{
+  "services": [],
+  "rolling_stock_connections": [
+    {"id": "turn-b", "from_service": "IC100", "to_service": "IC101", "station": "B", "min_turnaround_seconds": 300}
+  ]
+}
+```
+
+The train stands on its platform from its arrival as `from_service` to its
+departure as `to_service`, so the platform sections are never free in between.
+It leaves no earlier than its arrival plus the minimum turnaround, and no
+earlier than the planned departure of `to_service`; a late arrival therefore
+delays `to_service` by what the planned time beyond the turnaround does not
+absorb. A train formed by a connection starts at its first stop, and the entry
+time of `to_service` is ignored for it. When a measure or a breakdown ends the
+run of the arriving train before `station`, or cancels the leaving train, the
+handover is dropped and both run on their own.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
+| `scene.connection.station` | error | `station` is not the last stop of `from_service` or not the first stop of `to_service` |
+| `scene.connection.self` | error | `from_service` and `to_service` are the same service with offset 0 |
+| `scene.connection.composition` | error | the two services have different compositions |
+| `scene.connection.turnaround` | error | `min_turnaround_seconds` is outside 0 to 86400 |
+| `scene.occurrence.invalid` | error | an occurrence is not positive, or not an occurrence of its service |
+| `scene.connection.predecessor` | error | a train continues as more than one train |
+| `scene.connection.successor` | error | a train is formed from more than one train |
+| `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
+| `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
+| `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
+| `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop |
+| `scene.native.connection.footprint` | warning when a run starts | the leaving train stands on other sections than the arriving one, and the sections that it does not cover are freed at the handover |
+
+Legacy export skips connections with the warning `scene.export.compatibility`.
 
 ## `scenarios.json`
 
@@ -992,6 +1051,8 @@ service.composition -> rolling_stock.compositions[].id
 service.route       -> signalling.routes[].id
 stop.station        -> stations[].id
 stop.platform       -> platform on that station
+connection services -> services[].id (from_service, to_service)
+connection.station  -> stations[].id
 scenario incident   -> signal/block or service target as appropriate
 ```
 
@@ -1044,6 +1105,13 @@ version 3, and every other case as before. Releases up to 1.2.0 read version
 they refuse it as a newer case. A station with only `minimum_dwell_reason` or
 `minimum_dwell_except_services`, or with a minimum of 0, keeps the version of
 the case: without a minimum above 0 the keys change nothing.
+
+A case with `rolling_stock_connections` is also written as schema version 3.
+Release 1.2.0 would open such a case, run every train on its own and drop the
+connections when it saves, so it refuses version 3 as a newer case instead. A
+case without connections and without a station minimum dwell keeps version 1 or 2. `default_turnaround_seconds` is
+part of schema version 1: without connections it changes nothing, and older
+releases skip it.
 
 ## Case files
 

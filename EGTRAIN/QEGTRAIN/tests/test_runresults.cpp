@@ -5,6 +5,7 @@
 #include "app/MainWindowSupport.h"
 #include "simulation/PassengerFlow.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
 #include "support/PassengerStep.h"
@@ -133,6 +134,7 @@ private slots:
 	void summaryCsvHasPassengerLoadColumns();
 	/// Checks per-train and network dwell totals in the summary CSV.
 	void summaryCsvIncludesDwellControlColumnsOnlyWhenRequested();
+	void turnaroundDelayAndColumnsOnlyForFormedTrains();
 	void capsTimetableRows();
 	void copiesStopLists();
 	void clampsStationCount();
@@ -622,6 +624,34 @@ void TestRunResults::summaryCsvIncludesDwellControlColumnsOnlyWhenRequested() {
 	QVERIFY(withColumns.find(",25,0\r\n") != std::string::npos);
 	QVERIFY(withColumns.find(",0,40\r\n") != std::string::npos);
 	QVERIFY(withColumns.find(",25,40\r\n") != std::string::npos);
+}
+
+// A train formed by a rolling stock connection owes to its turnaround how much later than planned it was ready, but no more than it
+// left late; the summary has the columns of the connections only when a connection formed a train.
+void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
+	QCOMPARE(turnaroundDelaySeconds(978.0, 800.0, 979.0), 178.0);
+	QCOMPARE(turnaroundDelaySeconds(978.0, 800.0, 900.0), 100.0);
+	QCOMPARE(turnaroundDelaySeconds(751.0, 800.0, 801.0), 0.0);
+	QCOMPARE(turnaroundDelaySeconds(-1.0, 800.0, 801.0), 0.0);
+	auto arriving = makeTimetableTrain("TA-1", {"A", "B"});
+	auto formed = makeTimetableTrain("TB-1", {"B", "A"});
+	formed->formedFrom = "TA-1";
+	formed->departureNotBefore = 978.0;
+	formed->ScheduledDepartures[0] = 800.0;
+	formed->StationDepartures[0] = 979.0;
+	const RunResults plain = buildRunResults({arriving.get()}, 1.0);
+	QVERIFY(!hasFormedTrains(plain));
+	QVERIFY(buildRunSummaryCsv(plain).find("Formed from") == std::string::npos);
+	const RunResults results = buildRunResults({arriving.get(), formed.get()}, 1.0);
+	QVERIFY(hasFormedTrains(results));
+	QCOMPARE(results.trains[1].formedFromTrainId, "TA-1");
+	QVERIFY(results.trains[1].turnaroundReadySeconds.available);
+	QCOMPARE(results.trains[1].turnaroundReadySeconds.value, 978.0);
+	QCOMPARE(results.trains[1].turnaroundDelaySeconds, 178.0);
+	QVERIFY(!results.trains[0].turnaroundReadySeconds.available);
+	const std::string csv = buildRunSummaryCsv(results);
+	QVERIFY2(csv.find(",Formed from,Turnaround delay[s]\r\n") != std::string::npos, csv.c_str());
+	QVERIFY2(csv.find(",TA-1,178\r\n") != std::string::npos, csv.c_str());
 }
 
 void TestRunResults::capsTimetableRows() {

@@ -151,6 +151,9 @@ A case is a scenario, a set of services and a level. The case table is in
 | `breakdown-end-at-b-level-0` | trains `F1` and `F2` with a breakdown of `F1` from 200 s to 700 s that ends its run at its next station; `F1` stops at B at 331 s, stands there on its track until 700 s and then leaves the network, with no times at C. Its blocking times of `3-B0` and `4-B0` end when it leaves. `F2` waits at the signal at 6 km from 536 s to 701 s, calls at B from 805 s and runs on to C |
 | `breakdown-end-repeat-level-0` | `F1` repeats every 350 s, three times, with a breakdown of every occurrence from 200 s to 700 s that ends the run at the next station; `F1-1`, which runs at 200 s, stands at B until 700 s and leaves, `F1-2`, which enters at 410 s during the breakdown, ends its run at B at 809 s and leaves after its dwell, and `F1-3`, which enters at 760 s after the breakdown, calls at B and leaves it at 1360 s as timetabled |
 | `breakdown-end-before-zone-level-0` | a single-track restriction from 5-B0 to 6-B0, just past B, and a breakdown from 200 s to 1300 s that ends the run of `F1` at B; `F1` stands at B past its timetabled departure until 1300 s without asking for the restriction, so `R1`, from C from 800 s on `routeCB`, crosses it and reaches B at 1071 s |
+| `turnaround-level-0`, `-4` | trains `TA` (A to B on `routeAB`, arriving at 340 s) and `TB` (B to A on `routeBA`, leaving at 800 s), with a rolling stock connection at B and the default turnaround of 420 s; `TA` arrives at 331 s, hands over at 363 s once its dwell is over, and `TB` stands on the same sections until it leaves on time at 800 s; the test checks in every step that one train stands at B and that the sections under it stay occupied |
+| `turnaround-late-level-0` | the same trains with `TA` limited to 60 km/h, so that it arrives at 558 s, 218 s late; `TB` is ready at 978 s and leaves 178 s late, the delay less the slack of 40 s |
+| `turnaround-occurrences-level-0` | `TA` and `TB` repeat every 1100 s, twice, and the connection names occurrence 2 only; `TA-1` leaves the network at B and `TB-1` enters there on its own at 770 s, while `TA-2` hands over to `TB-2`, which leaves on time at 1900 s |
 
 Every case runs in CTest. They are listed in
 `tests/characterization/CMakeLists.txt`, in the order of the table, and each
@@ -340,6 +343,11 @@ one fact: some key words, then `name=value` fields.
   significant digits. An early arrival counts there as a delay of 0 in the
   total and in `N_StopTrains`. The average and deviation cover the delayed
   trains only.
+- `handover <from> <to>`: each rolling stock handover of the run, with its
+  state, the step of the handover, the arrival of the arriving train, the time
+  at which the train is ready to leave, the departure of the leaving train and
+  the delay passed on (`SimulationRun::handovers`). Only the `turnaround-*`
+  cases have them.
 - `signed_stats`: the same rows of `TrainTrajectories/Pos&Neg_Stats_Stations.txt`,
   where early arrivals are negative delays.
 - `delay_summary <arrival|departure> <station|network>` and `delay_input <train>`:
@@ -348,7 +356,8 @@ one fact: some key words, then `name=value` fields.
   is later only when it is strictly later). A row counts its calls by status
   and by early, on time and late, and gives sum, mean, minimum and maximum over
   the calls that have a delay; `n/a` means no call has one, never 0. Only the
-  cases `entrance-delay-f2-level-0` and `breakdown-f1-level-0` have them. A
+  cases `entrance-delay-f2-level-0`, `breakdown-f1-level-0` and `turnaround-*`
+  have them. A
   `delay-pair-<incident case>.txt` file comes from `test_characterization
   --pair <baseline case> <incident case>`, which runs both cases in one process.
   It holds the same lines for both runs, with `baseline` or `incident` after the

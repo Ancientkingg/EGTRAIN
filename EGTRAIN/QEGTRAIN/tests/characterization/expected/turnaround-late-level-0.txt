@@ -1,0 +1,85 @@
+# egtrain-characterization 1
+# case: turnaround-late-level-0
+# run: scenario=baseline services=TA,TB level=0 horizon=1500
+# known-wrong: none
+run steps=1500 trains=2
+train TA-1 active start=60 end=589
+train TA-1 sample t=60 x=0.615074 v=1.230149
+train TA-1 sample t=120 x=896.291783 v=16.666667
+train TA-1 sample t=180 x=1896.291783 v=16.666667
+train TA-1 sample t=240 x=2896.291783 v=16.666667
+train TA-1 sample t=300 x=3896.291783 v=16.666667
+train TA-1 sample t=360 x=4896.291783 v=16.666667
+train TA-1 sample t=420 x=5896.291783 v=16.666667
+train TA-1 sample t=480 x=6896.291783 v=16.666667
+train TA-1 sample t=540 x=7889.420770 v=13.726474
+train TA-1 sample t=589 x=7999.999900 v=0.000000
+train TA-1 stop t_first=558 t_last=589 x=7999.998000 dwell=31
+train TA-1 braking t=536 x=7829.625116 v=16.666667 stop_t=558
+train TB-1 active start=590 end=1253
+train TB-1 sample t=590 x=1999.999900 v=0.000000
+train TB-1 sample t=650 x=1999.999900 v=0.000000
+train TB-1 sample t=710 x=1999.999900 v=0.000000
+train TB-1 sample t=770 x=1999.999900 v=0.000000
+train TB-1 sample t=830 x=1999.999900 v=0.000000
+train TB-1 sample t=890 x=1999.999900 v=0.000000
+train TB-1 sample t=950 x=1999.999900 v=0.000000
+train TB-1 sample t=1010 x=2449.943248 v=23.360420
+train TB-1 sample t=1070 x=4311.308263 v=36.111111
+train TB-1 sample t=1130 x=6477.974930 v=36.111111
+train TB-1 sample t=1190 x=8644.641596 v=36.111111
+train TB-1 sample t=1250 x=9999.998000 v=0.197322
+train TB-1 sample t=1253 x=10000.000100 v=0.000100
+train TB-1 stop t_first=590 t_last=979 x=1999.999900 dwell=389
+aspect routeAB @0-B0@ 0:270 60:0 191:75 311:180 431:270 1062:180 1117:75 1173:0 1254:270
+aspect routeAB @1-B0@ 0:270 187:0 311:75 431:180 590:270 979:180 1062:75 1117:0 1175:270
+aspect routeAB @2-B0@ 0:270 307:0 431:75 590:270 979:75 1062:0 1119:270
+aspect routeAB @3-B0@ 0:270 427:0 590:270 979:0 1064:270
+aspect routeBA @4-B0@ 0:270 307:180 427:75 590:0 990:75 1064:180 1119:270
+aspect routeBA @3-B0@ 0:270 187:180 307:75 427:0 590:270 979:0 1064:75 1119:180 1175:270
+aspect routeBA @2-B0@ 0:270 60:180 187:75 307:0 431:270 1062:0 1119:75 1175:180 1254:270
+aspect routeBA @1-B0@ 0:270 60:75 187:0 311:270 1117:0 1175:75 1254:270
+aspect routeBA @0-B0@ 0:270 60:0 191:270 1173:0 1254:270
+result TA-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result TA-1 B planned_arr=340.000000 planned_dep=n/a sim_arr=558.000000 sim_dep=n/a arr_delay=218.000000 dep_delay=n/a
+result TB-1 B planned_arr=n/a planned_dep=800.000000 sim_arr=590.000000 sim_dep=978.000000 arr_delay=n/a dep_delay=178.000000
+result TB-1 A planned_arr=1100.000000 planned_dep=n/a sim_arr=1251.000000 sim_dep=1252.000000 arr_delay=151.000000 dep_delay=n/a
+run_result TA-1 start=60.000000 end=589.000000 travel=529.000000
+run_result TB-1 start=590.000000 end=1253.000000 travel=663.000000
+network start=60.000000 end=1253.000000 travel=1193.000000
+train TA-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime TA-1 n=4 complete=4
+blocktime TA-1 @0-B0@ level=-99999999 complete=1 start_occ=59.000000 end_occ=193.000000 start_run=59.000000 end_run=186.000000 end_clear=190.000000
+blocktime TA-1 @1-B0@ level=-99999999 complete=1 start_occ=53.500000 end_occ=313.000000 start_run=186.000000 end_run=306.000000 end_clear=310.000000
+blocktime TA-1 @2-B0@ level=-99999999 complete=1 start_occ=180.500000 end_occ=433.000000 start_run=306.000000 end_run=426.000000 end_clear=430.000000
+blocktime TA-1 @3-B0@ level=-99999999 complete=1 start_occ=300.500000 end_occ=592.000000 start_run=426.000000 end_run=589.000000 end_clear=589.000000
+train TB-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime TB-1 n=5 complete=5
+blocktime TB-1 @4-B0@ level=-99999999 complete=1 start_occ=590.000000 end_occ=992.000000 start_run=590.000000 end_run=978.000000 end_clear=989.000000
+blocktime TB-1 @3-B0@ level=-99999999 complete=1 start_occ=584.500000 end_occ=1066.000000 start_run=978.000000 end_run=1061.000000 end_clear=1063.000000
+blocktime TB-1 @2-B0@ level=-99999999 complete=1 start_occ=972.500000 end_occ=1121.000000 start_run=1061.000000 end_run=1116.000000 end_clear=1118.000000
+blocktime TB-1 @1-B0@ level=-99999999 complete=1 start_occ=1055.500000 end_occ=1177.000000 start_run=1116.000000 end_run=1172.000000 end_clear=1174.000000
+blocktime TB-1 @0-B0@ level=-99999999 complete=1 start_occ=1110.500000 end_occ=1255.000000 start_run=1172.000000 end_run=1252.000000 end_clear=1252.000000
+delay_summary arrival A calls=2 available=1 no_plan=0 not_reached=0 no_plan_not_reached=1 early=0 on_time=0 late=1 sum=151.000000 mean=151.000000 min=151.000000 max=151.000000 later_0=1 later_60=1 later_180=0 later_300=0 of=1 pct_0=100.000000 pct_60=100.000000 pct_180=0.000000 pct_300=0.000000
+delay_summary arrival B calls=2 available=1 no_plan=1 not_reached=0 no_plan_not_reached=0 early=0 on_time=0 late=1 sum=218.000000 mean=218.000000 min=218.000000 max=218.000000 later_0=1 later_60=1 later_180=1 later_300=0 of=1 pct_0=100.000000 pct_60=100.000000 pct_180=100.000000 pct_300=0.000000
+delay_summary arrival network calls=4 available=2 no_plan=1 not_reached=0 no_plan_not_reached=1 early=0 on_time=0 late=2 sum=369.000000 mean=184.500000 min=151.000000 max=218.000000 later_0=2 later_60=2 later_180=1 later_300=0 of=2 pct_0=100.000000 pct_60=100.000000 pct_180=50.000000 pct_300=0.000000
+delay_summary departure A calls=2 available=0 no_plan=1 not_reached=1 no_plan_not_reached=0 early=0 on_time=0 late=0 sum=n/a mean=n/a min=n/a max=n/a later_0=0 later_60=0 later_180=0 later_300=0 of=0 pct_0=n/a pct_60=n/a pct_180=n/a pct_300=n/a
+delay_summary departure B calls=2 available=1 no_plan=0 not_reached=0 no_plan_not_reached=1 early=0 on_time=0 late=1 sum=178.000000 mean=178.000000 min=178.000000 max=178.000000 later_0=1 later_60=1 later_180=0 later_300=0 of=1 pct_0=100.000000 pct_60=100.000000 pct_180=0.000000 pct_300=0.000000
+delay_summary departure network calls=4 available=1 no_plan=1 not_reached=1 no_plan_not_reached=1 early=0 on_time=0 late=1 sum=178.000000 mean=178.000000 min=178.000000 max=178.000000 later_0=1 later_60=1 later_180=0 later_300=0 of=1 pct_0=100.000000 pct_60=100.000000 pct_180=0.000000 pct_300=0.000000
+delay_input TA-1 entrance_delay=0.000000 station=-
+delay_input TB-1 entrance_delay=0.000000 station=-
+handover TA-1 TB-1 state=done t=590 arrival=558.000000 ready=978.000000 departure=979.000000 passed_on=178.000000
+stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats B Av_Delay=218.000000 Std_Delay=0.000000 Total_Delay=218.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=218.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=100.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=1.000000
+stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+stats TOTALS Av_Delay=218.000000 Std_Delay=0.000000 Total_Delay=218.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=218.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=100.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=184.500000 Std_Delay=47.376200 Total_Delay=369.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=369.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=50.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=2.000000
+signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats B Av_Delay=218.000000 Std_Delay=0.000000 Total_Delay=218.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=218.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=100.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=1.000000
+signed_stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+signed_stats TOTALS Av_Delay=218.000000 Std_Delay=0.000000 Total_Delay=218.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=218.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=100.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=184.500000 Std_Delay=47.376200 Total_Delay=369.000000 Max_Tot_Delay=218.000000 Cum_Cons_Delay=369.000000 Max_Cons_Delay=218.000000 Perc_Delayed=100.000000 Perc_Delayed_3min=50.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=2.000000
