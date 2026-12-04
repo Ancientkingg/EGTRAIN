@@ -832,15 +832,21 @@ public:
 	/// The route position (m) where a train at speed V1 (m/s) has to start full braking to reach V2 (m/s) 0.002 m before X0 (m).
 	/// X0 when V1 is not above V2, a position before the route when braking has to start there, and -1 when no position is found.
 	/// Linear interpolation of inverse X/V samples is not a solution of the nonlinear forward flow.
-	/// When that result is -1 or not below cutoff (m), a position not below cutoff can come back instead. For V2 = 0, where the
-	/// gradient changes the step-wise run is not monotonic in its start, so the result is the last position found from which full
-	/// braking ends no further than 0.002 m before X0, at most one step of the curve early.
+	/// When that result is -1 or not below cutoff (m), a position not below cutoff can come back instead. Where the gradient
+	/// changes the step-wise run is not monotonic in its start. For V2 = 0 the result there is the last position found from which
+	/// full braking stops no further than 0.002 m before X0, also for a target at the end of the route, at most one step of the
+	/// curve early. A result not below cutoff is one from which full braking meets V2 in time.
 	/// Within a step the result can come from stepCache. Virtual so that a test can make the lookup fail.
 	virtual double BrakDist_Block(double V1, double V2, double X0, Section* BS, int Blocks,
 		double cutoff = std::numeric_limits<double>::infinity());
 
 	/// BrakDist_Block without stepCache.
 	double uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS, int Blocks, double cutoff);
+	/// For V2 > 0 (m/s), the braking point of uncachedBrakDistBlock between head and nextHead (m), the positions of step and of
+	/// step - 1 of the curve back from anchor (m): the first position from which step - 1 steps of full braking from V1 (m/s) and a
+	/// last step at no more than V2 end at anchor. -1 when there is none in that interval, as where the gradient changes there.
+	double refinedPositiveBrakingStart(double V1, double V2, double anchor, double head, double nextHead, int step, Section* BS, int Blocks,
+		const BrakingArcCursor& fromHead);
 
 	/// The results that the train reuses within the steps of a run.
 	mutable TrainStepCache stepCache;
@@ -894,11 +900,24 @@ public:
 	/// authority tail; NaN when there is none on them. That front lies the safety margin ahead of the head of the train.
 	double reportedFrontOnRoute(const MovementAuthority& tail, const Section* BS, int Blocks) const;
 
-	/// The route position (m) of the head of leader, the train that reports the tail authority tail at reported (m), the route
-	/// position of tail: reported plus the safety margin and the length of leader. A tail within the margin of the start of its
-	/// section is reported at that start, up to the margin ahead of where it is. For a leader that brakes the head is therefore no
-	/// further than its front authority on a section of BS, less the margin, so that the point where it stops is not put too far.
-	double leaderHeadOnRoute(const MovementAuthority& tail, double reported, const Train& leader, const Section* BS, int Blocks) const;
+	/// The route position (m) of the head of leader, the train that reports the tail authority tail on section, a section of BS: the
+	/// reported position plus the safety margin and the length of leader. A tail within the margin of the start of its section is
+	/// reported at that start, up to the margin ahead of where it is. For a leader that brakes and reports its tail there, the head is
+	/// therefore its front authority on a section of BS less the margin, within the bounds that such a tail leaves: from the start
+	/// plus the length of leader up to the position from the tail. A front held back at a single-track zone lies closer to the head,
+	/// so that the head then lies no further than where it is.
+	double leaderHeadOnRoute(const MovementAuthority& tail, const Section& section, const Train& leader, const Section* BS, int Blocks) const;
+
+	/// The front authority (m) that leader, which reports the tail authority tail at reported (m, a route position of this train),
+	/// reports on its own route (reportedFrontOnRoute), as a route position of this train by the offset of the section of tail
+	/// between the two routes, also where the front lies on track that this train does not run over; NaN when there is none.
+	double leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const;
+
+	/// How far (m) leader, which reports the tail authority tail at reported (m, a route position of this train) and runs at speed
+	/// (m/s), runs when it brakes in full from its head on its own route (leaderHeadOnRoute), where it may leave the route of this
+	/// train; NaN when that run leaves its route or the section of tail is not on it. head is then the route position (m) of that
+	/// head on the route of this train, by the offset of the section of tail between the two routes.
+	double leaderBrakingRun(const MovementAuthority& tail, double reported, Train& leader, double speed, double& head) const;
 
 	/// An end of authority as a braking target: where the train has to meet which speed.
 	struct AuthorityTarget {
@@ -924,14 +943,15 @@ public:
 	/// extraSafetyMargin further back at speed, the speed of the train at the start of the step (m/s), or at the speed of the leader
 	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority, insideMargin,
 	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
-	/// margin back while that is ahead of S. When the tail authority is not ahead of S either but the tail of the train ahead is, and its
-	/// front authority (reportedFrontOnRoute) lies ahead of S, the target is that tail, insideMargin. With the relative braking margin the point where the leader would stop lies its own
+	/// margin back while that is ahead of S. When the tail authority is not ahead of S either, the train ahead is still ahead (leaderTailAhead)
+	/// and its front authority on its own route (leaderFrontOnRoute) less the margin and its length lies ahead of S, the target is that tail,
+	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With the relative braking margin the point where the leader would stop lies its own
 	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
 	/// towards it where that comes first. With the other margins a leader that brakes harder than this train stops where its own
 	/// braking curve from its speed ends, or where its full braking from its head ends, when that comes before the end of the curve
 	/// of this train; this train keeps its braking distance to that point at every speed. With every margin and brake the point where
 	/// the train ahead would stop lies no further than where the run of its full braking from its head (leaderHeadOnRoute) over the
-	/// track ahead ends, less the minimum margin and the time gap or the delay, where that is more than 2 mm earlier (the distance
+	/// track ahead ends, on its own route (leaderBrakingRun), less the minimum margin and the time gap or the delay, where that is more than 2 mm earlier (the distance
 	/// by which a braking curve ends short of its target), as on an uphill stretch after a downhill one. A leader that runs on into a
 	/// fixed-block section that this train has to brake for now (fixedBlockBorder) makes the start of that section a stop target,
 	/// and the train may not couple to it. An end of a train in the same direction that is not its tail ahead of S sets no target.

@@ -19,6 +19,9 @@ namespace {
 
 // A braking curve ends this far (m) before its target, so that a train that brakes along it stays short of the target.
 constexpr double kBrakingCurveEndMarginM = 0.002;
+/// How close (m) a reported tail has to lie to the start of its section to count as reported at that start: a tail within the
+/// safety margin of that start is reported there, and the route position of a report can differ from it by rounding.
+constexpr double kSnappedTailToleranceM = 1e-6;
 
 // True when the two values have the same bits, so that 0.0 and -0.0 differ and a NaN matches itself.
 bool sameBits(double a, double b) {
@@ -561,7 +564,9 @@ double Train::BrakDist_Block(double V1, double V2, double X0, Section* BS, int B
 double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS, int Blocks, double cutoff) {
 	if (V1 <= V2)
 		return X0;
-	double nextHead = X0 - kBrakingCurveEndMarginM, nextSpeed = V2;
+	const double anchor = X0 - kBrakingCurveEndMarginM;
+	const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(anchor));
+	double nextHead = anchor, nextSpeed = V2;
 	BackwardBrakingArcCursor cursor;
 	for (int step = 1; step < 2000; ++step) {
 		double head, speed;
@@ -571,48 +576,24 @@ double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS
 			return -1;
 		}
 		if (speed >= V1) {
-			if (head >= cutoff)
-				return head; // The refined point is -1 or lies in [head, nextHead].
 			// Every arc lookup of the search below is at head or beyond, so each starts from a copy of a cursor at the arc of head.
 			BrakingArcCursor fromHead;
 			fromHead.find(head, BS, Blocks);
-			if (V2 > 0) {
-				const double anchor = X0 - kBrakingCurveEndMarginM;
-				double low = head, high = nextHead, end, endSpeed, upper;
-				if (!predictBrakingPrefix(low, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)
-					|| !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead) || upper > anchor) return -1;
-				const bool completeUpper = predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
-				if (!completeUpper || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
-					if (!(end > anchor)) return -1;
-					upper = end;
-				}
-				if (upper < anchor) return -1;
-				for (int iteration = 0; iteration < 64; ++iteration) {
-					const double middle = low + (high - low) / 2;
-					if (middle == low || middle == high) break;
-					const bool complete = predictBrakingPrefix(middle, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
-					if (!complete || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
-						if (!(end > anchor)) return -1;
-						upper = end;
-					}
-					if (upper < anchor) low = middle;
-					else high = middle;
-				}
-				if (!predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)) return -1;
-				double terminal;
-				if (!constructBrakingTerminal(end, endSpeed, anchor, V2, BS, Blocks, terminal, &fromHead)) return -1;
-				return high;
-			}
-			double low = head, high = nextHead, end;
-			const double anchor = X0 - kBrakingCurveEndMarginM;
-			const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(anchor));
-			if (!predictBraking(low, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead))
-				return -1;
 			// Each braking step takes the gradient of the arc where it starts. Where the gradient changes, a run that starts
 			// earlier or slower can therefore end further on than one that starts later or faster, by metres on a steep stretch.
-			// A run from head that ends beyond the anchor puts the braking point a step further back, and a run from nextHead that
-			// ends short of it makes nextHead a braking point. Neither is a reason to give up the target.
-			if (end <= anchor + roundoff) {
+			// Full braking from head that meets V2 only beyond the anchor, also by leaving the route there, puts the braking point a
+			// step further back. Full braking from nextHead that meets V2 short of it makes nextHead a braking point.
+			double end;
+			const bool completeLow = predictBraking(head, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
+			const bool lowMeets = completeLow && end <= anchor + roundoff;
+			if (!completeLow && !(end > anchor))
+				return -1;
+			if (lowMeets && head >= cutoff)
+				return head; // The refined point lies in [head, nextHead].
+			if (V2 > 0)
+				return refinedPositiveBrakingStart(V1, V2, anchor, head, nextHead, step, BS, Blocks, fromHead);
+			if (lowMeets) {
+				double low = head, high = nextHead;
 				const bool completeUpper = predictBraking(high, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
 				if (completeUpper && end < anchor - roundoff)
 					return high;
@@ -636,6 +617,34 @@ double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS
 		nextSpeed = speed;
 	}
 	return -1;
+}
+
+double Train::refinedPositiveBrakingStart(double V1, double V2, double anchor, double head, double nextHead, int step, Section* BS, int Blocks,
+	const BrakingArcCursor& fromHead) {
+	double low = head, high = nextHead, end, endSpeed, upper;
+	if (!predictBrakingPrefix(low, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)
+		|| !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead) || upper > anchor) return -1;
+	const bool completeUpper = predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
+	if (!completeUpper || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
+		if (!(end > anchor)) return -1;
+		upper = end;
+	}
+	if (upper < anchor) return -1;
+	for (int iteration = 0; iteration < 64; ++iteration) {
+		const double middle = low + (high - low) / 2;
+		if (middle == low || middle == high) break;
+		const bool complete = predictBrakingPrefix(middle, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
+		if (!complete || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
+			if (!(end > anchor)) return -1;
+			upper = end;
+		}
+		if (upper < anchor) low = middle;
+		else high = middle;
+	}
+	if (!predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)) return -1;
+	double terminal;
+	if (!constructBrakingTerminal(end, endSpeed, anchor, V2, BS, Blocks, terminal, &fromHead)) return -1;
+	return high;
 }
 
 bool Train::needsSingleTrackReservation(double head, double speed, double entry, Section* sections, int count) {
@@ -812,13 +821,42 @@ double Train::reportedFrontOnRoute(const MovementAuthority& tail, const Section*
 	return position;
 }
 
-double Train::leaderHeadOnRoute(const MovementAuthority& tail, double reported, const Train& leader, const Section* BS, int Blocks) const {
+double Train::leaderHeadOnRoute(const MovementAuthority& tail, const Section& section, const Train& leader, const Section* BS, int Blocks) const {
 	const double margin = run_->settings.endOfAuthorityMarginM;
+	const double reported = authorityRoutePosition(tail, section);
 	const double head = reported + margin + leader.train_length;
-	if (tail.TrainInfo.Acceleration >= 0)
+	// Only a tail reported at the start of its section can lie further on; its head then lies from there up to the margin back.
+	if (tail.TrainInfo.Acceleration >= 0 || std::fabs(reported - section.start_node.X * 1000) > kSnappedTailToleranceM)
 		return head;
 	const double front = reportedFrontOnRoute(tail, BS, Blocks);
-	return std::isnan(front) ? head : std::min(head, front - margin);
+	return std::isnan(front) ? head : std::clamp(front - margin, reported + leader.train_length, head);
+}
+
+double Train::leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const {
+	Route& route = run_->infra.routes[leader.indexOfRoute];
+	Section* const own = route.sequence_of_block_sections.data();
+	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
+	for (int index = 0; index < count; ++index)
+		if (own[index].ID == tail.BSID)
+			return reportedFrontOnRoute(tail, own, count) + (reported - authorityRoutePosition(tail, own[index]));
+	return std::numeric_limits<double>::quiet_NaN();
+}
+
+double Train::leaderBrakingRun(const MovementAuthority& tail, double reported, Train& leader, double speed, double& head) const {
+	Route& route = run_->infra.routes[leader.indexOfRoute];
+	Section* const own = route.sequence_of_block_sections.data();
+	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
+	for (int index = 0; index < count; ++index) {
+		if (own[index].ID != tail.BSID)
+			continue;
+		const double ownHead = leaderHeadOnRoute(tail, own[index], leader, own, count);
+		double stopsAt = 0;
+		if (!leader.predictBraking(ownHead, speed, 0, own, count, stopsAt))
+			break;
+		head = ownHead + (reported - authorityRoutePosition(tail, own[index]));
+		return std::max(stopsAt - ownHead, 0.0);
+	}
+	return std::numeric_limits<double>::quiet_NaN();
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
@@ -860,14 +898,21 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 				target.insideMargin = true;
 				return target;
 			}
-		} else if (leaderTailAhead(target.position, S) && reportedFrontOnRoute(authority, BS, Blocks) > S) {
+		} else if (!(coupled && level == levelValue(SignallingLevel::VirtualCoupling) && authority.TrainInfo.Acceleration >= 0
+					   && authority.TrainInfo.TrainSpeed > 0)
+			&& leaderTailAhead(target.position, S)) {
 			// The head has run past the end with the minimum margin, as when the braking curve came a step late or the point where
-			// the train ahead would stop was put too far; the front that train reports lies ahead. No other target stops it there, and at level 4 the train would run
-			// on behind the train ahead at its speed: it brakes now towards the tail of that train.
-			target.position += run_->settings.endOfAuthorityMarginM;
-			target.speed = 0;
-			target.insideMargin = true;
-			return target;
+			// the train ahead would stop was put too far. No other target stops it there, and at level 4 the train would run on behind
+			// the train ahead at its speed. Where the front that train reports on its route, less the margin and its length, shows
+			// that its tail is still ahead of the head, this train brakes now towards that tail. A coupled train behind a leader that
+			// runs and does not brake keeps following it.
+			const Train* const ahead = trainNamedIn(*run_, authority.TrainInfo.trainDescription);
+			if (ahead && leaderFrontOnRoute(authority, reported, *ahead) - run_->settings.endOfAuthorityMarginM - ahead->train_length > S) {
+				target.position += run_->settings.endOfAuthorityMarginM;
+				target.speed = 0;
+				target.insideMargin = true;
+				return target;
+			}
 		}
 	}
 
@@ -939,16 +984,12 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
 					double leaderTravel = (projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart;
 					// The curve that ends at the end runs over the track behind the leader, but the leader brakes on the track ahead of
-					// its head. The run of the leader's full braking from its head gives how far it really runs; NaN when that run
-					// leaves the arcs of this train.
+					// its head, on its own route. The run of the leader's full braking from its head there gives how far it really runs;
+					// NaN when that run leaves its route.
 					double leaderRun = std::numeric_limits<double>::quiet_NaN();
 					double leaderHead = 0;
-					if (leaderTrain && LeaderBrakingStart >= 0 && leaderSpeed > 0) {
-						leaderHead = leaderHeadOnRoute(authority, reported, *leaderTrain, BS, Blocks);
-						double leaderStop = 0;
-						if (leaderTrain->predictBraking(leaderHead, leaderSpeed, 0, BS, Blocks, leaderStop))
-							leaderRun = std::max(leaderStop - leaderHead, 0.0);
-					}
+					if (leaderTrain && LeaderBrakingStart >= 0 && leaderSpeed > 0)
+						leaderRun = leaderBrakingRun(authority, reported, *leaderTrain, leaderSpeed, leaderHead);
 					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
 					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
 					// takes into account. Without a braking distance of the leader it may stop at once.
