@@ -237,6 +237,9 @@ struct CaseSpec {
 	// The blocks of the restriction: start, end, protected start and protected end. The default is 1-B0 to 4-B0,
 	// protected by 0-B0 and 5-B0.
 	std::vector<std::string> restriction = {"1-B0", "4-B0", "0-B0", "5-B0"};
+	/// Nonempty selects the services that may couple. These two-train cases check every step and notice when only one is selected,
+	/// and require F2 to follow F1 when both are selected.
+	std::vector<std::string> virtualCouplingServices;
 	// The restriction lies over a stub track, which a train enters and leaves at one end. The case adds the routes
 	// routeStubIn and routeStubOut and the services U1 (runs into the stub) and D1 (runs out of it) to the scene, due
 	// at these times in seconds. Each route lies inside the stub.
@@ -287,6 +290,8 @@ struct CaseSpec {
 	// The border has to lie on a section edge.
 	double borderKm = kNoBorder;
 	int secondLevel = kNoSignallingArea;
+	/// Applied by prepareScene to the run, leaving the levels of the scene unchanged.
+	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
 	std::string passengers = "";
 	bool paxGui = false;
 	int capacity = 0;
@@ -610,6 +615,28 @@ std::vector<CaseSpec> buildCaseTable() {
 			disrupted.couplingLines = true;
 			cases.push_back(disrupted);
 		}
+	// F2 catches F1 without a stop at B. Both services must be selected before either train may couple, including after an
+	// override or a transition from level 3 into level 4.
+	for (const char* const selectionName : {"leader-only", "follower-only", "both"}) {
+		const std::string selection = selectionName;
+		for (const char* const signallingName : {"level-4", "override-3to4", "border-3-4"}) {
+			const std::string signalling = signallingName;
+			CaseSpec spec{"vc-services-" + selection + "-" + signalling, "baseline", {"F1", "F2"}, signalling == "level-4" ? 4 : 3, ""};
+			spec.leaderKmh = 72.0;
+			spec.passB = true;
+			spec.couplingLines = true;
+			spec.virtualCouplingServices = selection == "leader-only" ? std::vector<std::string>{"F1"}
+				: selection == "follower-only"						  ? std::vector<std::string>{"F2"}
+																	  : std::vector<std::string>{"F1", "F2"};
+			if (signalling == "override-3to4")
+				spec.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+			if (signalling == "border-3-4") {
+				spec.borderKm = kBorderKm;
+				spec.secondLevel = 4;
+			}
+			cases.push_back(spec);
+		}
+	}
 	// F1 runs at 72 km/h and calls at B, where F2 does not call: F2 couples to F1 before B and is decoupled when F1 stops there.
 	// In the second case a measure cancels F1 from B at 420 s, so that it leaves the network at B and F2 runs on alone to C.
 	for (const char* name : {"vc-service-dwell-level-4", "vc-end-at-b-level-4"}) {
@@ -1442,7 +1469,8 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				}
 			}
 	}
-	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
+	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || !spec.virtualCouplingServices.empty()
+			|| spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
 			|| spec.opposingBranch
 			|| (spec.runningConflict && !spec.runningThrough))
 		&& !waived)
@@ -2575,6 +2603,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addPassengerSet(loaded.scene, spec.passengers);
 	loaded.scene.settings.passengerTransferPenaltySeconds = spec.transferPenaltySeconds;
 	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
+	if (!spec.virtualCouplingServices.empty())
+		loaded.scene.settings.virtualCouplingServices = spec.virtualCouplingServices;
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
@@ -2598,6 +2628,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	initial_variables.exportDetailedTrajectories = !keptOutputDir.empty();
 	initial_variables.OutputMainFolder = outputDir;
 	initial_variables.InputMainFolder.clear();
+	initial_variables.signallingLevelOverride = spec.signallingLevelOverride;
 
 	CoutSilencer silencer;
 	const std::vector<SceneDiagnostic> diagnostics =
@@ -2643,6 +2674,11 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	StepRecorder recorder(routesInUse, boundarySteps, spec.passengers.empty() ? nullptr : &passengers);
 	bool coupledBeforeDwell = false, observedServiceDwell = false, observedLeaderExit = false;
 	int followsDwellingAt = -1, followsExitedAt = -1;
+	const bool bothServicesSelected = std::all_of(spec.services.begin(), spec.services.end(), [&](const std::string& service) {
+		return std::find(spec.virtualCouplingServices.begin(), spec.virtualCouplingServices.end(), service) != spec.virtualCouplingServices.end();
+	});
+	bool selectedPairCoupled = false;
+	std::string ineligibleCoupling;
 	std::string misplacedSwitchLock;
 	int reservationStep = -1;
 	bool movingTie = false;
@@ -2650,6 +2686,16 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	std::vector<double> approachSpeeds;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
+		if (!spec.virtualCouplingServices.empty())
+			for (int i = 0; i < simulation.run().numTrains; ++i) {
+				const Train& train = simulation.run().trains[i];
+				if (!bothServicesSelected && ineligibleCoupling.empty()
+					&& (train.IsTrainCoupling || train.IsTrainInFollowingMode || train.IsInUnintentionalDecoupling))
+					ineligibleCoupling = train.trainDescription + " enters virtual coupling with an unselected service at t="
+						+ std::to_string(recorder.callbacks() - 1);
+				selectedPairCoupled = selectedPairCoupled || (train.trainDescription == "F2-1" && train.IsTrainInFollowingMode
+					&& train.LeadingTrainInFollowingMode == "F1-1");
+			}
 		// A train that runs over the diverging switch locks it at the switch, on both blocks.
 		if (spec.split || spec.merge || spec.opposingSwitch || spec.opposingBranch)
 			for (const MovementAuthority& authority : simulation.run().etcsMa)
@@ -2961,6 +3007,17 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 
 	if (checkInvariants) {
 		outcome.invariantFailures = findInvariantViolations(spec, tracks, separations, rows);
+		if (!spec.virtualCouplingServices.empty()) {
+			if (!ineligibleCoupling.empty())
+				outcome.invariantFailures.push_back(ineligibleCoupling);
+			const SimulationRun& run = simulation.run();
+			if (!bothServicesSelected && (!run.vcMsgTimestep.empty() || !run.vcMsgTrain.empty() || !run.vcMsgText.empty()))
+				outcome.invariantFailures.push_back("an ineligible pair produces virtual coupling notices");
+			if (bothServicesSelected && !selectedPairCoupled)
+				outcome.invariantFailures.push_back("selected F2 does not follow selected F1");
+			if (bothServicesSelected && std::find(run.vcMsgText.begin(), run.vcMsgText.end(), "Virtually coupled") == run.vcMsgText.end())
+				outcome.invariantFailures.push_back("the selected pair produces no Virtually coupled notice");
+		}
 		if (!misplacedSwitchLock.empty())
 			outcome.invariantFailures.push_back(misplacedSwitchLock);
 		if (spec.serviceLifecycle) {
@@ -3030,6 +3087,9 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ describeRestriction(spec)
 		+ (spec.borderKm == kNoBorder ? std::string()
 									  : " border_km=" + formatReal(spec.borderKm) + " level_after=" + std::to_string(spec.secondLevel))
+		+ (spec.virtualCouplingServices.empty() ? std::string() : " virtual_coupling_services=" + joinSet(spec.virtualCouplingServices))
+		+ (spec.signallingLevelOverride == SignallingLevelOverride::None ? std::string()
+																		 : " signalling_level_override=" + std::string(signallingLevelOverrideName(spec.signallingLevelOverride)))
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
 		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
 		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))

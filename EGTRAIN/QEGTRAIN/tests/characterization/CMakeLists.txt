@@ -187,6 +187,15 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-breakdown-slow-level-4
 	vc-signal-failure-level-3
 	vc-signal-failure-level-4
+	vc-services-leader-only-level-4
+	vc-services-leader-only-override-3to4
+	vc-services-leader-only-border-3-4
+	vc-services-follower-only-level-4
+	vc-services-follower-only-override-3to4
+	vc-services-follower-only-border-3-4
+	vc-services-both-level-4
+	vc-services-both-override-3to4
+	vc-services-both-border-3-4
 	vc-service-dwell-level-4
 	vc-end-at-b-level-4
 	opposing-entry-level-3

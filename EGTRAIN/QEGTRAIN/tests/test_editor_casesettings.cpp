@@ -19,6 +19,7 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QScopeGuard>
 #include <QSpinBox>
 #include <QString>
 #include <QStringList>
@@ -145,6 +146,8 @@ private slots:
 	void savesUneditedDwellModelUnchanged();
 	/// The next run takes an edited dwell coefficient from the document, without a save.
 	void runUsesEditedDwellModel();
+	/// Runs unsaved checkbox edits and Undo through the first coupling, checking both participants.
+	void runUsesEditedCouplingServices();
 };
 
 // The dwell model fields of `panel`: the eight coefficients and the two shares.
@@ -785,6 +788,89 @@ void TestCaseSettingsPanel::runUsesEditedDwellModel() {
 	QCOMPARE_EQ(settings.passengerDwellCoefficients[1], kDefaultPassengerDwellCoefficients[1]);
 	QCOMPARE_EQ(settings.passengerPlatformCrowdingThreshold, 0.4);
 	QCOMPARE(settings.passengerCarBoardingThreshold, kDefaultPassengerCarBoardingThreshold);
+}
+
+void TestCaseSettingsPanel::runUsesEditedCouplingServices() {
+	SceneLoadResult loaded = loadScene(std::string(EGTRAIN_SCENES_DIR) + "/Assignment_Gvc_Gdg_Ut");
+	QVERIFY(!hasErrors(loaded.diagnostics));
+	for (SceneSignallingArea& area : loaded.scene.signallingAreas)
+		area.level = 4;
+	loaded.scene.settings.hasDuration = true;
+	loaded.scene.settings.durationSeconds = 3600.0;
+	loaded.scene.settings.virtualCouplingServices.clear();
+	CaseFixture f(loaded.scene);
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QListWidget* const list = f.panel.couplingServiceList();
+	const auto leaderItems = list->findItems("IC1723", Qt::MatchExactly);
+	const auto followerItems = list->findItems("S19825", Qt::MatchExactly);
+	QCOMPARE(leaderItems.size(), 1);
+	QCOMPARE(followerItems.size(), 1);
+
+	QTemporaryDir output;
+	QVERIFY(output.isValid());
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	initial_variables.InputMainFolder.clear();
+	initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+	std::ostringstream sink;
+	std::streambuf* const saved = std::cout.rdbuf(sink.rdbuf());
+	const auto cleanup = qScopeGuard([&] {
+		std::cout.rdbuf(saved);
+		simulation.setSnapshotsEnabled(false);
+		initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+	});
+	const auto run = [&](bool mayCouple, bool overrideLevel3 = false) {
+		f.panel.commitPendingEditors();
+		const QStringList services = mayCouple ? QStringList{"IC1723", "S19825"} : QStringList{"IC1723"};
+		QCOMPARE(checkedServices(list), services);
+		QVERIFY(f.document.isDirty());
+		SceneModel scene = f.document.model();
+		if (overrideLevel3) {
+			for (SceneSignallingArea& area : scene.signallingAreas)
+				area.level = 3;
+		}
+		initial_variables.signallingLevelOverride = overrideLevel3 ? SignallingLevelOverride::Level3To4 : SignallingLevelOverride::None;
+		const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(scene);
+		QVERIFY(!hasErrors(diagnostics));
+		QVERIFY(simulation.run().settings.virtualCouplingServices == scene.settings.virtualCouplingServices);
+		QString invalidCoupling;
+		int steps = 0;
+		simulation.setSnapshotsEnabled(true);
+		const auto connection = QObject::connect(&simulation, &DispatchController::snapshotAvailable, &f.panel, [&] {
+			const auto snapshot = simulation.takeSimulationSnapshot();
+			if (!snapshot)
+				return;
+			if (snapshot->timestep != steps)
+				invalidCoupling = "a simulation step was not checked";
+			++steps;
+			for (const Train& train : simulation.run().trains) {
+				if (!train.IsTrainCoupling && !train.IsTrainInFollowingMode && !train.IsInUnintentionalDecoupling)
+					continue;
+				const std::string& leaderId = train.IsTrainInFollowingMode ? train.LeadingTrainInFollowingMode : train.Predicted_MA_To_CoupleAt.TrainInfo.trainDescription;
+				const Train* const leader = simulation.run().trainNamed(leaderId);
+				if (!mayCouple || !leader || train.serviceId != "S19825" || leader->serviceId != "IC1723")
+					invalidCoupling = QString::fromStdString(train.trainDescription + " follows " + leaderId);
+			}
+		});
+		simulation.runSimulation();
+		QObject::disconnect(connection);
+		QCOMPARE(steps, 3600);
+		QVERIFY2(invalidCoupling.isEmpty(), qPrintable(invalidCoupling));
+		const auto& notices = simulation.run().vcMsgText;
+		const auto coupled = std::count(notices.begin(), notices.end(), "Virtually coupled");
+		QCOMPARE(coupled > 0, mayCouple);
+	};
+
+	leaderItems.front()->setCheckState(Qt::Checked);
+	run(false);
+	followerItems.front()->setCheckState(Qt::Checked);
+	run(true);
+	QVERIFY(history.undo());
+	run(false);
+	list->findItems("S19825", Qt::MatchExactly).front()->setCheckState(Qt::Checked);
+	run(true, true);
 }
 
 void TestCaseSettingsPanel::namesFields() {
