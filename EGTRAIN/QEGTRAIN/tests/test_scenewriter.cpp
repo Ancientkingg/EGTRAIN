@@ -739,6 +739,7 @@ private slots:
 	void writesMeasuresWithSchemaTwo();
 	void writesBreakdownEndAtStationWithSchemaTwo();
 	void writesStationMinimumDwellWithSchemaThree();
+	void writesRollingStockConnectionsWithSchemaThree();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1477,6 +1478,66 @@ void TestSceneWriter::writesBreakdownEndAtStationWithSchemaTwo() {
 	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the case saves without an end at a station");
 	QVERIFY(readJsonFile(second.path / "scene.json")["schema_version"] == 1);
 	QVERIFY(!readJsonFile(second.path / "scenarios.json")["scenarios"][1]["incidents"][0].contains("end_at_station"));
+}
+
+// A case with rolling stock connections is written as schema 3, which releases that read only schema 1 or 2 refuse, and reads back.
+// Without connections the key is gone and the case is schema 2 with measures and schema 1 without, as before. The default turnaround
+// is written only when it differs from 420 s and does not raise the schema.
+void TestSceneWriter::writesRollingStockConnectionsWithSchemaThree() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	SceneService back = source.services[0];
+	back.id = "service-2";
+	std::reverse(back.stops.begin(), back.stops.end());
+	source.services.push_back(back);
+	source.settings.defaultTurnaroundSeconds = 480;
+	SceneRollingStockConnection turn{"turn-1", "service-1", "service-2", "station-2"};
+	turn.hasMinTurnaround = true;
+	turn.minTurnaroundSeconds = 300;
+	turn.occurrences = {1, 3};
+	turn.occurrenceOffset = 1;
+	source.rollingStockConnections = {turn, {"turn-2", "service-2", "service-1", "station-1"}};
+	QVERIFY2(saveScene(source, temp.path.string()).success(), "a case with connections saves");
+	const json scene = readJsonFile(temp.path / "scene.json");
+	QVERIFY(scene["schema_version"] == 3);
+	QVERIFY(scene["simulation_settings"]["default_turnaround_seconds"] == 480);
+	const json connections = readJsonFile(temp.path / "services.json")["rolling_stock_connections"];
+	QCOMPARE(connections.size(), std::size_t(2));
+	QVERIFY2(connections[0] == json({{"id", "turn-1"}, {"from_service", "service-1"}, {"to_service", "service-2"}, {"station", "station-2"}, {"min_turnaround_seconds", 300}, {"occurrences", {1, 3}}, {"occurrence_offset", 1}}),
+		connections[0].dump().c_str());
+	QVERIFY2(connections[1] == json({{"id", "turn-2"}, {"from_service", "service-2"}, {"to_service", "service-1"}, {"station", "station-1"}}),
+		connections[1].dump().c_str());
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	QCOMPARE(loaded.schemaVersion, 3);
+	QCOMPARE(loaded.settings.defaultTurnaroundSeconds, 480);
+	QCOMPARE(loaded.rollingStockConnections.size(), std::size_t(2));
+	const SceneRollingStockConnection& read = loaded.rollingStockConnections[0];
+	QCOMPARE(read.id, std::string("turn-1"));
+	QCOMPARE(read.fromServiceId, std::string("service-1"));
+	QCOMPARE(read.toServiceId, std::string("service-2"));
+	QCOMPARE(read.stationId, std::string("station-2"));
+	QVERIFY(read.hasMinTurnaround);
+	QCOMPARE(read.minTurnaroundSeconds, 300);
+	QCOMPARE(read.occurrences, std::vector<int>({1, 3}));
+	QCOMPARE(read.occurrenceOffset, 1);
+	QVERIFY(!loaded.rollingStockConnections[1].hasMinTurnaround);
+	QVERIFY(loaded.rollingStockConnections[1].occurrences.empty());
+
+	loaded.rollingStockConnections.clear();
+	TempDir second;
+	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the case saves without connections");
+	QVERIFY(readJsonFile(second.path / "scene.json")["schema_version"] == 1);
+	QVERIFY(!readJsonFile(second.path / "services.json").contains("rolling_stock_connections"));
+	loaded.scenarios[0].measures.push_back({"measure-1", MeasureType::CancelService, "service-1", false, 1, 120.0, ""});
+	TempDir third;
+	QVERIFY2(saveScene(loaded, third.path.string()).success(), "the case saves with a measure");
+	QVERIFY(readJsonFile(third.path / "scene.json")["schema_version"] == 2);
+	loaded.settings.defaultTurnaroundSeconds = kDefaultTurnaroundSeconds;
+	TempDir fourth;
+	QVERIFY2(saveScene(loaded, fourth.path.string()).success(), "the case saves with the default turnaround");
+	QVERIFY(!readJsonFile(fourth.path / "scene.json")["simulation_settings"].contains("default_turnaround_seconds"));
 }
 
 // A scenario saved on its own holds only scenario data, reads back, and is replaced by the next save.

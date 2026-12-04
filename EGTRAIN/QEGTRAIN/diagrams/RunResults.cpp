@@ -2,6 +2,7 @@
 
 #include "scene/SceneModel.h"
 #include "diagrams/SimulationHeaders.h"
+#include "simulation/RollingStockHandover.h"
 #include "util/TrajectoryUtil.h"
 
 #include <QCryptographicHash>
@@ -354,6 +355,12 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.cancelledBeforeEntry = train.OutOfSimulation && train.earliestActiveTrajectoryIndex < 0;
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
+		row.formedFromTrainId = train.formedFrom;
+		if (train.departureNotBefore >= 0.0) {
+			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
+			row.turnaroundDelaySeconds =
+				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[0], firstDepartureSeconds(train));
+		}
 		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
 			static_cast<int>(train.Stations.size())});
 		for (int stopIndex = 0; stopIndex < stopCount; ++stopIndex) {
@@ -455,4 +462,8 @@ std::string runOccurrencesText(int selected, int total, int selectedInPeriod) {
 	if (selectedInPeriod != selected)
 		text += ", " + std::to_string(selectedInPeriod) + " in the run period";
 	return text;
+}
+
+bool hasFormedTrains(const RunResults& results) {
+	return std::any_of(results.trains.begin(), results.trains.end(), [](const TrainRunResult& train) { return !train.formedFromTrainId.empty(); });
 }

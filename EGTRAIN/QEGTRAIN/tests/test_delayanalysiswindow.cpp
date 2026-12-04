@@ -38,6 +38,7 @@
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QRegularExpression>
 #include <QTest>
 #include <QThread>
 #include <QTimer>
@@ -192,17 +193,22 @@ QString cell(const QTableWidget* tableWidget, int row, int column) {
 	return tableWidget && tableWidget->item(row, column) ? tableWidget->item(row, column)->text() : QString();
 }
 
+// The cells of the row in the shown columns. A hidden column, such as that of the rolling stock connections in a run without them,
+// comes after the shown ones.
 QStringList rowTexts(const QTableWidget* tableWidget, int row) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << cell(tableWidget, row, column);
+		if (!tableWidget->isColumnHidden(column))
+			texts << cell(tableWidget, row, column);
 	return texts;
 }
 
+// The headers of the shown columns, as rowTexts.
 QStringList headerTexts(const QTableWidget* tableWidget) {
 	QStringList texts;
 	for (int column = 0; tableWidget && column < tableWidget->columnCount(); ++column)
-		texts << tableWidget->horizontalHeaderItem(column)->text();
+		if (!tableWidget->isColumnHidden(column))
+			texts << tableWidget->horizontalHeaderItem(column)->text();
 	return texts;
 }
 
@@ -386,6 +392,7 @@ class TestDelayAnalysisWindow : public QObject {
 
 private slots:
 	void listsCallsOfFollowLevel0();
+	void showsTurnaroundOfFormedTrain();
 	void showsFiguresInPanel();
 	void scrollsBodyWithLargeFont();
 	void summarizesFollowLevel0();
@@ -412,6 +419,32 @@ private slots:
 
 // H1: follow-level-0. The arrival delays are F1 -269 at B and -167 at C, F2 +157 at B and -10 at C. A has no
 // arrival to plan or to simulate. The tab order, the columns and the call rows.
+// The column of the rolling stock connections appears in a run where one formed a train, and names the train it was formed from
+// and the delay its turnaround passed on at the departure from its first stop.
+void TestDelayAnalysisWindow::showsTurnaroundOfFormedTrain() {
+	TrainRunResult formed = trainResult("TB", 1);
+	formed.formedFromTrainId = "TA-1";
+	formed.turnaroundDelaySeconds = 178.0;
+	DelayAnalysisWindow window(snapshot("turnaround-late-level-0",
+								   {makeRow("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
+									   makeRow("TA", 1, "B", 2, 1, {340.0, kNone, 558.0, kNone}),
+									   makeRow("TB", 1, "B", 1, 1, {kNone, 800.0, 590.0, 978.0}),
+									   makeRow("TB", 1, "A", 2, 1, {1100.0, kNone, 1251.0, kNone})},
+								   {trainResult("TA", 1), formed}),
+		std::nullopt);
+	window.show();
+	chooseEvents(window, 1);
+	QApplication::processEvents();
+	const QTableWidget* calls = table(window, "delayCalls");
+	const int column = static_cast<int>(headerTexts(calls).indexOf("Formed from / turnaround delay (s)"));
+	QVERIFY(column >= 0);
+	QStringList turnarounds;
+	for (int row = 0; row < rows(calls); ++row)
+		turnarounds << rowTexts(calls, row).at(column);
+	QCOMPARE(turnarounds.filter("TA-1: 178").size(), 1);
+	QCOMPARE(turnarounds.filter(QRegularExpression(".+")).size(), 1);
+}
+
 void TestDelayAnalysisWindow::listsCallsOfFollowLevel0() {
 	DelayAnalysisWindow window(lineSnapshot("follow-level-0", kFollowLevel0), std::nullopt);
 	window.show();

@@ -239,6 +239,8 @@ int advanceFirstStop(const Train& train, int from) {
 
 bool haltsAtStop(const Train& train, int stop) {
 	constexpr double kEntryToleranceKm = 0.001;
+	if (stop == 0 && train.formedIn >= 0)
+		return true;
 	return std::fabs(train.Stations[static_cast<size_t>(stop)].X - train.Start_Node_X) >= kEntryToleranceKm;
 }
 
@@ -326,6 +328,20 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 		const double planned = train.ScheduledDepartures[static_cast<size_t>(firstStop)];
 		if (planned >= 0 && planned + progress.delay < elapsed)
 			progress.delay = elapsed - planned;
+	}
+	// A train formed from another one leaves its first stop no earlier than its turnaround allows: once the other one has handed
+	// over, at Train::departureNotBefore; before that, the turnaround after the arrival at which the other one is predicted.
+	if (train.StationDepartures[0] < 0 && !train.formedFrom.empty() && train.ScheduledDepartures[0] >= 0) {
+		double ready = train.departureNotBefore;
+		if (ready < 0 && isPendingHandover(run, train.formedIn)) {
+			const RollingStockHandover& handover = run.handovers[static_cast<size_t>(train.formedIn)];
+			const Train& predecessor = run.trains[static_cast<size_t>(handover.predecessors.front())];
+			const size_t stop = static_cast<size_t>(handover.predecessorStops.front());
+			if (predecessor.ScheduledArrivals[stop] >= 0)
+				ready = predecessor.ScheduledArrivals[stop]
+					+ liveTrainProgress(run, predecessor, max(0, lastStoodAt(predecessor)), elapsed).delay + handover.minTurnaroundSeconds;
+		}
+		progress.delay = max(progress.delay, ready - train.ScheduledDepartures[0]);
 	}
 
 	// The route position of a stop in metres; only a stop on the route has one.
@@ -1140,9 +1156,11 @@ void PassengerJourneys::setDownEndedTrain(SimulationRun& run, PassengerFlow& flo
 		--stop;
 	if (stop < 0)
 		return;
-	// A train that left the network at its end stop was cancelled there or ended there by a breakdown (runEndReason); one that ran
-	// out of route ended its run.
-	const PassengerEventReason reason = T.leftNetworkAtStop ? runEndReason(T) : PassengerEventReason::TrainEnded;
+	// A train that left the network at its end stop was cancelled there or ended there by a breakdown (runEndReason), unless it
+	// continued there as another train; one that ran out of route ended its run.
+	const bool handedOver =
+		T.continuesIn >= 0 && run.handovers[static_cast<size_t>(T.continuesIn)].state == RollingStockHandover::State::Done;
+	const PassengerEventReason reason = T.leftNetworkAtStop && !handedOver ? runEndReason(T) : PassengerEventReason::TrainEnded;
 	// They alight at that stop, so the counts of its call have them.
 	StopCallCounts& call = run.stopCalls.at(train, stop);
 	call.alighted += setDownAll(run, flow, train, stop, t, reason);

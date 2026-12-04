@@ -1607,6 +1607,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
 
+	// Nor do they link services, so each train of an export runs alone.
+	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
+			connection.id);
+
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {
 		std::unordered_set<std::string> routeBlockTokens;

@@ -170,6 +170,7 @@ add_library(egtrain_scene STATIC
     ${SRC_DIR}/scene/LoadedDataSummary.cpp
     ${SRC_DIR}/scene/PassengerDemandCsv.cpp
     ${SRC_DIR}/scene/RailmlImporter.cpp
+    ${SRC_DIR}/scene/RollingStockConnections.cpp
     ${SRC_DIR}/scene/RollingStockLibrary.cpp
     ${SRC_DIR}/scene/SceneBundle.cpp
     ${SRC_DIR}/scene/SceneCompatibility.cpp
@@ -220,7 +221,8 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/PassengerJourneys.cpp
     ${SRC_DIR}/simulation/PassengerRouting.cpp
     ${SRC_DIR}/simulation/DispatchMeasures.cpp
-    ${SRC_DIR}/simulation/PassengerNames.cpp)
+    ${SRC_DIR}/simulation/PassengerNames.cpp
+    ${SRC_DIR}/simulation/RollingStockHandover.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
@@ -305,6 +307,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/SceneDocument.cpp
     ${SRC_DIR}/editors/SceneEditorPanel.h
     ${SRC_DIR}/editors/ScenarioPanel.cpp
+    ${SRC_DIR}/editors/ServiceConnectionPanel.cpp
     ${SRC_DIR}/editors/ServicePanel.cpp
     ${SRC_DIR}/editors/StopEditorDialog.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp

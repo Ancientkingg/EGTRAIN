@@ -1,6 +1,7 @@
 #include "editors/ServicePanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "scene/RollingStockConnections.h"
 #include "scene/SceneIds.h"
 #include "scene/SceneReferences.h"
 #include "scene/SectionInventory.h"
@@ -92,6 +93,21 @@ void addRouteChoice(QComboBox* combo, const SceneModel& model, const SceneRoute&
 	else if (!stations.isEmpty())
 		tip = QString("Passes %1").arg(stations.join(" → "));
 	combo->setItemData(combo->count() - 1, tip, Qt::ToolTipRole);
+}
+
+// The rolling stock connections of the service, one line each, such as "Continues as IC 101 at B (420 s)" or "Formed from IC 100 at
+// B (420 s)"; "Runs on its own" without one. The Connections tab edits them.
+QString rollingStockText(const SceneModel& model, const SceneService& service) {
+	QStringList lines;
+	for (const SceneRollingStockConnection& connection : model.rollingStockConnections) {
+		const int turnaround = sceneConnectionTurnaroundSeconds(model, connection);
+		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(turnaround);
+		if (connection.fromServiceId == service.id)
+			lines << "Continues as " + QString::fromStdString(connection.toServiceId) + where;
+		if (connection.toServiceId == service.id)
+			lines << "Formed from " + QString::fromStdString(connection.fromServiceId) + where;
+	}
+	return lines.isEmpty() ? QStringLiteral("Runs on its own") : lines.join(QLatin1Char('\n'));
 }
 
 } // namespace
@@ -198,6 +214,13 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_operatingCodeStepEdit->setValidator(
 		new QIntValidator(-std::numeric_limits<int>::max(), std::numeric_limits<int>::max(), m_operatingCodeStepEdit));
 	form->addRow(m_hasOperatingCodeStepCheck, m_operatingCodeStepEdit);
+	m_rollingStockLabel = new QLabel(detailPane);
+	m_rollingStockLabel->setObjectName("serviceRollingStockLabel");
+	m_rollingStockLabel->setTextFormat(Qt::PlainText);
+	m_rollingStockLabel->setWordWrap(true);
+	m_rollingStockLabel->setToolTip("The trains of the services that this train continues as or is formed from. Edit them on the "
+									"Connections tab");
+	form->addRow("Rolling stock", m_rollingStockLabel);
 
 	// the fields are tall, so let them scroll instead of overflowing the dock and overlapping the tab bar
 	QScrollArea* detailScroll = new QScrollArea(this);
@@ -296,6 +319,14 @@ void ServicePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	}
 	if (kinds.testFlag(SceneDocument::CaseSettings))
 		refreshOccurrencePreview();
+	// The Connections tab edits the connections as services, and the case settings hold their default turnaround.
+	if (kinds & (SceneDocument::CaseSettings | SceneDocument::Services))
+		refreshRollingStock();
+}
+
+void ServicePanel::refreshRollingStock() {
+	const SceneService* service = hasScene() ? selectedService() : nullptr;
+	m_rollingStockLabel->setText(service ? rollingStockText(m_document->model(), *service) : QString());
 }
 
 const SceneService* ServicePanel::selectedService() const {
@@ -492,6 +523,7 @@ void ServicePanel::updateDetail() {
 		m_operatingCodeStepEdit->setText(QString::number(step == 0 ? 1 : step));
 		m_operatingCodeStepEdit->setEnabled(editorAvailable && hasRepeat && hasOperatingCodeStep);
 	}
+	refreshRollingStock();
 
 	m_duplicateButton->setEnabled(editorAvailable);
 	m_deleteButton->setEnabled(editorAvailable);

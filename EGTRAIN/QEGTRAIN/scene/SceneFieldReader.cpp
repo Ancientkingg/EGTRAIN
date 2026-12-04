@@ -109,6 +109,35 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional rolling_stock_connections section of services.json.
+void decodeRollingStockConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "rolling_stock_connections", "", false))
+		return;
+	for (std::size_t index = 0; index < root["rolling_stock_connections"].size(); ++index) {
+		const std::string path = "rolling_stock_connections[" + std::to_string(index) + "]";
+		const json& value = root["rolling_stock_connections"][index];
+		if (!reader.objectItem(value, path, "Rolling stock connection must be an object"))
+			continue;
+		SceneRollingStockConnection connection;
+		reader.stringField(value, "id", path, connection.id);
+		reader.stringField(value, "from_service", path, connection.fromServiceId, true, kUnchosen);
+		reader.stringField(value, "to_service", path, connection.toServiceId, true, kUnchosen);
+		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
+		connection.hasMinTurnaround = reader.integerField(value, "min_turnaround_seconds", path, connection.minTurnaroundSeconds, false);
+		if (reader.arraySection(value, "occurrences", path, false)) {
+			for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
+				int occurrence = 0;
+				if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
+					connection.occurrences.push_back(occurrence);
+				else
+					reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
+			}
+		}
+		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
+		scene.rollingStockConnections.push_back(std::move(connection));
+	}
+}
+
 // Reads the optional passenger dwell keys of simulation_settings. A key that is absent stays empty. The validator checks the values.
 void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	const char* const coefficientsKey = "passenger_dwell_coefficients";
@@ -424,6 +453,7 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.numberField(values, "passenger_walking_weight", "simulation_settings", settings.passengerWalkingWeight, false);
 	reader.numberField(values, "passenger_transfer_penalty_seconds", "simulation_settings", settings.passengerTransferPenaltySeconds, false);
 	reader.numberField(values, "passenger_crowding_weight", "simulation_settings", settings.passengerCrowdingWeight, false);
+	reader.integerField(values, "default_turnaround_seconds", "simulation_settings", settings.defaultTurnaroundSeconds, false);
 	decodeDwellSettings(reader, values, settings);
 	decodeVirtualCouplingSettings(reader, values, settings);
 }
@@ -1026,6 +1056,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		}
 		scene.services.push_back(service);
 	}
+	decodeRollingStockConnections(reader, root, scene);
 }
 
 void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneModel& scene) {

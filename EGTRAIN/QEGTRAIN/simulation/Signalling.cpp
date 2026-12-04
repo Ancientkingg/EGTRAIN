@@ -3347,13 +3347,13 @@ void Apply_Single_Track_Authorities_Mixed_Signalling(SimulationRun& run) {
 		for (int b : {closures[slot], singleTrackZone(run, l, r).first}) {
 			const int level = route.sequence_of_block_sections[b].SignallingLevel;
 			if (level >= 0 && level <= 5)
-				addEndOfAuthorityBeforeSection(run, route, b, "single_track:" + std::get<0>(run.infra.singleTrackLimits[l]), r);
+				addEndOfAuthorityBeforeSection(run, route, b, kSingleTrackAuthorityPrefix + std::get<0>(run.infra.singleTrackLimits[l]), r);
 		}
 	}
 	for (std::size_t l = 0; l < run.infra.singleTrackHeld.size() && l < run.infra.singleTrackLimits.size(); ++l) {
 		if (run.infra.singleTrackHeld[l] == 0)
 			continue;
-		const std::string description = "single_track:" + std::get<0>(run.infra.singleTrackLimits[l]);
+		const std::string description = kSingleTrackAuthorityPrefix + std::get<0>(run.infra.singleTrackLimits[l]);
 		for (int r = 0; r < static_cast<int>(run.infra.routes.size()); r++) {
 			const Route& route = run.infra.routes[r];
 			if ((route.reversed_direction ? -1 : 1) == run.infra.singleTrackHeld[l])

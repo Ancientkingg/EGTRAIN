@@ -267,6 +267,7 @@ class TestDelayAnalysis : public QObject {
 
 private slots:
 	void buildsEventsOfFollowLevel0();
+	void marksTurnaroundDelayOfFormedTrain();
 	void summarizesArrivalsOfFollowLevel0();
 	void summarizesDeparturesOfFollowLevel0();
 	void filtersOccurrencesAndStations();
@@ -285,6 +286,46 @@ private slots:
 	void comparesEmptyRuns();
 	void identifiesOccurrenceWithoutServiceId();
 };
+
+// The departure from the first stop of a train that a rolling stock connection formed carries the train it was formed from and the
+// delay that its turnaround passed on, as the turnaround-late-level-0 case gives them; no other event does. The comparison with a
+// baseline carries them for the occurrence.
+void TestDelayAnalysis::marksTurnaroundDelayOfFormedTrain() {
+	const std::vector<TimetableResultRow> rows = {
+		row("TA", 1, "A", 1, 1, {kNone, 120.0, kNone, kNone}),
+		row("TA", 1, "B", 2, 1, {340.0, kNone, 558.0, kNone}),
+		row("TB", 1, "B", 1, 1, {kNone, 800.0, 590.0, 978.0}),
+		row("TB", 1, "A", 2, 1, {1100.0, kNone, 1251.0, 1252.0}),
+	};
+	TrainRunResult formed = trainResult("TB", 1);
+	formed.formedFromTrainId = "TA-1";
+	formed.turnaroundDelaySeconds = 178.0;
+	RunResults run;
+	run.trains = {trainResult("TA", 1), formed};
+	const std::vector<DelayEvent> events = buildDelayEvents(rows, run);
+	QVERIFY(hasFormedTrainEvents(events));
+	int marked = 0;
+	for (const DelayEvent& event : events) {
+		if (event.formedFromTrainId.empty())
+			continue;
+		++marked;
+		QCOMPARE(event.trainId, "TB-1");
+		QVERIFY(event.kind == DelayEventKind::Departure);
+		QCOMPARE(event.stationId, "B");
+		QCOMPARE(event.formedFromTrainId, "TA-1");
+		QCOMPARE(event.turnaroundDelaySeconds, 178.0);
+		QCOMPARE(event.delaySeconds.value, 178.0);
+	}
+	QCOMPARE(marked, 1);
+	QVERIFY(!hasFormedTrainEvents(buildDelayEvents(lineRows({331, 660, 933, 934, 817, 877, 1150, 1151}), lineRun())));
+
+	const DelayRunSnapshot baseline = snapshot("baseline", rows, {trainResult("TA", 1), trainResult("TB", 1)});
+	const DelayBaselineComparison comparison = compareAgainstBaseline(baseline, snapshot("late", rows, run.trains));
+	QVERIFY(hasFormedTrainOccurrences(comparison.occurrences));
+	QCOMPARE(comparison.occurrences[1].formedFromTrainId, "TA-1");
+	QCOMPARE(comparison.occurrences[1].turnaroundDelaySeconds, 178.0);
+	QVERIFY(comparison.occurrences[0].formedFromTrainId.empty());
+}
 
 void TestDelayAnalysis::buildsEventsOfFollowLevel0() {
 	const std::vector<DelayEvent> events = buildDelayEvents(lineRows({331, 660, 933, 934, 817, 877, 1150, 1151}), lineRun());

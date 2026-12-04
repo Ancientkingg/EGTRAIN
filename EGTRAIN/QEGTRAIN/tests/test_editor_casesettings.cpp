@@ -124,6 +124,7 @@ private slots:
 	void accessibilityStepsBySingleStep();
 	void namesCommandLineOverrides();
 	void editsPassengerTransfers();
+	void editsDefaultTurnaround();
 	void editsPassengerWalkingTime();
 	void editsPassengerLateThreshold();
 	void editsPassengerNoRouteWait();
@@ -260,6 +261,21 @@ void TestCaseSettingsPanel::editsPassengerTransfers() {
 	g.panel.commitPendingEditors();
 	typeAndLeave(g.panel.nameEdit(), "Renamed");
 	QCOMPARE(g.document.model().settings.passengerMaxTransfers, 12);
+}
+
+// The default minimum turnaround of the rolling stock connections is shown with its default and edited as one Undo step.
+void TestCaseSettingsPanel::editsDefaultTurnaround() {
+	CaseFixture f(caseScene("Case T", "08:00:00"));
+	QCOMPARE(f.panel.turnaroundSecondsEdit()->value(), kDefaultTurnaroundSeconds);
+	QCOMPARE(f.panel.turnaroundSecondsEdit()->maximum(), kMaxTurnaroundSeconds);
+	QVERIFY(f.panel.turnaroundSecondsEdit()->isEnabled());
+	const quint64 revision = f.document.revision();
+	f.panel.turnaroundSecondsEdit()->setValue(300);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
 }
 
 // The walking time per platform is shown with its default, edited as one Undo step and kept when another field is edited.

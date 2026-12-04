@@ -65,6 +65,8 @@ public:
 	QDoubleSpinBox* bufferSecondsEdit() const { return m_bufferSecondsEdit; }
 	/// The field of the recovery time in percent, 0 or more.
 	QDoubleSpinBox* recoveryPercentEdit() const { return m_recoveryPercentEdit; }
+	/// The field of the default minimum turnaround of the rolling stock connections in seconds, 0 to kMaxTurnaroundSeconds.
+	QSpinBox* turnaroundSecondsEdit() const { return m_turnaroundSecondsEdit; }
 	/// The field of the most transfers that a live passenger journey plans, 0 to 10.
 	QSpinBox* maxTransfersEdit() const { return m_maxTransfersEdit; }
 	/// The field of the walking time in seconds per platform of difference at a transfer.
@@ -157,6 +159,7 @@ private:
 	QDoubleSpinBox* m_durationSecondsEdit = nullptr;
 	QDoubleSpinBox* m_bufferSecondsEdit = nullptr;
 	QDoubleSpinBox* m_recoveryPercentEdit = nullptr;
+	QSpinBox* m_turnaroundSecondsEdit = nullptr;
 	QSpinBox* m_maxTransfersEdit = nullptr;
 	QSpinBox* m_walkingSecondsEdit = nullptr;
 	QSpinBox* m_lateThresholdEdit = nullptr;

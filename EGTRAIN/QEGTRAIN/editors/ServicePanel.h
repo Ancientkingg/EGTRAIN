@@ -42,6 +42,8 @@ public:
 	void updateDetail();
 	/// Lists the occurrences again.
 	void refreshOccurrencePreview();
+	/// Shows again what the train of the selected service continues as or is formed from.
+	void refreshRollingStock();
 
 	/// Appends a service with a new unique id and default values, and selects it.
 	void addService();
@@ -129,6 +131,8 @@ public:
 	QCheckBox* hasOperatingCodeStepCheck() const { return m_hasOperatingCodeStepCheck; }
 	/// The step of the service code, a whole number other than 0.
 	QLineEdit* operatingCodeStepEdit() const { return m_operatingCodeStepEdit; }
+	/// What the train of the selected service continues as or is formed from, read-only; empty without a selection.
+	QLabel* rollingStockLabel() const { return m_rollingStockLabel; }
 	/// The button of addService().
 	QPushButton* addButton() const { return m_addButton; }
 	/// The button of duplicateService().
@@ -199,6 +203,7 @@ private:
 	QDoubleSpinBox* m_maximumSpeedKmhEdit = nullptr;
 	QCheckBox* m_hasOperatingCodeStepCheck = nullptr;
 	QLineEdit* m_operatingCodeStepEdit = nullptr;
+	QLabel* m_rollingStockLabel = nullptr;
 	QLabel* m_emptyLabel = nullptr;
 	QVBoxLayout* m_timetableLayout = nullptr;
 	QTabWidget* m_pages = nullptr;

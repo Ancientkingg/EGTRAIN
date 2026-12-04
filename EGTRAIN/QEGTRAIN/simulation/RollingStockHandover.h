@@ -1,0 +1,86 @@
+#ifndef ROLLING_STOCK_HANDOVER_H
+#define ROLLING_STOCK_HANDOVER_H
+
+#include <cstddef>
+#include <string>
+#include <vector>
+
+class Route;
+class Train;
+struct SimulationRun;
+
+/// The trains of a run that run on as other trains at a station (scene rolling stock connections): the predecessors stand on their
+/// platform at their last stop, and in one step they leave the network and the successors enter there, on the sections that the
+/// predecessors held. Each train is its own Train with its own route and results; the handover links them. A rolling stock
+/// connection gives one predecessor and one successor.
+struct RollingStockHandover {
+	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive.
+	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave.
+	std::vector<int> predecessorStops; ///< For each predecessor, the index in its Stations of the stop where it hands over.
+	/// The least seconds from the arrival of the predecessors to the departure of the successors (Train::departureNotBefore).
+	int minTurnaroundSeconds = 0;
+	/// What became of a handover.
+	enum class State {
+		Pending,   ///< The predecessors have not handed over yet.
+		Done,	   ///< The successors entered in place of the predecessors.
+		Dissolved, ///< The trains run apart: a predecessor ends its run elsewhere or a successor does not run.
+	};
+	State state = State::Pending; ///< What became of the handover.
+	/// The latest time in seconds of the run at which a predecessor came to a stand at its stop, its arrival in the results, recorded
+	/// when the handover was done; -1 before.
+	double arrivalSeconds = -1.0;
+	int step = -1;		///< The step in which the handover was done or dissolved; -1 while it is pending.
+	std::string reason; ///< Why the handover was dissolved; empty otherwise.
+};
+
+/// True when handover is the index of a handover of run that has neither been done nor dissolved. False for -1.
+bool isPendingHandover(const SimulationRun& run, int handover);
+
+/// The IDs of the sections of route under a train whose head is at headMetres on the route and that is lengthMetres long, from the
+/// tail to the head.
+std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
+
+/// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits) and no train has reserved
+/// it but those that train is formed from by its pending handover. The train takes their place in the zone at the handover, so
+/// such a zone does not keep it out.
+bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, std::size_t l, int step);
+/// singleTrackHeldOnlyByPredecessors for the zone that the authority with authorityDescription closes; false for an authority that
+/// does not close a single-track zone (kSingleTrackAuthorityPrefix).
+bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, const std::string& authorityDescription, int step);
+
+/// Does the pending handovers of run that are due in step t, before the trains move: once every predecessor has dwelt at its stop,
+/// the successors enter on the sections of the predecessors, however late their own entry (Train::departure_time), and stand at
+/// their first stop until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
+/// those are never free in between, and the train holds its place in a single-track zone throughout. A handover whose successors
+/// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
+/// successor will not run, is dissolved first (dissolveRollingStockHandover).
+void applyRollingStockHandovers(SimulationRun& run, int t);
+
+/// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the
+/// network at the end of their run as other trains do, and the successors enter on their own at their departure time.
+void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const std::string& reason);
+
+/// The delay in seconds at a departure planned at plannedSeconds and made at departedSeconds that a train ready to leave at readySeconds
+/// (Train::departureNotBefore) owes to its turnaround: readySeconds - plannedSeconds, but no less than 0 and no more than the departure
+/// was late. 0 when one of the times is missing (below 0).
+double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double departedSeconds);
+
+/// The departure of train from its first stop in seconds of the run, as the timetable results give it (one step before
+/// Train::StationDepartures); -1 before it left.
+double firstDepartureSeconds(const Train& train);
+
+/// The delay in seconds at the departure of the successor of handover that the turnaround passed on: how much later than its planned
+/// departure the train was ready (Train::departureNotBefore), but no more than the successor left late. 0 for a handover that was not
+/// done or a successor that has not left.
+double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover);
+
+/// The text that the status and the train shown on the canvas give train in step, such as "Continues as B-1" while it stands for
+/// its handover, or "Turnaround after A-1, ready at 06:12:00" while it stands at its first stop until Train::departureNotBefore after
+/// a planned departure that has passed. Empty otherwise.
+std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step);
+
+/// Writes TrainTrajectories/RollingStockHandovers.txt in folder: one row per handover with its trains, station, the arrival, handover,
+/// ready and departure times in seconds of the run, the delay passed on and the state. Nothing for a run without handovers.
+void printRollingStockHandovers(const SimulationRun& run, const std::string& folder);
+
+#endif // ROLLING_STOCK_HANDOVER_H

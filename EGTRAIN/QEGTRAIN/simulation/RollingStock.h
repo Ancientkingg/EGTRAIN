@@ -381,6 +381,21 @@ public:
 	double runEndStandUntil = 0.0;
 	/// True once the train has left the network at runEndStop (leaveNetworkAtStop). Its blocking times then end when it left.
 	bool leftNetworkAtStop = false;
+	/// The index in SimulationRun::handovers of the rolling stock handover (RollingStockHandover) in which the train continues as
+	/// another one at runEndStop, or -1. While that handover is pending the train stands there.
+	int continuesIn = -1;
+	/// The index in SimulationRun::handovers of the rolling stock handover that forms the train from another one, or -1. While that
+	/// handover is pending the train enters only through it.
+	int formedIn = -1;
+	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
+	/// train that is not formed from another one or whose handover was dissolved.
+	std::string formedFrom;
+	/// The earliest time in seconds of the run at which the train may leave its first stop: the arrival of the train it is formed from
+	/// plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
+	double departureNotBefore = -1.0;
+	/// While the handover lets the train enter: the IDs of the sections that the trains it is formed from hold, which checkEntrance
+	/// takes as free for this train. Empty otherwise.
+	std::vector<std::string> takeoverSectionIds;
 	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
 	/// (holdConnections), or -1 while none does. The train does not leave the stop while it is set.
 	int connectionHold = -1;
@@ -587,8 +602,13 @@ public:
 
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
 	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
-	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered.
+	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered. The trains that this
+	/// train takes over from (takesOverFrom) do not count.
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
+
+	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: other leaves the
+	/// network in the step in which this train enters, so the entry checks do not look at it.
+	bool takesOverFrom(const Train& other) const;
 
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where
 	/// it enters (entrySection) allows it. Where that section has a level, the entering train occupies it at once. The rules are
@@ -613,8 +633,10 @@ public:
 	/// direction of its route, so only trains of that direction obey it, and of its route only when it names one.
 	inline bool obeysAuthority(const MovementAuthority& authority) const;
 
-	/// True while a signal failure of section, where this train enters its route, holds it at its entry
-	bool isEntrySectionFailed(const Section& section) const;
+	/// True while a signal failure of section, where this train enters its route, holds it at its entry in step, or a single-track
+	/// zone held against its route does, unless takesOver: it stands only on sections of the trains it is formed from, which alone
+	/// hold the zone (singleTrackHeldOnlyByPredecessors).
+	bool isEntrySectionFailed(const Section& section, int step, bool takesOver) const;
 
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;
@@ -755,6 +777,10 @@ public:
 	/// longer are not looked at.
 	bool dwellsAtServiceStop(int step) const;
 
+	/// The earliest time in seconds of the run at which the train may leave stop s: its planned departure, or at its first stop
+	/// departureNotBefore when that is later.
+	double earliestDepartureAt(int s) const;
+
 	/// The position along the route, in metres, of the stop runEndStop where the train ends its run; infinity while it runs its
 	/// whole route. The train does not run past it.
 	double runEndRouteMetres() const;
@@ -874,8 +900,9 @@ public:
 	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
 	/// runEndStandUntil: sets End_Time and
 	/// OutOfSimulation, writes -9999 as its position and power, releases the sections under it as leaveRouteAtEnd releases the
-	/// last one, and ends a virtual coupling to the train ahead.
-	void leaveNetworkAtStop(int time_seconds);
+	/// last one, and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed
+	/// from this one stands on them (applyRollingStockHandovers).
+	void leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep = {});
 
 	/// The virtual coupling of step time_seconds, once the speed and position of the step are set. The train couples to liveLeader,
 	/// the leader that currentFollowingAuthority found, when it is within the coupling distance of the run

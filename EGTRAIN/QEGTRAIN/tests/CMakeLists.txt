@@ -702,6 +702,11 @@ egtrain_add_test(test_editor_measure
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
+egtrain_add_test(test_editor_connection
+	SOURCES ${SRC_DIR}/tests/test_editor_connection.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_cancelservicedialog
 	SOURCES ${SRC_DIR}/tests/test_cancelservicedialog.cpp
 	LIBS egtrain_widgets Qt::Core Qt::Gui Qt::Widgets
@@ -1020,6 +1025,14 @@ egtrain_add_test(test_completedrun SIMULATION_HEADERS
 	TIMEOUT 300)
 
 # Runs a line fixture and Paimpol in this process, in the order that the test explains.
+egtrain_add_test(test_rollingstockhandover SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_rollingstockhandover.cpp
+	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
 egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationrun.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets

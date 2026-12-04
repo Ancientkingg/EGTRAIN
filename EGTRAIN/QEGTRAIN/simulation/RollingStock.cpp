@@ -1,6 +1,7 @@
 #include "simulation/RollingStock.h"
 #include "scene/SceneModel.h"
 #include "scene/SignallingLevel.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
@@ -187,7 +188,8 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 		return false;
 	for (Train& approaching : run_->trains) {
 		if (&approaching == this || !approaching.CanEnter || approaching.OutOfSimulation || step < approaching.departure_time
-			|| approaching.indexOfRoute < 0 || approaching.indexOfRoute >= static_cast<int>(run_->infra.routes.size()))
+			|| approaching.indexOfRoute < 0 || approaching.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
+			|| takesOverFrom(approaching))
 			continue;
 		Route& route = run_->infra.routes[approaching.indexOfRoute];
 		for (int b = 0; b + 2 < route.N_Block_Sections; ++b) {
@@ -219,6 +221,10 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 	return false;
 }
 
+bool Train::takesOverFrom(const Train& other) const {
+	return !takeoverSectionIds.empty() && formedIn >= 0 && other.continuesIn == formedIn;
+}
+
 bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 	if (step <= 0)
 		return false;
@@ -233,7 +239,7 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 		// A train of the other direction is left to the codes and the single-track rules.
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || step < other.departure_time
 			|| other.indexOfRoute < 0 || other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed)
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed || takesOverFrom(other))
 			continue;
 		Route& route = run_->infra.routes[other.indexOfRoute];
 		for (int b = 0; b < route.N_Block_Sections; ++b) {
@@ -317,8 +323,9 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	std::vector<int> activeOf(run.trains.size(), -1); // by train index: its index in active, or -1
 	for (int k = 0; k < run.numTrains && k < static_cast<int>(run.trains.size()); ++k) {
 		Train& train = run.trains[k];
+		// A train formed from another one takes no part until its handover, at which it takes the place of the other one.
 		if (train.OutOfSimulation || train.indexOfRoute < 0 || train.indexOfRoute >= routeCount
-			|| !singleTrackRouteHasZone(run, train.indexOfRoute))
+			|| !singleTrackRouteHasZone(run, train.indexOfRoute) || (!train.CanEnter && isPendingHandover(run, train.formedIn)))
 			continue;
 		Route& route = infra.routes[train.indexOfRoute];
 		const bool waiting = !train.CanEnter;

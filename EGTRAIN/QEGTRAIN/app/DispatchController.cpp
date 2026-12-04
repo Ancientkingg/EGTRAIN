@@ -124,6 +124,8 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		state.maxOnboardPassengers = train.MAX_OnBoard_Passengers;
 		if (train.connectionHold >= 0 && static_cast<std::size_t>(train.connectionHold) < run.appliedMeasures.size())
 			state.holdText = connectionHoldText(run.appliedMeasures[static_cast<std::size_t>(train.connectionHold)]);
+		else
+			state.holdText = rollingStockHoldText(run, train, step);
 
 		if (validRoute && step >= 0 && step < static_cast<int>(train.instant_spatial_position.size())) {
 			state.routeAxisPosition = train.instant_spatial_position[static_cast<std::size_t>(step)];

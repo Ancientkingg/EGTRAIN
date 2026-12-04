@@ -73,6 +73,9 @@ enum class SwitchPosition {
 	Diverging	///< The switch is set to the diverging track.
 };
 
+/// The start of TrainEvent::trainDescription of the authority of a held single-track section, before the limit ID.
+inline constexpr const char* kSingleTrackAuthorityPrefix = "single_track:";
+
 /// A record of a train at a place and time. It serves as the passage of a train at an infrastructure element
 /// (InfraEvent), as a timetable point of a train (Train::TimetablePoints) and as the train data of a movement authority.
 /// Times are seconds from the start of the run, positions metres and speeds m/s. Numbers are -10000 and strings "None"

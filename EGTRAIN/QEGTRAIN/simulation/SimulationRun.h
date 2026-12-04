@@ -12,6 +12,7 @@
 #include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
 
 #include <list>
@@ -139,6 +140,9 @@ struct SimulationRun {
 	/// The breakdowns that have ended the run of a train (applyBreakdownRunEnds), as pairs of the index of the breakdown in
 	/// incidents and the index of the train in trains, so that each acts on a train once.
 	std::vector<std::pair<std::size_t, std::size_t>> breakdownRunEnds;
+	/// The rolling stock handovers of the run, one for each linked pair of trains of the scene rolling stock connections, in the
+	/// order of the connections and their occurrences. Train::continuesIn and Train::formedIn index it.
+	std::vector<RollingStockHandover> handovers;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;

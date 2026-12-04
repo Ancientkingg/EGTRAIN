@@ -12,7 +12,8 @@
 #include <vector>
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
-/// of stations, which releases that read only schema 1 or 2 would drop without a message.
+/// of stations and the rolling stock connections of services.json, which releases that read only schema 1 or 2 would drop without
+/// a message.
 inline constexpr int kCurrentSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
 /// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
@@ -99,6 +100,11 @@ inline constexpr const char* kDefaultPassengerHistory = "on";
 
 /// The largest minimum_dwell_seconds of a station (one day).
 inline constexpr int kMaxStationMinimumDwellSeconds = 86400;
+/// The least time in seconds from the arrival of a train to its departure as the service it continues as, when neither the
+/// connection nor the scene gives one (7 minutes).
+inline constexpr int kDefaultTurnaroundSeconds = 420;
+/// The largest value of simulation_settings.default_turnaround_seconds and of the min_turnaround_seconds of a connection.
+inline constexpr int kMaxTurnaroundSeconds = 86400;
 
 /// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
 inline constexpr double kDefaultDwellControlMinSeconds = 20.0;
@@ -210,6 +216,10 @@ struct SceneSimulationSettings {
 	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
 	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
 	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
+	/// The least time in seconds from the arrival of a train to its departure as the service that it continues as, for a rolling
+	/// stock connection that gives none (default_turnaround_seconds, 0 to 86400). Always counts; the scene file holds it only
+	/// when it differs from the default.
+	int defaultTurnaroundSeconds = kDefaultTurnaroundSeconds;
 };
 
 /// A track: a chain of nodes joined by arcs, with its own kilometre chainage.
@@ -463,6 +473,24 @@ struct SceneService {
 	std::string visualizationColor;
 };
 
+/// Service A continues as service B at station X with the same train (services.json rolling_stock_connections): the train of an
+/// occurrence of A stands on its platform at X, its last stop, and leaves as the train of B, X being the first stop of B, no
+/// earlier than the turnaround time after its arrival. Exceptions are connections of their own that name occurrences.
+struct SceneRollingStockConnection {
+	std::string id;				   ///< Unique id of the connection.
+	std::string fromServiceId;	   ///< Service A, which ends at stationId.
+	std::string toServiceId;	   ///< Service B, which starts at stationId.
+	std::string stationId;		   ///< Station X, the last stop of A and the first stop of B.
+	bool hasMinTurnaround = false; ///< True when min_turnaround_seconds is given.
+	/// The least seconds from the arrival of A at X to the departure of B; without it the default_turnaround_seconds of the scene.
+	int minTurnaroundSeconds = 0;
+	/// The occurrences of A that the connection applies to, counted from 1; empty for every occurrence that has a partner in B.
+	std::vector<int> occurrences = {};
+	/// The difference from an occurrence of A to the occurrence of B that it becomes: occurrence n of A continues as occurrence
+	/// n + occurrenceOffset of B (occurrence_offset, 0 by default).
+	int occurrenceOffset = 0;
+};
+
 /// One run of a service: the service id with a 1-based occurrence number.
 struct SceneServiceOccurrence {
 	std::string serviceId; ///< The service.
@@ -698,10 +726,13 @@ struct SceneModel {
 	std::vector<SceneTrainUnit> trainUnits;							  ///< rolling_stock.json train_units.
 	std::vector<SceneComposition> compositions;						  ///< rolling_stock.json compositions.
 	std::vector<SceneService> services;								  ///< services.json services.
-	std::string defaultScenarioId;									  ///< Id of the scenario a run uses.
-	std::vector<SceneScenario> scenarios;							  ///< scenarios.json scenarios.
-	std::vector<ScenePassenger> passengers;							  ///< passengers.json passengers.
-	std::vector<ScenePassengerDemandSlice> passengerDemand;			  ///< passengers.json demand slices.
+	/// services.json rolling_stock_connections, which the writer leaves out while there are none. They are not the infrastructure
+	/// connections of `connections`.
+	std::vector<SceneRollingStockConnection> rollingStockConnections;
+	std::string defaultScenarioId;							///< Id of the scenario a run uses.
+	std::vector<SceneScenario> scenarios;					///< scenarios.json scenarios.
+	std::vector<ScenePassenger> passengers;					///< passengers.json passengers.
+	std::vector<ScenePassengerDemandSlice> passengerDemand; ///< passengers.json demand slices.
 
 	/// True when a run of the scene has passengers: listed passengers, or demand slices that become passengers.
 	bool hasPassengers() const { return !passengers.empty() || !passengerDemand.empty(); }
@@ -846,8 +877,9 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell,
-/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell or the scene has
+/// rolling stock connections, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run
+/// of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

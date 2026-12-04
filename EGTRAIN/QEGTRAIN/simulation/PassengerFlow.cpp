@@ -862,7 +862,7 @@ double headwayDeparture(const SimulationRun& run, const Train& train, int call, 
 // Movement counts whole steps and departs strictly after the scheduled departure.
 double departureStep(const Train& train, int call, double dwell) {
 	const double earliest = train.StationStandStarts[call] + max(1.0, floor(dwell));
-	return call == train.runEndStop ? earliest : max(earliest, floor(train.ScheduledDepartures[call]) + 1.0);
+	return call == train.runEndStop ? earliest : max(earliest, floor(train.earliestDepartureAt(call)) + 1.0);
 }
 
 // Counts passengers currently on `stop` waiting for `train` who are ready to board by `now` (seconds since midnight).
