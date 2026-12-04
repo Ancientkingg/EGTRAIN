@@ -604,24 +604,33 @@ double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS
 				return high;
 			}
 			double low = head, high = nextHead, end;
-			const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(X0 - kBrakingCurveEndMarginM));
-			if (!predictBraking(low, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead) || end > X0 - kBrakingCurveEndMarginM + roundoff)
+			const double anchor = X0 - kBrakingCurveEndMarginM;
+			const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(anchor));
+			if (!predictBraking(low, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead))
 				return -1;
-			const bool completeUpper = predictBraking(high, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
-			if ((!completeUpper && !(end > X0 - kBrakingCurveEndMarginM)) || end < X0 - kBrakingCurveEndMarginM - roundoff)
-				return -1;
-			for (int iteration = 0; iteration < 64; ++iteration) {
-				const double middle = low + (high - low) / 2;
-				if (middle == low || middle == high)
-					break;
-				if (!predictBraking(middle, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead) && !(end > X0 - kBrakingCurveEndMarginM))
+			// Each braking step takes the gradient of the arc where it starts. Where the gradient changes, a run that starts
+			// earlier or slower can therefore end further on than one that starts later or faster, by metres on a steep stretch.
+			// A run from head that ends beyond the anchor puts the braking point a step further back, and a run from nextHead that
+			// ends short of it makes nextHead a braking point. Neither is a reason to give up the target.
+			if (end <= anchor + roundoff) {
+				const bool completeUpper = predictBraking(high, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
+				if (completeUpper && end < anchor - roundoff)
+					return high;
+				if (!completeUpper && !(end > anchor))
 					return -1;
-				if (end <= X0 - kBrakingCurveEndMarginM)
-					low = middle;
-				else
-					high = middle;
+				for (int iteration = 0; iteration < 64; ++iteration) {
+					const double middle = low + (high - low) / 2;
+					if (middle == low || middle == high)
+						break;
+					if (!predictBraking(middle, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead) && !(end > anchor))
+						return -1;
+					if (end <= anchor)
+						low = middle;
+					else
+						high = middle;
+				}
+				return low; // Conservative side of a boundary discontinuity, not a target snap.
 			}
-			return low; // Conservative side of a boundary discontinuity, not a target snap.
 		}
 		nextHead = head;
 		nextSpeed = speed;
@@ -792,6 +801,26 @@ double Train::fixedBlockBorder(const std::string& leader, int endSection, Sectio
 	return brakingStart < 0 || brakingStart <= S + V * timestep ? start : none;
 }
 
+double Train::reportedFrontOnRoute(const MovementAuthority& tail, const Section* BS, int Blocks) const {
+	double position = std::numeric_limits<double>::quiet_NaN();
+	for (const MovementAuthority& front : run_->etcsMa)
+		if (front.type == AuthorityKind::TrainEnd && front.typePart == AuthorityTrainEnd::Front && front.ReversedDirection == tail.ReversedDirection
+			&& front.TrainInfo.trainDescription == tail.TrainInfo.trainDescription)
+			for (int index = 0; index < Blocks; ++index)
+				if (BS[index].ID == front.BSID)
+					position = std::fmin(position, authorityRoutePosition(front, BS[index]));
+	return position;
+}
+
+double Train::leaderHeadOnRoute(const MovementAuthority& tail, double reported, const Train& leader, const Section* BS, int Blocks) const {
+	const double margin = run_->settings.endOfAuthorityMarginM;
+	const double head = reported + margin + leader.train_length;
+	if (tail.TrainInfo.Acceleration >= 0)
+		return head;
+	const double front = reportedFrontOnRoute(tail, BS, Blocks);
+	return std::isnan(front) ? head : std::min(head, front - margin);
+}
+
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
 	AuthorityTarget target;
 	target.position = authorityRoutePosition(authority, BS[section]);
@@ -831,6 +860,14 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 				target.insideMargin = true;
 				return target;
 			}
+		} else if (leaderTailAhead(target.position, S) && reportedFrontOnRoute(authority, BS, Blocks) > S) {
+			// The head has run past the end with the minimum margin, as when the braking curve came a step late or the point where
+			// the train ahead would stop was put too far; the front that train reports lies ahead. No other target stops it there, and at level 4 the train would run
+			// on behind the train ahead at its speed: it brakes now towards the tail of that train.
+			target.position += run_->settings.endOfAuthorityMarginM;
+			target.speed = 0;
+			target.insideMargin = true;
+			return target;
 		}
 	}
 
@@ -901,23 +938,41 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					const double LeaderBrakingStart = BrakDist_Block(leaderSpeed, 0, projectedFrom, BS, Blocks);
 					// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
 					double leaderTravel = (projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart;
+					// The curve that ends at the end runs over the track behind the leader, but the leader brakes on the track ahead of
+					// its head. The run of the leader's full braking from its head gives how far it really runs; NaN when that run
+					// leaves the arcs of this train.
+					double leaderRun = std::numeric_limits<double>::quiet_NaN();
+					double leaderHead = 0;
+					if (leaderTrain && LeaderBrakingStart >= 0 && leaderSpeed > 0) {
+						leaderHead = leaderHeadOnRoute(authority, reported, *leaderTrain, BS, Blocks);
+						double leaderStop = 0;
+						if (leaderTrain->predictBraking(leaderHead, leaderSpeed, 0, BS, Blocks, leaderStop))
+							leaderRun = std::max(leaderStop - leaderHead, 0.0);
+					}
 					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
 					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
-					// takes into account. Without a braking distance of the leader it may stop at once. The curve that ends at the end runs
-					// over the track behind the leader; the leader brakes on the track ahead of its head, so the run of its full braking
-					// from its head counts too where it is shorter, as on an uphill stretch after a downhill one.
+					// takes into account. Without a braking distance of the leader it may stop at once.
 					const bool weakerThanLeader = !relativeBraking && leaderTrain && leaderTrain->max_train_decelaration > max_train_decelaration;
 					const bool leaderMayStopShorter = weakerThanLeader && LeaderBrakingStart >= 0 && leaderSpeed > 0;
 					if (leaderMayStopShorter) {
 						const double leaderStart = leaderTrain->uncachedBrakDistBlock(leaderSpeed, 0, projectedFrom, BS, Blocks, std::numeric_limits<double>::infinity());
 						leaderTravel = std::min(leaderTravel, leaderStart < 0 ? 0.0 : (projectedFrom - kBrakingCurveEndMarginM) - leaderStart);
-						const double leaderHead = reported + run_->settings.endOfAuthorityMarginM + leaderTrain->train_length;
-						double leaderStop = 0;
-						if (leaderTrain->predictBraking(leaderHead, leaderSpeed, 0, BS, Blocks, leaderStop))
-							leaderTravel = std::min(leaderTravel, std::max(leaderStop - leaderHead, 0.0));
+						if (!std::isnan(leaderRun))
+							leaderTravel = std::min(leaderTravel, leaderRun);
 					}
-					const double LeaderStandstill =
+					double LeaderStandstill =
 						LeaderBrakingStart < 0 || leaderSpeed == 0 ? target.position : std::min(projectedFrom + leaderTravel, routeEnd);
+					// Where the track ahead of the leader rises more than the track behind it, as on an uphill stretch after a downhill
+					// one, the leader stops shorter than the projection, by tens of metres on a steep gradient, also with equal brakes.
+					// The point where it would stop is then the end of its run, with the minimum margin and the time gap or the delay.
+					// On even track the two differ only by rounding, well within the 2 mm by which a braking curve ends short of its
+					// target, so a difference that small is left alone.
+					if (!std::isnan(leaderRun)) {
+						const double leaderStopsAt =
+							leaderHead - leaderTrain->train_length - run_->settings.endOfAuthorityMarginM - speedPart + leaderRun;
+						if (leaderStopsAt < LeaderStandstill - kBrakingCurveEndMarginM)
+							LeaderStandstill = leaderStopsAt;
+					}
 					// A train slower than a leader that does not brake runs up to the speed of the leader at the end of the margin. With
 					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
 					// that makes it brake earlier, because the margin grows as this train speeds up.

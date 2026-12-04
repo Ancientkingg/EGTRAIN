@@ -26,6 +26,9 @@ station `P` at 4 km, the station of the passenger cases below, where `F1` and
 baseline scenario, in the test. The case `sf-other-platform-level-none` adds
 `Platform_4` of the transfer cases below to B, at 6 km, and a signal failure on
 `3-B0` from 150 s to 500 s, and its B stops have no planned arrival.
+The `vc-downhill-hold-*` cases give `B0` a gradient in the test: it falls at
+3 % up to 4 km and rises at 3 % after it. The limits on acceleration and braking
+of the checks below then allow the share of gravity of that gradient too.
 The `vc-*` cases limit `F1` and `R1` to 72 km/h and take the B stops out of
 `F1`, `F2`, `R1` and `R2`, so that the second train catches up with the first
 and, at level 4, couples to it when both services may couple. The `vc-split-*`
@@ -162,6 +165,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-border-4-0-4-stop-b` | the trains of `vc-border-4-0-4`, with `F2` calling at B, on the border, without planned times there, and a breakdown that holds `F1` in `4-B0` from 500 s to 650 s; `F2` is decoupled at 464 s, stops at B at 489 s, ends its dwell at 550 s and stays at B until 721 s, when `F1` has left `4-B0`. Before, `F2` left B at 550 s and ran into `F1` |
 | `vc-track-closure-level-3`, `-4` | the same trains with a track closure of `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, and `F2` 50 m behind it, at level 4 coupled from 583 s. `F2` decouples unintentionally after the restart at 614 s and couples again at 626 s |
 | `vc-track-closure-forever-level-4` | the same trains with the closure lasting until 3600 s, after the end of the run; `F1` stands at the end of `4-B0` from 582 s and `F2` coupled 50 m behind it to the end of the run |
+| `vc-downhill-hold-level-0`, `-3`, `-4` | the trains of `vc-breakdown-hold` on a line that falls at 3 % up to 4 km and rises at 3 % after it, with a breakdown of `F1` from 266 s to 326 s; `F1` stands at 4167 m from 285 s, on the rise. At level 3 `F2` brakes on the fall from 272 s and stands 50 m behind the tail of `F1` from 308 s; at level 4 it brakes from 266 s, stands there from 293 s and couples. At level 0 `F2` runs on its signals. Before (#1579), `F2` ran 120 m into `F1` at level 3 and through it at level 4 |
 | `vc-speed-restriction-level-3`, `-4` | the same trains with a speed restriction of 40 km/h on `5-B0` from 420 s to 650 s; at level 4 `F2` decouples unintentionally at 579 s while both brake for the restriction and couples again at 650 s, when it ends |
 | `vc-single-track-level-3`, `-4` | the same trains through the single-track restriction; at level 4 `F2` stays coupled to `F1` into the restriction, which `F1` holds (#1546), and is decoupled at 883 s, when `F1` reaches C. At level 3 `F2` keeps at least 96 m behind `F1` |
 | `opposing-entry-level-3`, `-4` | trains `S1` on `routeAB`, which ends at B, and `R1` on `routeBA`, due at B at 300 s while `S1` is on `3-B0`; `R1` enters at 335 s, after `S1` has left the network at 333 s, and reaches A |

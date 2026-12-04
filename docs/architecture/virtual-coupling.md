@@ -131,7 +131,8 @@ leader at the same speed limit or when both start together after a stop: the
 leader can brake at any moment, and the follower would then run into it.
 
 A follower that brakes at least as hard as the leader keeps the projection of
-its own curve, so runs with equal brakes do not change. The relative braking
+its own curve, bounded only by the run of the leader's braking from its head
+where the track ahead rises more (see [Gradients](#gradients)). The relative braking
 margin already holds dF(vL) - dL(vL) in the margin, so its projection is not
 changed. A follower at 0.5 m/s² behind a leader at 0.75 m/s² therefore keeps
 about the difference of the braking distances at speed under every margin kind.
@@ -147,6 +148,58 @@ A coupled train copies the braking of its leader, so when the leader slows down
 it keeps the gap of the higher speed while the margin shrinks. It then loses
 its coupling for a while and closes up again: `vc-time-gap-level-4` decouples
 from 426 s to 460 s and `vc-relative-braking-level-4` from 421 s to 489 s.
+
+## Gradients
+
+At levels 3 and 4 a follower that brakes down a steep gradient towards a train
+ahead that stops on the rise after it used to run into that train, also with
+equal brakes (#1579). Level 0 was not affected. There were four causes, all in
+`simulation/RollingStockBraking.cpp`:
+
+- `Train::uncachedBrakDistBlock` searches the braking point between two states
+  of the braking curve that it runs back from the target. Each braking step
+  takes the gradient of the arc where it starts, so where the gradient changes
+  a run that starts earlier or slower can end metres further on than one that
+  starts later or faster. The search took that for a failure and returned -1,
+  and `europeanVitalComputerWithListsImproved` drops a target without a
+  braking point: the follower ran on under traction. The search now moves a
+  step further back when the run from the earlier state ends beyond the
+  target, and takes the later state when its run already ends short of it.
+  On even track neither happens, so the result there is unchanged.
+- The point where a train ahead would stop was the end of the follower's
+  braking curve from vL, run back over the track behind the end of authority.
+  The train ahead brakes on the track ahead of its head. Where that rises more
+  than the track behind, it stops tens of metres shorter. `authorityTarget` now
+  also runs the full braking of the train ahead from its head
+  (`Train::predictBraking` of that train) for every follower, as it did for a
+  weaker one, and takes the end of that run, less the minimum margin and the
+  time gap or the delay, where it is more than 2 mm earlier. On even track the
+  two differ only by rounding, so runs there do not change.
+- A tail within the margin of the start of its section is reported at that
+  start (`ReportPositionToRBC`), up to the margin ahead of where it is. The
+  head of a train ahead that brakes therefore comes from its front authority
+  too (`Train::leaderHeadOnRoute`), so that the point where it stops is not
+  put up to 50 m too far. While the train ahead does not brake the head still
+  comes from the tail as reported, which keeps runs on even track as they were.
+- A follower whose head had run past the end with the minimum margin of the
+  train ahead, by a few metres, lost that target: `closestEndOfAuthority` only
+  takes targets ahead of the head. It then ran on under traction into the
+  train ahead, at level 4 behind a train that still moved too. While the tail of
+  that train is still ahead and the front it reports lies ahead of the head
+  (`Train::reportedFrontOnRoute`), the follower now brakes at once towards that
+  tail (`AuthorityTarget::insideMargin`).
+
+The cases `vc-downhill-hold-level-0`, `-3` and `-4` cover this, with a line
+that falls at 3 % to 4 km and rises at 3 % after it, and `checkGradients` in
+`test_virtual_coupling` covers the relative braking margin with a weaker
+follower. Gradients do not change the moving-block rules otherwise: the
+follower's own braking curve always took the gradient of each arc.
+
+A tail reported at the start of its section while the train ahead does not
+brake, or before its delayed report shows that it brakes, still puts the end of
+authority up to 50 m too far, also on even track.
+A follower can then stop inside the minimum margin of a train ahead that stops
+just after a section border, though not run into it.
 
 ## Trains of the other direction
 

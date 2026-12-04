@@ -231,6 +231,9 @@ constexpr double kShortBranchBlockKm = 9.57;
 constexpr double kBranchStationKm = 9.59;
 // R2 of the merge cases is due this much later than in the fixture.
 constexpr double kMergeDelaySeconds = 80.0;
+// The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
+constexpr double kDownhillGradient = 0.03;
+constexpr double kGradientBreakKm = 4.0;
 
 struct CaseSpec {
 	std::string name;
@@ -321,6 +324,8 @@ struct CaseSpec {
 	double followerDecelerationMs2 = 0.0;
 	// When below 1, the tractive effort of F2 is this share of that of the unit of the fixture.
 	double followerTractionShare = 1.0;
+	// When not 0, B0 falls at this gradient (rise per length) up to kGradientBreakKm and rises at it after that point.
+	double gradient = 0.0;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -785,6 +790,16 @@ std::vector<CaseSpec> buildCaseTable() {
 	closedForever.passB = true;
 	closedForever.couplingLines = true;
 	cases.push_back(closedForever);
+	// The pair of vc-breakdown-hold on a line that falls at 3 % up to 4 km and rises at 3 % after it. A breakdown holds F1 from 266 s
+	// to 326 s just after the change, so that F2 brakes on the downhill towards F1, which stops on the uphill. Level 0 is the control.
+	for (int level : {0, 3, 4}) {
+		CaseSpec spec{"vc-downhill-hold-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		spec.leaderKmh = 72.0;
+		spec.passB = true;
+		spec.couplingLines = true;
+		spec.gradient = kDownhillGradient;
+		cases.push_back(spec);
+	}
 	// The pair of vc-breakdown-hold with F2 at half the tractive effort: it couples later, falls behind F1 when both start again, and
 	// couples again when it has caught up.
 	CaseSpec weakFollower{"vc-weak-follower-level-4", "baseline", {"F1", "F2"}, 4, ""};
@@ -1632,7 +1647,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	// signalling area is exempt from the check for overlapping trains: a
 	// scene without a signalling level does not separate trains. At level 3
 	// and 4 a train also keeps the safety margin behind the train ahead. A
-	// train may stop anywhere when a breakdown holds it there.
+	// train may stop anywhere when a breakdown holds it there. A gradient of the case adds its share of gravity to both limits.
 	constexpr double kTopSpeed = 36.111111111111 + 1e-6;
 	constexpr double kMaxAcceleration = 209000.0 / 151000.0 + 1e-3;
 	constexpr double kMaxDeceleration = 0.95;
@@ -1644,6 +1659,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	std::vector<std::string> failures;
 	auto fail = [&failures](const std::string& message) { failures.push_back(message); };
 	const bool waived = !spec.knownWrong.empty();
+	const double gravity = 9.81 * std::fabs(spec.gradient);
 	for (const TrainTrack& track : tracks) {
 		if (track.first > track.last)
 			continue;
@@ -1659,9 +1675,9 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			if (t > track.first) {
 				if (x[t] < x[t - 1] - kPositionSettling)
 					fail(at + ": position goes backwards by " + formatReal(x[t - 1] - x[t]) + " m");
-				if (v[t] - v[t - 1] > kMaxAcceleration)
+				if (v[t] - v[t - 1] > kMaxAcceleration + gravity)
 					fail(at + ": acceleration " + formatReal(v[t] - v[t - 1]) + " m/s2 above the starting effort");
-				if (v[t - 1] - v[t] > kMaxDeceleration)
+				if (v[t - 1] - v[t] > kMaxDeceleration + gravity)
 					fail(at + ": deceleration " + formatReal(v[t - 1] - v[t]) + " m/s2 above the braking limit");
 			}
 			if (reachedStation < 0.0 && x[t] >= kStationBegin - 1.0)
@@ -2660,6 +2676,14 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addShortTurn(loaded.scene, spec.shortTurn);
 	if (!spec.splitJoin.empty())
 		splitjoin::addSplitJoin(loaded.scene, spec.splitJoin);
+	if (spec.gradient != 0.0)
+		for (SceneArc& arc : loaded.scene.arcs) {
+			const auto from = std::find_if(loaded.scene.nodes.begin(), loaded.scene.nodes.end(), [&](const SceneNode& node) {
+				return node.id == arc.fromNodeId;
+			});
+			if (arc.trackId == "B0" && from != loaded.scene.nodes.end())
+				arc.gradientPercent = from->xKm < kGradientBreakKm ? -spec.gradient : spec.gradient;
+		}
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -2994,6 +3018,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", true, 1, 300.0, ""});
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
+	if (spec.name.find("vc-downhill-hold-") == 0)
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 266.0, 326.0});
 	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind || spec.followerDecelerationMs2 > 0.0) {
 		SceneIncident slow{"slow-f1", IncidentType::TrainBreakdown, "F1", 420.0, 600.0};
 		slow.hasReducedSpeed = true;

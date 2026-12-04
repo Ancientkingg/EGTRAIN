@@ -10,7 +10,8 @@
 // --trace-level N prints it for level N, and --leader sets the speed limit of the leader in km/h. --stop-at-b makes the leader stop
 // at B, --both-stop-at-b makes the follower stop there too, and --split puts the follower on a route that leaves the route of the
 // leader at B. --coupling-distance M sets virtual_coupling_distance_m and --coupling-services A,B sets virtual_coupling_services of
-// the traced run.
+// the traced run. --gradient G KM gives B0 a fall at G (rise per length) up to KM and a rise at G after it, and --follower-limit KMH
+// limits the speed of the follower.
 
 #include "app/DispatchController.h"
 #include "scene/SceneModel.h"
@@ -121,6 +122,10 @@ struct Variant {
 	double leaderHeldFromSeconds = -1.0;
 	double leaderHeldToSeconds = -1.0;
 	double followerLimitKmh = 0.0; // When above 0, the follower runs at no more than this speed in km/h.
+	// When not 0, B0 falls at this gradient (rise per length) up to gradientBreakKm and rises at it after that point, which has to
+	// be a node of B0.
+	double gradient = 0.0;
+	double gradientBreakKm = 4.0;
 };
 
 // The breakdown of Variant::leaderSlowed, as in the characterization case vc-breakdown-slow-level-4.
@@ -209,6 +214,14 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 	}
 	if (variant.split)
 		addSplitRoute(loaded.scene);
+	if (variant.gradient != 0.0)
+		for (SceneArc& arc : loaded.scene.arcs) {
+			const auto from = std::find_if(loaded.scene.nodes.begin(), loaded.scene.nodes.end(), [&](const SceneNode& node) {
+				return node.id == arc.fromNodeId;
+			});
+			if (arc.trackId == "B0" && from != loaded.scene.nodes.end())
+				arc.gradientPercent = from->xKm < variant.gradientBreakKm ? -variant.gradient : variant.gradient;
+		}
 	loaded.scene.settings.virtualCouplingDistanceM = variant.couplingDistanceM;
 	loaded.scene.settings.virtualCouplingServices = variant.couplingServices;
 	loaded.scene.settings.virtualCouplingSpeedToleranceMs = variant.couplingSpeedToleranceMs;
@@ -349,7 +362,8 @@ double formulaMargin(const Outcome& outcome, int t) {
 void printTrace(const Outcome& outcome) {
 	for (int t = outcome.bothFirst; t <= outcome.bothLast; ++t) {
 		const Step& step = outcome.steps[static_cast<std::size_t>(t)];
-		std::cout << "t=" << t << " gap=" << gapAt(outcome, t) << " margin=" << formulaMargin(outcome, t) << " v=" << step.speed
+		std::cout << "t=" << t << " gap=" << gapAt(outcome, t) << " margin=" << formulaMargin(outcome, t) << " x=" << step.position
+				  << " xLeader=" << step.leaderPosition << " v=" << step.speed
 				  << " vLeader=" << step.leaderSpeed
 				  << " follow=" << step.following << " couple=" << step.coupling
 				  << " unintentional=" << step.unintentional << " leading=" << step.leading << "\n";
@@ -976,6 +990,33 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 	}
 }
 
+// A leader at 72 km/h stops for a breakdown from 272 s to 332 s where the gradient of B0 changes at 4 km, under the relative braking
+// margin with the follower braking at 0.5 m/s2: at level 3 on a line that falls at 3 % to 4 km and rises after it, at level 4 on
+// one that rises at 1 % to 4 km and falls after it. The follower brakes in time for the point where the leader stops and keeps at
+// least the minimum margin behind its tail, and the invariants hold in every step. Each ran into the leader before (#1579);
+// characterization cases vc-downhill-hold-level-3 and -4 cover equal brakes.
+void checkGradients(const std::string& fixture, std::vector<std::string>& failures) {
+	for (const auto& [level, gradient] : {std::pair{3, 0.03}, std::pair{4, -0.01}}) {
+		Variant variant;
+		variant.safetyMarginKind = "relative_braking";
+		variant.followerDecelerationMs2 = 0.5;
+		variant.gradient = gradient;
+		variant.leaderHeldFromSeconds = 272.0;
+		variant.leaderHeldToSeconds = 332.0;
+		const std::string assertion = "level " + std::to_string(level) + ", gradient " + number(gradient) + ", leader held by a breakdown";
+		const Outcome outcome = runScenario(fixture, level, kFastLeaderKmh, variant);
+		for (const std::string& problem : outcome.problems)
+			failures.push_back(assertion + ": " + problem);
+		if (!outcome.problems.empty())
+			continue;
+		const auto [gap, step] = smallestGap(outcome);
+		std::cout << assertion << ": smallest gap " << number(gap) << " m at step " << step << "\n";
+		if (gap < outcome.authorityMargin)
+			failures.push_back(assertion + ": the follower comes within the minimum margin of the leader at step " + std::to_string(step)
+				+ ", gap " + number(gap) + " m");
+	}
+}
+
 // A follower that brakes at 0.5 m/s2 behind a leader at 0.75 m/s2, under the fixed margin and the time gap of 1 s, behind the leader
 // of checkDynamicMargin, which slows down, speeds up again and brakes for its last stop. The follower predicts where the leader would
 // stop with the braking of the leader, so it never comes within the minimum margin, and the invariants hold in every step. At speed
@@ -1090,6 +1131,11 @@ int main(int argc, char** argv) {
 			variant.followerDecelerationMs2 = std::atof(argv[++i]);
 		else if (arg == "--slowed")
 			variant.leaderSlowed = true;
+		else if (arg == "--gradient" && i + 2 < argc) {
+			variant.gradient = std::atof(argv[++i]);
+			variant.gradientBreakKm = std::atof(argv[++i]);
+		} else if (arg == "--follower-limit" && i + 1 < argc)
+			variant.followerLimitKmh = std::atof(argv[++i]);
 		else if (arg == "--held" && i + 2 < argc) {
 			variant.leaderHeldFromSeconds = std::atof(argv[++i]);
 			variant.leaderHeldToSeconds = std::atof(argv[++i]);
@@ -1110,12 +1156,15 @@ int main(int argc, char** argv) {
 	}
 	if (fixture.empty()) {
 		std::cerr << "usage: test_virtual_coupling --fixture DIR [--trace] [--trace-level N [--leader KMH] [--stop-at-b] [--both-stop-at-b] [--split] "
-					 "[--coupling-distance M] [--coupling-services A,B] [--margin KIND] [--time-gap S] [--delay S] [--follower-deceleration MS2] [--slowed] [--held FROM TO]]\n";
+					 "[--coupling-distance M] [--coupling-services A,B] [--margin KIND] [--time-gap S] [--delay S] [--follower-deceleration MS2] [--slowed] [--held FROM TO] [--follower-limit KMH] [--gradient G KM]]\n";
 		return 2;
 	}
 
 	if (traceLevel >= 0) {
-		printTrace(runScenario(fixture, traceLevel, leaderKmh, variant));
+		const Outcome outcome = runScenario(fixture, traceLevel, leaderKmh, variant);
+		printTrace(outcome);
+		for (const std::string& problem : outcome.problems)
+			std::cout << "problem: " << problem << "\n";
 		return 0;
 	}
 	std::vector<std::string> failures;
@@ -1140,6 +1189,7 @@ int main(int argc, char** argv) {
 	checkDynamicMargins(fixture, failures);
 	checkWeakerFollower(fixture, failures);
 	checkDynamicMarginKeepsMinimum(fixture, failures);
+	checkGradients(fixture, failures);
 	for (const std::string& failure : failures)
 		std::cerr << "FAIL virtual coupling " << failure << "\n";
 	if (!failures.empty())

@@ -232,6 +232,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-border-4-0-4-free
 	vc-border-4-0-4-stop-b
 	vc-track-closure-forever-level-4
+	vc-downhill-hold-level-0
+	vc-downhill-hold-level-3
+	vc-downhill-hold-level-4
 	vc-breakdown-end-at-b-level-4
 	vc-follower-ends-at-b-level-4
 	track-closure-level-0
