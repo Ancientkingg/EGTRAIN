@@ -125,6 +125,8 @@ private slots:
 	void namesCommandLineOverrides();
 	void editsPassengerTransfers();
 	void editsDefaultTurnaround();
+	/// The separate split and join defaults are undoable and retain untouched invalid stored values.
+	void editsDefaultSplitAndJoinTimes();
 	void editsPassengerWalkingTime();
 	void editsPassengerLateThreshold();
 	void editsPassengerNoRouteWait();
@@ -278,6 +280,48 @@ void TestCaseSettingsPanel::editsDefaultTurnaround() {
 	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
 	typeAndLeave(f.panel.nameEdit(), "Renamed");
 	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+}
+
+void TestCaseSettingsPanel::editsDefaultSplitAndJoinTimes() {
+	CaseSettingsPanel empty;
+	QVERIFY(!empty.splitSecondsEdit()->isEnabled());
+	QVERIFY(!empty.joinSecondsEdit()->isEnabled());
+	CaseFixture f(caseScene("Case S", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), kDefaultSplitSeconds);
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), kDefaultJoinSeconds);
+	for (QSpinBox* field : {f.panel.splitSecondsEdit(), f.panel.joinSecondsEdit()}) {
+		QVERIFY(field->isEnabled());
+		QCOMPARE(field->minimum(), 0);
+		QCOMPARE(field->maximum(), kMaxTurnaroundSeconds);
+	}
+	const quint64 revision = f.document.revision();
+	f.panel.splitSecondsEdit()->setValue(240);
+	f.panel.joinSecondsEdit()->setValue(600);
+	QCOMPARE(f.document.revision(), revision + 2);
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, 240);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, 600);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	QVERIFY(history.undo());
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), kDefaultJoinSeconds);
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), 240);
+	QVERIFY(history.undo());
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), kDefaultSplitSeconds);
+	QVERIFY(history.redo());
+	QCOMPARE(f.panel.splitSecondsEdit()->value(), 240);
+	QVERIFY(history.redo());
+	QCOMPARE(f.panel.joinSecondsEdit()->value(), 600);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, 240);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, 600);
+	SceneModel invalid = caseScene("Invalid times", "08:00:00");
+	invalid.settings.defaultSplitSeconds = -1;
+	invalid.settings.defaultJoinSeconds = kMaxTurnaroundSeconds + 1;
+	CaseFixture stored(invalid);
+	typeAndLeave(stored.panel.nameEdit(), "Still invalid");
+	QCOMPARE(stored.document.model().settings.defaultSplitSeconds, -1);
+	QCOMPARE(stored.document.model().settings.defaultJoinSeconds, kMaxTurnaroundSeconds + 1);
 }
 
 // The walking time per platform is shown with its default, edited as one Undo step and kept when another field is edited.
