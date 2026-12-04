@@ -1051,6 +1051,10 @@ void decodePassengers(const SceneFieldReader& reader, const json& root, SceneMod
 		const json& value = root["passengers"][index];
 		ScenePassenger passenger;
 		reader.stringField(value, "id", path, passenger.id);
+		std::string name;
+		// The ID check above has reported an item that is not an object.
+		if (value.is_object() && reader.stringField(value, "name", path, name, false))
+			passenger.name = std::move(name);
 		rejectResultFields(reader, value, path);
 		if (reader.arraySection(value, "journeys", path, true)) {
 			for (std::size_t journeyIndex = 0; journeyIndex < value["journeys"].size(); ++journeyIndex)

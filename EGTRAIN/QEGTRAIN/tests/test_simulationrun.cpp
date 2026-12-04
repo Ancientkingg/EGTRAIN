@@ -102,7 +102,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 
 Description describe(const SimulationRun& run) {
 	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
-		numPassengers, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
+		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay,
 		egtrainTime, romaTime, infrastructure] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
 	(void)stopCalls;		 // The same for the counts of the calls at stops.
@@ -127,6 +127,7 @@ Description describe(const SimulationRun& run) {
 		{"numPlatforms", std::to_string(numPlatforms)},
 		{"passengers", std::to_string(passengers.size())},
 		{"numPassengers", std::to_string(numPassengers)},
+		{"passengerNames", std::to_string(passengerNames.seed()) + "/" + passengerNames.of("p")},
 		{"passengerIndex", std::to_string(passengerIndex.covers(passengers))},
 		{"platformIndex", std::to_string(platformIndex.covers(platforms))},
 		{"passengerFlow", std::to_string(passengerFlow.covers(passengers))},
@@ -180,7 +181,7 @@ bool infrastructureIs(const SimulationRun& run, bool isNew) {
 // platforms, passengers, incidents, measures and seeded generator.
 bool carriesNothingOver(const SimulationRun& run) {
 	const std::set<std::string> builderState = {"settings", "incidents", "measures", "platforms", "numPlatforms", "passengers", "numPassengers",
-		"passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "numberGenerator"};
+		"passengerNames", "passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "numberGenerator"};
 	const std::vector<std::string> unchanged = membersOfNewRun(run);
 	for (const auto& [name, text] : describe(run))
 		if (!isInfrastructureMember(name) && builderState.count(name) == 0
@@ -192,7 +193,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
 	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
-		passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
+		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, generator, delay, egtrainTime, romaTime,
 		infrastructure] = run;
 	(void)passengerJourneys;
 	stopCalls.at(0, 0).boarded = 1;
@@ -217,6 +218,8 @@ void fill(SimulationRun& run) {
 	numPlatforms = 1;
 	passengers.emplace_back();
 	numPassengers = 1;
+	passengerNames = PassengerNames(5);
+	passengerNames.give("p", "Ann de Wit");
 	passengerIndex.build(passengers);
 	platformIndex.build(platforms);
 	passengerFlow.build(passengers);

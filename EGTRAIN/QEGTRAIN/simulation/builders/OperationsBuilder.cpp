@@ -1591,6 +1591,10 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.numPlatforms = static_cast<int>(run.platforms.size());
 	run.passengers = std::move(stagedPassengers);
 	run.numPassengers = static_cast<int>(run.passengers.size());
+	run.passengerNames = PassengerNames(initial_variables.randomSeed);
+	for (const ScenePassenger& sourcePassenger : scene.passengers)
+		if (sourcePassenger.name)
+			run.passengerNames.give(sourcePassenger.id, *sourcePassenger.name);
 	run.platformIndex.build(run.platforms);
 	run.passengerIndex.build(run.passengers);
 	run.incidents = std::move(stagedIncidents);

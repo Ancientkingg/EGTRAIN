@@ -1,6 +1,8 @@
 #ifndef PASSENGERHISTORY_H
 #define PASSENGERHISTORY_H
 
+#include "simulation/PassengerNames.h"
+
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -214,6 +216,7 @@ struct CompletedJourneyFacts {
 struct CompletedPassengerHistory {
 	PassengerHistory history;					 ///< The events.
 	std::vector<std::string> passengerIds;		 ///< The ID of each passenger, by place in the passenger list.
+	PassengerNames passengerNames;				 ///< The names of the passengers (SimulationRun::passengerNames).
 	std::vector<std::string> trainNames;		 ///< The trainDescription of each train, by index.
 	std::vector<std::uint32_t> byId;			 ///< The places of the passengers in the order of their IDs.
 	std::vector<std::string> names;				 ///< The stations and activities that journeys refers to, each once.

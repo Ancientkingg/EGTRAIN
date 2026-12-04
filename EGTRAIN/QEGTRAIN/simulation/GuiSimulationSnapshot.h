@@ -228,6 +228,8 @@ struct GuiPassengerState {
 	std::string finalDestination = {};
 	/// Why the passenger waits on the platform (Passenger::waitingGroup), which its figure shows.
 	PassengerWait::Group group = PassengerWait::FirstPlan;
+	/// The name of the passenger (SimulationRun::passengerNames), or empty when the run does not know the passenger.
+	std::string name = {};
 };
 
 /// How many passengers wait for one destination.

@@ -2301,12 +2301,13 @@ void TestPassengerJourneys::platformCapacityLimitHoldsAndAdmitsFifo() {
 	QCOMPARE(it->Journeys.front().Waitingtime, 71.0);
 	QCOMPARE(it->Journeys.front().Heldtime, 70.0);
 
-	const std::string withHeld = passengerJourneysText(run.passengers, true);
-	QVERIFY(withHeld.find("\tHeld\n") != std::string::npos);
-	QVERIFY(withHeld.find("\t80\n") != std::string::npos);
-	QVERIFY(withHeld.find("\t70\n") != std::string::npos);
-	const std::string withoutHeld = passengerJourneysText(run.passengers, false);
-	QVERIFY(withoutHeld.find("\tHeld\n") == std::string::npos);
+	// Held comes before the name, the last column.
+	const std::string withHeld = passengerJourneysText(run.passengers, run.passengerNames, true);
+	QVERIFY(withHeld.find("\tHeld\tName\n") != std::string::npos);
+	QVERIFY(withHeld.find("\t80\t" + run.passengerNames.of(std::prev(it)->ID) + "\n") != std::string::npos);
+	QVERIFY(withHeld.find("\t70\t" + run.passengerNames.of(it->ID) + "\n") != std::string::npos);
+	const std::string withoutHeld = passengerJourneysText(run.passengers, run.passengerNames, false);
+	QVERIFY(withoutHeld.find("\tHeld") == std::string::npos);
 }
 
 // A held passenger replans when its train leaves while it is held, keeping its FIFO place on the same platform,

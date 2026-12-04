@@ -256,6 +256,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 			data.passengerHistory.history = run.passengerHistory;
 			CompletedPassengerHistory& kept = data.passengerHistory;
 			kept.passengerIds.reserve(run.passengers.size());
+			kept.passengerNames = run.passengerNames;
 			kept.firstJourney.reserve(run.passengers.size() + 1);
 			// Each station and activity is kept once, and a journey refers to them by index.
 			std::unordered_map<std::string, std::int32_t> nameIndex;

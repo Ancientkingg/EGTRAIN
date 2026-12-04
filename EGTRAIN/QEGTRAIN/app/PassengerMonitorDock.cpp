@@ -29,6 +29,12 @@ QString clockText(int seconds) {
 	return text(passengerClockText(seconds));
 }
 
+// A passenger as the lists and the title name it: "Marie Le Goff (15:1)", with the ID because names are not unique, or the ID
+// alone while the name is not known.
+QString passengerLabel(const std::string& name, const std::string& id) {
+	return name.empty() ? text(id) : QStringLiteral("%1 (%2)").arg(text(name), text(id));
+}
+
 // The platform as a short name: "2" for "Guingamp.platform.2", and any other ID as it is.
 QString platformText(const std::string& platform) {
 	static const std::string separator = ".platform.";
@@ -186,13 +192,13 @@ PassengerMonitorDock::PassengerMonitorDock(QMainWindow* window) : QObject(window
 	auto* searchRow = new QHBoxLayout();
 	m_searchEdit = new QLineEdit(container);
 	m_searchEdit->setObjectName(QStringLiteral("passengerSearchEdit"));
-	m_searchEdit->setPlaceholderText(QStringLiteral("ID, station or state"));
+	m_searchEdit->setPlaceholderText(QStringLiteral("Name, ID, station or state"));
 	m_searchEdit->setAccessibleName(QStringLiteral("Find passengers"));
 	m_searchEdit->setClearButtonEnabled(true);
 	QStringList states;
 	for (const std::string& word : passengerStateWords())
 		states << text(word);
-	m_searchEdit->setToolTip(QStringLiteral("Part of an ID, an origin or a destination, or one of these states: %1. Lists at most %2 passengers.")
+	m_searchEdit->setToolTip(QStringLiteral("Part of a name, an ID, an origin or a destination, or one of these states: %1. Lists at most %2 passengers.")
 			.arg(states.join(QStringLiteral(", ")))
 			.arg(kPassengerSearchLimit));
 	m_findButton = new QPushButton(QStringLiteral("Find"), container);
@@ -433,7 +439,7 @@ void PassengerMonitorDock::showSearchResult(const PassengerSearchResult& result)
 		where.train = match.train;
 		where.origin = match.origin;
 		where.destination = match.destination;
-		setRow(m_matches, row, {text(match.id), whereText(where), journeyText(where)}, text(match.id));
+		setRow(m_matches, row, {passengerLabel(match.name, match.id), whereText(where), journeyText(where)}, text(match.id));
 	}
 	m_matches->setVisible(!result.matches.empty());
 	selectShownMatch();
@@ -489,8 +495,8 @@ void PassengerMonitorDock::refreshDetails() {
 	updateButtons();
 	if (m_shown.empty())
 		return;
-	m_title->setText(QStringLiteral("Passenger %1").arg(text(m_shown)));
 	const MonitoredPassenger* passenger = shownData();
+	m_title->setText(QStringLiteral("Passenger %1").arg(passengerLabel(passenger ? passenger->name : std::string(), m_shown)));
 	if (passenger == nullptr) {
 		for (QLabel* label : {m_journey, m_train, m_entered, m_arrival})
 			label->setText(QStringLiteral("-"));
@@ -576,7 +582,8 @@ void PassengerMonitorDock::refreshPinned() {
 	for (const std::string& id : m_pinned) {
 		const auto found = std::find_if(m_data.begin(), m_data.end(), [&id](const MonitoredPassenger& passenger) { return passenger.id == id; });
 		const bool known = found != m_data.end();
-		cells << text(id) << (known ? whereText(*found) : QStringLiteral("-")) << (known ? lateCell(*found) : QStringLiteral("-"));
+		cells << passengerLabel(known ? found->name : std::string(), id) << (known ? whereText(*found) : QStringLiteral("-"))
+			  << (known ? lateCell(*found) : QStringLiteral("-"));
 	}
 	const QSignalBlocker blocker(m_pinnedTable);
 	// A frame that changed nothing in the table leaves it as it is.
@@ -584,7 +591,7 @@ void PassengerMonitorDock::refreshPinned() {
 		m_pinnedShown = cells;
 		m_pinnedTable->setRowCount(static_cast<int>(m_pinned.size()));
 		for (int row = 0; row < m_pinnedTable->rowCount(); ++row)
-			setRow(m_pinnedTable, row, cells.mid(row * 3, 3), cells[row * 3]);
+			setRow(m_pinnedTable, row, cells.mid(row * 3, 3), text(m_pinned[static_cast<std::size_t>(row)]));
 	}
 	const auto shown = std::find(m_pinned.begin(), m_pinned.end(), m_shown);
 	if (shown == m_pinned.end())

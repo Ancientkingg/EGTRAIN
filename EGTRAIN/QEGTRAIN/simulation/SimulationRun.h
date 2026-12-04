@@ -8,6 +8,7 @@
 #include "simulation/PassengerFlow.h"
 #include "simulation/PassengerHistory.h"
 #include "simulation/PassengerJourneys.h"
+#include "simulation/PassengerNames.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
@@ -154,6 +155,9 @@ struct SimulationRun {
 	std::list<Passenger> passengers;
 	/// Number of passengers.
 	int numPassengers = 0;
+	/// The names of the passengers: those that the case gives and the seed of the others. The operations builder sets it with
+	/// the passengers, and reset() clears it.
+	PassengerNames passengerNames;
 	/// Looks passengers up by ID. An index describes its list only while the list keeps its elements, so reset()
 	/// clears it with the list.
 	PassengerIndex passengerIndex;

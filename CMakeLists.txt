@@ -219,7 +219,8 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/PassengerResults.cpp
     ${SRC_DIR}/simulation/PassengerJourneys.cpp
     ${SRC_DIR}/simulation/PassengerRouting.cpp
-    ${SRC_DIR}/simulation/DispatchMeasures.cpp)
+    ${SRC_DIR}/simulation/DispatchMeasures.cpp
+    ${SRC_DIR}/simulation/PassengerNames.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 

@@ -558,6 +558,8 @@ json encodePassengers(const std::vector<ScenePassenger>& passengers, const std::
 	json values = json::array();
 	for (const auto& passenger : passengers) {
 		json value = {{"id", passenger.id}, {"journeys", json::array()}};
+		if (passenger.name)
+			value["name"] = *passenger.name;
 		for (const auto& journey : passenger.journeys) {
 			json journeyValue = {
 				{"id", journey.id},

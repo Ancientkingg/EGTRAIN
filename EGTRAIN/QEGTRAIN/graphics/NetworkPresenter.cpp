@@ -152,6 +152,13 @@ QString platformShortName(const std::string& platformId) {
 	return QString::fromStdString(splitPlatformId(platformId).platform);
 }
 
+// Who a passenger is: its name with "Passenger <id>" on the next line, as names are not unique, or "Passenger <id>" alone when the
+// name is not known.
+std::string passengerTitle(const GuiPassengerState& passenger) {
+	const std::string id = "Passenger " + passenger.id;
+	return passenger.name.empty() ? id : passenger.name + "\n" + id;
+}
+
 // A platform in words: "Guingamp, platform 2" for "Guingamp.platform.2", "platform 2" for ".platform.2", and any other
 // id as it is.
 std::string platformWords(const std::string& platformId) {
@@ -2704,7 +2711,7 @@ void NetworkPresenter::paintTrainPassengerInfo(TrainItemGroup* trainItem) {
 void NetworkPresenter::paintPassengerInfoIcon(PassengerItem* paxItem, const GuiPassengerState& passenger, bool replayActive) {
 	// The run writes "None" for what it does not have.
 	const auto known = [](const std::string& value) { return !value.empty() && !isNoneId(value); };
-	std::string text = "Passenger " + passenger.id;
+	std::string text = passengerTitle(passenger);
 	if (passenger.group == PassengerWait::NoService)
 		text += "\nNo train to " + (known(passenger.finalDestination) ? passenger.finalDestination : std::string("its destination"));
 	if (passenger.status == "OnPlatform")
@@ -4023,6 +4030,7 @@ void NetworkPresenter::updatePlatform(PlatformItem* platform, const GuiPlatformS
 		item->setPos(position);
 		item->setTransformationMode(Qt::SmoothTransformation);
 		item->passengerId = paxID;
+		item->setToolTip(QString::fromStdString(passengerTitle(listed[static_cast<std::size_t>(i)])));
 		item->setVisible(visible);
 		m_scene->addItem(item);
 		shown.push_back(item);

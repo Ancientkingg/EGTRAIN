@@ -981,6 +981,11 @@ egtrain_add_test(test_passengerhistory SIMULATION_HEADERS
 	LIBS egtrain_sim
 	LABELS unit)
 
+egtrain_add_test(test_passengernames SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengernames.cpp
+	LIBS egtrain_sim
+	LABELS unit)
+
 egtrain_add_test(test_passengermonitor SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_passengermonitor.cpp
 	LIBS egtrain_dispatch

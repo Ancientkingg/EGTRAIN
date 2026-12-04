@@ -570,6 +570,9 @@ static const FailureCase kFailureCases[] = {
 		 scene.passengers[0].journeys[0].legs[0].destinationStationId = "station-1";
 	 },
 		"scene.passenger.continuity"},
+	{"empty passenger name", [](SceneModel& scene) { scene.passengers[0].name = ""; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not be empty"},
+	{"tab in a passenger name", [](SceneModel& scene) { scene.passengers[0].name = "Marie\tLe Goff"; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not hold a tab or a line break"},
+	{"line break in a passenger name", [](SceneModel& scene) { scene.passengers[0].name = "Marie\nLe Goff"; }, "scene.passenger.name", "passengers[0].name", "Passenger name must not hold a tab or a line break"},
 };
 
 class TestSceneValidator : public QObject {
@@ -781,6 +784,9 @@ void TestSceneValidator::completeSceneValidates() {
 		"semantic validation does not reject complete topology");
 	QVERIFY2(validateScene(clean).empty(), "complete scene passes semantic validation");
 	QVERIFY2(validateRunnableScene(clean).empty(), "complete scene passes runnable validation");
+	SceneModel named = clean;
+	named.passengers[0].name = "Marie Le Goff";
+	QVERIFY2(validateRunnableScene(named).empty(), "a passenger name passes runnable validation");
 }
 
 void TestSceneValidator::measuresValidate() {

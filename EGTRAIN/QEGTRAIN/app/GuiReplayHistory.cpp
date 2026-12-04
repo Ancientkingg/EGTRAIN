@@ -11,8 +11,8 @@ namespace {
 constexpr std::int32_t kSectionPrepared = 1;
 constexpr std::int32_t kSectionBlocked = 2;
 // Values that a listed passenger takes: the string numbers of id, status, waiting platform, next train, next destination and
-// final destination, and the waiting group.
-constexpr std::size_t kStringsPerEntry = 7;
+// final destination, the waiting group and the string number of the name.
+constexpr std::size_t kStringsPerEntry = 8;
 // Entries of the table of handed-out snapshots at which expired ones are removed.
 constexpr std::size_t kHandedOutLimit = 32;
 
@@ -374,6 +374,7 @@ void GuiReplayHistory::internEntries(const std::vector<GuiPassengerState>& liste
 		entries.push_back(intern(passenger.nextDestination));
 		entries.push_back(intern(passenger.finalDestination));
 		entries.push_back(passenger.group);
+		entries.push_back(intern(passenger.name));
 	}
 }
 
@@ -406,7 +407,7 @@ bool GuiReplayHistory::sameEntries(const std::vector<GuiPassengerState>& listed,
 		const std::uint32_t* at = &entries[i * kStringsPerEntry];
 		if (strings_[at[0]] != passenger.id || strings_[at[1]] != passenger.status || strings_[at[2]] != passenger.waitingPlatform
 			|| strings_[at[3]] != passenger.nextTrain || strings_[at[4]] != passenger.nextDestination
-			|| strings_[at[5]] != passenger.finalDestination || at[6] != passenger.group)
+			|| strings_[at[5]] != passenger.finalDestination || at[6] != passenger.group || strings_[at[7]] != passenger.name)
 			return false;
 	}
 	return true;
@@ -723,7 +724,7 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		platform.passengers.reserve((to - from) / kStringsPerEntry);
 		for (std::size_t k = from; k < to; k += kStringsPerEntry) {
 			const std::uint32_t* at = &interval.platformEntries[k];
-			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], static_cast<PassengerWait::Group>(at[6])});
+			platform.passengers.push_back({strings_[at[0]], strings_[at[1]], strings_[at[2]], strings_[at[3]], strings_[at[4]], strings_[at[5]], static_cast<PassengerWait::Group>(at[6]), strings_[at[7]]});
 		}
 	}
 

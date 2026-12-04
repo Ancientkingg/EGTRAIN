@@ -6,6 +6,7 @@
 #include "editors/infrastructure/TopologyFacets.h"
 
 #include "scene/SceneDiagnostic.h"
+#include "support/EditHistory.h"
 #include "support/FakePrompts.h"
 #include "widgets/ChoiceComboBox.h"
 #include "widgets/EditorLayout.h"
@@ -258,6 +259,7 @@ private slots:
 	void windowsKeepStoredFractions();
 	void selectsEntityById();
 	void editsAddsAndDeletesPassengers();
+	void editsPassengerName();
 	void editsJourneys();
 	void movesLegs();
 	void editsLegs();
@@ -576,6 +578,34 @@ void TestPassengerPanel::editsAddsAndDeletesPassengers() {
 	QCOMPARE(events.log, oneChange);
 	QCOMPARE(document.revision(), quint64(5));
 	QCOMPARE(document.lastChangeLabel(), "Delete passenger");
+}
+
+// The name field sets the name of the selected passenger as one Undo step, and an empty field goes back to the generated name.
+void TestPassengerPanel::editsPassengerName() {
+	PassengerFixture f;
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	QLineEdit* edit = f.panel.passengerNameEdit();
+	QVERIFY(edit->text().isEmpty());
+	QVERIFY(edit->isEnabled());
+	typeAndLeave(edit, "  Marie Le Goff ");
+	QCOMPARE(f.document.model().passengers[0].name, std::optional<std::string>("Marie Le Goff"));
+	QCOMPARE(edit->text(), "Marie Le Goff");
+	QCOMPARE(f.document.lastChangeLabel(), "Edit passenger");
+	const quint64 named = f.document.revision();
+	typeAndLeave(edit, "Marie Le Goff");
+	QCOMPARE(f.document.revision(), named);
+	typeAndLeave(edit, " ");
+	QVERIFY(!f.document.model().passengers[0].name);
+
+	QVERIFY(history.undo());
+	QCOMPARE(f.document.model().passengers[0].name, std::optional<std::string>("Marie Le Goff"));
+	QCOMPARE(edit->text(), "Marie Le Goff");
+	QVERIFY(history.undo());
+	QVERIFY(!f.document.model().passengers[0].name);
+	QVERIFY(edit->text().isEmpty());
+	QVERIFY(history.redo());
+	QCOMPARE(edit->text(), "Marie Le Goff");
 }
 
 void TestPassengerPanel::editsJourneys() {

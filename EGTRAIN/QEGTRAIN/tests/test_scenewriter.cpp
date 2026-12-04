@@ -749,6 +749,7 @@ private slots:
 	void keepsScenarioOnFailedWrite();
 	void writesPassengers();
 	void encodesEmptyPassengerParts();
+	void writesPassengerNameOnlyWhenSet();
 	void reloadsCompleteScene();
 	void omitsLegacyDefaults();
 	void roundTripsServiceColour_data();
@@ -1736,6 +1737,29 @@ void TestSceneWriter::encodesEmptyPassengerParts() {
 	QCOMPARE(journey["planned_arrival"].size(), std::size_t(2));
 	QVERIFY2(encodePassengers({}) == json({{"passengers", json::array()}}),
 		"encoder writes an empty passenger list as an empty array");
+}
+
+// A passenger name survives a save and a reload. A scene without names writes no name key, so its passengers.json has the bytes
+// that it had before names came.
+void TestSceneWriter::writesPassengerNameOnlyWhenSet() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path without = temp.path / "without";
+	QVERIFY2(saveScene(scene, without.string()).success(), "scene without names saves");
+	const std::string unnamed = readBytes(without / "passengers.json");
+	QVERIFY(unnamed.find("\"name\"") == std::string::npos);
+
+	scene.passengers[0].name = "Marie Le Goff";
+	const fs::path with = temp.path / "with";
+	QVERIFY2(saveScene(scene, with.string()).success(), "scene with a name saves");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(with, reloaded));
+	QCOMPARE(reloaded.passengers[0].name, std::optional<std::string>("Marie Le Goff"));
+
+	reloaded.passengers[0].name.reset();
+	const fs::path again = temp.path / "again";
+	QVERIFY2(saveScene(reloaded, again.string()).success(), "scene with the name removed saves");
+	QCOMPARE(readBytes(again / "passengers.json"), unnamed);
 }
 
 // A saved scene loads with every field it was saved with, and its snapshot is the bytes of the save.

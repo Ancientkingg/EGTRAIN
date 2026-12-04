@@ -599,6 +599,9 @@ struct ScenePassengerJourney {
 struct ScenePassenger {
 	std::string id;								 ///< Unique id of the passenger.
 	std::vector<ScenePassengerJourney> journeys; ///< The journeys.
+	/// The name that the case gives the passenger instead of a generated one; none for a generated name. The validator wants it
+	/// non-empty and without a tab or a line break.
+	std::optional<std::string> name = {};
 };
 
 /// The passengers who travel from one station to another during a demand slice.

@@ -2145,6 +2145,13 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		const ScenePassenger& passenger = scene.passengers[passengerIndex];
 		const std::string passengerPath = "passengers[" + std::to_string(passengerIndex) + "]";
 		rejectFieldSeparators(diagnostics, passenger.id, "passengers.json", "passenger", passengerPath + ".id");
+		// The result files write the name in a tab-separated column, as they write the ID.
+		if (passenger.name && passenger.name->empty())
+			diagnostics.error("scene.passenger.name", "Passenger name must not be empty", "passengers.json", "passenger", passenger.id,
+				passengerPath + ".name", "", "Write a name, or remove the name to use a generated one");
+		else if (passenger.name && passenger.name->find_first_of("\t\r\n") != std::string::npos)
+			diagnostics.error("scene.passenger.name", "Passenger name must not hold a tab or a line break", "passengers.json", "passenger",
+				passenger.id, passengerPath + ".name", "", "Remove the tab or line break from the name");
 		if (!passengerIds.insert(passenger.id).second)
 			diagnostics.error("scene.id.duplicate", "Duplicate passenger ID", "passengers.json", "passenger",
 				passenger.id, passengerPath + ".id", passenger.id);
