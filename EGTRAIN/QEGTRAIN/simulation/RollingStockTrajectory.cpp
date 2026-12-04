@@ -190,25 +190,38 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 void Train::leaveFollowingModeWhenLeaderIsGone(int time_seconds) {
 	if (IsTrainInFollowingMode == 0)
 		return;
-	const Route& route = run_->infra.routes[indexOfRoute];
+	Route& route = run_->infra.routes[indexOfRoute];
 	// The level of the section of the head at the end of the last step; a head on no section of the route leaves it as it is.
 	bool virtualCoupling = true;
-	if (time_seconds >= 1 && static_cast<std::size_t>(time_seconds) <= instant_spatial_position.size()) {
-		const double head = instant_spatial_position[static_cast<std::size_t>(time_seconds - 1)];
+	const bool placed = time_seconds >= 1 && static_cast<std::size_t>(time_seconds) <= instant_spatial_position.size()
+		&& static_cast<std::size_t>(time_seconds) <= instant_train_speed.size();
+	const double head = placed ? instant_spatial_position[static_cast<std::size_t>(time_seconds - 1)] : 0.0;
+	if (placed)
 		for (int block = 0; block < route.N_Block_Sections; ++block) {
 			const Section& section = route.sequence_of_block_sections[block];
 			if (head >= section.start_node.X * 1000 && head < section.end_node.X * 1000)
 				virtualCoupling = section.SignallingLevel == levelValue(SignallingLevel::VirtualCoupling);
 		}
-	}
+	// The leader still reports an end on the route of this train, and its tail does not run on into a fixed-block section that this
+	// train has to brake for now (fixedBlockBorder).
+	bool onRoute = false, border = false;
 	if (virtualCoupling && canFollowLeader(LeadingTrainInFollowingMode))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.type == AuthorityKind::TrainEnd && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)
 				for (int block = 0; block < route.N_Block_Sections; ++block)
-					if (route.sequence_of_block_sections[block].ID == authority.BSID)
-						return;
+					if (route.sequence_of_block_sections[block].ID == authority.BSID) {
+						onRoute = true;
+						if (placed && authority.typePart == AuthorityTrainEnd::Tale
+							&& !std::isnan(fixedBlockBorder(LeadingTrainInFollowingMode, block, route.sequence_of_block_sections.data(),
+								route.N_Block_Sections, head, instant_train_speed[static_cast<std::size_t>(time_seconds - 1)])))
+							border = true;
+					}
+	if (onRoute && !border)
+		return;
 	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode
-							<< (virtualCoupling ? ", which is no longer available to follow on this route\n" : ", because it has left level 4\n");
+							<< (!virtualCoupling ? ", because it has left level 4\n"
+									   : border	 ? ", because it stops at the signal of a fixed-block section that the leader runs into\n"
+												 : ", which is no longer available to follow on this route\n");
 	run_->vcMsgTimestep.push_back(time_seconds);
 	run_->vcMsgTrain.push_back(trainDescription);
 	run_->vcMsgText.push_back("Decoupled");
@@ -875,7 +888,10 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		setStepBranch(TrajectoryBranch::AtSignal);
 
 		// also a signal can coincide with an ETCS3 EoA, that is why a train must stop at the signal also if this not red but and ETCS 3 EoA exists
-		if ((Bs.state == SignalState::Red) || (authorityHold == 1)) {
+		// A section of level 3 or 4 has no signal aspect of its own. Before an occupied section of a fixed-block level its end speed is 0
+		// (manageEtcs3TransitionsToOtherSignalling), which holds the train as a red signal does.
+		const bool closedBorder = isMovingBlockLevel(Bs.SignallingLevel) && As.endNode.X == Bs.end_node.X && As.speedInBraking == 0;
+		if ((Bs.state == SignalState::Red) || (authorityHold == 1) || closedBorder) {
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 			instant_train_speed[time_seconds] = 0;
 		} else {

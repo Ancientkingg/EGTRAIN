@@ -199,6 +199,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-time-gap-level-3
 	vc-time-gap-level-4
 	vc-relative-braking-level-4
+	vc-weak-brake-fixed-level-4
+	vc-weak-brake-time-gap-level-4
 	vc-service-dwell-level-4
 	vc-end-at-b-level-4
 	opposing-entry-level-3
@@ -226,6 +228,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-single-track-level-4
 	vc-weak-follower-level-4
 	vc-border-4-3
+	vc-border-4-0-4
+	vc-border-4-0-4-free
 	vc-breakdown-end-at-b-level-4
 	vc-follower-ends-at-b-level-4
 	track-closure-level-0

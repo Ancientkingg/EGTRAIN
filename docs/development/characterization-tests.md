@@ -40,7 +40,8 @@ and take it out of `F2` only; `vc-breakdown-end-at-b-level-4` keeps it too,
 and `vc-follower-ends-at-b-level-4` keeps only the B stop of `F2`.
 `vc-weak-follower-level-4` halves the traction of the rolling stock of `F2`
 in the test. `vc-border-4-3` adds a second signalling area at level 3 from B,
-at 8 km, to the end of the line. The `vc-single-track-*` cases add a
+at 8 km, to the end of the line. The `vc-border-4-0-4` cases add one at
+level 0 from 8 km to 12 km and a third one at level 4 from 12 km to the end. The `vc-single-track-*` cases add a
 single-track restriction from `5-B0` to `6-B0`, protected by `4-B0` and `7-B0`.
 The `opposing-entry-*` cases add the route
 `routeBA`, from B back to A over `3-B0` to `0-B0`, in the test; `R1` takes it,
@@ -145,6 +146,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-breakdown-slow-level-3`, `-4` | the same trains with a breakdown of `F1` from 420 s to 600 s that caps its speed at 40 km/h; at level 4 `F2` stays coupled and runs at 40 km/h behind `F1` |
 | `vc-time-gap-level-3`, `-4` | the trains of `vc-breakdown-slow` with the `time_gap` safety margin of 3 s: `F2` runs 33 m further back at 40 km/h and 60 m further back at 72 km/h than with the fixed margin |
 | `vc-relative-braking-level-4` | the trains of `vc-breakdown-slow` with the `relative_braking` safety margin, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²: `F2` runs 46 m further back at 40 km/h and 142 m further back at 72 km/h than with the fixed margin |
+| `vc-weak-brake-fixed-level-4`, `vc-weak-brake-time-gap-level-4` | the trains of `vc-breakdown-slow` with the fixed margin or the `time_gap` margin of 1 s, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²; `F2` predicts the stop of `F1` with the braking of `F1`, stays about 180 m (fixed) or 200 m (time gap) behind at 72 km/h and does not couple. The smallest gap is 72.6 m and 85.3 m, at the last stop of `F1`. Before, `F2` coupled 50 m behind and ran 43 m and 26 m into `F1` at its last stop |
 | `vc-signal-failure-level-3`, `-4` | the same trains with a signal failure on `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, at level 4 `F2` stands 50 m behind it coupled, decouples unintentionally after the restart at 614 s and couples again at 626 s |
 | `vc-services-leader-only-level-4`, `-override-3to4`, `-border-3-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, with only `F1` in `virtual_coupling_services`; neither train may couple or produce a coupling notice |
 | `vc-services-follower-only-level-4`, `-override-3to4`, `-border-3-4` | the same run with only `F2` selected; neither train may couple or produce a coupling notice |
@@ -155,6 +157,8 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-follower-ends-at-b-level-4` | the same trains, of which only `F2` calls at B, with a measure that cancels `F2` from B at 420 s; `F2` couples at 316 s, decouples unintentionally at 469 s while it brakes for B, stops there at 489 s and leaves the network after its dwell, with the notice **Decoupled** at 550 s. `F1` runs on to C |
 | `vc-weak-follower-level-4` | trains `F1` and `F2` with half the traction for `F2` and the breakdown of `vc-breakdown-hold`; `F2` couples only at 403 s, stands 50 m behind `F1` from 445 s to 540 s, falls behind while both start, and couples again at 696 s |
 | `vc-border-4-3` | the trains of `vc-breakdown-hold` without the breakdown, with level 3 from B; `F2` couples at 316 s and is decoupled at 478 s, the step after its head has entered level 3, and runs to C on its braking distance behind `F1`. Before, it stayed coupled at level 3 until `F1` left the network at 883 s |
+| `vc-border-4-0-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, across the level 0 area; `F2` couples at 316 s and is decoupled at 464 s, when it has to brake for the signal at 8 km while `F1` runs into `4-B0`. It stops at the signal from 489 s to 573 s, until `4-B0` is free, and runs on at the speed of the level 0 aspects. Before, it stayed coupled until `F1` left level 4, passed the signal into `4-B0` and ran into `F1` |
+| `vc-border-4-0-4-free` | the same trains with `F1` at line speed; `F1` is more than 1.2 km ahead, `F2` does not couple and crosses both borders without braking |
 | `vc-track-closure-level-3`, `-4` | the same trains with a track closure of `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, and `F2` 50 m behind it, at level 4 coupled from 583 s. `F2` decouples unintentionally after the restart at 614 s and couples again at 626 s |
 | `vc-speed-restriction-level-3`, `-4` | the same trains with a speed restriction of 40 km/h on `5-B0` from 420 s to 650 s; at level 4 `F2` decouples unintentionally at 579 s while both brake for the restriction and couples again at 650 s, when it ends |
 | `vc-single-track-level-3`, `-4` | the same trains through the single-track restriction; at level 4 `F2` stays coupled to `F1` into the restriction, which `F1` holds (#1546), and is decoupled at 883 s, when `F1` reaches C. At level 3 `F2` keeps at least 96 m behind `F1` |

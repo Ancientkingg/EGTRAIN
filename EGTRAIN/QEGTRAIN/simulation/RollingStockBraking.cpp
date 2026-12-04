@@ -132,6 +132,12 @@ GradientAndCurvature meanGradientAndCurvature(double X1, double X2, const Sectio
 	return mean;
 }
 
+// The train of run named description, which this train may ask for its braking curve; nullptr when there is none.
+Train* trainNamedIn(SimulationRun& run, const std::string& description) {
+	const Train* const found = run.trainNamed(description);
+	return found ? &run.trains[static_cast<std::size_t>(found - run.trains.data())] : nullptr;
+}
+
 } // namespace
 
 double Train::BrakingDistanceFastComputation(double V1, double V2, double X1, double X2, Section* BS, int N_BS) {
@@ -762,6 +768,28 @@ double Train::extraSafetyMargin(const MovementAuthority& tail, double speed, dou
 	return braking + rule.speedMarginM(runningSpeed);
 }
 
+double Train::fixedBlockBorder(const std::string& leader, int endSection, Section* BS, int Blocks, double S, double V) {
+	const double none = std::numeric_limits<double>::quiet_NaN();
+	int border = -1;
+	for (int index = std::max(endSection + 1, 0); index < Blocks && border < 0; ++index)
+		if (isFixedBlockLevel(BS[index].SignallingLevel))
+			border = index;
+	if (border < 0 || BS[border].start_node.X * 1000 <= S)
+		return none;
+	const Train* const ahead = run_->trainNamed(leader);
+	if (!ahead || ahead->indexOfRoute < 0 || ahead->indexOfRoute >= run_->infra.numRoutes)
+		return none;
+	const Route& route = run_->infra.routes[ahead->indexOfRoute];
+	bool runsInto = false;
+	for (int index = 0; index < route.N_Block_Sections && !runsInto; ++index)
+		runsInto = route.sequence_of_block_sections[index].ID == BS[border].ID;
+	if (!runsInto)
+		return none;
+	const double start = BS[border].start_node.X * 1000;
+	const double brakingStart = BrakDist_Block(V, 0, start, BS, Blocks);
+	return brakingStart < 0 || brakingStart <= S + V * timestep ? start : none;
+}
+
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
 	AuthorityTarget target;
 	target.position = authorityRoutePosition(authority, BS[section]);
@@ -859,6 +887,7 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 
 					const double leaderSpeed = authority.TrainInfo.TrainSpeed;
 					const double routeEnd = run_->infra.routes[this->indexOfRoute].x_of_end_node * 1000;
+					Train* const leaderTrain = trainNamedIn(*run_, authority.TrainInfo.trainDescription);
 					// With the relative braking margin the projection starts where the margin at the leader's speed ends, so that the
 					// braking distance of this train from that speed, added below, and the braking part of the margin leave the
 					// braking distance of the leader, also when this train is slower than the leader. A tail that is not ahead of the
@@ -869,9 +898,17 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 						relativeBraking ? reported - extraSafetyMargin(authority, leaderSpeed, 0.0) - speedPart : target.position;
 					const double LeaderBrakingStart = BrakDist_Block(leaderSpeed, 0, projectedFrom, BS, Blocks);
 					// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
-					const double LeaderStandstill = LeaderBrakingStart < 0 || leaderSpeed == 0
-						? target.position
-						: std::min(projectedFrom + ((projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart), routeEnd);
+					double leaderTravel = (projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart;
+					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
+					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
+					// takes into account. Without a braking distance of the leader it may stop at once.
+					const bool weakerThanLeader = !relativeBraking && leaderTrain && leaderTrain->max_train_decelaration > max_train_decelaration;
+					if (weakerThanLeader && LeaderBrakingStart >= 0 && leaderSpeed > 0) {
+						const double leaderStart = leaderTrain->uncachedBrakDistBlock(leaderSpeed, 0, projectedFrom, BS, Blocks, std::numeric_limits<double>::infinity());
+						leaderTravel = std::min(leaderTravel, leaderStart < 0 ? 0.0 : (projectedFrom - kBrakingCurveEndMarginM) - leaderStart);
+					}
+					const double LeaderStandstill =
+						LeaderBrakingStart < 0 || leaderSpeed == 0 ? target.position : std::min(projectedFrom + leaderTravel, routeEnd);
 					// A train slower than a leader that does not brake runs up to the speed of the leader at the end of the margin. With
 					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
 					// that makes it brake earlier, because the margin grows as this train speeds up.
@@ -896,6 +933,19 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					}
 				} else { // or if the trains do not have the next block section in common the trains need to split apart and this train will separate from the previous by means of an absolute braking distance
 					target.speed = 0;
+				}
+				// A leader that runs on into a block of a fixed-block level ahead occupies that block, so this train stops at its signal,
+				// the start of the block, once it has to brake for it, and does not couple to the leader any more.
+				const double border = authority.typePart == AuthorityTrainEnd::Tale
+					? fixedBlockBorder(authority.TrainInfo.trainDescription, section, BS, Blocks, S, V)
+					: std::numeric_limits<double>::quiet_NaN();
+				if (!std::isnan(border)) {
+					const double reportedEnd = target.moved ? target.position - target.distance : target.position;
+					target.canCouple = false;
+					target.position = target.speed > 0 ? border : std::min(target.position, border);
+					target.speed = 0;
+					target.moved = target.position != reportedEnd;
+					target.distance = target.moved ? target.position - reportedEnd : 0;
 				}
 			}
 		}

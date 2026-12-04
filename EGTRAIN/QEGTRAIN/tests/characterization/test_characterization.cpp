@@ -300,6 +300,8 @@ struct CaseSpec {
 	// With a border, the area from 0 km to borderKm has the level and the area from borderKm to the end has secondLevel.
 	// The border has to lie on a section edge.
 	double borderKm = kNoBorder;
+	// With a border, the area from returnKm to the end has the level again, and the area of secondLevel ends there.
+	double returnKm = kNoBorder;
 	int secondLevel = kNoSignallingArea;
 	/// Applied by prepareScene to the run, leaving the levels of the scene unchanged.
 	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
@@ -310,7 +312,8 @@ struct CaseSpec {
 	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
 	double crowdingWeight = kDefaultPassengerCrowdingWeight;
 	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the case, and, when above 0, the
-	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed" slows F1 as vc-breakdown-slow does.
+	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed", or with a deceleration of F2, slows F1 as
+	// vc-breakdown-slow does.
 	std::string safetyMarginKind = kDefaultSafetyMarginKind;
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
 	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
@@ -680,6 +683,19 @@ std::vector<CaseSpec> buildCaseTable() {
 	relativeBraking.safetyMarginKind = "relative_braking";
 	relativeBraking.followerDecelerationMs2 = 0.5;
 	cases.push_back(relativeBraking);
+	// The same pair under the fixed margin and the time gap of 1 s: F2 predicts where F1 would stop with the braking of F1, which
+	// brakes harder, and keeps its braking distance to that point. Before, it predicted the stop with its own braking and ran
+	// into F1 when F1 braked.
+	for (const char* const kind : {"fixed", "time_gap"}) {
+		CaseSpec weakBrake{"vc-weak-brake-" + std::string(kind == std::string("fixed") ? "fixed" : "time-gap") + "-level-4", "baseline",
+			{"F1", "F2"}, 4, ""};
+		weakBrake.leaderKmh = 72.0;
+		weakBrake.passB = true;
+		weakBrake.couplingLines = true;
+		weakBrake.safetyMarginKind = kind;
+		weakBrake.followerDecelerationMs2 = 0.5;
+		cases.push_back(weakBrake);
+	}
 	// F1 runs at 72 km/h and calls at B, where F2 does not call: F2 couples to F1 before B and is decoupled when F1 stops there.
 	// In the second case a measure cancels F1 from B at 420 s, so that it leaves the network at B and F2 runs on alone to C.
 	for (const char* name : {"vc-service-dwell-level-4", "vc-end-at-b-level-4"}) {
@@ -776,6 +792,19 @@ std::vector<CaseSpec> buildCaseTable() {
 	intoLevel3.passB = true;
 	intoLevel3.couplingLines = true;
 	cases.push_back(intoLevel3);
+	// The same pair runs into level 0 at B, back to level 4 at 12 km. F2 falls back before B, where F1 occupies the block beyond
+	// the signal, so that it can stop at the signal. In vc-border-4-0-4-free F1 runs at line speed, without the B stop, and has left
+	// the level 0 block when F2 reaches B: F2 runs on without braking.
+	for (const bool free : {false, true}) {
+		CaseSpec spec{free ? "vc-border-4-0-4-free" : "vc-border-4-0-4", "baseline", {"F1", "F2"}, 4, ""};
+		spec.borderKm = kBorderKm;
+		spec.secondLevel = 0;
+		spec.returnKm = 12.0;
+		spec.leaderKmh = free ? 0.0 : 72.0;
+		spec.passB = true;
+		spec.couplingLines = true;
+		cases.push_back(spec);
+	}
 	// The coupled pair of vc-service-dwell-level-4 at the end of a run at B: a breakdown of F1 from 420 s to 700 s ends its run at its
 	// next station, B (#1494), or a measure cancels F2, which does not call at B in the other cases, from B at 420 s (#1474).
 	for (const char* const name : {"vc-breakdown-end-at-b-level-4", "vc-follower-ends-at-b-level-4"}) {
@@ -2513,7 +2542,15 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			east.level = spec.secondLevel;
 			loaded.scene.signallingAreas[0].id = "area.west";
 			loaded.scene.signallingAreas[0].endKm = spec.borderKm;
-			loaded.scene.signallingAreas.push_back(east);
+			if (spec.returnKm != kNoBorder) {
+				east.endKm = spec.returnKm;
+				SceneSignallingArea back = area;
+				back.id = "area.back";
+				back.startKm = spec.returnKm;
+				loaded.scene.signallingAreas.push_back(east);
+				loaded.scene.signallingAreas.push_back(back);
+			} else
+				loaded.scene.signallingAreas.push_back(east);
 		}
 	}
 	if (spec.stub) {
@@ -2909,7 +2946,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", true, 1, 300.0, ""});
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
-	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind) {
+	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind || spec.followerDecelerationMs2 > 0.0) {
 		SceneIncident slow{"slow-f1", IncidentType::TrainBreakdown, "F1", 420.0, 600.0};
 		slow.hasReducedSpeed = true;
 		slow.reducedSpeedKmh = 40.0;
@@ -3544,6 +3581,7 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ describeRestriction(spec)
 		+ (spec.borderKm == kNoBorder ? std::string()
 									  : " border_km=" + formatReal(spec.borderKm) + " level_after=" + std::to_string(spec.secondLevel))
+		+ (spec.returnKm == kNoBorder ? std::string() : " return_km=" + formatReal(spec.returnKm))
 		+ (spec.virtualCouplingServices.empty() ? std::string() : " virtual_coupling_services=" + joinSet(spec.virtualCouplingServices))
 		+ (spec.signallingLevelOverride == SignallingLevelOverride::None ? std::string()
 																		 : " signalling_level_override=" + std::string(signallingLevelOverrideName(spec.signallingLevelOverride)))

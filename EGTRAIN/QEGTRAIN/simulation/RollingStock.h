@@ -681,7 +681,8 @@ public:
 	/// none on a section of this train's route, because the routes have split and its tail has passed the split. Its last
 	/// authority would keep this train in following mode, with the leader's last speed and acceleration as its target.
 	/// Following mode also ends when the head of this train is on a section of another level than 4: the train then keeps the
-	/// separation of that level, which the speed of the leader would override.
+	/// separation of that level, which the speed of the leader would override. It ends too when the leader runs on into a
+	/// fixed-block section ahead that this train has to brake for now (fixedBlockBorder), where this train stops at the signal.
 	void leaveFollowingModeWhenLeaderIsGone(int time_seconds);
 
 	/// Braking distance (m) from V1 to V2 (m/s) by the closed formula, on the mean gradient and curvature of the arcs of BS that end in
@@ -825,6 +826,12 @@ public:
 	/// ahead of S.
 	double opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const;
 
+	/// The start (route metres) of the first section of a fixed-block level on BS after section endSection, where the train
+	/// leader has an end of authority, when the route of leader runs into that section and this train, at S (m) and V (m/s), has
+	/// to brake now to stop there; NaN otherwise. The leader will occupy the block beyond that signal, so a train at level 4
+	/// stops at it instead of following the leader into the block.
+	double fixedBlockBorder(const std::string& leader, int endSection, Section* BS, int Blocks, double S, double V);
+
 	/// An end of authority as a braking target: where the train has to meet which speed.
 	struct AuthorityTarget {
 		double position = 0; ///< Route position (m) of the target.
@@ -851,7 +858,10 @@ public:
 	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
 	/// margin back while that is ahead of S. With the relative braking margin the point where the leader would stop lies its own
 	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
-	/// towards it where that comes first. An end of a train in the same direction that is not its tail ahead of S sets no target.
+	/// towards it where that comes first. With the other margins a leader that brakes harder than this train stops where its own
+	/// braking curve from its speed ends, when that comes before the end of the curve of this train. A leader that runs on into a
+	/// fixed-block section that this train has to brake for now (fixedBlockBorder) makes the start of that section a stop target,
+	/// and the train may not couple to it. An end of a train in the same direction that is not its tail ahead of S sets no target.
 	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
