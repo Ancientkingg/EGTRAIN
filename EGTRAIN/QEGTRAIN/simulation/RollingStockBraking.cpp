@@ -824,43 +824,62 @@ double Train::reportedFrontOnRoute(const MovementAuthority& tail, const Section*
 	return position;
 }
 
-double Train::unsnappedTail(const MovementAuthority& tail, const Section& section, double reported) const {
-	// Only a tail reported at the start of its section can lie further back, by up to the margin.
-	if (std::fabs(reported - section.start_node.X * 1000) > kSnappedTailToleranceM)
-		return reported;
+namespace {
+/// The index among the count sections of BS of the section of the tail authority tail: the section it is reported on, or for a
+/// copy on a diverging switch section that shares part of a block (elaborateRbcMas) the block it was reported for; -1 when
+/// neither is among them.
+int tailSectionIndex(const MovementAuthority& tail, const Section* BS, int count) {
+	int copied = -1;
+	for (int index = 0; index < count; ++index) {
+		if (BS[index].ID == tail.BSID)
+			return index;
+		if (BS[index].ID == tail.TrainInfo.CurrentSectionID)
+			copied = index;
+	}
+	return copied;
+}
+} // namespace
+
+double Train::unsnappedTail(const MovementAuthority& tail, double reported) const {
 	const Train* const leader = trainNamedIn(*run_, tail.TrainInfo.trainDescription);
-	const double front = leader ? leaderFrontOnRoute(tail, reported, *leader) : std::numeric_limits<double>::quiet_NaN();
+	if (!leader)
+		return reported;
+	const Route& route = run_->infra.routes[leader->indexOfRoute];
+	const Section* const own = route.sequence_of_block_sections.data();
+	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
+	const int index = tailSectionIndex(tail, own, count);
+	if (index < 0)
+		return reported;
+	// Only a tail reported at the start of its section on the route of the train ahead can lie further back, by up to the margin.
+	const double ownReported = authorityRoutePosition(tail, own[index]);
+	if (std::fabs(ownReported - own[index].start_node.X * 1000) > kSnappedTailToleranceM)
+		return reported;
+	const double front = reportedFrontOnRoute(tail, own, count);
 	if (std::isnan(front))
 		return reported;
 	const double margin = run_->settings.endOfAuthorityMarginM;
-	return std::clamp(front - 2 * margin - leader->train_length, reported - margin, reported);
+	return reported + std::clamp(front - 2 * margin - leader->train_length, ownReported - margin, ownReported) - ownReported;
 }
 
 double Train::leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const {
-	Route& route = run_->infra.routes[leader.indexOfRoute];
-	Section* const own = route.sequence_of_block_sections.data();
+	const Route& route = run_->infra.routes[leader.indexOfRoute];
+	const Section* const own = route.sequence_of_block_sections.data();
 	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
-	for (int index = 0; index < count; ++index)
-		if (own[index].ID == tail.BSID)
-			return reportedFrontOnRoute(tail, own, count) + (reported - authorityRoutePosition(tail, own[index]));
-	return std::numeric_limits<double>::quiet_NaN();
+	const int index = tailSectionIndex(tail, own, count);
+	return index < 0 ? std::numeric_limits<double>::quiet_NaN()
+					 : reportedFrontOnRoute(tail, own, count) + (reported - authorityRoutePosition(tail, own[index]));
 }
 
 double Train::leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const {
 	Route& route = run_->infra.routes[leader.indexOfRoute];
 	Section* const own = route.sequence_of_block_sections.data();
 	const int count = std::min(route.N_Block_Sections, static_cast<int>(route.sequence_of_block_sections.size()));
-	for (int index = 0; index < count; ++index) {
-		if (own[index].ID != tail.BSID)
-			continue;
-		const double head =
-			reported - (raw - authorityRoutePosition(tail, own[index])) + run_->settings.endOfAuthorityMarginM + leader.train_length;
-		double stopsAt = 0;
-		if (!leader.predictBraking(head, speed, 0, own, count, stopsAt))
-			break;
-		return std::max(stopsAt - head, 0.0);
-	}
-	return std::numeric_limits<double>::quiet_NaN();
+	const int index = tailSectionIndex(tail, own, count);
+	if (index < 0)
+		return std::numeric_limits<double>::quiet_NaN();
+	const double head = reported - (raw - authorityRoutePosition(tail, own[index])) + run_->settings.endOfAuthorityMarginM + leader.train_length;
+	double stopsAt = 0;
+	return leader.predictBraking(head, speed, 0, own, count, stopsAt) ? std::max(stopsAt - head, 0.0) : std::numeric_limits<double>::quiet_NaN();
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
@@ -872,7 +891,7 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 	target.position = authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale
 			&& authority.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction
 			&& authority.TrainInfo.trainDescription != trainDescription
-		? unsnappedTail(authority, BS[section], raw)
+		? unsnappedTail(authority, raw)
 		: raw;
 	// The position of the end, and the part of the safety margin that is run in the time gap or the delay.
 	const double reported = target.position;

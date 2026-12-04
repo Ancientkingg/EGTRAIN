@@ -199,7 +199,9 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
   (`Train::currentFollowingAuthority`) take the tail where the front authority
   of that train on its own route shows it, less twice the margin and its
   length (`Train::unsnappedTail`), kept between the margin behind the start
-  and the start, for every train ahead in the same direction (#1581). Before,
+  and the start, for every train ahead in the same direction (#1581). A copy of
+  the tail on a diverging switch section that shares the block is resolved
+  through the block it was reported for. Before,
   only a train ahead that braked had its head taken from its front, so a
   follower stopped up to 50 m inside the margin of a train ahead that stood
   just past a section start, and a coupled follower decoupled and coupled

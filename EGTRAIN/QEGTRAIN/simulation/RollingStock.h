@@ -901,17 +901,20 @@ public:
 	/// authority tail; NaN when there is none on them. That front lies the safety margin ahead of the head of the train.
 	double reportedFrontOnRoute(const MovementAuthority& tail, const Section* BS, int Blocks) const;
 
-	/// The route position (m) of the tail authority tail of a train ahead, reported at reported (m) on section of the route of this
-	/// train, at the safety margin behind the tail of that train. A tail within the margin of the start of its section is reported at
-	/// that start (ReportPositionToRBC), up to the margin ahead. For a tail reported there the position is the front authority of the
-	/// train ahead on its own route (leaderFrontOnRoute) less twice the margin and its length, kept from the margin behind reported up
-	/// to reported. A front held back at a single-track zone lies closer to the head, so the position then lies no further on than it
-	/// should. Without that front, and for every other tail, it is reported.
-	double unsnappedTail(const MovementAuthority& tail, const Section& section, double reported) const;
+	/// The route position (m) of the tail authority tail of a train ahead, reported at reported (m, a route position of this train),
+	/// at the safety margin behind the tail of that train. A tail within the margin of the start of its section is reported at that
+	/// start (ReportPositionToRBC), up to the margin ahead. For a tail reported there on the route of the train ahead, also when it
+	/// is a copy on a diverging switch section that this train runs over (by TrainInfo.CurrentSectionID), the position is the front
+	/// authority of that train on its route (reportedFrontOnRoute) less twice the margin and its length, kept from the margin
+	/// behind the start up to the start, moved onto the route of this train by the offset of that section. A front held back at a
+	/// single-track zone lies closer to the head, so the position then lies no further on than it should. Without that front,
+	/// and for every other tail, it is reported.
+	double unsnappedTail(const MovementAuthority& tail, double reported) const;
 
 	/// The front authority (m) that leader, which reports the tail authority tail at reported (m, a route position of this train),
 	/// reports on its own route (reportedFrontOnRoute), as a route position of this train by the offset of the section of tail
-	/// between the two routes, also where the front lies on track that this train does not run over; NaN when there is none.
+	/// between the two routes (for a copy on a switch section the block it was reported for), also where the front lies on track
+	/// that this train does not run over; NaN when there is none.
 	double leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const;
 
 	/// How far (m) leader, which reports the tail authority tail at raw (m, a route position of this train) and runs at speed (m/s),

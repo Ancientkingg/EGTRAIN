@@ -2950,7 +2950,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
 	QTest::addColumn<QString>("situation");
 	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
 			 "relative braking, inside the margin", "train behind at level 3", "train behind at level 4", "coupled at the end at level 4",
-			 "front held back", "standing leader, tail at a section start"})
+			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section"})
 		QTest::newRow(situation) << QString::fromLatin1(situation);
 }
 
@@ -3136,7 +3136,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 			front.typePart = AuthorityTrainEnd::Front;
 			defaultRun().etcsMa = {tail, front};
 			Train live = follower(20);
-			const double taken = live.unsnappedTail(tail, route.sequence_of_block_sections[static_cast<std::size_t>(index)], tailAt);
+			const double taken = live.unsnappedTail(tail, tailAt);
 			if (index == 0)
 				QCOMPARE_EQ(taken, tailAt);
 			else {
@@ -3144,6 +3144,28 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 				QCOMPARE_LT(taken, tailAt);
 			}
 		}
+	}
+	if (situation == "standing leader, tail copied onto a switch section") {
+		// The same leader on margin.1, whose tail end is copied onto the switch section switch.1 that shares the start of margin.1
+		// (elaborateRbcMas). This train runs over switch.1, which is not on the route of the leader, and stops at 4994 m too.
+		useLevel(3);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.BSID = "switch.1";
+		tail.TrainInfo.CurrentSectionID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5044 + leader.train_length + kMinimum, "LEADER");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		std::vector<Section> overSwitch = route.sequence_of_block_sections;
+		overSwitch[1].ID = "switch.1";
+		Train live = follower(10);
+		const auto target = live.authorityTarget(tail, overSwitch.data(), 2, 1, 4800, 10, 10);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_EQ(target.position, 4994.0);
 	}
 	if (situation == "standing leader, tail at a section start") {
 		// A leader that stands with its tail at 5044 m reports its tail end at the start of margin.1, 6 m ahead of 4994 m, and its
