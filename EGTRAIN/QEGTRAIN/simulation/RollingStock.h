@@ -375,6 +375,13 @@ public:
 	/// while it runs its whole route. The train calls there, dwells, stands until runEndStandUntil and leaves the network
 	/// (leaveNetworkAtStop); it does not call at the later stops.
 	int runEndStop = -1;
+	/// The stop at which the train starts its run: 0, or the stop where a short turn forms it from another train (applyMeasure). The
+	/// train does not call at the stops before it.
+	int runStartStop = 0;
+	std::string compositionId; ///< The ID of the scene composition of the service, which a short turn checks.
+	/// Makes the train start at stopIndex: it enters standing just before it (kStopHoldbackM), on the section of that place
+	/// (entrySection), and does not call at the stops before it (runStartStop).
+	void startAtStop(int stopIndex);
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
 	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
@@ -390,8 +397,8 @@ public:
 	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
 	/// train that is not formed from another one or whose handover was dissolved.
 	std::string formedFrom;
-	/// The earliest time in seconds of the run at which the train may leave its first stop: the arrival of the train it is formed from
-	/// plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
+	/// The earliest time in seconds of the run at which the train may leave its first stop (runStartStop): the arrival of the train it
+	/// is formed from plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
 	double departureNotBefore = -1.0;
 	/// While the handover lets the train enter: the IDs of the sections that the trains it is formed from hold, which checkEntrance
 	/// takes as free for this train. Empty otherwise.
@@ -405,7 +412,7 @@ public:
 	/// First step at which dwell and timetable allow departure at this call, or -1 before then.
 	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
-	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop.
+	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop (startAtStop).
 	int entrySection = 0;		  ///< Index in the route of the section of Start_Node_X.
 	std::string TrainRouteID;	  ///< ID of the route of the train.
 	int indexOfRoute;			  ///< Index of the route in RunInfrastructure::routes, from 0.
@@ -787,7 +794,7 @@ public:
 	bool dwellsAtServiceStop(int step) const;
 
 	/// The earliest time in seconds of the run at which the train may leave stop s: its planned departure, or at its first stop
-	/// departureNotBefore when that is later.
+	/// (runStartStop) departureNotBefore when that is later.
 	double earliestDepartureAt(int s) const;
 
 	/// The position along the route, in metres, of the stop runEndStop where the train ends its run; infinity while it runs its
@@ -1024,7 +1031,7 @@ public:
 
 	/// The index of the call at the station called name that the train halts at now, or -1 when no stop has that name. A halt belongs to
 	/// one call: the stop that the train stands at, or else the first stop of that name after the latest stop it has stood at. When
-	/// the train has stood at every stop of that name, the last one.
+	/// the train has stood at every stop of that name, the last one. Stops before runStartStop do not count.
 	int serviceStopOf(const std::string& name) const;
 	/// Records time_seconds * timestep as the arrival (s) at the call of CurrentServiceStop (serviceStopOf) when it has none yet.
 	void recordCurrentServiceStopArrival(int time_seconds);

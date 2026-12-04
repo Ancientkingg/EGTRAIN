@@ -37,6 +37,12 @@ struct DispatchMeasure {
 	std::vector<int> transferringPassengers;
 	double timeSeconds = 0.0;						///< When the measure takes effect, in seconds from the start of the run.
 	MeasureSource source = MeasureSource::Scenario; ///< Where the measure comes from.
+	/// A short turn: the service and occurrence of the train that the train of serviceId and occurrence continues as at fromStation.
+	std::string returnServiceId = {};
+	int returnOccurrence = 1; ///< A short turn: the 1-based occurrence of returnServiceId.
+	/// A short turn: the least seconds from the arrival at fromStation to the departure of the return, or -1 for the default
+	/// turnaround of the case (InitialParameters::defaultTurnaroundSeconds).
+	int turnaroundSeconds = -1;
 };
 
 /// What a measure did to one train.
@@ -53,6 +59,8 @@ enum class MeasureOutcome {
 	NotStanding,		///< The train did not stand at the station of a connection hold, so nothing held it.
 	DwellShortened,		///< Automatic dwell control shortened the dwell of a late train at a stop.
 	DwellExtended,		///< Automatic dwell control extended the dwell of a train to widen its headway.
+	ShortTurned,		///< A short turn ends the run of the train at the station, where it continues as the return train.
+	ShortTurnRefused,	///< A short turn could not be done, so the train runs on as before (MeasureEffect::refusal).
 };
 
 /// The effect of a measure on one train.
@@ -60,8 +68,14 @@ struct MeasureEffect {
 	std::string trainDescription;						  ///< The train (Train::trainDescription).
 	MeasureOutcome outcome = MeasureOutcome::AlreadyLeft; ///< What the measure did to it.
 	/// The station (Node::stationName) where the train ends its run; empty when it does not enter or nothing changed. For a
-	/// connection hold, the station where the train waits, and for dwell control the station where it acted.
+	/// connection hold, the station where the train waits, for dwell control the station where it acted, and for a short turn the
+	/// station where it turns or would have turned.
 	std::string endStation;
+	/// A short turn: the train that the train continues as (Train::trainDescription of DispatchMeasure::returnServiceId and
+	/// returnOccurrence). Empty for other measures.
+	std::string returnTrain = {};
+	/// A refused short turn: the code of the reason, such as "scene.measure.short_turn.return_entered". Empty otherwise.
+	std::string refusal = {};
 	/// A connection hold: the seconds for which it kept the train, from the step at which it took effect to the step at which the
 	/// train could leave; -1 while it holds.
 	int heldSeconds = -1;
@@ -87,8 +101,36 @@ struct AppliedMeasure {
 /// cancellation of a train that runs ends it at its next stop, the one where it stands included; so does a cancellation from a
 /// station that is behind the train. A train that already ends its run earlier keeps that end. A connection hold keeps the train of
 /// the service and occurrence at the station where it stands (Train::connectionHold) until holdConnections releases it; a train
-/// that does not stand at that station is not held. The record that it returns is valid until the next measure is applied.
+/// that does not stand at that station is not held.
+///
+/// A short turn names one occurrence and its return train, another train of the run that has not entered. It ends the run of the
+/// train at fromStation as a cancellation from there does, and appends a pending rolling stock handover (RollingStockHandover)
+/// there to the return train, which starts at its call there (Train::startAtStop) and does not call at its stops before it. The
+/// return train enters only through the handover and leaves no earlier than the turnaround after the arrival. A pending handover
+/// that formed the return train, or in which the train continued, is dissolved first. A short turn is refused, and changes
+/// nothing, when shortTurnLayoutRefusal refuses it, when the train has passed the station or ends its run before it
+/// ("scene.measure.short_turn.passed"), when the return train has entered or does not run ("scene.measure.short_turn.return_entered"),
+/// or when the return train forms the train through pending handovers ("scene.measure.short_turn.cycle"). The record that it
+/// returns is valid until the next measure is applied.
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t);
+
+/// Why the train cannot turn at its stop `stop` and continue as returning from the first call of returning at the same station
+/// (from Train::runStartStop on), as a short turn (applyMeasure): the code of the reason, or empty when it can. Only the timetables, platforms and routes
+/// count, which a run does not change, so a run can be checked before it starts. The codes are, in the order in which they are
+/// checked:
+/// - "scene.measure.short_turn.self": the two are the same train;
+/// - "scene.measure.short_turn.composition": the two trains have different compositions;
+/// - "scene.measure.short_turn.station": train cannot end its run at the stop: it is its first, or one where it does not halt;
+/// - "scene.measure.short_turn.return_station": returning does not leave from the station: it has no call there,
+///   or it is its last or has no planned departure;
+/// - "scene.measure.short_turn.platform": returning calls at another platform there, or the platform is shorter than the train;
+/// - "scene.measure.short_turn.turn": no route turns there: the route of returning runs in the same direction as that of train,
+///   or the station is at the start of the route of returning or not on it.
+std::string shortTurnLayoutRefusal(const SimulationRun& run, const Train& train, int stop, const Train& returning);
+
+/// The reason of a short turn refused with this code (shortTurnLayoutRefusal, applyMeasure) in words, such as "the return train has
+/// entered or does not run"; empty for another code.
+std::string shortTurnRefusalText(const std::string& code);
 
 /// After boarding at step t, hold departing trains for transfers from a feeder due within the remaining wait, when at least the
 /// minimum number of passengers fit on the train. Each train holds at most once per call. The hold ends when the passengers
@@ -141,12 +183,13 @@ const AppliedMeasure& recordDwellControlMeasure(SimulationRun& run, const Train&
 std::string measureEffectText(const MeasureEffect& effect);
 
 /// True when the effect changed the run of the train: it does not enter or ends at another stop than before. A train that had left,
-/// already ended earlier or had no stop left to end at runs as it would have without the measure.
+/// already ended earlier, had no stop left to end at or whose short turn was refused runs as it would have without the measure.
 bool measureChangedTrain(const MeasureEffect& effect);
 
 /// The line of the results about an applied measure: the clock time at which it took effect, with second 0 of the run at
 /// startOffsetSeconds after midnight, its id, where it came from and its effect on each train, such as
-/// "08:10:00 cancel-q1 (scenario): Q1-1 ends at B", or for a connection hold
+/// "08:10:00 cancel-q1 (scenario): Q1-1 ends at B", for a short turn "08:10:00 turn-q1 (by hand): Q1-1 ends at B and continues as
+/// Q2-1", or for a connection hold
 /// "08:16:01 hold-1 (automatic): Q3-1 holds the connection from Q1-1 (1 transferring passenger): waited at B for 84 s, 1 boarded".
 std::string appliedMeasureText(const AppliedMeasure& applied, long long startOffsetSeconds);
 

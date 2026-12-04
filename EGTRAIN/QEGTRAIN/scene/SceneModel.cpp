@@ -517,6 +517,11 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+			   return std::any_of(scenario.measures.begin(), scenario.measures.end(), [](const SceneMeasure& measure) {
+				   return measure.type == MeasureType::ShortTurn;
+			   });
+		   })
 		|| std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) {
 			   return station.hasMinimumDwell && station.minimumDwellSeconds > 0;
 		   }))
@@ -727,6 +732,8 @@ const char* measureTypeName(MeasureType type) {
 	switch (type) {
 		case MeasureType::CancelService:
 			break;
+		case MeasureType::ShortTurn:
+			return "short_turn";
 		case MeasureType::HoldConnection:
 			return "hold_connection";
 	}
@@ -734,9 +741,12 @@ const char* measureTypeName(MeasureType type) {
 }
 
 bool measureTypeFromName(const std::string& name, MeasureType& type) {
-	if (name != "cancel_service")
+	if (name == "cancel_service")
+		type = MeasureType::CancelService;
+	else if (name == "short_turn")
+		type = MeasureType::ShortTurn;
+	else
 		return false;
-	type = MeasureType::CancelService;
 	return true;
 }
 

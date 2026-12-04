@@ -13,8 +13,8 @@
 #include <vector>
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
-/// of stations, the rolling stock connections of services.json and the kinds of safety margin other than "fixed", which releases
-/// that read only schema 1 or 2 would drop without a message.
+/// of stations, the rolling stock connections of services.json, the kinds of safety margin other than "fixed" and the short turns
+/// of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or refuse.
 inline constexpr int kCurrentSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
 /// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
@@ -598,13 +598,16 @@ enum class MeasureType {
 	/// Holds a train at a stop for the passengers of a late feeder train who change to it there; spelt "hold_connection". Only
 	/// the connection holding of a run takes it, so scene files do not hold it.
 	HoldConnection,
+	/// Ends the run of one occurrence of a service at a station, where the same train continues as an occurrence of another
+	/// service in the other direction; spelt "short_turn".
+	ShortTurn,
 };
 
-/// The spelling of a measure type: "cancel_service" or "hold_connection".
+/// The spelling of a measure type: "cancel_service", "short_turn" or "hold_connection".
 const char* measureTypeName(MeasureType type);
 
-/// Reads the spelling of a measure type of a scene file into type: "cancel_service". False, with type unchanged, for any other
-/// text, "hold_connection" included.
+/// Reads the spelling of a measure type of a scene file into type: "cancel_service" or "short_turn". False, with type unchanged,
+/// for any other text, "hold_connection" included.
 bool measureTypeFromName(const std::string& name, MeasureType& type);
 
 /// A dispatching measure of a scenario, which the run applies at its time. A cancellation ends the run of the train at its call
@@ -616,8 +619,14 @@ struct SceneMeasure {
 	bool hasOccurrence = false;					   ///< True when occurrence is given; otherwise every occurrence of the service.
 	int occurrence = 1;							   ///< The occurrence of the service, counted from 1.
 	double timeSeconds = 0.0;					   ///< When the measure takes effect, in seconds after the base time.
-	/// The station from which the service is cancelled: the train ends its run at its call there. Empty cancels it completely.
+	/// The station where the train ends its run: from_station of a cancellation, where empty cancels it completely, or station of
+	/// a short turn.
 	std::string fromStationId;
+	std::string returnServiceId = {};  ///< A short turn: the service of the train that the train continues as (return_service).
+	int returnOccurrence = 1;		   ///< A short turn: the occurrence of returnServiceId, counted from 1 (return_occurrence).
+	bool hasTurnaroundSeconds = false; ///< A short turn: true when turnaround_seconds is given, instead of the case default.
+	/// A short turn: the least seconds from the arrival at the station to the departure of the return (turnaround_seconds).
+	int turnaroundSeconds = 0;
 };
 
 /// A delay added to the planned departure of one occurrence at one of its stops.
@@ -894,8 +903,8 @@ SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
 /// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell, the scene has
-/// rolling stock connections or the safety margin kind is not "fixed", otherwise kMeasuresSceneSchemaVersion when a scenario has
-/// measures or a breakdown that ends the run of a train at a station
+/// rolling stock connections, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
+/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

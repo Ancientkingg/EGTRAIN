@@ -347,11 +347,18 @@ std::optional<SceneMeasure> decodeMeasure(const SceneFieldReader& reader, const 
 	const bool unknownType = reader.stringField(value, "type", path, typeName) && !measureTypeFromName(typeName, measure.type);
 	if (unknownType)
 		reader.report("scene.measure.type", "Unknown measure type " + typeName, joinPath(path, "type"), SceneSeverity::Error,
-			"Use cancel_service, or open the case with the version of EGTRAIN that saved it");
+			"Use cancel_service or short_turn, or open the case with the version of EGTRAIN that saved it");
 	reader.stringField(value, "service", path, measure.serviceId, true, kUnchosen);
-	measure.hasOccurrence = reader.integerField(value, "occurrence", path, measure.occurrence, false);
+	measure.hasOccurrence = reader.integerField(value, "occurrence", path, measure.occurrence, measure.type == MeasureType::ShortTurn);
 	reader.numberField(value, "time_seconds", path, measure.timeSeconds);
-	reader.stringField(value, "from_station", path, measure.fromStationId, false, kUnchosen);
+	if (measure.type == MeasureType::ShortTurn) {
+		reader.stringField(value, "station", path, measure.fromStationId, true, kUnchosen);
+		reader.stringField(value, "return_service", path, measure.returnServiceId, true, kUnchosen);
+		reader.integerField(value, "return_occurrence", path, measure.returnOccurrence);
+		measure.hasTurnaroundSeconds = reader.integerField(value, "turnaround_seconds", path, measure.turnaroundSeconds, false);
+	} else {
+		reader.stringField(value, "from_station", path, measure.fromStationId, false, kUnchosen);
+	}
 	if (unknownType)
 		return std::nullopt;
 	return measure;

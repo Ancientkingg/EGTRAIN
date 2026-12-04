@@ -8,6 +8,16 @@
 
 using namespace std;
 
+void Train::startAtStop(int stopIndex) {
+	runStartStop = stopIndex;
+	Start_Node_X = Stations[static_cast<std::size_t>(stopIndex)].X - kStopHoldbackM / 1000;
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+	for (int section = 0; section < route.N_Block_Sections; ++section)
+		if (Start_Node_X >= route.sequence_of_block_sections[static_cast<std::size_t>(section)].start_node.X
+			&& Start_Node_X < route.sequence_of_block_sections[static_cast<std::size_t>(section)].end_node.X)
+			entrySection = section;
+}
+
 void Train::cacheStationPositions() {
 	for (int s = 0; s < kMaxTimetableStations; s++) {
 		stationBlockSection[s] = -1;
@@ -120,7 +130,12 @@ const TrainEvent* Train::timetablePointOfStop(int stopIndex) const {
 }
 
 void Train::Determine_Actual_Station_Arrivals() {
-	for (int s = 0; s < numStations; s++) {
+	// The train enters at runStartStop, beyond its stops before it, which it never reaches; a passage recorded while it waited to
+	// enter at the start of its route does not count.
+	const int first = std::max(runStartStop, 0);
+	for (int s = 0; s < first; s++)
+		StationArrivals[s] = -1;
+	for (int s = first; s < numStations; s++) {
 		if (const TrainEvent* point = timetablePointOfStop(s)) {
 			StationArrivals[s] = point->Time >= 0 ? point->Time : -1;
 			if (point->Time >= 0)
@@ -130,7 +145,7 @@ void Train::Determine_Actual_Station_Arrivals() {
 
 	const double toleranceMeters = 5.0;
 	const int sampleCount = trajectorySize();
-	for (int s = 0; s < numStations; s++) {
+	for (int s = first; s < numStations; s++) {
 		if (StationArrivals[s] >= 0 || timetablePointOfStop(s))
 			continue;
 
@@ -293,7 +308,7 @@ void Train::recordStationPassagesAtTime(int time_seconds) {
 	const double toleranceMeters = 5.0;
 	const double low = std::min(previous, current) - toleranceMeters;
 	const double high = std::max(previous, current) + toleranceMeters;
-	for (int s = 0; s < numStations; s++) {
+	for (int s = runStartStop; s < numStations; s++) {
 		if (StationArrivals[s] >= 0)
 			continue;
 

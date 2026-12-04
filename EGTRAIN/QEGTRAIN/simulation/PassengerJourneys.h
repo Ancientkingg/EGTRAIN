@@ -21,12 +21,14 @@ class Train;
 
 /// How far a train has come in its stops: the index of the first stop that it has not left. A train that stands at a stop is
 /// at that stop; a train that has left the last stop, or that left its route, is at the number of its stops. A stop that the
-/// train passed without standing at it is left behind. `from` is the value the earlier call returned, or 0.
+/// train passed without standing at it is left behind, and so are the stops before the one where it starts (Train::runStartStop).
+/// `from` is the value the earlier call returned, or 0.
 int advanceFirstStop(const Train& train, int from);
 
 /// True when the train halts at the stop, so that passengers can board and leave there. A train halts at the end of a stop arc
 /// only; a train that enters exactly at the stop (at the start of its route) never does. Of the trains built standing just before
-/// their first stop (kStopHoldbackM), only one that a rolling stock connection forms (Train::formedIn) halts there.
+/// their first stop (kStopHoldbackM), only one that a rolling stock connection or a short turn forms (Train::formedIn) halts there. A
+/// train does not halt at the stops before the one where it starts (Train::runStartStop).
 bool haltsAtStop(const Train& train, int stop);
 
 /// Seconds that the train needs under a speed limit of limitMs (m/s) from the first of positions, route positions in metres in

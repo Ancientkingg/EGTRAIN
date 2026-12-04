@@ -64,8 +64,9 @@ behaviour is taken from that branch's additions to
   the first stop of the second, with the same composition and platform. A link
   exists only when both occurrences are built, and a handover is dissolved when
   the first train no longer reaches the station or the second does not run.
-  Short turns (#1551) are planned as a measure that calls `endTrainRun` and then
-  adds a handover at the turning station.
+  A short turn (#1551) is a measure that calls `endTrainRun` and then adds a
+  handover at the turning station, where the return starts at its call
+  (`Train::runStartStop`); the return must be an existing occurrence.
 - **No fleet.** A train appears when it enters and disappears when its run
   ends. Only a connection ties two trains to one unit.
 

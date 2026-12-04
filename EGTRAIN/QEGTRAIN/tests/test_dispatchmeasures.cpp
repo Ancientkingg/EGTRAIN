@@ -2,12 +2,15 @@
 // what the run records.
 
 #include "simulation/DispatchMeasures.h"
+#include "simulation/PassengerJourneys.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
 
 #include <QTest>
 
 #include <cmath>
+#include <iterator>
 #include <list>
 #include <string>
 #include <thread>
@@ -155,6 +158,19 @@ class TestDispatchMeasures : public QObject {
 	Q_OBJECT
 
 private slots:
+	void shortTurnRefusals_data();
+	/// A short turn that cannot be done changes nothing and says why.
+	void shortTurnRefusals();
+	/// A short turn ends the run of the train at the station and forms the return train there through a handover.
+	void shortTurnFormsTheReturnTrain();
+	/// A short turn with a turnaround of its own uses it, and keeps it when saved.
+	void shortTurnTakesItsOwnTurnaround();
+	/// The pending handovers that formed the return train and that the train continued in are dissolved.
+	void shortTurnReplacesPendingHandovers();
+	/// A return train cannot turn back into the train that is to form it.
+	void shortTurnRefusesACycle();
+	/// The layout check finds the stop where the train can turn.
+	void shortTurnLayoutIsCheckedBeforeTheRun();
 	void completeCancellationKeepsATrainOut();
 	void cancellationFromAStationEndsTheRunThere();
 	void completeCancellationEndsARunningTrainAtItsNextStop();
@@ -743,6 +759,255 @@ void TestDispatchMeasures::cancellationAndBreakdownEndAtTheEarlierStop() {
 	applyMeasure(run, cancel("from-b", "B", 2), 150);
 	QCOMPARE(run.trains[1].runEndStop, 1);
 	QCOMPARE(run.trains[1].runEndStandUntil, 400.0);
+}
+
+void TestDispatchMeasures::shortTurnRefusals_data() {
+	QTest::addColumn<QString>("condition");
+	QTest::addColumn<QString>("code");
+	QTest::newRow("same train") << "self" << "self";
+	QTest::newRow("other composition") << "composition" << "composition";
+	QTest::newRow("no call at the station") << "no call" << "station";
+	QTest::newRow("station not on the route") << "not endable" << "station";
+	QTest::newRow("return does not call there") << "no return call" << "return_station";
+	QTest::newRow("return ends there") << "return ends" << "return_station";
+	QTest::newRow("other platform") << "other platform" << "platform";
+	QTest::newRow("platform too short") << "short platform" << "platform";
+	QTest::newRow("same direction") << "same direction" << "turn";
+	QTest::newRow("train passed the station") << "passed" << "passed";
+	QTest::newRow("train ends before the station") << "ends before" << "passed";
+	QTest::newRow("return entered") << "return entered" << "return_entered";
+	QTest::newRow("return cancelled") << "return cancelled" << "return_entered";
+}
+
+namespace {
+// Train s-1 runs A, B, C on route 0 and train r-1, of the same composition, runs C, B, A on route 1 the other way. Both call at
+// platform B.1, 200 m long, which can hold the 100 m train.
+void prepareShortTurn(SimulationRun& run) {
+	run.trains = {train(1), train(1)};
+	run.numTrains = 2;
+	run.infra.routes.resize(2);
+	const char* returnStops[] = {"C", "B", "A"};
+	for (int index = 0; index < 2; ++index) {
+		Train& service = run.trains[static_cast<std::size_t>(index)];
+		service.run_ = &run;
+		service.indexOfRoute = index;
+		service.train_length = 100.0;
+		service.compositionId = "unit";
+		for (int stop = 0; stop < 3; ++stop) {
+			Node& node = service.Stations[static_cast<std::size_t>(stop)];
+			if (index == 1)
+				node.stationName = returnStops[stop];
+			node.stationPlatformId = node.stationName + ".1";
+			service.ScheduledArrivals[stop] = 300.0 + 100.0 * stop;
+			service.ScheduledDepartures[stop] = 330.0 + 100.0 * stop;
+			node.dwellTime = 30.0;
+		}
+		service.ScheduledDepartures[2] = -1.0;
+		service.instant_spatial_position.assign(500, 0.0);
+		Route& route = run.infra.routes[static_cast<std::size_t>(index)];
+		route.reversed_direction = index != 0;
+		route.x_of_start_node = 0.0;
+		route.N_Block_Sections = 3;
+		route.sequence_of_block_sections.resize(3);
+		for (int section = 0; section < 3; ++section) {
+			route.sequence_of_block_sections[static_cast<std::size_t>(section)].start_node.X = section + 0.5;
+			route.sequence_of_block_sections[static_cast<std::size_t>(section)].end_node.X = section + 1.5;
+		}
+	}
+	run.trains[1].serviceId = "r";
+	run.trains[1].trainDescription = "r-1";
+	for (const char* const station : {"A", "B", "C"}) {
+		StationPlatform platform;
+		platform.StationID = station;
+		platform.ID = std::string(station) + ".1";
+		platform.length = 200.0;
+		run.platforms.push_back(platform);
+	}
+}
+
+// A short turn of train s-1 at B into train r-1, applied at step 100.
+DispatchMeasure turnAtB() {
+	DispatchMeasure measure = cancel("turn", "B", 1, 100.0);
+	measure.type = MeasureType::ShortTurn;
+	measure.returnServiceId = "r";
+	measure.returnOccurrence = 1;
+	return measure;
+}
+} // namespace
+
+void TestDispatchMeasures::shortTurnRefusals() {
+	QFETCH(QString, condition);
+	QFETCH(QString, code);
+	SimulationRun run;
+	prepareShortTurn(run);
+	Train& arriving = run.trains[0];
+	Train& returning = run.trains[1];
+	DispatchMeasure measure = turnAtB();
+	if (condition == "self")
+		measure.returnServiceId = "s";
+	else if (condition == "composition")
+		returning.compositionId = "other";
+	else if (condition == "no call")
+		arriving.Stations[1].stationName = "D";
+	else if (condition == "not endable")
+		arriving.stationBlockSection[1] = -1;
+	else if (condition == "no return call")
+		returning.Stations[1].stationName = "D";
+	else if (condition == "return ends") {
+		returning.Stations[2].stationName = "B";
+		returning.Stations[1].stationName = "D";
+	} else if (condition == "other platform")
+		returning.Stations[1].stationPlatformId = "B.2";
+	else if (condition == "short platform")
+		std::next(run.platforms.begin())->length = 99.0;
+	else if (condition == "same direction")
+		run.infra.routes[1].reversed_direction = false;
+	else if (condition == "passed")
+		leftStopsBefore(arriving, 2);
+	else if (condition == "ends before")
+		arriving.runEndStop = 0;
+	else if (condition == "return entered")
+		returning.CanEnter = true;
+	else if (condition == "return cancelled")
+		returning.OutOfSimulation = true;
+	const AppliedMeasure& result = applyMeasure(run, measure, 100);
+	QCOMPARE(result.effects.size(), std::size_t{1});
+	QVERIFY(result.effects[0].outcome == MeasureOutcome::ShortTurnRefused);
+	QCOMPARE(result.effects[0].refusal, "scene.measure.short_turn." + code.toStdString());
+	QVERIFY(!measureChangedTrain(result.effects[0]));
+	QCOMPARE(arriving.runEndStop, condition == "ends before" ? 0 : -1);
+	QCOMPARE(returning.runStartStop, 0);
+	QCOMPARE(returning.Start_Node_X, 0.0);
+	QVERIFY(run.handovers.empty());
+	const std::string text = appliedMeasureText(result, 0);
+	QVERIFY2(text.find("s-1 does not turn at B to continue as " + measure.returnServiceId + "-1: ") != std::string::npos, text.c_str());
+	QVERIFY2(text.find("(scene.measure.short_turn." + code.toStdString() + ")") != std::string::npos, text.c_str());
+}
+
+void TestDispatchMeasures::shortTurnFormsTheReturnTrain() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	run.settings.defaultTurnaroundSeconds = 73;
+	const Train& arriving = run.trains[0];
+	const Train& returning = run.trains[1];
+	DispatchMeasure measure = turnAtB();
+	measure.source = MeasureSource::ByHand;
+	MeasureQueue queue;
+	queue.open();
+	QVERIFY(queue.submit(measure));
+	applyQueuedMeasures(run, queue, 100, false);
+	const AppliedMeasure& result = run.appliedMeasures.back();
+	QVERIFY(result.effects[0].outcome == MeasureOutcome::ShortTurned);
+	QVERIFY(measureChangedTrain(result.effects[0]));
+	QCOMPARE(appliedMeasureText(result, 0), std::string("00:01:40 turn (by hand): s-1 ends at B and continues as r-1"));
+	// The train ends its run at B, where the return starts: it enters standing at B when a train that starts there would.
+	QCOMPARE(arriving.runEndStop, 1);
+	QCOMPARE(returning.runStartStop, 1);
+	QCOMPARE(returning.Start_Node_X, 2.0 - kStopHoldbackM / 1000);
+	QCOMPARE(returning.entrySection, 1);
+	QCOMPARE(returning.departure_time, 400.0);
+	QCOMPARE(returning.instant_spatial_position[99], returning.Start_Node_X * 1000);
+	QCOMPARE(returning.instant_spatial_position[100], 0.0);
+	QCOMPARE(run.handovers.size(), std::size_t{1});
+	const RollingStockHandover& handover = run.handovers[0];
+	QCOMPARE(handover.predecessors, std::vector<int>{0});
+	QCOMPARE(handover.successors, std::vector<int>{1});
+	QCOMPARE(handover.predecessorStops, std::vector<int>{1});
+	QCOMPARE(handover.minTurnaroundSeconds, 73);
+	QCOMPARE(arriving.continuesIn, 0);
+	QCOMPARE(returning.formedIn, 0);
+	QCOMPARE(returning.formedFrom, std::string("s-1"));
+	// The return does not call at C, its stop before B.
+	QVERIFY(!haltsAtStop(returning, 0));
+	QVERIFY(haltsAtStop(returning, 1));
+	QCOMPARE(returning.earliestDepartureAt(1), 430.0);
+	// Saved to a scenario it repeats the measure with the turnaround of the case.
+	const std::vector<SceneMeasure> saved = byHandSceneMeasures({}, run.appliedMeasures);
+	QCOMPARE(saved.size(), std::size_t{1});
+	QVERIFY(saved[0].type == MeasureType::ShortTurn);
+	QCOMPARE(saved[0].fromStationId, std::string("B"));
+	QCOMPARE(saved[0].returnServiceId, std::string("r"));
+	QCOMPARE(saved[0].returnOccurrence, 1);
+	QVERIFY(!saved[0].hasTurnaroundSeconds);
+	// A breakdown of the train before B dissolves the handover: the return enters on its own at B.
+	dissolveRollingStockHandover(run, 0, 101, "breakdown");
+	QVERIFY(handover.state == RollingStockHandover::State::Dissolved);
+	QCOMPARE(returning.runStartStop, 1);
+	QCOMPARE(returning.Start_Node_X, 2.0 - kStopHoldbackM / 1000);
+}
+
+void TestDispatchMeasures::shortTurnTakesItsOwnTurnaround() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	DispatchMeasure measure = turnAtB();
+	measure.turnaroundSeconds = 0;
+	measure.source = MeasureSource::ByHand;
+	applyMeasure(run, measure, 100);
+	QCOMPARE(run.handovers.at(0).minTurnaroundSeconds, 0);
+	const std::vector<SceneMeasure> saved = byHandSceneMeasures({}, run.appliedMeasures);
+	QVERIFY(saved.at(0).hasTurnaroundSeconds);
+	QCOMPARE(saved.at(0).turnaroundSeconds, 0);
+}
+
+void TestDispatchMeasures::shortTurnReplacesPendingHandovers() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	// r-1 was to be formed from a third train, and s-1 to continue as it at its last stop.
+	run.trains.push_back(train(2));
+	run.numTrains = 3;
+	for (Train& each : run.trains)
+		each.run_ = &run;
+	RollingStockHandover formsReturn;
+	formsReturn.predecessors = {2};
+	formsReturn.successors = {1};
+	formsReturn.predecessorStops = {2};
+	RollingStockHandover continues;
+	continues.predecessors = {0};
+	continues.successors = {2};
+	continues.predecessorStops = {2};
+	run.handovers = {formsReturn, continues};
+	run.trains[1].formedIn = 0;
+	run.trains[2].continuesIn = 0;
+	run.trains[0].continuesIn = 1;
+	run.trains[0].runEndStop = 2;
+	run.trains[2].formedIn = 1;
+	const DispatchMeasure measure = turnAtB();
+	const AppliedMeasure& result = applyMeasure(run, measure, 100);
+	QVERIFY(result.effects[0].outcome == MeasureOutcome::ShortTurned);
+	QCOMPARE(run.handovers.size(), std::size_t{3});
+	QVERIFY(run.handovers[0].state == RollingStockHandover::State::Dissolved);
+	QVERIFY(run.handovers[1].state == RollingStockHandover::State::Dissolved);
+	QCOMPARE(run.trains[0].continuesIn, 2);
+	QCOMPARE(run.trains[1].formedIn, 2);
+	QCOMPARE(run.trains[0].runEndStop, 1);
+}
+
+void TestDispatchMeasures::shortTurnRefusesACycle() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	QVERIFY(applyMeasure(run, turnAtB(), 100).effects[0].outcome == MeasureOutcome::ShortTurned);
+	// r-1, formed from s-1, cannot turn at A to continue as s-1, which has to arrive at B first.
+	DispatchMeasure back = turnAtB();
+	back.id = "back";
+	back.serviceId = "r";
+	back.fromStation = "A";
+	back.returnServiceId = "s";
+	const AppliedMeasure& refused = applyMeasure(run, back, 101);
+	QVERIFY(refused.effects[0].outcome == MeasureOutcome::ShortTurnRefused);
+	QCOMPARE(refused.effects[0].refusal, std::string("scene.measure.short_turn.cycle"));
+	QCOMPARE(run.handovers.size(), std::size_t{1});
+	QVERIFY(isPendingHandover(run, 0));
+}
+
+void TestDispatchMeasures::shortTurnLayoutIsCheckedBeforeTheRun() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	QCOMPARE(shortTurnLayoutRefusal(run, run.trains[0], 1, run.trains[1]), std::string());
+	QCOMPARE(shortTurnLayoutRefusal(run, run.trains[0], 0, run.trains[1]), std::string("scene.measure.short_turn.station"));
+	// At C, where r-1 starts, the train can turn too.
+	QCOMPARE(shortTurnLayoutRefusal(run, run.trains[0], 2, run.trains[1]), std::string());
+	QCOMPARE(shortTurnRefusalText("scene.measure.short_turn.turn"), std::string("no route of the return train turns there"));
+	QCOMPARE(shortTurnRefusalText("scene.measure.station"), std::string());
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

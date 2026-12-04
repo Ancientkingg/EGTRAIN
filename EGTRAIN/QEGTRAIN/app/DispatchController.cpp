@@ -21,6 +21,7 @@
 #include <memory>
 #include <map>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <optional>
 #include <cstdio>
@@ -119,6 +120,7 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 		state.length = train.train_length;
 		state.departureTime = static_cast<int>(train.departure_time);
 		state.outOfSimulation = train.OutOfSimulation;
+		state.entered = train.CanEnter;
 		state.speedKmh = train.speedKmhAt(step);
 		state.currentOnboardPassengers = train.Current_OnBoard_Passengers;
 		state.maxOnboardPassengers = train.MAX_OnBoard_Passengers;
@@ -458,8 +460,23 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	staged->settings = initial_variables;
 	mutableRun().adopt(std::move(*staged));
 	trainStops_.clear();
+	shortTurns_.clear();
 	for (int index = 0; index < run().numTrains; ++index)
 		trainStops_.push_back(runStops(run(), run().trains[static_cast<std::size_t>(index)]));
+	// The short turns that the layout allows, found once: the run does not change the timetables, platforms or routes.
+	std::unordered_map<std::string, std::vector<int>> callers;
+	for (int index = 0; index < run().numTrains; ++index)
+		for (const RunStop& stop : trainStops_[static_cast<std::size_t>(index)])
+			if (std::vector<int>& trains = callers[stop.station]; trains.empty() || trains.back() != index)
+				trains.push_back(index);
+	shortTurns_.resize(static_cast<std::size_t>(run().numTrains));
+	for (int index = 0; index < run().numTrains; ++index) {
+		const Train& train = run().trains[static_cast<std::size_t>(index)];
+		for (int stop = 1; stop < static_cast<int>(trainStops_[static_cast<std::size_t>(index)].size()); ++stop)
+			for (const int returning : callers[train.Stations[static_cast<std::size_t>(stop)].stationName])
+				if (shortTurnLayoutRefusal(run(), train, stop, run().trains[static_cast<std::size_t>(returning)]).empty())
+					shortTurns_[static_cast<std::size_t>(index)].push_back({stop, returning});
+	}
 	outputTime = elapsed(checkpoint, now());
 	reportDetail("success");
 	return diagnostics;
@@ -469,6 +486,17 @@ std::vector<std::string> DispatchController::trainStopsAhead(int trainIndex, dou
 	if (trainIndex < 0 || trainIndex >= static_cast<int>(trainStops_.size()))
 		return {};
 	return stopsAhead(trainStops_[static_cast<std::size_t>(trainIndex)], headMetres);
+}
+
+std::vector<ShortTurnOption> DispatchController::trainShortTurns(int trainIndex, double headMetres) const {
+	std::vector<ShortTurnOption> options;
+	if (trainIndex < 0 || trainIndex >= static_cast<int>(shortTurns_.size()))
+		return options;
+	const std::vector<RunStop>& stops = trainStops_[static_cast<std::size_t>(trainIndex)];
+	for (const auto& [stop, returning] : shortTurns_[static_cast<std::size_t>(trainIndex)])
+		if (!stopsAhead({stops[static_cast<std::size_t>(stop)]}, headMetres).empty())
+			options.push_back({stops[static_cast<std::size_t>(stop)].station, returning});
+	return options;
 }
 
 std::optional<SceneDiagnostic> DispatchController::makeNextRunOutputFolders() const {
@@ -486,6 +514,7 @@ void DispatchController::beginScenePreparation() {
 	snapshotMailbox_.take();
 	byHandMeasures_.take(true);
 	trainStops_.clear();
+	shortTurns_.clear();
 	prepareNativeOperationsState(mutableRun());
 }
 
@@ -493,6 +522,7 @@ void DispatchController::beginScenePreparation() {
 void DispatchController::resetState() {
 	snapshotMailbox_.take();
 	trainStops_.clear();
+	shortTurns_.clear();
 	resetNativeInfrastructureState(mutableRun());
 	resetNativeOperationsState(mutableRun());
 }

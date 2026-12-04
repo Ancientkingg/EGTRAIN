@@ -113,9 +113,10 @@ void Train::checkEntrance(int i, Section* BS) {
 		return;
 	if (waiting && separated && i >= departure_time && (entryConflictsWithCrossover(i, entry) || entryCutsOffTrain(i, BS)))
 		return;
-	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out.
-	const auto ofPredecessor = [this, &takenOver, &entry](const MovementAuthority& authority) {
-		if (!takenOver(entry) || !isPendingHandover(*run_, formedIn))
+	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out, also where it does
+	// not stand on their sections, as after a short turn at a stop in the middle of their route.
+	const auto ofPredecessor = [this](const MovementAuthority& authority) {
+		if (takeoverSectionIds.empty() || !isPendingHandover(*run_, formedIn))
 			return false;
 		const Train* const holder = run_->trainNamed(authority.TrainInfo.trainDescription);
 		return holder != nullptr && holder->continuesIn == formedIn;
@@ -987,7 +988,7 @@ bool Train::dwellsAtServiceStop(int step) const {
 }
 
 double Train::earliestDepartureAt(int s) const {
-	return s == 0 && departureNotBefore > ScheduledDepartures[0] ? departureNotBefore : ScheduledDepartures[s];
+	return s == runStartStop && departureNotBefore > ScheduledDepartures[s] ? departureNotBefore : ScheduledDepartures[s];
 }
 
 double Train::runEndRouteMetres() const {
@@ -1005,7 +1006,7 @@ int Train::serviceStopOf(const std::string& name) const {
 	if (latest >= 0 && Stations[latest].stationName == name && StationDepartures[latest] < 0)
 		return latest;
 	int last = -1;
-	for (int s = 0; s < numStations; s++) {
+	for (int s = runStartStop; s < numStations; s++) {
 		if (Stations[s].stationName != name)
 			continue;
 		if (s > latest)

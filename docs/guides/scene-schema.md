@@ -728,7 +728,7 @@ numeric `delay_seconds`.
 
 A measure is a dispatching measure, not an incident. Each measure has `id`,
 `type`, `service`, `time_seconds`, and the optional `occurrence` and
-`from_station`. `type` is `cancel_service`; any other type is the error
+`from_station`. `type` is `cancel_service` or `short_turn` (below); any other type is the error
 `scene.measure.type`. `time_seconds` is finite, 0 or more, and before the end of
 the run (`scene.measure.time`). `occurrence` is a positive occurrence of the
 service (`scene.occurrence.invalid`); without it the measure acts on every
@@ -745,6 +745,46 @@ unknown service is `scene.ref.unresolved`.
 {"id": "cancel-1", "type": "cancel_service", "service": "service-1",
  "occurrence": 2, "time_seconds": 600, "from_station": "station-2"}
 ```
+
+A `short_turn` measure ends the run of one train at a station, where the same
+train continues as the train of another service in the other direction. It has
+`id`, `type`, `service`, `occurrence` (required), `time_seconds`, `station`,
+`return_service`, `return_occurrence` and the optional `turnaround_seconds`, a
+whole number from 0 to 86400. Without `turnaround_seconds` the turnaround is
+`default_turnaround_seconds` of the case. The train runs to `station`, where its
+passengers alight, and does not call at its later stops. The return train does
+not call at its stops before `station` and enters only by taking over the
+train there, no earlier than the turnaround after its arrival and no earlier
+than its own timetable. The return has to be an existing occurrence of a
+service; a return run defined by its own route and stops is not supported.
+
+```json
+{"id": "turn-1", "type": "short_turn", "service": "outbound",
+ "occurrence": 1, "time_seconds": 600, "station": "station-2",
+ "return_service": "inbound", "return_occurrence": 2, "turnaround_seconds": 120}
+```
+
+The validator reports a station that is missing or unknown
+(`scene.ref.unresolved`) or that the service does not call at
+(`scene.measure.station`), an unknown return service (`scene.ref.unresolved`),
+a missing or impossible `occurrence` or `return_occurrence`
+(`scene.occurrence.invalid`), a return that does not call at the station or
+ends there (`scene.measure.short_turn.return_station`), a return of another
+composition (`scene.measure.short_turn.composition`), a train that would
+continue as itself (`scene.measure.short_turn.self`) and a turnaround out of
+range (`scene.measure.short_turn.turnaround`). When the run is prepared, the
+layout is checked: the train has to be able to end its run at the station
+(`scene.measure.short_turn.station`), the return has to leave from the same
+platform, which has to hold the train (`scene.measure.short_turn.platform`),
+and the route of the return has to run the other way and let it stand at the
+station (`scene.measure.short_turn.turn`). These are errors that stop the run.
+During the run a short turn is refused, and changes nothing, when the train
+has passed the station or ends its run before it
+(`scene.measure.short_turn.passed`), when the return train has entered or will
+not run (`scene.measure.short_turn.return_entered`), or when the return train
+is itself to form the train (`scene.measure.short_turn.cycle`); the measure
+log names both trains and the reason. A case with a short turn is written as
+schema 3, so releases that cannot run it refuse the case.
 
 The four-column legacy `Incidents.txt` exporter cannot represent an enhanced
 breakdown (occurrence, reduced speed, destination termination, an end of the

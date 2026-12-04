@@ -983,6 +983,45 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 	}
 }
 
+// The return of the short turn measure at path, a measure of the train of arriving (null when unknown): an occurrence of a known
+// service with the composition of arriving, another train, that leaves from the station where the train turns, and a turnaround
+// within range.
+void validateShortTurn(const SceneMeasure& measure, const std::string& path, const SceneService* arriving,
+	const std::unordered_map<std::string, const SceneService*>& services, const std::unordered_map<std::string, int>& occurrenceCounts,
+	DiagnosticBuilder& diagnostics) {
+	const std::string file = "scenarios.json";
+	const auto found = services.find(measure.returnServiceId);
+	const SceneService* returning = found == services.end() ? nullptr : found->second;
+	if (returning == nullptr)
+		diagnostics.unresolved(measure.returnServiceId, "Measure " + measure.id, "return service", "Measure refers to unknown return service",
+			file, "measure", measure.id, path + ".return_service");
+	if (measure.returnOccurrence <= 0)
+		diagnostics.error("scene.occurrence.invalid", "Measure return occurrence must be positive", file, "measure", measure.id,
+			path + ".return_occurrence");
+	else if (returning != nullptr && measure.returnOccurrence > occurrenceCounts.at(returning->id))
+		diagnostics.error("scene.occurrence.invalid", "Measure refers to an occurrence that the return service does not have", file,
+			"measure", measure.id, path + ".return_occurrence", returning->id + "-" + std::to_string(measure.returnOccurrence),
+			"Choose an occurrence of the return service");
+	if (measure.hasTurnaroundSeconds && (measure.turnaroundSeconds < 0 || measure.turnaroundSeconds > kMaxTurnaroundSeconds))
+		diagnostics.error("scene.measure.short_turn.turnaround", "The turnaround must be from 0 to 86400 s", file, "measure", measure.id,
+			path + ".turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+	if (returning == nullptr)
+		return;
+	const auto call = std::find_if(returning->stops.begin(), returning->stops.end(),
+		[&measure](const SceneStop& stop) { return stop.stationId == measure.fromStationId; });
+	if (!measure.fromStationId.empty() && (call == returning->stops.end() || call + 1 == returning->stops.end()))
+		diagnostics.error("scene.measure.short_turn.return_station", "The return service does not leave from the station where the train turns",
+			file, "measure", measure.id, path + ".return_service", returning->id, "Choose a return service that calls there and runs on");
+	if (arriving == nullptr)
+		return;
+	if (arriving == returning && measure.occurrence == measure.returnOccurrence)
+		diagnostics.error("scene.measure.short_turn.self", "A train cannot continue as itself", file, "measure", measure.id,
+			path + ".return_occurrence", "", "Choose another occurrence or service");
+	if (arriving->composition != returning->composition)
+		diagnostics.error("scene.measure.short_turn.composition", "The two services have different compositions, but one train runs both",
+			file, "measure", measure.id, path + ".return_service", returning->composition, "Choose a return service with the same composition");
+}
+
 std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable,
 	const SceneRunSelection& selectedOccurrences = {},
 	std::optional<double> effectiveDurationOverride = std::nullopt) {
@@ -2300,6 +2339,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			if (service == services.end())
 				diagnostics.unresolved(measure.serviceId, entry, "service", "Measure refers to unknown service", "scenarios.json",
 					"measure", measure.id, path + ".service");
+			const bool shortTurn = measure.type == MeasureType::ShortTurn;
+			if (shortTurn && !measure.hasOccurrence)
+				diagnostics.error("scene.occurrence.invalid", "A short turn names one occurrence of the service", "scenarios.json", "measure",
+					measure.id, path + ".occurrence", "", "Choose the occurrence of the train that turns");
 			if (measure.hasOccurrence || measure.occurrence != 1) {
 				if (measure.occurrence <= 0)
 					diagnostics.error("scene.occurrence.invalid", "Measure occurrence must be positive", "scenarios.json", "measure",
@@ -2309,20 +2352,23 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						"scenarios.json", "measure", measure.id, path + ".occurrence",
 						measure.serviceId + "-" + std::to_string(measure.occurrence), "Choose an occurrence of the service");
 			}
-			if (!measure.fromStationId.empty()) {
+			const std::string stationPath = path + (shortTurn ? ".station" : ".from_station");
+			if (!measure.fromStationId.empty() || shortTurn) {
 				if (!hasId(stationIds, measure.fromStationId)) {
 					diagnostics.unresolved(measure.fromStationId, entry, "station", "Measure refers to unknown station",
-						"scenarios.json", "measure", measure.id, path + ".from_station");
+						"scenarios.json", "measure", measure.id, stationPath);
 				} else if (service != services.end()
 					&& std::none_of(service->second->stops.begin(), service->second->stops.end(),
 						[&measure](const SceneStop& stop) { return stop.stationId == measure.fromStationId; })) {
 					diagnostics.error("scene.measure.station", "Measure station is not a stop of the service", "scenarios.json",
-						"measure", measure.id, path + ".from_station", measure.fromStationId, "Choose a stop of the service");
+						"measure", measure.id, stationPath, measure.fromStationId, "Choose a stop of the service");
 				}
 			}
-			if (measure.type != MeasureType::CancelService)
+			if (shortTurn)
+				validateShortTurn(measure, path, service != services.end() ? service->second : nullptr, services, serviceOccurrences, diagnostics);
+			if (measure.type == MeasureType::HoldConnection)
 				diagnostics.error("scene.measure.type", std::string("A scenario cannot hold the measure type ") + measureTypeName(measure.type),
-					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service");
+					"scenarios.json", "measure", measure.id, path + ".type", measureTypeName(measure.type), "Use cancel_service or short_turn");
 			if (!std::isfinite(measure.timeSeconds) || measure.timeSeconds < 0.0)
 				diagnostics.error("scene.measure.time", "Measure time must be 0 or more", "scenarios.json", "measure", measure.id,
 					path + ".time_seconds");
