@@ -608,6 +608,13 @@ void decodeStations(const SceneFieldReader& reader, const json& root, SceneModel
 				}
 			}
 		}
+		const bool hasAreaStart = reader.numberField(value, "area_start_km", stationPath, station.areaStartKm, false);
+		const bool hasAreaEnd = reader.numberField(value, "area_end_km", stationPath, station.areaEndKm, false);
+		station.hasArea = hasAreaStart && hasAreaEnd;
+		if (hasAreaStart != hasAreaEnd)
+			reader.report("scene.station.area.incomplete", "A station area needs both area_start_km and area_end_km",
+				stationPath + (hasAreaStart ? ".area_end_km" : ".area_start_km"), SceneSeverity::Error,
+				"Give both ends of the area, or neither");
 		if (value.contains("platforms")) {
 			if (!value["platforms"].is_array()) {
 				reader.report("scene.field.missing", "platforms must be an array",

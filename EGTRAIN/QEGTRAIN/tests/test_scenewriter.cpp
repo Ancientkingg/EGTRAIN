@@ -257,6 +257,9 @@ static SceneModel populatedScene() {
 
 	scene.stations[0].hasPosition = true;
 	scene.stations[0].positionKm = 12.5;
+	scene.stations[0].hasArea = true;
+	scene.stations[0].areaStartKm = 12.125;
+	scene.stations[0].areaEndKm = 12.875;
 	ScenePlatform& platform = scene.stations[0].platforms[0];
 	platform.nodeIds = {"node-1", "node-2"};
 	platform.hasLength = true;
@@ -516,6 +519,8 @@ static const std::vector<WrittenValue>& populatedSceneTable() {
 		{"stations.json", "/stations/0/id", "station-1"},
 		{"stations.json", "/stations/0/name", "Origin"},
 		{"stations.json", "/stations/0/position_km", 12.5},
+		{"stations.json", "/stations/0/area_start_km", 12.125},
+		{"stations.json", "/stations/0/area_end_km", 12.875},
 		{"stations.json", "/stations/0/platforms/0/id", "platform-1"},
 		{"stations.json", "/stations/0/platforms/0/nodes", json::array({"node-1", "node-2"})},
 		{"stations.json", "/stations/0/platforms/0/length_m", 213.5},
@@ -752,6 +757,7 @@ private slots:
 	void writesPassengers();
 	void encodesEmptyPassengerParts();
 	void writesPassengerNameOnlyWhenSet();
+	void writesStationAreaOnlyWhenSet();
 	void reloadsCompleteScene();
 	void omitsLegacyDefaults();
 	void roundTripsServiceColour_data();
@@ -1874,6 +1880,44 @@ void TestSceneWriter::writesPassengerNameOnlyWhenSet() {
 	const fs::path again = temp.path / "again";
 	QVERIFY2(saveScene(reloaded, again.string()).success(), "scene with the name removed saves");
 	QCOMPARE(readBytes(again / "passengers.json"), unnamed);
+}
+
+// A station area is written only when it is set, so a scene without one keeps its bytes, and both of its keys are needed.
+void TestSceneWriter::writesStationAreaOnlyWhenSet() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path without = temp.path / "without";
+	QVERIFY2(saveScene(scene, without.string()).success(), "scene without areas saves");
+	const std::string plain = readBytes(without / "stations.json");
+	QVERIFY(plain.find("area_") == std::string::npos);
+
+	scene.stations[1].hasArea = true;
+	scene.stations[1].areaStartKm = 0.75;
+	scene.stations[1].areaEndKm = 1.25;
+	const fs::path with = temp.path / "with";
+	QVERIFY2(saveScene(scene, with.string()).success(), "scene with an area saves");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(with, reloaded));
+	QVERIFY(!reloaded.stations[0].hasArea);
+	QVERIFY(reloaded.stations[1].hasArea);
+	QCOMPARE_EQ(reloaded.stations[1].areaStartKm, 0.75);
+	QCOMPARE_EQ(reloaded.stations[1].areaEndKm, 1.25);
+
+	reloaded.stations[1].hasArea = false;
+	const fs::path again = temp.path / "again";
+	QVERIFY2(saveScene(reloaded, again.string()).success(), "scene with the area removed saves");
+	QCOMPARE(readBytes(again / "stations.json"), plain);
+
+	json stations = readJsonFile(with / "stations.json");
+	stations["stations"][1].erase("area_start_km");
+	std::ofstream(with / "stations.json", std::ios::trunc) << stations.dump(4) << "\n";
+	const SceneLoadResult half = loadScene(with.string());
+	QVERIFY2(std::any_of(half.diagnostics.begin(), half.diagnostics.end(),
+				 [](const SceneDiagnostic& diagnostic) {
+					 return diagnostic.severity == SceneSeverity::Error && diagnostic.code == "scene.station.area.incomplete"
+						 && diagnostic.file == "stations.json" && diagnostic.path == "stations[1].area_start_km";
+				 }),
+		"an area with one end is an error that names the missing key");
 }
 
 // A saved scene loads with every field it was saved with, and its snapshot is the bytes of the save.

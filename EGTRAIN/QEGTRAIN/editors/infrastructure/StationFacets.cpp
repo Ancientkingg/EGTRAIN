@@ -236,12 +236,16 @@ QDoubleSpinBox* makeGeometryField(InfrastructurePanel& panel, int row, int colum
 constexpr int kMinimumDwellColumn = 4;
 constexpr int kMinimumDwellReasonColumn = 5;
 constexpr int kMinimumDwellExceptColumn = 6;
+constexpr int kHasAreaColumn = 7;	///< Whether the station has an area of its own for its headways
+constexpr int kAreaStartColumn = 8; ///< Start of that area in km
+constexpr int kAreaEndColumn = 9;	///< End of that area in km
 
 class StationsFacet final : public ListFacet<SceneStation> {
 public:
 	StationsFacet()
 		: ListFacet("stations", "station", &SceneModel::stations,
-			  {"ID", "Name", "Has position", "Position km", "Minimum dwell (s)", "Dwell reason", "Dwell exceptions"}) {}
+			  {"ID", "Name", "Has position", "Position km", "Minimum dwell (s)", "Dwell reason", "Dwell exceptions", "Has area",
+				  "Area start km", "Area end km"}) {}
 
 private:
 	void fillRow(QTableWidget& table, int row, const SceneStation& station) const override {
@@ -255,6 +259,9 @@ private:
 		const QString dwell = QString::fromStdString(sceneStationMinimumDwellText(station));
 		for (const int column : {kMinimumDwellColumn, kMinimumDwellReasonColumn, kMinimumDwellExceptColumn})
 			table.item(row, column)->setToolTip(dwell.isEmpty() ? QStringLiteral("Least time that a train stands at a call here, in seconds") : dwell);
+		setFlagCell(table, row, kHasAreaColumn, station.hasArea);
+		setCell(table, row, kAreaStartColumn, numberText(station.areaStartKm));
+		setCell(table, row, kAreaEndColumn, numberText(station.areaEndKm));
 	}
 	Edit editField(SceneStation& station, int column, const QString& value) const override {
 		if (column == 1)
@@ -284,6 +291,12 @@ private:
 			station.minimumDwellExceptServices = std::move(services);
 			return Edit::Changed;
 		}
+		if (column == kHasAreaColumn)
+			return setFlag(value, station.hasArea);
+		if (column == kAreaStartColumn)
+			return setNumber(value, station.areaStartKm);
+		if (column == kAreaEndColumn)
+			return setNumber(value, station.areaEndKm);
 		return Edit::Unchanged;
 	}
 	// A minimum dwell outside 0 to 86400 s, a reason on more than one line and an exception that names no service are refused.

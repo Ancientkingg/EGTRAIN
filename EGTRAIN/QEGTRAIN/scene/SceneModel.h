@@ -307,6 +307,11 @@ struct SceneStation {
 	std::string minimumDwellReason = {}; ///< Why the station has a minimum dwell, such as "crew change"; empty when not given.
 	/// The services whose calls here keep their own dwell (minimum_dwell_except_services).
 	std::vector<std::string> minimumDwellExceptServices = {};
+	/// True when area_start_km and area_end_km are given: the stretch whose blocks give the station headways of the
+	/// macroscopic model of a run. It changes nothing else of a run.
+	bool hasArea = false;
+	double areaStartKm = 0.0; ///< Start of the area in kilometres of chainage; meaningful only when hasArea is set.
+	double areaEndKm = 0.0;	  ///< End of the area in kilometres of chainage, above areaStartKm; meaningful only when hasArea is set.
 };
 
 /// The name of a station as every view and the run use it: its name, or its id when it has no name.

@@ -437,6 +437,11 @@ egtrain_add_test(test_capacityanalysis
 	LIBS egtrain_diagrams
 	LABELS unit)
 
+egtrain_add_test(test_macroscopicmodel
+	SOURCES ${SRC_DIR}/tests/test_macroscopicmodel.cpp
+	LIBS egtrain_sim
+	LABELS unit)
+
 egtrain_add_test(test_areacapacity
 	SOURCES ${SRC_DIR}/tests/test_areacapacity.cpp
 	LIBS egtrain_diagrams

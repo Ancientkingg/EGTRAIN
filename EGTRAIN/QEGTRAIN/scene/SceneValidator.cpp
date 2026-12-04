@@ -1435,6 +1435,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				[](char c) { return static_cast<unsigned char>(c) < 0x20 || c == 0x7f; }))
 			diagnostics.error("scene.station.minimum_dwell.reason", "Minimum dwell reason must not hold a tab, a line break or another control character",
 				"stations.json", "station", station.id, path + ".minimum_dwell_reason", "", "Write the reason on one line");
+		if (station.hasArea
+			&& !(std::isfinite(station.areaStartKm) && std::isfinite(station.areaEndKm) && station.areaStartKm < station.areaEndKm))
+			diagnostics.error("scene.station.area.invalid", "Station area must start before it ends", "stations.json",
+				"station", station.id, path + ".area_start_km", "", "Enter the start and the end of the area in kilometres, start first");
 		if (!station.hasPosition && station.platforms.empty())
 			diagnostics.error("scene.station.anchor.missing", "Station has no position and no platform",
 				"stations.json", "station", station.id, path, "", "Set a position or add a bound platform");

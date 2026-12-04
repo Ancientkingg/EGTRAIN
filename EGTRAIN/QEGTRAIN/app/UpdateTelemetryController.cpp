@@ -155,6 +155,8 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.signalling_area.range",
 		"scene.speed.invalid",
 		"scene.station.anchor.missing",
+		"scene.station.area.incomplete",
+		"scene.station.area.invalid",
 		"scene.station.minimum_dwell.invalid",
 		"scene.station.minimum_dwell.reason",
 		"scene.station.minimum_dwell.service",

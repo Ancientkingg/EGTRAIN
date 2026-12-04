@@ -67,6 +67,7 @@ development/readable-ids-decision
 architecture/source-layout
 architecture/scene-model
 architecture/single-track-locking
+architecture/macroscopic-model-export
 architecture/virtual-coupling
 architecture/timetable-transitions
 architecture/railml-import
