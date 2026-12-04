@@ -684,7 +684,8 @@ std::vector<CaseSpec> buildCaseTable() {
 	// TA runs from A to B, where its train continues as TB back to A after a turnaround of 420 s (addTurnaround). TB leaves at its
 	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
 	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
-	// own. At level 4 the train takes over the authorities of TA.
+	// own. At level 4 the train takes over the authorities of TA. Shared, the two stand on the same section, 4-B0, which stays
+	// occupied through the handover.
 	const struct {
 		const char* name;
 		const char* variant;
@@ -694,6 +695,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"turnaround-late-level-0", "late", 0},
 		{"turnaround-occurrences-level-0", "occurrences", 0},
 		{"turnaround-level-4", "plain", 4},
+		{"turnaround-shared-level-0", "shared", 0},
+		{"turnaround-shared-level-4", "shared", 4},
 	};
 	for (const auto& turnaround : turnarounds) {
 		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
@@ -1421,7 +1424,8 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		if (waived)
 			continue;
 		for (const Stop& stop : findStops(track)) {
-			const double blockLength = spec.closureLift ? 1000.0 : kBlockLength;
+			// The shorter blocks of the closure lift, and station T of the shared turnaround at 9 km, put stops on whole kilometres.
+			const double blockLength = spec.closureLift || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
 			const double offset = std::fmod(stop.position, blockLength);
 			const bool onBoundary = offset < kStopTolerance || blockLength - offset < kStopTolerance;
 			bool behindTrain = false;
@@ -1661,7 +1665,8 @@ void addStationP(SceneModel& scene) {
 // can stand at B before it leaves. TA arrives at B at about 331 s, 9 s before its plan; TB is planned to leave at 800 s. The
 // connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
 // "late" lets TA run at no more than 60 km/h, so that it arrives late. "occurrences" runs TA and TB twice, 1100 s apart in a run of 2400 s, and
-// connects only the second occurrence of TA, which leaves A after TB-1 has arrived there.
+// connects only the second occurrence of TA, which leaves A after TB-1 has arrived there. "shared" moves the turn to station T at
+// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0.
 void addTurnaround(SceneModel& scene, const std::string& variant) {
 	SceneRoute back;
 	back.id = "routeBA";
@@ -1704,6 +1709,30 @@ void addTurnaround(SceneModel& scene, const std::string& variant) {
 	if (variant == "late") {
 		arriving.hasMaximumSpeed = true;
 		arriving.maximumSpeedKmh = 60.0;
+	}
+	if (variant == "shared") {
+		constexpr double kTurnKm = 9.0;
+		const std::string turnNode = "B0.node.turn";
+		scene.nodes.push_back({turnNode, "B0", kTurnKm, 0.0});
+		for (SceneArc& arc : scene.arcs)
+			if (arc.fromNodeId == "B0.node.5" && arc.toNodeId == "B0.node.6") {
+				SceneArc rest = arc;
+				rest.id = arc.id + ".turn";
+				rest.fromNodeId = turnNode;
+				arc.toNodeId = turnNode;
+				scene.arcs.push_back(rest);
+				break;
+			}
+		SceneStation turn;
+		turn.id = turn.name = "T";
+		turn.hasPosition = true;
+		turn.positionKm = kTurnKm;
+		turn.platforms = {{"T.platform.1", {turnNode}}};
+		scene.stations.push_back(turn);
+		arriving.route = "route0";
+		arriving.stops.back() = stop("T", 370.0, -1.0, 30.0);
+		leaving.stops.front() = stop("T", -1.0, 800.0, 30.0);
+		connection.stationId = "T";
 	}
 	scene.services.push_back(arriving);
 	scene.services.push_back(leaving);
@@ -3015,7 +3044,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 																				: "dissolved";
 		add("handover " + predecessor.trainDescription + " " + successor.trainDescription,
 			{textField("state", state), integerField("t", handover.step), realField("arrival", handover.arrivalSeconds),
-				realField("ready", successor.departureNotBefore), realField("departure", successor.StationDepartures[0]),
+				realField("ready", successor.departureNotBefore), realField("departure", firstDepartureSeconds(successor)),
 				realField("passed_on", handoverPassedOnDelay(simulation.run(), handover))});
 	}
 	if (const ConnectionHoldCount holds = countConnectionHolds(simulation.run().appliedMeasures); holds.held > 0)

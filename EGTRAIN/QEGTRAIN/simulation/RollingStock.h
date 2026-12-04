@@ -603,12 +603,12 @@ public:
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
 	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
 	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered. The trains that this
-	/// train takes over from (handsOverTo) do not count.
+	/// train takes over from (takesOverFrom) do not count.
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
 
 	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: other leaves the
 	/// network in the step in which this train enters, so the entry checks do not look at it.
-	bool handsOverTo(const Train& other) const;
+	bool takesOverFrom(const Train& other) const;
 
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where
 	/// it enters (entrySection) allows it. Where that section has a level, the entering train occupies it at once. The rules are
@@ -634,9 +634,9 @@ public:
 	inline bool obeysAuthority(const MovementAuthority& authority) const;
 
 	/// True while a signal failure of section, where this train enters its route, holds it at its entry in step, or a single-track
-	/// zone held against its route does, unless it takes the section over from the trains it is formed from, which alone hold the
-	/// zone (singleTrackHeldOnlyByPredecessors).
-	bool isEntrySectionFailed(const Section& section, int step) const;
+	/// zone held against its route does, unless takesOver: it stands only on sections of the trains it is formed from, which alone
+	/// hold the zone (singleTrackHeldOnlyByPredecessors).
+	bool isEntrySectionFailed(const Section& section, int step, bool takesOver) const;
 
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;

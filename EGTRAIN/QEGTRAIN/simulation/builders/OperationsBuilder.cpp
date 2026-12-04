@@ -1346,11 +1346,15 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 	std::vector<NativeTrainPlan> trains;
 	std::map<SceneServiceOccurrence, std::size_t> occurrenceIndex;
-	// The trains that a rolling stock connection forms from another one start at their first stop, where the other one stands.
+	// The trains that a rolling stock connection forms from another one that runs start at their first stop, where the other one
+	// stands.
 	const std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
 	std::set<SceneServiceOccurrence> formedTrains;
-	for (const SceneRollingStockLink& link : rollingStockLinks)
-		formedTrains.insert({scene.rollingStockConnections[link.connection].toServiceId, link.toOccurrence});
+	for (const SceneRollingStockLink& link : rollingStockLinks) {
+		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
+		if (nativeOccurrenceSelected(selectedOccurrences, connection.fromServiceId, link.fromOccurrence))
+			formedTrains.insert({connection.toServiceId, link.toOccurrence});
+	}
 	nativeCheckSelection(selectedOccurrences, serviceById, repeatCounts, diagnostics);
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	for (const SceneService& service : scene.services) {

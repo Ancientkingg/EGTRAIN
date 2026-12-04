@@ -150,7 +150,7 @@ inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwe
 		}
 		if (includeTurnaround) {
 			row.push_back(t.formedFromTrainId);
-			row.push_back(csv::formatDouble(t.turnaroundDelaySeconds));
+			row.push_back(t.formedFromTrainId.empty() ? std::string(csv::kMissingValue) : csv::formatDouble(t.turnaroundDelaySeconds));
 		}
 		rows.push_back(std::move(row));
 	}

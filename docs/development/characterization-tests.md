@@ -154,6 +154,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `turnaround-level-0`, `-4` | trains `TA` (A to B on `routeAB`, arriving at 340 s) and `TB` (B to A on `routeBA`, leaving at 800 s), with a rolling stock connection at B and the default turnaround of 420 s; `TA` arrives at 331 s, hands over at 363 s once its dwell is over, and `TB` stands on the same sections until it leaves on time at 800 s; the test checks in every step that one train stands at B and that the sections under it stay occupied |
 | `turnaround-late-level-0` | the same trains with `TA` limited to 60 km/h, so that it arrives at 558 s, 218 s late; `TB` is ready at 978 s and leaves 178 s late, the delay less the slack of 40 s |
 | `turnaround-occurrences-level-0` | `TA` and `TB` repeat every 1100 s, twice, and the connection names occurrence 2 only; `TA-1` leaves the network at B and `TB-1` enters there on its own at 770 s, while `TA-2` hands over to `TB-2`, which leaves on time at 1900 s |
+| `turnaround-shared-level-0`, `-4` | the turn moves to station `T` at 9 km, in the middle of `4-B0`: `TA` runs on `route0` and ends its run at `T`, and `TB` starts there, so both stand on `4-B0`; `TA` arrives at 358 s and hands over at 390 s, and `4-B0` stays occupied on both routes from 308 s until `TB` has left it at 856 s; at level 4 the authorities of `TA` do not keep `TB` out |
 
 Every case runs in CTest. They are listed in
 `tests/characterization/CMakeLists.txt`, in the order of the table, and each
@@ -345,8 +346,8 @@ one fact: some key words, then `name=value` fields.
   trains only.
 - `handover <from> <to>`: each rolling stock handover of the run, with its
   state, the step of the handover, the arrival of the arriving train, the time
-  at which the train is ready to leave, the departure of the leaving train and
-  the delay passed on (`SimulationRun::handovers`). Only the `turnaround-*`
+  at which the train is ready to leave, the departure of the leaving train as
+  the timetable results give it (`firstDepartureSeconds`), and the delay passed on (`SimulationRun::handovers`). Only the `turnaround-*`
   cases have them.
 - `signed_stats`: the same rows of `TrainTrajectories/Pos&Neg_Stats_Stations.txt`,
   where early arrivals are negative delays.

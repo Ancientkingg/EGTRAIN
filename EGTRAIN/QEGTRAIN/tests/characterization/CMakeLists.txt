@@ -212,7 +212,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	turnaround-level-0
 	turnaround-late-level-0
 	turnaround-occurrences-level-0
-	turnaround-level-4)
+	turnaround-level-4
+	turnaround-shared-level-0
+	turnaround-shared-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}

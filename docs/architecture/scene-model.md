@@ -636,7 +636,9 @@ the selected occurrences into `RollingStockHandover` records
 predecessors, the successors and the stop where each predecessor ends its run.
 It sets the predecessor's `Train::runEndStop` to that stop and `continuesIn`,
 and the successor's `formedIn` and `formedFrom`; a successor always starts at
-its first stop, and its entry time is ignored. The two stops must be on the same
+its first stop, and its entry time is ignored. A successor whose predecessor is
+not in the selected occurrences runs on its own. Passengers can board a
+successor at its first stop (`haltsAtStop`). The two stops must be on the same
 platform (`scene.native.connection.platform`); a successor that stands on other
 sections than its predecessor, as after a reversal on a section boundary, gives
 the warning `scene.native.connection.footprint`. The vectors of predecessors
@@ -645,11 +647,14 @@ a handover.
 
 In each step, right after `applyBreakdownRunEnds` and before the trains move,
 `applyRollingStockHandovers` does the handovers that are due: once each
-predecessor has dwelt at its stop, each successor enters through
+predecessor has dwelt at its stop and no breakdown holds it, each successor
+enters through
 `Train::checkEntrance` with `Train::takeoverSectionIds` set to the sections
 under the predecessors, which it may take over although they show occupied, and
 each predecessor leaves the network with `Train::leaveNetworkAtStop`, keeping
-the sections that a successor stands on. The platform sections are therefore
+the sections that a successor stands on occupied. Either every successor enters
+or none does. An entering train puts every section under it in
+`SimulationRun::blocksOccupied` at once. The platform sections are therefore
 never free between the arrival and the departure, which the characterization
 cases `turnaround-*` check step by step. The successor enters however late its
 own entry is, and stands at its first stop until
@@ -658,12 +663,17 @@ own entry is, and stands at its first stop until
 turnaround. Its departure delay is therefore the arrival delay of the
 predecessor less the slack of the timetable beyond the turnaround
 (`turnaroundDelaySeconds`). The entry checks and the single-track rules do not
-count the predecessors against their successors: a successor may start in a
-single-track zone, or on its closed way out, that only its predecessors hold
-(`singleTrackHeldOnlyByPredecessors`), since it takes their place there. A
-pending handover is dissolved (`dissolveRollingStockHandover`) when a
-predecessor no longer runs to its stop or a successor will not run, as after a
-cancellation or a breakdown that ends a run; the predecessor then leaves the
+count the predecessors against their successors: a successor that stands only
+on sections of its predecessors may start in a single-track zone, or on its
+closed way out, that only its predecessors hold
+(`singleTrackHeldOnlyByPredecessors`), since it takes their place there, and at
+levels 3 and 4 neither the authorities of its predecessors nor their approach
+from the other direction (`entryMeetsOpposingTrain`) keep it out. Until its
+handover a successor takes no part in the single-track rule
+(`updateSingleTrackLocks`), so it neither reserves a zone nor is kept out of
+one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
+predecessor no longer runs to its stop, a breakdown ends its run at the stop,
+or a successor will not run, as after a cancellation; the predecessor then leaves the
 network at the end of its run and the successor enters on its own. Each run with
 handovers writes `TrainTrajectories/RollingStockHandovers.txt`, and the run
 results and the delay analysis show the train that a train was formed from and

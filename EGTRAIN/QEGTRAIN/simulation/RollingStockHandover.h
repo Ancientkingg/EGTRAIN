@@ -65,6 +65,10 @@ void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const
 /// was late. 0 when one of the times is missing (below 0).
 double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double departedSeconds);
 
+/// The departure of train from its first stop in seconds of the run, as the timetable results give it (one step before
+/// Train::StationDepartures); -1 before it left.
+double firstDepartureSeconds(const Train& train);
+
 /// The delay in seconds at the departure of the successor of handover that the turnaround passed on: how much later than its planned
 /// departure the train was ready (Train::departureNotBefore), but no more than the successor left late. 0 for a handover that was not
 /// done or a successor that has not left.

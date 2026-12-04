@@ -359,7 +359,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
 			row.turnaroundDelaySeconds =
-				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[0], train.StationDepartures[0]);
+				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[0], firstDepartureSeconds(train));
 		}
 		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
 			static_cast<int>(train.Stations.size())});

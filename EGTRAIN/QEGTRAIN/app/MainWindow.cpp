@@ -2082,6 +2082,8 @@ void MainWindow::openEntityEditor(const QString& targetType, const QString& targ
 	} else if (targetType == "service") {
 		targetList = m_editorDocks.servicePanel()->listWidget();
 		targetDock = m_editorDocks.serviceDock();
+		if (auto* tabs = targetDock->findChild<QTabWidget*>("serviceEditorTabs"))
+			tabs->setCurrentWidget(m_editorDocks.servicePanel());
 	}
 	if (targetList) {
 		const QList<QListWidgetItem*> matches = targetList->findItems(targetId, Qt::MatchExactly);

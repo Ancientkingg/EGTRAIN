@@ -570,8 +570,9 @@ earlier than the planned departure of `to_service`; a late arrival therefore
 delays `to_service` by what the planned time beyond the turnaround does not
 absorb. A train formed by a connection starts at its first stop, and the entry
 time of `to_service` is ignored for it. When a measure or a breakdown ends the
-run of the arriving train before `station`, or cancels the leaving train, the
-handover is dropped and both run on their own.
+run of the arriving train before `station` or at it, or cancels the leaving
+train, the handover is dropped and both run on their own. A breakdown that only
+holds the arriving train at `station` delays the handover until it ends.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |

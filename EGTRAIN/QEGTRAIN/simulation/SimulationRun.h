@@ -141,7 +141,7 @@ struct SimulationRun {
 	/// incidents and the index of the train in trains, so that each acts on a train once.
 	std::vector<std::pair<std::size_t, std::size_t>> breakdownRunEnds;
 	/// The rolling stock handovers of the run, one for each linked pair of trains of the scene rolling stock connections, in the
-	/// order of the connections and their occurrences. Train::handover indexes it.
+	/// order of the connections and their occurrences. Train::continuesIn and Train::formedIn index it.
 	std::vector<RollingStockHandover> handovers;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.

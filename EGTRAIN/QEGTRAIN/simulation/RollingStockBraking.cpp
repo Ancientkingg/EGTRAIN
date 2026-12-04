@@ -723,7 +723,7 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 	for (Train& other : run_->trains) {
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
 			|| other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || handsOverTo(other))
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other))
 			continue;
 		const int previous = step - 1;
 		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))

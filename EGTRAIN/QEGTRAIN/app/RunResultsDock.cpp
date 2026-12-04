@@ -321,7 +321,8 @@ void RunResultsDock::refresh() {
 		}
 		if (showTurnaround) {
 			m_table->setItem(row, turnaroundColumn, new QTableWidgetItem(QString::fromStdString(result.formedFromTrainId)));
-			m_table->setItem(row, turnaroundColumn + 1, new QTableWidgetItem(decimalText(result.turnaroundDelaySeconds, 1)));
+			const bool formed = !result.formedFromTrainId.empty();
+			m_table->setItem(row, turnaroundColumn + 1, new QTableWidgetItem(formed ? decimalText(result.turnaroundDelaySeconds, 1) : QString()));
 		}
 	}
 
@@ -350,7 +351,8 @@ void RunResultsDock::refresh() {
 	// Names stay left-aligned; numbers and times are right-aligned, as in every table of results.
 	for (int row = 0; row <= totalRow; ++row)
 		for (int column = 2; column < m_table->columnCount(); ++column)
-			m_table->item(row, column)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+			if (!showTurnaround || column != turnaroundColumn)
+				m_table->item(row, column)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
 	m_table->resizeColumnsToContents();
 	const bool openingResults = !m_dock->isVisible();
 	m_dock->show();

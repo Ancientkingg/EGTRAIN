@@ -68,7 +68,7 @@ delay_summary departure B calls=2 available=1 no_plan=0 not_reached=0 no_plan_no
 delay_summary departure network calls=4 available=1 no_plan=1 not_reached=1 no_plan_not_reached=1 early=0 on_time=0 late=1 sum=178.000000 mean=178.000000 min=178.000000 max=178.000000 later_0=1 later_60=1 later_180=0 later_300=0 of=1 pct_0=100.000000 pct_60=100.000000 pct_180=0.000000 pct_300=0.000000
 delay_input TA-1 entrance_delay=0.000000 station=-
 delay_input TB-1 entrance_delay=0.000000 station=-
-handover TA-1 TB-1 state=done t=590 arrival=558.000000 ready=978.000000 departure=979.000000 passed_on=178.000000
+handover TA-1 TB-1 state=done t=590 arrival=558.000000 ready=978.000000 departure=978.000000 passed_on=178.000000
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

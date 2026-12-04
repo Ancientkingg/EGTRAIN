@@ -25,8 +25,8 @@ class Train;
 int advanceFirstStop(const Train& train, int from);
 
 /// True when the train halts at the stop, so that passengers can board and leave there. A train halts at the end of a stop arc
-/// only; a train that enters exactly at the stop (at the start of its route) never does, while a train that is built standing
-/// just before its first stop does.
+/// only; a train that enters exactly at the stop (at the start of its route) never does. Of the trains built standing just before
+/// their first stop (kStopHoldbackM), only one that a rolling stock connection forms (Train::formedIn) halts there.
 bool haltsAtStop(const Train& train, int stop);
 
 /// Seconds that the train needs under a speed limit of limitMs (m/s) from the first of positions, route positions in metres in

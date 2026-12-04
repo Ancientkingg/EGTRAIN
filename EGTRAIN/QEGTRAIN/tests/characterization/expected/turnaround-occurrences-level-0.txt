@@ -107,7 +107,7 @@ delay_input TA-1 entrance_delay=0.000000 station=-
 delay_input TA-2 entrance_delay=0.000000 station=-
 delay_input TB-1 entrance_delay=0.000000 station=-
 delay_input TB-2 entrance_delay=0.000000 station=-
-handover TA-2 TB-2 state=done t=1463 arrival=1431.000000 ready=1851.000000 departure=1901.000000 passed_on=0.000000
+handover TA-2 TB-2 state=done t=1463 arrival=1431.000000 ready=1851.000000 departure=1900.000000 passed_on=0.000000
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
 stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000

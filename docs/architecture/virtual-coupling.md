@@ -57,7 +57,10 @@ Two rules keep that from happening where one of them can wait.
 - A train does not enter while a train of the other direction reports an end
   anywhere on the first section of its route, not only at its entry point
   (`checkEntrance`). A train that turns at a terminal track therefore waits
-  until the arriving train has left the network there. Nor does it enter while
+  until the arriving train has left the network there, unless a rolling stock
+  connection forms it from that train: it then takes the train's place, and
+  neither rule counts the trains it takes over from (see the rolling stock
+  connections in `scene-model.md`). Nor does it enter while
   a train of the other direction that will run onto the track of that section
   can no longer stop the safety margin before it, where the second rule would
   hold it (`entryMeetsOpposingTrain`). The check uses the position and speed of

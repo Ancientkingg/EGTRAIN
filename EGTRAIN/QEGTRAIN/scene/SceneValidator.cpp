@@ -895,7 +895,7 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 		if (from != nullptr && to != nullptr && from->composition != to->composition)
 			diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
 				file, type, connection.id, path + ".to_service", to->composition, "Give both services the same composition");
-		if (connection.fromServiceId == connection.toServiceId && connection.occurrenceOffset == 0)
+		if (from != nullptr && from == to && connection.occurrenceOffset == 0)
 			diagnostics.error("scene.connection.self", "A train cannot continue as itself", file, type, connection.id,
 				path + ".occurrence_offset", "", "Give an occurrence offset, or choose another service");
 		if (connection.hasMinTurnaround && (connection.minTurnaroundSeconds < 0 || connection.minTurnaroundSeconds > kMaxTurnaroundSeconds))

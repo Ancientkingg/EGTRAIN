@@ -1,12 +1,14 @@
 #include "simulation/RollingStockHandover.h"
 
 #include "simulation/RunOutputFile.h"
+#include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
 #include "util/TimeFormat.h"
 
 #include <algorithm>
 #include <cmath>
+#include <list>
 
 namespace {
 // Why the pending handover can no longer be done; empty while it can.
@@ -18,6 +20,8 @@ std::string dissolveReason(const SimulationRun& run, const RollingStockHandover&
 		if (predecessor.runEndStop != handover.predecessorStops[k])
 			return "train " + predecessor.trainDescription + " ends its run before "
 				+ predecessor.Stations[static_cast<std::size_t>(handover.predecessorStops[k])].stationName;
+		if (predecessor.runEndStandUntil > 0.0)
+			return "train " + predecessor.trainDescription + " has broken down";
 	}
 	for (const int index : handover.successors) {
 		const Train& successor = run.trains[static_cast<std::size_t>(index)];
@@ -27,13 +31,15 @@ std::string dissolveReason(const SimulationRun& run, const RollingStockHandover&
 	return {};
 }
 
-// True when every predecessor stands at its stop in step t with its dwell over, as serviceStopStep would let it leave there.
+// True when every predecessor stands at its stop in step t with its dwell over, as serviceStopStep would let it leave there, and no
+// breakdown holds it.
 bool handoverDue(const SimulationRun& run, const RollingStockHandover& handover, int t) {
 	for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
 		const Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
 		const int stop = handover.predecessorStops[k];
 		if (!predecessor.CanEnter || !predecessor.StoppedForServiceStop || predecessor.serviceStopOf(predecessor.CurrentServiceStop) != stop
-			|| t - predecessor.stop <= predecessor.Stations[static_cast<std::size_t>(stop)].StopTime || t < predecessor.runEndStandUntil)
+			|| t - predecessor.stop <= predecessor.Stations[static_cast<std::size_t>(stop)].StopTime
+			|| Incident_Holds_Train(run, predecessor.trainDescription, t))
 			return false;
 	}
 	return true;
@@ -99,12 +105,14 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, s
 		for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
 			if (bystander(reservation.trainIndex))
 				return false;
+	// The positions as the single-track rule sees them (updateSingleTrackLocks): as late as the signalling delay.
+	const int seen = step - 1 - static_cast<int>(run.signallingDelay / timestep);
 	for (std::size_t k = 0; k < run.trains.size(); ++k) {
 		const Train& other = run.trains[k];
-		if (!bystander(static_cast<int>(k)) || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
-			|| static_cast<std::size_t>(step - 1) >= other.instant_spatial_position.size())
+		if (!bystander(static_cast<int>(k)) || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0 || seen < 0
+			|| static_cast<std::size_t>(seen) >= other.instant_spatial_position.size())
 			continue;
-		const double head = other.instant_spatial_position[static_cast<std::size_t>(step - 1)];
+		const double head = other.instant_spatial_position[static_cast<std::size_t>(seen)];
 		for (const auto& interval : singleTrackZone(run, l, other.indexOfRoute).intervals)
 			if (interval.first <= head && head - other.train_length < interval.second)
 				return false;
@@ -134,21 +142,30 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 				predecessor.instant_spatial_position[static_cast<std::size_t>(t - 1)], predecessor.train_length);
 			held.insert(held.end(), under.begin(), under.end());
 		}
+		// The successors enter now, however late their own entry, and stand at their first stop until they may leave there. Either all
+		// of them enter or none does: those that entered are rolled back when another one cannot.
+		const std::list<std::string> occupiedBefore = run.blocksOccupied;
+		std::vector<double> entries;
 		bool entered = true;
-		for (const int s : handover.successors) {
-			Train& successor = run.trains[static_cast<std::size_t>(s)];
-			// The successor enters now, however late its own entry, and stands at its first stop until it may leave there.
-			const double entry = successor.departure_time;
-			successor.departure_time = std::min(entry, static_cast<double>(t));
+		for (std::size_t k = 0; entered && k < handover.successors.size(); ++k) {
+			Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
+			entries.push_back(successor.departure_time);
+			successor.departure_time = std::min(successor.departure_time, static_cast<double>(t));
 			successor.takeoverSectionIds = held;
 			successor.checkEntrance(t, run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)].sequence_of_block_sections.data());
 			successor.takeoverSectionIds.clear();
-			if (!successor.CanEnter)
-				successor.departure_time = entry;
-			entered = entered && successor.CanEnter;
+			entered = successor.CanEnter;
 		}
-		if (!entered)
+		if (!entered) {
+			for (std::size_t k = 0; k < entries.size(); ++k) {
+				Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
+				successor.departure_time = entries[k];
+				successor.CanEnter = false;
+				successor.counter2 = 0;
+			}
+			run.blocksOccupied = occupiedBefore;
 			continue;
+		}
 		// The predecessors leave keeping the sections that a successor stands on, which it occupies at the end of this step.
 		std::vector<std::string> kept;
 		double arrival = 0.0;
@@ -192,11 +209,15 @@ double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double
 	return std::clamp(readySeconds - plannedSeconds, 0.0, std::max(0.0, departedSeconds - plannedSeconds));
 }
 
+double firstDepartureSeconds(const Train& train) {
+	return train.StationDepartures[0] >= 0 ? train.StationDepartures[0] - timestep : -1.0;
+}
+
 double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover) {
 	if (handover.state != RollingStockHandover::State::Done)
 		return 0.0;
 	const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
-	return turnaroundDelaySeconds(successor.departureNotBefore, successor.ScheduledDepartures[0], successor.StationDepartures[0]);
+	return turnaroundDelaySeconds(successor.departureNotBefore, successor.ScheduledDepartures[0], firstDepartureSeconds(successor));
 }
 
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step) {
@@ -223,8 +244,8 @@ void printRollingStockHandovers(const SimulationRun& run, const std::string& fol
 		const bool done = handover.state == RollingStockHandover::State::Done;
 		output << trainsText(run, handover.predecessors) << "\t" << trainsText(run, handover.successors) << "\t" << handoverStation(run, handover)
 			   << "\t" << handover.arrivalSeconds << "\t" << (done ? handover.step * timestep : -1) << "\t"
-			   << (done ? successor.departureNotBefore : -1) << "\t" << successor.StationDepartures[0] << "\t" << handoverPassedOnDelay(run, handover)
-			   << "\t" << stateText(handover) << "\n";
+			   << (done ? successor.departureNotBefore : -1) << "\t" << firstDepartureSeconds(successor) << "\t"
+			   << handoverPassedOnDelay(run, handover) << "\t" << stateText(handover) << "\n";
 	}
 	closeRunOutputFile(output, path);
 }
