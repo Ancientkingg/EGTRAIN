@@ -101,7 +101,7 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_walking_weight` | number, 0 to 10 | 1 | weight of a second of walking between platforms | `scene.passenger.route_weight.invalid` |
 | `passenger_transfer_penalty_seconds` | number, 0 to 3600 | 0 s | cost in seconds of each train after the first | `scene.passenger.transfer_penalty.invalid` |
 | `passenger_crowding_weight` | number, 1 to 10 | 1 | factor on the in-vehicle weight on a crowded train | `scene.passenger.crowding_weight.invalid` |
-| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[7, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | `scene.passenger.dwell.coefficients.invalid` |
+| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | `scene.passenger.dwell.coefficients.invalid` |
 | `passenger_platform_crowding_threshold` | number, 0 to 1 | 0.65 | platform occupancy rate above which the platform is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `passenger_onboard_crowding_threshold` | number, 0 to 1 | 0.7 | on-board occupancy rate above which the train is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `passenger_car_boarding_threshold` | integer, 0 or more | 15 | boarding passengers per car above which the car is crowded | `scene.passenger.dwell.threshold.invalid` |
@@ -466,11 +466,33 @@ one. Boarding and alighting passengers can make the stop longer, never shorter:
 the stop lasts the passenger-dependent dwell when that is longer than
 `dwell_seconds`. The passenger-dependent dwell is 0 when nobody boards or
 alights, so a stop without passengers lasts exactly its planned dwell, in a
-scene without passengers as well. Otherwise it is a fixed time plus the time of
-the busiest door of the train. A door takes a boarding time and an alighting
-time, both counted per passenger, so a door that nobody uses takes no time
-([`Train::computePaxDependentDwellTimeAtStations`], after Fernandez et al. 2007
-and Gibson et al. 1989).
+scene without passengers as well. Otherwise, for boarding count `B_ij` and
+alighting count `A_ij` at door j of car i, the model computes:
+
+```text
+door_ij = B_ij * (beta2 + beta3 * delta1 + beta4 * delta2(i))
+        + A_ij * (beta5 * exp(-beta6 * A_ij) + beta7 * delta3(i))
+dwell = beta0 + beta1 * delta1 + max_ij(door_ij)
+```
+
+Each car, including the traction unit, has two doors. Passengers are split
+equally over cars, with any remainder in the last car, then split between its
+doors with Gaussian draws. `delta1` is 1 when waiting passengers divided by
+platform capacity exceeds `passenger_platform_crowding_threshold` (0.65).
+`delta2(i)` is 1 when boarding passengers in car i exceed
+`passenger_car_boarding_threshold` (15). `delta3(i)` is 1 when on-board
+occupancy exceeds `passenger_onboard_crowding_threshold` (0.7); the simulator
+uses the train's aggregate occupancy for its cars. The crowding terms apply
+per passenger, and the exponential uses that door's own alighting count.
+
+The default coefficients beta0 to beta7 are
+`[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]`, a calibration on
+the Santiago de Chile metro. The model follows Gibson, Baeza and Willumsen (1989), "Bus-stops,
+congestion and congested bus-stops", *Traffic Engineering and Control* 30(6),
+as used by Fernandez, Burgos and Cortes (2007)
+([`Train::computePaxDependentDwellTimeAtStations`]). With these values, the
+uncrowded alighting time of a door is largest at about 12 passengers and falls
+beyond that count, as in the source model.
 
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the

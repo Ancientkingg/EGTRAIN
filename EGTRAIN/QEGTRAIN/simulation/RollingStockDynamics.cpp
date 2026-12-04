@@ -63,17 +63,6 @@ double Train::total_train_resistances(double V, double G, double R) {
 	return FR;
 }
 
-void Train::Initialise_Gibson_Dwell_Time_Parameters(float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7) {
-	this->GibsonDwellTimeParameters[0] = beta0;
-	this->GibsonDwellTimeParameters[1] = beta1;
-	this->GibsonDwellTimeParameters[2] = beta2;
-	this->GibsonDwellTimeParameters[3] = beta3;
-	this->GibsonDwellTimeParameters[4] = beta4;
-	this->GibsonDwellTimeParameters[5] = beta5;
-	this->GibsonDwellTimeParameters[6] = beta6;
-	this->GibsonDwellTimeParameters[7] = beta7;
-}
-
 void Train::sanitizeTerminalPowerSample() {
 	if (End_Time >= 0 && End_Time < static_cast<int>(instant_train_power_consumption.size())
 		&& !std::isfinite(instant_train_power_consumption[static_cast<std::size_t>(End_Time)])) {

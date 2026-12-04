@@ -1124,15 +1124,15 @@ void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 		QVERIFY2(train.OutOfSimulation, train.trainDescription.c_str());
 }
 
-// The first two runs of the eight Paimpol services, with the passenger dwell coefficients beta2 and beta5 ten times their
-// defaults, so that the all-stops trains dwell long. Trains of one direction wait at a loop for the next zone while more trains
+// The first two runs of the eight Paimpol services, with 18.23 s per boarding and 22.24 s per alighting passenger and no
+// crowding terms, so that the all-stops trains dwell long. Trains of one direction wait at a loop for the next zone while more trains
 // of that direction come up behind them, and the trains that are due when the line ahead of them is full wait to enter. All
 // sixteen trains reach the end of their routes. Before, trains of both directions stood in the zones on either side of
 // Pontrieaux, behind the trains that waited on its loop and main track, from about 15000 s to the end of the run.
 void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
 	scene.settings.durationSeconds = 30000.0;
-	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.564, 4.838, 22.24, 0.04, 0.562};
+	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
 	SceneRunSelection twoRuns;
 	for (const SceneService& service : scene.services) {
 		twoRuns.insert({service.id, 1});
