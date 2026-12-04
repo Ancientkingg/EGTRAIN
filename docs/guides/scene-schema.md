@@ -231,6 +231,21 @@ the longer dwell in the timetable of each stop, since the original program has
 no minimum dwell of a station. A station with `minimum_dwell_seconds` above 0 makes
 the case schema version 3; a minimum of 0 changes no run and leaves the version as it is ([Versions](#versions)).
 
+A station can also have optional numeric `area_start_km` and `area_end_km`: the
+stretch of chainage, in km like `position_km`, whose blocks give its headways
+in the macroscopic model that a run writes (`MacroEvents.csv`,
+`MacroProcesses.csv` and `MacroProcessesOverview.csv` in `TrainTrajectories`).
+Give both keys or neither; one alone is the error
+`scene.station.area.incomplete`. The start must lie below the end, or
+validation reports the error `scene.station.area.invalid`. A section of a
+train's blocking times counts when a stretch of it lies inside the area, an
+infrastructure element of levels 3 and 4 when it lies inside. Without the keys,
+the area of a station for a train that calls there is the block sections of the
+train's route that contain the position of its timetable point at the station,
+from the lowest to the highest of their ends. So a station at the edge between
+two blocks has both blocks, one on each side. The area changes only these
+files, not what a run does.
+
 ## `signalling.json`
 
 Required root arrays are `signals` and `routes`.
@@ -1114,6 +1129,12 @@ case without connections and without a station minimum dwell keeps version 1 or 
 part of schema version 1: without connections it changes nothing, and older
 releases skip it.
 
+The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
+do not raise the schema version, because they change no run: only the macroscopic
+model files, which older releases do not write. Release 1.2.0 and older
+releases skip them without a message and leave them out when they save the
+case, so the areas are lost when an older release saves it.
+
 ## Case files
 
 An `.egscene` file packages the canonical JSON files of a scene in a deterministic ZIP archive.
@@ -1167,6 +1188,15 @@ that is an error. A number written as `nan` or `inf` counts as malformed.
 A `TrackLines/AreasCaseStudy.txt` is reported in `import_report` and in a
 warning, but its rows are not converted: add the signalling areas in
 Infrastructure > Signalling area.
+
+A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
+optional track line, which the legacy program adds to the name after `_`) gives
+each station whose name is the name of a row the area of that row, as
+`area_start_km` and `area_end_km`; the first row of a station wins. The rows
+that name no station, or a station that already has an area, are counted as
+skipped in `import_report` (`station.areas`) and named in the warning
+`scene.import.station_areas.unmatched`. The signalling levels of the file are
+not converted.
 
 Example:
 
@@ -1230,7 +1260,7 @@ Legacy counts, GUI/output/network flags, and output paths do not belong here.
 
 `nodes` and `arcs` are required arrays. `tracks`, `blocks`, and `connections`
 may be empty or omitted on input. A station has `id`, `name`, optional
-`position_km`, and optional `platforms`; each platform has `id` and a `nodes`
+`position_km`, an optional area (`area_start_km` and `area_end_km`), and optional `platforms`; each platform has `id` and a `nodes`
 array of node IDs. Optional positive finite `length_m` and `width_m` values
 control passenger capacity. When either key is absent, its effective value is
 100 m or 2.5 m respectively, preserving existing scenes.

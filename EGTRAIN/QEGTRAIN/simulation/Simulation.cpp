@@ -1,5 +1,6 @@
 #include "simulation/Simulation.h"
 #include "diagrams/RunResults.h"
+#include "simulation/MacroscopicModelFiles.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
@@ -455,6 +456,9 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 		PrintTrainPathDiagram(run, run.trains.data(), run.numTrains, trajectoryFolder);
 
 	PrintTimetablePoints(run, trajectoryFolder);
+
+	// The macroscopic events and processes, with the headways at the stations, from the blocking times and timetable points.
+	writeMacroscopicModel(run, trajectoryFolder);
 
 	// print trajectories
 	// before in Regional destructor - moved here because vectors are deleted automatically in the destructor and it is no longer possible to use them there

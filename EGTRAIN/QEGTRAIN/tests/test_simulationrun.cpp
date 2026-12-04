@@ -975,6 +975,8 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QVERIFY(written.count("TrainTrajectories/Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/Pos&Neg_Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/BlockingTimes.txt") == 1);
+	for (const char* const name : {"MacroEvents.csv", "MacroProcesses.csv", "MacroProcessesOverview.csv"})
+		QVERIFY(written.count(std::string("TrainTrajectories/") + name) == 1);
 	QVERIFY(written.count("PassengerStatus/JourneyDelays.txt") == 1);
 	for (const auto& [name, content] : written) {
 		const auto found = reference.files.find(name);
