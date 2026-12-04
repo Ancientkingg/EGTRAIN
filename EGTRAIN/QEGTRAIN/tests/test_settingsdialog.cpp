@@ -5,16 +5,19 @@
 #include "update/UpdateSettings.h"
 #include "widgets/DisplayPath.h"
 
+#include <QAbstractItemView>
 #include <QAbstractScrollArea>
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QFile>
 #include <QListWidget>
 #include <QPushButton>
 #include <QScrollBar>
 #include <QSettings>
 #include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QStyledItemDelegate>
 #include <QTemporaryDir>
 #include <QTest>
@@ -50,6 +53,8 @@ private slots:
 	void savesSettingsAndRestoresDefaults();
 	void savesStationMarkStyle();
 	void elidesLongRecentPath();
+	/// Station mark choices fit both the styled field and its popup.
+	void stationMarksFit();
 };
 
 // Each setting changed in the window is read back by a new settings object, and Restore Defaults resets every one of them.
@@ -216,6 +221,37 @@ void TestSettingsDialog::elidesLongRecentPath() {
 	for (const QAbstractScrollArea* area : dialog.findChildren<QAbstractScrollArea*>())
 		scrolls = scrolls || area->horizontalScrollBar()->isVisible();
 	QVERIFY2(!scrolls, "no horizontal scroll bar shows for a long recent path");
+}
+
+void TestSettingsDialog::stationMarksFit() {
+	QTemporaryDir dir;
+	QVERIFY(dir.isValid());
+	QSettings settings(dir.filePath(QStringLiteral("settings.ini")), QSettings::IniFormat);
+	TelemetryConsent consent(settings, telemetryContext());
+	SettingsDialog dialog(settings, consent);
+	QFile qss(QFINDTESTDATA("../resources/styles/egtrain.qss"));
+	QVERIFY(qss.open(QIODevice::ReadOnly));
+	dialog.setStyleSheet(QString::fromUtf8(qss.readAll()));
+	dialog.show();
+	QApplication::processEvents();
+	auto* box = dialog.findChild<QComboBox*>(QStringLiteral("settingsStationMarks"));
+	if (box == nullptr)
+		QFAIL("the window has no Station marks");
+	for (int index = 0; index < box->count(); ++index) {
+		box->setCurrentIndex(index);
+		box->resize(box->sizeHint());
+		QStyleOptionComboBox option;
+		option.initFrom(box);
+		const QRect field = box->style()->subControlRect(QStyle::CC_ComboBox, &option, QStyle::SC_ComboBoxEditField, box);
+		QCOMPARE_GE(field.width(), box->fontMetrics().boundingRect(box->currentText()).width());
+		box->showPopup();
+		QApplication::processEvents();
+		QAbstractItemView* list = box->view();
+		const int requiredWidth = list->sizeHintForColumn(0) + 2 * list->frameWidth() + list->verticalScrollBar()->sizeHint().width();
+		const int actualWidth = list->width();
+		box->hidePopup();
+		QCOMPARE_GE(actualWidth, requiredWidth);
+	}
 }
 
 QTEST_MAIN(TestSettingsDialog)
