@@ -144,12 +144,14 @@ void Train::checkEntrance(int i, Section* BS) {
 	if (waiting && separated && i >= departure_time && (entryConflictsWithCrossover(i, entry) || entryCutsOffTrain(i, BS)))
 		return;
 	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out, also where it does
-	// not stand on their sections, as after a short turn at a stop in the middle of their route.
-	const auto ofPredecessor = [this](const MovementAuthority& authority) {
+	// not stand on their sections, as after a short turn at a stop in the middle of their route. Nor does the authority of a
+	// single-track zone that only they hold, which lies at its entry when its route starts on the closed way into the zone.
+	const auto ofPredecessor = [this, i](const MovementAuthority& authority) {
 		if (takeoverSectionIds.empty() || !isPendingHandover(*run_, formedIn))
 			return false;
 		const Train* const holder = run_->trainNamed(authority.TrainInfo.trainDescription);
-		return holder != nullptr && holder->continuesIn == formedIn;
+		return holder != nullptr ? holder->continuesIn == formedIn
+								 : singleTrackHeldOnlyByPredecessors(*run_, *this, authority.TrainInfo.trainDescription, i);
 	};
 	if (isMovingBlockLevel(entry.SignallingLevel)) { // if the signalling system of the entry section is ETCS Level 3 or Level 4 (Virtual Coupling)
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train
