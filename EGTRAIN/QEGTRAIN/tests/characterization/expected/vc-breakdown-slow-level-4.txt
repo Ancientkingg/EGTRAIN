@@ -69,7 +69,7 @@ vc_notice t=753 train=F2-1 text=Unintentional_decoupling
 vc_notice t=756 train=F2-1 text=Virtually_coupled
 vc_notice t=853 train=F2-1 text=Unintentional_decoupling
 vc_notice t=856 train=F2-1 text=Virtually_coupled
-vc_notice t=966 train=F2-1 text=Decoupled
+vc_notice t=963 train=F2-1 text=Decoupled
 incident slow-f1 type=train_breakdown target=F1 start=420.000000 has_end=1 end=600.000000 sections=-
 boundary t=419 authorities=0 blocked=-
 boundary t=420 authorities=0 blocked=-

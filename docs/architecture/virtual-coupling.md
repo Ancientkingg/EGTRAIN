@@ -11,8 +11,10 @@ The code is in `simulation/RollingStockOccupation.cpp`
 (`Train::ReportPositionToRBC`), `simulation/Signalling.cpp` (`elaborateRbcMas`,
 `elaborateMaOnBlockSectionsWithSwitchDiv`, `lockSwitchesOnAllConnectedSections`),
 `simulation/RollingStockBraking.cpp` (`Train::closestEndOfAuthority`,
-`Train::authorityTarget`) and `simulation/RollingStockTrajectory.cpp`
-(`Train::updateVirtualCoupling`, `Train::leaveFollowingModeWhenLeaderIsGone`).
+`Train::authorityTarget`, `Train::opposingTrainHold`) and
+`simulation/RollingStockTrajectory.cpp` (`Train::checkEntrance`,
+`Train::updateVirtualCoupling`, `Train::leaveFollowingModeWhenLeaderIsGone`,
+`Train::canFollowLeader`).
 The ends of authority of a step are in `SimulationRun::etcsMa`.
 
 ## Ends of authority
@@ -38,7 +40,39 @@ A train that crosses the node of a diverging switch also locks the switch on
 every switch section that uses it (`lockSwitchesOnAllConnectedSections`), with
 ends of the kind `DivergingSwitchOccupied` at both edges of the switch, from the
 step its front with the margin reaches the node until its tail with the margin
-has passed it.
+has passed it. The lock lies at the switch on both blocks of the switch section
+(`lockSwitchesWhileTrainTraverses`), in metres like every other end. A train on
+a route in the direction of the section used to lock its blocks a few metres
+from their start instead, because the switch position was used in kilometres
+there. In the Genoa metro scene at level 4 such a lock held a train at the start
+of its route for the rest of the run.
+
+## Trains of the other direction
+
+A train reads the ends of a train that runs the other way on its route as stop
+targets at speed 0, like any other end. Two such trains that come towards each
+other on one track each stop at the other's front, and neither can move again.
+Two rules keep that from happening where one of them can wait.
+
+- A train does not enter while a train of the other direction reports an end
+  anywhere on the first section of its route, not only at its entry point
+  (`checkEntrance`). A train that turns at a terminal track therefore waits
+  until the arriving train has left the network there.
+- A train that meets an end of a train of the other direction waits the safety
+  margin before the first section, from its own on, that shares track with a
+  section that the other train still has to run over (`opposingTrainHold`). Two
+  sections share track when they are the same section or one lies over the
+  other (`Section::IDConnectedBS`). When only the part after a diverging switch
+  is shared, the train waits the margin before the switch instead of before the
+  start of the section. Standing there, it reports no end on the track that the
+  other train needs, so that train can leave it. When that point is not ahead of
+  the train, the end itself stays the target.
+
+The second rule holds an arriving train on its own branch of a crossover or
+junction while a departing train still has to cross the shared track. It does
+not resolve two trains that already stand on the same plain track facing each
+other: neither can wait behind a shared section there. Single-track sections
+need the locking of [single-track sections](single-track-locking.md) for that.
 
 ## Coupling and decoupling
 
@@ -58,10 +92,19 @@ decoupling**. It couples again, with a new **Virtually coupled**, once the
 coupling conditions hold again. In the characterization runs this also happens
 for about 2 s each time the leader's tail passes a block boundary.
 
-A coupled train decouples for good when its leader reports no end of authority
-on any section of the follower's route (`leaveFollowingModeWhenLeaderIsGone`):
-the leader has left the network or has taken another way. The window shows
-**Decoupled**.
+A train couples to, or stays coupled to, only a leader that it can follow
+(`canFollowLeader`): one that is in the network, does not stand at a service
+stop and has not reached its last stop. A coupled train decouples when its
+leader stops for a dwell, ends its run at its last stop or at the stop where a
+measure ends it, or leaves the network, and when the leader reports no end of
+authority on any section of the follower's route because it has taken another
+way (`leaveFollowingModeWhenLeaderIsGone`). The window shows **Decoupled**. The
+follower then keeps the margin behind the standing leader as for any train
+ahead, and may couple again once the leader has left its stop. Before, a train
+stayed coupled to a dwelling leader, and to a leader that had left the network
+until the leader's last ends were gone, and could couple to a leader standing
+at its stop. The cases `vc-service-dwell-level-4` and `vc-end-at-b-level-4`
+check this.
 
 ## Disruptions
 

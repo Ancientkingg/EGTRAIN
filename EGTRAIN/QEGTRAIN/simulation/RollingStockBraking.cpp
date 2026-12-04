@@ -38,6 +38,30 @@ bool mayCouple(const std::vector<std::string>& services, const std::string& serv
 		&& std::binary_search(services.begin(), services.end(), leader.substr(0, separator));
 }
 
+// True when the two sections share track: they are the same section, or one lies over the other (Section::IDConnectedBS).
+bool sharesTrack(const Section& a, const Section& b) {
+	const auto lists = [](const Section& over, const std::string& id) {
+		return std::find(over.IDConnectedBS, over.IDConnectedBS + over.N_ConnectedBS, id) != over.IDConnectedBS + over.N_ConnectedBS;
+	};
+	return a.ID == b.ID || lists(a, b.ID) || lists(b, a.ID);
+}
+
+// Route position (m) where a train that runs over section of its route, reversed or not, comes onto the track of other, with which
+// it shares track: the switch on section when only the part of one of them after the switch, in the direction of the train,
+// lies on the other, and otherwise the start of section.
+double sharedTrackEntry(const Section& section, const Section& other, bool reversed) {
+	ConnectedSectionIdentity identity;
+	if (section.ID != other.ID && section.withSwitchDiv && parseConnectedSectionIdentity(section.ID, identity)
+		&& other.ID == (reversed ? identity.firstBlockId : identity.secondBlockId))
+		return section.XStartSwitch * 1000;
+	if (section.ID != other.ID && other.withSwitchDiv && parseConnectedSectionIdentity(other.ID, identity)
+		&& section.ID == (reversed ? identity.firstBlockId : identity.secondBlockId)) {
+		const double point = (reversed ? identity.firstCoordinate : identity.secondCoordinate) * 1000;
+		return reversed ? section.GeoXBegNode - point + section.start_node.X * 1000 : point;
+	}
+	return section.start_node.X * 1000;
+}
+
 struct GradientAndCurvature {
 	double gradient = 0.0;
 	double curvature = 0.0;
@@ -640,9 +664,38 @@ int Train::cachedBrakingSuccessor(int previousInstant, const Arc& arc, double ta
 	return -1;
 }
 
+double Train::opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const {
+	const auto other = std::find_if(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
+		return train.trainDescription == authority.TrainInfo.trainDescription;
+	});
+	if (other == run_->trains.end())
+		return std::numeric_limits<double>::infinity();
+	const Route& way = run_->infra.routes[other->indexOfRoute];
+	const Section* const wayEnd = way.sequence_of_block_sections.data() + way.N_Block_Sections;
+	const Section* const reported = std::find_if(way.sequence_of_block_sections.data(), wayEnd, [&](const Section& candidate) {
+		return candidate.ID == authority.TrainInfo.CurrentSectionID;
+	});
+	int first = section;
+	while (first > 0 && BS[first - 1].end_node.X * 1000 > S)
+		--first;
+	const bool reversed = run_->infra.routes[indexOfRoute].reversed_direction;
+	for (int block = first; block <= section; ++block) {
+		const Section* const shared = std::find_if(reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd,
+			[&](const Section& ahead) { return sharesTrack(BS[block], ahead); });
+		if (shared != wayEnd) {
+			const double hold = sharedTrackEntry(BS[block], *shared, reversed) - run_->settings.endOfAuthorityMarginM;
+			return hold > S ? hold : std::numeric_limits<double>::infinity();
+		}
+	}
+	return std::numeric_limits<double>::infinity();
+}
+
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V) {
 	AuthorityTarget target;
 	target.position = authorityRoutePosition(authority, BS[section]);
+	if (authority.type == AuthorityKind::TrainEnd && authority.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction)
+		target.position = std::min(target.position, opposingTrainHold(authority, BS, section, S));
+
 	// Two trains that may not couple are separated as at level 3.
 	const int level = BS[section].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)
 			&& !mayCouple(run_->settings.virtualCouplingServices, serviceId, authority.TrainInfo.trainDescription)

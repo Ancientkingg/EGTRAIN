@@ -88,8 +88,8 @@ void Train::checkEntrance(int i, Section* BS) {
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train
 		if (run_->etcsMa.size() > 0) {
 			for (list<MovementAuthority>::iterator it = run_->etcsMa.begin(); it != run_->etcsMa.end(); it++) {
-				// if the list of Movement Autority includes a Movement Autority related to the beginning Node of the Route which belongs to a train different from this, then break the for loop over the list of ETCS_MA and set the boolean IsRouteStartingPointOccupied to true
-				if ((it->BSID == entry.ID) && (std::abs(it->AbsPosEoA - entry.GeoXBegNode) < 0.001) && (it->TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(*it)) {
+				// Keep the origin free of an opposing train anywhere in the section, as well as an authority at the entry point.
+				if ((it->BSID == entry.ID) && (std::abs(it->AbsPosEoA - entry.GeoXBegNode) < 0.001 || (it->type == AuthorityKind::TrainEnd && it->ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction)) && (it->TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(*it)) {
 					IsRouteStartingPointOccupied = true;
 					break;
 				}
@@ -137,15 +137,17 @@ void Train::leaveFollowingModeWhenLeaderIsGone(int time_seconds) {
 	if (IsTrainInFollowingMode == 0)
 		return;
 	const Route& route = run_->infra.routes[indexOfRoute];
-	for (const MovementAuthority& authority : run_->etcsMa)
-		if (authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)
-			for (int block = 0; block < route.N_Block_Sections; ++block)
-				if (route.sequence_of_block_sections[block].ID == authority.BSID)
-					return;
-	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode << ", which reports no position on this route any more\n";
+	if (canFollowLeader(LeadingTrainInFollowingMode))
+		for (const MovementAuthority& authority : run_->etcsMa)
+			if (authority.type == AuthorityKind::TrainEnd && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)
+				for (int block = 0; block < route.N_Block_Sections; ++block)
+					if (route.sequence_of_block_sections[block].ID == authority.BSID)
+						return;
+	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode << ", which is no longer available to follow on this route\n";
 	run_->vcMsgTimestep.push_back(time_seconds);
 	run_->vcMsgTrain.push_back(trainDescription);
 	run_->vcMsgText.push_back("Decoupled");
+	IsTrainCoupling = false;
 	IsTrainInFollowingMode = false;
 	LeadingTrainInFollowingMode = kNoneId;
 	IsInUnintentionalDecoupling = false;
@@ -278,9 +280,17 @@ bool Train::leaderTailAhead(double authorityPosition, double head) const {
 	return head < authorityPosition + run_->settings.endOfAuthorityMarginM;
 }
 
+bool Train::canFollowLeader(const std::string& leader) const {
+	return std::none_of(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
+		return train.trainDescription == leader
+			&& (!train.CanEnter || train.OutOfSimulation || train.StoppedForServiceStop
+				|| (train.numStations > 0 && train.Stations[train.numStations - 1].StepStopped > 0));
+	});
+}
+
 const MovementAuthority* Train::currentFollowingAuthority(double head, double& leaderHead) const {
 	const std::string& leader = IsTrainInFollowingMode ? LeadingTrainInFollowingMode : Predicted_MA_To_CoupleAt.TrainInfo.trainDescription;
-	if (isNoneId(leader))
+	if (isNoneId(leader) || !canFollowLeader(leader))
 		return nullptr;
 	const Route& route = run_->infra.routes[indexOfRoute];
 	int current = -1;

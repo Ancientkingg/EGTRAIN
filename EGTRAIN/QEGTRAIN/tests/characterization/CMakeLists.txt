@@ -187,6 +187,12 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-breakdown-slow-level-4
 	vc-signal-failure-level-3
 	vc-signal-failure-level-4
+	vc-service-dwell-level-4
+	vc-end-at-b-level-4
+	opposing-entry-level-3
+	opposing-entry-level-4
+	opposing-junction-level-3
+	opposing-junction-level-4
 	vc-split-level-3
 	vc-split-level-4
 	vc-merge-level-3

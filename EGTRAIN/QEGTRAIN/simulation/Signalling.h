@@ -285,6 +285,18 @@ void setAllConnections(SimulationRun& run);
 /// Appends to BSConnected a copy of every section of run.infra.sections whose ID contains input.
 void setList(SimulationRun& run, const std::string& input, std::list<Section>& BSConnected);
 
+/// The two blocks of a diverging switch section, from its ID "<first block>-<km>/<second block>-<km>": the section starts on
+/// the first block, leaves it at the switch and ends on the second block.
+struct ConnectedSectionIdentity {
+	std::string firstBlockId;	   ///< ID of the block that the section starts on.
+	std::string secondBlockId;	   ///< ID of the block that the section ends on.
+	double firstCoordinate = 0.0;  ///< Position (km) of the switch on the first block.
+	double secondCoordinate = 0.0; ///< Position (km) of the switch on the second block.
+};
+
+/// Reads the blocks and switch positions of a diverging switch section from its ID into result; false when id has another form.
+bool parseConnectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& result);
+
 /// Gives every section the IDs of the other sections whose ID contains its own (IDConnectedBS, at most
 /// RuntimeLimits::kNativeMaxDependencies).
 void setDependenciesBetweenBlocks(SimulationRun& run);
