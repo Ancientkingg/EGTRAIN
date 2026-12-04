@@ -388,6 +388,9 @@ private:
 	/// Whether the prediction of any train changed at the last call of trainsWithNewPrediction, to one that passengers plan on or
 	/// back to the timetable.
 	bool predictionsMoved_ = false;
+	/// Whether ensureStates opened a stop of a train to boarding (Router::allowBoarding) since the passengers with no train last
+	/// planned again in settleTrains.
+	bool boardingOpened_ = false;
 	/// The earliest time, in seconds since midnight, at which a passenger with no train may give up; giveUpWithoutService looks
 	/// at none of them before it. The smallest int until the first look.
 	int nextGiveUp_ = std::numeric_limits<int>::min();

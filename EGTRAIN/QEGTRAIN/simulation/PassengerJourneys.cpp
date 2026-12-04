@@ -546,8 +546,10 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		const int lastOpened = train.standby ? stopCount(train) - 2 : runStart;
 		for (int stop = runStart; !train.dormant() && stop >= 0 && stop <= lastOpened && stop < stopCount(train); ++stop) {
 			const size_t at = static_cast<size_t>(stop);
-			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop))
+			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
 				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
+				boardingOpened_ = true;
+			}
 		}
 		TrainState& state = states_[static_cast<size_t>(n)];
 		state = liveTrainState(run, train, router_->trains()[static_cast<size_t>(n)], watch.firstStop, t);
@@ -1433,7 +1435,8 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 	offerEarlierPlans(run, flow, newPredictions_, t);
 	// The passengers with no train to their destination plan again when the network changes, and give up after their wait.
 	const bool incidents = incidentsChanged(run, t);
-	if (incidents || measured || predictionsMoved_) {
+	if (incidents || measured || predictionsMoved_ || boardingOpened_) {
+		boardingOpened_ = false;
 		retriedAt_ = t;
 		retryWithoutService(run, flow, flow.waitingWithoutService(), t);
 	}
