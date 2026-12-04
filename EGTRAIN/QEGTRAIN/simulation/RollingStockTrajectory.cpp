@@ -545,7 +545,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				time_seconds - 1, run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
 				run_->infra.routes[indexOfRoute].N_Block_Sections, continueCached);
 			const bool mustBrake = continueCached || speed > V_lim || !isShortOfBrakingPoint(head, Braking_Distance)
-				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance);
+				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance)
+				|| overrunsTrainAhead(candidateHead, candidateSpeed);
 			// Check only non-braking candidates; an active plan keeps its own force-bounded step.
 			const bool infeasibleCandidate = !mustBrake && speed > 0 && candidateSpeed < brakingCurveSpeed(speed, As);
 			// Acceleration phase

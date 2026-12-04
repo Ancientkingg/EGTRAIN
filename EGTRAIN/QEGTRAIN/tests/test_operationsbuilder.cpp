@@ -216,6 +216,9 @@ private slots:
 	void inverseStepsSolveForwardModel_data();
 	void inverseStepsSolveForwardModel();
 	void lateNativeStateUsesFallback();
+	/// A train that stops for a train ahead and brakes in full, because no plan reaches its target, stops no further on than its
+	/// braking curve from the same state, also where it gains speed on a fall before a rise.
+	void trainAheadFallbackStaysOnCurve();
 	void zeroSpeedTerminalsKeepCoordinate();
 	void changedLateTargetKeepsHistory();
 	void rejectsInvalidInverseBranches();
@@ -3861,6 +3864,25 @@ void TestOperationsBuilder::lateNativeStateUsesFallback() {
 	QCOMPARE(run.eq[2], 54);
 	QVERIFY(near(run.position.back(), 5002.9173234323098));
 	QCOMPARE_EQ(run.speed.back(), 0.0);
+}
+
+// A train braking at 0.25 m/s2 gains speed on a fall of 4 % that ends 10.04 m ahead of it, before a rise of 4 %. Its target, the
+// end of a train ahead, lies 1 mm short of where its braking curve stops, so that no plan reaches it and every step is a full
+// braking step. Advancing by the mean of the old and the new speed on the fall keeps it there longer, where it gains more speed,
+// so that it would stop about 11 m further on than its braking curve.
+void TestOperationsBuilder::trainAheadFallbackStaysOnCurve() {
+	auto route = brakingRouteOfTwoArcs(1.0, 10.0, -0.04, 0.04);
+	Train train = brakingTrain(0.25);
+	const double head = 989.96, speed = 10.0;
+	double end = 0.0;
+	QVERIFY(train.predictBraking(head, speed, 0, route.data(), 1, end));
+	QVERIFY(end > 1000.0);
+	train.stopsForTrainAhead = true;
+	const auto run = brakingRun(train, route, head, speed, 0, end + 0.002 - 0.001, 120);
+	QCOMPARE(run.eq[2], 54);
+	QCOMPARE_EQ(run.speed.back(), 0.0);
+	QVERIFY2(run.position.back() <= end + 1e-9,
+		("stops at " + std::to_string(run.position.back()) + ", its braking curve at " + std::to_string(end)).c_str());
 }
 
 // The terminal vertical step and a duplicate zero-speed state require no geometry snap.
