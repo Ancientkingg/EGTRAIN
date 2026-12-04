@@ -69,7 +69,7 @@ std::string arrayText(const std::vector<Element>& elements, Used used) {
 
 Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 	const auto& [tracks, links, stationArray, trackCount, linkCount, stationCount, sections, blockCount, detectionSections, infraEvents,
-		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, boundaries, routes,
+		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, wayOut, boundaries, routes,
 		routeCount,
 		sectionIdNumbers, routeSectionNumbers] = infrastructure;
 	return {{"infra.blockSets", arrayText(tracks, [](const BlockSet& track) { return !track.sceneTrackId.empty() || !track.N.empty(); })},
@@ -93,6 +93,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 		{"infra.singleTrackZonesDerived", std::to_string(zonesDerived)},
 		{"infra.singleTrackClosures", std::to_string(closures.size())},
 		{"infra.singleTrackKeptOut", std::to_string(keptOut.size())},
+		{"infra.singleTrackWayOutTrains", std::to_string(wayOut.size())},
 		{"infra.stationBoundaries", std::to_string(boundaries.size())},
 		{"infra.routes", std::to_string(routes.size())},
 		{"infra.numRoutes", std::to_string(routeCount)},
@@ -263,6 +264,7 @@ void fill(SimulationRun& run) {
 	infrastructure.singleTrackZonesDerived = true;
 	infrastructure.singleTrackClosures.push_back(0);
 	infrastructure.singleTrackKeptOut.push_back(1);
+	infrastructure.singleTrackWayOutTrains.push_back({0});
 	infrastructure.stationBoundaries.emplace_back(&infrastructure.sections[0], false, nullptr);
 	infrastructure.routes.resize(1);
 	infrastructure.numRoutes = 1;

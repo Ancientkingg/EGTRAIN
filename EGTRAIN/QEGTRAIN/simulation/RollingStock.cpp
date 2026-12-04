@@ -383,6 +383,16 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	std::vector<char> routeInUse(routeCount, 0);
 	for (const LockTrain& train : active)
 		routeInUse[train.route] = 1;
+	// The routes of the trains that wait to enter at a pending handover, which takes no part yet but asks whether the way out of
+	// its first zone is free (singleTrackHeldOnlyByPredecessors).
+	std::vector<char> routeAwaited(routeCount, 0);
+	for (int k = 0; k < run.numTrains && k < static_cast<int>(run.trains.size()); ++k) {
+		const Train& train = run.trains[k];
+		if (!train.CanEnter && !train.OutOfSimulation && train.indexOfRoute >= 0 && train.indexOfRoute < routeCount
+			&& isPendingHandover(run, train.formedIn))
+			routeAwaited[train.indexOfRoute] = 1;
+	}
+	infra.singleTrackWayOutTrains.assign(limits * routeCount, {});
 	auto sectionStart = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].start_node.X * 1000; };
 	auto sectionEnd = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].end_node.X * 1000; };
 	// Where a holder of zone l on route holder closes the way of each route of the other direction: in front of the way out
@@ -735,7 +745,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 			Route& route = infra.routes[train.route];
 			for (int r = 0; r < routeCount && r < static_cast<int>(zone.waitBefore.size()); ++r) {
 				const int start = zone.waitBefore[r];
-				if (!routeInUse[r] || start < 0 || start >= zone.first)
+				if ((!routeInUse[r] && !routeAwaited[r]) || start < 0 || start >= zone.first)
 					continue;
 				const double from = sectionStart(train.route, start), to = sectionStart(train.route, zone.first);
 				const bool on = !train.waiting && train.head > from;
@@ -748,6 +758,8 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 							committed = true;
 					}
 				if (on || committed)
+					infra.singleTrackWayOutTrains[l * routeCount + r].push_back(train.index);
+				if ((on || committed) && routeInUse[r])
 					blocks.push_back({l, &train, r, on, start});
 			}
 		}

@@ -112,6 +112,13 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, s
 		for (const SingleTrackReservation& reservation : run.infra.singleTrackReservations[l])
 			if (bystander(reservation.trainIndex))
 				return false;
+	// Nor a train of the other direction that stands on the way out of the zone toward the route of this train, or cannot stop
+	// before it any more: the zone would close in front of it while this train still has to leave the zone over it.
+	const std::size_t slot = l * run.infra.routes.size() + static_cast<std::size_t>(train.indexOfRoute);
+	if (train.indexOfRoute >= 0 && slot < run.infra.singleTrackWayOutTrains.size())
+		for (const int index : run.infra.singleTrackWayOutTrains[slot])
+			if (bystander(index))
+				return false;
 	// The positions as the single-track rule sees them (updateSingleTrackLocks): as late as the signalling delay.
 	const int seen = step - 1 - static_cast<int>(run.signallingDelay / timestep);
 	for (std::size_t k = 0; k < run.trains.size(); ++k) {

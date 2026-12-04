@@ -274,7 +274,10 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	short-turn-standby-level-5
 	short-turn-standby-unused-level-0
 	short-turn-standby-single-track-level-0
-	short-turn-standby-single-track-level-4)
+	short-turn-standby-single-track-level-4
+	short-turn-standby-way-out-level-0
+	short-turn-standby-way-out-level-3
+	short-turn-standby-way-out-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}

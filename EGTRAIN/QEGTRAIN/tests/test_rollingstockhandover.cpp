@@ -337,6 +337,14 @@ void TestRollingStockHandover::bystanderInTheZoneKeepsTheTakeoverOut() {
 	QVERIFY(singleTrackHeldOnlyByPredecessors(run, successor, 0, 1));
 	run.infra.singleTrackReservations[0].push_back({bystander, 0, "", 0.0, 0.0, 0.0, {0.0, 1.0}});
 	QVERIFY(!singleTrackHeldOnlyByPredecessors(run, successor, 0, 1));
+	// Nor does a train of the other direction on, or committed to, the way out of the zone toward the route of the successor.
+	run.infra.singleTrackReservations[0].clear();
+	run.infra.singleTrackWayOutTrains.assign(run.infra.singleTrackLimits.size() * run.infra.routes.size(), {});
+	std::vector<int>& wayOut = run.infra.singleTrackWayOutTrains[static_cast<std::size_t>(successor.indexOfRoute)];
+	wayOut.push_back(predecessor);
+	QVERIFY(singleTrackHeldOnlyByPredecessors(run, successor, 0, 1));
+	wayOut.push_back(bystander);
+	QVERIFY(!singleTrackHeldOnlyByPredecessors(run, successor, 0, 1));
 }
 
 void TestRollingStockHandover::standbyStopsOpenOnlyAfterFormation() {

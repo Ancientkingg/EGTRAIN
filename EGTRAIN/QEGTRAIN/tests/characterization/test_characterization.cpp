@@ -340,8 +340,9 @@ struct CaseSpec {
 	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
 	// measure takes effect) or "breakdown" (TA ends its run before B); empty for none.
 	std::string shortTurn = "";
-	/// Adds TA, which turns at B to continue as the standby service TS (addStandbyShortTurn): "plain", "single-track", "unused" (the
-	/// measure comes too late and is refused) or "without-measure" (the run that "unused" is compared with); empty for none.
+	/// Adds TA, which turns at B to continue as the standby service TS (addStandbyShortTurn): "plain", "single-track", "way-out" (TW
+	/// stands on the way out of the zone of TS when TA arrives), "unused" (the measure comes too late and is refused) or
+	/// "without-measure" (the run that "unused" is compared with); empty for none.
 	std::string standbyShortTurn = "";
 	// Adds the services of splitjoin::addSplitJoin: "split", "split-late", "join" or "join-late"; empty for none.
 	std::string splitJoin = "";
@@ -934,13 +935,22 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.delayLines = true;
 		cases.push_back(spec);
 	}
-	for (const auto& entry : std::vector<std::pair<std::string, int>>{{"unused", 0}, {"single-track", 0}, {"single-track", 4}}) {
-		CaseSpec spec{"short-turn-standby-" + entry.first + "-level-" + std::to_string(entry.second), "baseline", {"TA", "TS"}, entry.second, ""};
+	for (const auto& entry : std::vector<std::pair<std::string, int>>{
+			 {"unused", 0}, {"single-track", 0}, {"single-track", 4}, {"way-out", 0}, {"way-out", 3}, {"way-out", 4}}) {
+		const bool wayOut = entry.first == "way-out";
+		CaseSpec spec{"short-turn-standby-" + entry.first + "-level-" + std::to_string(entry.second), "baseline",
+			wayOut ? std::vector<std::string>{"TA", "TS", "TW"} : std::vector<std::string>{"TA", "TS"}, entry.second, ""};
 		spec.standbyShortTurn = entry.first;
 		spec.delayLines = true;
 		if (entry.first == "single-track") {
 			spec.singleTrack = true;
 			spec.restriction = {"2-B0", "3-B0", "1-B0", "4-B0"};
+		}
+		// The zone runs from 2-B0 to 4-B0, from 4 km to 10 km: TA stands in it at B and TS starts in it on 4-B0. TS leaves it toward
+		// A over 1-B0 and 0-B0, where TW runs from A to P, at 4 km just before the zone, and ends its run.
+		if (wayOut) {
+			spec.singleTrack = true;
+			spec.restriction = {"3-B0", "3-B0", "2-B0", "4-B0"};
 		}
 		cases.push_back(spec);
 	}
@@ -1629,7 +1639,8 @@ std::string shortTurnProblem(const SimulationRun& run, const std::string& varian
 /// What the run of a short-turn-standby-* case (addStandbyShortTurn) did wrong, or empty. TS was formed in step formedAt, or -1. With
 /// unused, TS stays dormant, never enters, and TA runs to C; in "unused" the measure is refused because TA has passed B. Otherwise
 /// the measure forms TS in step 100, TS has no position sample before it, enters by taking over TA at B, leaves no earlier than its
-/// planned departure and 120 s after the arrival of TA, and runs to A, and TA does not reach C.
+/// planned departure and 120 s after the arrival of TA, and runs to A, and TA does not reach C; in "way-out" TS enters only after TW
+/// has left the way out of the zone of TS at P.
 std::string standbyShortTurnProblem(const SimulationRun& run, const std::string& variant, int formedAt) {
 	const Train* arriving = run.trainNamed("TA-1");
 	const Train* returning = run.trainNamed("TS-1");
@@ -1657,6 +1668,18 @@ std::string standbyShortTurnProblem(const SimulationRun& run, const std::string&
 		return "TA reached C or TS did not reach A";
 	if (returning->StationDepartures[0] < std::max(1560.0, run.handovers.front().arrivalSeconds + 120.0))
 		return "TS left B before its planned departure or turnaround was ready";
+	// TS enters only once TW has left the way out of its zone: TW ends its run at P and leaves the network there.
+	if (variant == "way-out") {
+		const Train* wayOut = run.trainNamed("TW-1");
+		if (wayOut == nullptr)
+			return "TW is missing";
+		if (wayOut->End_Time <= 0)
+			return "TW did not leave the network";
+		const double left = wayOut->End_Time;
+		if (returning->earliestActiveTrajectoryIndex <= left)
+			return "TS entered at step " + std::to_string(returning->earliestActiveTrajectoryIndex)
+				+ " while TW was on its way out of the zone, which TW left at P at " + formatReal(left) + " s";
+	}
 	return {};
 }
 
@@ -2265,6 +2288,25 @@ void addStandbyShortTurn(SceneModel& scene, const std::string& variant) {
 		measure.timeSeconds = scene.settings.durationSeconds - 1.0;
 	else if (variant == "without-measure")
 		scene.scenarios[0].measures.clear();
+	// TW, a copy of TA, leaves A at 390 s and ends its run at P, where the measure end-tw ends it, so that it stands on the way out of
+	// the zone of TS when TA has arrived at B. A train that ran on into the zone would stop behind TA, which stands in it at B.
+	if (variant == "way-out") {
+		addStationP(scene);
+		SceneService wayOut = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "TA"; });
+		wayOut.id = wayOut.operatingCode = "TW";
+		wayOut.entryTimeSeconds = 330.0;
+		wayOut.stops.resize(1);
+		wayOut.stops.front().plannedDepartureSeconds = 390.0;
+		SceneStop end;
+		end.stationId = "P";
+		end.platformId = "P.platform.1";
+		end.hasPlannedArrival = true;
+		end.plannedArrivalSeconds = 520.0;
+		end.dwellSeconds = 30.0;
+		wayOut.stops.push_back(end);
+		scene.services.push_back(wayOut);
+		scene.scenarios[0].measures.push_back({"end-tw", MeasureType::CancelService, "TW", false, 1, 100.0, "P"});
+	}
 }
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
