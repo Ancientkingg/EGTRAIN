@@ -166,6 +166,14 @@ RouteChart buildRouteDiagramChart(const RouteDiagramData& diagram, const RouteDi
 			series->setName(name);
 			for (const RouteDiagramPoint& point : source.points) series->append(point.positionKm, point.seconds);
 			series->setPointsVisible(source.points.size() == 1); // Preserve an isolated valid sample.
+		} else if (source.kind == RouteDiagramSeries::Kind::Handover) {
+			// Dashed, in the colour of the train that hands over.
+			series->setName(name + " (handover)");
+			meta.planned = true;
+			meta.keyKind = QStringLiteral("Handover");
+			series->setPen(QPen(QColor(20, 35, 45), 1.0, Qt::DashLine));
+			for (const RouteDiagramPoint& point : source.points) series->append(point.positionKm, point.seconds);
+			series->setPointsVisible(false);
 		} else {
 			const QString event = QString::fromStdString(source.event);
 			series->setName(name + " (" + event + ")");

@@ -636,6 +636,7 @@ void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
 	auto arriving = makeTimetableTrain("TA-1", {"A", "B"});
 	auto formed = makeTimetableTrain("TB-1", {"B", "A"});
 	formed->formedFrom = "TA-1";
+	formed->formedFromTrains = {"TA-1"};
 	formed->departureNotBefore = 978.0;
 	formed->ScheduledDepartures[0] = 800.0;
 	formed->StationDepartures[0] = 979.0;
@@ -652,6 +653,34 @@ void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
 	const std::string csv = buildRunSummaryCsv(results);
 	QVERIFY2(csv.find(",Formed from,Turnaround delay[s]\r\n") != std::string::npos, csv.c_str());
 	QVERIFY2(csv.find(",TA-1,178\r\n") != std::string::npos, csv.c_str());
+	QCOMPARE(results.trains[1].formedFromTrainIds, (std::vector<std::string>{"TA-1"}));
+	QVERIFY(results.trains[1].readyAfterTrainId.empty());
+
+	// A join of TA and TC, which arrives later: both trains in order, and TC set the ready time.
+	auto later = makeTimetableTrain("TC-1", {"A", "B"});
+	arriving->StationArrivals[1] = 558.0;
+	later->StationArrivals[1] = 678.0;
+	formed->formedFrom = "TA-1, TC-1";
+	formed->formedFromTrains = {"TA-1", "TC-1"};
+	const RunResults joined = buildRunResults({arriving.get(), later.get(), formed.get()}, 1.0);
+	QCOMPARE(joined.trains[2].formedFromTrainIds, (std::vector<std::string>{"TA-1", "TC-1"}));
+	QCOMPARE(joined.trains[2].readyAfterTrainId, "TC-1");
+	QVERIFY2(buildRunSummaryCsv(joined).find(",\"TA-1, TC-1\",178\r\n") != std::string::npos, buildRunSummaryCsv(joined).c_str());
+
+	// A join that was never done, as when the run ends before TC arrives, has no ready time and no train that set it.
+	later->StationArrivals[1] = -1.0;
+	formed->departureNotBefore = -1.0;
+	const RunResults unfinished = buildRunResults({arriving.get(), later.get(), formed.get()}, 1.0);
+	QVERIFY(unfinished.trains[2].readyAfterTrainId.empty());
+
+	// A service id may hold ", ": the trains come from the train itself, not from the text.
+	auto named = makeTimetableTrain("T, A-1", {"A", "B"});
+	named->StationArrivals[1] = 558.0;
+	formed->formedFrom = "T, A-1";
+	formed->formedFromTrains = {"T, A-1"};
+	formed->departureNotBefore = 978.0;
+	const RunResults comma = buildRunResults({named.get(), formed.get()}, 1.0);
+	QCOMPARE(comma.trains[1].formedFromTrainIds, (std::vector<std::string>{"T, A-1"}));
 }
 
 void TestRunResults::capsTimetableRows() {

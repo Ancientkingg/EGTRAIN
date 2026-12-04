@@ -69,6 +69,8 @@ struct DelayEvent {
 	std::string formedFromTrainId;
 	/// The part of delaySeconds that the turnaround passed on (TrainRunResult::turnaroundDelaySeconds); set with formedFromTrainId.
 	double turnaroundDelaySeconds = 0.0;
+	/// Of several trains in formedFromTrainId, the one whose arrival set the ready time (TrainRunResult::readyAfterTrainId).
+	std::string readyAfterTrainId = {};
 };
 
 /// True when one of events is the departure of a train that a rolling stock connection formed (DelayEvent::formedFromTrainId).
@@ -236,6 +238,8 @@ struct BaselineOccurrence {
 	std::string formedFromTrainId;
 	/// The delay that the turnaround passed on in the scenario run (TrainRunResult::turnaroundDelaySeconds); 0 without one.
 	double turnaroundDelaySeconds = 0.0;
+	/// Of several trains in formedFromTrainId, the one whose arrival set the ready time (TrainRunResult::readyAfterTrainId).
+	std::string readyAfterTrainId = {};
 };
 
 /// True when a rolling stock connection formed one of occurrences (BaselineOccurrence::formedFromTrainId).

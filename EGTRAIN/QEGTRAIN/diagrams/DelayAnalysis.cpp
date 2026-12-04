@@ -200,6 +200,7 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 	occurrence.incidentIds = train.directIncidentIds;
 	occurrence.formedFromTrainId = train.formedFromTrainId;
 	occurrence.turnaroundDelaySeconds = train.turnaroundDelaySeconds;
+	occurrence.readyAfterTrainId = train.readyAfterTrainId;
 
 	for (std::size_t index = 0; index < scenarioCalls.size(); ++index) {
 		const TimetableResultRow& baselineRow = *baselineCalls[index];
@@ -249,6 +250,7 @@ std::vector<DelayEvent> buildDelayEvents(const std::vector<TimetableResultRow>& 
 		if (train != trains.end() && row.journeyIndex == train->second->firstJourneyIndex && !train->second->formedFromTrainId.empty()) {
 			events.back().formedFromTrainId = train->second->formedFromTrainId;
 			events.back().turnaroundDelaySeconds = train->second->turnaroundDelaySeconds;
+			events.back().readyAfterTrainId = train->second->readyAfterTrainId;
 		}
 	}
 	return events;

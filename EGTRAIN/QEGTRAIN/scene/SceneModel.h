@@ -104,7 +104,11 @@ inline constexpr int kMaxStationMinimumDwellSeconds = 86400;
 /// The least time in seconds from the arrival of a train to its departure as the service it continues as, when neither the
 /// connection nor the scene gives one (7 minutes).
 inline constexpr int kDefaultTurnaroundSeconds = 420;
-/// The largest value of simulation_settings.default_turnaround_seconds and of the min_turnaround_seconds of a connection.
+/// The default minimum time in seconds for uncoupling a split.
+inline constexpr int kDefaultSplitSeconds = 180;
+/// The default minimum time in seconds for coupling a join.
+inline constexpr int kDefaultJoinSeconds = 300;
+/// The largest default turnaround, split or join time, and min_turnaround_seconds override of a connection.
 inline constexpr int kMaxTurnaroundSeconds = 86400;
 
 /// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
@@ -231,6 +235,10 @@ struct SceneSimulationSettings {
 	/// stock connection that gives none (default_turnaround_seconds, 0 to 86400). Always counts; the scene file holds it only
 	/// when it differs from the default.
 	int defaultTurnaroundSeconds = kDefaultTurnaroundSeconds;
+	/// Minimum split time in seconds when a connection gives none (default_split_seconds, 0 to 86400).
+	int defaultSplitSeconds = kDefaultSplitSeconds;
+	/// Minimum join time in seconds when a connection gives none (default_join_seconds, 0 to 86400).
+	int defaultJoinSeconds = kDefaultJoinSeconds;
 };
 
 /// A track: a chain of nodes joined by arcs, with its own kilometre chainage.
@@ -489,22 +497,25 @@ struct SceneService {
 	std::string visualizationColor;
 };
 
-/// Service A continues as service B at station X with the same train (services.json rolling_stock_connections): the train of an
-/// occurrence of A stands on its platform at X, its last stop, and leaves as the train of B, X being the first stop of B, no
-/// earlier than the turnaround time after its arrival. Exceptions are connections of their own that name occurrences.
+/// A rolling stock connection from the last stop of service A to the first stop of service B at station X. A part position
+/// identifies one branch of a split or join; without parts, the same whole train continues as B. Occurrence filters and offsets
+/// select which runs of the services connect.
 struct SceneRollingStockConnection {
 	std::string id;				   ///< Unique id of the connection.
 	std::string fromServiceId;	   ///< Service A, which ends at stationId.
 	std::string toServiceId;	   ///< Service B, which starts at stationId.
 	std::string stationId;		   ///< Station X, the last stop of A and the first stop of B.
 	bool hasMinTurnaround = false; ///< True when min_turnaround_seconds is given.
-	/// The least seconds from the arrival of A at X to the departure of B; without it the default_turnaround_seconds of the scene.
+	/// The least seconds from arrival at X to departure; without it the scene default for the component kind applies.
 	int minTurnaroundSeconds = 0;
 	/// The occurrences of A that the connection applies to, counted from 1; empty for every occurrence that has a partner in B.
 	std::vector<int> occurrences = {};
 	/// The difference from an occurrence of A to the occurrence of B that it becomes: occurrence n of A continues as occurrence
 	/// n + occurrenceOffset of B (occurrence_offset, 0 by default).
 	int occurrenceOffset = 0;
+	bool hasPart = false; ///< True when part is given.
+	/// Position of the leaving split part or arriving join part, counted from 1 at the front.
+	int part = 0;
 };
 
 /// One run of a service: the service id with a 1-based occurrence number.

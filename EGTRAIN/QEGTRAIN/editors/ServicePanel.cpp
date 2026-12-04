@@ -95,18 +95,60 @@ void addRouteChoice(QComboBox* combo, const SceneModel& model, const SceneRoute&
 	combo->setItemData(combo->count() - 1, tip, Qt::ToolTipRole);
 }
 
-// The rolling stock connections of the service, one line each, such as "Continues as IC 101 at B (420 s)" or "Formed from IC 100 at
-// B (420 s)"; "Runs on its own" without one. The Connections tab edits them.
+/// Service ids in part order, omitting this service when listing its join partners.
+QString componentServices(const std::vector<SceneServiceOccurrence>& occurrences, const std::string& omit = {}) {
+	QStringList ids;
+	for (const auto& occurrence : occurrences) {
+		if (occurrence.serviceId != omit)
+			ids << QString::fromStdString(occurrence.serviceId);
+	}
+	return ids.join(", ");
+}
+
+/// The component summaries of a service, keeping ordinary turnaround text unchanged.
 QString rollingStockText(const SceneModel& model, const SceneService& service) {
 	QStringList lines;
-	for (const SceneRollingStockConnection& connection : model.rollingStockConnections) {
-		const int turnaround = sceneConnectionTurnaroundSeconds(model, connection);
-		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(turnaround);
+	const auto links = sceneRollingStockLinks(model, model.settings.hasDuration ? model.settings.durationSeconds : 0.0);
+	const auto components = sceneRollingStockComponents(model, links);
+	std::vector<bool> described(model.rollingStockConnections.size(), false);
+	for (const auto& component : components) {
+		const auto& connection = model.rollingStockConnections[links[component.links.front()].connection];
+		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(component.seconds);
+		const auto includes = [&service](const std::vector<SceneServiceOccurrence>& occurrences) {
+			return std::any_of(occurrences.begin(), occurrences.end(), [&service](const SceneServiceOccurrence& occurrence) {
+				return occurrence.serviceId == service.id;
+			});
+		};
+		using Kind = SceneRollingStockComponent::Kind;
+		if (includes(component.arriving)) {
+			if (component.kind == Kind::Split)
+				lines << "Splits into " + componentServices(component.leaving) + where;
+			else if (component.kind == Kind::Join)
+				lines << "Joins with " + componentServices(component.arriving, service.id) + " as " + componentServices(component.leaving) + where;
+			else
+				lines << "Continues as " + componentServices(component.leaving) + where;
+		}
+		if (includes(component.leaving)) {
+			const QString action = component.kind == Kind::Split ? QStringLiteral("Split from ")
+				: component.kind == Kind::Join					 ? QStringLiteral("Joined from ")
+																 : QStringLiteral("Formed from ");
+			lines << action + componentServices(component.arriving) + where;
+		}
+		for (const std::size_t link : component.links)
+			described[links[link].connection] = true;
+	}
+	// Connections with unresolved services or occurrences remain visible for correction.
+	for (std::size_t index = 0; index < model.rollingStockConnections.size(); ++index) {
+		if (described[index])
+			continue;
+		const auto& connection = model.rollingStockConnections[index];
+		const QString where = QString(" at %1 (%2 s)").arg(QString::fromStdString(connection.stationId)).arg(sceneConnectionTurnaroundSeconds(model, connection));
 		if (connection.fromServiceId == service.id)
 			lines << "Continues as " + QString::fromStdString(connection.toServiceId) + where;
 		if (connection.toServiceId == service.id)
 			lines << "Formed from " + QString::fromStdString(connection.fromServiceId) + where;
 	}
+	lines.removeDuplicates();
 	return lines.isEmpty() ? QStringLiteral("Runs on its own") : lines.join(QLatin1Char('\n'));
 }
 

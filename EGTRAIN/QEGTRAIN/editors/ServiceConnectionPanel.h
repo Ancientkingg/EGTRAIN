@@ -29,7 +29,7 @@ public:
 
 	/// Lists the connections again and keeps the selected row where it still exists.
 	void refresh() override;
-	/// Takes the turnaround, the occurrences and the offset that are being edited into the document.
+	/// Takes the minimum time, the part, the occurrences and the offset that are being edited into the document.
 	void commitPendingEditors() override;
 	/// Shows the fields of the selected connection again.
 	void updateDetail();
@@ -45,12 +45,14 @@ public:
 	void commitToService(int index);
 	/// Takes the station at `index` of the station combo.
 	void commitStation(int index);
-	/// Takes "Own turnaround" from its check box: unchecked, the default turnaround of the case settings applies.
+	/// Takes the own minimum time check box: unchecked, the case default for the component kind applies.
 	void commitOwnTurnaround(bool own);
 	/// Takes the minimum turnaround in seconds from its field.
 	void commitTurnaround();
 	/// Takes the occurrences from their field, such as "1, 3"; an empty field links every occurrence.
 	void commitOccurrences();
+	/// Takes the part position, counted from 1 at the front; 0 leaves it out.
+	void commitPart();
 	/// Takes the occurrence offset from its field.
 	void commitOffset();
 
@@ -71,6 +73,8 @@ public:
 	QSpinBox* turnaroundEdit() const { return m_turnaroundEdit; }
 	/// The occurrences of the arriving service that the connection links, separated by commas; empty for every occurrence.
 	QLineEdit* occurrencesEdit() const { return m_occurrencesEdit; }
+	/// The part position, counted from 1 at the front, or 0 for no part.
+	QSpinBox* partEdit() const { return m_partEdit; }
 	/// How many occurrences later the leaving occurrence comes than the arriving one.
 	QSpinBox* offsetEdit() const { return m_offsetEdit; }
 	/// The message above the fields while no connection is selected; hidden otherwise.
@@ -102,6 +106,8 @@ private:
 	QCheckBox* m_ownTurnaroundCheck = nullptr;
 	QSpinBox* m_turnaroundEdit = nullptr;
 	QLineEdit* m_occurrencesEdit = nullptr;
+	/// The optional position of this connection in a split or join.
+	QSpinBox* m_partEdit = nullptr;
 	QSpinBox* m_offsetEdit = nullptr;
 	QLabel* m_emptyStateLabel = nullptr;
 };

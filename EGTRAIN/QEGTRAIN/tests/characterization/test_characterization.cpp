@@ -59,6 +59,7 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "SplitJoinScene.h"
 #include "VirtualCouplingInvariants.h"
 #ifdef signals
 #undef signals
@@ -333,6 +334,8 @@ struct CaseSpec {
 	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
 	// measure takes effect) or "breakdown" (TA ends its run before B); empty for none.
 	std::string shortTurn = "";
+	// Adds the services of splitjoin::addSplitJoin: "split", "split-late", "join" or "join-late"; empty for none.
+	std::string splitJoin = "";
 };
 
 // Cases whose current behaviour is wrong, as "#<issue> <reason>" with the open issue that describes it. The table is
@@ -858,6 +861,18 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.delayLines = true;
 		cases.push_back(spec);
 	}
+	// SA splits at B into SB, with the front unit, and SC, which stands 70 m behind it and leaves once SB has cleared it. JB stands at
+	// B, and JC closes up behind it and calls 2 m behind its tail; they join as JD (SplitJoinScene.h). Late, a breakdown holds SA,
+	// or JC, on its way to B, which delays the parts, or JD.
+	for (const char* variant : {"split", "split-late", "join", "join-late"})
+		for (const int level : {0, 4}) {
+			const bool split = variant[0] == 's';
+			CaseSpec spec{std::string(variant) + "-level-" + std::to_string(level), "baseline",
+				split ? std::vector<std::string>{"SA", "SB", "SC"} : std::vector<std::string>{"JB", "JC", "JD"}, level, ""};
+			spec.splitJoin = variant;
+			spec.delayLines = true;
+			cases.push_back(spec);
+		}
 	for (const auto& entry : std::vector<std::pair<std::string, int>>{
 			 {"plain", 0}, {"plain", 4}, {"entered", 0}, {"breakdown", 0}, {"single-track", 0}, {"single-track", 4}}) {
 		const std::string variant = entry.first == "plain" ? "" : entry.first + "-";
@@ -1342,6 +1357,25 @@ bool onSharedLine(const CaseSpec& spec, double head) {
 	return spec.split ? head <= kSwitchKm * 1000.0 : head >= (kFixtureLengthKm - kSwitchKm) * 1000.0;
 }
 
+// True when the trains named follower and leader make one train in step t: the rear part of a split that has not left its first stop
+// behind a part ahead of it, or a train on its join approach behind its partner once it may come closer than the safety margin.
+bool oneTrainAt(const std::string& follower, const std::string& leader, int t) {
+	const SimulationRun& run = simulation.run();
+	const auto named = [&run](const std::string& name) {
+		return std::find_if(run.trains.begin(), run.trains.end(), [&name](const Train& train) { return train.trainDescription == name; });
+	};
+	const auto rear = named(follower);
+	const auto ahead = named(leader);
+	if (rear == run.trains.end() || ahead == run.trains.end())
+		return false;
+	const int aheadIndex = static_cast<int>(ahead - run.trains.begin());
+	if (rear->isPartAhead(aheadIndex)) {
+		const double left = rear->StationDepartures[rear->runStartStop];
+		return left < 0.0 || t <= left / timestep;
+	}
+	return rear->joinPartner == aheadIndex && rear->instant_spatial_position[static_cast<std::size_t>(t)] >= rear->joinCapFromMetres;
+}
+
 // Each train with the train that entered before it on the same route. In the junction cases the two trains run on different
 // routes, and they share only B0: the gap is measured in the steps in which the head of the later train is on B0, from the
 // tail of the train ahead to the head of the train behind, whichever of the two is ahead.
@@ -1376,6 +1410,10 @@ std::vector<Separation> measureSeparations(const std::vector<TrainTrack>& tracks
 				continue;
 			const double gap = junction && followerHead > leaderHead ? followerHead - follower.length - leaderHead
 																	 : leaderHead - leader->length - followerHead;
+			// The parts of a split, and a joining train behind its partner, may stand right behind each other but never overlap.
+			constexpr double kOneTrainTolerance = 1e-6;
+			if (!spec.splitJoin.empty() && gap >= -kOneTrainTolerance && oneTrainAt(follower.name, leader->name, t))
+				continue;
 			if (gap < separation.gap) {
 				separation.gap = gap;
 				separation.step = t;
@@ -1657,7 +1695,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 					continue;
 				}
 				const double rear = (*other.position)[stop.first] - other.length;
-				behindTrain = behindTrain || (rear >= stop.position && rear - stop.position <= kFollowMargin);
+				behindTrain = behindTrain || (rear >= stop.position - kStopTolerance && rear - stop.position <= kFollowMargin);
 			}
 			// A breakdown stops a train wherever its braking ends.
 			const bool brokenDown = Incident_Holds_Train(simulation.run(), track.name, stop.first);
@@ -2620,6 +2658,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addTurnaround(loaded.scene, spec.turnaround);
 	if (!spec.shortTurn.empty())
 		addShortTurn(loaded.scene, spec.shortTurn);
+	if (!spec.splitJoin.empty())
+		splitjoin::addSplitJoin(loaded.scene, spec.splitJoin);
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -3164,8 +3204,9 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	std::vector<double> approachSpeeds;
 	std::string handoverProblem;
 	// The cases with an area at level 3 or 4, or run at level 4 by the override, check the invariants of the moving block levels.
+	// So do the splits and joins at every level, for which the checker knows the exceptions.
 	const bool movingBlock = isMovingBlockLevel(spec.level) || isMovingBlockLevel(spec.secondLevel)
-		|| spec.signallingLevelOverride == SignallingLevelOverride::Level3To4;
+		|| spec.signallingLevelOverride == SignallingLevelOverride::Level3To4 || !spec.splitJoin.empty();
 	VirtualCouplingInvariants movingBlockInvariants;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
@@ -3433,17 +3474,30 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			add("measure " + applied.measure.id + " " + effect.trainDescription,
 				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
 	// Only a run with rolling stock connections has these lines.
+	// A split has one line per part, and a join names its trains with "+".
 	for (const RollingStockHandover& handover : simulation.run().handovers) {
-		const Train& predecessor = simulation.run().trains[static_cast<std::size_t>(handover.predecessors.front())];
-		const Train& successor = simulation.run().trains[static_cast<std::size_t>(handover.successors.front())];
+		std::string predecessors;
+		for (const int index : handover.predecessors)
+			predecessors += (predecessors.empty() ? "" : "+") + simulation.run().trains[static_cast<std::size_t>(index)].trainDescription;
 		const char* state = handover.state == RollingStockHandover::State::Done ? "done"
 			: handover.state == RollingStockHandover::State::Pending			? "pending"
 																				: "dissolved";
-		add("handover " + predecessor.trainDescription + " " + successor.trainDescription,
-			{textField("state", state), integerField("t", handover.step), realField("arrival", handover.arrivalSeconds),
-				realField("ready", successor.departureNotBefore), realField("departure", firstDepartureSeconds(successor)),
-				realField("passed_on", handoverPassedOnDelay(simulation.run(), handover))});
+		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+			const Train& successor = simulation.run().trains[static_cast<std::size_t>(handover.successors[k])];
+			add("handover " + predecessors + " " + successor.trainDescription,
+				{textField("state", state), integerField("t", handover.step), realField("arrival", handover.arrivalSeconds),
+					realField("ready", successor.departureNotBefore), realField("departure", firstDepartureSeconds(successor)),
+					realField("passed_on", handoverPassedOnDelay(simulation.run(), handover, k))});
+		}
 	}
+	// The place where a train stops short of a stop node: a rear part of a split at its first stop, or a joining train behind its
+	// partner.
+	for (const Train& train : simulation.run().trains)
+		if (train.shortCallStop >= 0)
+			add("short_call " + train.trainDescription,
+				{integerField("stop", train.shortCallStop), realField("x", train.stopRouteMetres(train.shortCallStop)),
+					textField("behind", train.partAhead >= 0 ? simulation.run().trains[static_cast<std::size_t>(train.partAhead)].trainDescription : train.joinPartner >= 0 ? simulation.run().trains[static_cast<std::size_t>(train.joinPartner)].trainDescription
+																																											: std::string())});
 	if (const ConnectionHoldCount holds = countConnectionHolds(simulation.run().appliedMeasures); holds.held > 0)
 		add("connection_holds", {integerField("held", holds.held), integerField("passengers", holds.passengers)});
 	if (!simulation.run().appliedMeasures.empty() && !spec.couplingLines)

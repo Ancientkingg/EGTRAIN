@@ -63,6 +63,7 @@ struct NativeTrainPlan {
 	double scheduledDeparture = 0.0;
 	double entry = 0.0;				// when the train enters: scheduledDeparture, or earlier when it stands at its first stop
 	bool startsAtFirstStop = false; // enters at its first stop, not at the start of the route
+	double startBehindStopM = 0.0;	// how far behind its first stop a rear part of a split stands (Train::startAtStop)
 	double entranceDelay = 0.0;
 	std::string entranceDelayStationId;
 };
@@ -266,7 +267,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 		train.ScheduledDepartures[index] = plan.stops[index].plannedDeparture;
 	}
 	if (plan.startsAtFirstStop)
-		train.startAtStop(0);
+		train.startAtStop(0, plan.startBehindStopM);
 	train.setTrainVectorSizesFromInput(vectorSize, initial_variables.exportDetailedTrajectories);
 	train.cacheStationPositions();
 }
@@ -1271,50 +1272,180 @@ unsigned long deriveDemandRandomSeed(unsigned long runSeed) {
 }
 
 namespace {
-// The handovers of the links whose two trains the run builds (occurrenceIndex), with the stop of the arriving train in its plan. A
-// link whose trains do not stand on the same platform is an error; one whose leaving train needs sections that the arriving train
-// does not hold, which must then be free, is a warning.
+// The text "A-1, B-2" of the plans with these indices.
+std::string nativePlansText(const std::vector<NativeTrainPlan>& trains, const std::vector<int>& indices) {
+	std::string text;
+	for (const int index : indices)
+		text += (text.empty() ? "" : ", ") + trains[static_cast<std::size_t>(index)].trainDescription;
+	return text;
+}
+
+// The IDs of the sections of its route under each of the trains at its stop at the station of a handover, the last stop of a
+// predecessor or the first of a successor: the first train with its head at the stop, each further one behind those before it,
+// gap metres further back.
+std::vector<std::string> nativeSectionsAtStop(const SimulationRun& run, const std::vector<NativeTrainPlan>& trains,
+	const std::vector<int>& indices, bool last, double gap) {
+	std::vector<std::string> ids;
+	double behind = 0.0;
+	for (const int index : indices) {
+		const NativeTrainPlan& plan = trains[static_cast<std::size_t>(index)];
+		const NativeStopPlan& stop = last ? plan.stops.back() : plan.stops.front();
+		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(plan.routeIndex)],
+			stop.node.X * 1000 - kStopHoldbackM - behind, plan.physical.length_m);
+		ids.insert(ids.end(), under.begin(), under.end());
+		behind += plan.physical.length_m + gap;
+	}
+	return ids;
+}
+
+// The arcs of route, by their scene id, that lie from lengthMetres before endMetres up to endMetres, in route order. An arc without
+// a scene id is named by its start relative to endMetres.
+std::vector<std::string> nativeArcsBefore(const Route& route, double endMetres, double lengthMetres) {
+	std::vector<std::string> ids;
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		for (int a = 0; a < section.total_arcs; ++a) {
+			const Arc& arc = section.arcs_in_signalling_block_section[static_cast<std::size_t>(a)];
+			const double from = arc.startNode.X * 1000;
+			if (arc.endNode.X * 1000 > endMetres - lengthMetres && from < endMetres
+				&& (ids.empty() || ids.back() != arc.sceneArcId || arc.sceneArcId.empty()))
+				ids.push_back(arc.sceneArcId.empty() ? "@" + std::to_string(std::lround(from - endMetres)) : arc.sceneArcId);
+		}
+	}
+	return ids;
+}
+
+// The handovers of the components of the links (sceneRollingStockComponents) whose trains the run builds (occurrenceIndex), with
+// the predecessors and successors in part order and the stop of each predecessor in its plan. A link whose trains do not stand on
+// the same platform is an error, and so are trains of a split or join that run in different directions, a rear part of a split
+// or a joined train whose route does not reach back far enough for it to stand there, and arriving trains of a join that do not run
+// on the same track over the length of the joined train before the station. A successor that needs sections that the
+// predecessors do not hold, which must then be free, is a warning. Each rear part of a split starts behind the parts before it
+// (NativeTrainPlan::startBehindStopM).
 std::vector<RollingStockHandover> nativeRollingStockHandovers(const SimulationRun& run, const SceneModel& scene,
 	const std::vector<SceneRollingStockLink>& links, const std::map<SceneServiceOccurrence, std::size_t>& occurrenceIndex,
-	const std::vector<NativeTrainPlan>& trains, std::vector<SceneDiagnostic>& diagnostics) {
+	std::vector<NativeTrainPlan>& trains, std::vector<SceneDiagnostic>& diagnostics) {
+	using Kind = SceneRollingStockComponent::Kind;
 	std::vector<RollingStockHandover> handovers;
-	for (const SceneRollingStockLink& link : links) {
-		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
-		const auto from = occurrenceIndex.find({connection.fromServiceId, link.fromOccurrence});
-		const auto to = occurrenceIndex.find({connection.toServiceId, link.toOccurrence});
-		if (from == occurrenceIndex.end() || to == occurrenceIndex.end())
+	for (const SceneRollingStockComponent& component : sceneRollingStockComponents(scene, links)) {
+		if (component.kind == Kind::Invalid)
 			continue;
-		const NativeTrainPlan& arriving = trains[from->second];
-		const NativeTrainPlan& leaving = trains[to->second];
-		if (arriving.stops.empty() || leaving.stops.empty() || !leaving.startsAtFirstStop)
+		// The trains of the component in part order, while each of them is built and can stand at its stop.
+		const auto built = [&](const std::vector<SceneServiceOccurrence>& occurrences, bool leaving, std::vector<int>& indices) {
+			for (const SceneServiceOccurrence& occurrence : occurrences) {
+				const auto found = occurrenceIndex.find(occurrence);
+				if (found == occurrenceIndex.end() || trains[found->second].stops.empty() || (leaving && !trains[found->second].startsAtFirstStop))
+					return false;
+				indices.push_back(static_cast<int>(found->second));
+			}
+			return true;
+		};
+		RollingStockHandover handover;
+		if (!built(component.arriving, false, handover.predecessors) || !built(component.leaving, true, handover.successors))
 			continue;
-		const NativeStopPlan& last = arriving.stops.back();
-		const NativeStopPlan& first = leaving.stops.front();
-		const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
-		if (last.stationId != connection.stationId || first.stationId != connection.stationId || last.platformId.empty()
-			|| last.platformId != first.platformId) {
-			addNativeDiagnostic(diagnostics, "scene.native.connection.platform",
-				"Train " + arriving.trainDescription + " does not stand at the platform of " + connection.stationId + " where train "
-					+ leaving.trainDescription + " leaves",
-				"services.json", "rolling_stock_connection", connection.id, path + ".station", leaving.trainDescription,
-				"Let both services stop at the same platform of the station");
-			continue;
+		const SceneRollingStockConnection& firstConnection = scene.rollingStockConnections[links[component.links.front()].connection];
+		const std::string firstPath = "rolling_stock_connections[" + std::to_string(links[component.links.front()].connection) + "]";
+		bool valid = true;
+		for (const std::size_t index : component.links) {
+			const SceneRollingStockLink& link = links[index];
+			const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
+			const NativeTrainPlan& arriving = trains[occurrenceIndex.at({connection.fromServiceId, link.fromOccurrence})];
+			const NativeTrainPlan& leaving = trains[occurrenceIndex.at({connection.toServiceId, link.toOccurrence})];
+			const NativeStopPlan& last = arriving.stops.back();
+			const NativeStopPlan& first = leaving.stops.front();
+			if (last.stationId != connection.stationId || first.stationId != connection.stationId || last.platformId.empty()
+				|| last.platformId != first.platformId) {
+				addNativeDiagnostic(diagnostics, "scene.native.connection.platform",
+					"Train " + arriving.trainDescription + " does not stand at the platform of " + connection.stationId + " where train "
+						+ leaving.trainDescription + " leaves",
+					"services.json", "rolling_stock_connection", connection.id,
+					"rolling_stock_connections[" + std::to_string(link.connection) + "].station", leaving.trainDescription,
+					"Let both services stop at the same platform of the station");
+				valid = false;
+			}
 		}
-		const std::vector<std::string> held = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(arriving.routeIndex)],
-			last.node.X * 1000 - kStopHoldbackM, arriving.physical.length_m);
-		const std::vector<std::string> needed = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(leaving.routeIndex)],
-			first.node.X * 1000 - kStopHoldbackM, leaving.physical.length_m);
+		if (!valid)
+			continue;
+		const bool split = component.kind == Kind::Split;
+		const bool join = component.kind == Kind::Join;
+		if (split || join) {
+			// The trains of a split or join run in one direction (v1): each stands where the one before it in part order ends.
+			std::vector<int> all = handover.predecessors;
+			all.insert(all.end(), handover.successors.begin(), handover.successors.end());
+			const bool reversed = run.infra.routes[static_cast<std::size_t>(trains[static_cast<std::size_t>(all.front())].routeIndex)].reversed_direction;
+			for (const int index : all)
+				if (run.infra.routes[static_cast<std::size_t>(trains[static_cast<std::size_t>(index)].routeIndex)].reversed_direction != reversed) {
+					addNativeDiagnostic(diagnostics, "scene.native.connection.direction",
+						"Trains " + nativePlansText(trains, all) + " " + (split ? "split" : "join") + " at " + firstConnection.stationId
+							+ ", but they do not all run in the same direction",
+						"services.json", "rolling_stock_connection", firstConnection.id, firstPath, trains[static_cast<std::size_t>(index)].trainDescription,
+						"Let the routes of all the trains of the split or join run in the same direction through the station");
+					valid = false;
+					break;
+				}
+			// Each rear part of a split, and the joined train, stands with its whole length on its route.
+			double behind = 0.0;
+			for (std::size_t k = 0; valid && k < handover.successors.size(); ++k) {
+				NativeTrainPlan& plan = trains[static_cast<std::size_t>(handover.successors[k])];
+				const Route& route = run.infra.routes[static_cast<std::size_t>(plan.routeIndex)];
+				if ((join || k > 0)
+					&& plan.stops.front().node.X * 1000 - kStopHoldbackM - behind - plan.physical.length_m < route.x_of_start_node * 1000) {
+					addNativeDiagnostic(diagnostics, "scene.native.connection.start",
+						split ? "Train " + plan.trainDescription + " is the rear part of a split at " + firstConnection.stationId
+								+ ", but its route does not reach far enough back for it to stand behind "
+								+ trains[static_cast<std::size_t>(handover.successors[k - 1])].trainDescription
+							  : "Train " + plan.trainDescription + " is joined at " + firstConnection.stationId
+								+ ", but its route does not reach far enough back for it to stand there",
+						"services.json", "service", plan.serviceId, "services[" + plan.serviceId + "].route", {},
+						"Start the route of the service further back");
+					valid = false;
+				}
+				if (split)
+					plan.startBehindStopM = behind;
+				behind += plan.physical.length_m;
+			}
+			// The arriving trains of a join stand one behind the other in the order in which they arrive, so each of them runs over the
+			// same track as the others over the length of the joined train before the station, and its route reaches back that far.
+			if (valid && join) {
+				double joinedMetres = kJoinGapM * static_cast<double>(handover.predecessors.size() - 1);
+				for (const int index : handover.predecessors)
+					joinedMetres += trains[static_cast<std::size_t>(index)].physical.length_m;
+				std::vector<std::string> frontArcs;
+				for (std::size_t k = 0; valid && k < handover.predecessors.size(); ++k) {
+					const NativeTrainPlan& plan = trains[static_cast<std::size_t>(handover.predecessors[k])];
+					const Route& route = run.infra.routes[static_cast<std::size_t>(plan.routeIndex)];
+					const double head = plan.stops.back().node.X * 1000 - kStopHoldbackM;
+					const std::vector<std::string> arcs = nativeArcsBefore(route, head, joinedMetres);
+					if (k == 0)
+						frontArcs = arcs;
+					if (head - joinedMetres >= route.x_of_start_node * 1000 && arcs == frontArcs)
+						continue;
+					addNativeDiagnostic(diagnostics, "scene.native.connection.join_track",
+						"Train " + plan.trainDescription + " is joined at " + firstConnection.stationId + ", but "
+							+ (arcs == frontArcs ? std::string("its route does not reach back over the length of the joined train")
+												 : "it does not run on the same track as train " + trains[static_cast<std::size_t>(handover.predecessors.front())].trainDescription
+										+ " over the length of the joined train")
+							+ " before the station",
+						"services.json", "service", plan.serviceId, "services[" + plan.serviceId + "].route", {},
+						"Let the routes of the joining trains share the track behind the platform over the length of the joined train");
+					valid = false;
+				}
+			}
+		}
+		if (!valid)
+			continue;
+		const std::vector<std::string> held = nativeSectionsAtStop(run, trains, handover.predecessors, true, kJoinGapM);
+		const std::vector<std::string> needed = nativeSectionsAtStop(run, trains, handover.successors, false, 0.0);
 		if (!std::all_of(needed.begin(), needed.end(),
 				[&held](const std::string& id) { return std::find(held.begin(), held.end(), id) != held.end(); }))
 			addNativeDiagnostic(diagnostics, "scene.native.connection.footprint",
-				"Train " + leaving.trainDescription + " stands on sections that train " + arriving.trainDescription
-					+ " does not hold, so it leaves only once they are free",
-				"services.json", "rolling_stock_connection", connection.id, path, leaving.trainDescription, {}, SceneSeverity::Warning);
-		RollingStockHandover handover;
-		handover.predecessors = {static_cast<int>(from->second)};
-		handover.successors = {static_cast<int>(to->second)};
-		handover.predecessorStops = {static_cast<int>(arriving.stops.size()) - 1};
-		handover.minTurnaroundSeconds = link.turnaroundSeconds;
+				"Train " + nativePlansText(trains, handover.successors) + " stands on sections that train "
+					+ nativePlansText(trains, handover.predecessors) + " does not hold, so it leaves only once they are free",
+				"services.json", "rolling_stock_connection", firstConnection.id, firstPath, nativePlansText(trains, handover.successors), {},
+				SceneSeverity::Warning);
+		for (const int index : handover.predecessors)
+			handover.predecessorStops.push_back(static_cast<int>(trains[static_cast<std::size_t>(index)].stops.size()) - 1);
+		handover.minTurnaroundSeconds = component.seconds;
 		handovers.push_back(std::move(handover));
 	}
 	return handovers;
@@ -1705,15 +1836,22 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	for (std::size_t index = 0; index < run.handovers.size(); ++index) {
 		const RollingStockHandover& handover = run.handovers[index];
 		std::string from;
+		std::vector<std::string> fromTrains;
 		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
 			Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
 			predecessor.continuesIn = static_cast<int>(index);
 			predecessor.runEndStop = handover.predecessorStops[k];
 			from += (from.empty() ? "" : ", ") + predecessor.trainDescription;
+			fromTrains.push_back(predecessor.trainDescription);
 		}
-		for (const int successor : handover.successors) {
-			run.trains[static_cast<std::size_t>(successor)].formedIn = static_cast<int>(index);
-			run.trains[static_cast<std::size_t>(successor)].formedFrom = from;
+		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+			Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
+			successor.formedIn = static_cast<int>(index);
+			successor.formedFrom = from;
+			successor.formedFromTrains = fromTrains;
+			// Each rear part of a split leaves after the part directly ahead of it.
+			if (k > 0)
+				successor.partAhead = handover.successors[k - 1];
 		}
 	}
 	// A short turn of the scenario has to be possible where the two trains call, whenever it takes effect.

@@ -852,8 +852,7 @@ double occurrencePlannedTime(const SceneService& service, double seconds, int oc
 	return service.hasRepeat ? seconds + (occurrence - 1) * service.headwaySeconds : seconds;
 }
 
-// The checks of SceneModel::rollingStockConnections: the references and fields of each connection, and over the links of all of
-// them that no train continues as two trains, none is formed from two, and no chain of links returns to where it began.
+/// Checks connection fields, ordered component parts and compositions, planned ordering and cycles between occurrences.
 void validateRollingStockConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
 	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
 	double durationSeconds, DiagnosticBuilder& diagnostics) {
@@ -869,6 +868,13 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 		const auto found = occurrenceCounts.find(id);
 		return found == occurrenceCounts.end() ? 0 : found->second;
 	};
+	std::set<std::size_t> multiConnections;
+	const auto links = sceneRollingStockLinks(scene, durationSeconds);
+	const auto components = sceneRollingStockComponents(scene, links);
+	for (const auto& component : components)
+		if (component.kind != SceneRollingStockComponent::Kind::Turnaround)
+			for (const std::size_t index : component.links)
+				multiConnections.insert(links[index].connection);
 	for (std::size_t index = 0; index < scene.rollingStockConnections.size(); ++index) {
 		const SceneRollingStockConnection& connection = scene.rollingStockConnections[index];
 		const std::string path = "rolling_stock_connections[" + std::to_string(index) + "]";
@@ -892,7 +898,7 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 				diagnostics.error("scene.connection.station", "The station is not the first stop of service " + to->id, file, type,
 					connection.id, path + ".station", connection.stationId, "Choose the first stop of " + to->id);
 		}
-		if (from != nullptr && to != nullptr && from->composition != to->composition)
+		if (multiConnections.count(index) == 0 && from != nullptr && to != nullptr && from->composition != to->composition)
 			diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
 				file, type, connection.id, path + ".to_service", to->composition, "Give both services the same composition");
 		if (from != nullptr && from == to && connection.occurrenceOffset == 0)
@@ -901,6 +907,9 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 		if (connection.hasMinTurnaround && (connection.minTurnaroundSeconds < 0 || connection.minTurnaroundSeconds > kMaxTurnaroundSeconds))
 			diagnostics.error("scene.connection.turnaround", "The minimum turnaround must be from 0 to 86400 s", file, type, connection.id,
 				path + ".min_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+		if (connection.hasPart && connection.part < 1)
+			diagnostics.error("scene.connection.part", "Part must be positive, counted from 1 at the front", file, type,
+				connection.id, path + ".part");
 		for (std::size_t item = 0; item < connection.occurrences.size(); ++item) {
 			const int occurrence = connection.occurrences[item];
 			const std::string itemPath = path + ".occurrences[" + std::to_string(item) + "]";
@@ -920,65 +929,161 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 				connection.id, path + ".to_service", to->id, "Remove the entry time of " + to->id);
 	}
 
-	// A link takes every unit of the train, so the train of an occurrence continues as one train at most and is formed from one
-	// at most.
-	const std::vector<SceneRollingStockLink> links = sceneRollingStockLinks(scene, durationSeconds);
-	std::map<SceneServiceOccurrence, SceneServiceOccurrence> successors;
-	std::set<SceneServiceOccurrence> formed;
+	std::map<SceneServiceOccurrence, std::vector<SceneServiceOccurrence>> successors;
 	std::set<std::size_t> shortWarned;
-	for (const SceneRollingStockLink& link : links) {
-		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
-		const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
-		const SceneServiceOccurrence from{connection.fromServiceId, link.fromOccurrence};
-		const SceneServiceOccurrence to{connection.toServiceId, link.toOccurrence};
-		const std::string fromTrain = occurrenceText(from.serviceId, from.occurrence);
-		const std::string toTrain = occurrenceText(to.serviceId, to.occurrence);
-		if (!successors.emplace(from, to).second)
-			diagnostics.error("scene.connection.successor", "The train " + fromTrain + " continues as more than one train", file, type,
-				connection.id, path, fromTrain, "Name the occurrences of the connections so that each train continues once");
-		if (!formed.insert(to).second)
-			diagnostics.error("scene.connection.predecessor", "The train " + toTrain + " is formed from more than one train", file, type,
-				connection.id, path, toTrain, "Name the occurrences of the connections so that each train is formed once");
-		const SceneService& arriving = *serviceOf(connection.fromServiceId);
-		const SceneService& leaving = *serviceOf(connection.toServiceId);
-		if (shortWarned.count(link.connection) != 0 || arriving.stops.empty() || leaving.stops.empty()
-			|| !arriving.stops.back().hasPlannedArrival || !leaving.stops.front().hasPlannedDeparture)
+	std::set<std::size_t> orderWarned;
+	std::set<std::size_t> compositionChecked;
+	for (const auto& component : components) {
+		using Kind = SceneRollingStockComponent::Kind;
+		const bool split = component.kind == Kind::Split;
+		const bool join = component.kind == Kind::Join;
+		const bool anyPart = std::any_of(component.links.begin(), component.links.end(), [&](std::size_t index) {
+			return scene.rollingStockConnections[links[index].connection].hasPart;
+		});
+		bool validParts = true;
+		std::map<int, std::size_t> parts;
+		std::set<SceneServiceOccurrence> continued;
+		std::set<SceneServiceOccurrence> formed;
+		if (component.kind == Kind::Invalid) {
+			std::string trains;
+			for (const auto& occurrence : component.arriving)
+				trains += (trains.empty() ? "" : ", ") + occurrenceText(occurrence.serviceId, occurrence.occurrence);
+			const auto& first = scene.rollingStockConnections[links[component.links.front()].connection];
+			diagnostics.error("scene.connection.shape", "Trains " + trains + " join and split again at " + first.stationId + "; make it one join and one split at different stations, or one of them", file, type, "", "rolling_stock_connections");
+		}
+		for (const std::size_t index : component.links) {
+			const auto& link = links[index];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
+			const SceneServiceOccurrence from{connection.fromServiceId, link.fromOccurrence};
+			const SceneServiceOccurrence to{connection.toServiceId, link.toOccurrence};
+			const std::string fromTrain = occurrenceText(from.serviceId, from.occurrence);
+			const std::string toTrain = occurrenceText(to.serviceId, to.occurrence);
+			successors[from].push_back(to);
+			if (component.kind == Kind::Turnaround && multiConnections.count(link.connection) != 0
+				&& compositionChecked.insert(link.connection).second && serviceOf(from.serviceId)->composition != serviceOf(to.serviceId)->composition)
+				diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
+					file, type, connection.id, path + ".to_service", serviceOf(to.serviceId)->composition, "Give both services the same composition");
+
+			if (!anyPart) {
+				if (!continued.insert(from).second)
+					diagnostics.error("scene.connection.successor", "The train " + fromTrain + " continues as more than one train", file, type,
+						connection.id, path, fromTrain, std::string("Name the occurrences of the connections so that each train continues once") + (split ? ", or give each connection a part to split the train" : ""));
+				if (!formed.insert(to).second)
+					diagnostics.error("scene.connection.predecessor", "The train " + toTrain + " is formed from more than one train", file, type,
+						connection.id, path, toTrain, std::string("Name the occurrences of the connections so that each train is formed once") + (join ? ", or give each connection a part to join the trains" : ""));
+			} else if ((!split && !join) || !connection.hasPart || connection.part < 1
+				|| connection.part > static_cast<int>(split ? component.leaving.size() : component.arriving.size())) {
+				validParts = false;
+				if (!connection.hasPart || connection.part >= 1)
+					diagnostics.error("scene.connection.part", "Give every connection of a split or join a consecutive part from 1 at the front; a turnaround has no part",
+						file, type, connection.id, path + ".part");
+			} else if (!parts.emplace(connection.part, index).second) {
+				validParts = false;
+				const auto& otherLink = links[parts.at(connection.part)];
+				const auto& other = scene.rollingStockConnections[otherLink.connection];
+				diagnostics.error("scene.connection.part", "Train " + (split ? fromTrain : toTrain) + (split ? " is split twice at once: " : " is joined twice at once: ") + occurrenceText(split ? other.toServiceId : other.fromServiceId, split ? otherLink.toOccurrence : otherLink.fromOccurrence) + " and " + (split ? toTrain : fromTrain) + " both take part " + std::to_string(connection.part), file, type, connection.id, path + ".part");
+			}
+			const SceneService& arriving = *serviceOf(connection.fromServiceId);
+			const SceneService& leaving = *serviceOf(connection.toServiceId);
+			if (shortWarned.count(link.connection) != 0 || arriving.stops.empty() || leaving.stops.empty()
+				|| !arriving.stops.back().hasPlannedArrival || !leaving.stops.front().hasPlannedDeparture)
+				continue;
+			const double ready = occurrencePlannedTime(arriving, arriving.stops.back().plannedArrivalSeconds, link.fromOccurrence)
+				+ component.seconds;
+			if (occurrencePlannedTime(leaving, leaving.stops.front().plannedDepartureSeconds, link.toOccurrence) < ready) {
+				shortWarned.insert(link.connection);
+				const std::string message =
+					"The train " + toTrain + " is planned to leave before the turnaround after the arrival of " + fromTrain + " is over";
+				diagnostics.warning("scene.connection.turnaround.short", message + ", so it leaves late", file, type, connection.id,
+					path + ".min_turnaround_seconds", toTrain, "Plan the departure later or shorten the turnaround");
+			}
+		}
+		if ((!split && !join) || !anyPart || !validParts)
 			continue;
-		const double ready = occurrencePlannedTime(arriving, arriving.stops.back().plannedArrivalSeconds, link.fromOccurrence)
-			+ link.turnaroundSeconds;
-		if (occurrencePlannedTime(leaving, leaving.stops.front().plannedDepartureSeconds, link.toOccurrence) < ready) {
-			shortWarned.insert(link.connection);
-			const std::string message =
-				"The train " + toTrain + " is planned to leave before the turnaround after the arrival of " + fromTrain + " is over";
-			diagnostics.warning("scene.connection.turnaround.short", message + ", so it leaves late", file, type, connection.id,
-				path + ".min_turnaround_seconds", toTrain, "Plan the departure later or shorten the turnaround");
+		const auto& whole = split ? component.arriving.front() : component.leaving.front();
+		const auto unitsOf = [&](const SceneServiceOccurrence& occurrence) -> const std::vector<std::string>* {
+			const std::string& id = serviceOf(occurrence.serviceId)->composition;
+			const auto found = std::find_if(scene.compositions.begin(), scene.compositions.end(), [&](const SceneComposition& composition) {
+				return composition.id == id;
+			});
+			return found == scene.compositions.end() ? nullptr : &found->units;
+		};
+		const auto* wholeUnits = unitsOf(whole);
+		std::vector<std::string> units;
+		std::vector<std::string> trains;
+		std::size_t mismatch = parts.rbegin()->second;
+		bool mismatchFound = false;
+		bool known = wholeUnits != nullptr;
+		std::optional<double> latestPlanned;
+		for (const auto& entry : parts) {
+			const auto& link = links[entry.second];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			const SceneServiceOccurrence part{split ? connection.toServiceId : connection.fromServiceId,
+				split ? link.toOccurrence : link.fromOccurrence};
+			trains.push_back(occurrenceText(part.serviceId, part.occurrence));
+			const auto* partUnits = unitsOf(part);
+			if (partUnits == nullptr)
+				known = false;
+			else {
+				for (const std::string& unit : *partUnits) {
+					if (!mismatchFound && wholeUnits != nullptr && (units.size() >= wholeUnits->size() || unit != (*wholeUnits)[units.size()])) {
+						mismatch = entry.second;
+						mismatchFound = true;
+					}
+					units.push_back(unit);
+				}
+			}
+			const auto& service = *serviceOf(part.serviceId);
+			if (service.stops.empty())
+				continue;
+			const auto& stop = split ? service.stops.front() : service.stops.back();
+			if (split ? !stop.hasPlannedDeparture : !stop.hasPlannedArrival)
+				continue;
+			const double planned = occurrencePlannedTime(service, split ? stop.plannedDepartureSeconds : stop.plannedArrivalSeconds, part.occurrence);
+			if (latestPlanned && planned < *latestPlanned && orderWarned.insert(link.connection).second)
+				diagnostics.warning(split ? "scene.connection.split_order" : "scene.connection.join_order",
+					split ? "A rear part is planned to leave before a part ahead of it" : "A rear part is planned to arrive before a part ahead of it",
+					file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "].part");
+			latestPlanned = latestPlanned ? std::max(*latestPlanned, planned) : planned;
+		}
+		if (known && units != *wholeUnits) {
+			const auto list = [](const std::vector<std::string>& values) {
+				std::string text;
+				for (const auto& value : values)
+					text += (text.empty() ? "" : ", ") + value;
+				return text;
+			};
+			const auto& link = links[mismatch];
+			const auto& connection = scene.rollingStockConnections[link.connection];
+			diagnostics.error("scene.connection.composition", "The units of " + list(trains) + ", front first, are [" + list(units) + "]; " + occurrenceText(whole.serviceId, whole.occurrence) + " has [" + list(*wholeUnits) + "]",
+				file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "]" + (split ? ".to_service" : ".from_service"));
 		}
 	}
-	// Each train continues as one at most, so a walk along the links that comes back to a train of the walk is a cycle.
-	std::map<SceneServiceOccurrence, int> state; // 1 on the current walk, 2 walked before
+	// Depth-first traversal keeps each branch of a split in the cycle check.
+	std::map<SceneServiceOccurrence, int> state;
 	for (const auto& start : successors) {
-		std::vector<SceneServiceOccurrence> walked;
-		SceneServiceOccurrence current = start.first;
-		bool cycle = false;
-		for (;;) {
-			int& mark = state[current];
-			if (mark != 0) {
-				cycle = mark == 1;
-				break;
+		if (state[start.first] != 0)
+			continue;
+		std::vector<std::pair<SceneServiceOccurrence, std::size_t>> stack{{start.first, 0}};
+		state[start.first] = 1;
+		while (!stack.empty()) {
+			auto& current = stack.back();
+			const auto next = successors.find(current.first);
+			if (next == successors.end() || current.second == next->second.size()) {
+				state[current.first] = 2;
+				stack.pop_back();
+				continue;
 			}
-			mark = 1;
-			walked.push_back(current);
-			const auto next = successors.find(current);
-			if (next == successors.end())
-				break;
-			current = next->second;
-		}
-		for (const SceneServiceOccurrence& occurrence : walked)
-			state[occurrence] = 2;
-		if (cycle) {
-			const std::string train = occurrenceText(current.serviceId, current.occurrence);
-			diagnostics.error("scene.connection.cycle", "The train " + train + " is formed from itself through a chain of connections", file,
-				type, "", "rolling_stock_connections", train, "Remove a connection of the chain");
+			const auto target = next->second[current.second++];
+			if (state[target] == 1) {
+				const std::string train = occurrenceText(target.serviceId, target.occurrence);
+				diagnostics.error("scene.connection.cycle", "The train " + train + " is formed from itself through a chain of connections", file,
+					type, "", "rolling_stock_connections", train, "Remove a connection of the chain");
+			} else if (state[target] == 0) {
+				state[target] = 1;
+				stack.emplace_back(target, 0);
+			}
 		}
 	}
 }
@@ -1081,6 +1186,12 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		diagnostics.error("scene.turnaround.invalid", "The minimum turnaround must be from 0 to 86400 s", "scene.json", "scene", "",
 			"simulation_settings.default_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
 	}
+	if (scene.settings.defaultSplitSeconds < 0 || scene.settings.defaultSplitSeconds > kMaxTurnaroundSeconds)
+		diagnostics.error("scene.split.invalid", "The minimum split time must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_split_seconds", "", "Use a whole number of seconds from 0 to 86400");
+	if (scene.settings.defaultJoinSeconds < 0 || scene.settings.defaultJoinSeconds > kMaxTurnaroundSeconds)
+		diagnostics.error("scene.join.invalid", "The minimum join time must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_join_seconds", "", "Use a whole number of seconds from 0 to 86400");
 	if (scene.settings.passengerNoRouteWaitSeconds < 0
 		|| scene.settings.passengerNoRouteWaitSeconds > kMaxPassengerNoRouteWaitSeconds) {
 		diagnostics.error("scene.passenger.no_route_wait.invalid", "The wait of a passenger with no train must be from 0 to 86400 s",

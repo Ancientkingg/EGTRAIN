@@ -246,6 +246,14 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	turnaround-level-4
 	turnaround-shared-level-0
 	turnaround-shared-level-4
+	split-level-0
+	split-level-4
+	split-late-level-0
+	split-late-level-4
+	join-level-0
+	join-level-4
+	join-late-level-0
+	join-late-level-4
 	short-turn-level-0
 	short-turn-level-4
 	short-turn-entered-level-0

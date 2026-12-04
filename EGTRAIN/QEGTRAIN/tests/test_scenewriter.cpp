@@ -748,6 +748,8 @@ private slots:
 	void writesBreakdownEndAtStationWithSchemaTwo();
 	void writesStationMinimumDwellWithSchemaThree();
 	void writesRollingStockConnectionsWithSchemaThree();
+	/// Round-trips optional parts and split/join settings; the settings alone do not raise the schema version.
+	void writesSplitJoinFields();
 	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
 	/// schema 3.
 	void writesSafetyMarginWithSchemaThree();
@@ -1604,6 +1606,45 @@ void TestSceneWriter::writesRollingStockConnectionsWithSchemaThree() {
 	TempDir fourth;
 	QVERIFY2(saveScene(loaded, fourth.path.string()).success(), "the case saves with the default turnaround");
 	QVERIFY(!readJsonFile(fourth.path / "scene.json")["simulation_settings"].contains("default_turnaround_seconds"));
+}
+
+void TestSceneWriter::writesSplitJoinFields() {
+	SceneModel source = authoredScene();
+	const int originalVersion = sceneSchemaVersionToWrite(source);
+	source.settings.defaultSplitSeconds = 240;
+	source.settings.defaultJoinSeconds = 360;
+	QCOMPARE(sceneSchemaVersionToWrite(source), originalVersion);
+	TempDir settingsOnly;
+	QVERIFY(saveScene(source, settingsOnly.path.string()).success());
+	QCOMPARE(readJsonFile(settingsOnly.path / "scene.json")["schema_version"].get<int>(), originalVersion);
+	QVERIFY(readJsonFile(settingsOnly.path / "scene.json")["simulation_settings"]["default_join_seconds"] == 360);
+	source.rollingStockConnections = {{"part", "service-1", "service-2", "station-2"}};
+	source.rollingStockConnections[0].hasPart = true;
+	source.rollingStockConnections[0].part = 2;
+	TempDir first;
+	QVERIFY(saveScene(source, first.path.string()).success());
+	const json metadata = readJsonFile(first.path / "scene.json");
+	QVERIFY(metadata["simulation_settings"]["default_split_seconds"] == 240);
+	QVERIFY(metadata["simulation_settings"]["default_join_seconds"] == 360);
+	QVERIFY(readJsonFile(first.path / "services.json")["rolling_stock_connections"][0]["part"] == 2);
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first.path, loaded));
+	QCOMPARE(loaded.settings.defaultSplitSeconds, 240);
+	QCOMPARE(loaded.settings.defaultJoinSeconds, 360);
+	QVERIFY(loaded.rollingStockConnections[0].hasPart);
+	QCOMPARE(loaded.rollingStockConnections[0].part, 2);
+	TempDir second;
+	QVERIFY(saveScene(loaded, second.path.string()).success());
+	QVERIFY(sameDirectoryBytes(first.path, second.path, "split and join round trip"));
+	loaded.settings.defaultSplitSeconds = kDefaultSplitSeconds;
+	loaded.settings.defaultJoinSeconds = kDefaultJoinSeconds;
+	loaded.rollingStockConnections.clear();
+	QCOMPARE(sceneSchemaVersionToWrite(loaded), originalVersion);
+	TempDir defaults;
+	QVERIFY(saveScene(loaded, defaults.path.string()).success());
+	const json settings = readJsonFile(defaults.path / "scene.json")["simulation_settings"];
+	QVERIFY(!settings.contains("default_split_seconds"));
+	QVERIFY(!settings.contains("default_join_seconds"));
 }
 
 // A scenario saved on its own holds only scenario data, reads back, and is replaced by the next save.

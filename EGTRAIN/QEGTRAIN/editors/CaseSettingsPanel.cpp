@@ -83,6 +83,18 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	m_turnaroundSecondsEdit->setToolTip("The least time from the arrival of a train to its departure as the next service, for the "
 										"rolling stock connections without a turnaround of their own");
 	layout->addRow("Minimum turnaround (s)", m_turnaroundSecondsEdit);
+	m_joinSecondsEdit = new QSpinBox(this);
+	m_joinSecondsEdit->setObjectName("caseJoinSecondsEdit");
+	m_joinSecondsEdit->setRange(0, kMaxTurnaroundSeconds);
+	m_joinSecondsEdit->setKeyboardTracking(false);
+	m_joinSecondsEdit->setToolTip("The least time from the last arrival to the departure of the joined train, without a connection override");
+	layout->addRow("Minimum join (s)", m_joinSecondsEdit);
+	m_splitSecondsEdit = new QSpinBox(this);
+	m_splitSecondsEdit->setObjectName("caseSplitSecondsEdit");
+	m_splitSecondsEdit->setRange(0, kMaxTurnaroundSeconds);
+	m_splitSecondsEdit->setKeyboardTracking(false);
+	m_splitSecondsEdit->setToolTip("The least time from the arrival of the train to the departure of any part, without a connection override");
+	layout->addRow("Minimum split (s)", m_splitSecondsEdit);
 	m_maxTransfersEdit = new QSpinBox(this);
 	m_maxTransfersEdit->setObjectName("caseMaxTransfersEdit");
 	m_maxTransfersEdit->setRange(0, kMaxPassengerMaxTransfers);
@@ -322,6 +334,8 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
 	connect(m_carBoardingEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_dwellModelRestoreButton, &QPushButton::clicked, this, &CaseSettingsPanel::restoreDwellModelDefaults);
+	connect(m_splitSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_joinSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_turnaroundSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
@@ -346,7 +360,7 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
-		m_recoveryPercentEdit, m_turnaroundSecondsEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
+		m_recoveryPercentEdit, m_turnaroundSecondsEdit, m_joinSecondsEdit, m_splitSecondsEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
 		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
 		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
 		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
@@ -415,6 +429,16 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_recoveryPercentEdit);
 		m_recoveryPercentEdit->setValue(model.settings.recoveryTimePercent);
 		m_recoveryPercentEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_splitSecondsEdit);
+		m_splitSecondsEdit->setValue(model.settings.defaultSplitSeconds);
+		m_splitSecondsEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_joinSecondsEdit);
+		m_joinSecondsEdit->setValue(model.settings.defaultJoinSeconds);
+		m_joinSecondsEdit->setEnabled(loaded);
 	}
 	{
 		const QSignalBlocker blocker(m_turnaroundSecondsEdit);
@@ -577,6 +601,10 @@ void CaseSettingsPanel::commitPendingEditors() {
 	}
 	if (hasEditorFocus(m_carBoardingEdit))
 		m_carBoardingEdit->interpretText();
+	if (hasEditorFocus(m_splitSecondsEdit))
+		m_splitSecondsEdit->interpretText();
+	if (hasEditorFocus(m_joinSecondsEdit))
+		m_joinSecondsEdit->interpretText();
 	if (hasEditorFocus(m_turnaroundSecondsEdit))
 		m_turnaroundSecondsEdit->interpretText();
 	if (hasEditorFocus(m_maxTransfersEdit))
@@ -605,6 +633,10 @@ void CaseSettingsPanel::commit() {
 	const bool durationEdited = shownValue(m_durationSecondsEdit, model.settings.durationSeconds) != durationSeconds;
 	const bool bufferEdited = shownValue(m_bufferSecondsEdit, model.settings.bufferTimeSeconds) != bufferSeconds;
 	const bool recoveryEdited = shownValue(m_recoveryPercentEdit, model.settings.recoveryTimePercent) != recoveryPercent;
+	const int splitSeconds = m_splitSecondsEdit->value();
+	const bool splitEdited = std::clamp(model.settings.defaultSplitSeconds, 0, kMaxTurnaroundSeconds) != splitSeconds;
+	const int joinSeconds = m_joinSecondsEdit->value();
+	const bool joinEdited = std::clamp(model.settings.defaultJoinSeconds, 0, kMaxTurnaroundSeconds) != joinSeconds;
 	const int turnaroundSeconds = m_turnaroundSecondsEdit->value();
 	const bool turnaroundEdited = std::clamp(model.settings.defaultTurnaroundSeconds, 0, kMaxTurnaroundSeconds) != turnaroundSeconds;
 	const int maxTransfers = m_maxTransfersEdit->value();
@@ -685,7 +717,7 @@ void CaseSettingsPanel::commit() {
 	const bool carBoardingEdited = std::max(stored.passengerCarBoardingThreshold.value_or(kDefaultPassengerCarBoardingThreshold), 0) != carBoarding;
 	const bool dwellModelEdited = coefficientsEdited || platformCrowdingEdited || onboardCrowdingEdited || carBoardingEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
-		&& !bufferEdited && !recoveryEdited && !turnaroundEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
+		&& !bufferEdited && !recoveryEdited && !splitEdited && !joinEdited && !turnaroundEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
 		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !dwellControlAnyEdited
 		&& !couplingEdited && !anyRouteEdited && !dwellModelEdited)
 		return;
@@ -706,6 +738,10 @@ void CaseSettingsPanel::commit() {
 				edited.settings.hasRecoveryTime = true;
 				edited.settings.recoveryTimePercent = recoveryPercent;
 			}
+			if (splitEdited)
+				edited.settings.defaultSplitSeconds = splitSeconds;
+			if (joinEdited)
+				edited.settings.defaultJoinSeconds = joinSeconds;
 			if (turnaroundEdited)
 				edited.settings.defaultTurnaroundSeconds = turnaroundSeconds;
 			if (transfersEdited)

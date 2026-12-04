@@ -189,7 +189,7 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 	const double distance = saved.RelativePosEoA - head;
 	const bool applicable = obeysAuthority(saved) && (saved.type != AuthorityKind::TrainEnd || (saved.typePart == AuthorityTrainEnd::Tale && saved.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction) || (saved.typePart == AuthorityTrainEnd::Front && saved.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction));
 	bool valid = false;
-	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && applicable)
+	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && applicable && !joinsBehind(saved))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.BSID == saved.BSID && authority.type == saved.type && authority.typePart == saved.typePart
 				&& authority.ReversedDirection == saved.ReversedDirection && obeysAuthority(authority)
@@ -448,8 +448,12 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					if (stationBlockSection[s] < 0 || Stations[s].StepStopped > 0)
 						continue;
 					const Arc& stopArc = run_->infra.routes[indexOfRoute].sequence_of_block_sections[stationBlockSection[s]].arcs_in_signalling_block_section[stationArc[s]];
-					if (head < stopArc.endNode.X * 1000 && stopArc.endNode.X * 1000 - head < kAtPointM) {
-						serviceStopStep(time_seconds, stopArc, head, IsTrainStoppedForEoA);
+					const double stopAt = s == shortCallStop ? stopRouteMetres(s) : stopArc.endNode.X * 1000;
+					if (head < stopAt && stopAt - head < kAtPointM) {
+						if (s == shortCallStop)
+							serviceStopStep(time_seconds, shortCallArc(stopArc), head, IsTrainStoppedForEoA);
+						else
+							serviceStopStep(time_seconds, stopArc, head, IsTrainStoppedForEoA);
 						return;
 					}
 				}
@@ -479,12 +483,17 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			double Speeds[3];
 			Speeds[0] = max_train_speed;
 			Speeds[1] = trackSpeedLimit(As);
-			Speeds[2] = As.signalSpeedLimit;
+			// On its join approach the train passes a zero signal speed limit toward the partner, and from joinCapFromMetres runs
+			// at no more than the approach speed (below).
+			const bool joinApproach = inJoinApproach(instant_spatial_position[time_seconds - 1]);
+			Speeds[2] = As.signalSpeedLimit == 0 && joinApproach ? max_train_speed : As.signalSpeedLimit;
 			V_lim = Speeds[0];
 			for (int k = 0; k < 3; k++) {
 				if (Speeds[k] <= V_lim)
 					V_lim = Speeds[k];
 			}
+			if (joinApproach && instant_spatial_position[time_seconds - 1] >= joinCapFromMetres)
+				V_lim = std::min(V_lim, kJoinApproachSpeedMs);
 			// A broken-down train may not run on: its speed limit is 0.
 			V_lim = brokenDown ? 0.0 : effectiveIncidentSpeedLimit(V_lim, time_seconds);
 			// A speed restriction holds from the head entering the first restricted section until the tail leaves the last.
@@ -869,10 +878,17 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim) {
 	// A replacement authority's approved stationary step also constrains node handling.
 	const bool authorityHold = IsTrainStoppedForEoA || (mustBrake && BrakingForEoA && instant_train_speed[time_seconds] == 0 && instant_spatial_position[time_seconds] == head);
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
+	// On its join approach the fixed-block section beyond holds only the partner, which the train closes up to.
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
+
+	// Calling short of the node of a stop (shortCallStop), at the place where the train stands, until it leaves there
+	const double shortCall = shortCallStop >= 0 && StationDepartures[shortCallStop] < 0 ? stopRouteMetres(shortCallStop) : -1.0;
+	if (shortCall >= instant_spatial_position[time_seconds - 1] && shortCall - instant_spatial_position[time_seconds - 1] < kAtPointM) {
+		serviceStopStep(time_seconds, shortCallArc(As), head, authorityHold);
+	}
 
 	// Stopping at a station for an estabilished dwell time
-	if (((As.endNode.X * 1000 - instant_spatial_position[time_seconds - 1]) < kAtPointM) && stopAtEndOfAs) {
+	else if (((As.endNode.X * 1000 - instant_spatial_position[time_seconds - 1]) < kAtPointM) && stopAtEndOfAs) {
 		serviceStopStep(time_seconds, As, head, authorityHold);
 	}
 
@@ -905,7 +921,8 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		setStepBranch(TrajectoryBranch::AtSignal);
 
 		// also a signal can coincide with an ETCS3 EoA, that is why a train must stop at the signal also if this not red but and ETCS 3 EoA exists
-		if ((Bs.state == SignalState::Red) || (authorityHold == 1) || closedBorder) {
+		// On its join approach a red signal toward the partner does not hold the train.
+		if ((Bs.state == SignalState::Red && !inJoinApproach(As.endNode.X * 1000)) || (authorityHold == 1) || closedBorder) {
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 			instant_train_speed[time_seconds] = 0;
 		} else {
@@ -984,13 +1001,16 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	}
 
 
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
+	// The rear part of a split does not leave its first stop while the part ahead stands in its way.
+	const bool behindPartAhead = s >= 0 && s == runStartStop && partInTheWay(time_seconds) >= 0;
+
 	// Check if in this Station the train has also to respect a given OL Order
 	if (As.endNode.respectOrder == 1) {
 		bool Condition_To_Stop_Train = isAspectRestrictive(Bs);
 		// The train can leave the station only if it has satisfied the min dwell time and the signal aspect is non restrictive and there is not condition to stop the train becasue of an ETCS 3 EoA
 		if ((Condition_To_Stop_Train == 0) && ((time_seconds - stop) > stoptime) && (time_seconds > dep_time) && (authorityHold == 0) && !closedBorder
-			&& connectionHold < 0) {
+			&& connectionHold < 0 && !behindPartAhead) {
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;
 			recordCurrentServiceStopDeparture(time_seconds);
@@ -1011,7 +1031,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 			&& Bs.state == SignalState::Red;
 		// A connection hold keeps the train here as well (holdConnections).
 		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || closedBorder
-			|| connectionHold >= 0) {
+			|| connectionHold >= 0 || behindPartAhead) {
 			instant_train_speed[time_seconds] = 0;
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 		} else {
@@ -1051,8 +1071,68 @@ double Train::earliestDepartureAt(int s) const {
 double Train::runEndRouteMetres() const {
 	if (runEndStop < 0 || runEndStop >= numStations || stationBlockSection[runEndStop] < 0 || stationArc[runEndStop] < 0)
 		return std::numeric_limits<double>::infinity();
-	const Section& section = run_->infra.routes[indexOfRoute].sequence_of_block_sections[stationBlockSection[runEndStop]];
-	return section.arcs_in_signalling_block_section[stationArc[runEndStop]].endNode.X * 1000;
+	return stopRouteMetres(runEndStop);
+}
+
+Arc Train::shortCallArc(const Arc& arc) const {
+	Arc stopArc = arc;
+	stopArc.endNode.X = stopRouteMetres(shortCallStop) / 1000;
+	stopArc.endNode.stationName = Stations[static_cast<std::size_t>(shortCallStop)].stationName;
+	stopArc.endNode.respectOrder = false;
+	return stopArc;
+}
+
+int Train::partInTheWay(int step) const {
+	if (step <= 0)
+		return -1;
+	const auto previous = static_cast<std::size_t>(step - 1);
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+	const double head = instant_spatial_position[previous];
+	const auto first = route.sequence_of_block_sections.begin();
+	const auto last = first + route.N_Block_Sections;
+	const auto section = std::find_if(first, last, [head](const Section& candidate) {
+		return head >= candidate.start_node.X * 1000 && head < candidate.end_node.X * 1000;
+	});
+	if (section == last)
+		return -1;
+	// Every part ahead counts, so that a rear part stays behind the parts ahead of one that left the network at the stop.
+	for (int index = partAhead; index >= 0; index = run_->trains[static_cast<std::size_t>(index)].partAhead) {
+		const Train& ahead = run_->trains[static_cast<std::size_t>(index)];
+		if (!ahead.CanEnter || ahead.OutOfSimulation || previous >= ahead.instant_spatial_position.size())
+			continue;
+		const double aheadHead = ahead.instant_spatial_position[previous];
+		if (!isMovingBlockLevel(section->SignallingLevel)) {
+			const std::vector<std::string> under =
+				routeSectionsUnder(run_->infra.routes[static_cast<std::size_t>(ahead.indexOfRoute)], aheadHead, ahead.train_length);
+			if (std::find(under.begin(), under.end(), section->ID) != under.end())
+				return index;
+			continue;
+		}
+		// Both started at the node of the same stop, from where the tail of the part ahead is measured on this route.
+		const double aheadTail = stopNodeMetres(runStartStop) + aheadHead - ahead.stopNodeMetres(ahead.runStartStop) - ahead.train_length;
+		if (aheadTail - head <= run_->settings.endOfAuthorityMarginM)
+			return index;
+	}
+	return -1;
+}
+
+bool Train::joinsOnto(int other) const {
+	if (!joinApproachClear)
+		return false;
+	// A train that stands for the join keeps its own partner, so the chain ends at the train that stood first. The count only guards
+	// against a cycle.
+	std::size_t count = 0;
+	for (int index = joinPartner; index >= 0 && count < run_->trains.size(); index = run_->trains[static_cast<std::size_t>(index)].joinPartner, ++count)
+		if (index == other)
+			return true;
+	return false;
+}
+
+bool Train::isPartAhead(int other) const {
+	for (int index = partAhead; index >= 0; index = run_->trains[static_cast<std::size_t>(index)].partAhead)
+		if (index == other)
+			return true;
+	return false;
 }
 
 int Train::serviceStopOf(const std::string& name) const {

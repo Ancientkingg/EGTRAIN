@@ -18,7 +18,9 @@
 /// Checks in every step of a run that
 /// - no two trains overlap on a section;
 /// - on sections at levels 3 and 4 no train's head is closer to the tail of the train ahead in its direction than the minimum
-///   safety margin, the end of authority that the train ahead reports, less the 2 mm before it where a braking curve ends;
+///   safety margin, the end of authority that the train ahead reports, less the 2 mm before it where a braking curve ends. A rear
+///   part of a split that has not left its first stop, behind the part ahead of it, and a train on its clear join approach behind
+///   its partner are the exceptions;
 /// - a train in following mode follows a train that was in the network at the start of the step and runs ahead of it on its route,
 ///   on a section of its route or on one that overlaps it, and its head is on a section at level 4. Both hold at the end of the step,
 ///   or held at the end of the step before: the run sees positions with a delay of one step. When the train couples, the leader runs
@@ -152,6 +154,13 @@ private:
 	/// same direction whose tail is on the route of the follower at or after the section of its head.
 	void checkMargin(const SimulationRun& run, const Placement& follower, const Placement& ahead, int step) {
 		if (follower.route->reversed_direction != ahead.route->reversed_direction)
+			return;
+		// A rear part of a split stands right behind the parts ahead of it until it leaves its first stop (Train::isPartAhead), and a
+		// train on its join approach closes up to its partner (Train::joinPartner): the two make one train.
+		const Train& train = *follower.train;
+		const int aheadIndex = static_cast<int>(ahead.train - run.trains.data());
+		if ((train.isPartAhead(aheadIndex) && train.StationDepartures[train.runStartStop] < 0)
+			|| train.joinsOnto(aheadIndex))
 			return;
 		const double tail = ahead.head - ahead.train->train_length;
 		const int ownTail = sectionAt(*ahead.route, tail);

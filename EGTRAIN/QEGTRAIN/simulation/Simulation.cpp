@@ -308,6 +308,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	applyDueMeasures(run, t);
 	applyBreakdownRunEnds(run, t);
 	applyRollingStockHandovers(run, t);
+	updateJoinApproaches(run, t);
 
 	{
 		QEGTRAIN_PROFILE_SCOPE("worker/playback_step/compute/passenger_entry_platform_refresh", "worker",

@@ -181,6 +181,10 @@ A case is a scenario, a set of services and a level. The case table is in
 | `turnaround-late-level-0` | the same trains with `TA` limited to 60 km/h, so that it arrives at 558 s, 218 s late; `TB` is ready at 978 s and leaves 178 s late, the delay less the slack of 40 s |
 | `turnaround-occurrences-level-0` | `TA` and `TB` repeat every 1100 s, twice, and the connection names occurrence 2 only; `TA-1` leaves the network at B and `TB-1` enters there on its own at 770 s, while `TA-2` hands over to `TB-2`, which leaves on time at 1900 s |
 | `turnaround-shared-level-0`, `-4` | the turn moves to station `T` at 9 km, in the middle of `4-B0`: `TA` runs on `route0` and ends its run at `T`, and `TB` starts there, so both stand on `4-B0`; `TA` arrives at 358 s and hands over at 390 s, and `4-B0` stays occupied on both routes from 308 s until `TB` has left it at 856 s; at level 4 the authorities of `TA` do not keep `TB` out |
+| `split-level-0`, `-4` | `SA` (A to B on `routeAB` with two units, arriving at 390 s) splits at B into `SB` (front unit, B to C, leaving at 700 s) and `SC` (rear unit, planned at 705 s), with two connections with parts; both enter at 422 s, `SC` 70 m behind `SB`, and `SC` leaves only once `SB` has cleared it: at 712 s at level 0, when the tail of `SB` has left `3-B0`, and at 711 s at level 4, when it is more than the safety margin ahead |
+| `split-late-level-0`, `-4` | the same with a breakdown of `SA` from 200 s to 500 s on the way to B, so that both parts leave late by what their slack does not take up |
+| `join-level-0`, `-4` | `JB` (A to B, arriving at 391 s) waits at B; `JC` (A to B, leaving A at 420 s) closes up behind it and calls 2 m behind its tail, at no more than 20 km/h from the start of `3-B0` at level 0 and from the safety margin before its stand at level 4; once `JC` has dwelt, `JD` (both units, B to C) is formed and leaves on time at 1500 s |
+| `join-late-level-0`, `-4` | the same with a breakdown of `JC` from 500 s to 1100 s, so that `JD` leaves the join time after the arrival of `JC`, late |
 | `short-turn-level-0`, `-4` | `TA`, a copy of `F1` from A over B to C, turns at B, its stop in the middle, to continue as `TB`, a copy of `R1` 900 s later, with a turnaround of 120 s (measure `short-turn-b` at 100 s); `TA` does not reach C, `TB` does not call at C, enters only by taking over the train at B, where it has a departure but no arrival, leaves no earlier than 120 s after the arrival and runs to A; at level 4 the authorities of `TA` do not keep `TB` out |
 | `short-turn-entered-level-0` | `TA` runs 1200 s later, so `TB` has entered when the measure takes effect at 1300 s: the short turn is refused with `scene.measure.short_turn.return_entered` and both trains run as timetabled |
 | `short-turn-breakdown-level-0` | `TA` calls at P before B, and a breakdown from 150 s ends its run at P after the measure: the handover is dissolved and `TB` enters at B on its own |
@@ -386,7 +390,11 @@ one fact: some key words, then `name=value` fields.
   state, the step of the handover, the arrival of the arriving train, the time
   at which the train is ready to leave, the departure of the leaving train as
   the timetable results give it (`firstDepartureSeconds`), and the delay passed on (`SimulationRun::handovers`). The `turnaround-*` and `short-turn-*`
-  cases have them.
+  cases have them, and the `split-*` and `join-*` cases one line for each part
+  of a split, and the arriving trains of a join joined by `+`.
+- `short_call <train>`: the stop where a train calls short of the stop node, the
+  route position where it stands, and the train that it stands behind; the
+  `split-*` and `join-*` cases have them.
 - `signed_stats`: the same rows of `TrainTrajectories/Pos&Neg_Stats_Stations.txt`,
   where early arrivals are negative delays.
 - `delay_summary <arrival|departure> <station|network>` and `delay_input <train>`:
@@ -395,7 +403,7 @@ one fact: some key words, then `name=value` fields.
   is later only when it is strictly later). A row counts its calls by status
   and by early, on time and late, and gives sum, mean, minimum and maximum over
   the calls that have a delay; `n/a` means no call has one, never 0. Only the
-  cases `entrance-delay-f2-level-0`, `breakdown-f1-level-0`, `turnaround-*` and `short-turn-*`
+  cases `entrance-delay-f2-level-0`, `breakdown-f1-level-0`, `turnaround-*`, `short-turn-*`, `split-*` and `join-*`
   have them. A
   `delay-pair-<incident case>.txt` file comes from `test_characterization
   --pair <baseline case> <incident case>`, which runs both cases in one process.
@@ -497,9 +505,14 @@ following mode or unintentional decoupling at any step, and every coupling
 notice list must stay empty. With both services selected, `F2` must follow `F1`
 at some step and the run must contain a **Virtually coupled** notice. These
 checks apply to level 4, the 3-to-4 override and the level 3/4 border.
-At levels 3 and 4 every step of a case without a known wrong result also
-passes the checks of `VirtualCouplingInvariants`, described in
-[virtual coupling](../architecture/virtual-coupling.md#invariants).
+At levels 3 and 4, and in the `split-*` and `join-*` cases at every level,
+every step of a case without a known wrong result also passes the checks of
+`VirtualCouplingInvariants`, described in
+[virtual coupling](../architecture/virtual-coupling.md#invariants). The checker
+lets a rear part of a split stand behind the parts ahead of it until it leaves
+its first stop, and a train on a clear join approach come closer to its partner
+than the safety margin; the separation check lets these trains stand right
+behind each other, but never overlap.
 In `vc-service-dwell-level-4`, `vc-end-at-b-level-4` and
 `vc-breakdown-end-at-b-level-4` `F2` couples to `F1` before B, is never coupled to `F1` while `F1` dwells at a stop or
 after it has left the network, and both trains reach their last stops. In an

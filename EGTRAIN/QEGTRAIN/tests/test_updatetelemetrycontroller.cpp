@@ -162,6 +162,9 @@ void TestUpdateTelemetryController::mapsDiagnosticErrors() {
 			 "scene.passengers.results", "scene.measure.short_turn.station", "scene.measure.short_turn.platform",
 			 "scene.measure.short_turn.turn"})
 		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
+	for (const char* const code : {"scene.connection.part", "scene.connection.shape", "scene.connection.join_order",
+			 "scene.connection.split_order", "scene.split.invalid", "scene.join.invalid"})
+		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
 	QVERIFY2(error({errorWithCode("scene.bundle.file.read")}) == telemetry::Error::IoFailure,
 		"a file that cannot be read is an input failure");
 	QVERIFY2(error({errorWithCode("scene.bundle.temp"), errorWithCode("scene.json.parse")}) == telemetry::Error::InvalidInput,

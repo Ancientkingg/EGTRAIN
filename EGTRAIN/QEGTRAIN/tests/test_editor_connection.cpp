@@ -2,6 +2,7 @@
 #include "editors/ServicePanel.h"
 #include "scene/SceneHistory.h"
 #include "support/FakePrompts.h"
+#include "support/EditHistory.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -92,6 +93,12 @@ private slots:
 	void showsNothingWithoutScene();
 	void listsAndShowsConnections();
 	void editsFieldsAsOneUndoableEditEach();
+	/// The optional part is one Undo step, and zero removes the key.
+	void editsPartsWithUndo();
+	/// Covers splits and joins with their separate defaults and a shared maximum override.
+	void showsSplitAndJoinSummaries_data();
+	/// Shows front-first component summaries in both editor panels.
+	void showsSplitAndJoinSummaries();
 	void addsAndDeletes();
 	void followsServiceRenameAndRefusesDelete();
 	void ignoresActionsWhileRunUsesScene();
@@ -104,11 +111,13 @@ void TestServiceConnectionPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.deleteButton()->isEnabled());
 	QVERIFY(!panel.fromServiceCombo()->isEnabled());
 	QVERIFY(!panel.turnaroundEdit()->isEnabled());
+	QVERIFY(!panel.partEdit()->isEnabled());
 	SceneDocument document;
 	panel.setDocument(&document);
 	panel.addConnection();
 	panel.deleteConnection();
 	panel.commitTurnaround();
+	panel.commitPart();
 	panel.commitPendingEditors();
 	QCOMPARE(document.revision(), quint64(0));
 }
@@ -126,6 +135,8 @@ void TestServiceConnectionPanel::listsAndShowsConnections() {
 	QVERIFY(!f.panel.turnaroundEdit()->isEnabled());
 	QCOMPARE(f.panel.occurrencesEdit()->text(), "");
 	QCOMPARE(f.panel.offsetEdit()->value(), 0);
+	QCOMPARE(f.panel.partEdit()->value(), 0);
+	QCOMPARE(f.panel.partEdit()->text(), "None");
 	QVERIFY(f.panel.emptyStateLabel()->isHidden());
 	// The default of the case settings, edited elsewhere, shows at once.
 	f.document.edit(SceneDocument::CaseSettings, "Edit case settings", [](SceneModel& model) { model.settings.defaultTurnaroundSeconds = 300; });
@@ -198,6 +209,79 @@ void TestServiceConnectionPanel::editsFieldsAsOneUndoableEditEach() {
 	QCOMPARE(f.connections()[0].minTurnaroundSeconds, 0);
 }
 
+void TestServiceConnectionPanel::editsPartsWithUndo() {
+	ConnectionFixture f;
+	EditHistory history(f.document, f.selection, f.panel);
+	const quint64 revision = f.document.revision();
+	f.panel.partEdit()->setValue(2);
+	f.panel.commitPart();
+	QVERIFY(f.connections()[0].hasPart);
+	QCOMPARE(f.connections()[0].part, 2);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Change connection part");
+	QVERIFY(history.undo());
+	QVERIFY(!f.connections()[0].hasPart);
+	QCOMPARE(f.panel.partEdit()->value(), 0);
+	QVERIFY(history.redo());
+	QCOMPARE(f.panel.partEdit()->value(), 2);
+	f.panel.partEdit()->setValue(0);
+	f.panel.commitPart();
+	QVERIFY(!f.connections()[0].hasPart);
+	QCOMPARE(f.connections()[0].part, 0);
+	QVERIFY(history.undo());
+	QVERIFY(f.connections()[0].hasPart);
+	QCOMPARE(f.panel.partEdit()->value(), 2);
+	f.document.edit(SceneDocument::Services, "Set invalid part", [](SceneModel& model) {
+		model.rollingStockConnections[0].part = -1;
+	});
+	QCOMPARE(f.panel.partEdit()->value(), 0);
+	f.panel.commitPart();
+	QVERIFY(!f.connections()[0].hasPart);
+}
+
+void TestServiceConnectionPanel::showsSplitAndJoinSummaries_data() {
+	QTest::addColumn<bool>("join");
+	QTest::newRow("split") << false;
+	QTest::newRow("join") << true;
+}
+
+void TestServiceConnectionPanel::showsSplitAndJoinSummaries() {
+	QFETCH(bool, join);
+	ConnectionFixture f;
+	SceneModel scene = connectionScene();
+	scene.services[1].stops = {stop(join ? "C" : "B"), stop(join ? "B" : "C")};
+	scene.services[2].stops = {stop("B"), stop("A")};
+	scene.rollingStockConnections = {{"part-2", "up", join ? "late" : "down", "B"}, {"part-1", join ? "down" : "up", "late", "B"}};
+	scene.rollingStockConnections[0].hasPart = true;
+	scene.rollingStockConnections[0].part = 2;
+	scene.rollingStockConnections[1].hasPart = true;
+	scene.rollingStockConnections[1].part = 1;
+	f.document.replace(scene, false);
+	const int seconds = join ? kDefaultJoinSeconds : kDefaultSplitSeconds;
+	QCOMPARE(f.panel.partEdit()->value(), 2);
+	QCOMPARE(f.panel.turnaroundEdit()->value(), seconds);
+	f.document.edit(SceneDocument::Services, "Override part time", [](SceneModel& edited) {
+		edited.rollingStockConnections[1].hasMinTurnaround = true;
+		edited.rollingStockConnections[1].minTurnaroundSeconds = 480;
+	});
+	QCOMPARE(items(f.panel.listWidget()), join ? QStringList({"part-2: up joins as late at B, 480 s (part 2)", "part-1: down joins as late at B, 480 s (part 1)"}) : QStringList({"part-2: up splits into down at B, 480 s (part 2)", "part-1: up splits into late at B, 480 s (part 1)"}));
+	// The editable time belongs to this connection; the summary gives the component maximum.
+	QCOMPARE(f.panel.turnaroundEdit()->value(), seconds);
+	f.panel.ownTurnaroundCheck()->setChecked(true);
+	QCOMPARE(f.connections()[0].minTurnaroundSeconds, seconds);
+	f.services.listWidget()->setCurrentRow(0);
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joins with down as late at B (480 s)") : QStringLiteral("Splits into late, down at B (480 s)"));
+	f.services.listWidget()->setCurrentRow(2);
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joined from down, up at B (480 s)") : QStringLiteral("Split from up at B (480 s)"));
+	f.document.edit(SceneDocument::CaseSettings, "Change split and join defaults", [](SceneModel& edited) {
+		edited.settings.defaultSplitSeconds = 600;
+		edited.settings.defaultJoinSeconds = 660;
+	});
+	f.panel.ownTurnaroundCheck()->setChecked(false);
+	QCOMPARE(f.panel.turnaroundEdit()->value(), join ? 660 : 600);
+	QVERIFY(f.panel.listWidget()->item(0)->text().contains(join ? "660 s" : "600 s"));
+}
+
 void TestServiceConnectionPanel::addsAndDeletes() {
 	ConnectionFixture f;
 	f.panel.addConnection();
@@ -243,8 +327,11 @@ void TestServiceConnectionPanel::ignoresActionsWhileRunUsesScene() {
 	QVERIFY(!f.panel.deleteButton()->isEnabled());
 	QVERIFY(!f.panel.fromServiceCombo()->isEnabled());
 	QVERIFY(!f.panel.occurrencesEdit()->isEnabled());
+	QVERIFY(!f.panel.partEdit()->isEnabled());
 	f.panel.commitFromService(2);
 	f.panel.commitOwnTurnaround(true);
+	f.panel.partEdit()->setValue(2);
+	f.panel.commitPart();
 	f.panel.addConnection();
 	f.panel.deleteConnection();
 	QVERIFY(!f.document.isDirty());

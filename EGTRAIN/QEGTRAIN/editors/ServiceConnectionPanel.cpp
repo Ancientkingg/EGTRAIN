@@ -20,6 +20,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -52,12 +53,50 @@ std::optional<std::vector<int>> parseOccurrences(const QString& text) {
 	return occurrences;
 }
 
-// The row of the list, such as "turn-1: IC 100 continues as IC 101 at B, 420 s" or "turn-2: ... (occurrences 1, 3)".
-QString connectionText(const SceneModel& model, const SceneRollingStockConnection& connection) {
-	QString text = QString("%1: %2 continues as %3 at %4, %5 s")
-					   .arg(QString::fromStdString(connection.id), QString::fromStdString(connection.fromServiceId),
-						   QString::fromStdString(connection.toServiceId), QString::fromStdString(connection.stationId))
-					   .arg(sceneConnectionTurnaroundSeconds(model, connection));
+/// Whether this component contains a link of the connection at index.
+bool containsConnection(const SceneRollingStockComponent& component, const std::vector<SceneRollingStockLink>& links,
+	std::size_t index) {
+	return std::any_of(component.links.begin(), component.links.end(), [&](std::size_t link) { return links[link].connection == index; });
+}
+
+/// The connection's own time or the longest applicable default when its occurrences have different component kinds.
+int connectionMinimumSeconds(const SceneModel& model, const SceneRollingStockConnection& connection) {
+	const auto links = sceneRollingStockLinks(model, model.settings.hasDuration ? model.settings.durationSeconds : 0.0);
+	const auto components = sceneRollingStockComponents(model, links);
+	const auto index = static_cast<std::size_t>(&connection - model.rollingStockConnections.data());
+	int seconds = -1;
+	for (const auto& component : components) {
+		if (containsConnection(component, links, index))
+			seconds = std::max(seconds, sceneConnectionTurnaroundSeconds(model, connection, component.kind));
+	}
+	return seconds >= 0 ? seconds : sceneConnectionTurnaroundSeconds(model, connection);
+}
+
+/// One row per connection, showing each distinct component kind and its shared minimum time.
+QString connectionText(const SceneModel& model, std::size_t index, const std::vector<SceneRollingStockLink>& links,
+	const std::vector<SceneRollingStockComponent>& components) {
+	const auto& connection = model.rollingStockConnections[index];
+	QStringList descriptions;
+	const auto describe = [&](SceneRollingStockComponent::Kind kind, int seconds) {
+		const QString action = kind == SceneRollingStockComponent::Kind::Split ? QStringLiteral("splits into")
+			: kind == SceneRollingStockComponent::Kind::Join				   ? QStringLiteral("joins as")
+																			   : QStringLiteral("continues as");
+		const QString description = QString("%1 %2 %3 at %4, %5 s")
+										.arg(QString::fromStdString(connection.fromServiceId), action, QString::fromStdString(connection.toServiceId),
+											QString::fromStdString(connection.stationId))
+										.arg(seconds);
+		if (!descriptions.contains(description))
+			descriptions << description;
+	};
+	for (const auto& component : components) {
+		if (containsConnection(component, links, index))
+			describe(component.kind, component.seconds);
+	}
+	if (descriptions.isEmpty())
+		describe(SceneRollingStockComponent::Kind::Turnaround, sceneConnectionTurnaroundSeconds(model, connection));
+	QString text = QString::fromStdString(connection.id) + ": " + descriptions.join("; ");
+	if (connection.hasPart)
+		text += QString(" (part %1)").arg(connection.part);
 	if (!connection.occurrences.empty())
 		text += QString(" (occurrences %1)").arg(occurrencesText(connection.occurrences));
 	return text;
@@ -98,16 +137,23 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	m_stationCombo->setObjectName("serviceConnectionStationCombo");
 	m_stationCombo->setToolTip("The last stop of the arriving service and the first stop of the service it continues as");
 	detailLayout->addRow("At station", m_stationCombo);
-	m_ownTurnaroundCheck = new QCheckBox("Own minimum turnaround", this);
+	m_ownTurnaroundCheck = new QCheckBox("Own minimum time", this);
 	m_ownTurnaroundCheck->setObjectName("serviceConnectionOwnTurnaroundCheck");
-	m_ownTurnaroundCheck->setToolTip("Unchecked, the minimum turnaround of the case settings applies");
+	m_ownTurnaroundCheck->setToolTip("Unchecked, the case minimum turnaround, split or join time applies");
 	detailLayout->addRow(QString(), m_ownTurnaroundCheck);
 	m_turnaroundEdit = new QSpinBox(this);
 	m_turnaroundEdit->setObjectName("serviceConnectionTurnaroundSpin");
 	m_turnaroundEdit->setRange(0, kMaxTurnaroundSeconds);
 	m_turnaroundEdit->setKeyboardTracking(false);
 	m_turnaroundEdit->setToolTip("The least time from the arrival of the train to its departure as the next service");
-	detailLayout->addRow("Minimum turnaround (s)", m_turnaroundEdit);
+	detailLayout->addRow("Minimum time (s)", m_turnaroundEdit);
+	m_partEdit = new QSpinBox(this);
+	m_partEdit->setObjectName("serviceConnectionPartSpin");
+	m_partEdit->setRange(0, std::numeric_limits<int>::max());
+	m_partEdit->setSpecialValueText("None");
+	m_partEdit->setKeyboardTracking(false);
+	m_partEdit->setToolTip("Position in a split or join, counted from 1 at the front. 0: no part");
+	detailLayout->addRow("Part", m_partEdit);
 	m_occurrencesEdit = new QLineEdit(this);
 	m_occurrencesEdit->setObjectName("serviceConnectionOccurrencesEdit");
 	m_occurrencesEdit->setPlaceholderText("Every occurrence");
@@ -131,6 +177,7 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	connect(m_ownTurnaroundCheck, &QCheckBox::toggled, this, &ServiceConnectionPanel::commitOwnTurnaround);
 	connect(m_turnaroundEdit, &QAbstractSpinBox::editingFinished, this, &ServiceConnectionPanel::commitTurnaround);
 	connect(m_occurrencesEdit, &QLineEdit::editingFinished, this, &ServiceConnectionPanel::commitOccurrences);
+	connect(m_partEdit, &QAbstractSpinBox::editingFinished, this, &ServiceConnectionPanel::commitPart);
 	connect(m_offsetEdit, &QAbstractSpinBox::editingFinished, this, &ServiceConnectionPanel::commitOffset);
 	ServiceConnectionPanel::refresh();
 }
@@ -186,9 +233,13 @@ void ServiceConnectionPanel::refresh() {
 		const int previousRow = m_listWidget->currentRow();
 		const QSignalBlocker blocker(m_listWidget);
 		m_listWidget->clear();
-		if (hasScene())
-			for (const SceneRollingStockConnection& connection : m_document->model().rollingStockConnections)
-				m_listWidget->addItem(connectionText(m_document->model(), connection));
+		if (hasScene()) {
+			const SceneModel& model = m_document->model();
+			const auto links = sceneRollingStockLinks(model, model.settings.hasDuration ? model.settings.durationSeconds : 0.0);
+			const auto components = sceneRollingStockComponents(model, links);
+			for (std::size_t index = 0; index < model.rollingStockConnections.size(); ++index)
+				m_listWidget->addItem(connectionText(model, index, links, components));
+		}
 		restoreListSelection(m_listWidget, QString(), previousRow);
 		m_listWidget->setEnabled(canEdit());
 	}
@@ -226,7 +277,7 @@ void ServiceConnectionPanel::updateDetail() {
 	}
 	{
 		const QSignalBlocker blocker(m_turnaroundEdit);
-		m_turnaroundEdit->setValue(connection ? sceneConnectionTurnaroundSeconds(m_document->model(), *connection) : 0);
+		m_turnaroundEdit->setValue(connection ? connectionMinimumSeconds(m_document->model(), *connection) : 0);
 		m_turnaroundEdit->setEnabled(enabled && connection->hasMinTurnaround);
 	}
 	{
@@ -234,11 +285,15 @@ void ServiceConnectionPanel::updateDetail() {
 		m_occurrencesEdit->setText(connection ? occurrencesText(connection->occurrences) : QString());
 	}
 	{
+		const QSignalBlocker blocker(m_partEdit);
+		m_partEdit->setValue(connection && connection->hasPart ? connection->part : 0);
+	}
+	{
 		const QSignalBlocker blocker(m_offsetEdit);
 		m_offsetEdit->setValue(connection ? connection->occurrenceOffset : 0);
 	}
 	for (QWidget* field : std::initializer_list<QWidget*>{
-			 m_fromServiceCombo, m_toServiceCombo, m_stationCombo, m_ownTurnaroundCheck, m_occurrencesEdit, m_offsetEdit, m_deleteButton})
+			 m_fromServiceCombo, m_toServiceCombo, m_stationCombo, m_ownTurnaroundCheck, m_partEdit, m_occurrencesEdit, m_offsetEdit, m_deleteButton})
 		field->setEnabled(enabled);
 	QString emptyState;
 	if (canEdit() && !connection)
@@ -320,7 +375,7 @@ void ServiceConnectionPanel::commitOwnTurnaround(bool own) {
 	if (!connection || connection->hasMinTurnaround == own)
 		return;
 	// The own turnaround starts at the default, so that checking the box changes nothing until the time is edited.
-	const int seconds = m_document->model().settings.defaultTurnaroundSeconds;
+	const int seconds = connectionMinimumSeconds(m_document->model(), *connection);
 	editSelected("Change connection turnaround", [own, seconds](SceneRollingStockConnection& edited) {
 		edited.hasMinTurnaround = own;
 		edited.minTurnaroundSeconds = own ? seconds : 0;
@@ -351,6 +406,19 @@ void ServiceConnectionPanel::commitOccurrences() {
 			[&occurrences](SceneRollingStockConnection& edited) { edited.occurrences = *occurrences; });
 }
 
+void ServiceConnectionPanel::commitPart() {
+	const SceneRollingStockConnection* connection = selectedConnection();
+	if (!connection)
+		return;
+	const int part = m_partEdit->value();
+	if (connection->hasPart == (part > 0) && (!connection->hasPart || connection->part == part))
+		return;
+	editSelected("Change connection part", [part](SceneRollingStockConnection& edited) {
+		edited.hasPart = part > 0;
+		edited.part = part;
+	});
+}
+
 void ServiceConnectionPanel::commitOffset() {
 	const SceneRollingStockConnection* connection = selectedConnection();
 	if (!connection)
@@ -369,6 +437,10 @@ void ServiceConnectionPanel::commitPendingEditors() {
 	}
 	if (hasEditorFocus(m_occurrencesEdit))
 		commitOccurrences();
+	if (hasEditorFocus(m_partEdit)) {
+		m_partEdit->interpretText();
+		commitPart();
+	}
 	if (hasEditorFocus(m_offsetEdit)) {
 		m_offsetEdit->interpretText();
 		commitOffset();

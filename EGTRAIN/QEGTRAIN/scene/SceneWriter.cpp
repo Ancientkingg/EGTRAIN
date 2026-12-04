@@ -432,6 +432,8 @@ json encodeServices(const SceneModel& scene) {
 				{"to_service", connection.toServiceId},
 				{"station", connection.stationId},
 			};
+			if (connection.hasPart)
+				value["part"] = connection.part;
 			if (connection.hasMinTurnaround)
 				value["min_turnaround_seconds"] = connection.minTurnaroundSeconds;
 			if (!connection.occurrences.empty())
@@ -788,6 +790,10 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_crowding_weight"] = scene.settings.passengerCrowdingWeight;
 	if (scene.settings.defaultTurnaroundSeconds != kDefaultTurnaroundSeconds)
 		settings["default_turnaround_seconds"] = scene.settings.defaultTurnaroundSeconds;
+	if (scene.settings.defaultSplitSeconds != kDefaultSplitSeconds)
+		settings["default_split_seconds"] = scene.settings.defaultSplitSeconds;
+	if (scene.settings.defaultJoinSeconds != kDefaultJoinSeconds)
+		settings["default_join_seconds"] = scene.settings.defaultJoinSeconds;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)

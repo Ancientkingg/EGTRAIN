@@ -123,6 +123,7 @@ void decodeRollingStockConnections(const SceneFieldReader& reader, const json& r
 		reader.stringField(value, "from_service", path, connection.fromServiceId, true, kUnchosen);
 		reader.stringField(value, "to_service", path, connection.toServiceId, true, kUnchosen);
 		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
+		connection.hasPart = reader.integerField(value, "part", path, connection.part, false);
 		connection.hasMinTurnaround = reader.integerField(value, "min_turnaround_seconds", path, connection.minTurnaroundSeconds, false);
 		if (reader.arraySection(value, "occurrences", path, false)) {
 			for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
@@ -465,6 +466,8 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.numberField(values, "passenger_transfer_penalty_seconds", "simulation_settings", settings.passengerTransferPenaltySeconds, false);
 	reader.numberField(values, "passenger_crowding_weight", "simulation_settings", settings.passengerCrowdingWeight, false);
 	reader.integerField(values, "default_turnaround_seconds", "simulation_settings", settings.defaultTurnaroundSeconds, false);
+	reader.integerField(values, "default_split_seconds", "simulation_settings", settings.defaultSplitSeconds, false);
+	reader.integerField(values, "default_join_seconds", "simulation_settings", settings.defaultJoinSeconds, false);
 	decodeDwellSettings(reader, values, settings);
 	decodeVirtualCouplingSettings(reader, values, settings);
 }

@@ -92,6 +92,8 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
 | `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
+| `default_split_seconds` | integer, 0 to 86400 | 180 s | minimum time for a split whose connections give no override | `scene.split.invalid` |
+| `default_join_seconds` | integer, 0 to 86400 | 300 s | minimum time after the last arrival for a join whose connections give no override | `scene.join.invalid` |
 | `dwell_control` | boolean | `false` | when `true`, dwell control shortens the dwell of a late train and extends the dwell of a train that runs too close behind the train ahead | |
 | `dwell_control_min_s` | number, 0 to 3600 | 20 s | shortest dwell of a shortened stop; a stop never gets less than its planned dwell | `scene.dwell_control.min.invalid` |
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
@@ -580,9 +582,10 @@ key out. Each connection has:
 - `to_service`: required id of the service that the train continues as.
 - `station`: required id of the station where the train turns: the last stop of
   `from_service` and the first stop of `to_service`.
+- `part`: optional integer, counted from 1 at the front. It orders the leaving services of a split or the arriving services of a join. Ordinary 1x1 connections omit it.
 - `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
   from the arrival of the train to its departure as `to_service`. Without it
-  `simulation_settings.default_turnaround_seconds` applies.
+  `simulation_settings.default_turnaround_seconds`, `default_split_seconds` or `default_join_seconds` applies according to the component kind. One split or join uses the longest resolved time of its connections.
 - `occurrences`: optional array of occurrences of `from_service`, counted from 1,
   that continue. Without it every occurrence does.
 - `occurrence_offset`: optional integer, default 0. Occurrence n of
@@ -597,6 +600,14 @@ key out. Each connection has:
   ]
 }
 ```
+
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
+
+At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than the safety margin ahead.
+
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or the safety margin before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+
+A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
 
 The train stands on its platform from its arrival as `from_service` to its
 departure as `to_service`, so the platform sections are never free in between.
@@ -614,17 +625,23 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
 | `scene.connection.station` | error | `station` is not the last stop of `from_service` or not the first stop of `to_service` |
 | `scene.connection.self` | error | `from_service` and `to_service` are the same service with offset 0 |
-| `scene.connection.composition` | error | the two services have different compositions |
+| `scene.connection.composition` | error | a turnaround has different compositions, or the parts in front-first order do not concatenate to the whole train |
 | `scene.connection.turnaround` | error | `min_turnaround_seconds` is outside 0 to 86400 |
 | `scene.occurrence.invalid` | error | an occurrence is not positive, or not an occurrence of its service |
-| `scene.connection.predecessor` | error | a train continues as more than one train |
-| `scene.connection.successor` | error | a train is formed from more than one train |
+| `scene.connection.predecessor` | error | a train is formed from more than one train without explicit parts |
+| `scene.connection.successor` | error | a train continues as more than one train without explicit parts |
+| `scene.connection.part` | error | missing, nonpositive, repeated or nonconsecutive parts, or a part on a turnaround |
+| `scene.connection.shape` | error | one component has several arriving and several leaving trains |
+| `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
+| `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
 | `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
 | `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
-| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop |
-| `scene.native.connection.footprint` | warning when a run starts | the leaving train stands on other sections than the arriving one, and the sections that it does not cover are freed at the handover |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a rear part of a split or of a joined train does not reach far enough back for it to stand there |
+| `scene.native.connection.direction` | error when a run starts | the trains of a split or join do not all run in the same direction |
+| `scene.native.connection.join_track` | error when a run starts | an arriving train of a join does not run over the same track as the others over the length of the joined train before the station, or its route does not reach that far back |
+| `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
 
 Legacy export skips connections with the warning `scene.export.compatibility`.
 
@@ -1187,7 +1204,8 @@ Release 1.2.0 would open such a case, run every train on its own and drop the
 connections when it saves, so it refuses version 3 as a newer case instead. A
 case without connections, without a station minimum dwell and with the fixed safety margin keeps version 1 or 2. `default_turnaround_seconds` is
 part of schema version 1: without connections it changes nothing, and older
-releases skip it.
+releases skip it. `default_split_seconds` and `default_join_seconds` do not
+raise the version either, for the same reason.
 
 A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
 also written as schema version 3, for the same reason: an older release would

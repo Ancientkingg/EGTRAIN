@@ -380,8 +380,61 @@ public:
 	int runStartStop = 0;
 	std::string compositionId; ///< The ID of the scene composition of the service, which a short turn checks.
 	/// Makes the train start at stopIndex: it enters standing just before it (kStopHoldbackM), on the section of that place
-	/// (entrySection), and does not call at the stops before it (runStartStop).
-	void startAtStop(int stopIndex);
+	/// (entrySection), and does not call at the stops before it (runStartStop). With behindMetres above 0 it stands that much
+	/// further back, with a short call there (shortCallStop), as the rear part of a split does; otherwise it has no short call.
+	/// It no longer starts behind another part (partAhead).
+	void startAtStop(int stopIndex, double behindMetres = 0.0);
+	/// The stop at which the train calls short of its stop node, or -1: the rear part of a split at its first stop, and the train
+	/// that closes up to another one in a join at its last stop. It stands there with its head shortCallMetres (plus
+	/// kStopHoldbackM) before the node, and the node itself is no stop of the train (isStopArc).
+	int shortCallStop = -1;
+	/// How far in metres before the stop node of shortCallStop the train calls there; 0 without a short call.
+	double shortCallMetres = 0.0;
+	/// The index in SimulationRun::trains of the part of its split that stands directly ahead of this rear part at its first stop,
+	/// or -1. The train does not leave that stop while the part ahead stands in its way (heldBehindPartAhead).
+	int partAhead = -1;
+	/// The index in SimulationRun::trains of the part ahead of this train (partAhead, its partAhead and so on) that stands in the
+	/// way of this train leaving its first stop in step: at the end of the step before, its tail had not left the section of this
+	/// train's head at a fixed-block level, or was not more than the safety margin of the run (InitialParameters::endOfAuthorityMarginM)
+	/// ahead of the head at levels 3 and 4. A part that is not in the network, such as one cancelled after the split, is passed over
+	/// for the parts ahead of it. -1 when none is in the way, and for a train without a part ahead.
+	int partInTheWay(int step) const;
+	/// True when the train with index other is one of the parts ahead of this train at their split: partAhead, its partAhead and so on.
+	bool isPartAhead(int other) const;
+	/// True when the train with index other is one that this train joins on a clear join approach: joinPartner, the partner of that
+	/// one and so on, the trains that stand for the join ahead of it.
+	bool joinsOnto(int other) const;
+	/// The index in SimulationRun::trains of the train of the same pending join that this train closes up to at its last stop: the
+	/// rearmost one that stands there (updateJoinApproaches); -1 for none. It moves to a train that comes to stand behind it until this
+	/// train is committed to its approach (joinApproachLatched), and then stays set.
+	int joinPartner = -1;
+	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail. It is the short
+	/// call of this train at its last stop.
+	double joinStandMetres = 0.0;
+	/// The route position (m) from which this train runs at no more than kJoinApproachSpeedMs toward joinPartner: the start of
+	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
+	/// and 4.
+	double joinCapFromMetres = 0.0;
+	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way, and
+	/// nothing but the partner closes it.
+	bool joinApproachClear = false;
+	/// True once this train could no longer stop before joinCapFromMetres while its approach was clear: it then stays clear while
+	/// joinPartner is in the network, so that the train does not lose it when it can no longer stop for a zero aspect.
+	bool joinApproachLatched = false;
+	/// True when the join approach of this train is clear and routeMetres is not beyond the tail of joinPartner, so that a zero
+	/// aspect there does not stop it.
+	bool inJoinApproach(double routeMetres) const;
+	/// True when authority belongs to joinPartner while the join approach of this train is clear: the train closes up to the
+	/// partner, so the authority does not hold it.
+	bool joinsBehind(const MovementAuthority& authority) const;
+	/// The route position (m) of the place where the head of the train stops at stop s: the node of the stop, or shortCallMetres
+	/// before it at shortCallStop. -1 for a stop that is not on the route.
+	double stopRouteMetres(int s) const;
+	/// The route position (m) of the node of stop s: stopRouteMetres without the short call. -1 for a stop that is not on the route.
+	double stopNodeMetres(int s) const;
+	/// A copy of arc that ends at the short call of shortCallStop instead (stopRouteMetres), as a stop without a train order, for
+	/// serviceStopStep.
+	Arc shortCallArc(const Arc& arc) const;
 	/// The step before which the train does not leave the network at runEndStop, even once it has dwelt there: the end of a
 	/// breakdown that ends its run there (applyBreakdownRunEnds), or infinity for one without an end. 0 for a train whose run only a
 	/// measure ends, which leaves once it has dwelt. Above 0 the passengers on board alight when the train arrives at runEndStop.
@@ -397,6 +450,8 @@ public:
 	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
 	/// train that is not formed from another one or whose handover was dissolved.
 	std::string formedFrom;
+	/// The trainDescription of each train in formedFrom, from the front, set and cleared with it.
+	std::vector<std::string> formedFromTrains;
 	/// The earliest time in seconds of the run at which the train may leave its first stop (runStartStop): the arrival of the train it
 	/// is formed from plus the turnaround, set by the handover; -1 when nothing but the timetable holds it (earliestDepartureAt).
 	double departureNotBefore = -1.0;
@@ -540,12 +595,12 @@ public:
 	void cacheStationPositions();
 	/// True when the end node of arc arc of route section section is a stop of this train (stationBlockSection and stationArc).
 	/// The route is shared by the trains that run on it, so a stop is a property of the train and not of the route. False when
-	/// section or arc is -1, the index of a stop that is not the end of an arc of the route.
+	/// section or arc is -1, the index of a stop that is not the end of an arc of the route, and for the node of shortCallStop.
 	bool isStopArc(int section, int arc) const {
 		if (section < 0 || arc < 0)
 			return false;
 		for (int s = 0; s < numStations; s++)
-			if (stationBlockSection[s] == section && stationArc[s] == arc)
+			if (s != shortCallStop && stationBlockSection[s] == section && stationArc[s] == arc)
 				return true;
 		return false;
 	}
@@ -613,8 +668,9 @@ public:
 	/// train takes over from (takesOverFrom) do not count.
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
 
-	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: other leaves the
-	/// network in the step in which this train enters, so the entry checks do not look at it.
+	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: a predecessor,
+	/// which leaves the network in the step in which this train enters, or another successor of a split, which enters with it right
+	/// ahead of or behind it. The entry checks do not look at it.
 	bool takesOverFrom(const Train& other) const;
 
 	/// Lets the waiting train enter its route BS in step i (s): CanEnter becomes true once i >= departure_time and the section where

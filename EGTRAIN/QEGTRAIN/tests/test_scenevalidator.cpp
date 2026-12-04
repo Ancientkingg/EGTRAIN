@@ -646,6 +646,14 @@ struct ConnectionFailure {
 };
 
 static const ConnectionFailure kConnectionFailures[] = {
+	{"nonpositive part without links", [](SceneModel& scene) { scene.rollingStockConnections[0].hasPart = true; scene.rollingStockConnections[0].occurrences = {0}; }, "scene.connection.part", "rolling_stock_connections[0].part"},
+
+	{"part on turnaround", [](SceneModel& scene) { scene.rollingStockConnections[0].hasPart = true; scene.rollingStockConnections[0].part = 1; }, "scene.connection.part", "rolling_stock_connections[0].part"},
+	{"negative split time", [](SceneModel& scene) { scene.settings.defaultSplitSeconds = -1; }, "scene.split.invalid", "simulation_settings.default_split_seconds"},
+	{"split time above a day", [](SceneModel& scene) { scene.settings.defaultSplitSeconds = 86401; }, "scene.split.invalid", "simulation_settings.default_split_seconds"},
+	{"negative join time", [](SceneModel& scene) { scene.settings.defaultJoinSeconds = -1; }, "scene.join.invalid", "simulation_settings.default_join_seconds"},
+	{"join time above a day", [](SceneModel& scene) { scene.settings.defaultJoinSeconds = 86401; }, "scene.join.invalid", "simulation_settings.default_join_seconds"},
+
 	{"duplicate id", [](SceneModel& scene) { scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]); }, "scene.id.duplicate",
 		"rolling_stock_connections[1].id"},
 	{"unknown arriving service", [](SceneModel& scene) { scene.rollingStockConnections[0].fromServiceId = "service-x"; }, "scene.ref.unresolved",
@@ -694,6 +702,12 @@ class TestSceneValidator : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// Provides split/join error mutations with their diagnostic paths.
+	void splitJoinErrors_data();
+	/// Rejects invalid parts, shapes, compositions and branching cycles.
+	void splitJoinErrors();
+	/// Checks ordered composition concatenation, identical units, warnings and shared times.
+	void splitJoinCompositionsAndOrder();
 	void completeSceneValidates();
 	void measuresValidate();
 	void shortTurnsValidate();
@@ -903,6 +917,132 @@ private slots:
 	void validatesTrackClosure();
 	void validatesSpeedRestriction();
 };
+
+/// A split with distinct units, or its mirror join, at station-2.
+static SceneModel splitJoinScene(bool join) {
+	SceneModel scene = connectedScene();
+	SceneTrainUnit second = scene.trainUnits[0];
+	second.id = "unit-2";
+	scene.trainUnits.push_back(second);
+	scene.compositions.push_back({"rear", {"unit-2"}});
+	scene.compositions.push_back({"whole", {"unit-1", "unit-2"}});
+	SceneService rear = scene.services[join ? 0 : 1];
+	rear.id = "service-3";
+	rear.composition = "rear";
+	scene.services.push_back(rear);
+	scene.services[join ? 1 : 0].composition = "whole";
+	scene.rollingStockConnections.push_back({"part-2", join ? "service-3" : "service-1", join ? "service-2" : "service-3", "station-2"});
+	for (std::size_t index = 0; index < scene.rollingStockConnections.size(); ++index) {
+		auto& connection = scene.rollingStockConnections[index];
+		connection.hasPart = true;
+		connection.part = static_cast<int>(index + 1);
+	}
+	return scene;
+}
+
+/// Component errors identify the connection field that needs repair.
+static const ConnectionFailure kPartFailures[] = {
+	{"same leaving train twice", [](SceneModel& scene) {
+		 scene.compositions.back().units = {"unit-1", "unit-1", "unit-2"};
+		 scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]);
+		 scene.rollingStockConnections.back().id = "duplicate";
+		 scene.rollingStockConnections.back().part = 2;
+		 scene.rollingStockConnections[1].part = 3;
+	 },
+		"scene.connection.part", "rolling_stock_connections[1].part"},
+
+	{"missing part", [](SceneModel& scene) { scene.rollingStockConnections[1].hasPart = false; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"zero part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 0; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"negative part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = -1; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"duplicate part", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 1; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"gap in parts", [](SceneModel& scene) { scene.rollingStockConnections[1].part = 3; }, "scene.connection.part", "rolling_stock_connections[1].part"},
+	{"many to many", [](SceneModel& scene) { scene.rollingStockConnections.push_back({"extra", "service-3", "service-2", "station-2"}); }, "scene.connection.shape", "rolling_stock_connections"},
+	{"wrong rear units", [](SceneModel& scene) { scene.services[2].composition = scene.services[1].composition; }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"reversed part order", [](SceneModel& scene) { scene.rollingStockConnections[0].part = 2; scene.rollingStockConnections[1].part = 1; }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"missing units", [](SceneModel& scene) { scene.compositions.back().units.push_back("unit-1"); }, "scene.connection.composition", "rolling_stock_connections[1].to_service"},
+	{"cycle through split", [](SceneModel& scene) { scene.rollingStockConnections.push_back({"back", "service-2", "service-1", "station-1"}); }, "scene.connection.cycle", "rolling_stock_connections"},
+};
+
+void TestSceneValidator::splitJoinErrors_data() {
+	QTest::addColumn<int>("index");
+	for (int index = 0; index < static_cast<int>(std::size(kPartFailures)); ++index)
+		QTest::newRow(kPartFailures[index].name) << index;
+}
+
+void TestSceneValidator::splitJoinErrors() {
+	QFETCH(int, index);
+	SceneModel scene = splitJoinScene(false);
+	const auto& failure = kPartFailures[index];
+	failure.change(scene);
+	QVERIFY2(hasCodeAndPath(validateScene(scene), failure.code, failure.path), failure.name);
+}
+
+void TestSceneValidator::splitJoinCompositionsAndOrder() {
+	SceneModel mixed = splitJoinScene(false);
+	for (auto& service : mixed.services) {
+		service.hasRepeat = true;
+		service.hasRepeatCount = true;
+		service.repeatCount = 2;
+		service.headwaySeconds = 1000;
+	}
+	mixed.rollingStockConnections[1].occurrences = {2};
+	QVERIFY(hasCodeAndPath(validateScene(mixed), "scene.connection.composition", "rolling_stock_connections[0].to_service"));
+
+	for (const bool join : {false, true}) {
+		SceneModel scene = splitJoinScene(join);
+		QVERIFY2(validateRunnableScene(scene).empty(), "front-first parts concatenate to the whole train");
+		// Identical units still need explicit part positions and remain valid.
+		scene.compositions.back().units = {"unit-1", "unit-1"};
+		scene.services[2].composition = scene.services[join ? 0 : 1].composition;
+		QVERIFY2(validateRunnableScene(scene).empty(), "[U, U] splits into [U] and [U], and joins back");
+		scene.services[2].composition = "rear";
+		const auto wrong = validateScene(scene);
+		QVERIFY(hasCodeAndPath(wrong, "scene.connection.composition", join ? "rolling_stock_connections[1].from_service" : "rolling_stock_connections[1].to_service"));
+		scene = splitJoinScene(join);
+		if (join) {
+			scene.services[2].stops.back().plannedArrivalSeconds = scene.services[0].stops.back().plannedArrivalSeconds - 1;
+		} else {
+			scene.services[2].stops.front().plannedDepartureSeconds = scene.services[1].stops.front().plannedDepartureSeconds - 1;
+		}
+		const auto diagnostics = validateScene(scene);
+		const char* const code = join ? "scene.connection.join_order" : "scene.connection.split_order";
+		QVERIFY(hasCodeAndSeverity(diagnostics, code, SceneSeverity::Warning));
+		const auto* orderWarning = findCode(diagnostics, code);
+		if (orderWarning == nullptr)
+			QFAIL("The planned order warning is missing");
+		QCOMPARE(orderWarning->path, std::string("rolling_stock_connections[1].part"));
+		QVERIFY(!hasErrors(diagnostics));
+		scene = splitJoinScene(join);
+		scene.rollingStockConnections[1].hasMinTurnaround = true;
+		scene.rollingStockConnections[1].minTurnaroundSeconds = 700;
+		const auto shortDiagnostics = validateScene(scene);
+		const auto* shortWarning = findCode(shortDiagnostics, "scene.connection.turnaround.short");
+		if (shortWarning == nullptr)
+			QFAIL("The shared component time must warn on the first connection too");
+		QCOMPARE(shortWarning->path, std::string("rolling_stock_connections[0].min_turnaround_seconds"));
+		if (join) {
+			scene.services[2].stops.back().stationId = "station-1";
+			QVERIFY(hasCodeAndPath(validateScene(scene), "scene.connection.station", "rolling_stock_connections[1].station"));
+		}
+	}
+	SceneModel scene = connectedScene();
+	scene.services[1].composition = "other";
+	const auto diagnostics = validateScene(scene);
+	const auto found = std::find_if(diagnostics.begin(), diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+		return diagnostic.code == "scene.connection.composition";
+	});
+	QVERIFY(found != diagnostics.end());
+	QCOMPARE(found->message, std::string("The two services have different compositions, but one train runs both"));
+	scene = connectedScene();
+	scene.rollingStockConnections.push_back(scene.rollingStockConnections[0]);
+	scene.rollingStockConnections.back().id = "duplicate";
+	for (const auto& diagnostic : validateScene(scene)) {
+		if (diagnostic.code == "scene.connection.successor")
+			QCOMPARE(diagnostic.suggestedFix, std::string("Name the occurrences of the connections so that each train continues once"));
+		if (diagnostic.code == "scene.connection.predecessor")
+			QCOMPARE(diagnostic.suggestedFix, std::string("Name the occurrences of the connections so that each train is formed once"));
+	}
+}
 
 void TestSceneValidator::completeSceneValidates() {
 	const SceneModel clean = completeScene();

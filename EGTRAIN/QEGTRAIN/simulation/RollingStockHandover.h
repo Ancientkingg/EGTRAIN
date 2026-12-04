@@ -9,14 +9,20 @@ class Route;
 class Train;
 struct SimulationRun;
 
+/// The gap in metres that a train closing up to another one in a join leaves behind its tail.
+inline constexpr double kJoinGapM = 2.0;
+/// The highest speed in m/s at which a train closes up to another one in a join, from where it would otherwise stop for it.
+inline constexpr double kJoinApproachSpeedMs = 20.0 / 3.6;
+
 /// The trains of a run that run on as other trains at a station (scene rolling stock connections): the predecessors stand on their
 /// platform at their last stop, and in one step they leave the network and the successors enter there, on the sections that the
-/// predecessors held. Each train is its own Train with its own route and results; the handover links them. A rolling stock
-/// connection gives one predecessor and one successor, and so does a short turn (applyMeasure), whose predecessor ends its run at a
-/// stop that a measure chose and whose successor starts there (Train::runStartStop).
+/// predecessors held. Each train is its own Train with its own route and results; the handover links them. A turnaround has one
+/// predecessor and one successor, and so does a short turn (applyMeasure), whose predecessor ends its run at a stop that a measure
+/// chose and whose successor starts there (Train::runStartStop). A split has several successors, which stand one behind the other
+/// from the front, and a join several predecessors, the later ones closing up to those already there (updateJoinApproaches).
 struct RollingStockHandover {
-	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive.
-	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave.
+	std::vector<int> predecessors;	   ///< Indices in SimulationRun::trains of the trains that arrive, from the front in a join.
+	std::vector<int> successors;	   ///< Indices in SimulationRun::trains of the trains that leave, from the front in a split.
 	std::vector<int> predecessorStops; ///< For each predecessor, the index in its Stations of the stop where it hands over.
 	/// The least seconds from the arrival of the predecessors to the departure of the successors (Train::departureNotBefore).
 	int minTurnaroundSeconds = 0;
@@ -32,6 +38,10 @@ struct RollingStockHandover {
 	double arrivalSeconds = -1.0;
 	int step = -1;		///< The step in which the handover was done or dissolved; -1 while it is pending.
 	std::string reason; ///< Why the handover was dissolved; empty otherwise.
+	/// True for a split: one train leaves as several.
+	bool isSplit() const { return successors.size() > 1; }
+	/// True for a join: several trains leave as one.
+	bool isJoin() const { return predecessors.size() > 1; }
 };
 
 /// True when handover is the index of a handover of run that has neither been done nor dissolved. False for -1.
@@ -42,8 +52,8 @@ bool isPendingHandover(const SimulationRun& run, int handover);
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
 
 /// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits) and no train has reserved
-/// it but those that train is formed from by its pending handover. The train takes their place in the zone at the handover, so
-/// such a zone does not keep it out.
+/// it but those that train is formed from by its pending handover, and the other trains that the handover forms (a split). They take
+/// the place of the predecessors in the zone at the handover, so such a zone does not keep them out.
 bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, std::size_t l, int step);
 /// singleTrackHeldOnlyByPredecessors for the zone that the authority with authorityDescription closes; false for an authority that
 /// does not close a single-track zone (kSingleTrackAuthorityPrefix).
@@ -56,6 +66,15 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 /// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
 /// successor will not run, is dissolved first (dissolveRollingStockHandover).
 void applyRollingStockHandovers(SimulationRun& run, int t);
+
+/// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each
+/// other predecessor that has not stood at its own stop yet a short call kJoinGapM behind the tail of the rearmost one standing
+/// (Train::shortCallStop), and names that one its partner (Train::joinPartner). Then decides, from the positions of step t - 1,
+/// whether the join approach of each train with a partner is clear in step t (Train::joinApproachClear): while the join is
+/// pending, no other train has its body on the sections from the head of the train to the tail of the partner or on a section
+/// connected to one, and no signal failure, closure or single-track zone of another train is on them. Once the train can no longer
+/// stop before Train::joinCapFromMetres on a clear approach, the approach stays clear while the partner is in the network.
+void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the
 /// network at the end of their run as other trains do, and the successors enter on their own at their departure time.
@@ -70,18 +89,21 @@ double turnaroundDelaySeconds(double readySeconds, double plannedSeconds, double
 /// before Train::StationDepartures); -1 before it left.
 double firstDepartureSeconds(const Train& train);
 
-/// The delay in seconds at the departure of the successor of handover that the turnaround passed on: how much later than its planned
-/// departure the train was ready (Train::departureNotBefore), but no more than the successor left late. 0 for a handover that was not
-/// done or a successor that has not left.
-double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover);
+/// The delay in seconds at the departure of successor k (counted from 0) of handover that the turnaround, split or join passed on:
+/// how much later than its planned departure the train was ready (Train::departureNotBefore), but no more than it left late. 0 for a
+/// handover that was not done or a successor that has not left.
+double handoverPassedOnDelay(const SimulationRun& run, const RollingStockHandover& handover, std::size_t k = 0);
 
-/// The text that the status and the train shown on the canvas give train in step, such as "Continues as B-1" while it stands for
-/// its handover, or "Turnaround after A-1, ready at 06:12:00" while it stands at its first stop until Train::departureNotBefore after
-/// a planned departure that has passed. Empty otherwise.
+/// The text that the status and the train shown on the canvas give train in step while a handover holds it, empty otherwise. At its
+/// last stop, while the handover is pending: "Continues as B-1", "Splits into B-1, C-1" or, for a join, "Waits to join C-1 as D-1".
+/// While it closes up to the partner of its join (Train::joinApproachClear): "Joining B-1". At its first stop, after a planned departure that has passed, until Train::departureNotBefore: "Turnaround after A-1, ready at
+/// 06:12:00", "Split from A-1, ready at ..." or "Joined from B-1, C-1, ready at ..."; once it could leave, a rear part of a split
+/// that the part ahead holds (Train::partInTheWay): "Waits for B-1 to clear".
 std::string rollingStockHoldText(const SimulationRun& run, const Train& train, int step);
 
-/// Writes TrainTrajectories/RollingStockHandovers.txt in folder: one row per handover with its trains, station, the arrival, handover,
-/// ready and departure times in seconds of the run, the delay passed on and the state. Nothing for a run without handovers.
+/// Writes TrainTrajectories/RollingStockHandovers.txt in folder: one row per successor of each handover, so one per handover but
+/// for a split, with its trains, station, the latest arrival, the handover, ready and departure times in seconds of the run, the
+/// delay passed on and the state. Nothing for a run without handovers.
 void printRollingStockHandovers(const SimulationRun& run, const std::string& folder);
 
 #endif // ROLLING_STOCK_HANDOVER_H
