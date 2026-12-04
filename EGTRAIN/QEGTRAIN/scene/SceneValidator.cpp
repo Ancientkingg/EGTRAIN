@@ -1,4 +1,5 @@
 #include "scene/SceneValidator.h"
+#include "scene/RollingStockConnections.h"
 #include "scene/RuntimeLimits.h"
 #include "scene/SceneFields.h"
 #include "scene/SectionInventory.h"
@@ -11,6 +12,7 @@
 #include <iomanip>
 #include <iterator>
 #include <limits>
+#include <map>
 #include <optional>
 #include <set>
 #include <sstream>
@@ -839,6 +841,148 @@ void reportSteepRouteGradients(const SceneModel& scene, const SceneSectionInvent
 	}
 }
 
+// "S-3": the train of occurrence 3 of service S.
+std::string occurrenceText(const std::string& serviceId, int occurrence) {
+	return serviceId + "-" + std::to_string(occurrence);
+}
+
+// The planned time of an event of a stop of service in occurrence: the time of the first occurrence plus a headway for each
+// earlier one.
+double occurrencePlannedTime(const SceneService& service, double seconds, int occurrence) {
+	return service.hasRepeat ? seconds + (occurrence - 1) * service.headwaySeconds : seconds;
+}
+
+// The checks of SceneModel::rollingStockConnections: the references and fields of each connection, and over the links of all of
+// them that no train continues as two trains, none is formed from two, and no chain of links returns to where it began.
+void validateRollingStockConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
+	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
+	double durationSeconds, DiagnosticBuilder& diagnostics) {
+	const std::string file = "services.json";
+	const std::string type = "rolling_stock_connection";
+	std::unordered_set<std::string> ids;
+	collectIds(scene.rollingStockConnections, file, type, "rolling_stock_connections", diagnostics, ids, "connection");
+	const auto serviceOf = [&services](const std::string& id) {
+		const auto found = services.find(id);
+		return found == services.end() ? nullptr : found->second;
+	};
+	const auto countOf = [&occurrenceCounts](const std::string& id) {
+		const auto found = occurrenceCounts.find(id);
+		return found == occurrenceCounts.end() ? 0 : found->second;
+	};
+	for (std::size_t index = 0; index < scene.rollingStockConnections.size(); ++index) {
+		const SceneRollingStockConnection& connection = scene.rollingStockConnections[index];
+		const std::string path = "rolling_stock_connections[" + std::to_string(index) + "]";
+		const std::string entry = "Connection " + connection.id;
+		const SceneService* from = serviceOf(connection.fromServiceId);
+		const SceneService* to = serviceOf(connection.toServiceId);
+		if (from == nullptr)
+			diagnostics.unresolved(connection.fromServiceId, entry, "service that arrives", "Connection refers to unknown service", file,
+				type, connection.id, path + ".from_service");
+		if (to == nullptr)
+			diagnostics.unresolved(connection.toServiceId, entry, "service that leaves", "Connection refers to unknown service", file, type,
+				connection.id, path + ".to_service");
+		if (!hasId(stationIds, connection.stationId)) {
+			diagnostics.unresolved(connection.stationId, entry, "station", "Connection refers to unknown station", file, type,
+				connection.id, path + ".station");
+		} else {
+			if (from != nullptr && (from->stops.empty() || from->stops.back().stationId != connection.stationId))
+				diagnostics.error("scene.connection.station", "The station is not the last stop of service " + from->id, file, type,
+					connection.id, path + ".station", connection.stationId, "Choose the last stop of " + from->id);
+			if (to != nullptr && (to->stops.empty() || to->stops.front().stationId != connection.stationId))
+				diagnostics.error("scene.connection.station", "The station is not the first stop of service " + to->id, file, type,
+					connection.id, path + ".station", connection.stationId, "Choose the first stop of " + to->id);
+		}
+		if (from != nullptr && to != nullptr && from->composition != to->composition)
+			diagnostics.error("scene.connection.composition", "The two services have different compositions, but one train runs both",
+				file, type, connection.id, path + ".to_service", to->composition, "Give both services the same composition");
+		if (connection.fromServiceId == connection.toServiceId && connection.occurrenceOffset == 0)
+			diagnostics.error("scene.connection.self", "A train cannot continue as itself", file, type, connection.id,
+				path + ".occurrence_offset", "", "Give an occurrence offset, or choose another service");
+		if (connection.hasMinTurnaround && (connection.minTurnaroundSeconds < 0 || connection.minTurnaroundSeconds > kMaxTurnaroundSeconds))
+			diagnostics.error("scene.connection.turnaround", "The minimum turnaround must be from 0 to 86400 s", file, type, connection.id,
+				path + ".min_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
+		for (std::size_t item = 0; item < connection.occurrences.size(); ++item) {
+			const int occurrence = connection.occurrences[item];
+			const std::string itemPath = path + ".occurrences[" + std::to_string(item) + "]";
+			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
+			if (occurrence <= 0)
+				diagnostics.error("scene.occurrence.invalid", "Connection occurrence must be positive", file, type, connection.id, itemPath);
+			else if (from != nullptr && occurrence > countOf(from->id))
+				diagnostics.error("scene.occurrence.invalid", "Connection refers to an occurrence that the arriving service does not have",
+					file, type, connection.id, itemPath, occurrenceText(from->id, occurrence), "Choose an occurrence of " + from->id);
+			else if (to != nullptr && (partner < 1 || partner > countOf(to->id)))
+				diagnostics.error("scene.occurrence.invalid", "The occurrence that it continues as is not an occurrence of the leaving service",
+					file, type, connection.id, itemPath, to->id + "-" + std::to_string(partner), "Choose another occurrence or offset");
+		}
+		if (to != nullptr && to->hasEntryTime)
+			diagnostics.warning("scene.connection.entry_time",
+				"The leaving service has an entry time, which its connected trains ignore: they start at its first stop", file, type,
+				connection.id, path + ".to_service", to->id, "Remove the entry time of " + to->id);
+	}
+
+	// A link takes every unit of the train, so the train of an occurrence continues as one train at most and is formed from one
+	// at most.
+	const std::vector<SceneRollingStockLink> links = sceneRollingStockLinks(scene, durationSeconds);
+	std::map<SceneServiceOccurrence, SceneServiceOccurrence> successors;
+	std::set<SceneServiceOccurrence> formed;
+	std::set<std::size_t> shortWarned;
+	for (const SceneRollingStockLink& link : links) {
+		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
+		const std::string path = "rolling_stock_connections[" + std::to_string(link.connection) + "]";
+		const SceneServiceOccurrence from{connection.fromServiceId, link.fromOccurrence};
+		const SceneServiceOccurrence to{connection.toServiceId, link.toOccurrence};
+		const std::string fromTrain = occurrenceText(from.serviceId, from.occurrence);
+		const std::string toTrain = occurrenceText(to.serviceId, to.occurrence);
+		if (!successors.emplace(from, to).second)
+			diagnostics.error("scene.connection.successor", "The train " + fromTrain + " continues as more than one train", file, type,
+				connection.id, path, fromTrain, "Name the occurrences of the connections so that each train continues once");
+		if (!formed.insert(to).second)
+			diagnostics.error("scene.connection.predecessor", "The train " + toTrain + " is formed from more than one train", file, type,
+				connection.id, path, toTrain, "Name the occurrences of the connections so that each train is formed once");
+		const SceneService& arriving = *serviceOf(connection.fromServiceId);
+		const SceneService& leaving = *serviceOf(connection.toServiceId);
+		if (shortWarned.count(link.connection) != 0 || arriving.stops.empty() || leaving.stops.empty()
+			|| !arriving.stops.back().hasPlannedArrival || !leaving.stops.front().hasPlannedDeparture)
+			continue;
+		const double ready = occurrencePlannedTime(arriving, arriving.stops.back().plannedArrivalSeconds, link.fromOccurrence)
+			+ link.turnaroundSeconds;
+		if (occurrencePlannedTime(leaving, leaving.stops.front().plannedDepartureSeconds, link.toOccurrence) < ready) {
+			shortWarned.insert(link.connection);
+			const std::string message =
+				"The train " + toTrain + " is planned to leave before the turnaround after the arrival of " + fromTrain + " is over";
+			diagnostics.warning("scene.connection.turnaround.short", message + ", so it leaves late", file, type, connection.id,
+				path + ".min_turnaround_seconds", toTrain, "Plan the departure later or shorten the turnaround");
+		}
+	}
+	// Each train continues as one at most, so a walk along the links that comes back to a train of the walk is a cycle.
+	std::map<SceneServiceOccurrence, int> state; // 1 on the current walk, 2 walked before
+	for (const auto& start : successors) {
+		std::vector<SceneServiceOccurrence> walked;
+		SceneServiceOccurrence current = start.first;
+		bool cycle = false;
+		for (;;) {
+			int& mark = state[current];
+			if (mark != 0) {
+				cycle = mark == 1;
+				break;
+			}
+			mark = 1;
+			walked.push_back(current);
+			const auto next = successors.find(current);
+			if (next == successors.end())
+				break;
+			current = next->second;
+		}
+		for (const SceneServiceOccurrence& occurrence : walked)
+			state[occurrence] = 2;
+		if (cycle) {
+			const std::string train = occurrenceText(current.serviceId, current.occurrence);
+			diagnostics.error("scene.connection.cycle", "The train " + train + " is formed from itself through a chain of connections", file,
+				type, "", "rolling_stock_connections", train, "Remove a connection of the chain");
+		}
+	}
+}
+
 std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable,
 	const SceneRunSelection& selectedOccurrences = {},
 	std::optional<double> effectiveDurationOverride = std::nullopt) {
@@ -893,6 +1037,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	if (scene.settings.connectionHoldMinPassengers < 1 || scene.settings.connectionHoldMinPassengers > kMaxConnectionHoldMinPassengers) {
 		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
 			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
+	}
+	if (scene.settings.defaultTurnaroundSeconds < 0 || scene.settings.defaultTurnaroundSeconds > kMaxTurnaroundSeconds) {
+		diagnostics.error("scene.turnaround.invalid", "The minimum turnaround must be from 0 to 86400 s", "scene.json", "scene", "",
+			"simulation_settings.default_turnaround_seconds", "", "Use a whole number of seconds from 0 to 86400");
 	}
 	if (scene.settings.passengerNoRouteWaitSeconds < 0
 		|| scene.settings.passengerNoRouteWaitSeconds > kMaxPassengerNoRouteWaitSeconds) {
@@ -1859,6 +2007,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					"Plan the stop for at least the minimum dwell of the station");
 		}
 	}
+
+	validateRollingStockConnections(scene, services, serviceOccurrences, stationIds, effectiveDurationSeconds, diagnostics);
 
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;

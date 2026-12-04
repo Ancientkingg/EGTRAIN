@@ -92,6 +92,10 @@ std::string sceneUniqueIncidentId(const SceneModel& model, const std::string& ba
 	});
 }
 
+std::string sceneUniqueRollingStockConnectionId(const SceneModel& model, const std::string& baseId) {
+	return firstFreeId(baseId, [&model](const std::string& id) { return hasItemWithId(model.rollingStockConnections, id); });
+}
+
 std::string sceneUniqueMeasureId(const SceneModel& model, const std::string& baseId) {
 	return firstFreeId(baseId, [&model](const std::string& id) {
 		return std::any_of(model.scenarios.begin(), model.scenarios.end(),

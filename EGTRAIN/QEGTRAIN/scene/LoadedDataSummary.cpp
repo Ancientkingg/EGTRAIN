@@ -150,6 +150,9 @@ std::vector<SceneLoadedData> buildLoadedDataSummary(const SceneModel& scene, con
 		static_cast<int>(scene.services.size()), rows.back().status);
 	for (const auto& service : scene.services)
 		addTarget(services, service.id, "services.json", "service");
+	if (!scene.rollingStockConnections.empty())
+		addChild("rolling_stock_connections", "services.json", static_cast<int>(scene.rollingStockConnections.size()),
+			rows.back().status);
 
 	add("rolling_stock", "rolling_stock.json", static_cast<int>(scene.trainUnits.size() + scene.compositions.size()));
 	const SceneLoadedStatus rollingStatus = rows.back().status;

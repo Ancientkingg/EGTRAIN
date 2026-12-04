@@ -40,6 +40,7 @@ struct SceneBytes {
 	}
 
 	static std::size_t heap(const std::string& text) { return textBytes(text); }
+	static std::size_t heap(int) { return 0; }
 	static std::size_t heap(const std::array<double, 5>&) { return 0; }
 	static std::size_t heap(const std::pair<int, double>&) { return 0; }
 	static std::size_t heap(const SceneImportReportRow& value) { return texts(value.category, value.sourceFile); }
@@ -69,6 +70,9 @@ struct SceneBytes {
 	static std::size_t heap(const SceneStop& value) { return texts(value.stationId, value.platformId); }
 	static std::size_t heap(const SceneService& value) {
 		return texts(value.id, value.operatingCode, value.composition, value.route, value.category, value.visualizationColor) + block(value.stops);
+	}
+	static std::size_t heap(const SceneRollingStockConnection& value) {
+		return texts(value.id, value.fromServiceId, value.toServiceId, value.stationId) + block(value.occurrences);
 	}
 	static std::size_t heap(const SceneIncident& value) {
 		return texts(value.id, value.target, value.fromNodeId, value.toNodeId, value.endAtStation) + block(value.sections);
@@ -100,7 +104,7 @@ struct SceneBytes {
 			+ block(model.connections) + block(model.stations) + block(model.stationViews) + block(model.signals)
 			+ block(model.signallingAreas) + block(model.routes) + block(model.blockDependencies)
 			+ block(model.singleTrackRestrictions) + block(model.stationBoundaries) + block(model.trainUnits)
-			+ block(model.compositions) + block(model.services) + block(model.scenarios) + block(model.passengers)
+			+ block(model.compositions) + block(model.services) + block(model.rollingStockConnections) + block(model.scenarios) + block(model.passengers)
 			+ block(model.passengerDemand);
 	}
 };
@@ -130,6 +134,7 @@ enum Section : std::size_t {
 	CompositionUnitSection,
 	ServiceSection,
 	StopSection,
+	RollingStockConnectionSection,
 	ScenarioSection,
 	IncidentSection,
 	EntranceDelaySection,
@@ -170,6 +175,7 @@ const SectionInfo kSections[SectionCount] = {
 	{"composition unit", CompositionSection},
 	{"service", SectionCount},
 	{"stop", ServiceSection},
+	{"rolling stock connection", SectionCount},
 	{"scenario", SectionCount},
 	{"incident", ScenarioSection},
 	{"entrance delay", ScenarioSection},
@@ -202,6 +208,7 @@ SectionCounts countSections(const SceneModel& scene) {
 	counts[TrainUnitSection] = scene.trainUnits.size();
 	counts[CompositionSection] = scene.compositions.size();
 	counts[ServiceSection] = scene.services.size();
+	counts[RollingStockConnectionSection] = scene.rollingStockConnections.size();
 	counts[ScenarioSection] = scene.scenarios.size();
 	counts[PassengerSection] = scene.passengers.size();
 	for (const SceneStation& station : scene.stations)

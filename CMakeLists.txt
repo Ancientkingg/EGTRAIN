@@ -170,6 +170,7 @@ add_library(egtrain_scene STATIC
     ${SRC_DIR}/scene/LoadedDataSummary.cpp
     ${SRC_DIR}/scene/PassengerDemandCsv.cpp
     ${SRC_DIR}/scene/RailmlImporter.cpp
+    ${SRC_DIR}/scene/RollingStockConnections.cpp
     ${SRC_DIR}/scene/RollingStockLibrary.cpp
     ${SRC_DIR}/scene/SceneBundle.cpp
     ${SRC_DIR}/scene/SceneCompatibility.cpp

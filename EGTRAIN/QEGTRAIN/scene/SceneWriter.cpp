@@ -421,7 +421,28 @@ json encodeServices(const SceneModel& scene) {
 		}
 		services.push_back(value);
 	}
-	return {{"services", services}};
+	json file = {{"services", services}};
+	// A case without connections keeps the shape that older releases read and write.
+	if (!scene.rollingStockConnections.empty()) {
+		json connections = json::array();
+		for (const SceneRollingStockConnection& connection : scene.rollingStockConnections) {
+			json value = {
+				{"id", connection.id},
+				{"from_service", connection.fromServiceId},
+				{"to_service", connection.toServiceId},
+				{"station", connection.stationId},
+			};
+			if (connection.hasMinTurnaround)
+				value["min_turnaround_seconds"] = connection.minTurnaroundSeconds;
+			if (!connection.occurrences.empty())
+				value["occurrences"] = connection.occurrences;
+			if (connection.occurrenceOffset != 0)
+				value["occurrence_offset"] = connection.occurrenceOffset;
+			connections.push_back(std::move(value));
+		}
+		file["rolling_stock_connections"] = std::move(connections);
+	}
+	return file;
 }
 
 static json writeScenarioValue(const SceneScenario& scenario) {
@@ -754,6 +775,8 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_transfer_penalty_seconds"] = scene.settings.passengerTransferPenaltySeconds;
 	if (scene.settings.passengerCrowdingWeight != kDefaultPassengerCrowdingWeight)
 		settings["passenger_crowding_weight"] = scene.settings.passengerCrowdingWeight;
+	if (scene.settings.defaultTurnaroundSeconds != kDefaultTurnaroundSeconds)
+		settings["default_turnaround_seconds"] = scene.settings.defaultTurnaroundSeconds;
 	if (scene.settings.passengerDwellCoefficients)
 		settings["passenger_dwell_coefficients"] = *scene.settings.passengerDwellCoefficients;
 	if (scene.settings.passengerPlatformCrowdingThreshold)

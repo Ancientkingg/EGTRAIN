@@ -128,7 +128,7 @@ void decodeViews(const SceneFieldReader& reader, const nlohmann::json& root, Sce
 void decodeSignalling(const SceneFieldReader& reader, const nlohmann::json& root, SceneModel& scene);
 /// Reads rolling_stock.json: the train units and the compositions.
 void decodeRollingStock(const SceneFieldReader& reader, const nlohmann::json& root, SceneModel& scene);
-/// Reads services.json. A simulation result in a stop is an error.
+/// Reads services.json: the services and the optional rolling stock connections. A simulation result in a stop is an error.
 void decodeServices(const SceneFieldReader& reader, const nlohmann::json& root, SceneModel& scene);
 /// Reads scenarios.json: the default scenario id and the scenarios.
 void decodeScenarios(const SceneFieldReader& reader, const nlohmann::json& root, SceneModel& scene);
