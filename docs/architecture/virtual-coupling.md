@@ -83,6 +83,9 @@ junction while a departing train still has to cross the shared track. It does
 not resolve two trains that already stand on the same plain track facing each
 other: neither can wait behind a shared section there. Single-track sections
 need the locking of [single-track sections](single-track-locking.md) for that.
+A train that this locking holds in front of a zone reports its front no
+further than where it stops, so that its safety margin does not reach into the
+zone (`Train::reportedFront`).
 
 ## Coupling and decoupling
 

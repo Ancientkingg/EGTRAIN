@@ -204,6 +204,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	opposing-approach-level-4
 	opposing-junction-level-3
 	opposing-junction-level-4
+	single-track-junction-level-0
+	single-track-junction-level-3
+	single-track-junction-level-4
 	opposing-switch-level-3
 	opposing-switch-level-4
 	opposing-branch-level-3
@@ -403,6 +406,15 @@ add_test(NAME characterization_virtual_coupling_netherlands
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
 		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Netherlands)
 set_tests_properties(characterization_virtual_coupling_netherlands PROPERTIES
+	LABELS "characterization;integration"
+	TIMEOUT 120
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
+# Paimpol, whose single-track stretches meet switches close to the stations, at levels 3 and 4 likewise.
+add_test(NAME characterization_virtual_coupling_paimpol
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
+		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Paimpol --levels 0 3 4)
+set_tests_properties(characterization_virtual_coupling_paimpol PROPERTIES
 	LABELS "characterization;integration"
 	TIMEOUT 120
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
