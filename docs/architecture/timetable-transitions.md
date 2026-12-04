@@ -297,9 +297,9 @@ and the rule in [Scene versions in use](scene-model.md#scene-versions-in-use):
 release 1.2 reads `services.json` and `scenarios.json` without complaint about
 unknown keys, would run every variant service in every scenario, ignore the
 switch and drop all of it on save. That changes what a run does, so a case with
-a variant or a switch raises the schema version. If this ships in 1.3.0 with
-#1549, it shares schema 3 (written when the case has connections, variants or
-switches); if it ships later, it takes the next unreleased number. A case
+a variant or a switch raises the schema version. Release 1.3.0 already uses
+schema 3 for station minimum dwells and rolling stock connections, so these
+keys take the next unreleased number. A case
 without these keys keeps its current number and its results stay byte-identical.
 No migration is needed, since older cases simply have no variant. The bundle
 version does not change.
