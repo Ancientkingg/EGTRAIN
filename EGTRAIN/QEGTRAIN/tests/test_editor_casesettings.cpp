@@ -1,7 +1,11 @@
+#include "app/DispatchController.h"
 #include "editors/CaseSettingsPanel.h"
 #include "scene/SceneReferences.h"
 #include "scene/SceneValidator.h"
 #include "scene/SceneWriter.h"
+#include "simulation/InitialParameters.h"
+#include "simulation/RollingStock.h"
+#include "simulation/SimulationRun.h"
 #include "support/EditHistory.h"
 #include "widgets/FocusWheel.h"
 
@@ -14,13 +18,18 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
+#include <QTemporaryDir>
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <iostream>
 #include <optional>
+#include <sstream>
 #include <string>
 #include <vector>
 
@@ -128,7 +137,30 @@ private slots:
 	/// Edits the dwell control settings of a case.
 	void editsDwellControl();
 	void editsRouteChoiceWeights();
+	/// Shows the defaults of the dwell model for a case without its keys and edits each kind of field with Undo and Redo.
+	void editsDwellModel();
+	/// Restore defaults leaves the dwell model keys out of the case as one Undo step.
+	void restoresDwellModelDefaults();
+	/// Opening and saving a case without editing the dwell model keeps its scene files as they were.
+	void savesUneditedDwellModelUnchanged();
+	/// The next run takes an edited dwell coefficient from the document, without a save.
+	void runUsesEditedDwellModel();
 };
+
+// The dwell model fields of `panel`: the eight coefficients and the two shares.
+static std::vector<QDoubleSpinBox*> dwellNumberFields(const CaseSettingsPanel& panel) {
+	std::vector<QDoubleSpinBox*> fields;
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		fields.push_back(panel.dwellCoefficientEdit(beta));
+	fields.push_back(panel.platformCrowdingEdit());
+	fields.push_back(panel.onboardCrowdingEdit());
+	return fields;
+}
+
+// Paimpol as it loads from the committed scenes, which give no dwell model keys.
+static SceneLoadResult loadPaimpol() {
+	return loadScene(std::string(EGTRAIN_SCENES_DIR) + "/Paimpol");
+}
 
 // Save, Undo and validation commit the field that is being edited. A stored number that a field shows at a limit of its
 // range reaches the saved file and the validation as it is while the user does not edit it, even when the field has the
@@ -567,6 +599,194 @@ void TestCaseSettingsPanel::editsRouteChoiceWeights() {
 	QCOMPARE_EQ(f.document.model().settings.passengerWaitingWeight, 1.5);
 }
 
+// The fields of the group "Dwell model" show the defaults of a case without the keys, with the ranges of the schema. An edit of a
+// coefficient stores all eight, an edit of a threshold only that threshold, each as one Undo step, and Undo leaves the key out
+// again.
+void TestCaseSettingsPanel::editsDwellModel() {
+	CaseFixture f(caseScene("Case M", "08:00:00"));
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("caseDwellModelGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Dwell model");
+	QCOMPARE(group->title(), "Dwell model");
+	for (QDoubleSpinBox* edit : dwellNumberFields(f.panel)) {
+		QVERIFY(group->isAncestorOf(edit));
+		QVERIFY(edit->isEnabled());
+		QCOMPARE_EQ(edit->minimum(), 0.0);
+	}
+	QVERIFY(group->isAncestorOf(f.panel.carBoardingEdit()));
+	QVERIFY(group->isAncestorOf(f.panel.dwellModelRestoreButton()));
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), kDefaultPassengerDwellCoefficients[beta]);
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->maximum(), kMaxPassengerDwellCoefficient);
+		QVERIFY(f.panel.dwellCoefficientEdit(beta)->toolTip().startsWith(QStringLiteral("beta%1:").arg(beta)));
+	}
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), kDefaultPassengerPlatformCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->maximum(), 1.0);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->maximum(), 1.0);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->minimum(), 0);
+	// Showing the defaults sets no key.
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QVERIFY(!f.document.isDirty());
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellCoefficientEdit(4)->setValue(0.025);
+	std::vector<double> expected(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+	expected[4] = 0.025;
+	QVERIFY2(f.document.model().settings.passengerDwellCoefficients == expected, "an edit of beta4 stores all eight coefficients");
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	// A coefficient edit sets no threshold.
+	QVERIFY(!f.document.model().settings.passengerPlatformCrowdingThreshold);
+	QVERIFY(!f.document.model().settings.passengerCarBoardingThreshold);
+	f.panel.onboardCrowdingEdit()->setValue(0.85);
+	f.panel.carBoardingEdit()->setValue(20);
+	QCOMPARE(f.document.revision(), revision + 3);
+	QCOMPARE(f.document.model().settings.passengerOnboardCrowdingThreshold, std::optional<double>(0.85));
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(20));
+	QVERIFY(!f.document.model().settings.passengerPlatformCrowdingThreshold);
+	typeAndLeave(f.panel.nameEdit(), "Renamed");
+	// A name edit keeps the dwell model.
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == expected);
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(20));
+
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	QVERIFY(history.undo());
+	// Undo of the threshold edits leaves both keys out again, and the fields show the defaults.
+	QVERIFY(!f.document.model().settings.passengerOnboardCrowdingThreshold);
+	QVERIFY(!f.document.model().settings.passengerCarBoardingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	QVERIFY(history.undo());
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(4)->value(), kDefaultPassengerDwellCoefficients[4]);
+	QVERIFY(history.redo());
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == expected);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(4)->value(), 0.025);
+
+	// An edit back to the default value keeps the key, with the default in it.
+	f.panel.dwellCoefficientEdit(4)->setValue(kDefaultPassengerDwellCoefficients[4]);
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients
+		== std::vector<double>(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end()));
+}
+
+// Restore defaults gives every field of the dwell model its default and leaves the four keys out, as one Undo step that Undo
+// takes back whole. With no key set it adds no step.
+void TestCaseSettingsPanel::restoresDwellModelDefaults() {
+	SceneModel scene = caseScene("Case D", "08:00:00");
+	const std::vector<double> calibrated{6.0, 0.5, 2.0, 0.6, 5.0, 3.0, 0.1, 0.7};
+	scene.settings.passengerDwellCoefficients = calibrated;
+	scene.settings.passengerPlatformCrowdingThreshold = 0.5;
+	scene.settings.passengerOnboardCrowdingThreshold = 0.6;
+	scene.settings.passengerCarBoardingThreshold = 12;
+	CaseFixture f(scene);
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), calibrated[beta]);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), 0.5);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), 12);
+
+	const quint64 revision = f.document.revision();
+	f.panel.dwellModelRestoreButton()->click();
+	const SceneSimulationSettings& settings = f.document.model().settings;
+	QVERIFY(!settings.passengerDwellCoefficients);
+	QVERIFY(!settings.passengerPlatformCrowdingThreshold);
+	QVERIFY(!settings.passengerOnboardCrowdingThreshold);
+	QVERIFY(!settings.passengerCarBoardingThreshold);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Restore dwell model defaults");
+	QCOMPARE(f.events.log, (Log{"documentChanged", "panelChanged"}));
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta)
+		QCOMPARE_EQ(f.panel.dwellCoefficientEdit(beta)->value(), kDefaultPassengerDwellCoefficients[beta]);
+	QCOMPARE_EQ(f.panel.platformCrowdingEdit()->value(), kDefaultPassengerPlatformCrowdingThreshold);
+	QCOMPARE_EQ(f.panel.onboardCrowdingEdit()->value(), kDefaultPassengerOnboardCrowdingThreshold);
+	QCOMPARE(f.panel.carBoardingEdit()->value(), kDefaultPassengerCarBoardingThreshold);
+	// The restored fields store nothing when they are committed.
+	f.panel.commitPendingEditors();
+	QCOMPARE(f.document.revision(), revision + 1);
+	// A second click has nothing to restore.
+	f.panel.dwellModelRestoreButton()->click();
+	QCOMPARE(f.document.revision(), revision + 1);
+
+	QVERIFY(history.undo());
+	QVERIFY(f.document.model().settings.passengerDwellCoefficients == calibrated);
+	QCOMPARE(f.document.model().settings.passengerPlatformCrowdingThreshold, std::optional<double>(0.5));
+	QCOMPARE(f.document.model().settings.passengerOnboardCrowdingThreshold, std::optional<double>(0.6));
+	QCOMPARE(f.document.model().settings.passengerCarBoardingThreshold, std::optional<int>(12));
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(0)->value(), 6.0);
+	QVERIFY(history.redo());
+	QVERIFY(!f.document.model().settings.passengerDwellCoefficients);
+	QCOMPARE_EQ(f.panel.dwellCoefficientEdit(0)->value(), kDefaultPassengerDwellCoefficients[0]);
+}
+
+// A case saved without the dwell model keys, and one that gives each key its default, are saved byte for byte as they were
+// after the panel has shown them and its fields have been visited and committed.
+void TestCaseSettingsPanel::savesUneditedDwellModelUnchanged() {
+	const SceneLoadResult paimpol = loadPaimpol();
+	QVERIFY2(!hasErrors(paimpol.diagnostics), "Paimpol loads cleanly");
+	SceneModel explicitDefaults = paimpol.scene;
+	explicitDefaults.settings.passengerDwellCoefficients =
+		std::vector<double>(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+	explicitDefaults.settings.passengerPlatformCrowdingThreshold = kDefaultPassengerPlatformCrowdingThreshold;
+	explicitDefaults.settings.passengerOnboardCrowdingThreshold = kDefaultPassengerOnboardCrowdingThreshold;
+	explicitDefaults.settings.passengerCarBoardingThreshold = kDefaultPassengerCarBoardingThreshold;
+	for (const SceneModel& scene : {paimpol.scene, explicitDefaults}) {
+		QTemporaryDir directory;
+		QVERIFY(directory.isValid());
+		const std::string opened = directory.filePath("opened").toStdString();
+		QVERIFY(saveScene(scene, opened).success());
+		const SceneLoadResult loaded = loadScene(opened);
+		QVERIFY(!hasErrors(loaded.diagnostics));
+		CaseFixture f(loaded.scene);
+		f.panel.show();
+		f.panel.activateWindow();
+		for (QDoubleSpinBox* field : dwellNumberFields(f.panel)) {
+			QVERIFY(giveFocus(field));
+			f.panel.commitPendingEditors();
+		}
+		QVERIFY(giveFocus(f.panel.carBoardingEdit()));
+		f.panel.commitPendingEditors();
+		QVERIFY(giveFocus(f.panel.nameEdit()));
+		f.panel.commit();
+		QVERIFY(!f.document.isDirty());
+		const SceneSaveResult saved = saveScene(f.document.model(), directory.filePath("saved").toStdString());
+		QVERIFY(saved.success());
+		QVERIFY2(saved.inputSnapshot == loaded.inputSnapshot, "the scene files are saved as they were opened");
+	}
+}
+
+// A run that starts after an edit of a coefficient, before any save, uses the edited value: the run of the window prepares the
+// model of the document with the controller of the process, as here.
+void TestCaseSettingsPanel::runUsesEditedDwellModel() {
+	const SceneLoadResult paimpol = loadPaimpol();
+	QVERIFY2(!hasErrors(paimpol.diagnostics), "Paimpol loads cleanly");
+	CaseFixture f(paimpol.scene);
+	f.panel.dwellCoefficientEdit(0)->setValue(9.5);
+	f.panel.platformCrowdingEdit()->setValue(0.4);
+
+	QTemporaryDir output;
+	QVERIFY(output.isValid());
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.OutputMainFolder = output.path().toStdString();
+	initial_variables.InputMainFolder.clear();
+	std::ostringstream sink;
+	std::streambuf* saved = std::cout.rdbuf(sink.rdbuf());
+	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(f.document.model());
+	std::cout.rdbuf(saved);
+	QVERIFY2(!hasErrors(diagnostics), "Paimpol prepares cleanly");
+	const InitialParameters& settings = simulation.run().settings;
+	QCOMPARE_EQ(settings.passengerDwellCoefficients[0], 9.5);
+	QCOMPARE_EQ(settings.passengerDwellCoefficients[1], kDefaultPassengerDwellCoefficients[1]);
+	QCOMPARE_EQ(settings.passengerPlatformCrowdingThreshold, 0.4);
+	QCOMPARE(settings.passengerCarBoardingThreshold, kDefaultPassengerCarBoardingThreshold);
+}
+
 void TestCaseSettingsPanel::namesFields() {
 	CaseSettingsPanel panel;
 	QStringList labels;
@@ -579,6 +799,9 @@ void TestCaseSettingsPanel::namesFields() {
 	QVERIFY(labels.contains("Demand arrivals"));
 	QVERIFY(labels.contains("Passenger history"));
 	QVERIFY(labels.contains("Transfer penalty (s)"));
+	QVERIFY(labels.contains("Fixed time of a stop (s)"));
+	QVERIFY(labels.contains("Alighting speed-up per passenger at a door"));
+	QVERIFY(labels.contains("Car crowded above (boarding passengers)"));
 	QVERIFY2(panel.baseTimeEdit()->placeholderText() == "HH:MM:SS", "the base time field shows the format it expects");
 }
 

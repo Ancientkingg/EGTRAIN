@@ -130,7 +130,9 @@ passengers per door. Each crowding flag applies when the value is above its
 threshold. The occupancy rate of a platform counts the passengers who waited
 there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
-count.
+count. The group **Dwell model** of **Case Settings** edits the
+four keys: an edit sets the key that it changes, also to its default value,
+and **Restore defaults** leaves all four out.
 
 Dwell control. When a train comes to a stand at a stop, dwell control compares
 its departure with a target: the latest departure of another train of the same route from that

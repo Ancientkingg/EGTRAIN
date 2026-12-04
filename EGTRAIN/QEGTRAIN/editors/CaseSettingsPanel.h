@@ -2,10 +2,12 @@
 #define CASESETTINGSPANEL_H
 
 #include "editors/SceneEditorPanel.h"
+#include "scene/PassengerDwellModel.h"
 
 #include <QString>
 
 #include <array>
+#include <cstddef>
 #include <optional>
 #include <utility>
 
@@ -15,11 +17,13 @@ class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
+class QPushButton;
 class QSpinBox;
 
 /// The scene-level values: name, description, base time (HH:MM:SS), duration and buffer time in seconds, recovery time in
-/// percent, the passenger settings, in the group "Route choice" the weights by which passengers choose a route, and, in the group
-/// "Virtual coupling", the settings of levels 3 and 4. Opening the panel never
+/// percent, the passenger settings, in the group "Dwell model" the coefficients and crowding thresholds of the passenger dwell
+/// model, in the group "Route choice" the weights by which passengers choose a route, and, in the group "Virtual coupling", the
+/// settings of levels 3 and 4. Opening the panel never
 /// changes the model, and every edit takes the same path through commit().
 class CaseSettingsPanel : public SceneEditorPanel {
 	Q_OBJECT
@@ -112,6 +116,17 @@ public:
 	QDoubleSpinBox* dwellControlHeadwayFractionEdit() const { return m_dwellControlHeadwayFractionEdit; }
 	/// The field of the arrival lateness in seconds above which dwell control may shorten a dwell, 0 to 3600.
 	QDoubleSpinBox* dwellControlLateThresholdEdit() const { return m_dwellControlLateThresholdEdit; }
+	/// The field of coefficient `beta` (beta0 to beta7) of the passenger dwell model, 0 to 1,000,000. A case that gives no
+	/// coefficients shows kDefaultPassengerDwellCoefficients, and the first edit stores all eight.
+	QDoubleSpinBox* dwellCoefficientEdit(std::size_t beta) const { return m_dwellCoefficientEdits.at(beta); }
+	/// The field of the share of its capacity above which a platform is crowded in the dwell model, 0 to 1.
+	QDoubleSpinBox* platformCrowdingEdit() const { return m_platformCrowdingEdit; }
+	/// The field of the share of its capacity above which a train is crowded on board, 0 to 1.
+	QDoubleSpinBox* onboardCrowdingEdit() const { return m_onboardCrowdingEdit; }
+	/// The field of the number of boarding passengers above which a car is crowded in the dwell model, 0 or more.
+	QSpinBox* carBoardingEdit() const { return m_carBoardingEdit; }
+	/// The button that gives the dwell model its defaults again (restoreDwellModelDefaults).
+	QPushButton* dwellModelRestoreButton() const { return m_dwellModelRestoreButton; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -129,6 +144,11 @@ private:
 	void commitCouplingServices();
 	/// The number fields of the group "Route choice", each with the setting of the case that it shows.
 	std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> routeFields() const;
+	/// Shows the dwell model of `settings` in the fields of the group "Dwell model", the defaults where the case sets none.
+	void showDwellModel(const SceneSimulationSettings& settings, bool loaded);
+	/// Leaves the four dwell model keys out of the case, so that it uses the defaults again, as one change "Restore dwell
+	/// model defaults". Nothing changes when the case sets none of them.
+	void restoreDwellModelDefaults();
 
 	QLabel* m_overrideNotice = nullptr;
 	QLineEdit* m_nameEdit = nullptr;
@@ -170,6 +190,16 @@ private:
 	QDoubleSpinBox* m_dwellControlHeadwayFractionEdit = nullptr;
 	/// Arrival lateness that permits shortening, in seconds.
 	QDoubleSpinBox* m_dwellControlLateThresholdEdit = nullptr;
+	/// The fields of the dwell coefficients beta0 to beta7.
+	std::array<QDoubleSpinBox*, kPassengerDwellCoefficientCount> m_dwellCoefficientEdits{};
+	/// Platform crowding threshold of the dwell model.
+	QDoubleSpinBox* m_platformCrowdingEdit = nullptr;
+	/// On-board crowding threshold of the dwell model.
+	QDoubleSpinBox* m_onboardCrowdingEdit = nullptr;
+	/// Car boarding threshold of the dwell model.
+	QSpinBox* m_carBoardingEdit = nullptr;
+	/// Restores the defaults of the dwell model.
+	QPushButton* m_dwellModelRestoreButton = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H
