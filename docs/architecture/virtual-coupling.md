@@ -116,14 +116,32 @@ leaders that stop for a breakdown or a dwell at levels 3 and 4 and followers
 that do not couple. `safetyMarginKeepsTheTailTarget` in `test_operationsbuilder`
 checks the targets directly.
 
-The projection uses the braking of the follower, so it is only safe when the
-follower brakes at least as hard as the leader. With the fixed margin or the
-time gap, a coupled follower that brakes weaker than its leader does not stop
-in time when the leader brakes to a stop: in `checkDynamicMargin` a follower at
-0.5 m/s² behind a leader at 0.75 m/s² runs into the leader at its last stop.
-The relative braking margin is the margin for such pairs. The invariant check
-of `test_virtual_coupling` leaves out the fixed margin runs of that check for
-this reason.
+The projection uses the braking curve of the follower from vL. A leader that
+brakes harder than the follower (`max_train_decelaration`) stops shorter than
+that. With the fixed margin and the time gap the follower then takes the
+shortest of three distances: its own curve, the leader's own braking curve
+from vL run back from the same point (`Train::uncachedBrakDistBlock` of the
+leader), and the run of the leader's full braking from the leader's head
+forward over the track ahead (`Train::predictBraking` of the leader). The last
+one counts where the track ahead of the leader rises more than the track behind
+it, so that the leader stops shorter there. When the run leaves the follower's
+route, the other two remain. Such a follower keeps its braking distance to that
+point at every speed, also while it is not faster than the leader, as behind a
+leader at the same speed limit or when both start together after a stop: the
+leader can brake at any moment, and the follower would then run into it.
+
+A follower that brakes at least as hard as the leader keeps the projection of
+its own curve, so runs with equal brakes do not change. The relative braking
+margin already holds dF(vL) - dL(vL) in the margin, so its projection is not
+changed. A follower at 0.5 m/s² behind a leader at 0.75 m/s² therefore keeps
+about the difference of the braking distances at speed under every margin kind.
+Under the fixed margin and the time gap it does not come within the coupling
+distance and does not couple (`vc-weak-brake-fixed-level-4`,
+`vc-weak-brake-time-gap-level-4`, `checkWeakerFollower`). Before, it projected
+the leader's stop with its own braking, followed 50 m behind, and ran into the
+leader when the leader braked for its last stop. A follower with the leader's
+speed limit, which starts with the leader after a hold, ran into it in the same
+way.
 
 A coupled train copies the braking of its leader, so when the leader slows down
 it keeps the gap of the higher speed while the margin shrinks. It then loses
@@ -235,14 +253,38 @@ of the follower is at level 4. The follower is decoupled in the step after its
 head has passed the border, and keeps its braking distance to the leader's tail
 from there (`vc-border-4-3`).
 
-A known gap remains at a border from level 4 to level 0. A train at level 0
-reports no ends, so the follower is decoupled when the leader's head enters
-level 0, still the margin behind the leader's tail. It then brakes for the
-signal at the border, but its braking distance is longer than the margin, so it
-passes the signal into the block that the leader occupies. Inside a level 0
-block a train does not see the train ahead, so it runs into it. No committed
-scene has such a border on a line where trains couple, and no characterization
-case covers it.
+A train at a fixed-block level (0, 1, 2 or 5) reports no ends, and inside a
+fixed block a train does not see the train ahead. A follower at level 4 whose
+leader runs on into a fixed-block section therefore has to stop at the signal
+of that section, the start of the section, which the leader will occupy. When
+the leader's tail end lies before the first fixed-block section ahead on the
+follower's route, the leader's route runs into that section, and the follower
+has to brake now to stop at its start (`Train::fixedBlockBorder`: its braking
+point for that position lies at most one step's run ahead), the follower:
+
+- is decoupled, with the notice **Decoupled**
+  (`leaveFollowingModeWhenLeaderIsGone`);
+- takes the start of that section as a stop target in place of the leader's
+  tail at the leader's speed, or the point where the leader would stop when
+  that comes first, and may not couple to the leader (`authorityTarget`).
+
+From then on it brakes to the border. When the leader's tail has passed the
+border, its ends are gone, and the end speed 0 of the last level 4 section
+before the occupied block (`manageEtcs3TransitionsToOtherSignalling`) holds the
+follower. A section of level 3 or 4 has no signal aspect of its own, so a train
+that stands at the end of such a section with end speed 0 is held as at a red
+signal (`standingTrainStep`). The same holds a train that calls at a station
+there after its dwell, and a train at a node with a train order there. Before,
+such a train set off again 2 mm before the border and ran into the occupied
+block. It runs on when the block is free.
+
+In `vc-border-4-0-4` `F2` is decoupled at 464 s, about 245 m before the border
+at 8 km, stops there from 489 s to 573 s while `F1` occupies `4-B0`, and runs on
+at the speed of the level 0 aspects. In `vc-border-4-0-4-free` the leader is
+more than 1.2 km ahead, the block is free, and `F2` crosses both borders
+without stopping. In `vc-border-4-0-4-stop-b` `F2` calls at B, on the border,
+while a breakdown holds `F1` in `4-B0` from 500 s to 650 s; `F2` ends its dwell
+at 550 s but stays at B until `F1` has left the block, at 721 s.
 
 ## Disruptions
 

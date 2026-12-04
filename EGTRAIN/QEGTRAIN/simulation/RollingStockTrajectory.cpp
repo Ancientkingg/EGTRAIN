@@ -28,6 +28,22 @@ constexpr double kRestartSpeedMs = 0.0001;
 // The share of its service braking deceleration with which a coupled train drops back inside a grown safety margin where coasting
 // does not slow it.
 constexpr double kDropBackBrakingShare = 0.1;
+
+// True when arc As ends where section Bs of route ends, Bs is of level 3 or 4, and the next section of the route is of another
+// level and occupied. A section of level 3 or 4 has no signal aspect of its own; manageEtcs3TransitionsToOtherSignalling gives
+// it the end speed 0 then, and this holds a standing train at its end as a red signal does: at a stop, at a node with a train order
+// and at the signal.
+bool isClosedBorder(const Route& route, const Section& Bs, const Arc& As) {
+	if (!isMovingBlockLevel(Bs.SignallingLevel) || Bs.total_arcs <= 0
+		|| std::fabs(Bs.arcs_in_signalling_block_section[Bs.total_arcs - 1].endNode.X - As.endNode.X) >= 1e-9)
+		return false;
+	for (int index = 0; index + 1 < route.N_Block_Sections; ++index)
+		if (route.sequence_of_block_sections[index].ID == Bs.ID) {
+			const Section& next = route.sequence_of_block_sections[index + 1];
+			return !isMovingBlockLevel(next.SignallingLevel) && next.code == 0;
+		}
+	return false;
+}
 } // namespace
 
 double Train::train_energy_consumption(int t) {
@@ -190,25 +206,38 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 void Train::leaveFollowingModeWhenLeaderIsGone(int time_seconds) {
 	if (IsTrainInFollowingMode == 0)
 		return;
-	const Route& route = run_->infra.routes[indexOfRoute];
+	Route& route = run_->infra.routes[indexOfRoute];
 	// The level of the section of the head at the end of the last step; a head on no section of the route leaves it as it is.
 	bool virtualCoupling = true;
-	if (time_seconds >= 1 && static_cast<std::size_t>(time_seconds) <= instant_spatial_position.size()) {
-		const double head = instant_spatial_position[static_cast<std::size_t>(time_seconds - 1)];
+	const bool placed = time_seconds >= 1 && static_cast<std::size_t>(time_seconds) <= instant_spatial_position.size()
+		&& static_cast<std::size_t>(time_seconds) <= instant_train_speed.size();
+	const double head = placed ? instant_spatial_position[static_cast<std::size_t>(time_seconds - 1)] : 0.0;
+	if (placed)
 		for (int block = 0; block < route.N_Block_Sections; ++block) {
 			const Section& section = route.sequence_of_block_sections[block];
 			if (head >= section.start_node.X * 1000 && head < section.end_node.X * 1000)
 				virtualCoupling = section.SignallingLevel == levelValue(SignallingLevel::VirtualCoupling);
 		}
-	}
+	// The leader still reports an end on the route of this train, and its tail does not run on into a fixed-block section that this
+	// train has to brake for now (fixedBlockBorder).
+	bool onRoute = false, border = false;
 	if (virtualCoupling && canFollowLeader(LeadingTrainInFollowingMode))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.type == AuthorityKind::TrainEnd && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode)
 				for (int block = 0; block < route.N_Block_Sections; ++block)
-					if (route.sequence_of_block_sections[block].ID == authority.BSID)
-						return;
+					if (route.sequence_of_block_sections[block].ID == authority.BSID) {
+						onRoute = true;
+						if (placed && authority.typePart == AuthorityTrainEnd::Tale
+							&& !std::isnan(fixedBlockBorder(LeadingTrainInFollowingMode, block, route.sequence_of_block_sections.data(),
+								route.N_Block_Sections, head, instant_train_speed[static_cast<std::size_t>(time_seconds - 1)])))
+							border = true;
+					}
+	if (onRoute && !border)
+		return;
 	EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train " << LeadingTrainInFollowingMode
-							<< (virtualCoupling ? ", which is no longer available to follow on this route\n" : ", because it has left level 4\n");
+							<< (!virtualCoupling ? ", because it has left level 4\n"
+									   : border	 ? ", because it stops at the signal of a fixed-block section that the leader runs into\n"
+												 : ", which is no longer available to follow on this route\n");
 	run_->vcMsgTimestep.push_back(time_seconds);
 	run_->vcMsgTrain.push_back(trainDescription);
 	run_->vcMsgText.push_back("Decoupled");
@@ -840,6 +869,7 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim) {
 	// A replacement authority's approved stationary step also constrains node handling.
 	const bool authorityHold = IsTrainStoppedForEoA || (mustBrake && BrakingForEoA && instant_train_speed[time_seconds] == 0 && instant_spatial_position[time_seconds] == head);
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
 
 	// Stopping at a station for an estabilished dwell time
 	if (((As.endNode.X * 1000 - instant_spatial_position[time_seconds - 1]) < kAtPointM) && stopAtEndOfAs) {
@@ -852,7 +882,7 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		bool Cond_To_Stop_Train = isAspectRestrictive(Bs);
 
 
-		if ((Cond_To_Stop_Train == 0) && (authorityHold == 0)) { // the checkpoint Node can coincide with an ETCS3 EoA, that is why the train can depart from this Node only after having verified that the checkpoint does not coincide with an ETCS3 EoA or that the EoA has been deleted
+		if ((Cond_To_Stop_Train == 0) && (authorityHold == 0) && !closedBorder) { // the checkpoint Node can coincide with an ETCS3 EoA, that is why the train can depart from this Node only after having verified that the checkpoint does not coincide with an ETCS3 EoA or that the EoA has been deleted
 			setStepBranch(TrajectoryBranch::LeaveTrainOrder);
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;
@@ -875,7 +905,7 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		setStepBranch(TrajectoryBranch::AtSignal);
 
 		// also a signal can coincide with an ETCS3 EoA, that is why a train must stop at the signal also if this not red but and ETCS 3 EoA exists
-		if ((Bs.state == SignalState::Red) || (authorityHold == 1)) {
+		if ((Bs.state == SignalState::Red) || (authorityHold == 1) || closedBorder) {
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 			instant_train_speed[time_seconds] = 0;
 		} else {
@@ -954,11 +984,13 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	}
 
 
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As);
 	// Check if in this Station the train has also to respect a given OL Order
 	if (As.endNode.respectOrder == 1) {
 		bool Condition_To_Stop_Train = isAspectRestrictive(Bs);
 		// The train can leave the station only if it has satisfied the min dwell time and the signal aspect is non restrictive and there is not condition to stop the train becasue of an ETCS 3 EoA
-		if ((Condition_To_Stop_Train == 0) && ((time_seconds - stop) > stoptime) && (time_seconds > dep_time) && (authorityHold == 0) && connectionHold < 0) {
+		if ((Condition_To_Stop_Train == 0) && ((time_seconds - stop) > stoptime) && (time_seconds > dep_time) && (authorityHold == 0) && !closedBorder
+			&& connectionHold < 0) {
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;
 			recordCurrentServiceStopDeparture(time_seconds);
@@ -978,7 +1010,8 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 			&& std::fabs(Bs.arcs_in_signalling_block_section[Bs.total_arcs - 1].endNode.X - As.endNode.X) < 1e-9
 			&& Bs.state == SignalState::Red;
 		// A connection hold keeps the train here as well (holdConnections).
-		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || connectionHold >= 0) {
+		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || closedBorder
+			|| connectionHold >= 0) {
 			instant_train_speed[time_seconds] = 0;
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 		} else {
