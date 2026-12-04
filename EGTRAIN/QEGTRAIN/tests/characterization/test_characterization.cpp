@@ -775,6 +775,13 @@ std::vector<CaseSpec> buildCaseTable() {
 			spec.couplingLines = true;
 			cases.push_back(spec);
 		}
+	// The pair of vc-track-closure-level-4 with a closure that lasts until the end of the run: F1 stands in front of it and F2 behind
+	// F1, coupled, until the end.
+	CaseSpec closedForever{"vc-track-closure-forever-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	closedForever.leaderKmh = 72.0;
+	closedForever.passB = true;
+	closedForever.couplingLines = true;
+	cases.push_back(closedForever);
 	// The pair of vc-breakdown-hold with F2 at half the tractive effort: it couples later, falls behind F1 when both start again, and
 	// couples again when it has caught up.
 	CaseSpec weakFollower{"vc-weak-follower-level-4", "baseline", {"F1", "F2"}, 4, ""};
@@ -2960,7 +2967,10 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		disruption.type = spec.name.find("vc-track-closure-") == 0 ? IncidentType::TrackClosure : IncidentType::SpeedRestriction;
 		disruption.sections = {"5-B0"};
 		disruption.startSeconds = 420.0;
-		disruption.endSeconds = disruption.type == IncidentType::TrackClosure ? 600.0 : 650.0;
+		// vc-track-closure-forever-level-4 closes the section until after the end of the run at 1500 s.
+		disruption.endSeconds = spec.name.find("-forever-") != std::string::npos ? 3600.0
+			: disruption.type == IncidentType::TrackClosure						 ? 600.0
+																				 : 650.0;
 		disruption.hasEndSeconds = true;
 		if (disruption.type == IncidentType::SpeedRestriction)
 			disruption.maxSpeedKmh = 40.0;
