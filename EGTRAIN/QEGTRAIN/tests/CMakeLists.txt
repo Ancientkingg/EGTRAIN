@@ -624,9 +624,10 @@ egtrain_add_test(test_guardedapplication
 	LABELS unit gui
 	SKIP_RETURN_CODE 77)
 
-egtrain_add_test(test_editor_casesettings
+egtrain_add_test(test_editor_casesettings SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_editor_casesettings.cpp
-	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LIBS egtrain_editors egtrain_dispatch Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
 egtrain_add_test(test_editor_composition

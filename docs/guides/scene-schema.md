@@ -121,16 +121,17 @@ passenger plans.
 
 Dwell model. beta0 is the fixed time of a stop, beta1 is added when the platform
 is crowded, beta2 is the time per boarding passenger at a door, beta3 and beta4
-are added to the boarding time of a door when the platform or the car is
+are added to the time of each boarding passenger when the platform or the car is
 crowded, beta5 and beta6 give the time per alighting passenger at a door, and
-beta7 is added to the alighting time of a door when the train is crowded. The
-default coefficients are per passenger: beta2 and beta5 are the whole-door times
-of the legacy Paimpol calibration divided by its 10 boarding and 10 alighting
-passengers per door. Each crowding flag applies when the value is above its
+beta7 is added to the time of each alighting passenger when the train is
+crowded. The defaults are the Santiago de Chile metro calibration described
+under [the dwell of a stop](#servicesjson). Each crowding flag applies when the value is above its
 threshold. The occupancy rate of a platform counts the passengers who waited
 there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
-count.
+count. The group **Dwell model** of **Case Settings** edits the
+four keys: an edit sets the key that it changes, also to its default value,
+and **Restore defaults** leaves all four out.
 
 Dwell control. When a train comes to a stand at a stop, dwell control compares
 its departure with a target: the latest departure of another train of the same route from that
