@@ -686,6 +686,10 @@ json encodeStations(const SceneModel& scene) {
 			value["minimum_dwell_reason"] = station.minimumDwellReason;
 		if (!station.minimumDwellExceptServices.empty())
 			value["minimum_dwell_except_services"] = station.minimumDwellExceptServices;
+		if (station.hasArea) {
+			value["area_start_km"] = station.areaStartKm;
+			value["area_end_km"] = station.areaEndKm;
+		}
 		for (const auto& platform : station.platforms) {
 			json platformValue = {{"id", platform.id}, {"nodes", platform.nodeIds}};
 			if (platform.hasLength)

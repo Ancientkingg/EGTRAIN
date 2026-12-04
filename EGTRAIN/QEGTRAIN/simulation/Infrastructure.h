@@ -263,6 +263,10 @@ public:
 	std::vector<int> regions;			///< Display regions of the station from the scene views.
 	std::map<int, double> regionX;		///< Position in kilometres of the station in each display region.
 	std::vector<std::string> corridors; ///< Corridors of the station from the scene views.
+	/// True when the scene gives the station an area (SceneStation::hasArea) for the station headways of the macroscopic model.
+	bool hasArea = false;
+	double areaStartKm = 0; ///< Start of the area in kilometres of chainage; meaningful only when hasArea is set.
+	double areaEndKm = 0;	///< End of the area in kilometres of chainage; meaningful only when hasArea is set.
 };
 
 /// Writes the delay statistics of the stations to Name_StationDelay/Stats_Stations.txt for kindofdelay "pos" and to

@@ -533,6 +533,17 @@ static const FailureCase kFailureCases[] = {
 		 scene.stations[0].positionKm = std::numeric_limits<double>::quiet_NaN();
 	 },
 		"scene.station.position.invalid", "stations[0].position_km"},
+	{"station area that ends at its start", [](SceneModel& scene) {
+		 scene.stations[0].hasArea = true;
+		 scene.stations[0].areaStartKm = 0.5;
+		 scene.stations[0].areaEndKm = 0.5;
+	 },
+		"scene.station.area.invalid", "stations[0].area_start_km"},
+	{"non-finite station area", [](SceneModel& scene) {
+		 scene.stations[0].hasArea = true;
+		 scene.stations[0].areaEndKm = std::numeric_limits<double>::infinity();
+	 },
+		"scene.station.area.invalid", "stations[0].area_start_km"},
 	{"conflicting platform node", [](SceneModel& scene) {
 		 scene.stations[1].platforms[0].nodeIds = {"node-1"};
 	 },
@@ -865,6 +876,11 @@ void TestSceneValidator::completeSceneValidates() {
 	SceneModel named = clean;
 	named.passengers[0].name = "Marie Le Goff";
 	QVERIFY2(validateRunnableScene(named).empty(), "a passenger name passes runnable validation");
+	SceneModel withArea = clean;
+	withArea.stations[0].hasArea = true;
+	withArea.stations[0].areaStartKm = -0.25;
+	withArea.stations[0].areaEndKm = 0.25;
+	QVERIFY2(validateRunnableScene(withArea).empty(), "a station area that starts before it ends passes runnable validation");
 }
 
 void TestSceneValidator::measuresValidate() {
