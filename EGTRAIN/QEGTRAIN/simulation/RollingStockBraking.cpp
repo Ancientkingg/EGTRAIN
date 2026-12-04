@@ -590,8 +590,11 @@ double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS
 				return -1;
 			if (lowMeets && head >= cutoff)
 				return head; // The refined point lies in [head, nextHead].
-			if (V2 > 0)
-				return refinedPositiveBrakingStart(V1, V2, anchor, head, nextHead, step, BS, Blocks, fromHead);
+			if (V2 > 0) {
+				const double refined = refinedPositiveBrakingStart(V1, V2, anchor, head, nextHead, step, BS, Blocks, fromHead);
+				if (refined != -1)
+					return refined;
+			}
 			if (lowMeets) {
 				double low = head, high = nextHead;
 				const bool completeUpper = predictBraking(high, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
