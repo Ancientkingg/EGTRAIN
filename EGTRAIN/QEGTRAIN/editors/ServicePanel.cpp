@@ -215,6 +215,9 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_routeCombo->setObjectName("serviceRouteCombo");
 	form->addRow("Route", m_routeCombo);
 
+	m_standbyCheck = new QCheckBox("Standby: runs only as the return of a short turn", detailPane);
+	m_standbyCheck->setObjectName("serviceStandbyCheck");
+	form->addRow(m_standbyCheck);
 	m_hasEntryTimeCheck = new QCheckBox("Entry time (s)", detailPane);
 	m_hasEntryTimeCheck->setObjectName("serviceHasEntryTimeCheck");
 	m_entryTimeSecondsEdit = exactNumberEdit("serviceEntryTimeSecondsEdit", detailPane);
@@ -316,6 +319,7 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_colorButton, &ColorChoiceButton::colorChanged, this, &ServicePanel::commitVisualizationColor);
 	connect(m_compositionCombo, &QComboBox::currentTextChanged, this, &ServicePanel::commitComposition);
 	connect(m_routeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::commitRoute);
+	connect(m_standbyCheck, &QCheckBox::toggled, this, &ServicePanel::commitStandby);
 	connect(m_hasEntryTimeCheck, &QCheckBox::toggled, this, &ServicePanel::commitHasEntryTime);
 	connect(m_entryTimeSecondsEdit, &QAbstractSpinBox::editingFinished, this, &ServicePanel::commitEntryTimeSeconds);
 	connect(m_hasRepeatCheck, &QCheckBox::toggled, this, &ServicePanel::commitHasRepeat);
@@ -498,6 +502,11 @@ void ServicePanel::updateDetail() {
 		m_routeCombo->setEnabled(editorAvailable);
 	}
 
+	{
+		const QSignalBlocker blocker(m_standbyCheck);
+		m_standbyCheck->setChecked(service && service->standby);
+		m_standbyCheck->setEnabled(editorAvailable);
+	}
 	const bool hasEntryTime = service && service->hasEntryTime;
 	{
 		const QSignalBlocker blocker(m_hasEntryTimeCheck);
@@ -839,6 +848,13 @@ void ServicePanel::commitRoute(int index) {
 	refreshOccurrencePreview();
 	emit selectedServiceChanged(QString::fromStdString(selected->id));
 	emit changed();
+}
+
+void ServicePanel::commitStandby(bool checked) {
+	const SceneService* selected = selectedService();
+	if (!selected || checked == selected->standby)
+		return;
+	editSelectedService("Change service standby", [checked](SceneService& service) { service.standby = checked; });
 }
 
 void ServicePanel::commitHasEntryTime(bool checked) {

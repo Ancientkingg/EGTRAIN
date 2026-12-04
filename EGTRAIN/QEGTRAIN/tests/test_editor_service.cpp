@@ -191,6 +191,8 @@ class TestServicePanel : public QObject {
 	Q_OBJECT
 
 private slots:
+	/// The standby check box updates the document, supports undo and closes during a run.
+	void editsStandbyAndUndoes();
 	void keepsUntouchedNumbers();
 	void showsNothingWithoutScene();
 	void emptyStateSaysWhyNoServiceIsShown();
@@ -1185,6 +1187,25 @@ void TestServicePanel::forgetsDeletedDocument() {
 	// A panel whose document is gone shows nothing and edits nothing.
 	QCOMPARE(panel.listWidget()->count(), 0);
 	QVERIFY(!panel.addButton()->isEnabled());
+}
+
+void TestServicePanel::editsStandbyAndUndoes() {
+	ServiceFixture f;
+	EditHistory history(f.document, f.selection, f.panel);
+	QVERIFY(!f.panel.standbyCheck()->isChecked());
+	f.panel.standbyCheck()->setChecked(true);
+	QVERIFY(f.document.model().services[0].standby);
+	QVERIFY(history.undo());
+	QVERIFY(!f.document.model().services[0].standby);
+	QVERIFY(!f.panel.standbyCheck()->isChecked());
+	QVERIFY(history.redo());
+	QVERIFY(f.document.model().services[0].standby);
+	QVERIFY(f.panel.standbyCheck()->isChecked());
+	f.document.setEditable(false);
+	f.panel.refresh();
+	QVERIFY(!f.panel.standbyCheck()->isEnabled());
+	f.panel.commitStandby(false);
+	QVERIFY(f.document.model().services[0].standby);
 }
 
 QTEST_MAIN(TestServicePanel)

@@ -293,7 +293,8 @@ void MeasurePanel::updateDetail() {
 		const QSignalBlocker blocker(m_returnServiceCombo);
 		m_returnServiceCombo->clear();
 		for (const SceneService& candidate : model.services)
-			m_returnServiceCombo->addItem(generatedServiceLabel(candidate, 1), QString::fromStdString(candidate.id));
+			m_returnServiceCombo->addItem(generatedServiceLabel(candidate, 1) + (candidate.standby ? QStringLiteral(" (standby)") : QString()),
+				QString::fromStdString(candidate.id));
 		const QString id = measure ? QString::fromStdString(measure->returnServiceId) : QString();
 		int index = m_returnServiceCombo->findData(id);
 		if (index < 0) {
