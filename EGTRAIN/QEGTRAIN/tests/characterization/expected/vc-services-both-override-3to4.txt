@@ -23,16 +23,16 @@ train F2-1 active start=120 end=910
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=3156.071336 v=25.270526
-train F2-1 sample t=300 x=4482.687313 v=20.519362
-train F2-1 sample t=360 x=5694.092399 v=20.043565
-train F2-1 sample t=420 x=6895.184709 v=19.996574
-train F2-1 sample t=480 x=8095.976744 v=19.962502
-train F2-1 sample t=540 x=9295.174697 v=19.997004
-train F2-1 sample t=600 x=10495.483306 v=19.983728
-train F2-1 sample t=660 x=11695.135277 v=19.998700
-train F2-1 sample t=720 x=12895.267983 v=19.992991
-train F2-1 sample t=780 x=14095.983393 v=19.962216
-train F2-1 sample t=840 x=15295.175228 v=19.996981
+train F2-1 sample t=300 x=4482.274675 v=20.536433
+train F2-1 sample t=360 x=5694.057790 v=20.045054
+train F2-1 sample t=420 x=6895.021402 v=20.003599
+train F2-1 sample t=480 x=8095.098378 v=20.000287
+train F2-1 sample t=540 x=9295.104527 v=20.000023
+train F2-1 sample t=600 x=10495.105018 v=20.000002
+train F2-1 sample t=660 x=11695.105057 v=20.000000
+train F2-1 sample t=720 x=12895.105060 v=20.000000
+train F2-1 sample t=780 x=14095.105061 v=20.000000
+train F2-1 sample t=840 x=15295.105061 v=20.000000
 train F2-1 sample t=900 x=15978.811419 v=6.202977
 train F2-1 sample t=910 x=16000.000100 v=0.000100
 separation F1-1>F2-1 min_gap_t=882 min_gap=50.002000
@@ -55,17 +55,7 @@ train F1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.
 blocktime F1-1 n=0 complete=0
 train F2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime F2-1 n=0 complete=0
-vc_notice t=316 train=F2-1 text=Virtually_coupled
-vc_notice t=373 train=F2-1 text=Unintentional_decoupling
-vc_notice t=375 train=F2-1 text=Virtually_coupled
-vc_notice t=473 train=F2-1 text=Unintentional_decoupling
-vc_notice t=475 train=F2-1 text=Virtually_coupled
-vc_notice t=573 train=F2-1 text=Unintentional_decoupling
-vc_notice t=575 train=F2-1 text=Virtually_coupled
-vc_notice t=673 train=F2-1 text=Unintentional_decoupling
-vc_notice t=675 train=F2-1 text=Virtually_coupled
-vc_notice t=773 train=F2-1 text=Unintentional_decoupling
-vc_notice t=775 train=F2-1 text=Virtually_coupled
+vc_notice t=317 train=F2-1 text=Virtually_coupled
 vc_notice t=883 train=F2-1 text=Decoupled
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

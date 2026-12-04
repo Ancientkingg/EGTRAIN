@@ -2944,11 +2944,13 @@ void TestOperationsBuilder::movingBlockEndOfAuthorityWinsTieWithStop() {
 // further on asks it to start braking before its head: the front end of the leader at level 3, a failed signal or a stop at
 // level 4. With the relative braking margin, a leader that brakes stops no further than its own braking distance beyond the end
 // with the minimum margin, also when this train is slower than the leader. A tail that the head has passed sets a target only for
-// a train ahead, and not for a coupled train behind a leader that does not brake.
+// a train ahead, and not for a coupled train behind a leader that does not brake. A tail reported at the start of its section is
+// taken where the front of that train shows it to be.
 void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
 	QTest::addColumn<QString>("situation");
 	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
-			 "relative braking, inside the margin", "train behind at level 3", "coupled at the end at level 4", "front held back"})
+			 "relative braking, inside the margin", "train behind at level 3", "train behind at level 4", "coupled at the end at level 4",
+			 "front held back", "standing leader, tail at a section start"})
 		QTest::newRow(situation) << QString::fromLatin1(situation);
 }
 
@@ -3093,11 +3095,13 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		QCOMPARE_EQ(target.speed, 0.0);
 		QCOMPARE_LE(target.position, leaderStop);
 	}
-	if (situation == "train behind at level 3") {
+	if (situation.startsWith(QLatin1String("train behind"))) {
 		// A margin of 500 m. The train of 120 m behind stands from 5010 m to 5130 m; its tail lies within the margin of the start of
 		// margin.1, so it reports its tail end there, and its front end at 5630 m. This train, with its head at 5400 m, is ahead
-		// of it and does not stop for it.
-		useLevel(3);
+		// of it and does not stop for it, also at level 4, where the tail end within the margin of the head would make the train
+		// behind a leader ahead.
+		const bool level4 = situation.endsWith(QLatin1String("4"));
+		useLevel(level4 ? 4 : 3);
 		defaultRun().settings.endOfAuthorityMarginM = 500;
 		Train behind = stock;
 		behind.trainDescription = "BEHIND";
@@ -3112,12 +3116,13 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		Train live = follower(20);
 		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 1, 5400, 20, 20);
 		QVERIFY(!target.insideMargin);
+		if (level4)
+			QCOMPARE_EQ(target.speed, -1.0);
 	}
 	if (situation == "front held back") {
-		// A leader that brakes reports its front end held back at a single-track zone, 10 m ahead of its head instead of the margin.
-		// With its tail reported at 4000 m, within its section, its head lies at 4050 m plus its length. With its tail reported at
-		// the start of margin.1, where it lies up to the margin further on, its head lies no further back than that start plus its
-		// length.
+		// A leader reports its front end held back at a single-track zone, 10 m ahead of its head instead of the margin. With its
+		// tail reported at 4000 m, within its section, the tail is taken there. With its tail reported at the start of margin.1,
+		// where it lies up to the margin further back, it is taken no further back than that margin and not ahead of the start.
 		useLevel(4);
 		Train leader = stock;
 		leader.trainDescription = "LEADER";
@@ -3126,22 +3131,38 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		for (const auto& [tailAt, headAt, index] : {std::tuple{4000.0, 4050.0 + length, 0}, std::tuple{5000.0, 5020.0 + length, 1}}) {
 			MovementAuthority tail = end(AuthorityKind::TrainEnd, tailAt, "LEADER");
 			tail.BSID = "margin." + std::to_string(index);
-			tail.TrainInfo.TrainSpeed = 20;
-			tail.TrainInfo.Acceleration = -1;
 			MovementAuthority front = end(AuthorityKind::TrainEnd, headAt + 10, "LEADER");
 			front.BSID = tail.BSID;
 			front.typePart = AuthorityTrainEnd::Front;
 			defaultRun().etcsMa = {tail, front};
 			Train live = follower(20);
-			Section* const sectionsOfRoute = route.sequence_of_block_sections.data();
-			const double head = live.leaderHeadOnRoute(tail, sectionsOfRoute[index], leader, sectionsOfRoute, 2);
+			const double taken = live.unsnappedTail(tail, route.sequence_of_block_sections[static_cast<std::size_t>(index)], tailAt);
 			if (index == 0)
-				QCOMPARE_EQ(head, headAt);
+				QCOMPARE_EQ(taken, tailAt);
 			else {
-				QCOMPARE_GE(head, tailAt + length);
-				QCOMPARE_LE(head, headAt);
+				QCOMPARE_GE(taken, tailAt - kMinimum);
+				QCOMPARE_LT(taken, tailAt);
 			}
 		}
+	}
+	if (situation == "standing leader, tail at a section start") {
+		// A leader that stands with its tail at 5044 m reports its tail end at the start of margin.1, 6 m ahead of 4994 m, and its
+		// front end the margin ahead of its head. A train at level 3 behind it stops at 4994 m.
+		useLevel(3);
+		defaultRun().settings.safetyMargin = SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.BSID = "margin.1";
+		MovementAuthority front = end(AuthorityKind::TrainEnd, 5044 + leader.train_length + kMinimum, "LEADER");
+		front.BSID = "margin.1";
+		front.typePart = AuthorityTrainEnd::Front;
+		defaultRun().etcsMa = {tail, front};
+		Train live = follower(10);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 1, 4800, 10, 10);
+		QCOMPARE_EQ(target.speed, 0.0);
+		QCOMPARE_EQ(target.position, 4994.0);
 	}
 	if (situation == "coupled at the end at level 4") {
 		// A coupled train with its head at the end with the minimum margin of a leader that runs at 20 m/s and does not brake, which

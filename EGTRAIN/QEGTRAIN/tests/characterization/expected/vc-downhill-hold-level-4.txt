@@ -24,23 +24,23 @@ train F1-1 stop t_first=285 t_last=325 x=4167.165003 dwell=40
 train F1-1 braking t=265 x=3973.272846 v=20.000000 stop_t=285
 train F2-1 active start=120 end=968
 train F2-1 sample t=120 x=0.750074 v=1.500149
-train F2-1 sample t=180 x=1544.869943 v=33.205713
-train F2-1 sample t=240 x=3196.610363 v=23.606936
+train F2-1 sample t=180 x=1544.011770 v=33.221967
+train F2-1 sample t=240 x=3196.376439 v=23.612727
 train F2-1 sample t=300 x=4047.163003 v=0.000000
 train F2-1 sample t=360 x=4461.197946 v=19.543539
 train F2-1 sample t=420 x=5669.981783 v=20.025807
-train F2-1 sample t=480 x=6870.494277 v=19.996631
-train F2-1 sample t=540 x=8071.128679 v=19.960516
-train F2-1 sample t=600 x=9270.460119 v=19.998575
-train F2-1 sample t=660 x=10470.664476 v=19.986942
-train F2-1 sample t=720 x=11670.443372 v=19.999529
-train F2-1 sample t=780 x=12870.510891 v=19.995685
-train F2-1 sample t=840 x=14071.129277 v=19.960481
-train F2-1 sample t=900 x=15270.460141 v=19.998574
+train F2-1 sample t=480 x=6870.418742 v=20.000931
+train F2-1 sample t=540 x=8070.434506 v=20.000034
+train F2-1 sample t=600 x=9270.435075 v=20.000001
+train F2-1 sample t=660 x=10470.435096 v=20.000000
+train F2-1 sample t=720 x=11670.435096 v=20.000000
+train F2-1 sample t=780 x=12870.435096 v=20.000000
+train F2-1 sample t=840 x=14070.435096 v=20.000000
+train F2-1 sample t=900 x=15270.435096 v=20.000000
 train F2-1 sample t=960 x=15987.732172 v=5.643948
 train F2-1 sample t=968 x=16000.000100 v=0.000100
 train F2-1 stop t_first=293 t_last=326 x=4047.163003 dwell=33
-train F2-1 braking t=266 x=3754.401418 v=19.554699 stop_t=293
+train F2-1 braking t=266 x=3754.287808 v=19.559231 stop_t=293
 separation F1-1>F2-1 min_gap_t=292 min_gap=50.002000
 aspect route0 @0-B0@ 0:270 60:0 197:270
 aspect route0 @1-B0@ 0:270 167:0 334:270
@@ -64,16 +64,6 @@ blocktime F2-1 n=0 complete=0
 vc_notice t=293 train=F2-1 text=Virtually_coupled
 vc_notice t=364 train=F2-1 text=Unintentional_decoupling
 vc_notice t=378 train=F2-1 text=Virtually_coupled
-vc_notice t=434 train=F2-1 text=Unintentional_decoupling
-vc_notice t=437 train=F2-1 text=Virtually_coupled
-vc_notice t=534 train=F2-1 text=Unintentional_decoupling
-vc_notice t=537 train=F2-1 text=Virtually_coupled
-vc_notice t=634 train=F2-1 text=Unintentional_decoupling
-vc_notice t=637 train=F2-1 text=Virtually_coupled
-vc_notice t=734 train=F2-1 text=Unintentional_decoupling
-vc_notice t=737 train=F2-1 text=Virtually_coupled
-vc_notice t=834 train=F2-1 text=Unintentional_decoupling
-vc_notice t=837 train=F2-1 text=Virtually_coupled
 vc_notice t=941 train=F2-1 text=Decoupled
 incident hold-f1 type=train_breakdown target=F1 start=266.000000 has_end=1 end=326.000000 sections=-
 boundary t=265 authorities=0 blocked=-

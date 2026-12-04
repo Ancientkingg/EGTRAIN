@@ -25,13 +25,13 @@ train R2-1 sample t=260 x=1278.266026 v=31.292706
 train R2-1 sample t=320 x=3394.638283 v=36.111111
 train R2-1 sample t=380 x=5561.304949 v=36.111111
 train R2-1 sample t=440 x=7239.973906 v=22.224800
-train R2-1 sample t=500 x=8490.734046 v=20.186575
-train R2-1 sample t=560 x=9694.755667 v=20.015031
-train R2-1 sample t=620 x=10895.237670 v=19.994295
-train R2-1 sample t=680 x=12095.980972 v=19.962320
-train R2-1 sample t=740 x=13295.175035 v=19.996990
-train R2-1 sample t=800 x=14495.483333 v=19.983727
-train R2-1 sample t=860 x=15691.262307 v=17.880888
+train R2-1 sample t=500 x=8490.338958 v=20.202910
+train R2-1 sample t=560 x=9694.723810 v=20.016401
+train R2-1 sample t=620 x=10895.074605 v=20.001310
+train R2-1 sample t=680 x=12095.102628 v=20.000105
+train R2-1 sample t=740 x=13295.104866 v=20.000008
+train R2-1 sample t=800 x=14495.105045 v=20.000001
+train R2-1 sample t=860 x=15691.232242 v=17.882292
 train R2-1 sample t=910 x=16000.000100 v=0.000100
 separation R1-1>R2-1 min_gap_t=882 min_gap=50.002000
 aspect route1 @7-B0@ 0:270 60:0 172:270
@@ -63,13 +63,7 @@ train R2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.
 blocktime R2-1 n=2 complete=2
 blocktime R2-1 @9.500000-4-B0@/@9.550000-0-B1@Point-End level=4 complete=1 start_occ=407.000000 end_occ=414.000000 start_run=407.000000 end_run=409.000000 end_clear=411.000000
 blocktime R2-1 @9.500000-4-B0@/@9.550000-0-B1@Point-Start level=4 complete=1 start_occ=407.000000 end_occ=414.000000 start_run=407.000000 end_run=409.000000 end_clear=411.000000
-vc_notice t=491 train=R2-1 text=Virtually_coupled
-vc_notice t=573 train=R2-1 text=Unintentional_decoupling
-vc_notice t=575 train=R2-1 text=Virtually_coupled
-vc_notice t=673 train=R2-1 text=Unintentional_decoupling
-vc_notice t=675 train=R2-1 text=Virtually_coupled
-vc_notice t=773 train=R2-1 text=Unintentional_decoupling
-vc_notice t=775 train=R2-1 text=Virtually_coupled
+vc_notice t=493 train=R2-1 text=Virtually_coupled
 vc_notice t=883 train=R2-1 text=Decoupled
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

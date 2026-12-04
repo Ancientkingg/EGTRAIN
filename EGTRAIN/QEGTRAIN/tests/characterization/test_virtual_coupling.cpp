@@ -994,27 +994,32 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 // margin with the follower braking at 0.5 m/s2: at level 3 on a line that falls at 3 % to 4 km and rises after it, at level 4 on
 // one that rises at 1 % to 4 km and falls after it. The follower brakes in time for the point where the leader stops and keeps at
 // least the minimum margin behind its tail, and the invariants hold in every step. Each ran into the leader before (#1579);
-// characterization cases vc-downhill-hold-level-3 and -4 cover equal brakes. On split routes with equal brakes, B0 falls at 3 % up
-// to B and rises after it while B1 is level: the leader stops with its head on the rise, and the follower, coupled behind it and
-// about to turn onto B1, keeps the margin to its tail on the track the two share.
+// characterization cases vc-downhill-hold-level-3 and -4 cover equal brakes. With equal brakes at level 4, a leader held from 464 s
+// on a line at 2 % stands with its tail just past the start of a section, where it reports its tail (#1581). On split
+// routes with equal brakes, B0 falls at 3 % up to B and rises after it while B1 is level: the leader stops with its head on the
+// rise, and the follower, coupled behind it and about to turn onto B1, keeps the margin to its tail on the track the two share.
 void checkGradients(const std::string& fixture, std::vector<std::string>& failures) {
 	struct Case {
 		int level;
 		double gradient;
 		bool split;
+		double heldFrom; ///< Seconds from which the leader is held.
+		bool relative;	 ///< The relative braking margin with the follower braking at 0.5 m/s2; otherwise the default margin and equal brakes.
 	};
-	for (const Case& item : {Case{3, 0.03, false}, Case{4, -0.01, false}, Case{4, 0.03, true}}) {
+	for (const Case& item : {Case{3, 0.03, false, 272, true}, Case{4, -0.01, false, 272, true},
+			 Case{4, 0.02, false, 464, false}, Case{4, 0.03, true, 452, false}}) {
 		Variant variant;
-		variant.safetyMarginKind = item.split ? kDefaultSafetyMarginKind : "relative_braking";
-		variant.followerDecelerationMs2 = item.split ? 0.0 : 0.5;
+		variant.safetyMarginKind = item.relative ? "relative_braking" : kDefaultSafetyMarginKind;
+		variant.followerDecelerationMs2 = item.relative ? 0.5 : 0.0;
 		variant.gradient = item.gradient;
 		variant.split = item.split;
 		variant.gradientBreakKm = item.split ? kSplitPosition / 1000 : 4.0;
-		variant.leaderHeldFromSeconds = item.split ? 452.0 : 272.0;
+		variant.leaderHeldFromSeconds = item.heldFrom;
 		variant.leaderHeldToSeconds = variant.leaderHeldFromSeconds + 60.0;
 		const int level = item.level;
 		const std::string assertion = "level " + std::to_string(level) + ", gradient " + number(item.gradient)
-			+ (item.split ? ", split routes" : "") + ", leader held by a breakdown";
+			+ (item.split ? ", split routes" : "") + (item.relative ? "" : ", equal brakes") + ", leader held from "
+			+ std::to_string(static_cast<int>(item.heldFrom)) + " s";
 		const Outcome outcome = runScenario(fixture, level, kFastLeaderKmh, variant);
 		for (const std::string& problem : outcome.problems)
 			failures.push_back(assertion + ": " + problem);
@@ -1027,9 +1032,8 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 			failures.push_back(assertion + ": the follower comes within the minimum margin of the leader at step " + std::to_string(step)
 				+ ", gap " + number(gap) + " m");
 	}
-	// Coupled behind a leader that brakes and then stands on a line that rises at 1 % to 4 km and falls after it, the follower
-	// comes inside the margin by the last steps of its braking curve, as the tail of the leader was reported at the start of its
-	// section when it started to brake. The tail target stops it there, short of the leader.
+	// Coupled behind a leader that brakes and then stands on a line that rises at 1 % to 4 km and falls after it, where the tail of
+	// the leader was reported at the start of its section when it started to brake, the follower keeps the minimum margin.
 	Variant coupled;
 	coupled.gradient = -0.01;
 	coupled.leaderHeldFromSeconds = 476.0;
@@ -1037,8 +1041,11 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 	const Outcome outcome = runScenario(fixture, 4, kFastLeaderKmh, coupled);
 	const auto [gap, step] = smallestGap(outcome);
 	std::cout << "level 4, gradient -0.010, coupled, leader held by a breakdown: smallest gap " << number(gap) << " m at step " << step << "\n";
-	if (!(gap > 0))
-		failures.push_back("level 4, gradient -0.010, coupled, leader held by a breakdown: the follower runs into the leader at step "
+	for (const std::string& problem : outcome.problems)
+		failures.push_back("level 4, gradient -0.010, coupled, leader held by a breakdown: " + problem);
+	if (!(gap >= outcome.authorityMargin))
+		failures.push_back("level 4, gradient -0.010, coupled, leader held by a breakdown: the follower comes within the minimum margin "
+						   "of the leader at step "
 			+ std::to_string(step) + ", gap " + number(gap) + " m");
 }
 

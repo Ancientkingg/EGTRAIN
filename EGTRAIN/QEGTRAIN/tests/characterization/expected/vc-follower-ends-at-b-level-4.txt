@@ -23,15 +23,15 @@ train F2-1 active start=120 end=549
 train F2-1 sample t=120 x=0.615074 v=1.230149
 train F2-1 sample t=180 x=1278.266026 v=31.292706
 train F2-1 sample t=240 x=3156.071336 v=25.270526
-train F2-1 sample t=300 x=4482.687313 v=20.519362
-train F2-1 sample t=360 x=5694.092399 v=20.043565
-train F2-1 sample t=420 x=6895.184709 v=19.996574
-train F2-1 sample t=480 x=7976.174060 v=6.552010
+train F2-1 sample t=300 x=4482.274675 v=20.536433
+train F2-1 sample t=360 x=5694.057790 v=20.045054
+train F2-1 sample t=420 x=6895.021402 v=20.003599
+train F2-1 sample t=480 x=7976.165654 v=6.553067
 train F2-1 sample t=540 x=7999.999900 v=0.000000
 train F2-1 sample t=549 x=7999.999900 v=0.000000
 train F2-1 stop t_first=489 t_last=549 x=7999.998000 dwell=60
-train F2-1 braking t=463 x=7755.118081 v=19.999440 stop_t=489
-separation F1-1>F2-1 min_gap_t=375 min_gap=69.471948
+train F2-1 braking t=202 x=2022.416060 v=36.111111 stop_t=489
+separation F1-1>F2-1 min_gap_t=463 min_gap=70.015675
 aspect route0 @0-B0@ 0:270 60:0 204:270
 aspect route0 @1-B0@ 0:270 169:0 281:270
 aspect route0 @2-B0@ 0:270 269:0 379:270
@@ -52,9 +52,7 @@ train F1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.
 blocktime F1-1 n=0 complete=0
 train F2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime F2-1 n=0 complete=0
-vc_notice t=316 train=F2-1 text=Virtually_coupled
-vc_notice t=373 train=F2-1 text=Unintentional_decoupling
-vc_notice t=375 train=F2-1 text=Virtually_coupled
+vc_notice t=317 train=F2-1 text=Virtually_coupled
 vc_notice t=469 train=F2-1 text=Unintentional_decoupling
 vc_notice t=550 train=F2-1 text=Decoupled
 measure end-f2 F2-1 t=420 effect=ends_at_B

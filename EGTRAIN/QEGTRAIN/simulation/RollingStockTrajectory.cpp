@@ -403,7 +403,7 @@ const MovementAuthority* Train::currentFollowingAuthority(double head, double& l
 			if (authority.BSID == section.ID && authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale
 				&& authority.ReversedDirection == route.reversed_direction
 				&& authority.TrainInfo.trainDescription == leader) {
-				const double reported = authorityRoutePosition(authority, section);
+				const double reported = unsnappedTail(authority, section, authorityRoutePosition(authority, section));
 				if (leaderTailAhead(reported, head)) {
 					leaderHead = reported - extraSafetyMargin(authority, authority.TrainInfo.TrainSpeed, authority.TrainInfo.TrainSpeed);
 					return &authority;

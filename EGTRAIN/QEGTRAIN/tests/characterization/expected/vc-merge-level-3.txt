@@ -25,15 +25,15 @@ train R2-1 sample t=260 x=1278.266026 v=31.292706
 train R2-1 sample t=320 x=3394.638283 v=36.111111
 train R2-1 sample t=380 x=5561.304949 v=36.111111
 train R2-1 sample t=440 x=7066.646864 v=19.670189
-train R2-1 sample t=500 x=8259.962443 v=19.957653
-train R2-1 sample t=560 x=9459.056668 v=19.996617
-train R2-1 sample t=620 x=10659.144814 v=19.992825
-train R2-1 sample t=680 x=11859.856666 v=19.962203
-train R2-1 sample t=740 x=13059.048217 v=19.996980
-train R2-1 sample t=800 x=14259.356314 v=19.983727
-train R2-1 sample t=860 x=15458.761570 v=19.842728
+train R2-1 sample t=500 x=8259.590806 v=19.973639
+train R2-1 sample t=560 x=9459.026978 v=19.997894
+train R2-1 sample t=620 x=10658.981935 v=19.999832
+train R2-1 sample t=680 x=11858.978337 v=19.999987
+train R2-1 sample t=740 x=13058.978050 v=19.999999
+train R2-1 sample t=800 x=14258.978027 v=20.000000
+train R2-1 sample t=860 x=15458.731350 v=19.844028
 train R2-1 sample t=909 x=16000.000100 v=0.000100
-separation R1-1>R2-1 min_gap_t=884 min_gap=95.777085
+separation R1-1>R2-1 min_gap_t=884 min_gap=95.785218
 aspect route1 @7-B0@ 0:270 60:0 172:270
 aspect route1 @6-B0@ 0:270 169:0 272:270
 aspect route1 @5-B0@ 0:270 269:0 372:270
