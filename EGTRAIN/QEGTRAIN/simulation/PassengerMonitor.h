@@ -80,8 +80,9 @@ std::string signedDurationText(int seconds);
 /// the same journey, or none for the first plan.
 std::vector<PassengerLegView> legsBefore(const std::vector<PassengerEventView>& events, std::size_t planEvent);
 
-/// The events of the passenger as CSV, one row per event: time, kind, reason, station, platform, train, the legs of a plan
-/// (passengerLegsText) and, for a plan that replaced another, the legs before it. The header names the columns.
+/// The events of the passenger as CSV, one row per event: the ID and the name of the passenger, time, kind, reason, station,
+/// platform, train, the legs of a plan (passengerLegsText) and, for a plan that replaced another, the legs before it. The header
+/// names the columns.
 std::string passengerHistoryCsv(const MonitoredPassenger& passenger);
 /// The name that the export of the history suggests, "passenger_<id>_history.csv", with each character that a file name
 /// cannot hold on Windows or macOS (backslash, / : * ? " < > |) as "_": the IDs of passengers of demand hold ":" and ">".

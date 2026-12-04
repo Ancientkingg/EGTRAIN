@@ -342,9 +342,9 @@ void TestPassengerMonitor::historyCsvHasOneRowPerEvent() {
 	const MonitoredPassenger bob = monitoredPassenger(sampleCompletedRun(), "bob", INT_MAX);
 	const QStringList lines = QString::fromStdString(passengerHistoryCsv(bob)).split(QLatin1Char('\n'), Qt::SkipEmptyParts);
 	QCOMPARE(lines.size(), 1 + static_cast<int>(bob.events.size()));
-	QCOMPARE(lines[0].trimmed(), QStringLiteral("passenger,time,event,reason,station,platform,train,legs,legs_before"));
-	QVERIFY2(lines[1].startsWith(QStringLiteral("bob,08:01:40,entered,,B,B.platform.2,,,")), qPrintable(lines[1]));
-	QVERIFY2(lines[4].startsWith(QStringLiteral("bob,08:05:00,refused,train_full,B,B.platform.2,T1,")), qPrintable(lines[4]));
+	QCOMPARE(lines[0].trimmed(), QStringLiteral("passenger,name,time,event,reason,station,platform,train,legs,legs_before"));
+	QVERIFY2(lines[1].startsWith(QStringLiteral("bob,Joe Kirk,08:01:40,entered,,B,B.platform.2,,,")), qPrintable(lines[1]));
+	QVERIFY2(lines[4].startsWith(QStringLiteral("bob,Joe Kirk,08:05:00,refused,train_full,B,B.platform.2,T1,")), qPrintable(lines[4]));
 	QVERIFY2(lines[5].contains(QStringLiteral("T2:B>C 08:08:20-08:15:00 (08:08:20-08:15:20)")), qPrintable(lines[5]));
 	QVERIFY2(lines[5].contains(QStringLiteral("T1:B>C 08:05:00-08:11:40")), qPrintable(lines[5]));
 	QVERIFY2(lines[2].trimmed().endsWith(QStringLiteral("T1:B>C 08:05:00-08:11:40,")), qPrintable(lines[2]));

@@ -440,11 +440,11 @@ string passengerHistoryCsv(const MonitoredPassenger& passenger) {
 		const PassengerEventView& event = passenger.events[at];
 		const bool plan = isPlan(event.kind);
 		const vector<PassengerLegView> before = plan ? legsBefore(passenger.events, at) : vector<PassengerLegView>();
-		rows.push_back({passenger.id, passengerClockText(event.time), passengerEventKindName(event.kind),
+		rows.push_back({passenger.id, passenger.name, passengerClockText(event.time), passengerEventKindName(event.kind),
 			event.reason == PassengerEventReason::None ? string() : passengerEventReasonName(event.reason), event.station, event.platform, event.train,
 			plan ? passengerLegsText(event.legs) : string(), before.empty() ? string() : passengerLegsText(before)});
 	}
-	return csv::makeDocument({"passenger", "time", "event", "reason", "station", "platform", "train", "legs", "legs_before"}, rows);
+	return csv::makeDocument({"passenger", "name", "time", "event", "reason", "station", "platform", "train", "legs", "legs_before"}, rows);
 }
 
 vector<string> passengerStateWords() {
