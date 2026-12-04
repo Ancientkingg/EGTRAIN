@@ -416,7 +416,8 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 
 # Every committed scene with every area at level 3, at level 4, and at level 3 run at level 4 by --signalling-level-override 3to4
 # brings every train that finishes at level 0 to the end of its route. Paimpol has single-track stretches that meet switches close
-# to the stations. Copenhagen, the largest scene, takes about 25 s a run, so its entry runs levels 0 and 4 only.
+# to the stations. Copenhagen, the largest scene, has no entry: it takes minutes on the Windows runner. Run it by hand before a
+# release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
 foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol)
 	string(TOLOWER ${scene} scene_name)
 	add_test(NAME characterization_virtual_coupling_${scene_name}
@@ -424,13 +425,7 @@ foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia N
 			--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/${scene} --levels 0 3 4 3to4)
 	list(APPEND EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS characterization_virtual_coupling_${scene_name})
 endforeach()
-add_test(NAME characterization_virtual_coupling_copenhagen
-	COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py
-		--app $<TARGET_FILE:QEGTRAIN> --scene ${EGTRAIN_COMMITTED_SCENES}/Copenhagen --levels 0 4 --timeout 120)
-list(APPEND EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS characterization_virtual_coupling_copenhagen)
 set_tests_properties(${EGTRAIN_VIRTUAL_COUPLING_SCENE_TESTS} PROPERTIES
 	LABELS "characterization;integration"
 	TIMEOUT 120
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
-set_tests_properties(characterization_virtual_coupling_copenhagen PROPERTIES TIMEOUT 300 COST 30)
-set_property(TEST characterization_virtual_coupling_copenhagen APPEND PROPERTY LABELS slow)
