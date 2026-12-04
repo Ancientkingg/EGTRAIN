@@ -77,8 +77,9 @@ void Train::checkEntrance(int i, Section* BS) {
 	// is cleared at the end of every step, so here it holds only entries of this step. Waiting trains are
 	// visited in the order in which they are due, so the one due first enters first.
 	const bool waiting = !CanEnter;
-	// A train formed from another one enters only through its handover, which lists the sections that it takes over.
-	if (waiting && takeoverSectionIds.empty() && isPendingHandover(*run_, formedIn))
+	// A train formed from another one enters only through its handover, which lists the sections that it takes over. A standby train
+	// that no short turn has formed does not enter at all.
+	if (waiting && takeoverSectionIds.empty() && waitsToBeFormed(*run_, *this))
 		return;
 	const auto takenOver = [this](const Section& section) {
 		return std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), section.ID) != takeoverSectionIds.end();

@@ -326,9 +326,10 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	std::vector<int> activeOf(run.trains.size(), -1); // by train index: its index in active, or -1
 	for (int k = 0; k < run.numTrains && k < static_cast<int>(run.trains.size()); ++k) {
 		Train& train = run.trains[k];
-		// A train formed from another one takes no part until its handover, at which it takes the place of the other one.
+		// A train formed from another one takes no part until its handover, at which it takes the place of the other one. A dormant
+		// standby train takes no part at all.
 		if (train.OutOfSimulation || train.indexOfRoute < 0 || train.indexOfRoute >= routeCount
-			|| !singleTrackRouteHasZone(run, train.indexOfRoute) || (!train.CanEnter && isPendingHandover(run, train.formedIn)))
+			|| !singleTrackRouteHasZone(run, train.indexOfRoute) || waitsToBeFormed(run, train))
 			continue;
 		Route& route = infra.routes[train.indexOfRoute];
 		const bool waiting = !train.CanEnter;

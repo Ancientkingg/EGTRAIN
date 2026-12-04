@@ -163,6 +163,8 @@ private slots:
 	void shortTurnRefusals();
 	/// A short turn ends the run of the train at the station and forms the return train there through a handover.
 	void shortTurnFormsTheReturnTrain();
+	/// A dormant return stays out until a successful short turn; cancellation keeps it out permanently.
+	void standbyFormationAndCancellation();
 	/// A short turn with a turnaround of its own uses it, and keeps it when saved.
 	void shortTurnTakesItsOwnTurnaround();
 	/// The pending handovers that formed the return train and that the train continued in are dissolved.
@@ -883,6 +885,56 @@ void TestDispatchMeasures::shortTurnRefusals() {
 	const std::string text = appliedMeasureText(result, 0);
 	QVERIFY2(text.find("s-1 does not turn at B to continue as " + measure.returnServiceId + "-1: ") != std::string::npos, text.c_str());
 	QVERIFY2(text.find("(scene.measure.short_turn." + code.toStdString() + ")") != std::string::npos, text.c_str());
+}
+
+void TestDispatchMeasures::standbyFormationAndCancellation() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	Train& returning = run.trains[1];
+	returning.standby = true;
+	QVERIFY(returning.dormant());
+	QVERIFY(waitsToBeFormed(run, returning));
+	// It is due and the sections of its route are free, but a dormant train does not enter.
+	returning.departure_time = 0.0;
+	returning.checkEntrance(100, run.infra.routes[1].sequence_of_block_sections.data());
+	QVERIFY(!returning.CanEnter);
+	DispatchMeasure refused = turnAtB();
+	refused.fromStation = "missing";
+	QVERIFY(applyMeasure(run, refused, 100).effects[0].outcome == MeasureOutcome::ShortTurnRefused);
+	QVERIFY(returning.dormant());
+	QVERIFY(run.handovers.empty());
+	QCOMPARE(applyMeasure(run, turnAtB(), 100).effects[0].refusal, std::string("scene.measure.short_turn.return_start"));
+	QVERIFY(returning.dormant());
+	// The standby service has its own timetable beginning at the turn station.
+	returning.Stations.erase(returning.Stations.begin());
+	--returning.numStations;
+	for (int stop = 0; stop < returning.numStations; ++stop) {
+		returning.ScheduledArrivals[stop] = returning.ScheduledArrivals[stop + 1];
+		returning.ScheduledDepartures[stop] = returning.ScheduledDepartures[stop + 1];
+		returning.stationBlockSection[stop] = returning.stationBlockSection[stop + 1];
+		returning.stationArc[stop] = returning.stationArc[stop + 1];
+	}
+	QVERIFY(applyMeasure(run, turnAtB(), 100).effects[0].outcome == MeasureOutcome::ShortTurned);
+	QVERIFY(!returning.dormant());
+	QVERIFY(waitsToBeFormed(run, returning));
+	QCOMPARE(returning.formedIn, 0);
+	QCOMPARE(returning.runStartStop, 0);
+	QCOMPARE(returning.departure_time, 400.0);
+	QCOMPARE(run.handovers[0].successors, std::vector<int>{1});
+	dissolveRollingStockHandover(run, 0, 101, "predecessor ends early");
+	QVERIFY(!returning.dormant());
+	QVERIFY(!waitsToBeFormed(run, returning));
+
+	SimulationRun cancelled;
+	prepareShortTurn(cancelled);
+	cancelled.trains[1].standby = true;
+	DispatchMeasure cancellation = cancel("cancel-return", "", 1, 50.0);
+	cancellation.serviceId = "r";
+	QVERIFY(applyMeasure(cancelled, cancellation, 50).effects[0].outcome == MeasureOutcome::NotEntered);
+	QVERIFY(cancelled.trains[1].OutOfSimulation);
+	QCOMPARE(applyMeasure(cancelled, turnAtB(), 100).effects[0].refusal, std::string("scene.measure.short_turn.return_entered"));
+	QVERIFY(cancelled.trains[1].dormant());
+	QVERIFY(cancelled.handovers.empty());
 }
 
 void TestDispatchMeasures::shortTurnFormsTheReturnTrain() {

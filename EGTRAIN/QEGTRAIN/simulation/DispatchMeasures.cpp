@@ -117,6 +117,8 @@ std::string shortTurnLayoutRefusal(const SimulationRun& run, const Train& train,
 	const int returnStop = callAt(returning, train.Stations[static_cast<std::size_t>(stop)].stationName, returning.runStartStop);
 	if (returnStop < 0 || returnStop + 1 >= stopCount(returning) || returning.ScheduledDepartures[returnStop] < 0)
 		return code + "return_station";
+	if (returning.standby && returnStop != 0)
+		return code + "return_start";
 	const Node& arrival = train.Stations[static_cast<std::size_t>(stop)];
 	const std::string& platformId = returning.Stations[static_cast<std::size_t>(returnStop)].stationPlatformId;
 	const auto platform = std::find_if(run.platforms.begin(), run.platforms.end(), [&arrival](const StationPlatform& candidate) {
@@ -139,6 +141,7 @@ std::string shortTurnRefusalText(const std::string& code) {
 		{"composition", "the two trains have different compositions"},
 		{"station", "the train cannot end its run there"},
 		{"return_station", "the return train does not leave from there"},
+		{"return_start", "the standby train does not start at the station where the train turns"},
 		{"platform", "the return train leaves from another platform, or the platform is shorter than the train"},
 		{"turn", "no route of the return train turns there"},
 		{"passed", "the train has passed the station or ends its run before it"},

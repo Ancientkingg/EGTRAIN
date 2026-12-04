@@ -151,6 +151,10 @@ private slots:
 	void reducedBreakdownTargetsOneOccurrence();
 	void breakdownEndAtStationNamesTheRunStation();
 	void refusesConnectedTrainThatCannotStartAtItsStop();
+	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
+	void buildsDormantStandbyAtFirstStop();
+	/// Standby returns retain the shared platform and reversal validation.
+	void standbyReturnLayoutIsChecked();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -814,6 +818,68 @@ void TestOperationsBuilder::refusesConnectedTrainThatCannotStartAtItsStop() {
 	// A run without the arriving train does not form the other one, which enters as before.
 	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base", {{"service.second", 1}})));
 	QVERIFY(defaultRun().handovers.empty());
+}
+
+void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {
+	SceneModel scene = completeScene();
+	SceneService standby = scene.services[0];
+	standby.id = "service.standby";
+	standby.hasRepeat = false;
+	standby.standby = true;
+	scene.services.push_back(standby);
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// Its first stop is at the start of its route, where it cannot stand.
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.standby.start"));
+	SceneService& service = scene.services.back();
+	service.stops.erase(service.stops.begin());
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(!defaultRun().trains.front().standby);
+	const Train& train = defaultRun().trains.back();
+	QVERIFY(train.standby);
+	QVERIFY(train.dormant());
+	QVERIFY(!train.CanEnter);
+	QCOMPARE(train.runStartStop, 0);
+	QCOMPARE(train.formedIn, -1);
+	QCOMPARE(train.Start_Node_X, 1.0 - kStopHoldbackM / 1000);
+	// It stands at its first stop from its arrival there, whatever its entry time of 100 s.
+	QCOMPARE(train.departure_time, 120.0);
+	service.stops.front().hasPlannedDeparture = false;
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, "scenario.base"), "scene.native.standby.start"));
+}
+
+void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
+	SceneModel scene = std::move(loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/line").scene);
+	SceneService& returning = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	returning.standby = true;
+	returning.stops.erase(returning.stops.begin());
+	SceneMeasure measure;
+	measure.id = "turn";
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = "F1";
+	measure.hasOccurrence = true;
+	measure.fromStationId = "B";
+	measure.returnServiceId = "R1";
+	scene.scenarios[0].measures = {measure};
+	const SceneRunSelection selection = {{"F1", 1}, {"R1", 1}};
+	const std::string scenario = scene.scenarios[0].id;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	// The platform at B is shorter than the train.
+	ScenePlatform& platform = std::find_if(scene.stations.begin(), scene.stations.end(), [](const SceneStation& candidate) {
+		return candidate.id == "B";
+	})->platforms.front();
+	platform.hasLength = true;
+	platform.lengthM = 1.0;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.platform"));
+	platform.hasLength = false;
+	platform.lengthM = kDefaultPlatformLengthM;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// A route from B to C runs the same way as F1.
+	returning.route = "route0";
+	returning.stops.back().stationId = "C";
+	returning.stops.back().platformId = "C.platform.1";
+	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.turn"));
 }
 
 void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {
@@ -5981,6 +6047,21 @@ void TestOperationsBuilder::singleTrackLocks() {
 		return std::find(list.begin(), list.end(), id) != list.end();
 	};
 	defaultRun().numTrains = 2;
+	place(0, 0, 3000.0, true);
+	place(1, 1, 3000.0, false);
+	Train& standby = defaultRun().trains[0];
+	standby.CanEnter = false;
+	standby.standby = true;
+	standby.Start_Node_X = 3.0;
+	// A dormant train due inside the zone must neither occupy it nor reserve its entrance.
+	updateSingleTrackLocks(defaultRun(), 100);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 0);
+	QVERIFY(std::all_of(defaultRun().infra.singleTrackReservations.begin(), defaultRun().infra.singleTrackReservations.end(),
+		[](const auto& reservation) { return reservation.empty(); }));
+	standby.standby = false;
+	updateSingleTrackLocks(defaultRun(), 100);
+	QCOMPARE(defaultRun().infra.singleTrackHeld[0], 1);
+	resetSingleTrackLocks(defaultRun());
 	place(0, 0, 3000.0, true);	// forward, in lock.1
 	place(1, 1, 3000.0, false); // reversed, not in the network
 	defaultRun().blocksOccupied.clear();

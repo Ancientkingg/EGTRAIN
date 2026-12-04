@@ -47,6 +47,9 @@ struct RollingStockHandover {
 /// True when handover is the index of a handover of run that has neither been done nor dissolved. False for -1.
 bool isPendingHandover(const SimulationRun& run, int handover);
 
+/// True when the train has not entered and is dormant or waiting for its pending handover.
+bool waitsToBeFormed(const SimulationRun& run, const Train& train);
+
 /// The IDs of the sections of route under a train whose head is at headMetres on the route and that is lengthMetres long, from the
 /// tail to the head.
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);

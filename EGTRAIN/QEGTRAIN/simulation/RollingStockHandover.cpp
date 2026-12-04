@@ -76,6 +76,10 @@ bool isPendingHandover(const SimulationRun& run, int handover) {
 	return handover >= 0 && run.handovers[static_cast<std::size_t>(handover)].state == RollingStockHandover::State::Pending;
 }
 
+bool waitsToBeFormed(const SimulationRun& run, const Train& train) {
+	return !train.CanEnter && (train.dormant() || isPendingHandover(run, train.formedIn));
+}
+
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres) {
 	std::vector<std::string> ids;
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
