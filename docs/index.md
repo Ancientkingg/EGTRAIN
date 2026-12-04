@@ -45,6 +45,7 @@ guides/scene-schema
 guides/scene-bundle
 guides/v1-scene-migration-matrix
 guides/signalling-levels
+guides/dwell-model
 guides/assignment-workflow
 ```
 
