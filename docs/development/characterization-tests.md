@@ -41,6 +41,19 @@ later than in the fixture, with D in place of C. The cases
 `vc-service-dwell-level-4` and `vc-end-at-b-level-4` keep the B stop of `F1`
 and take it out of `F2` only; `vc-breakdown-end-at-b-level-4` keeps it too,
 and `vc-follower-ends-at-b-level-4` keeps only the B stop of `F2`.
+In `vc-hold-connection-level-4`, `vc-dwell-control-level-4` and
+`vc-hold-follower-level-4` the train that a measure holds at B, `F1` in the
+first two and `F2` in the third, keeps its B stop without a dwell and with
+planned times of 440 s, so that it arrives late, and the other one does not call
+at B. Only `F1` and `F2` may couple. The connection holding cases add the branch
+of the `vc-split-*` cases with station E at 14 km and a second platform of B at
+12 km on `B1`, and the service `Q1`, which runs from D over E to that platform
+on the route `routeBranchIn`; a breakdown holds `Q1` at E from 290 s to 460 s.
+The passenger `t1` boards `Q1` at E and changes at B to the held train, with no
+walk, and connection holding is on for one passenger and up to 300 s.
+`vc-dwell-control-level-4` turns dwell control on and adds `H1`, which runs at
+line speed ahead of `F1` and calls at B, planned to leave at 280 s; a breakdown
+holds it there from 290 s to 400 s.
 `vc-weak-follower-level-4` halves the traction of the rolling stock of `F2`
 in the test. `vc-border-4-3` adds a second signalling area at level 3 from B,
 at 8 km, to the end of the line. The `vc-border-4-0-4` cases add one at
@@ -158,6 +171,9 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-end-at-b-level-4` | the same trains with a measure that cancels `F1` from B at 420 s; `F2` is decoupled at 483 s, when `F1` stops at B, stands 50 m behind it and runs on to C alone after `F1` has left the network at 543 s |
 | `vc-breakdown-end-at-b-level-4` | trains `F1` and `F2`, of which only `F1` calls at B, with a breakdown of `F1` from 420 s to 700 s that ends its run at B (#1494); `F2` couples at 316 s and is decoupled at 483 s, when `F1` stops at B. It stands 50 m behind `F1` from 483 s, runs on when `F1` leaves the network at 699 s and reaches C alone |
 | `vc-follower-ends-at-b-level-4` | the same trains, of which only `F2` calls at B, with a measure that cancels `F2` from B at 420 s; `F2` couples at 316 s, decouples unintentionally at 469 s while it brakes for B, stops there at 489 s and leaves the network after its dwell, with the notice **Decoupled** at 550 s. `F1` runs on to C |
+| `vc-hold-connection-level-4` | `F2` couples to `F1` at 316 s and follows it until `F1` stops at B; in that step, 483 s, `F2` is decoupled and connection holding keeps `F1` there for `t1`, who comes with the late `Q1`. `F2` stands 50 m behind `F1`. `Q1` reaches B at 564 s, `t1` boards `F1`, which leaves at 566 s after a hold of 83 s, and `F2` couples again at 567 s |
+| `vc-dwell-control-level-4` | `H1` leaves B at 399 s, 119 s late. `F2` follows `F1` until `F1` stops at B; in that step, 483 s, `F2` is decoupled and dwell control extends the dwell of `F1` by 44 s, so that `F1` leaves at 527 s, 0.8 of the planned headway of 160 s after `H1`. `F2` stands 50 m behind `F1` and couples again at 528 s |
+| `vc-hold-follower-level-4` | `F1` runs through B; `F2` decouples unintentionally at 469 s while it brakes for B and stops there at 489 s. From 491 s connection holding keeps it there for `t1`, who comes with the late `Q1`; `F2` leaves at 566 s after a hold of 76 s, runs at line speed, catches up with `F1` and couples again at 824 s, before C |
 | `vc-weak-follower-level-4` | trains `F1` and `F2` with half the traction for `F2` and the breakdown of `vc-breakdown-hold`; `F2` couples only at 403 s, stands 50 m behind `F1` from 445 s to 540 s, falls behind while both start, and couples again at 696 s |
 | `vc-border-4-3` | the trains of `vc-breakdown-hold` without the breakdown, with level 3 from B; `F2` couples at 316 s and is decoupled at 478 s, the step after its head has entered level 3, and runs to C on its braking distance behind `F1`. Before, it stayed coupled at level 3 until `F1` left the network at 883 s |
 | `vc-border-4-0-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, across the level 0 area; `F2` couples at 316 s and is decoupled at 464 s, when it has to brake for the signal at 8 km while `F1` runs into `4-B0`. It stops at the signal from 489 s to 573 s, until `4-B0` is free, and runs on at the speed of the level 0 aspects. Before, it stayed coupled until `F1` left level 4, passed the signal into `4-B0` and ran into `F1` |
@@ -519,7 +535,15 @@ than the safety margin; the separation check lets these trains stand right
 behind each other, but never overlap.
 In `vc-service-dwell-level-4`, `vc-end-at-b-level-4` and
 `vc-breakdown-end-at-b-level-4` `F2` couples to `F1` before B, is never coupled to `F1` while `F1` dwells at a stop or
-after it has left the network, and both trains reach their last stops. In an
+after it has left the network, and both trains reach their last stops; so does
+`F2` in `vc-hold-connection-level-4` and `vc-dwell-control-level-4`. In these
+two and in `vc-hold-follower-level-4`, at the end of the step before the
+measure that holds a train at B is taken, `F2` is coupled to `F1` (when `F1` is
+held), or follows it after the unintentional decoupling while it brakes for its
+own stop (when `F2` is held). `F2` couples to `F1` again, and only once the held
+train has left B. The `measure_follower` line of each
+measure gives the state of `F2` at the end of the step before the measure was
+taken and at the end of that step. In an
 `opposing-entry-*` or `opposing-approach-*` case `R1` enters only after `S1`
 has left the network, and both trains reach their last stops; in an
 `opposing-junction-*`, `opposing-switch-*` or `opposing-branch-*` case both

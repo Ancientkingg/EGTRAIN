@@ -341,6 +341,9 @@ struct CaseSpec {
 	std::string shortTurn = "";
 	// Adds the services of splitjoin::addSplitJoin: "split", "split-late", "join" or "join-late"; empty for none.
 	std::string splitJoin = "";
+	// Adds the trains and settings of addCoupledHold, in which a dispatching measure holds a train of the coupled pair F1 and F2 at
+	// B: "leader" and "dwell-control" hold F1, "follower" holds F2; empty for none.
+	std::string coupledHold = "";
 };
 
 // Cases whose current behaviour is wrong, as "#<issue> <reason>" with the open issue that describes it. The table is
@@ -838,6 +841,25 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.leaderKmh = 72.0;
 		spec.couplingLines = true;
 		spec.serviceLifecycle = std::string(name) == "vc-breakdown-end-at-b-level-4";
+		cases.push_back(spec);
+	}
+	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): connection holding keeps F1
+	// there for a transfer from Q1, dwell control keeps F1 there behind H1, or connection holding keeps F2 there while F1 passes.
+	const struct {
+		const char* name;
+		const char* hold;
+		std::vector<std::string> services;
+	} coupledHolds[] = {
+		{"vc-hold-connection-level-4", "leader", {"F1", "F2", "Q1"}},
+		{"vc-dwell-control-level-4", "dwell-control", {"H1", "F1", "F2"}},
+		{"vc-hold-follower-level-4", "follower", {"F1", "F2", "Q1"}},
+	};
+	for (const auto& coupledHold : coupledHolds) {
+		CaseSpec spec{coupledHold.name, "baseline", coupledHold.services, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = std::string(coupledHold.hold) != "follower";
+		spec.coupledHold = coupledHold.hold;
 		cases.push_back(spec);
 	}
 	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
@@ -1963,6 +1985,83 @@ void addStationP(SceneModel& scene) {
 	scene.stations.push_back(station);
 }
 
+// The scene of the vc-hold-connection, vc-dwell-control and vc-hold-follower cases, after the stops of the case are set. F1 runs at
+// 72 km/h and F2 couples to it before B, as in vc-service-dwell-level-4. The train that the measure holds, F1 ("leader",
+// "dwell-control") or F2 ("follower"), calls at B without a dwell and arrives there after its planned departure of 440 s, so that the
+// measure is taken in the step in which it comes to a stand; the other one does not call at B. Only F1 and F2 may couple.
+// - "leader" and "follower": connection holding is on for one passenger and up to 300 s. The branch of addBranch carries station E
+//   at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over E, where t1 (E to C) boards
+//   it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at B to the held train;
+//   neither platform has a number, so the change needs no walk.
+// - "dwell-control": dwell control is on. H1 runs ahead of the pair at line speed and calls at B, where a breakdown holds it until
+//   400 s, so that it leaves B shortly before F1 arrives there.
+void addCoupledHold(SceneModel& scene, const std::string& variant) {
+	const std::string held = variant == "follower" ? "F2" : "F1";
+	scene.settings.virtualCouplingServices = {"F1", "F2"};
+	for (SceneService& service : scene.services) {
+		if (service.id != "F1" && service.id != "F2")
+			continue;
+		const auto b = std::find_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) { return stop.stationId == "B"; });
+		if (b == service.stops.end())
+			continue;
+		if (service.id != held) {
+			service.stops.erase(b);
+			continue;
+		}
+		b->plannedArrivalSeconds = b->plannedDepartureSeconds = 440.0;
+		b->dwellSeconds = 0.0;
+	}
+	const auto addService = [&scene](const std::string& id, const std::string& route, double entry, const std::vector<SceneStop>& stops) {
+		SceneService service;
+		service.id = service.operatingCode = id;
+		service.composition = "SLT_Sprinter";
+		service.route = route;
+		service.hasEntryTime = true;
+		service.entryTimeSeconds = entry;
+		service.stops = stops;
+		scene.services.push_back(service);
+	};
+	SceneScenario& scenario = scene.scenarios[0];
+	if (variant == "dwell-control") {
+		scene.settings.dwellControl = true;
+		addService("H1", "route0", 0.0,
+			{{"A", "A.platform.1", false, true, 0.0, 10.0, 0.0}, {"B", "B.platform.1", true, true, 260.0, 280.0, 20.0},
+				{"C", "C.platform.1", true, false, 700.0, 0.0, 0.0}});
+		scenario.incidents.push_back({"hold-h1", IncidentType::TrainBreakdown, "H1", 290.0, 400.0});
+		return;
+	}
+	addBranch(scene);
+	SceneStation e;
+	e.id = e.name = "E";
+	e.hasPosition = true;
+	e.positionKm = 14.0;
+	e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+	scene.stations.push_back(e);
+	for (SceneStation& station : scene.stations)
+		if (station.id == "B")
+			station.platforms.push_back({"B.platform.2", {"B1.node.3"}});
+	SceneRoute in;
+	in.id = "routeBranchIn";
+	in.blocks = {"2-B1", "1-B1"};
+	scene.routes.push_back(in);
+	scene.settings.connectionHolding = true;
+	scene.settings.connectionHoldMaxSeconds = 300;
+	scene.settings.connectionHoldMinPassengers = 1;
+	addService("Q1", in.id, 190.0,
+		{{"D", "D.platform.1", false, true, 0.0, 200.0, 0.0}, {"E", "E.platform.1", true, true, 280.0, 300.0, 20.0},
+			{"B", "B.platform.2", true, false, 380.0, 0.0, 20.0}});
+	scenario.incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 290.0, 460.0});
+	ScenePassengerJourney journey;
+	journey.id = "t1.1";
+	journey.activity = "test";
+	journey.originStationId = "E";
+	journey.destinationStationId = "C";
+	journey.plannedDepartureStartSeconds = journey.plannedDepartureEndSeconds = kPassengerBaseTime + 250;
+	journey.plannedArrivalStartSeconds = journey.plannedArrivalEndSeconds = kPassengerBaseTime + 1100;
+	journey.legs = {{"t1.1.leg.1", "E", "B", "Q1", 1}, {"t1.1.leg.2", "B", "C", held, 1}};
+	scene.passengers.push_back({"t1", {journey}});
+}
+
 // TA runs from A to B on routeAB, which ends at B, and TB from B to A on routeBA, which runs from 10 km over B to A, so that TB
 // can stand at B before it leaves. TA arrives at B at about 331 s, 9 s before its plan; TB is planned to leave at 800 s. The
 // connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
@@ -2772,6 +2871,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 					return stop.stationId == "B";
 				}),
 					service.stops.end());
+	if (!spec.coupledHold.empty())
+		addCoupledHold(loaded.scene, spec.coupledHold);
 	if (spec.skipStop) {
 		const auto f1 = std::find_if(loaded.scene.services.begin(), loaded.scene.services.end(), [](const SceneService& service) {
 			return service.id == "F1";
@@ -3222,6 +3323,16 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		return std::find(spec.virtualCouplingServices.begin(), spec.virtualCouplingServices.end(), service) != spec.virtualCouplingServices.end();
 	});
 	bool selectedPairCoupled = false;
+	// The state of F2 at the end of the step before the one in which each record of SimulationRun::appliedMeasures appeared, and at
+	// the end of that step, in the order of the records: "free", or "coupled:" or "unintentional:" and the leader. A measure that
+	// holds a train in the next step is recorded in this step.
+	struct FollowerAtMeasure {
+		int step = 0;
+		std::string before;
+		std::string after;
+	};
+	std::vector<FollowerAtMeasure> followerAtMeasures;
+	std::string followerState = "free";
 	std::string ineligibleCoupling;
 	std::string misplacedSwitchLock;
 	int reservationStep = -1;
@@ -3277,6 +3388,13 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				if (following && leader->OutOfSimulation && followsExitedAt < 0)
 					followsExitedAt = step;
 			}
+		}
+		if (const Train* follower = simulation.run().trainNamed("F2-1"); follower && !spec.coupledHold.empty()) {
+			const std::string state = !follower->IsTrainInFollowingMode ? std::string("free")
+				: (follower->IsInUnintentionalDecoupling ? "unintentional:" : "coupled:") + follower->LeadingTrainInFollowingMode;
+			while (followerAtMeasures.size() < simulation.run().appliedMeasures.size())
+				followerAtMeasures.push_back({recorder.callbacks() - 1, followerState, state});
+			followerState = state;
 		}
 		if (checkInvariants && handoverProblem.empty())
 			handoverProblem = handoverGap(simulation.run(), recorder.callbacks() - 1);
@@ -3499,6 +3617,12 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		for (const MeasureEffect& effect : applied.effects)
 			add("measure " + applied.measure.id + " " + effect.trainDescription,
 				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
+	// In the coupledHold cases, the state of F2 at the end of the step before each measure was taken and at the end of that step.
+	for (std::size_t record = 0; record < followerAtMeasures.size(); ++record) {
+		const FollowerAtMeasure& state = followerAtMeasures[record];
+		add("measure_follower " + simulation.run().appliedMeasures[record].measure.id,
+			{integerField("t", state.step), textField("before", state.before), textField("after", state.after)});
+	}
 	// Only a run with rolling stock connections has these lines.
 	// A split has one line per part, and a join names its trains with "+".
 	for (const RollingStockHandover& handover : simulation.run().handovers) {
@@ -3637,6 +3761,41 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			}
 			if (!leaderFinished || !followerFinished)
 				outcome.invariantFailures.push_back("F1 and F2 do not both reach their final service stops");
+		}
+		if (!spec.coupledHold.empty()) {
+			// At the end of the step before the measure that holds F1 or F2 at B is taken, F2 is coupled to F1 when F1 is held, or
+			// follows it after an unintentional decoupling while it brakes for its own stop when F2 is held. F2 couples to F1 again,
+			// and only after the held train has left B.
+			const std::string held = spec.coupledHold == "follower" ? "F2-1" : "F1-1";
+			const std::string expectedBefore = spec.coupledHold == "follower" ? "unintentional:F1-1" : "coupled:F1-1";
+			int measureStep = -1;
+			for (std::size_t record = 0; record < followerAtMeasures.size() && measureStep < 0; ++record)
+				for (const MeasureEffect& effect : simulation.run().appliedMeasures[record].effects)
+					if (effect.trainDescription == held && effect.endStation == "B") {
+						const FollowerAtMeasure& state = followerAtMeasures[record];
+						measureStep = state.step;
+						if (state.before != expectedBefore)
+							outcome.invariantFailures.push_back("F2 is " + state.before + " and not " + expectedBefore + " in the step before the measure on "
+								+ held + " is taken at t=" + std::to_string(state.step));
+					}
+			if (measureStep < 0)
+				outcome.invariantFailures.push_back("no measure holds " + held + " at B");
+			double departure = -1.0;
+			for (const TimetableResultRow& row : rows)
+				if (row.trainId == held && row.stationId == "B" && row.simulatedDepartureSeconds.available)
+					departure = row.simulatedDepartureSeconds.value;
+			bool recoupled = false;
+			const SimulationRun& run = simulation.run();
+			for (std::size_t notice = 0; notice < run.vcMsgText.size(); ++notice) {
+				const int t = run.vcMsgTimestep[notice];
+				if (measureStep < 0 || run.vcMsgTrain[notice] != "F2-1" || run.vcMsgText[notice] != "Virtually coupled" || t <= measureStep)
+					continue;
+				if (departure < 0.0 || t < departure)
+					outcome.invariantFailures.push_back("F2 couples to F1 at t=" + std::to_string(t) + " while " + held + " stands at B");
+				recoupled = true;
+			}
+			if (!recoupled)
+				outcome.invariantFailures.push_back("F2 does not couple to F1 again after " + held + " has left B");
 		}
 		const std::vector<std::string> statisticsFailures = findStatisticsViolations(obs, rows);
 		outcome.invariantFailures.insert(outcome.invariantFailures.end(), statisticsFailures.begin(), statisticsFailures.end());

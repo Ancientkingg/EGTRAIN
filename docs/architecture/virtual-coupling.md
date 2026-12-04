@@ -328,6 +328,16 @@ The cases `vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
 `vc-breakdown-end-at-b-level-4`, `vc-follower-ends-at-b-level-4` and
 `vc-border-4-3` check this.
 
+A dispatching measure that holds the leader at its stop, connection holding or
+dwell control, only makes that dwell longer: the follower is decoupled in the
+step in which the leader's stop begins, stands the margin behind it and couples
+again when the leader leaves (`vc-hold-connection-level-4`,
+`vc-dwell-control-level-4`). A follower that calls at a stop where its leader
+does not falls behind while it brakes and decouples unintentionally; it keeps
+that leader, but runs uncoupled. A measure that holds it at that stop changes
+nothing of this, and it couples again once it has caught up with the leader
+(`vc-hold-follower-level-4`).
+
 ## Areas of other levels
 
 A coupled pair that runs from level 4 into level 3 stays coupled while the head
