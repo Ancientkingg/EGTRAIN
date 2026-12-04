@@ -108,7 +108,7 @@ inline constexpr int kDefaultTurnaroundSeconds = 420;
 inline constexpr int kDefaultSplitSeconds = 180;
 /// The default minimum time in seconds for coupling a join.
 inline constexpr int kDefaultJoinSeconds = 300;
-/// The largest value of simulation_settings.default_turnaround_seconds and of the min_turnaround_seconds of a connection.
+/// The largest default turnaround, split or join time, and min_turnaround_seconds override of a connection.
 inline constexpr int kMaxTurnaroundSeconds = 86400;
 
 /// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
