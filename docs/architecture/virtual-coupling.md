@@ -250,8 +250,11 @@ of gradient (#1586):
   A train whose target in this step is a stop at the end of a train ahead
   (`Train::stopsForTrainAhead`, set by
   `europeanVitalComputerWithListsImproved`) now advances by its new speed in
-  that fallback too, unless the mean is shorter, as on a descent where it
-  gains speed. It stays on its braking curve and stops at the end. Other
+  that fallback too, so it stays on its braking curve and stops at the end.
+  This holds also where it gains speed on a fall: advancing by the shorter
+  mean there would keep it longer on the fall before a rise and lengthen its
+  run, by 11 m from 10 m/s at 0.25 m/s2 before a 4 % rise
+  (`trainAheadFallbackStaysOnCurve` in `test_operationsbuilder`). Other
   targets and level 0 keep the mean speed. On even track this moves a follower
   that brakes in full for a train ahead up to 4 m further back in the
   characterization cases.

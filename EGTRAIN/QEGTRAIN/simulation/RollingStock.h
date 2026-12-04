@@ -996,7 +996,7 @@ public:
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
 	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A train that
 	/// brakes with full force for the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve,
-	/// not by the mean speed of fullBrakingStep, unless that is shorter.
+	/// not by the mean speed of fullBrakingStep, so that it stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.

@@ -1457,11 +1457,10 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 	// Every braking curve and plan advances a train by its new speed in each step, and the full braking step by the mean of its
 	// old and new speeds, a further v / 2 over a stop and more where the track ahead falls. A train that brakes for the end of
 	// a train ahead stays on its braking curve, so that it does not stop inside the margin when no plan reaches that end
-	// exactly, as when the end moves or the stop lies just past a change of gradient. On a descent where it gains speed it keeps
-	// the mean, the shorter of the two.
+	// exactly, as when the end moves or the stop lies just past a change of gradient. That holds also where it gains speed on a
+	// fall: a shorter step there keeps it longer on the fall and lengthens the run.
 	if (stopsForTrainAhead)
-		instant_spatial_position[time_seconds] =
-			std::min(instant_spatial_position[time_seconds], head + instant_train_speed[time_seconds] * timestep);
+		instant_spatial_position[time_seconds] = head + instant_train_speed[time_seconds] * timestep;
 	counter = 0;
 	BrakStep = -1;
 }
