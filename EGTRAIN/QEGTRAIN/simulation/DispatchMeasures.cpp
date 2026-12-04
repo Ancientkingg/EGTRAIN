@@ -51,6 +51,10 @@ int callAt(const Train& train, const std::string& station, int from) {
 
 } // namespace
 
+int shortTurnStop(const Train& train, const std::string& station) {
+	return callAt(train, station, std::max(advanceFirstStop(train, 0), train.runStartStop + 1));
+}
+
 MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 	MeasureEffect effect;
 	effect.trainDescription = train.trainDescription;
@@ -82,6 +86,13 @@ MeasureEffect endTrainRun(Train& train, const std::string& fromStation) {
 		} else {
 			effect.outcome = MeasureOutcome::NoStopLeft;
 		}
+		return effect;
+	}
+	// The return of a short turn, which has not entered and is cancelled back to the stop where it starts, does not enter, so that
+	// its handover is dissolved.
+	if (!entered && train.runStartStop > 0 && end <= train.runStartStop) {
+		train.OutOfSimulation = true;
+		effect.outcome = MeasureOutcome::NotEntered;
 		return effect;
 	}
 	if (end != requested && effect.outcome == MeasureOutcome::EndsAtStop)
@@ -162,12 +173,12 @@ MeasureEffect shortTurn(SimulationRun& run, Train& train, const DispatchMeasure&
 	});
 	effect.returnTrain = found != run.trains.end() ? found->trainDescription
 												   : measure.returnServiceId + "-" + std::to_string(measure.returnOccurrence);
-	// The call where the train turns: the first at the station that it has not left.
-	const int stop = train.OutOfSimulation ? -1 : callAt(train, measure.fromStation, advanceFirstStop(train, 0));
+	const int stop = train.OutOfSimulation ? -1 : shortTurnStop(train, measure.fromStation);
 	if (found == run.trains.end() || found->CanEnter || found->OutOfSimulation)
 		effect.refusal = "scene.measure.short_turn.return_entered";
 	else if (stop < 0 || (train.runEndStop >= 0 && train.runEndStop < stop) || train.runEndStandUntil > 0.0)
-		effect.refusal = callAt(train, measure.fromStation, 0) < 0 ? "scene.measure.short_turn.station" : "scene.measure.short_turn.passed";
+		effect.refusal = callAt(train, measure.fromStation, train.runStartStop + 1) < 0 ? "scene.measure.short_turn.station"
+																						: "scene.measure.short_turn.passed";
 	else
 		effect.refusal = shortTurnLayoutRefusal(run, train, stop, *found);
 	if (effect.refusal.empty() && isFormedFrom(run, train, *found))

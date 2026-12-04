@@ -4,10 +4,12 @@
 // characterization cases turnaround-* and by the short turn.
 
 #include "app/DispatchController.h"
+#include "diagrams/PassengerComparison.h"
 #include "scene/SceneModel.h"
 #include "scene/SceneValidator.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/PassengerJourneys.h"
+#include "simulation/PassengerResults.h"
 #include "simulation/PassengerHistory.h"
 #include "simulation/RollingStock.h"
 #include "simulation/RollingStockHandover.h"
@@ -336,14 +338,17 @@ void TestRollingStockHandover::bystanderInTheZoneKeepsTheTakeoverOut() {
 void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplansPassengers_data() {
 	QTest::addColumn<bool>("returnStartsAtTurn");
 	QTest::addColumn<bool>("byHand");
-	QTest::newRow("return calls before the station") << false << false;
-	QTest::newRow("return starts at the station") << true << false;
-	QTest::newRow("taken by hand") << false << true;
+	QTest::addColumn<bool>("againstBaseline");
+	QTest::newRow("return calls before the station") << false << false << false;
+	QTest::newRow("return starts at the station") << true << false << false;
+	QTest::newRow("taken by hand") << false << true << false;
+	QTest::newRow("against the baseline") << false << false << true;
 }
 
 void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplansPassengers() {
 	QFETCH(bool, returnStartsAtTurn);
 	QFETCH(bool, byHand);
+	QFETCH(bool, againstBaseline);
 	SceneModel scene = std::move(loadScene(EGTRAIN_SCENES_DIR "/Paimpol").scene);
 	const std::string turn = "Tregonneau_Squiffiec";
 	// Keep the real crossing routes and timetables, with three deterministic passengers in place of random demand.
@@ -369,7 +374,9 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		constexpr double base = 7 * 3600 + 10 * 60 + 40;
 		journey.plannedDepartureStartSeconds = journey.plannedDepartureEndSeconds = base + entry;
 		journey.plannedArrivalStartSeconds = journey.plannedArrivalEndSeconds = base + 8500.0;
-		journey.legs = {{id + ".leg", from, to, service, 1}};
+		// Without a service the passenger plans the journey when entering, with the routes of the run.
+		if (!service.empty())
+			journey.legs = {{id + ".leg", from, to, service, 1}};
 		return ScenePassenger{id, {journey}};
 	};
 	scene.passengers = {passenger("onboard", "Guingamp", "Paimpol", kPaimpolArrival, 1600.0),
@@ -377,7 +384,11 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		// A train that starts at its first stop takes passengers there only when another train forms it (haltsAtStop), so the
 		// passenger at the station comes after the short turn, within the hour that a passenger waits.
 		passenger(returnStartsAtTurn ? "at_turn" : "prefix", returnStartsAtTurn ? turn : "Paimpol", "Guingamp", kPaimpolDeparture,
-			returnStartsAtTurn ? 5000.0 : 1800.0)};
+			returnStartsAtTurn ? 5000.0 : 1800.0),
+		// After the short turn: one who plans at the station must find the return, and one with a plan for a stop that the return no
+		// longer calls at learns that it was cancelled there.
+		returnStartsAtTurn ? passenger("at_turn_planned", turn, "Guingamp", "", 5000.0)
+						   : passenger("late_prefix", "Paimpol", "Guingamp", kPaimpolDeparture, 2500.0)};
 	SceneMeasure measure;
 	measure.id = "short-turn-crossing";
 	measure.type = MeasureType::ShortTurn;
@@ -400,6 +411,19 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 	initial_variables.exportDetailedTrajectories = false;
 	initial_variables.OutputMainFolder = output.path().toStdString();
 	initial_variables.InputMainFolder.clear();
+	// The same case without the short turn, for the comparison of the passengers with a baseline.
+	DelayRunSnapshot baseline;
+	if (againstBaseline) {
+		SceneScenario plain;
+		plain.id = plain.name = "plain";
+		scene.scenarios.push_back(plain);
+		for (const SceneDiagnostic& diagnostic : simulation.prepareScene(scene, plain.id))
+			QVERIFY2(diagnostic.severity != SceneSeverity::Error, toDisplayText(diagnostic).c_str());
+		simulation.runSimulation();
+		baseline.hasPassengers = true;
+		baseline.passengerSummary = summarisePassengerRun(simulation.run());
+		baseline.originDestinations = summariseOriginDestinations(simulation.run().passengers);
+	}
 	for (const SceneDiagnostic& diagnostic : simulation.prepareScene(scene, scenario.id))
 		QVERIFY2(diagnostic.severity != SceneSeverity::Error, toDisplayText(diagnostic).c_str());
 	const SimulationRun& prepared = simulation.run();
@@ -495,7 +519,7 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		QVERIFY(!hasErrors(validateScene(scene)));
 	}
 
-	QCOMPARE(run.passengers.size(), std::size_t{3});
+	QCOMPARE(run.passengers.size(), std::size_t{4});
 	for (const Passenger& traveller : run.passengers) {
 		const auto events = run.passengerHistory.eventsOf(traveller.ListIndex, std::numeric_limits<int>::max());
 		std::string history = traveller.ID + ":";
@@ -505,7 +529,7 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		const auto has = [&](PassengerEventKind kind, PassengerEventReason reason) {
 			return std::any_of(events.begin(), events.end(), [&](const PassengerEvent& event) { return event.kind == kind && event.reason == reason; });
 		};
-		if (traveller.ID == "at_turn") {
+		if (traveller.ID == "at_turn" || traveller.ID == "at_turn_planned") {
 			QVERIFY2(has(PassengerEventKind::Boarded, PassengerEventReason::None), history.c_str());
 			continue;
 		}
@@ -521,11 +545,30 @@ void TestRollingStockHandover::shortTurnAtCrossingStationKeepsTheTrainAndReplans
 		if (traveller.ID == "onboard") {
 			QVERIFY2(replansAt(PassengerEventKind::SetDown), history.c_str());
 			QVERIFY2(history.find("set_down/train_cancelled@" + turn) != std::string::npos, history.c_str());
+		} else if (traveller.ID == "late_prefix") {
+			QVERIFY2(has(PassengerEventKind::Missed, PassengerEventReason::TrainCancelled), history.c_str());
+			QVERIFY2(!has(PassengerEventKind::Missed, PassengerEventReason::NoLongerCalls), history.c_str());
 		} else {
 			QVERIFY2(replansAt(PassengerEventKind::Missed), history.c_str());
 			QVERIFY(!has(PassengerEventKind::Boarded, PassengerEventReason::None));
 		}
 	}
+	if (!againstBaseline)
+		return;
+	// The comparison with the baseline shows the journeys to Paimpol that the short turn cut and the return that no longer calls there.
+	DelayRunSnapshot turned;
+	turned.hasPassengers = true;
+	turned.passengerSummary = summarisePassengerRun(simulation.run());
+	turned.originDestinations = summariseOriginDestinations(simulation.run().passengers);
+	const PassengerBaselineComparison comparison = comparePassengersAgainstBaseline(baseline, turned);
+	QVERIFY(comparison.scenario.completedJourneys < comparison.baseline.completedJourneys);
+	const auto changed = [&comparison](const char* origin, const char* destination) {
+		return std::any_of(comparison.changedPairs.begin(), comparison.changedPairs.end(), [&](const OriginDestinationChange& pair) {
+			return pair.origin == origin && pair.destination == destination && pair.scenarioNotReached > pair.baselineNotReached;
+		});
+	};
+	QVERIFY(changed("Guingamp", "Paimpol"));
+	QVERIFY(changed("Paimpol", "Guingamp"));
 }
 
 QTEST_GUILESS_MAIN(TestRollingStockHandover)

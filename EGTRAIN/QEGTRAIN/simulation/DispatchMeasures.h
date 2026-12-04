@@ -114,6 +114,10 @@ struct AppliedMeasure {
 /// returns is valid until the next measure is applied.
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t);
 
+/// The call of train at station where a short turn ends its run: the first that it has not left, after the stop where it starts
+/// (Train::runStartStop); -1 when there is none.
+int shortTurnStop(const Train& train, const std::string& station);
+
 /// Why the train cannot turn at its stop `stop` and continue as returning from the first call of returning at the same station
 /// (from Train::runStartStop on), as a short turn (applyMeasure): the code of the reason, or empty when it can. Only the timetables, platforms and routes
 /// count, which a run does not change, so a run can be checked before it starts. The codes are, in the order in which they are

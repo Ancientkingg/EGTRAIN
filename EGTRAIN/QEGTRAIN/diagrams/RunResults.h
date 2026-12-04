@@ -125,6 +125,9 @@ struct TrainRunResult {
 	RunResultValue turnaroundReadySeconds;
 	/// The delay at the departure from the first stop that the turnaround passed on (turnaroundDelaySeconds), in seconds; 0 without one.
 	double turnaroundDelaySeconds = 0.0;
+	/// TimetableResultRow::journeyIndex of the stop where the train starts its run (Train::runStartStop + 1): 1, or the station of
+	/// a short turn, where a handover forms the train.
+	int firstJourneyIndex = 1;
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only

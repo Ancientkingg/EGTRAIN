@@ -311,7 +311,7 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 	// The latest stop that the train reached gives the delay: its departure delay once it left, else its arrival delay. A train that
 	// arrived late can make up the time while it stands, so the departure is the newer of the two.
 	bool arrived = false;
-	for (int stop = min(firstStop, count - 1); stop >= 0 && !arrived; --stop) {
+	for (int stop = min(firstStop, count - 1); stop >= max(0, train.runStartStop) && !arrived; --stop) {
 		const size_t at = static_cast<size_t>(stop);
 		if (train.StationDepartures[at] >= 0 && train.ScheduledDepartures[at] >= 0) {
 			progress.delay = max(0.0, train.StationDepartures[at] - train.ScheduledDepartures[at]);
@@ -539,6 +539,12 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
 		const Train& train = run.trains[static_cast<size_t>(n)];
 		watch.firstStop = advanceFirstStop(train, watch.firstStop);
+		// A short turn that forms the train at the stop where it starts lets passengers board it there from then on.
+		const int runStart = train.runStartStop;
+		if (runStart >= 0 && runStart < stopCount(train) && train.ScheduledDepartures[static_cast<size_t>(runStart)] >= 0
+			&& router_->trains()[static_cast<size_t>(n)].stops[static_cast<size_t>(runStart)].departure < 0 && haltsAtStop(train, runStart))
+			router_->allowBoarding(static_cast<size_t>(n), static_cast<size_t>(runStart),
+				train.ScheduledDepartures[static_cast<size_t>(runStart)] + run.settings.startingSimulationTime);
 		TrainState& state = states_[static_cast<size_t>(n)];
 		state = liveTrainState(run, train, router_->trains()[static_cast<size_t>(n)], watch.firstStop, t);
 		state.crowded = passengerOccupancyRatio(train.Current_OnBoard_Passengers, train.MAX_OnBoard_Passengers) > run.settings.passengerOnboardCrowdingThreshold;
@@ -589,7 +595,10 @@ PassengerEventReason PassengerJourneys::missedReason(const SimulationRun& run, i
 		if (haltsAtStop(T, s) && T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
 			return PassengerEventReason::MissedTrain;
 	// A measure or a breakdown that ended the run of the train before this platform, or a cancellation before it entered, cut the
-	// call.
+	// call, and so did a short turn that starts the train after it (runStartStop).
+	for (int s = 0; s < min(T.runStartStop, stopCount(T)); ++s)
+		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
+			return PassengerEventReason::TrainCancelled;
 	for (int s = boardable; s < stopCount(T); ++s)
 		if (T.Stations[static_cast<size_t>(s)].stationName == station && T.Stations[static_cast<size_t>(s)].stationPlatformId == platformId)
 			return runEndReason(T);

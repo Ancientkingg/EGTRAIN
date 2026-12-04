@@ -246,7 +246,7 @@ std::vector<DelayEvent> buildDelayEvents(const std::vector<TimetableResultRow>& 
 			plannedDeparture.value -= train->second->entranceDelaySeconds;
 		events.push_back(makeEvent(row, DelayEventKind::Arrival, row.plannedArrivalSeconds, row.simulatedArrivalSeconds, row.arrivalStatus));
 		events.push_back(makeEvent(row, DelayEventKind::Departure, plannedDeparture, row.simulatedDepartureSeconds, row.departureStatus));
-		if (train != trains.end() && row.journeyIndex == 1 && !train->second->formedFromTrainId.empty()) {
+		if (train != trains.end() && row.journeyIndex == train->second->firstJourneyIndex && !train->second->formedFromTrainId.empty()) {
 			events.back().formedFromTrainId = train->second->formedFromTrainId;
 			events.back().turnaroundDelaySeconds = train->second->turnaroundDelaySeconds;
 		}

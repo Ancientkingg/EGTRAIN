@@ -641,9 +641,9 @@ public:
 	inline bool obeysAuthority(const MovementAuthority& authority) const;
 
 	/// True while a signal failure of section, where this train enters its route, holds it at its entry in step, or a single-track
-	/// zone held against its route does, unless takesOver: it stands only on sections of the trains it is formed from, which alone
+	/// zone held against its route does, unless handedOver: it enters through its handover, and the trains it is formed from alone
 	/// hold the zone (singleTrackHeldOnlyByPredecessors).
-	bool isEntrySectionFailed(const Section& section, int step, bool takesOver) const;
+	bool isEntrySectionFailed(const Section& section, int step, bool handedOver) const;
 
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;

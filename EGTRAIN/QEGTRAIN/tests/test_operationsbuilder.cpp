@@ -663,6 +663,18 @@ void TestOperationsBuilder::buildsCompleteFixture() {
 
 	const auto diagnostics = buildOperationsFromScene(defaultRun(), scene, "scenario.selected");
 	QVERIFY2(!hasErrors(diagnostics), "M3 operations builder accepts the complete fixture");
+	// A short turn names the station where the train turns.
+	SceneModel turnWithoutStation = scene;
+	SceneMeasure turn;
+	turn.id = "turn";
+	turn.type = MeasureType::ShortTurn;
+	turn.serviceId = turn.returnServiceId = scene.services[0].id;
+	turn.hasOccurrence = true;
+	turn.occurrence = 1;
+	for (SceneScenario& scenario : turnWithoutStation.scenarios)
+		scenario.measures.push_back(turn);
+	QVERIFY2(hasCode(buildOperationsFromScene(defaultRun(), turnWithoutStation, "scenario.selected"), "scene.native.measure.station"),
+		"native operations rejects a short turn without a station");
 	// Historical through flag does not discard scheduled stops.
 	QCOMPARE(defaultRun().trains[0].numStations, 3);
 	SceneModel tooManyStops = completeScene();

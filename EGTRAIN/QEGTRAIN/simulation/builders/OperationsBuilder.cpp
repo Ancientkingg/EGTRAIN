@@ -873,6 +873,11 @@ std::optional<DispatchMeasure> nativeMeasure(const SceneMeasure& measure, const 
 	runtime.returnServiceId = measure.returnServiceId;
 	runtime.returnOccurrence = measure.returnOccurrence;
 	runtime.turnaroundSeconds = measure.hasTurnaroundSeconds ? measure.turnaroundSeconds : -1;
+	if (measure.type == MeasureType::ShortTurn && measure.fromStationId.empty()) {
+		addNativeDiagnostic(diagnostics, "scene.native.measure.station", "A short turn needs the station where the train turns",
+			"scenarios.json", "measure", measure.id, path + ".station", measure.fromStationId);
+		return std::nullopt;
+	}
 	if (!measure.fromStationId.empty()) {
 		const SceneStation* station = nativeStationForId(stationById, measure.fromStationId);
 		if (station == nullptr || nativeStopForStation(*serviceIt->second, measure.fromStationId) == nullptr) {
@@ -1718,10 +1723,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 		if (measure.type != MeasureType::ShortTurn || arriving == occurrenceIndex.end() || returning == occurrenceIndex.end())
 			continue;
 		const Train& train = run.trains[arriving->second];
-		int stop = 0;
-		while (stop + 1 < train.numStations && train.Stations[static_cast<std::size_t>(stop)].stationName != measure.fromStation)
-			++stop;
-		const std::string refusal = shortTurnLayoutRefusal(run, train, stop, run.trains[returning->second]);
+		const std::string refusal = shortTurnLayoutRefusal(run, train, shortTurnStop(train, measure.fromStation), run.trains[returning->second]);
 		if (!refusal.empty())
 			addNativeDiagnostic(diagnostics, refusal,
 				"Train " + train.trainDescription + " cannot turn at " + measure.fromStation + " to continue as train "

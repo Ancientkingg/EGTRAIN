@@ -169,6 +169,7 @@ private slots:
 	void shortTurnReplacesPendingHandovers();
 	/// A return train cannot turn back into the train that is to form it.
 	void shortTurnRefusesACycle();
+	void cancelledReturnDoesNotEnter();
 	/// The layout check finds the stop where the train can turn.
 	void shortTurnLayoutIsCheckedBeforeTheRun();
 	void completeCancellationKeepsATrainOut();
@@ -890,6 +891,8 @@ void TestDispatchMeasures::shortTurnFormsTheReturnTrain() {
 	run.settings.defaultTurnaroundSeconds = 73;
 	const Train& arriving = run.trains[0];
 	const Train& returning = run.trains[1];
+	// A passage at C recorded while the return waited at the start of its route is no call.
+	run.trains[1].StationArrivals[0] = 1.0;
 	DispatchMeasure measure = turnAtB();
 	measure.source = MeasureSource::ByHand;
 	MeasureQueue queue;
@@ -905,6 +908,7 @@ void TestDispatchMeasures::shortTurnFormsTheReturnTrain() {
 	QCOMPARE(returning.runStartStop, 1);
 	QCOMPARE(returning.Start_Node_X, 2.0 - kStopHoldbackM / 1000);
 	QCOMPARE(returning.entrySection, 1);
+	QCOMPARE(returning.StationArrivals[0], -1.0);
 	QCOMPARE(returning.departure_time, 400.0);
 	QCOMPARE(returning.instant_spatial_position[99], returning.Start_Node_X * 1000);
 	QCOMPARE(returning.instant_spatial_position[100], 0.0);
@@ -999,6 +1003,25 @@ void TestDispatchMeasures::shortTurnRefusesACycle() {
 	QVERIFY(isPendingHandover(run, 0));
 }
 
+// The return of a short turn that is cancelled from a stop it no longer calls at, before it enters, does not enter, and its
+// handover is dissolved at the next step, so that the train it was to be formed from leaves the network at B.
+void TestDispatchMeasures::cancelledReturnDoesNotEnter() {
+	SimulationRun run;
+	prepareShortTurn(run);
+	QVERIFY(applyMeasure(run, turnAtB(), 100).effects[0].outcome == MeasureOutcome::ShortTurned);
+	DispatchMeasure cancel;
+	cancel.id = "cancel-return";
+	cancel.serviceId = "r";
+	cancel.occurrence = 1;
+	cancel.fromStation = "C";
+	const AppliedMeasure& cancelled = applyMeasure(run, cancel, 101);
+	QVERIFY(cancelled.effects[0].outcome == MeasureOutcome::NotEntered);
+	QVERIFY(run.trains[1].OutOfSimulation);
+	applyRollingStockHandovers(run, 102);
+	QVERIFY(run.handovers[0].state == RollingStockHandover::State::Dissolved);
+	QVERIFY(run.trains[1].formedFrom.empty());
+}
+
 void TestDispatchMeasures::shortTurnLayoutIsCheckedBeforeTheRun() {
 	SimulationRun run;
 	prepareShortTurn(run);
@@ -1008,6 +1031,11 @@ void TestDispatchMeasures::shortTurnLayoutIsCheckedBeforeTheRun() {
 	QCOMPARE(shortTurnLayoutRefusal(run, run.trains[0], 2, run.trains[1]), std::string());
 	QCOMPARE(shortTurnRefusalText("scene.measure.short_turn.turn"), std::string("no route of the return train turns there"));
 	QCOMPARE(shortTurnRefusalText("scene.measure.station"), std::string());
+	// The train turns at a call after the stop where it starts: never at A, its first stop, and at A again on a loop.
+	QCOMPARE(shortTurnStop(run.trains[0], "B"), 1);
+	QCOMPARE(shortTurnStop(run.trains[0], "A"), -1);
+	run.trains[0].Stations[2].stationName = "A";
+	QCOMPARE(shortTurnStop(run.trains[0], "A"), 2);
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

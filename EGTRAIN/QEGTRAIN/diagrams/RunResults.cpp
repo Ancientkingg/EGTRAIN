@@ -356,6 +356,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
 		row.formedFromTrainId = train.formedFrom;
+		row.firstJourneyIndex = train.runStartStop + 1;
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
 			row.turnaroundDelaySeconds =

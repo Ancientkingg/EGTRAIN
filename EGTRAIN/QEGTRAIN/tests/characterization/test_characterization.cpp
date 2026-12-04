@@ -776,11 +776,18 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.delayLines = true;
 		cases.push_back(spec);
 	}
-	for (const auto& entry : std::vector<std::pair<std::string, int>>{{"plain", 0}, {"plain", 4}, {"entered", 0}, {"breakdown", 0}}) {
+	for (const auto& entry : std::vector<std::pair<std::string, int>>{
+			 {"plain", 0}, {"plain", 4}, {"entered", 0}, {"breakdown", 0}, {"single-track", 0}, {"single-track", 4}}) {
 		const std::string variant = entry.first == "plain" ? "" : entry.first + "-";
 		CaseSpec spec{"short-turn-" + variant + "level-" + std::to_string(entry.second), "baseline", {"TA", "TB"}, entry.second, ""};
 		spec.shortTurn = entry.first;
 		spec.delayLines = true;
+		// TA runs through the single track 2-B0 to 3-B0 and turns at B, at its end; TB starts on 4-B0, outside the track that TA
+		// stands on, into the single track that TA holds.
+		if (entry.first == "single-track") {
+			spec.singleTrack = true;
+			spec.restriction = {"2-B0", "3-B0", "1-B0", "4-B0"};
+		}
 		cases.push_back(spec);
 	}
 	return cases;

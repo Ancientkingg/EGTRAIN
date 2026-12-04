@@ -2743,7 +2743,8 @@ void MainWindow::shortTurnFromView(int trainIndex) {
 	// The returns that have not entered by the last snapshot, by station in the order of the stops of the train.
 	QStringList stations;
 	QList<QStringList> returnNames;
-	std::vector<std::vector<const GuiTrainState*>> returns;
+	// Values, not pointers into the snapshot, which the run replaces while the dialog is open.
+	std::vector<std::vector<std::pair<std::string, int>>> returns;
 	for (const ShortTurnOption& option : simulation.trainShortTurns(trainIndex, train.routeAxisPosition)) {
 		const GuiTrainState* returning = stateOf(option.returnTrain);
 		if (!returning || returning->entered || returning->outOfSimulation)
@@ -2755,7 +2756,7 @@ void MainWindow::shortTurnFromView(int trainIndex) {
 			returns.emplace_back();
 		}
 		returnNames.back() << QString::fromStdString(guiTrainDisplayIdentifier(*returning));
-		returns.back().push_back(returning);
+		returns.back().emplace_back(returning->serviceId, returning->occurrence);
 	}
 	const QString name = QString::fromStdString(guiTrainDisplayIdentifier(train));
 	ShortTurnDialog dialog(name, stations, returnNames, m_document->model().settings.defaultTurnaroundSeconds, this);
@@ -2766,15 +2767,16 @@ void MainWindow::shortTurnFromView(int trainIndex) {
 		statusBar()->showMessage(QStringLiteral("%1 was not turned: %2.").arg(name, blocked.toLower()), 8000);
 		return;
 	}
-	const GuiTrainState& returning = *returns[static_cast<std::size_t>(dialog.stationIndex())][static_cast<std::size_t>(dialog.returnIndex())];
+	const std::pair<std::string, int>& returning =
+		returns[static_cast<std::size_t>(dialog.stationIndex())][static_cast<std::size_t>(dialog.returnIndex())];
 	DispatchMeasure measure;
 	measure.id = "by_hand_" + std::to_string(++m_byHandMeasureCount);
 	measure.type = MeasureType::ShortTurn;
 	measure.serviceId = train.serviceId;
 	measure.occurrence = train.occurrence;
 	measure.fromStation = stations[dialog.stationIndex()].toStdString();
-	measure.returnServiceId = returning.serviceId;
-	measure.returnOccurrence = returning.occurrence;
+	measure.returnServiceId = returning.first;
+	measure.returnOccurrence = returning.second;
 	measure.turnaroundSeconds = dialog.turnaroundSeconds();
 	measure.source = MeasureSource::ByHand;
 	if (!simulation.submitMeasure(measure)) {

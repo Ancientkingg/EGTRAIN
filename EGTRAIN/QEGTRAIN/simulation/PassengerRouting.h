@@ -251,6 +251,9 @@ public:
 	const std::vector<TrainTimetable>& trains() const { return trains_; }
 	/// The weights by which the searches compare routes.
 	const CostWeights& weights() const { return weights_; }
+	/// Lets passengers board train at stop, where it had no departure, from departure in seconds of the day: a short turn that forms
+	/// the train there makes it start at that stop. Nothing changes for a stop that has a departure, or that is the last one.
+	void allowBoarding(std::size_t train, std::size_t stop, double departure);
 
 	/// Searches from origin, where the passenger is ready at readyTime, with at most maxTransfers transfers. states holds
 	/// one TrainState per train, whose predicted times are empty or one per stop, and must outlive the result, like the

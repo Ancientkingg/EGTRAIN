@@ -642,15 +642,28 @@ from the station does, makes the return start at its call there
 (`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
 from the train to the return at that stop. The return then enters standing at
 the stop, only through the handover. Its stops before `runStartStop` are never
-reached and get no arrival in the results
-(`Train::Determine_Actual_Station_Arrivals`, `Train::recordStationPassagesAtTime`):
-`haltsAtStop` and `advanceFirstStop` skip them, so passengers who
-wait there plan again, with the reason that the train was cancelled, and the
+reached and get no arrival in the results (`Train::startAtStop`,
+`Train::Determine_Actual_Station_Arrivals`), and the stop where it starts has a
+departure but no arrival (`Train::computeArrivalAndDepartureAtLocation`), so
+that the delay analysis does not score the step of the handover against the
+planned arrival there. The delay analysis gives the train it was formed from
+and the delay of its turnaround at that stop (`TrainRunResult::firstJourneyIndex`).
+`haltsAtStop` and `advanceFirstStop` skip the stops before it, so passengers who
+wait there plan again, and passengers who come there later miss it, both with
+the reason that the train was cancelled (`PassengerJourneys::missedReason`); the
 passengers on board the arriving train are set down at the station
-(`setDownEndedTrain`). The routing timetables are not rebuilt. At levels 3 and 4 the
+(`setDownEndedTrain`). The routing timetables are not rebuilt: a return whose
+first stop is the station, where it took no passengers before a train formed
+it, is opened for boarding there in the router once the short turn applies
+(`passenger_routing::Router::allowBoarding`). At levels 3 and 4 the
 authorities of the train do not keep the return out while the handover is
 pending (`Train::checkEntrance`), although the return enters on the other
-route and need not stand on the sections that the train held. When the
+route and need not stand on the sections that the train held. Nor does a
+single-track zone that only the train holds, or its closed way in: the return
+may stand on and enter sections that the zone closes to its route, as at a
+station at the end of the zone (`singleTrackHeldOnlyByPredecessors`). A
+cancellation of the return before it enters that reaches back to the stop
+where it starts takes it out of the run, which dissolves the handover. When the
 handover is dissolved later, the return keeps its start at the station and
 enters there on its own. The layout check also runs when the run is prepared,
 for the short turns of the scenario (`buildOperationsFromScene`, errors that

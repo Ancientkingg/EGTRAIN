@@ -233,7 +233,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	short-turn-level-0
 	short-turn-level-4
 	short-turn-entered-level-0
-	short-turn-breakdown-level-0)
+	short-turn-breakdown-level-0
+	short-turn-single-track-level-0
+	short-turn-single-track-level-4)
 
 foreach(case IN LISTS EGTRAIN_CHARACTERIZATION_CASES)
 	add_test(NAME characterization_${case}
