@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, or `2` for a case whose scenarios have measures or a breakdown with `end_at_station` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -203,6 +203,31 @@ and optional positive finite `length_m` and `width_m` values. Missing dimensions
 defaults of 100 m by 2.5 m. The passenger runtime derives integer platform
 capacity from the effective dimensions and rejects values that produce less
 than one passenger or exceed its integer capacity field.
+
+A station may require a longer stop, for example for a change of crew. All
+three keys are optional:
+
+| Key | Type | Default | Meaning | Error |
+| --- | --- | --- | --- | --- |
+| `minimum_dwell_seconds` | integer, 0 to 86400 | none | least time in seconds that a train stands at a call at the station | `scene.station.minimum_dwell.invalid` |
+| `minimum_dwell_reason` | string | empty | why, such as `"crew change"`; shown with the minimum in the views. No tab, line break or other control character | `scene.station.minimum_dwell.reason` |
+| `minimum_dwell_except_services` | array of service IDs | empty | services whose calls at the station keep their own dwell | `scene.station.minimum_dwell.service` for an unknown service |
+
+A call at the station lasts at least the longer of the stop's `dwell_seconds`
+and `minimum_dwell_seconds`, and the passenger-dependent dwell when that is
+longer still ([`services.json`](#servicesjson)). A train that passes the
+station without a stop there is not affected. The planned times of the stops
+are not moved: the warning `scene.station.minimum_dwell.late` names a stop with
+a planned departure whose planned stop is shorter than the minimum, so that its
+train leaves late there. The planned stop runs from `planned_arrival_seconds`
+to `planned_departure_seconds`, or is the `dwell_seconds` of a stop with a
+planned departure and no planned arrival. A train that starts at its first
+stop stands there for the longer dwell before its planned departure. Dwell
+control never shortens a call below the minimum. Renaming a service in the editor rewrites the exceptions,
+and a service that a station lists cannot be deleted. The legacy export writes
+the longer dwell in the timetable of each stop, since the original program has
+no minimum dwell of a station. A station with `minimum_dwell_seconds` makes the
+case schema version 3 ([Versions](#versions)).
 
 ## `signalling.json`
 
@@ -492,7 +517,9 @@ congestion and congested bus-stops", *Traffic Engineering and Control* 30(6),
 as used by Fernandez, Burgos and Cortes (2007)
 ([`Train::computePaxDependentDwellTimeAtStations`]). With these values, the
 uncrowded alighting time of a door is largest at about 12 passengers and falls
-beyond that count, as in the source model.
+beyond that count, as in the source model. At a station with
+`minimum_dwell_seconds` the planned dwell of a call is the longer of
+`dwell_seconds` and that minimum ([`stations.json`](#stationsjson)).
 
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
@@ -1009,6 +1036,13 @@ The `name` of a passenger came after release 1.2.0 and is part of schema version
 1. Release 1.2.0 and older releases skip it without a message, run the case
 without passenger names, and leave the key out when they save the case, so
 the names set in a case are lost when an older release saves it.
+
+A case with a station that has `minimum_dwell_seconds` is written as schema
+version 3, and every other case as before. Releases up to 1.2.0 read version
+1 or 2 and would run such a case without the minimum and drop it on save, so
+they refuse it as a newer case. A station with only `minimum_dwell_reason` or
+`minimum_dwell_except_services` keeps the version of the case: without the
+minimum the two keys change nothing.
 
 ## Case files
 
