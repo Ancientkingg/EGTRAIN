@@ -801,14 +801,15 @@ std::vector<CaseSpec> buildCaseTable() {
 	cases.push_back(intoLevel3);
 	// The same pair runs into level 0 at B, back to level 4 at 12 km. F2 falls back before B, where F1 occupies the block beyond
 	// the signal, so that it can stop at the signal. In vc-border-4-0-4-free F1 runs at line speed, without the B stop, and has left
-	// the level 0 block when F2 reaches B: F2 runs on without braking.
-	for (const bool free : {false, true}) {
-		CaseSpec spec{free ? "vc-border-4-0-4-free" : "vc-border-4-0-4", "baseline", {"F1", "F2"}, 4, ""};
+	// the level 0 block when F2 reaches B: F2 runs on without stopping. In vc-border-4-0-4-stop-b F2 calls at B, on the border, and
+	// waits there after its dwell of 60 s, without planned times at B, while a breakdown holds F1 in the level 0 block.
+	for (const char* const name : {"vc-border-4-0-4", "vc-border-4-0-4-free", "vc-border-4-0-4-stop-b"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
 		spec.borderKm = kBorderKm;
 		spec.secondLevel = 0;
 		spec.returnKm = 12.0;
-		spec.leaderKmh = free ? 0.0 : 72.0;
-		spec.passB = true;
+		spec.leaderKmh = std::string(name) == "vc-border-4-0-4-free" ? 0.0 : 72.0;
+		spec.passB = std::string(name) != "vc-border-4-0-4-stop-b";
 		spec.couplingLines = true;
 		cases.push_back(spec);
 	}
@@ -2983,14 +2984,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		end.endAtStation = kEndAtNextStation;
 		loaded.scene.scenarios[0].incidents.push_back(end);
 	}
-	if (spec.name == "vc-follower-ends-at-b-level-4") {
+	if (spec.name == "vc-follower-ends-at-b-level-4" || spec.name == "vc-border-4-0-4-stop-b")
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1")
 				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
 					return stop.stationId == "B";
 				}),
 					service.stops.end());
+	if (spec.name == "vc-follower-ends-at-b-level-4")
 		loaded.scene.scenarios[0].measures.push_back({"end-f2", MeasureType::CancelService, "F2", false, 1, 420.0, "B"});
+	// F2 ends its dwell of 60 s at B, without its planned times there, while a breakdown from 500 s to 650 s holds F1 in the level 0
+	// block beyond.
+	if (spec.name == "vc-border-4-0-4-stop-b") {
+		for (SceneService& service : loaded.scene.services)
+			for (SceneStop& stop : service.stops)
+				if (service.id == "F2" && stop.stationId == "B")
+					stop.hasPlannedArrival = stop.hasPlannedDeparture = false;
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 500.0, 650.0});
 	}
 	if (spec.name == "breakdown-end-at-b-level-0") {
 		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 700.0};

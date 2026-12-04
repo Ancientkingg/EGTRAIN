@@ -120,6 +120,7 @@ struct Variant {
 	// When at or above 0, a breakdown stops the leader from leaderHeldFromSeconds to leaderHeldToSeconds.
 	double leaderHeldFromSeconds = -1.0;
 	double leaderHeldToSeconds = -1.0;
+	double followerLimitKmh = 0.0; // When above 0, the follower runs at no more than this speed in km/h.
 };
 
 // The breakdown of Variant::leaderSlowed, as in the characterization case vc-breakdown-slow-level-4.
@@ -200,6 +201,10 @@ Outcome runScenario(const std::string& fixture, int level, double leaderLimitKmh
 		if (service.id == "F1") {
 			service.hasMaximumSpeed = true;
 			service.maximumSpeedKmh = leaderLimitKmh;
+		}
+		if (service.id == "F2" && variant.followerLimitKmh > 0.0) {
+			service.hasMaximumSpeed = true;
+			service.maximumSpeedKmh = variant.followerLimitKmh;
 		}
 	}
 	if (variant.split)
@@ -971,8 +976,6 @@ void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std:
 	}
 }
 
-// The pairs of checkDynamicMargin: a time gap of 3 s at levels 3 and 4, and at level 4 the relative braking margin of a follower that
-// brakes at 0.5 m/s2, which keeps a longer gap at speed than a follower with the brake of the leader.
 // A follower that brakes at 0.5 m/s2 behind a leader at 0.75 m/s2, under the fixed margin and the time gap of 1 s, behind the leader
 // of checkDynamicMargin, which slows down, speeds up again and brakes for its last stop. The follower predicts where the leader would
 // stop with the braking of the leader, so it never comes within the minimum margin, and the invariants hold in every step. At speed
@@ -1003,8 +1006,34 @@ void checkWeakerFollower(const std::string& fixture, std::vector<std::string>& f
 				  << number(meanGap(reference, kFastWindowFrom, kFastWindowTo)) << " m with equal brakes; smallest "
 				  << number(smallestGap(outcome).first) << " m\n";
 	}
+	// The same follower with the speed limit of the leader, so that it is never faster than the leader while the leader does not
+	// brake: behind the leader at line speed, and after both depart together from a hold of the leader from 420 s to 540 s.
+	for (const char* const kind : {"fixed", "time_gap"})
+		for (const bool held : {false, true}) {
+			Variant weaker;
+			weaker.safetyMarginKind = kind;
+			weaker.followerDecelerationMs2 = 0.5;
+			weaker.followerLimitKmh = kFastLeaderKmh;
+			if (held) {
+				weaker.leaderHeldFromSeconds = 420.0;
+				weaker.leaderHeldToSeconds = 540.0;
+			}
+			const std::string assertion = std::string("level 4, ") + kind + " margin, follower braking at 0.500 m/s2 with the speed limit of the leader"
+				+ (held ? ", after a hold" : "");
+			const Outcome outcome = runScenario(fixture, 4, kFastLeaderKmh, weaker);
+			for (const std::string& problem : outcome.problems)
+				failures.push_back(assertion + ": " + problem);
+			if (!outcome.problems.empty())
+				continue;
+			if (const auto [smallest, step] = smallestGap(outcome); smallest < outcome.authorityMargin)
+				failures.push_back(assertion + ": the follower comes within the minimum margin of the leader at step " + std::to_string(step)
+					+ ", gap " + number(smallest) + " m");
+			std::cout << assertion << ": smallest gap " << number(smallestGap(outcome).first) << " m\n";
+		}
 }
 
+// The pairs of checkDynamicMargin: a time gap of 3 s at levels 3 and 4, and at level 4 the relative braking margin of a follower that
+// brakes at 0.5 m/s2, which keeps a longer gap at speed than a follower with the brake of the leader.
 void checkDynamicMargins(const std::string& fixture, std::vector<std::string>& failures) {
 	Variant timeGap;
 	timeGap.leaderSlowed = true;

@@ -859,7 +859,8 @@ public:
 	/// margin back while that is ahead of S. With the relative braking margin the point where the leader would stop lies its own
 	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
 	/// towards it where that comes first. With the other margins a leader that brakes harder than this train stops where its own
-	/// braking curve from its speed ends, when that comes before the end of the curve of this train. A leader that runs on into a
+	/// braking curve from its speed ends, or where its full braking from its head ends, when that comes before the end of the curve
+	/// of this train; this train keeps its braking distance to that point at every speed. A leader that runs on into a
 	/// fixed-block section that this train has to brake for now (fixedBlockBorder) makes the start of that section a stop target,
 	/// and the train may not couple to it. An end of a train in the same direction that is not its tail ahead of S sets no target.
 	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.

@@ -901,11 +901,18 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					double leaderTravel = (projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart;
 					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
 					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
-					// takes into account. Without a braking distance of the leader it may stop at once.
+					// takes into account. Without a braking distance of the leader it may stop at once. The curve that ends at the end runs
+					// over the track behind the leader; the leader brakes on the track ahead of its head, so the run of its full braking
+					// from its head counts too where it is shorter, as on an uphill stretch after a downhill one.
 					const bool weakerThanLeader = !relativeBraking && leaderTrain && leaderTrain->max_train_decelaration > max_train_decelaration;
-					if (weakerThanLeader && LeaderBrakingStart >= 0 && leaderSpeed > 0) {
+					const bool leaderMayStopShorter = weakerThanLeader && LeaderBrakingStart >= 0 && leaderSpeed > 0;
+					if (leaderMayStopShorter) {
 						const double leaderStart = leaderTrain->uncachedBrakDistBlock(leaderSpeed, 0, projectedFrom, BS, Blocks, std::numeric_limits<double>::infinity());
 						leaderTravel = std::min(leaderTravel, leaderStart < 0 ? 0.0 : (projectedFrom - kBrakingCurveEndMarginM) - leaderStart);
+						const double leaderHead = reported + run_->settings.endOfAuthorityMarginM + leaderTrain->train_length;
+						double leaderStop = 0;
+						if (leaderTrain->predictBraking(leaderHead, leaderSpeed, 0, BS, Blocks, leaderStop))
+							leaderTravel = std::min(leaderTravel, std::max(leaderStop - leaderHead, 0.0));
 					}
 					const double LeaderStandstill =
 						LeaderBrakingStart < 0 || leaderSpeed == 0 ? target.position : std::min(projectedFrom + leaderTravel, routeEnd);
@@ -913,8 +920,11 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 					// the relative braking margin it also keeps its braking distance to the point where the leader would stop, where
 					// that makes it brake earlier, because the margin grows as this train speeds up.
 					const double deceleration = this->max_train_decelaration;
-					const bool stopsEarlier = relativeBraking && LeaderBrakingStart >= 0 && leaderSpeed > 0
-						&& LeaderStandstill - V * V / (2 * deceleration) < target.position - (V * V - leaderSpeed * leaderSpeed) / (2 * deceleration);
+					// A train that brakes weaker than its leader always keeps its braking distance to that point, even when it is not
+					// faster than the leader: at the speed of the leader it would run into the leader when the leader brakes.
+					const bool stopsEarlier = leaderMayStopShorter
+						|| (relativeBraking && LeaderBrakingStart >= 0 && leaderSpeed > 0
+							&& LeaderStandstill - V * V / (2 * deceleration) < target.position - (V * V - leaderSpeed * leaderSpeed) / (2 * deceleration));
 					if ((authority.TrainInfo.Acceleration < 0) || (V > target.speed)) {
 						// The leader can brake at any moment and then stops where this train would stop from the speed of the leader. A train
 						// that is faster than the leader, or behind a leader that brakes, keeps its braking distance to that point, so that it
