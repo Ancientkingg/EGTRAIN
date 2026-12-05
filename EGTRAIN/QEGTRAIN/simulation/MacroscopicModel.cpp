@@ -4,6 +4,7 @@
 #include <cmath>
 #include <limits>
 #include <map>
+#include <unordered_map>
 #include <utility>
 
 namespace {
@@ -23,23 +24,30 @@ bool left(const MacroscopicTimetablePoint& point) {
 
 /// True when the train left the point in the second in which it arrived, so it did not stand at the station.
 bool passesThrough(const MacroscopicTimetablePoint& point) {
-	return left(point) && std::abs(point.departure - point.arrival) <= kBlockingTimeToleranceSeconds;
+	return reached(point) && left(point) && std::abs(point.departure - point.arrival) <= kBlockingTimeToleranceSeconds;
 }
 
-/// The ids of the events of a train at its first timetable point at a station; 0 for an event it does not have.
-struct StationEvents {
-	int arrival = 0;		///< id of the arrival
-	int departure = 0;		///< id of the departure
-	double positionM = 0.0; ///< Scene position of the timetable point
-};
+/// Returns `planned` when it is finite and non-negative, otherwise empty.
+std::optional<double> validPlannedTime(const std::optional<double>& planned) {
+	if (planned && std::isfinite(*planned) && *planned >= 0.0)
+		return planned;
+	return std::nullopt;
+}
 
-/// A train that called at a station and occupies its area, with its occupations on each side of its timetable point.
-struct CallingTrain {
-	std::size_t train = 0;									///< index of the train
-	StationEvents events;									///< its events at the station
-	double entry = std::numeric_limits<double>::infinity(); ///< its first start of occupation in the area
-	std::vector<PreparedBlockingTime> before;				///< occupations that reach below the timetable point
-	std::vector<PreparedBlockingTime> after;				///< occupations that reach above it
+/// Planned duration from `from` to `to`, or empty when either event lacks a planned time.
+std::optional<double> scheduledDuration(const MacroscopicEvent& from, const MacroscopicEvent& to) {
+	if (from.plannedTime && to.plannedTime)
+		return *to.plannedTime - *from.plannedTime;
+	return std::nullopt;
+}
+
+/// The indices of the events of a train at one timetable call at a station.
+struct StationEvents {
+	std::optional<std::size_t> arrival;	  ///< Index of the arrival in MacroscopicModel::events
+	std::optional<std::size_t> departure; ///< Index of the departure in MacroscopicModel::events
+	double positionM = 0.0;				  ///< Scene position of the timetable point
+	double start = 0.0;					  ///< Start of this visit in seconds
+	double end = 0.0;					  ///< End of this visit in seconds
 };
 
 /// A validated, interned occupation with its geographic extent in scene metres.
@@ -49,38 +57,62 @@ struct PreparedOccupation {
 	double highM = 0.0;			///< Upper scene position in metres
 };
 
-/// Adds the events of each train to the model and returns, for each train, its events at the first timetable point of
-/// each station.
-std::vector<std::map<std::string, StationEvents>> addEvents(const std::vector<MacroscopicTrain>& trains,
+/// A call of a train at a station that occupies its area, with its occupations on each side of its timetable point.
+struct CallingTrain {
+	std::size_t train = 0;									///< Index of the train
+	StationEvents events;									///< Its events at this call
+	double entry = std::numeric_limits<double>::infinity(); ///< First start of occupation in the area for this call
+	std::vector<PreparedBlockingTime> before;				///< Occupations that reach below the timetable point
+	std::vector<PreparedBlockingTime> after;				///< Occupations that reach above it
+};
+
+/// Hash for a pair of event indices.
+struct EventPairHash {
+	/// Combines the two event indices into a single hash value.
+	std::size_t operator()(const std::pair<std::size_t, std::size_t>& pair) const noexcept {
+		const std::size_t first = std::hash<std::size_t>{}(pair.first);
+		const std::size_t second = std::hash<std::size_t>{}(pair.second);
+		return first ^ (second + 0x9e3779b97f4a7c15ULL + (first << 6) + (first >> 2));
+	}
+};
+
+/// Adds the events of each train and returns its calls at each station in timetable order.
+std::vector<std::map<std::string, std::vector<StationEvents>>> addEvents(const std::vector<MacroscopicTrain>& trains,
 	MacroscopicModel& model) {
-	std::vector<std::map<std::string, StationEvents>> stationEvents(trains.size());
+	std::vector<std::map<std::string, std::vector<StationEvents>>> stationEvents(trains.size());
 	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
 		const MacroscopicTrain& train = trains[trainIndex];
 		std::vector<std::size_t> realised;
 		for (std::size_t pointIndex = 0; pointIndex < train.points.size(); ++pointIndex) {
-			if (reached(train.points[pointIndex]))
+			if (reached(train.points[pointIndex]) || left(train.points[pointIndex]))
 				realised.push_back(pointIndex);
 		}
 		for (std::size_t k = 0; k < realised.size(); ++k) {
 			const MacroscopicTimetablePoint& point = train.points[realised[k]];
+			const bool hasArrival = reached(point);
+			const bool hasDeparture = left(point);
 			const bool pass = passesThrough(point);
 			StationEvents events;
 			events.positionM = point.positionM;
-			if (k > 0) {
-				events.arrival = static_cast<int>(model.events.size()) + 1;
-				model.events.push_back({events.arrival, trainIndex, realised[k], point.station,
+			events.start = hasArrival ? point.arrival : point.departure;
+			events.end = hasDeparture ? std::max(events.start, point.departure) : events.start;
+			if (k > 0 && hasArrival) {
+				events.arrival = model.events.size();
+				model.events.push_back({trainIndex, realised[k], point.station,
 					train.points[realised[k - 1]].station,
-					pass ? MacroscopicEventType::PassArrival : MacroscopicEventType::Arrival, std::floor(point.arrival)});
+					pass ? MacroscopicEventType::PassArrival : MacroscopicEventType::Arrival,
+					std::floor(point.arrival), validPlannedTime(point.plannedArrival)});
 			}
 			// A train that left a point before the end of its timetable departed, also when the run ended before it
-			// reached the next point.
-			if (realised[k] + 1 < train.points.size() && left(point)) {
+			// reached the next point or when the train started mid-route without an arrival.
+			if (realised[k] + 1 < train.points.size() && hasDeparture) {
 				const std::size_t next = k + 1 < realised.size() ? realised[k + 1] : realised[k] + 1;
-				events.departure = static_cast<int>(model.events.size()) + 1;
-				model.events.push_back({events.departure, trainIndex, realised[k], point.station, train.points[next].station,
-					pass ? MacroscopicEventType::PassDeparture : MacroscopicEventType::Departure, std::floor(point.departure)});
+				events.departure = model.events.size();
+				model.events.push_back({trainIndex, realised[k], point.station, train.points[next].station,
+					pass ? MacroscopicEventType::PassDeparture : MacroscopicEventType::Departure,
+					std::floor(point.departure), validPlannedTime(point.plannedDeparture)});
 			}
-			stationEvents[trainIndex].emplace(point.station, events);
+			stationEvents[trainIndex][point.station].push_back(events);
 		}
 	}
 	return stationEvents;
@@ -97,26 +129,9 @@ void addTrainProcesses(MacroscopicModel& model) {
 		MacroscopicProcessType type = MacroscopicProcessType::Run;
 		if (from.point == to.point)
 			type = from.type == MacroscopicEventType::PassArrival ? MacroscopicProcessType::Thru : MacroscopicProcessType::Dwell;
-		model.processes.push_back({from.id, to.id, type, to.time - from.time, std::nullopt, -1.0});
+		model.processes.push_back({index - 1, index, type, to.time - from.time, std::nullopt, std::nullopt,
+			scheduledDuration(from, to)});
 	}
-}
-
-/// The stretch of the area of a station for a train whose timetable point there lies at positionM: the given extent, or
-/// the sections of its route that contain the point, from the lowest to the highest of their ends. Empty when no
-/// section contains it.
-std::optional<std::pair<double, double>> areaFor(const MacroscopicStationArea& area, const MacroscopicTrain& train,
-	double positionM) {
-	if (area.extentM)
-		return area.extentM;
-	std::optional<std::pair<double, double>> extent;
-	for (const MacroscopicSection& section : train.routeSections) {
-		const double low = std::min(section.geoStartM, section.geoEndM);
-		const double high = std::max(section.geoStartM, section.geoEndM);
-		if (positionM < low - kPositionToleranceM || positionM > high + kPositionToleranceM)
-			continue;
-		extent = extent ? std::make_pair(std::min(extent->first, low), std::max(extent->second, high)) : std::make_pair(low, high);
-	}
-	return extent;
 }
 
 /// True when the stretch from low to high is in the area: a section when a stretch of it lies inside, an element at
@@ -127,41 +142,162 @@ bool inArea(double low, double high, const std::pair<double, double>& extent) {
 	return low < extent.second - kPositionToleranceM && high > extent.first + kPositionToleranceM;
 }
 
-/// The trains that called at the station of the area and occupied the area, in the order in which they entered it.
+/// True when `section` holds any station other than `station`.
+bool hasOtherStation(const MacroscopicSection& section, const std::string& station) {
+	return std::any_of(section.stations.begin(), section.stations.end(),
+		[&station](const std::string& candidate) { return candidate != station; });
+}
+
+/// The stretch of the area of a station for a train whose timetable point there lies at positionM: the explicit extent,
+/// or the stop-containing sections of its route extended through the station's connected switch sections and crossovers
+/// up to the outer switches on each side without crossing another station. Empty when no route section contains it.
+std::optional<std::pair<double, double>> areaFor(const MacroscopicStationArea& area, const MacroscopicTrain& train,
+	double positionM) {
+	if (area.extentM)
+		return area.extentM;
+	std::optional<std::pair<double, double>> extent;
+	const auto mergeRange = [&extent](double low, double high) {
+		extent = extent ? std::make_pair(std::min(extent->first, low), std::max(extent->second, high))
+						: std::make_pair(low, high);
+	};
+	for (std::size_t index = 0; index < train.routeSections.size(); ++index) {
+		const MacroscopicSection& section = train.routeSections[index];
+		const double low = std::min(section.geoStartM, section.geoEndM);
+		const double high = std::max(section.geoStartM, section.geoEndM);
+		if (positionM < low - kPositionToleranceM || positionM > high + kPositionToleranceM)
+			continue;
+		const std::size_t runFirst = index;
+		std::size_t runLast = index;
+		mergeRange(low, high);
+		if (section.switchExtentM)
+			mergeRange(section.switchExtentM->first, section.switchExtentM->second);
+		while (runLast + 1 < train.routeSections.size()) {
+			const MacroscopicSection& next = train.routeSections[runLast + 1];
+			const double nextLow = std::min(next.geoStartM, next.geoEndM);
+			const double nextHigh = std::max(next.geoStartM, next.geoEndM);
+			if (positionM < nextLow - kPositionToleranceM || positionM > nextHigh + kPositionToleranceM)
+				break;
+			++runLast;
+			mergeRange(nextLow, nextHigh);
+			if (next.switchExtentM)
+				mergeRange(next.switchExtentM->first, next.switchExtentM->second);
+		}
+
+		// Locate the nearest sections holding another station on each side of the stop so default areas never cross them.
+		std::size_t lowerStopIndex = runFirst;
+		while (lowerStopIndex > 0 && !hasOtherStation(train.routeSections[lowerStopIndex - 1], area.station))
+			--lowerStopIndex;
+		std::size_t upperStopIndex = runLast + 1;
+		while (upperStopIndex < train.routeSections.size() && !hasOtherStation(train.routeSections[upperStopIndex], area.station))
+			++upperStopIndex;
+
+		std::size_t loIndex = runFirst;
+		std::size_t hiIndex = runLast;
+		if (area.defaultExtentM) {
+			for (std::size_t sectionIndex = lowerStopIndex; sectionIndex < upperStopIndex; ++sectionIndex) {
+				const MacroscopicSection& candidate = train.routeSections[sectionIndex];
+				const double candidateLow = std::min(candidate.geoStartM, candidate.geoEndM);
+				const double candidateHigh = std::max(candidate.geoStartM, candidate.geoEndM);
+				if (!inArea(candidateLow, candidateHigh, *area.defaultExtentM))
+					continue;
+				loIndex = std::min(loIndex, sectionIndex);
+				hiIndex = std::max(hiIndex, sectionIndex);
+				mergeRange(std::max(candidateLow, area.defaultExtentM->first),
+					std::min(candidateHigh, area.defaultExtentM->second));
+				if (candidate.switchExtentM)
+					mergeRange(candidate.switchExtentM->first, candidate.switchExtentM->second);
+			}
+		}
+
+		// Extend outward along the route through consecutive switch sections up to the outermost switch on each side.
+		for (std::size_t sectionIndex = loIndex; sectionIndex > lowerStopIndex; --sectionIndex) {
+			const MacroscopicSection& adjacent = train.routeSections[sectionIndex - 1];
+			if (!adjacent.switchExtentM)
+				break;
+			mergeRange(adjacent.switchExtentM->first, adjacent.switchExtentM->second);
+		}
+		for (std::size_t sectionIndex = hiIndex + 1; sectionIndex < upperStopIndex; ++sectionIndex) {
+			const MacroscopicSection& adjacent = train.routeSections[sectionIndex];
+			if (!adjacent.switchExtentM)
+				break;
+			mergeRange(adjacent.switchExtentM->first, adjacent.switchExtentM->second);
+		}
+		index = runLast;
+	}
+	return extent;
+}
+
+/// Adds an occupation to a calling-train entry when it falls inside `extent`.
+void addOccupationToCall(const PreparedOccupation& occupation, const std::pair<double, double>& extent,
+	CallingTrain& entry) {
+	if (!inArea(occupation.lowM, occupation.highM, extent))
+		return;
+	const double point = entry.events.positionM;
+	entry.entry = std::min(entry.entry, occupation.times.startOccTime);
+	if (occupation.lowM < point - kPositionToleranceM)
+		entry.before.push_back(occupation.times);
+	if (occupation.highM > point + kPositionToleranceM)
+		entry.after.push_back(occupation.times);
+}
+
+/// The calls of trains at the station of the area that occupied the area, in the order in which they entered it.
 std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, const std::vector<MacroscopicTrain>& trains,
 	const std::vector<std::vector<PreparedOccupation>>& preparedOccupations,
-	const std::vector<std::map<std::string, StationEvents>>& stationEvents) {
+	const std::vector<std::map<std::string, std::vector<StationEvents>>>& stationEvents) {
 	std::vector<CallingTrain> calling;
 	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
 		const auto events = stationEvents[trainIndex].find(area.station);
 		if (events == stationEvents[trainIndex].end())
 			continue;
 		const MacroscopicTrain& train = trains[trainIndex];
-		const double point = events->second.positionM;
-		const std::optional<std::pair<double, double>> extent = areaFor(area, train, point);
-		if (!extent)
-			continue;
-		CallingTrain entry;
-		entry.train = trainIndex;
-		entry.events = events->second;
-		for (const PreparedOccupation& occupation : preparedOccupations[trainIndex]) {
-			if (!inArea(occupation.lowM, occupation.highM, *extent))
+		const std::vector<StationEvents>& calls = events->second;
+		if (calls.size() == 1) {
+			const std::optional<std::pair<double, double>> extent = areaFor(area, train, calls.front().positionM);
+			if (!extent)
 				continue;
-			entry.entry = std::min(entry.entry, occupation.times.startOccTime);
-			if (occupation.lowM < point - kPositionToleranceM)
-				entry.before.push_back(occupation.times);
-			if (occupation.highM > point + kPositionToleranceM)
-				entry.after.push_back(occupation.times);
+			CallingTrain entry;
+			entry.train = trainIndex;
+			entry.events = calls.front();
+			for (const PreparedOccupation& occupation : preparedOccupations[trainIndex])
+				addOccupationToCall(occupation, *extent, entry);
+			if (std::isfinite(entry.entry))
+				calling.push_back(std::move(entry));
+			continue;
 		}
-		if (std::isfinite(entry.entry))
-			calling.push_back(std::move(entry));
+		std::vector<CallingTrain> entries(calls.size());
+		std::vector<std::optional<std::pair<double, double>>> extents(calls.size());
+		for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
+			entries[callIndex].train = trainIndex;
+			entries[callIndex].events = calls[callIndex];
+			extents[callIndex] = areaFor(area, train, calls[callIndex].positionM);
+		}
+		for (const PreparedOccupation& occupation : preparedOccupations[trainIndex]) {
+			// Assign each occupation to the nearest visit so a later call cannot constrain an earlier one.
+			const double middle = (occupation.times.startOccTime + occupation.times.endOccTime) / 2.0;
+			std::size_t nearestIndex = 0;
+			double nearestDistance = std::numeric_limits<double>::infinity();
+			for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
+				const double distance = std::max({calls[callIndex].start - middle, middle - calls[callIndex].end, 0.0});
+				if (distance < nearestDistance) {
+					nearestDistance = distance;
+					nearestIndex = callIndex;
+				}
+			}
+			const auto& extent = extents[nearestIndex];
+			if (extent)
+				addOccupationToCall(occupation, *extent, entries[nearestIndex]);
+		}
+		for (CallingTrain& entry : entries) {
+			if (std::isfinite(entry.entry))
+				calling.push_back(std::move(entry));
+		}
 	}
 	std::stable_sort(calling.begin(), calling.end(),
 		[](const CallingTrain& a, const CallingTrain& b) { return a.entry < b.entry; });
 	return calling;
 }
 
-/// Adds the headways of each ordered pair of trains at a station: after the station, then before it.
+/// Adds the headways of each ordered pair of calls of different trains at a station: after the station, then before it.
 void addStationHeadways(const std::vector<CallingTrain>& calling, const std::vector<MacroscopicTrain>& trains,
 	MacroscopicModel& model) {
 	for (const CallingTrain& first : calling) {
@@ -173,16 +309,19 @@ void addStationHeadways(const std::vector<CallingTrain>& calling, const std::vec
 				const auto eventOf = [afterStation, &trains](const CallingTrain& entry) {
 					return afterStation != trains[entry.train].reversed ? entry.events.departure : entry.events.arrival;
 				};
-				const int firstEvent = eventOf(first);
-				const int secondEvent = eventOf(second);
-				if (firstEvent == 0 || secondEvent == 0)
+				const std::optional<std::size_t> firstEvent = eventOf(first);
+				const std::optional<std::size_t> secondEvent = eventOf(second);
+				if (!firstEvent || !secondEvent)
 					continue;
+				const MacroscopicEvent& from = model.events[*firstEvent];
+				const MacroscopicEvent& to = model.events[*secondEvent];
 				const BlockingTimePairHeadway headway = blockingTimePairHeadway(afterStation ? first.after : first.before,
-					afterStation ? second.after : second.before, model.events[firstEvent - 1].time,
-					model.events[secondEvent - 1].time);
-				if (headway.hasSharedConstraint)
-					model.processes.push_back({firstEvent, secondEvent, MacroscopicProcessType::Infra, headway.minimumHeadway,
-						std::nullopt, headway.criticalOccupation.value_or(-1.0)});
+					afterStation ? second.after : second.before, from.time, to.time);
+				if (headway.hasSharedConstraint) {
+					model.processes.push_back({*firstEvent, *secondEvent, MacroscopicProcessType::Infra,
+						headway.minimumHeadway, std::nullopt, headway.criticalOccupation,
+						scheduledDuration(from, to)});
+				}
 			}
 		}
 	}
@@ -191,10 +330,14 @@ void addStationHeadways(const std::vector<CallingTrain>& calling, const std::vec
 /// Gives a headway of 0 or less, and the headway between the same events the other way round, a maximum: the headway
 /// minus the occupation time of its critical block.
 void addMaximumDurations(MacroscopicModel& model, std::size_t firstInfra) {
-	std::map<std::pair<int, int>, std::size_t> byEvents;
+	std::unordered_map<std::pair<std::size_t, std::size_t>, std::size_t, EventPairHash> byEvents;
+	byEvents.reserve(model.processes.size() - firstInfra);
 	for (std::size_t index = firstInfra; index < model.processes.size(); ++index)
 		byEvents.emplace(std::make_pair(model.processes[index].fromEvent, model.processes[index].toEvent), index);
-	const auto setMaximum = [](MacroscopicProcess& process) { process.maximum = process.minimum - process.criticalOccupation; };
+	const auto setMaximum = [](MacroscopicProcess& process) {
+		if (process.criticalOccupation)
+			process.maximum = process.minimum - *process.criticalOccupation;
+	};
 	for (std::size_t index = firstInfra; index < model.processes.size(); ++index) {
 		MacroscopicProcess& process = model.processes[index];
 		if (process.minimum > kBlockingTimeToleranceSeconds)
@@ -239,7 +382,7 @@ const char* macroscopicProcessTypeName(MacroscopicProcessType type) {
 MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains,
 	const std::vector<MacroscopicStationArea>& areas) {
 	MacroscopicModel model;
-	const std::vector<std::map<std::string, StationEvents>> stationEvents = addEvents(trains, model);
+	const std::vector<std::map<std::string, std::vector<StationEvents>>> stationEvents = addEvents(trains, model);
 	addTrainProcesses(model);
 	BlockingTimeResourceInterner interner;
 	std::vector<std::vector<PreparedOccupation>> preparedOccupations(trains.size());

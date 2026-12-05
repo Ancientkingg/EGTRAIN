@@ -43,7 +43,7 @@ constexpr int kStopAtSnapshot = 10;
 const char* const kEnergyFile = "EnergyConsumptionPerTrain.txt";
 // Written by the last stages of the end-of-run output.
 const char* const kLateFiles[] = {"TrainTrajectories/TimetablePoints.txt", "TrainTrajectories/BlockingTimes.txt",
-	"TrainTrajectories/MacroEvents.csv"};
+	"TrainTrajectories/Events.csv"};
 
 enum class StopAt { Never,
 	BeforeStart,
@@ -781,13 +781,14 @@ void TestSimulationWorker::blockedOutputFolderFailsPreparation() {
 void TestSimulationWorker::blockedResultFileFailsRun_data() {
 	QTest::addColumn<QString>("file");
 	QTest::addColumn<bool>("detailed");
-	for (const char* file : {"EnergyConsumptionPerTrain.txt", "TotalEnergyConsumption.txt", "PassengerStatus/PassengerStatus.txt",
+	for (const char* const file : {"EnergyConsumptionPerTrain.txt", "TotalEnergyConsumption.txt", "PassengerStatus/PassengerStatus.txt",
 			 "PassengerStatus/JourneyDelays.txt", "TrainTrajectories/Stats_Stations.txt", "TrainTrajectories/Pos&Neg_Stats_Stations.txt",
 			 "TrainTrajectories/Computing_Times.txt", "TrainTrajectories/BlockingTimes.txt", "TrainTrajectories/TimetablePoints.txt",
-			 "TrainTrajectories/MacroEvents.csv", "TrainTrajectories/MacroProcesses.csv",
-			 "TrainTrajectories/MacroProcessesOverview.csv"})
+			 "TrainTrajectories/Events.csv", "TrainTrajectories/Processes.csv"})
 		QTest::newRow(file) << QString::fromUtf8(file) << false;
-	QTest::newRow("TrainTrajectories/TrainPathDiagram.txt") << QStringLiteral("TrainTrajectories/TrainPathDiagram.txt") << true;
+	for (const char* const file :
+		{"TrainTrajectories/TrainPathDiagram.txt", "TrainTrajectories/Processes_And_Connected_Events_Overview.csv"})
+		QTest::newRow(file) << QString::fromUtf8(file) << true;
 }
 
 // A result file that cannot be written, here because a folder has its name, fails the run with the path of the file.

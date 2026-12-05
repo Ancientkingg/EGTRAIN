@@ -141,7 +141,7 @@ static const CommandLineOption commandLineOptions[] = {
 	{"-pax", "0|1", "last choice of View > Passengers", "1 shows the passengers, read only when -g is 1"},
 	{"--interactive", nullptr, "off", "Asks on standard input for -n, -g and -pax when they are left out"},
 	{"-interactive", nullptr, "off", "Same as --interactive"},
-	{"--detailed-trajectories", nullptr, "off", "Also writes the per-train files"},
+	{"--detailed-trajectories", nullptr, "off", "Also writes the per-train files and macroscopic overview"},
 	{"--passenger-history", "on|off", "from the case", "Records what each passenger does in PassengerEvents.txt"},
 	{"--live", "PORT", "off", "Publishes the run state on a ZeroMQ socket (0 takes a free port)"},
 	{"--live-every", "N", "1", "With --live: sends a state frame every N steps"},
