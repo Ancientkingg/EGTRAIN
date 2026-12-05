@@ -2048,7 +2048,8 @@ static void importLegacyAreas(ImportContext& context) {
 
 // Reads TrackLines/Areas.txt, the network areas of the legacy capacity code: name, start km, end km, signalling level and
 // an optional track line, which the legacy code adds to the name after "_". An area whose name is the name of a station
-// becomes the area of that station; the first such row of a station wins. The other rows are reported.
+// and whose start lies below its end becomes the area of that station; the first such row of a station wins. The other
+// rows are reported.
 static void importLegacyStationAreas(ImportContext& context) {
 	const fs::path areasPath = context.trackRoot.empty() ? fs::path() : findChild(context.trackRoot, "Areas.txt");
 	if (areasPath.empty())
@@ -2077,7 +2078,8 @@ static void importLegacyStationAreas(ImportContext& context) {
 		const std::string name = tokens.size() >= 5 && !tokens[4].empty() ? tokens[0] + "_" + tokens[4] : tokens[0];
 		const auto station = std::find_if(context.scene.stations.begin(), context.scene.stations.end(),
 			[&name](const SceneStation& candidate) { return candidate.name == name; });
-		if (station == context.scene.stations.end() || station->hasArea) {
+		if (!std::isfinite(startKm) || !std::isfinite(endKm) || startKm >= endKm
+			|| station == context.scene.stations.end() || station->hasArea) {
 			context.report.skipped("station.areas", areasSource);
 			notImported.push_back(name);
 			continue;
@@ -2090,7 +2092,7 @@ static void importLegacyStationAreas(ImportContext& context) {
 	if (notImported.empty())
 		return;
 	std::string message = "TrackLines/Areas.txt holds " + std::to_string(notImported.size()) + " of " + std::to_string(rowCount)
-		+ " areas that name no station, or a station that already has an area, and they were not imported: ";
+		+ " areas that name no station, a station that already has an area, or a range whose start is not below its end, and they were not imported: ";
 	for (std::size_t index = 0; index < notImported.size() && index < 5; ++index)
 		message += (index > 0 ? ", " : "") + notImported[index];
 	if (notImported.size() > 5) message += ", and " + std::to_string(notImported.size() - 5) + " more";
