@@ -1,6 +1,7 @@
 #include "editors/CaseSettingsPanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "widgets/ChoiceComboBox.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -10,12 +11,14 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QPushButton>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QStringList>
 
 #include <algorithm>
 #include <array>
+#include <limits>
 #include <string>
 #include <utility>
 #include <vector>
@@ -32,6 +35,20 @@ std::vector<std::string> serviceSet(std::vector<std::string> ids) {
 QString couplingNoteText(bool none) {
 	return none ? QStringLiteral("No service is checked, so every train in a level 4 area can couple.")
 				: QStringLiteral("Only trains of checked services couple, and only to each other.");
+}
+
+// The dwell coefficients that a run uses: those of the case when it gives all eight, else the defaults.
+std::array<double, kPassengerDwellCoefficientCount> dwellCoefficients(const SceneSimulationSettings& settings) {
+	std::array<double, kPassengerDwellCoefficientCount> coefficients = kDefaultPassengerDwellCoefficients;
+	if (settings.passengerDwellCoefficients && settings.passengerDwellCoefficients->size() == kPassengerDwellCoefficientCount)
+		std::copy_n(settings.passengerDwellCoefficients->begin(), kPassengerDwellCoefficientCount, coefficients.begin());
+	return coefficients;
+}
+
+// The key of the kind of safety margin that settings give, with "fixed" for a key that names no kind.
+QString safetyMarginKindKey(const SceneSimulationSettings& settings) {
+	return safetyMarginKindNamed(settings.safetyMarginKind) ? QString::fromStdString(settings.safetyMarginKind)
+															: QString::fromLatin1(kDefaultSafetyMarginKind);
 }
 } // namespace
 
@@ -59,6 +76,25 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	layout->addRow("Duration (s)", m_durationSecondsEdit);
 	layout->addRow("Buffer (s)", m_bufferSecondsEdit);
 	layout->addRow("Recovery (%)", m_recoveryPercentEdit);
+	m_turnaroundSecondsEdit = new QSpinBox(this);
+	m_turnaroundSecondsEdit->setObjectName("caseTurnaroundSecondsEdit");
+	m_turnaroundSecondsEdit->setRange(0, kMaxTurnaroundSeconds);
+	m_turnaroundSecondsEdit->setKeyboardTracking(false);
+	m_turnaroundSecondsEdit->setToolTip("The least time from the arrival of a train to its departure as the next service, for the "
+										"rolling stock connections without a turnaround of their own");
+	layout->addRow("Minimum turnaround (s)", m_turnaroundSecondsEdit);
+	m_joinSecondsEdit = new QSpinBox(this);
+	m_joinSecondsEdit->setObjectName("caseJoinSecondsEdit");
+	m_joinSecondsEdit->setRange(0, kMaxTurnaroundSeconds);
+	m_joinSecondsEdit->setKeyboardTracking(false);
+	m_joinSecondsEdit->setToolTip("The least time from the last arrival to the departure of the joined train, without a connection override");
+	layout->addRow("Minimum join (s)", m_joinSecondsEdit);
+	m_splitSecondsEdit = new QSpinBox(this);
+	m_splitSecondsEdit->setObjectName("caseSplitSecondsEdit");
+	m_splitSecondsEdit->setRange(0, kMaxTurnaroundSeconds);
+	m_splitSecondsEdit->setKeyboardTracking(false);
+	m_splitSecondsEdit->setToolTip("The least time from the arrival of the train to the departure of any part, without a connection override");
+	layout->addRow("Minimum split (s)", m_splitSecondsEdit);
 	m_maxTransfersEdit = new QSpinBox(this);
 	m_maxTransfersEdit->setObjectName("caseMaxTransfersEdit");
 	m_maxTransfersEdit->setRange(0, kMaxPassengerMaxTransfers);
@@ -151,6 +187,63 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	dwellControlLayout->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
 	layout->addRow(dwellControlGroup);
 
+	QGroupBox* dwellModel = new QGroupBox("Dwell model", this);
+	dwellModel->setObjectName("caseDwellModelGroup");
+	QFormLayout* dwellModelLayout = new QFormLayout(dwellModel);
+	struct CoefficientField {
+		const char* objectName;
+		const char* label;
+		double step;
+		const char* toolTip;
+	};
+	const std::array<CoefficientField, kPassengerDwellCoefficientCount> coefficientFields{{
+		{"caseDwellBeta0Edit", "Fixed time of a stop (s)", 1.0, "beta0: the seconds that every stop takes, whatever the passengers"},
+		{"caseDwellBeta1Edit", "Extra time on a crowded platform (s)", 1.0,
+			"beta1: the seconds added to the dwell when the platform is crowded"},
+		{"caseDwellBeta2Edit", "Time per boarding passenger (s)", 0.1,
+			"beta2: the seconds per passenger who boards at a door; the slowest door decides the dwell"},
+		{"caseDwellBeta3Edit", "Extra per boarding passenger, crowded platform (s)", 0.1,
+			"beta3: the seconds added per passenger who boards at a door when the platform is crowded"},
+		{"caseDwellBeta4Edit", "Extra per boarding passenger, crowded car (s)", 0.01,
+			"beta4: the seconds added per passenger who boards at a door when the car is crowded"},
+		{"caseDwellBeta5Edit", "Time per alighting passenger (s)", 0.1,
+			"beta5: the seconds per passenger who alights at a door, before the speed-up"},
+		{"caseDwellBeta6Edit", "Alighting speed-up per passenger at a door", 0.01,
+			"beta6: the time per alighting passenger is beta5 times exp(-beta6 times the passengers who alight at the door)"},
+		{"caseDwellBeta7Edit", "Extra per alighting passenger, crowded train (s)", 0.1,
+			"beta7: the seconds added per passenger who alights at a door when the train is crowded on board"},
+	}};
+	const auto dwellModelNumber = [dwellModel](const char* objectName, double maximum, double step, const char* toolTip) {
+		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, dwellModel);
+		edit->setRange(0.0, maximum);
+		edit->setSingleStep(step);
+		edit->setToolTip(toolTip);
+		return edit;
+	};
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
+		const CoefficientField& field = coefficientFields[beta];
+		m_dwellCoefficientEdits[beta] = dwellModelNumber(field.objectName, kMaxPassengerDwellCoefficient, field.step, field.toolTip);
+		dwellModelLayout->addRow(field.label, m_dwellCoefficientEdits[beta]);
+	}
+	m_platformCrowdingEdit = dwellModelNumber("caseDwellPlatformCrowdingEdit", 1.0, 0.05,
+		"A platform is crowded, for beta1 and beta3, when its passengers are above this share of its capacity");
+	dwellModelLayout->addRow("Platform crowded above (share of capacity)", m_platformCrowdingEdit);
+	m_onboardCrowdingEdit = dwellModelNumber("caseDwellOnboardCrowdingEdit", 1.0, 0.05,
+		"A train is crowded, for beta7 and the crowding weight of the route choice, when its passengers on board are above this "
+		"share of its capacity");
+	dwellModelLayout->addRow("Train crowded above (share of capacity)", m_onboardCrowdingEdit);
+	m_carBoardingEdit = new QSpinBox(dwellModel);
+	m_carBoardingEdit->setObjectName("caseDwellCarBoardingEdit");
+	m_carBoardingEdit->setRange(0, std::numeric_limits<int>::max());
+	m_carBoardingEdit->setKeyboardTracking(false);
+	m_carBoardingEdit->setToolTip("A car is crowded, for beta4, when more passengers than this board it at a stop");
+	dwellModelLayout->addRow("Car crowded above (boarding passengers)", m_carBoardingEdit);
+	m_dwellModelRestoreButton = new QPushButton("Restore defaults", dwellModel);
+	m_dwellModelRestoreButton->setObjectName("caseDwellModelRestoreButton");
+	m_dwellModelRestoreButton->setToolTip("Gives every coefficient and threshold of the dwell model its default again");
+	dwellModelLayout->addRow(m_dwellModelRestoreButton);
+	layout->addRow(dwellModel);
+
 	QGroupBox* routeChoice = new QGroupBox("Route choice", this);
 	routeChoice->setObjectName("caseRouteChoiceGroup");
 	QFormLayout* routeLayout = new QFormLayout(routeChoice);
@@ -197,8 +290,26 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 		kMaxVirtualCouplingSpeedToleranceMs, 0.1, "A train couples to the train ahead when their speeds differ by less than this");
 	couplingLayout->addRow("Speed tolerance (m/s)", m_couplingSpeedToleranceEdit);
 	m_authorityMarginEdit = couplingNumber("caseAuthorityMarginEdit", kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM, 1.0,
-		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head");
+		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head; "
+		"it is the smallest safety margin of every kind");
 	couplingLayout->addRow("Authority margin, levels 3 and 4 (m)", m_authorityMarginEdit);
+	m_safetyMarginKindCombo = new ChoiceComboBox(coupling);
+	m_safetyMarginKindCombo->setObjectName("caseSafetyMarginKindCombo");
+	m_safetyMarginKindCombo->addItem("Fixed", QStringLiteral("fixed"));
+	m_safetyMarginKindCombo->addItem("Time gap", QStringLiteral("time_gap"));
+	m_safetyMarginKindCombo->addItem("Relative braking", QStringLiteral("relative_braking"));
+	m_safetyMarginKindCombo->setToolTip("The distance that a train at level 3 or 4 keeps behind the tail of the train ahead: the "
+										"authority margin at every speed, the authority margin plus its speed times the time gap, or "
+										"the authority margin plus the braking distance that it needs beyond that of the train ahead "
+										"plus its speed times the delay");
+	couplingLayout->addRow("Safety margin", m_safetyMarginKindCombo);
+	m_safetyMarginTimeGapEdit = couplingNumber("caseSafetyMarginTimeGapEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+		"The time gap of the kind Time gap: a train keeps its speed times this behind the authority margin of the train ahead");
+	couplingLayout->addRow("Time gap (s)", m_safetyMarginTimeGapEdit);
+	m_safetyMarginDelayEdit = couplingNumber("caseSafetyMarginDelayEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+		"The delay of the kind Relative braking, for the reaction and the communication between the trains: a train keeps its "
+		"speed times this on top of the braking distances");
+	couplingLayout->addRow("Delay (s)", m_safetyMarginDelayEdit);
 	m_couplingServiceList = new QListWidget(coupling);
 	m_couplingServiceList->setObjectName("caseCouplingServiceList");
 	m_couplingServiceList->setToolTip("A train of a checked service couples only to a train of a checked service; the other trains "
@@ -214,16 +325,28 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	connect(m_descriptionEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	connect(m_baseTimeEdit, &QLineEdit::editingFinished, this, &CaseSettingsPanel::commit);
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
-			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit})
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit,
+			 m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit,
+			 m_inVehicleWeightEdit, m_waitingWeightEdit, m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit,
+			 m_platformCrowdingEdit, m_onboardCrowdingEdit})
 		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
+	for (QDoubleSpinBox* edit : m_dwellCoefficientEdits)
+		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
+	connect(m_carBoardingEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_dwellModelRestoreButton, &QPushButton::clicked, this, &CaseSettingsPanel::restoreDwellModelDefaults);
+	connect(m_splitSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_joinSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	connect(m_turnaroundSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_maxTransfersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_walkingSecondsEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_lateThresholdEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_noRouteWaitEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	connect(m_couplingServiceList, &QListWidget::itemChanged, this, [this](QListWidgetItem*) { commitCouplingServices(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
+	connect(m_safetyMarginKindCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) {
+		commit();
+		enableSafetyMarginFields();
+	});
 	connect(m_platformCapacityLimitCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	connect(m_passengerHistoryCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
@@ -237,13 +360,17 @@ CaseSettingsPanel::~CaseSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
 	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_bufferSecondsEdit,
-		m_recoveryPercentEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
+		m_recoveryPercentEdit, m_turnaroundSecondsEdit, m_joinSecondsEdit, m_splitSecondsEdit, m_maxTransfersEdit, m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit,
 		m_demandArrivalsCombo, m_platformCapacityLimitCheck, m_passengerHistoryCombo, m_connectionHoldingCheck,
 		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_dwellControlCheck, m_dwellControlMinEdit,
 		m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
 		m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit, m_couplingDistanceEdit,
-		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_couplingServiceList};
+		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginKindCombo, m_safetyMarginTimeGapEdit,
+		m_safetyMarginDelayEdit, m_couplingServiceList, m_platformCrowdingEdit, m_onboardCrowdingEdit, m_carBoardingEdit,
+		m_dwellModelRestoreButton};
 	for (QObject* field : fields)
+		field->disconnect(this);
+	for (QObject* field : m_dwellCoefficientEdits)
 		field->disconnect(this);
 }
 
@@ -302,6 +429,21 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_recoveryPercentEdit);
 		m_recoveryPercentEdit->setValue(model.settings.recoveryTimePercent);
 		m_recoveryPercentEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_splitSecondsEdit);
+		m_splitSecondsEdit->setValue(model.settings.defaultSplitSeconds);
+		m_splitSecondsEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_joinSecondsEdit);
+		m_joinSecondsEdit->setValue(model.settings.defaultJoinSeconds);
+		m_joinSecondsEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_turnaroundSecondsEdit);
+		m_turnaroundSecondsEdit->setValue(model.settings.defaultTurnaroundSeconds);
+		m_turnaroundSecondsEdit->setEnabled(loaded);
 	}
 	{
 		const QSignalBlocker blocker(m_maxTransfersEdit);
@@ -383,6 +525,7 @@ void CaseSettingsPanel::refresh() {
 		m_dwellControlLateThresholdEdit->setValue(model.settings.dwellControlLateThresholdSeconds);
 		m_dwellControlLateThresholdEdit->setEnabled(loaded);
 	}
+	showDwellModel(model.settings, loaded);
 	{
 		const QSignalBlocker blocker(m_couplingDistanceEdit);
 		m_couplingDistanceEdit->setValue(model.settings.virtualCouplingDistanceM);
@@ -398,6 +541,20 @@ void CaseSettingsPanel::refresh() {
 		m_authorityMarginEdit->setValue(model.settings.endOfAuthorityMarginM);
 		m_authorityMarginEdit->setEnabled(loaded);
 	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginKindCombo);
+		m_safetyMarginKindCombo->setCurrentIndex(m_safetyMarginKindCombo->findData(safetyMarginKindKey(model.settings)));
+		m_safetyMarginKindCombo->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginTimeGapEdit);
+		m_safetyMarginTimeGapEdit->setValue(model.settings.safetyMarginTimeGapSeconds);
+	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginDelayEdit);
+		m_safetyMarginDelayEdit->setValue(model.settings.safetyMarginDelaySeconds);
+	}
+	enableSafetyMarginFields();
 	const std::vector<std::string>& listed = model.settings.virtualCouplingServices;
 	{
 		const QSignalBlocker blocker(m_couplingServiceList);
@@ -431,12 +588,25 @@ void CaseSettingsPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 void CaseSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
 	for (QDoubleSpinBox* edit : {m_durationSecondsEdit, m_bufferSecondsEdit, m_recoveryPercentEdit, m_couplingDistanceEdit,
-			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-			 m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit, m_inVehicleWeightEdit, m_waitingWeightEdit,
-			 m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit}) {
+			 m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit,
+			 m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit,
+			 m_inVehicleWeightEdit, m_waitingWeightEdit, m_walkingWeightEdit, m_transferPenaltyEdit, m_crowdingWeightEdit,
+			 m_platformCrowdingEdit, m_onboardCrowdingEdit}) {
 		if (hasEditorFocus(edit))
 			edit->interpretText();
 	}
+	for (QDoubleSpinBox* edit : m_dwellCoefficientEdits) {
+		if (hasEditorFocus(edit))
+			edit->interpretText();
+	}
+	if (hasEditorFocus(m_carBoardingEdit))
+		m_carBoardingEdit->interpretText();
+	if (hasEditorFocus(m_splitSecondsEdit))
+		m_splitSecondsEdit->interpretText();
+	if (hasEditorFocus(m_joinSecondsEdit))
+		m_joinSecondsEdit->interpretText();
+	if (hasEditorFocus(m_turnaroundSecondsEdit))
+		m_turnaroundSecondsEdit->interpretText();
 	if (hasEditorFocus(m_maxTransfersEdit))
 		m_maxTransfersEdit->interpretText();
 	if (hasEditorFocus(m_walkingSecondsEdit))
@@ -463,6 +633,12 @@ void CaseSettingsPanel::commit() {
 	const bool durationEdited = shownValue(m_durationSecondsEdit, model.settings.durationSeconds) != durationSeconds;
 	const bool bufferEdited = shownValue(m_bufferSecondsEdit, model.settings.bufferTimeSeconds) != bufferSeconds;
 	const bool recoveryEdited = shownValue(m_recoveryPercentEdit, model.settings.recoveryTimePercent) != recoveryPercent;
+	const int splitSeconds = m_splitSecondsEdit->value();
+	const bool splitEdited = std::clamp(model.settings.defaultSplitSeconds, 0, kMaxTurnaroundSeconds) != splitSeconds;
+	const int joinSeconds = m_joinSecondsEdit->value();
+	const bool joinEdited = std::clamp(model.settings.defaultJoinSeconds, 0, kMaxTurnaroundSeconds) != joinSeconds;
+	const int turnaroundSeconds = m_turnaroundSecondsEdit->value();
+	const bool turnaroundEdited = std::clamp(model.settings.defaultTurnaroundSeconds, 0, kMaxTurnaroundSeconds) != turnaroundSeconds;
 	const int maxTransfers = m_maxTransfersEdit->value();
 	const bool transfersEdited = std::clamp(model.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers) != maxTransfers;
 	const int walkingSeconds = m_walkingSecondsEdit->value();
@@ -505,17 +681,45 @@ void CaseSettingsPanel::commit() {
 	const bool speedToleranceEdited = shownValue(m_couplingSpeedToleranceEdit, model.settings.virtualCouplingSpeedToleranceMs) != speedTolerance;
 	const double authorityMargin = m_authorityMarginEdit->value();
 	const bool authorityMarginEdited = shownValue(m_authorityMarginEdit, model.settings.endOfAuthorityMarginM) != authorityMargin;
-	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited;
+	const QString marginKind = m_safetyMarginKindCombo->currentData().toString();
+	const bool marginKindEdited = safetyMarginKindKey(model.settings) != marginKind;
+	const double timeGap = m_safetyMarginTimeGapEdit->value();
+	const bool timeGapEdited = shownValue(m_safetyMarginTimeGapEdit, model.settings.safetyMarginTimeGapSeconds) != timeGap;
+	const double marginDelay = m_safetyMarginDelayEdit->value();
+	const bool marginDelayEdited = shownValue(m_safetyMarginDelayEdit, model.settings.safetyMarginDelaySeconds) != marginDelay;
+	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited || marginKindEdited
+		|| timeGapEdited || marginDelayEdited;
 	// The route choice weights that differ from what their fields show of the model.
 	const auto routes = routeFields();
 	std::vector<bool> routeEdited(routes.size());
 	for (std::size_t field = 0; field < routes.size(); ++field)
 		routeEdited[field] = shownValue(routes[field].first, model.settings.*routes[field].second) != routes[field].first->value();
 	const bool anyRouteEdited = std::find(routeEdited.begin(), routeEdited.end(), true) != routeEdited.end();
+	// An edited coefficient takes the value of its field, and the others keep what the run uses, also a stored value that their
+	// field shows at a limit.
+	std::array<double, kPassengerDwellCoefficientCount> coefficients = dwellCoefficients(model.settings);
+	bool coefficientsEdited = false;
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
+		const QDoubleSpinBox* edit = m_dwellCoefficientEdits[beta];
+		if (shownValue(edit, coefficients[beta]) != edit->value()) {
+			coefficients[beta] = edit->value();
+			coefficientsEdited = true;
+		}
+	}
+	const SceneSimulationSettings& stored = model.settings;
+	const double platformCrowding = m_platformCrowdingEdit->value();
+	const double storedPlatformCrowding = stored.passengerPlatformCrowdingThreshold.value_or(kDefaultPassengerPlatformCrowdingThreshold);
+	const bool platformCrowdingEdited = shownValue(m_platformCrowdingEdit, storedPlatformCrowding) != platformCrowding;
+	const double onboardCrowding = m_onboardCrowdingEdit->value();
+	const double storedOnboardCrowding = stored.passengerOnboardCrowdingThreshold.value_or(kDefaultPassengerOnboardCrowdingThreshold);
+	const bool onboardCrowdingEdited = shownValue(m_onboardCrowdingEdit, storedOnboardCrowding) != onboardCrowding;
+	const int carBoarding = m_carBoardingEdit->value();
+	const bool carBoardingEdited = std::max(stored.passengerCarBoardingThreshold.value_or(kDefaultPassengerCarBoardingThreshold), 0) != carBoarding;
+	const bool dwellModelEdited = coefficientsEdited || platformCrowdingEdited || onboardCrowdingEdited || carBoardingEdited;
 	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited
-		&& !bufferEdited && !recoveryEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
+		&& !bufferEdited && !recoveryEdited && !splitEdited && !joinEdited && !turnaroundEdited && !transfersEdited && !walkingEdited && !lateThresholdEdited && !noRouteWaitEdited
 		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited && !holdEdited && !dwellControlAnyEdited
-		&& !couplingEdited && !anyRouteEdited)
+		&& !couplingEdited && !anyRouteEdited && !dwellModelEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -534,6 +738,12 @@ void CaseSettingsPanel::commit() {
 				edited.settings.hasRecoveryTime = true;
 				edited.settings.recoveryTimePercent = recoveryPercent;
 			}
+			if (splitEdited)
+				edited.settings.defaultSplitSeconds = splitSeconds;
+			if (joinEdited)
+				edited.settings.defaultJoinSeconds = joinSeconds;
+			if (turnaroundEdited)
+				edited.settings.defaultTurnaroundSeconds = turnaroundSeconds;
 			if (transfersEdited)
 				edited.settings.passengerMaxTransfers = maxTransfers;
 			if (walkingEdited)
@@ -545,12 +755,27 @@ void CaseSettingsPanel::commit() {
 			for (std::size_t field = 0; field < routes.size(); ++field)
 				if (routeEdited[field])
 					edited.settings.*routes[field].second = routes[field].first->value();
+			// An edited dwell model value is stored, also when it is the default, until Restore defaults leaves the keys out.
+			if (coefficientsEdited)
+				edited.settings.passengerDwellCoefficients = std::vector<double>(coefficients.begin(), coefficients.end());
+			if (platformCrowdingEdited)
+				edited.settings.passengerPlatformCrowdingThreshold = platformCrowding;
+			if (onboardCrowdingEdited)
+				edited.settings.passengerOnboardCrowdingThreshold = onboardCrowding;
+			if (carBoardingEdited)
+				edited.settings.passengerCarBoardingThreshold = carBoarding;
 			if (couplingDistanceEdited)
 				edited.settings.virtualCouplingDistanceM = couplingDistance;
 			if (speedToleranceEdited)
 				edited.settings.virtualCouplingSpeedToleranceMs = speedTolerance;
 			if (authorityMarginEdited)
 				edited.settings.endOfAuthorityMarginM = authorityMargin;
+			if (marginKindEdited)
+				edited.settings.safetyMarginKind = marginKind.toStdString();
+			if (timeGapEdited)
+				edited.settings.safetyMarginTimeGapSeconds = timeGap;
+			if (marginDelayEdited)
+				edited.settings.safetyMarginDelaySeconds = marginDelay;
 			if (demandArrivalsEdited)
 				edited.settings.passengerDemandArrivals = demandArrivals;
 			if (platformCapacityLimitEdited)
@@ -586,6 +811,55 @@ std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> Cas
 		{m_walkingWeightEdit, &SceneSimulationSettings::passengerWalkingWeight},
 		{m_transferPenaltyEdit, &SceneSimulationSettings::passengerTransferPenaltySeconds},
 		{m_crowdingWeightEdit, &SceneSimulationSettings::passengerCrowdingWeight}}};
+}
+
+void CaseSettingsPanel::showDwellModel(const SceneSimulationSettings& settings, bool loaded) {
+	const std::array<double, kPassengerDwellCoefficientCount> coefficients = dwellCoefficients(settings);
+	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
+		const QSignalBlocker blocker(m_dwellCoefficientEdits[beta]);
+		m_dwellCoefficientEdits[beta]->setValue(coefficients[beta]);
+		m_dwellCoefficientEdits[beta]->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_platformCrowdingEdit);
+		m_platformCrowdingEdit->setValue(settings.passengerPlatformCrowdingThreshold.value_or(kDefaultPassengerPlatformCrowdingThreshold));
+		m_platformCrowdingEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_onboardCrowdingEdit);
+		m_onboardCrowdingEdit->setValue(settings.passengerOnboardCrowdingThreshold.value_or(kDefaultPassengerOnboardCrowdingThreshold));
+		m_onboardCrowdingEdit->setEnabled(loaded);
+	}
+	{
+		const QSignalBlocker blocker(m_carBoardingEdit);
+		m_carBoardingEdit->setValue(settings.passengerCarBoardingThreshold.value_or(kDefaultPassengerCarBoardingThreshold));
+		m_carBoardingEdit->setEnabled(loaded);
+	}
+	m_dwellModelRestoreButton->setEnabled(loaded);
+}
+
+void CaseSettingsPanel::restoreDwellModelDefaults() {
+	if (!hasScene())
+		return;
+	const SceneSimulationSettings& settings = m_document->model().settings;
+	if (!settings.passengerDwellCoefficients && !settings.passengerPlatformCrowdingThreshold
+		&& !settings.passengerOnboardCrowdingThreshold && !settings.passengerCarBoardingThreshold)
+		return;
+	if (!m_document->edit(SceneDocument::CaseSettings, "Restore dwell model defaults", [](SceneModel& edited) {
+			edited.settings.passengerDwellCoefficients.reset();
+			edited.settings.passengerPlatformCrowdingThreshold.reset();
+			edited.settings.passengerOnboardCrowdingThreshold.reset();
+			edited.settings.passengerCarBoardingThreshold.reset();
+		}))
+		return;
+	showDwellModel(m_document->model().settings, true);
+	emit changed();
+}
+
+void CaseSettingsPanel::enableSafetyMarginFields() {
+	const QString kind = m_safetyMarginKindCombo->currentData().toString();
+	m_safetyMarginTimeGapEdit->setEnabled(hasScene() && kind == QLatin1String("time_gap"));
+	m_safetyMarginDelayEdit->setEnabled(hasScene() && kind == QLatin1String("relative_braking"));
 }
 
 void CaseSettingsPanel::commitCouplingServices() {

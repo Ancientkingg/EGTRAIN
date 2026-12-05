@@ -24,7 +24,7 @@ train F2-1 sample t=1060 x=16000.000100 v=0.000100
 train F2-1 stop t_first=387 t_last=663 x=7879.997900 dwell=276
 train F2-1 braking t=343 x=7114.082727 v=36.111111 stop_t=387
 train F2-1 stop t_first=688 t_last=749 x=7999.998000 dwell=61
-train F2-1 braking t=675 x=7941.957957 v=10.022932 stop_t=688
+train F2-1 braking t=676 x=7948.705975 v=8.982097 stop_t=688
 train F2-1 stop t_first=1017 t_last=1035 x=15879.997900 dwell=18
 train F2-1 braking t=973 x=15114.086041 v=36.111111 stop_t=1017
 train L1-1 active start=60 end=1034

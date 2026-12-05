@@ -39,6 +39,7 @@ struct GuiTrainState {
 	int wagonCount = 0;				///< Wagons behind the traction unit, which is not counted.
 	double length = 0.0;			///< Length of the train, in metres.
 	int departureTime = 0;			///< Step at which the train may enter, in seconds.
+	bool entered = false;			///< The train has entered the network (Train::CanEnter); it may have left it since.
 	bool outOfSimulation = false;	///< The train has passed the end of its route and left the simulation.
 	/// Position of the head along the route, in metres. -9999 at the step at which the train leaves the route; later
 	/// steps are not written and hold 0, so test outOfSimulation instead. -9999 when there is no route or the step lies
@@ -228,6 +229,8 @@ struct GuiPassengerState {
 	std::string finalDestination = {};
 	/// Why the passenger waits on the platform (Passenger::waitingGroup), which its figure shows.
 	PassengerWait::Group group = PassengerWait::FirstPlan;
+	/// The name of the passenger (SimulationRun::passengerNames), or empty when the run does not know the passenger.
+	std::string name = {};
 };
 
 /// How many passengers wait for one destination.

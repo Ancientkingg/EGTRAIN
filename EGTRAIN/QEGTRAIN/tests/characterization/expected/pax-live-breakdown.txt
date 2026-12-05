@@ -117,8 +117,8 @@ trip b1 b1.1.live2 started=1 completed=1 dep=25961 arr=26474 delay=-126
 file PassengerStatus.txt Time PaxID IsInNetwork JourneyID TripID CurrentStatus CurrentWaitingStationID CurrentWaitingPlatformID CurrentWaitingTrain CurrentBoardedTrain CurrentArrivalStation
 file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
 file JourneyDelays.txt b1 b1.1 24
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome
-file PassengerJourneys.txt b1 b1.1 live B C 25800 Q2-1 161 0 513 26474 24 1 completed
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt b1 b1.1 live B C 25800 Q2-1 161 0 513 26474 24 1 completed Ngozi Fischer
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
 file StationStops.txt Q1-1 P P.platform.1 25421 26500 0 0 0 0 300 0.000
 file StationStops.txt Q1-1 B B.platform.1 26662 -1 0 0 0 0 300 0.000

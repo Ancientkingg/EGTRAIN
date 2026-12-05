@@ -8,9 +8,11 @@
 #include "simulation/PassengerFlow.h"
 #include "simulation/PassengerHistory.h"
 #include "simulation/PassengerJourneys.h"
+#include "simulation/PassengerNames.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
 
 #include <list>
@@ -76,6 +78,10 @@ struct RunInfrastructure {
 	/// By train index: 1 for a train that waits to enter the network and stays out of it at this step, because it would find no
 	/// room after its first single-track zone and stand on the way out of that zone. updateSingleTrackLocks sets it.
 	std::vector<char> singleTrackKeptOut;
+	/// For each limit and route (index limit * route count + route): the indices of the trains that stand on the way out of the
+	/// zone toward the route, or cannot stop before it any more, for the routes in use and those of the trains that wait for a
+	/// pending handover. updateSingleTrackLocks sets it.
+	std::vector<std::vector<int>> singleTrackWayOutTrains;
 	/// The station entrance sections.
 	std::vector<StationBoundarySection> stationBoundaries;
 
@@ -138,6 +144,9 @@ struct SimulationRun {
 	/// The breakdowns that have ended the run of a train (applyBreakdownRunEnds), as pairs of the index of the breakdown in
 	/// incidents and the index of the train in trains, so that each acts on a train once.
 	std::vector<std::pair<std::size_t, std::size_t>> breakdownRunEnds;
+	/// The rolling stock handovers of the run, one for each linked pair of trains of the scene rolling stock connections, in the
+	/// order of the connections and their occurrences. Train::continuesIn and Train::formedIn index it.
+	std::vector<RollingStockHandover> handovers;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;
@@ -154,6 +163,9 @@ struct SimulationRun {
 	std::list<Passenger> passengers;
 	/// Number of passengers.
 	int numPassengers = 0;
+	/// The names of the passengers: those that the case gives and the seed of the others. The operations builder sets it with
+	/// the passengers, and reset() clears it.
+	PassengerNames passengerNames;
 	/// Looks passengers up by ID. An index describes its list only while the list keeps its elements, so reset()
 	/// clears it with the list.
 	PassengerIndex passengerIndex;
@@ -188,6 +200,11 @@ struct SimulationRun {
 	std::vector<Train> trains;
 	/// Number of trains.
 	int numTrains = 0;
+	/// The index in trains of each trainDescription. The operations builder fills it with trains, and reset() empties it.
+	std::unordered_map<std::string, int> trainIndex;
+	/// The train of trains with this trainDescription, or null. Looks in trainIndex first and searches trains when the index does
+	/// not name that train, as for trains that a test sets by hand.
+	const Train* trainNamed(const std::string& description) const;
 
 	/// The draws of the passenger sampling. The operations builder seeds it from initial_variables.randomSeed.
 	NumberGenerator numberGenerator{kDefaultRandomSeed};

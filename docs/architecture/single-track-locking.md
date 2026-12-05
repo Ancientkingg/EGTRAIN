@@ -6,8 +6,9 @@ a stretch of track at the same time. The scene format is described in
 This page describes how a run decides, step by step, which train may enter.
 
 The code is in `simulation/Signalling.cpp` (`singleTrackZone`,
-`occupySingleTrackForRoute`, `Apply_Single_Track_Authorities_Mixed_Signalling`)
-and `simulation/RollingStock.cpp` (`updateSingleTrackLocks`). The state is in
+`occupySingleTrackForRoute`, `Apply_Single_Track_Authorities_Mixed_Signalling`),
+`simulation/RollingStock.cpp` (`updateSingleTrackLocks`) and, for levels 3 and
+4, `simulation/RollingStockOccupation.cpp` (`Train::reportedFront`). The state is in
 `RunInfrastructure`: `singleTrackHeld`, `singleTrackReservations`,
 `singleTrackClosures` and `singleTrackKeptOut`.
 
@@ -76,6 +77,16 @@ Other stops keep the reservation, for example a stop at a red signal right
 before or inside the zone, or a breakdown. Such a train leaves as soon as the
 cause is gone, so it still needs the zone. If it gave up its reservation, trains
 that asked later could take its turn.
+
+The trains of a rolling stock handover count as one train
+(`singleTrackHeldOnlyByPredecessors`): a train formed at a station in a zone
+takes the place of the trains that it is formed from, and the parts of a split
+do not keep each other out. The trains of a join run in the same direction, so
+they hold a zone together. The join approach, which lets a train close up to the
+train that it joins, never overrides a single-track authority, a closed way out,
+a zone held the other way or a reservation of another train: while one of these
+lies between the two trains, the approach is not clear and the train waits as
+any other.
 
 ## Ways out
 
@@ -166,6 +177,54 @@ the other train, which then does not enter the zone.
   the zone each stand on the other's way out, so neither enters
   (`running-through-level-*` in the
   [characterization tests](../development/characterization-tests.md)).
+
+## Levels 3 and 4
+
+The lock and the ways out work the same at every level: the ends of authority
+of `Apply_Single_Track_Authorities_Mixed_Signalling` hold a train in front of
+the zone or of a closed way out, also in a moving-block area. A train there
+stops at the end of authority, where a train at a fixed-block level stops at
+the signal.
+
+At levels 3 and 4 a train also reports its front to the other trains: its head
+plus the safety margin (`endOfAuthorityMarginM`), and the switches that this
+front reaches are locked for other trains (`ReportPositionToRBC`). A train that
+waits at a zone entry would so report its front up to the margin inside the
+zone. When the zone begins with a switch section whose switch lies within the
+margin, as at the stations of Paimpol, the front locks that switch, and when
+the front lies on a block that a switch section shares, a train on the switch
+section meets it as an end of a train of the other direction. Either way the
+train that holds the zone stops in the zone, in front of a train that cannot
+enter it, and neither moves again.
+
+So a train reports its front no further than an end of authority of a
+single-track zone ahead of it (`Train::reportedFront`): its head plus the
+margin, but at most up to just before that end of authority. A train that
+waits at a zone entry, or in front of a closed way out, therefore claims
+nothing in the zone or on the way out. The ends of authority are made before
+the positions are reported in each step, so the front uses those of the same
+step. Other ends of authority, such as those of a signal failure, do not limit
+the front.
+
+### Cases
+
+- The junction of the line fixture with a first block of the branch of 70 m,
+  so that the switch section ends 20 m after the switch: `F1` holds the
+  restriction from `1-B0` to `4-B0` and calls at B in it, and `R2` starts at
+  station E on the branch, 20 m before the switch section, and waits in front
+  of it until `F1` has passed the switch and left the restriction
+  (`single-track-junction-level-0`, `-3` and `-4` in the
+  [characterization tests](../development/characterization-tests.md)).
+- The first two runs of the eight Paimpol services with long dwells
+  (`paimpolLongDwellsTwiceCrossOnSingleTrack`) at levels 3 and 4: all sixteen
+  trains reach the end of their routes (`paimpolMovingBlockCrossesOnSingleTrack`
+  in `tests/test_simulationrun.cpp`). Before, a train that waited at Guingamp on
+  the second platform locked the switch in front of it, and the train that held
+  the zone stood at that switch.
+- Paimpol as committed, with its area at levels 0, 3 and 4: every train that
+  reaches the end of its route at level 0 does so at levels 3 and 4
+  (`characterization_virtual_coupling_paimpol`, which runs
+  `tools/e2e/test_virtual_coupling_completion.py`).
 
 ## Room after the zone
 

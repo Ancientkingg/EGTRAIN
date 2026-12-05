@@ -32,10 +32,10 @@ inline std::vector<std::tuple<int, double>> arcFields(const std::vector<GuiOccup
 /// The fields of a train, in declaration order.
 inline auto fields(const GuiTrainState& v) {
 	const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount, length,
-		departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
+		departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
 		wagonHeadPositions, wagonTailPositions, occupiedArcs] = v;
 	return std::make_tuple(index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount,
-		length, departureTime, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
+		length, departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
 		wagonHeadPositions, wagonTailPositions, arcFields(occupiedArcs));
 }
 
@@ -53,8 +53,8 @@ inline auto fields(const GuiSectionState& v) {
 
 /// The fields of a passenger, in declaration order.
 inline auto fields(const GuiPassengerState& v) {
-	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group] = v;
-	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group);
+	const auto& [id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group, name] = v;
+	return std::make_tuple(id, status, waitingPlatform, nextTrain, nextDestination, finalDestination, group, name);
 }
 
 /// Every field of the two passengers is equal.
@@ -125,16 +125,16 @@ namespace snapshot_compare_detail {
 // The names of the fields of fields(), for the message of firstSnapshotDifference. A count that does not match the tuple
 // stops the build.
 inline const std::array<const char*, 2> arcNames{"trackId", "startX"};
-inline const std::array<const char*, 21> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
-	"routeIndex", "reversedDirection", "wagonCount", "length", "departureTime", "outOfSimulation", "routeAxisPosition", "speedKmh",
+inline const std::array<const char*, 22> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
+	"routeIndex", "reversedDirection", "wagonCount", "length", "departureTime", "entered", "outOfSimulation", "routeAxisPosition", "speedKmh",
 	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
 inline const std::array<const char*, 5> signalNames{"sectionId", "code", "reversedDirection", "level", "failed"};
 inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "blocked"};
 inline const std::array<const char*, 8> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "waitingGroups", "passengers",
 	"destinations"};
 inline const std::array<const char*, 2> destinationNames{"destination", "count"};
-inline const std::array<const char*, 7> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
-	"group"};
+inline const std::array<const char*, 8> passengerNames{"id", "status", "waitingPlatform", "nextTrain", "nextDestination", "finalDestination",
+	"group", "name"};
 inline const std::array<const char*, 3> messageNames{"timestep", "trainDescription", "message"};
 inline const std::array<const char*, 5> trackClosureNames{"id", "startSeconds", "endSeconds", "sections", "maxSpeedKmh"};
 

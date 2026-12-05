@@ -181,7 +181,12 @@ void TimetableTableWindow::fillTable() {
 		auto* trainItem = makeItem(trainId, true, 0.0);
 		trainItem->setData(Qt::UserRole, trainId);
 		m_table->setItem(row, 0, trainItem);
-		m_table->setItem(row, 1, makeItem(QString::fromStdString(result.stationId), true, static_cast<double>(result.journeyIndex)));
+		// A call that stood longer for the minimum dwell of its station says so after the station and in the tooltip of its row.
+		const QString note = QString::fromStdString(result.dwellNote);
+		const QString station = QString::fromStdString(result.stationId);
+		m_table->setItem(row, 1,
+			makeItem(note.isEmpty() ? station : QStringLiteral("%1 (minimum dwell)").arg(station), true,
+				static_cast<double>(result.journeyIndex)));
 		m_table->setItem(row, 2, makeItem(QString::number(result.journeyIndex), true, static_cast<double>(result.journeyIndex)));
 		m_table->setItem(row, 3, makeItem(timeText(result.plannedArrivalSeconds), result.plannedArrivalSeconds.available, result.plannedArrivalSeconds.value));
 		m_table->setItem(row, 4,
@@ -203,6 +208,9 @@ void TimetableTableWindow::fillTable() {
 		m_table->setItem(row, 8, departureDelayItem);
 		for (int column = 2; column < m_table->columnCount(); ++column)
 			m_table->item(row, column)->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
+		if (!note.isEmpty())
+			for (int column = 0; column < m_table->columnCount(); ++column)
+				m_table->item(row, column)->setToolTip(note);
 	}
 	m_table->resizeColumnsToContents();
 	// The header sizes a section for its title in the header font and without the sort arrow, but paints the title in the

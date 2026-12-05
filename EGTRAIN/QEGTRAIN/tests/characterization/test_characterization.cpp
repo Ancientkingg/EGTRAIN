@@ -59,6 +59,8 @@
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
+#include "SplitJoinScene.h"
+#include "VirtualCouplingInvariants.h"
 #ifdef signals
 #undef signals
 #endif
@@ -68,6 +70,7 @@
 #include <QTemporaryDir>
 
 #include <algorithm>
+#include <array>
 #include <cctype>
 #include <cmath>
 #include <cstdint>
@@ -75,6 +78,7 @@
 #include <filesystem>
 #include <fstream>
 #include <iostream>
+#include <iterator>
 #include <limits>
 #include <locale>
 #include <map>
@@ -221,8 +225,16 @@ constexpr double kSwitchKm = 9.5;
 constexpr double kBranchKm = 9.55;
 // The section of the switch: 4-B0 up to the switch, the connection and 0-B1 after it.
 const char* const kSwitchSection = "@4-B0@-9.500000/@0-B1@-9.550000";
+// In the single-track junction cases the first block of B1 ends this far along B1, 20 m after the switch, and station E lies 20 m
+// further on. A train that starts at E and waits in front of the switch section stands within the safety margin of the switch, as
+// a train that starts on the second platform of Guingamp in Paimpol.
+constexpr double kShortBranchBlockKm = 9.57;
+constexpr double kBranchStationKm = 9.59;
 // R2 of the merge cases is due this much later than in the fixture.
 constexpr double kMergeDelaySeconds = 80.0;
+// The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
+constexpr double kDownhillGradient = 0.03;
+constexpr double kGradientBreakKm = 4.0;
 
 struct CaseSpec {
 	std::string name;
@@ -237,6 +249,9 @@ struct CaseSpec {
 	// The blocks of the restriction: start, end, protected start and protected end. The default is 1-B0 to 4-B0,
 	// protected by 0-B0 and 5-B0.
 	std::vector<std::string> restriction = {"1-B0", "4-B0", "0-B0", "5-B0"};
+	/// Nonempty selects the services that may couple. These two-train cases check every step and notice when only one is selected,
+	/// and require F2 to follow F1 when both are selected.
+	std::vector<std::string> virtualCouplingServices = {};
 	// The restriction lies over a stub track, which a train enters and leaves at one end. The case adds the routes
 	// routeStubIn and routeStubOut and the services U1 (runs into the stub) and D1 (runs out of it) to the scene, due
 	// at these times in seconds. Each route lies inside the stub.
@@ -248,11 +263,28 @@ struct CaseSpec {
 	// Writes a vc_notice line for every virtual coupling notice of the run: its step, its train and the text that the window
 	// shows.
 	bool couplingLines = false;
+	// F2 does not call at B, where F1 calls. The case checks that F2 couples to F1 before B, is not coupled to F1 while F1
+	// stands at B or after F1 has left the network, and that both trains reach their last stops.
+	bool serviceLifecycle = false;
+	// R1 runs on routeBA, from B to A, due at departureEntry, while S1 runs on routeAB from A into B, where its route ends.
+	bool opposingEntry = false;
+	// With merge, R2 comes from the branch to B while F1 calls at B and runs on to C over the track between B and the switch.
+	bool opposingJunction = false;
+	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the switch to D, and R1, due 200 s later than in the fixture,
+	// from C to A: R1 waits on B0 before the switch while F2 still has to run over it.
+	bool opposingSwitch = false;
+	// Adds the branch of addBranch, station E at 9.55 km on B1 and the route routeBranchIn from D to E over the plain blocks of B1.
+	// F2 runs on routeSplit and R2, due at 600 s, on routeBranchIn: F2 waits on B0 before the switch until R2 has left the network.
+	bool opposingBranch = false;
 	// Adds the branch of addBranch. F2 runs on routeSplit, from A over the diverging switch to D, behind F1, which stays on the
 	// line to C.
 	bool split = false;
 	// Adds the branch of addBranch. R2 runs on routeMerge, from D over the diverging switch to A, behind R1, which comes from C.
 	bool merge = false;
+	// With merge, F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it, while R2 starts at station E on B1, 20 m before
+	// the switch section, which ends 20 m after the switch (kShortBranchBlockKm), and waits in front of it. F1 has to pass the switch
+	// to leave the restriction.
+	bool singleTrackJunction = false;
 	bool runningConflict = false;
 	bool runningThrough = false;
 	// F1 stands at B until 1050 s, in front of the restriction, and R1 runs on routeCB from C to B from 650 s.
@@ -273,13 +305,28 @@ struct CaseSpec {
 	// With a border, the area from 0 km to borderKm has the level and the area from borderKm to the end has secondLevel.
 	// The border has to lie on a section edge.
 	double borderKm = kNoBorder;
+	// With a border, the area from returnKm to the end has the level again, and the area of secondLevel ends there.
+	double returnKm = kNoBorder;
 	int secondLevel = kNoSignallingArea;
+	/// Applied by prepareScene to the run, leaving the levels of the scene unchanged.
+	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
 	std::string passengers = "";
 	bool paxGui = false;
 	int capacity = 0;
 	// The transfer penalty in seconds and the crowding weight of the route choice of the passengers.
 	double transferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
 	double crowdingWeight = kDefaultPassengerCrowdingWeight;
+	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the case, and, when above 0, the
+	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed", or with a deceleration of F2, slows F1 as
+	// vc-breakdown-slow does.
+	std::string safetyMarginKind = kDefaultSafetyMarginKind;
+	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
+	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
+	double followerDecelerationMs2 = 0.0;
+	// When below 1, the tractive effort of F2 is this share of that of the unit of the fixture.
+	double followerTractionShare = 1.0;
+	// When not 0, B0 falls at this gradient (rise per length) up to kGradientBreakKm and rises at it after that point.
+	double gradient = 0.0;
 	// The journeys with missed connections that the passenger step counts in the run (Journey::MissedConnections), as
 	// "<journey>=<count>" in the order of the passengers, separated by spaces.
 	std::string missedConnections = "";
@@ -288,6 +335,20 @@ struct CaseSpec {
 	bool capacityLines = false;
 	// Writes the delay lines of the run: the summary of the arrivals and departures of each station and the entrance delay of each train.
 	bool delayLines = false;
+	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
+	std::string turnaround = "";
+	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
+	// measure takes effect) or "breakdown" (TA ends its run before B); empty for none.
+	std::string shortTurn = "";
+	/// Adds TA, which turns at B to continue as the standby service TS (addStandbyShortTurn): "plain", "single-track", "way-out" (TW
+	/// stands on the way out of the zone of TS when TA arrives), "unused" (the measure comes too late and is refused) or
+	/// "without-measure" (the run that "unused" is compared with); empty for none.
+	std::string standbyShortTurn = "";
+	// Adds the services of splitjoin::addSplitJoin: "split", "split-late", "join" or "join-late"; empty for none.
+	std::string splitJoin = "";
+	// Adds the trains and settings of addCoupledHold, in which a dispatching measure holds a train of the coupled pair F1 and F2 at
+	// B: "leader" and "dwell-control" hold F1, "follower" holds F2; empty for none.
+	std::string coupledHold = "";
 };
 
 // Cases whose current behaviour is wrong, as "#<issue> <reason>" with the open issue that describes it. The table is
@@ -597,6 +658,110 @@ std::vector<CaseSpec> buildCaseTable() {
 			disrupted.couplingLines = true;
 			cases.push_back(disrupted);
 		}
+	// F2 catches F1 without a stop at B. Both services must be selected before either train may couple, including after an
+	// override or a transition from level 3 into level 4.
+	for (const char* const selectionName : {"leader-only", "follower-only", "both"}) {
+		const std::string selection = selectionName;
+		for (const char* const signallingName : {"level-4", "override-3to4", "border-3-4"}) {
+			const std::string signalling = signallingName;
+			CaseSpec spec{"vc-services-" + selection + "-" + signalling, "baseline", {"F1", "F2"}, signalling == "level-4" ? 4 : 3, ""};
+			spec.leaderKmh = 72.0;
+			spec.passB = true;
+			spec.couplingLines = true;
+			spec.virtualCouplingServices = selection == "leader-only" ? std::vector<std::string>{"F1"}
+				: selection == "follower-only"						  ? std::vector<std::string>{"F2"}
+																	  : std::vector<std::string>{"F1", "F2"};
+			if (signalling == "override-3to4")
+				spec.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+			if (signalling == "border-3-4") {
+				spec.borderKm = kBorderKm;
+				spec.secondLevel = 4;
+			}
+			cases.push_back(spec);
+		}
+	}
+	// The pair of vc-breakdown-slow under a safety margin that grows with speed: a time gap of 3 s, and the relative braking margin
+	// of F2 braking at 0.5 m/s2 behind F1 at 0.75 m/s2. F2 keeps a longer distance at 72 km/h than at 40 km/h. The time gap at
+	// level 3 is the control.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec timeGap{"vc-time-gap-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		timeGap.leaderKmh = 72.0;
+		timeGap.passB = true;
+		timeGap.couplingLines = true;
+		timeGap.safetyMarginKind = "time_gap";
+		timeGap.timeGapSeconds = 3.0;
+		cases.push_back(timeGap);
+	}
+	CaseSpec relativeBraking{"vc-relative-braking-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	relativeBraking.leaderKmh = 72.0;
+	relativeBraking.passB = true;
+	relativeBraking.couplingLines = true;
+	relativeBraking.safetyMarginKind = "relative_braking";
+	relativeBraking.followerDecelerationMs2 = 0.5;
+	cases.push_back(relativeBraking);
+	// The same pair under the fixed margin and the time gap of 1 s: F2 predicts where F1 would stop with the braking of F1, which
+	// brakes harder, and keeps its braking distance to that point. Before, it predicted the stop with its own braking and ran
+	// into F1 when F1 braked.
+	for (const char* const kind : {"fixed", "time_gap"}) {
+		CaseSpec weakBrake{"vc-weak-brake-" + std::string(kind == std::string("fixed") ? "fixed" : "time-gap") + "-level-4", "baseline",
+			{"F1", "F2"}, 4, ""};
+		weakBrake.leaderKmh = 72.0;
+		weakBrake.passB = true;
+		weakBrake.couplingLines = true;
+		weakBrake.safetyMarginKind = kind;
+		weakBrake.followerDecelerationMs2 = 0.5;
+		cases.push_back(weakBrake);
+	}
+	// F1 runs at 72 km/h and calls at B, where F2 does not call: F2 couples to F1 before B and is decoupled when F1 stops there.
+	// In the second case a measure cancels F1 from B at 420 s, so that it leaves the network at B and F2 runs on alone to C.
+	for (const char* name : {"vc-service-dwell-level-4", "vc-end-at-b-level-4"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = true;
+		cases.push_back(spec);
+	}
+	// R1 is due at B, on the track on which S1 runs into B, while S1 is on 3-B0: it enters after S1 has left the network at B.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-entry-level-" + std::to_string(level), "baseline", {"S1", "R1"}, level, ""};
+		spec.opposingEntry = true;
+		spec.departureEntry = 300.0;
+		cases.push_back(spec);
+	}
+	// R1 is due at B when S1, on 2-B0, can no longer stop before 3-B0: it enters after S1 has left the network at B.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-approach-level-" + std::to_string(level), "baseline", {"S1", "R1"}, level, ""};
+		spec.opposingEntry = true;
+		spec.departureEntry = 240.0;
+		cases.push_back(spec);
+	}
+	// R2 comes from D towards B while F1 stands at B, on the track from B to the switch that R2 runs over: R2 waits on the branch
+	// until F1 has passed the switch.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec spec{"opposing-junction-level-" + std::to_string(level), "baseline", {"F1", "R2"}, level, ""};
+		spec.merge = true;
+		spec.opposingJunction = true;
+		cases.push_back(spec);
+	}
+	// F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it. R2 starts at E on the branch and waits in front of the switch
+	// section, 20 m before the switch, until F1 has passed the switch and left the restriction; then it crosses the restriction to A.
+	for (int level : {0, 3, 4}) {
+		CaseSpec spec{"single-track-junction-level-" + std::to_string(level), "baseline", {"F1", "R2"}, level, "", true};
+		spec.merge = true;
+		spec.singleTrackJunction = true;
+		cases.push_back(spec);
+	}
+	// Two holds of the train that comes towards a switch: R1 on the plain block before the switch, and F2 on the switch section, of
+	// which R2 runs over the branch part.
+	for (const char* const holding : {"switch", "branch"})
+		for (int level = 3; level <= 4; ++level) {
+			const bool onBlock = std::string(holding) == "switch";
+			CaseSpec spec{"opposing-" + std::string(holding) + "-level-" + std::to_string(level), "baseline",
+				{"F2", onBlock ? "R1" : "R2"}, level, ""};
+			spec.opposingSwitch = onBlock;
+			spec.opposingBranch = !onBlock;
+			cases.push_back(spec);
+		}
 	// The junction of addBranch. F2 couples to F1, which runs at 72 km/h, before their routes split at the diverging switch; R2
 	// comes from the branch behind R1, which runs at 72 km/h, and couples to it after the switch. Level 3 is the control.
 	for (const char* junction : {"split", "merge"})
@@ -611,6 +776,97 @@ std::vector<CaseSpec> buildCaseTable() {
 			spec.couplingLines = true;
 			cases.push_back(spec);
 		}
+	// The pair of the vc-* cases, F1 at 72 km/h and F2 coupled behind it, without B stops, meets a disruption ahead, which ends
+	// while the pair stands or runs: a track closure of 5-B0 from 420 s to 600 s, or a speed restriction of 40 km/h on 5-B0 from 420 s
+	// to 650 s. Or it runs through a single-track restriction from 5-B0 to 6-B0, protected by 4-B0 and 7-B0, which F1 holds and which
+	// does not hold F2 (#1546). Level 3 is the control.
+	for (const char* const disruption : {"track-closure", "speed-restriction", "single-track"})
+		for (int level = 3; level <= 4; ++level) {
+			const bool singleTrack = std::string(disruption) == "single-track";
+			CaseSpec spec{"vc-" + std::string(disruption) + "-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, "", singleTrack};
+			if (singleTrack)
+				spec.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
+			spec.leaderKmh = 72.0;
+			spec.passB = true;
+			spec.couplingLines = true;
+			cases.push_back(spec);
+		}
+	// The pair of vc-track-closure-level-4 with a closure that lasts until the end of the run: F1 stands in front of it and F2 behind
+	// F1, coupled, until the end.
+	CaseSpec closedForever{"vc-track-closure-forever-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	closedForever.leaderKmh = 72.0;
+	closedForever.passB = true;
+	closedForever.couplingLines = true;
+	cases.push_back(closedForever);
+	// The pair of vc-breakdown-hold on a line that falls at 3 % up to 4 km and rises at 3 % after it. A breakdown holds F1 from 266 s
+	// to 326 s just after the change, so that F2 brakes on the downhill towards F1, which stops on the uphill. Level 0 is the control.
+	for (int level : {0, 3, 4}) {
+		CaseSpec spec{"vc-downhill-hold-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		spec.leaderKmh = 72.0;
+		spec.passB = true;
+		spec.couplingLines = true;
+		spec.gradient = kDownhillGradient;
+		cases.push_back(spec);
+	}
+	// The pair of vc-breakdown-hold with F2 at half the tractive effort: it couples later, falls behind F1 when both start again, and
+	// couples again when it has caught up.
+	CaseSpec weakFollower{"vc-weak-follower-level-4", "baseline", {"F1", "F2"}, 4, ""};
+	weakFollower.leaderKmh = 72.0;
+	weakFollower.passB = true;
+	weakFollower.couplingLines = true;
+	weakFollower.followerTractionShare = 0.5;
+	cases.push_back(weakFollower);
+	// The pair of the vc-* cases runs from level 4 into level 3 at B. F2 is decoupled when its head has passed B, and keeps its
+	// braking distance to F1 from there.
+	CaseSpec intoLevel3{"vc-border-4-3", "baseline", {"F1", "F2"}, 4, ""};
+	intoLevel3.borderKm = kBorderKm;
+	intoLevel3.secondLevel = 3;
+	intoLevel3.leaderKmh = 72.0;
+	intoLevel3.passB = true;
+	intoLevel3.couplingLines = true;
+	cases.push_back(intoLevel3);
+	// The same pair runs into level 0 at B, back to level 4 at 12 km. F2 falls back before B, where F1 occupies the block beyond
+	// the signal, so that it can stop at the signal. In vc-border-4-0-4-free F1 runs at line speed, without the B stop, and has left
+	// the level 0 block when F2 reaches B: F2 runs on without stopping. In vc-border-4-0-4-stop-b F2 calls at B, on the border, and
+	// waits there after its dwell of 60 s, without planned times at B, while a breakdown holds F1 in the level 0 block.
+	for (const char* const name : {"vc-border-4-0-4", "vc-border-4-0-4-free", "vc-border-4-0-4-stop-b"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
+		spec.borderKm = kBorderKm;
+		spec.secondLevel = 0;
+		spec.returnKm = 12.0;
+		spec.leaderKmh = std::string(name) == "vc-border-4-0-4-free" ? 0.0 : 72.0;
+		spec.passB = std::string(name) != "vc-border-4-0-4-stop-b";
+		spec.couplingLines = true;
+		cases.push_back(spec);
+	}
+	// The coupled pair of vc-service-dwell-level-4 at the end of a run at B: a breakdown of F1 from 420 s to 700 s ends its run at its
+	// next station, B (#1494), or a measure cancels F2, which does not call at B in the other cases, from B at 420 s (#1474).
+	for (const char* const name : {"vc-breakdown-end-at-b-level-4", "vc-follower-ends-at-b-level-4"}) {
+		CaseSpec spec{name, "baseline", {"F1", "F2"}, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = std::string(name) == "vc-breakdown-end-at-b-level-4";
+		cases.push_back(spec);
+	}
+	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): connection holding keeps F1
+	// there for a transfer from Q1, dwell control keeps F1 there behind H1, or connection holding keeps F2 there while F1 passes.
+	const struct {
+		const char* name;
+		const char* hold;
+		std::vector<std::string> services;
+	} coupledHolds[] = {
+		{"vc-hold-connection-level-4", "leader", {"F1", "F2", "Q1"}},
+		{"vc-dwell-control-level-4", "dwell-control", {"H1", "F1", "F2"}},
+		{"vc-hold-follower-level-4", "follower", {"F1", "F2", "Q1"}},
+	};
+	for (const auto& coupledHold : coupledHolds) {
+		CaseSpec spec{coupledHold.name, "baseline", coupledHold.services, 4, ""};
+		spec.leaderKmh = 72.0;
+		spec.couplingLines = true;
+		spec.serviceLifecycle = std::string(coupledHold.hold) != "follower";
+		spec.coupledHold = coupledHold.hold;
+		cases.push_back(spec);
+	}
 	// A breakdown from 200 s to 700 s ends the run of F1 at its next station, B, while it runs from A to B: F1 stops at B and stands
 	// there until 700 s, when it leaves the network, and F2 waits behind it until then.
 	cases.push_back({"breakdown-end-at-b-level-0", "baseline", {"F1", "F2"}, 0, ""});
@@ -624,6 +880,80 @@ std::vector<CaseSpec> buildCaseTable() {
 	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
 	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
 	cases.push_back(runEndBefore);
+	// TA runs from A to B, where its train continues as TB back to A after a turnaround of 420 s (addTurnaround). TB leaves at its
+	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
+	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
+	// own. At level 4 the train takes over the authorities of TA. Shared, the two stand on the same section, 4-B0, which stays
+	// occupied through the handover.
+	const struct {
+		const char* name;
+		const char* variant;
+		int level;
+	} turnarounds[] = {
+		{"turnaround-level-0", "plain", 0},
+		{"turnaround-late-level-0", "late", 0},
+		{"turnaround-occurrences-level-0", "occurrences", 0},
+		{"turnaround-level-4", "plain", 4},
+		{"turnaround-shared-level-0", "shared", 0},
+		{"turnaround-shared-level-4", "shared", 4},
+	};
+	for (const auto& turnaround : turnarounds) {
+		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
+		spec.turnaround = turnaround.variant;
+		spec.delayLines = true;
+		cases.push_back(spec);
+	}
+	// SA splits at B into SB, with the front unit, and SC, which stands 70 m behind it and leaves once SB has cleared it. JB stands at
+	// B, and JC closes up behind it and calls 2 m behind its tail; they join as JD (SplitJoinScene.h). Late, a breakdown holds SA,
+	// or JC, on its way to B, which delays the parts, or JD.
+	for (const char* variant : {"split", "split-late", "join", "join-late"})
+		for (const int level : {0, 4}) {
+			const bool split = variant[0] == 's';
+			CaseSpec spec{std::string(variant) + "-level-" + std::to_string(level), "baseline",
+				split ? std::vector<std::string>{"SA", "SB", "SC"} : std::vector<std::string>{"JB", "JC", "JD"}, level, ""};
+			spec.splitJoin = variant;
+			spec.delayLines = true;
+			cases.push_back(spec);
+		}
+	for (const auto& entry : std::vector<std::pair<std::string, int>>{
+			 {"plain", 0}, {"plain", 4}, {"entered", 0}, {"breakdown", 0}, {"single-track", 0}, {"single-track", 4}}) {
+		const std::string variant = entry.first == "plain" ? "" : entry.first + "-";
+		CaseSpec spec{"short-turn-" + variant + "level-" + std::to_string(entry.second), "baseline", {"TA", "TB"}, entry.second, ""};
+		spec.shortTurn = entry.first;
+		spec.delayLines = true;
+		// TA runs through the single track 2-B0 to 3-B0 and turns at B, at its end; TB starts on 4-B0, outside the track that TA
+		// stands on, into the single track that TA holds.
+		if (entry.first == "single-track") {
+			spec.singleTrack = true;
+			spec.restriction = {"2-B0", "3-B0", "1-B0", "4-B0"};
+		}
+		cases.push_back(spec);
+	}
+	for (const int level : {0, 1, 2, 3, 4, 5}) {
+		CaseSpec spec{"short-turn-standby-level-" + std::to_string(level), "baseline", {"TA", "TS"}, level, ""};
+		spec.standbyShortTurn = "plain";
+		spec.delayLines = true;
+		cases.push_back(spec);
+	}
+	for (const auto& entry : std::vector<std::pair<std::string, int>>{
+			 {"unused", 0}, {"single-track", 0}, {"single-track", 4}, {"way-out", 0}, {"way-out", 3}, {"way-out", 4}}) {
+		const bool wayOut = entry.first == "way-out";
+		CaseSpec spec{"short-turn-standby-" + entry.first + "-level-" + std::to_string(entry.second), "baseline",
+			wayOut ? std::vector<std::string>{"TA", "TS", "TW"} : std::vector<std::string>{"TA", "TS"}, entry.second, ""};
+		spec.standbyShortTurn = entry.first;
+		spec.delayLines = true;
+		if (entry.first == "single-track") {
+			spec.singleTrack = true;
+			spec.restriction = {"2-B0", "3-B0", "1-B0", "4-B0"};
+		}
+		// The zone runs from 2-B0 to 4-B0, from 4 km to 10 km: TA stands in it at B and TS starts in it on 4-B0. TS leaves it toward
+		// A over 1-B0 and 0-B0, where TW runs from A to P, at 4 km just before the zone, and ends its run.
+		if (wayOut) {
+			spec.singleTrack = true;
+			spec.restriction = {"3-B0", "3-B0", "2-B0", "4-B0"};
+		}
+		cases.push_back(spec);
+	}
 	return cases;
 }
 
@@ -1094,6 +1424,25 @@ bool onSharedLine(const CaseSpec& spec, double head) {
 	return spec.split ? head <= kSwitchKm * 1000.0 : head >= (kFixtureLengthKm - kSwitchKm) * 1000.0;
 }
 
+// True when the trains named follower and leader make one train in step t: the rear part of a split that has not left its first stop
+// behind a part ahead of it, or a train on its join approach behind its partner once it may come closer than the safety margin.
+bool oneTrainAt(const std::string& follower, const std::string& leader, int t) {
+	const SimulationRun& run = simulation.run();
+	const auto named = [&run](const std::string& name) {
+		return std::find_if(run.trains.begin(), run.trains.end(), [&name](const Train& train) { return train.trainDescription == name; });
+	};
+	const auto rear = named(follower);
+	const auto ahead = named(leader);
+	if (rear == run.trains.end() || ahead == run.trains.end())
+		return false;
+	const int aheadIndex = static_cast<int>(ahead - run.trains.begin());
+	if (rear->isPartAhead(aheadIndex)) {
+		const double left = rear->StationDepartures[rear->runStartStop];
+		return left < 0.0 || t <= left / timestep;
+	}
+	return rear->joinPartner == aheadIndex && rear->instant_spatial_position[static_cast<std::size_t>(t)] >= rear->joinCapFromMetres;
+}
+
 // Each train with the train that entered before it on the same route. In the junction cases the two trains run on different
 // routes, and they share only B0: the gap is measured in the steps in which the head of the later train is on B0, from the
 // tail of the train ahead to the head of the train behind, whichever of the two is ahead.
@@ -1128,6 +1477,10 @@ std::vector<Separation> measureSeparations(const std::vector<TrainTrack>& tracks
 				continue;
 			const double gap = junction && followerHead > leaderHead ? followerHead - follower.length - leaderHead
 																	 : leaderHead - leader->length - followerHead;
+			// The parts of a split, and a joining train behind its partner, may stand right behind each other but never overlap.
+			constexpr double kOneTrainTolerance = 1e-6;
+			if (!spec.splitJoin.empty() && gap >= -kOneTrainTolerance && oneTrainAt(follower.name, leader->name, t))
+				continue;
 			if (gap < separation.gap) {
 				separation.gap = gap;
 				separation.step = t;
@@ -1194,9 +1547,9 @@ std::string missedConnections(const SimulationRun& run) {
 }
 
 // At level 4 a follower that is coupled when the first incident starts is coupled again at some time after the last incident
-// has ended, before its leader leaves it at the end of the run.
+// has ended, before its leader leaves it at the end of the run. A case in which the leader ends its run at B has no leader then.
 std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const SimulationRun& run, const std::vector<SceneIncident>& incidents) {
-	if (!spec.couplingLines || spec.level != 4 || incidents.empty())
+	if (!spec.couplingLines || spec.level != 4 || incidents.empty() || spec.serviceLifecycle)
 		return {};
 	double firstStart = std::numeric_limits<double>::infinity();
 	double lastEnd = 0.0;
@@ -1236,6 +1589,127 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 // The journeys for which the passenger history records another number of missed trains after a ride than Journey::MissedConnections
 // counts, as journey=events/counted, or empty. Both come from PassengerJourneys::missedTrain; a train whose call a measure or a
 // breakdown cut is not a missed connection.
+// What is wrong in step with the train that a rolling stock handover hands over at its station: from the stop of the
+// predecessor there to the departure of the successor exactly one of them stands there, and at a fixed-block level every section under
+// it has the code of an occupied section, 0, on its route. Empty when nothing is wrong.
+// What the run of a short-turn-* case (addShortTurn, variant) did wrong, or empty: in "plain" TA ends at B, where TB, formed from
+// it, starts and leaves no earlier than 120 s after the arrival and runs to A; in "entered" the measure is refused and TA runs to
+// C; in "breakdown" the handover is dissolved, TA ends before B and TB enters at B on its own and runs to A.
+std::string shortTurnProblem(const SimulationRun& run, const std::string& variant) {
+	const auto trainOf = [&run](const char* id) -> const Train* {
+		const auto found = std::find_if(run.trains.begin(), run.trains.end(), [id](const Train& train) { return train.serviceId == id; });
+		return found == run.trains.end() ? nullptr : &*found;
+	};
+	const Train* arriving = trainOf("TA");
+	const Train* returning = trainOf("TB");
+	if (arriving == nullptr || returning == nullptr)
+		return "TA or TB is missing";
+	const int start = returning->runStartStop;
+	const bool reachedA = returning->StationArrivals[returning->numStations - 1] >= 0.0;
+	const bool reachedC = arriving->StationArrivals[arriving->numStations - 1] >= 0.0;
+	if (variant == "entered") {
+		const bool refused = run.appliedMeasures.size() == 1 && run.appliedMeasures.front().effects.size() == 1
+			&& run.appliedMeasures.front().effects.front().refusal == "scene.measure.short_turn.return_entered";
+		if (!refused || !run.handovers.empty() || start != 0)
+			return "the measure was not refused with scene.measure.short_turn.return_entered";
+		return reachedC && reachedA ? std::string() : "TA or TB did not run to its last stop";
+	}
+	if (run.handovers.size() != 1 || start != 1)
+		return "TB does not start at B through one handover";
+	const RollingStockHandover& handover = run.handovers.front();
+	if (returning->StationArrivals[0] >= 0.0)
+		return "TB called at C at " + std::to_string(returning->StationArrivals[0]) + " s";
+	if (reachedC)
+		return "TA reached C";
+	if (!reachedA)
+		return "TB did not run to A";
+	if (variant == "breakdown")
+		return handover.state == RollingStockHandover::State::Dissolved && returning->formedFrom.empty()
+				&& returning->StationDepartures[start] >= 0.0
+			? std::string()
+			: "the handover was not dissolved, or TB did not leave B on its own";
+	if (handover.state != RollingStockHandover::State::Done || returning->formedFrom != arriving->trainDescription)
+		return "the handover was not done";
+	if (returning->StationDepartures[start] < handover.arrivalSeconds + 120.0)
+		return "TB left B " + std::to_string(returning->StationDepartures[start]) + " s, within 120 s of the arrival at "
+			+ std::to_string(handover.arrivalSeconds) + " s";
+	return {};
+}
+
+/// What the run of a short-turn-standby-* case (addStandbyShortTurn) did wrong, or empty. TS was formed in step formedAt, or -1. With
+/// unused, TS stays dormant, never enters, and TA runs to C; in "unused" the measure is refused because TA has passed B. Otherwise
+/// the measure forms TS in step 100, TS has no position sample before it, enters by taking over TA at B, leaves no earlier than its
+/// planned departure and 120 s after the arrival of TA, and runs to A, and TA does not reach C; in "way-out" TS enters only after TW
+/// has left the way out of the zone of TS at P.
+std::string standbyShortTurnProblem(const SimulationRun& run, const std::string& variant, int formedAt) {
+	const Train* arriving = run.trainNamed("TA-1");
+	const Train* returning = run.trainNamed("TS-1");
+	if (arriving == nullptr || returning == nullptr || !returning->standby || returning->runStartStop != 0)
+		return "TA or standby TS starting at its first stop is missing";
+	const bool reachedC = arriving->StationArrivals[arriving->numStations - 1] >= 0.0;
+	if (variant == "unused" || variant == "without-measure") {
+		const bool refused = variant == "without-measure"
+			|| (run.appliedMeasures.size() == 1 && run.appliedMeasures.front().effects.size() == 1
+				&& run.appliedMeasures.front().effects.front().refusal == "scene.measure.short_turn.passed");
+		if (!refused)
+			return "the measure was not refused with scene.measure.short_turn.passed";
+		return returning->dormant() && formedAt < 0 && !returning->CanEnter && returning->earliestActiveTrajectoryIndex < 0
+				&& run.handovers.empty() && reachedC
+			? std::string()
+			: "unused TS entered or was formed, or TA did not reach C";
+	}
+	if (formedAt != 100 || returning->dormant() || returning->earliestActiveTrajectoryIndex < formedAt)
+		return "TS was formed in step " + std::to_string(formedAt) + ", not at the measure in step 100, or has a position sample from step "
+			+ std::to_string(returning->earliestActiveTrajectoryIndex);
+	if (run.handovers.size() != 1 || run.handovers.front().state != RollingStockHandover::State::Done
+		|| returning->formedFrom != arriving->trainDescription)
+		return "TS did not enter through the handover from TA";
+	if (reachedC || returning->StationArrivals[returning->numStations - 1] < 0.0)
+		return "TA reached C or TS did not reach A";
+	if (returning->StationDepartures[0] < std::max(1560.0, run.handovers.front().arrivalSeconds + 120.0))
+		return "TS left B before its planned departure or turnaround was ready";
+	// TS enters only once TW has left the way out of its zone: TW ends its run at P and leaves the network there.
+	if (variant == "way-out") {
+		const Train* wayOut = run.trainNamed("TW-1");
+		if (wayOut == nullptr)
+			return "TW is missing";
+		if (wayOut->End_Time <= 0)
+			return "TW did not leave the network";
+		const double left = wayOut->End_Time;
+		if (returning->earliestActiveTrajectoryIndex <= left)
+			return "TS entered at step " + std::to_string(returning->earliestActiveTrajectoryIndex)
+				+ " while TW was on its way out of the zone, which TW left at P at " + formatReal(left) + " s";
+	}
+	return {};
+}
+
+std::string handoverGap(const SimulationRun& run, int step) {
+	for (const RollingStockHandover& handover : run.handovers) {
+		const Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors.front())];
+		const Train& successor = run.trains[static_cast<std::size_t>(handover.successors.front())];
+		const int stop = handover.predecessorStops.front();
+		if (handover.state == RollingStockHandover::State::Dissolved || predecessor.Stations[static_cast<std::size_t>(stop)].StepStopped == 0
+			|| successor.StationDepartures[successor.runStartStop] >= 0)
+			continue;
+		const bool predecessorStands = !predecessor.OutOfSimulation && predecessor.StoppedForServiceStop
+			&& predecessor.serviceStopOf(predecessor.CurrentServiceStop) == stop;
+		const bool successorStands = successor.CanEnter && !successor.OutOfSimulation;
+		if (predecessorStands == successorStands)
+			return "at step " + std::to_string(step) + " " + (predecessorStands ? "both " : "neither ") + predecessor.trainDescription
+				+ " and " + successor.trainDescription + " stand at the station (" + predecessor.trainDescription + " at "
+				+ formatReal(predecessor.instant_spatial_position[static_cast<std::size_t>(step)]) + " m, arrived at "
+				+ formatReal(predecessor.StationArrivals[stop]) + " s)";
+		const Train& standing = predecessorStands ? predecessor : successor;
+		const Route& route = run.infra.routes[static_cast<std::size_t>(standing.indexOfRoute)];
+		const double head = standing.instant_spatial_position[static_cast<std::size_t>(step)];
+		for (const Section& section : route.sequence_of_block_sections)
+			if (section.end_node.X * 1000 > head - standing.train_length && section.start_node.X * 1000 <= head
+				&& isFixedBlockLevel(section.SignallingLevel) && section.code != 0)
+				return "at step " + std::to_string(step) + " section " + section.ID + " under " + standing.trainDescription + " is not occupied";
+	}
+	return {};
+}
+
 std::string missedEventMismatches(const SimulationRun& run) {
 	std::string mismatches;
 	if (!run.passengerHistory.enabled())
@@ -1272,7 +1746,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	// signalling area is exempt from the check for overlapping trains: a
 	// scene without a signalling level does not separate trains. At level 3
 	// and 4 a train also keeps the safety margin behind the train ahead. A
-	// train may stop anywhere when a breakdown holds it there.
+	// train may stop anywhere when a breakdown holds it there. A gradient of the case adds its share of gravity to both limits.
 	constexpr double kTopSpeed = 36.111111111111 + 1e-6;
 	constexpr double kMaxAcceleration = 209000.0 / 151000.0 + 1e-3;
 	constexpr double kMaxDeceleration = 0.95;
@@ -1284,6 +1758,7 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	std::vector<std::string> failures;
 	auto fail = [&failures](const std::string& message) { failures.push_back(message); };
 	const bool waived = !spec.knownWrong.empty();
+	const double gravity = 9.81 * std::fabs(spec.gradient);
 	for (const TrainTrack& track : tracks) {
 		if (track.first > track.last)
 			continue;
@@ -1299,22 +1774,22 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			if (t > track.first) {
 				if (x[t] < x[t - 1] - kPositionSettling)
 					fail(at + ": position goes backwards by " + formatReal(x[t - 1] - x[t]) + " m");
-				if (v[t] - v[t - 1] > kMaxAcceleration)
+				if (v[t] - v[t - 1] > kMaxAcceleration + gravity)
 					fail(at + ": acceleration " + formatReal(v[t] - v[t - 1]) + " m/s2 above the starting effort");
-				if (v[t - 1] - v[t] > kMaxDeceleration)
+				if (v[t - 1] - v[t] > kMaxDeceleration + gravity)
 					fail(at + ": deceleration " + formatReal(v[t - 1] - v[t]) + " m/s2 above the braking limit");
 			}
 			if (reachedStation < 0.0 && x[t] >= kStationBegin - 1.0)
 				reachedStation = t;
 		}
-		// In a stub case a train can start at station B, so it does not run to it.
-		if ((!spec.stub || x[track.first] < kStationBegin - 1.0) && reachedStation >= 0.0
-			&& reachedStation - track.first < (kStationBegin - 1.0) / kTopSpeed)
+		// A train runs to station B from where it starts: at B in a stub case, and at E in the single-track junction cases.
+		if (reachedStation >= 0.0 && reachedStation - track.first < (kStationBegin - 1.0 - x[track.first]) / kTopSpeed)
 			fail(track.name + ": reaches station B faster than the top speed allows");
 		if (waived)
 			continue;
 		for (const Stop& stop : findStops(track)) {
-			const double blockLength = spec.closureLift ? 1000.0 : kBlockLength;
+			// The shorter blocks of the closure lift, and station T of the shared turnaround at 9 km, put stops on whole kilometres.
+			const double blockLength = spec.closureLift || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
 			const double offset = std::fmod(stop.position, blockLength);
 			const bool onBoundary = offset < kStopTolerance || blockLength - offset < kStopTolerance;
 			bool behindTrain = false;
@@ -1335,11 +1810,21 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 					continue;
 				}
 				const double rear = (*other.position)[stop.first] - other.length;
-				behindTrain = behindTrain || (rear >= stop.position && rear - stop.position <= kFollowMargin);
+				behindTrain = behindTrain || (rear >= stop.position - kStopTolerance && rear - stop.position <= kFollowMargin);
 			}
 			// A breakdown stops a train wherever its braking ends.
 			const bool brokenDown = Incident_Holds_Train(simulation.run(), track.name, stop.first);
-			if (!onBoundary && !behindTrain && !brokenDown)
+			// The train that waits for the other at the switch stands the safety margin before it: R2 on the branch, R1 on B0 and F2 on
+			// its switch section.
+			const double margin = simulation.run().settings.endOfAuthorityMarginM;
+			const double hold = spec.opposingJunction ? (kFixtureLengthKm - kBranchKm) * 1000 - margin
+				: spec.opposingSwitch				  ? (kFixtureLengthKm - kSwitchKm) * 1000 - margin
+				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
+													  : -1.0;
+			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
+			// R2 of the single-track junction waits for the restriction at the end of the short first block of the branch, 20 m after E.
+			const bool zoneEntry = spec.singleTrackJunction && std::abs(stop.position - (kFixtureLengthKm - kShortBranchBlockKm) * 1000) < kStopTolerance;
+			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold && !zoneEntry)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));
 		}
@@ -1379,7 +1864,11 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				}
 			}
 	}
-	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || (spec.runningConflict && !spec.runningThrough)) && !waived)
+	if ((spec.stub || spec.stopBeforeZone || spec.closureLift || spec.passedStation || spec.otherPlatform || !spec.virtualCouplingServices.empty()
+			|| spec.opposingEntry || spec.opposingJunction || spec.opposingSwitch
+			|| spec.opposingBranch || spec.singleTrackJunction
+			|| (spec.runningConflict && !spec.runningThrough))
+		&& !waived)
 		for (const TrainTrack& track : tracks) {
 			const TimetableResultRow* last = nullptr;
 			for (const TimetableResultRow& row : rows)
@@ -1388,6 +1877,34 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 			if (!last || !last->simulatedArrivalSeconds.available)
 				fail(track.name + " does not reach its last stop");
 		}
+	if (spec.opposingEntry && !waived) {
+		// routeBA runs back over the track of routeAB, so R1 may only enter once S1 has left the network at B.
+		const auto trackOf = [&](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto forward = trackOf("S1-1");
+		const auto reversed = trackOf("R1-1");
+		if (forward != tracks.end() && reversed != tracks.end() && reversed->first <= forward->last)
+			fail("R1 enters at t=" + std::to_string(reversed->first) + " while S1 is on its track until t=" + std::to_string(forward->last));
+	}
+	if (spec.singleTrackJunction && !waived) {
+		// The restriction runs from 2 km to 10 km on route0, and to the end of the switch section, 20 m after the switch on B1, on
+		// routeMerge, which runs from 16 km.
+		const auto trackOf = [&](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto forward = trackOf("F1-1");
+		const auto reversed = trackOf("R2-1");
+		if (forward != tracks.end() && reversed != tracks.end())
+			for (int t = std::max(forward->first, reversed->first); t <= std::min(forward->last, reversed->last); ++t) {
+				const double f = (*forward->position)[t];
+				const double r = kFixtureLengthKm * 1000 - (*reversed->position)[t];
+				if (f > 2000.0 && f - forward->length < 10000.0 && r < kShortBranchBlockKm * 1000 && r + reversed->length > 2000.0) {
+					fail("F1 and R2 are inside the single-track section together at t=" + std::to_string(t));
+					break;
+				}
+			}
+	}
 	if (spec.runningConflict && !waived) {
 		// Full through routes have no passing loop. They must stay out of the opposing zone, but cannot both finish.
 		for (size_t i = 0; i < tracks.size(); ++i)
@@ -1471,8 +1988,9 @@ constexpr int kPassengerBaseTime = 7 * 60 * 60;
 
 // Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
 // routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
-// for the switch.
-void addBranch(SceneModel& scene) {
+// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
+// station E lies at kBranchStationKm.
+void addBranch(SceneModel& scene, bool shortBlock = false) {
 	const std::string switchNode = "B0.node.switch";
 	scene.nodes.push_back({switchNode, "B0", kSwitchKm, 0.0});
 	for (SceneArc& arc : scene.arcs)
@@ -1485,8 +2003,19 @@ void addBranch(SceneModel& scene) {
 			break;
 		}
 	scene.tracks.push_back({"B1"});
-	const double positions[] = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
-	for (int index = 0; index < 5; ++index) {
+	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
+	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
+	if (shortBlock) {
+		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
+		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
+		SceneStation e;
+		e.id = e.name = "E";
+		e.hasPosition = true;
+		e.positionKm = kBranchStationKm;
+		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+		scene.stations.push_back(e);
+	}
+	for (std::size_t index = 0; index < positions.size(); ++index) {
 		scene.nodes.push_back({"B1.node." + std::to_string(index + 1), "B1", positions[index], 1.0});
 		if (index == 0)
 			continue;
@@ -1499,19 +2028,23 @@ void addBranch(SceneModel& scene) {
 		arc.speedLimitMs = 36.111111111111;
 		scene.arcs.push_back(arc);
 	}
-	scene.blocks.push_back({"0-B1", "B1", 12.0 - kSwitchKm});
-	scene.blocks.push_back({"1-B1", "B1", 2.0});
-	scene.blocks.push_back({"2-B1", "B1", 2.0});
+	SceneRoute split;
+	split.id = "routeSplit";
+	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection};
+	// The first block of B1 starts at the switch and lies in the switch section.
+	for (std::size_t index = 0; index < blockEnds.size(); ++index) {
+		const std::string id = std::to_string(index) + "-B1";
+		scene.blocks.push_back({id, "B1", blockEnds[index] - (index == 0 ? kSwitchKm : blockEnds[index - 1])});
+		if (index > 0)
+			split.blocks.push_back(id);
+	}
 	scene.connections.push_back({"connection.junction", switchNode, "B1.node.2", true, 36.111111111111});
 	SceneStation d;
 	d.id = d.name = "D";
 	d.hasPosition = true;
 	d.positionKm = kFixtureLengthKm;
-	d.platforms = {{"D.platform.1", {"B1.node.5"}}};
+	d.platforms = {{"D.platform.1", {"B1.node." + std::to_string(positions.size())}}};
 	scene.stations.push_back(d);
-	SceneRoute split;
-	split.id = "routeSplit";
-	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection, "1-B1", "2-B1"};
 	SceneRoute merge;
 	merge.id = "routeMerge";
 	merge.blocks = {split.blocks.rbegin(), split.blocks.rend()};
@@ -1527,6 +2060,253 @@ void addStationP(SceneModel& scene) {
 	station.positionKm = 4.0;
 	station.platforms = {{"P.platform.1", {"B0.node.3"}}};
 	scene.stations.push_back(station);
+}
+
+// The scene of the vc-hold-connection, vc-dwell-control and vc-hold-follower cases, after the stops of the case are set. F1 runs at
+// 72 km/h and F2 couples to it before B, as in vc-service-dwell-level-4. The train that the measure holds, F1 ("leader",
+// "dwell-control") or F2 ("follower"), calls at B without a dwell and arrives there after its planned departure of 440 s, so that the
+// measure is taken in the step in which it comes to a stand; the other one does not call at B. Only F1 and F2 may couple.
+// - "leader" and "follower": connection holding is on for one passenger and up to 300 s. The branch of addBranch carries station E
+//   at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over E, where t1 (E to C) boards
+//   it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at B to the held train;
+//   neither platform has a number, so the change needs no walk.
+// - "dwell-control": dwell control is on. H1 runs ahead of the pair at line speed and calls at B, where a breakdown holds it until
+//   400 s, so that it leaves B shortly before F1 arrives there.
+void addCoupledHold(SceneModel& scene, const std::string& variant) {
+	const std::string held = variant == "follower" ? "F2" : "F1";
+	scene.settings.virtualCouplingServices = {"F1", "F2"};
+	for (SceneService& service : scene.services) {
+		if (service.id != "F1" && service.id != "F2")
+			continue;
+		const auto b = std::find_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) { return stop.stationId == "B"; });
+		if (b == service.stops.end())
+			continue;
+		if (service.id != held) {
+			service.stops.erase(b);
+			continue;
+		}
+		b->plannedArrivalSeconds = b->plannedDepartureSeconds = 440.0;
+		b->dwellSeconds = 0.0;
+	}
+	const auto addService = [&scene](const std::string& id, const std::string& route, double entry, const std::vector<SceneStop>& stops) {
+		SceneService service;
+		service.id = service.operatingCode = id;
+		service.composition = "SLT_Sprinter";
+		service.route = route;
+		service.hasEntryTime = true;
+		service.entryTimeSeconds = entry;
+		service.stops = stops;
+		scene.services.push_back(service);
+	};
+	SceneScenario& scenario = scene.scenarios[0];
+	if (variant == "dwell-control") {
+		scene.settings.dwellControl = true;
+		addService("H1", "route0", 0.0,
+			{{"A", "A.platform.1", false, true, 0.0, 10.0, 0.0}, {"B", "B.platform.1", true, true, 260.0, 280.0, 20.0},
+				{"C", "C.platform.1", true, false, 700.0, 0.0, 0.0}});
+		scenario.incidents.push_back({"hold-h1", IncidentType::TrainBreakdown, "H1", 290.0, 400.0});
+		return;
+	}
+	addBranch(scene);
+	SceneStation e;
+	e.id = e.name = "E";
+	e.hasPosition = true;
+	e.positionKm = 14.0;
+	e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+	scene.stations.push_back(e);
+	for (SceneStation& station : scene.stations)
+		if (station.id == "B")
+			station.platforms.push_back({"B.platform.2", {"B1.node.3"}});
+	SceneRoute in;
+	in.id = "routeBranchIn";
+	in.blocks = {"2-B1", "1-B1"};
+	scene.routes.push_back(in);
+	scene.settings.connectionHolding = true;
+	scene.settings.connectionHoldMaxSeconds = 300;
+	scene.settings.connectionHoldMinPassengers = 1;
+	addService("Q1", in.id, 190.0,
+		{{"D", "D.platform.1", false, true, 0.0, 200.0, 0.0}, {"E", "E.platform.1", true, true, 280.0, 300.0, 20.0},
+			{"B", "B.platform.2", true, false, 380.0, 0.0, 20.0}});
+	scenario.incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 290.0, 460.0});
+	ScenePassengerJourney journey;
+	journey.id = "t1.1";
+	journey.activity = "test";
+	journey.originStationId = "E";
+	journey.destinationStationId = "C";
+	journey.plannedDepartureStartSeconds = journey.plannedDepartureEndSeconds = kPassengerBaseTime + 250;
+	journey.plannedArrivalStartSeconds = journey.plannedArrivalEndSeconds = kPassengerBaseTime + 1100;
+	journey.legs = {{"t1.1.leg.1", "E", "B", "Q1", 1}, {"t1.1.leg.2", "B", "C", held, 1}};
+	scene.passengers.push_back({"t1", {journey}});
+}
+
+// TA runs from A to B on routeAB, which ends at B, and TB from B to A on routeBA, which runs from 10 km over B to A, so that TB
+// can stand at B before it leaves. TA arrives at B at about 331 s, 9 s before its plan; TB is planned to leave at 800 s. The
+// connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
+// "late" lets TA run at no more than 60 km/h, so that it arrives late. "occurrences" runs TA and TB twice, 1100 s apart in a run of 2400 s, and
+// connects only the second occurrence of TA, which leaves A after TB-1 has arrived there. "shared" moves the turn to station T at
+// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0.
+void addTurnaround(SceneModel& scene, const std::string& variant) {
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	const auto stop = [](const std::string& station, double arrival, double departure, double dwell) {
+		SceneStop call;
+		call.stationId = station;
+		call.platformId = station + ".platform.1";
+		call.hasPlannedArrival = arrival >= 0.0;
+		call.plannedArrivalSeconds = std::max(arrival, 0.0);
+		call.hasPlannedDeparture = departure >= 0.0;
+		call.plannedDepartureSeconds = std::max(departure, 0.0);
+		call.dwellSeconds = dwell;
+		return call;
+	};
+	SceneService arriving;
+	arriving.id = arriving.operatingCode = "TA";
+	arriving.composition = "SLT_Sprinter";
+	arriving.route = "routeAB";
+	arriving.hasEntryTime = true;
+	arriving.entryTimeSeconds = 60.0;
+	arriving.stops = {stop("A", -1.0, 120.0, 0.0), stop("B", 340.0, -1.0, 30.0)};
+	SceneService leaving;
+	leaving.id = leaving.operatingCode = "TB";
+	leaving.composition = "SLT_Sprinter";
+	leaving.route = back.id;
+	leaving.stops = {stop("B", -1.0, 800.0, 30.0), stop("A", 1100.0, -1.0, 0.0)};
+	SceneRollingStockConnection connection{"turn-b", "TA", "TB", "B"};
+	if (variant == "occurrences") {
+		scene.settings.durationSeconds = 2400.0;
+		for (SceneService* service : {&arriving, &leaving}) {
+			service->hasRepeat = true;
+			service->headwaySeconds = 1100.0;
+			service->hasRepeatCount = true;
+			service->repeatCount = 2;
+		}
+		connection.occurrences = {2};
+	}
+	if (variant == "late") {
+		arriving.hasMaximumSpeed = true;
+		arriving.maximumSpeedKmh = 60.0;
+	}
+	if (variant == "shared") {
+		constexpr double kTurnKm = 9.0;
+		const std::string turnNode = "B0.node.turn";
+		scene.nodes.push_back({turnNode, "B0", kTurnKm, 0.0});
+		for (SceneArc& arc : scene.arcs)
+			if (arc.fromNodeId == "B0.node.5" && arc.toNodeId == "B0.node.6") {
+				SceneArc rest = arc;
+				rest.id = arc.id + ".turn";
+				rest.fromNodeId = turnNode;
+				arc.toNodeId = turnNode;
+				scene.arcs.push_back(rest);
+				break;
+			}
+		SceneStation turn;
+		turn.id = turn.name = "T";
+		turn.hasPosition = true;
+		turn.positionKm = kTurnKm;
+		turn.platforms = {{"T.platform.1", {turnNode}}};
+		scene.stations.push_back(turn);
+		arriving.route = "route0";
+		arriving.stops.back() = stop("T", 370.0, -1.0, 30.0);
+		leaving.stops.front() = stop("T", -1.0, 800.0, 30.0);
+		connection.stationId = "T";
+	}
+	scene.services.push_back(arriving);
+	scene.services.push_back(leaving);
+	scene.rollingStockConnections.push_back(connection);
+}
+
+// Adds TA, a copy of F1, and TB, a copy of R1, which run A, B, C and C, B, A, and the measure short-turn-b by which TA turns at B
+// to continue as TB with a turnaround of 120 s. B is a stop in the middle of both. The variant "entered" lets TB enter before the
+// measure takes effect, and "breakdown" ends the run of TA at P, a new stop before B, by a breakdown after the measure.
+void addShortTurn(SceneModel& scene, const std::string& variant) {
+	scene.settings.durationSeconds = 2400.0;
+	SceneService arriving = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "F1"; });
+	SceneService returning = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	arriving.id = arriving.operatingCode = "TA";
+	returning.id = returning.operatingCode = "TB";
+	const auto shift = [](SceneService& service, double offset) {
+		service.entryTimeSeconds += offset;
+		for (SceneStop& stop : service.stops) {
+			stop.plannedArrivalSeconds += offset;
+			stop.plannedDepartureSeconds += offset;
+		}
+	};
+	if (variant == "entered")
+		shift(arriving, 1200.0);
+	else
+		shift(returning, 900.0);
+	if (variant == "breakdown") {
+		addStationP(scene);
+		SceneStop stop;
+		stop.stationId = "P";
+		stop.platformId = "P.platform.1";
+		stop.hasPlannedArrival = true;
+		stop.plannedArrivalSeconds = 300.0;
+		stop.dwellSeconds = 30.0;
+		arriving.stops.insert(arriving.stops.begin() + 1, stop);
+		SceneIncident incident{"break-before-turn", IncidentType::TrainBreakdown, "TA", 150.0, 400.0};
+		incident.hasEndSeconds = true;
+		incident.endAtStation = "P";
+		scene.scenarios[0].incidents.push_back(incident);
+	}
+	scene.services.push_back(arriving);
+	scene.services.push_back(returning);
+	SceneMeasure measure;
+	measure.id = "short-turn-b";
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = "TA";
+	measure.hasOccurrence = true;
+	measure.occurrence = 1;
+	measure.timeSeconds = variant == "entered" ? 1300.0 : 100.0;
+	measure.fromStationId = "B";
+	measure.returnServiceId = "TB";
+	measure.hasTurnaroundSeconds = true;
+	measure.turnaroundSeconds = 120;
+	scene.scenarios[0].measures.push_back(measure);
+}
+
+/// Adds the services and the measure of addShortTurn, with the return TB replaced by the standby service TS: TB from B on, on its own
+/// route from 4-B0 to A, so that its first stop is B, with a planned departure at 1560 s. variant is that of CaseSpec::standbyShortTurn.
+void addStandbyShortTurn(SceneModel& scene, const std::string& variant) {
+	addShortTurn(scene, "plain");
+	SceneRoute back;
+	back.id = "routeStandbyBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	SceneService& returning = scene.services.back();
+	returning.id = returning.operatingCode = "TS";
+	returning.route = "routeStandbyBA";
+	returning.standby = true;
+	returning.stops.erase(returning.stops.begin());
+	returning.stops.front().hasPlannedArrival = false;
+	SceneMeasure& measure = scene.scenarios[0].measures.back();
+	measure.returnServiceId = returning.id;
+	// The last second before the end of the run, the latest that the validator allows, after TA has reached C.
+	if (variant == "unused")
+		measure.timeSeconds = scene.settings.durationSeconds - 1.0;
+	else if (variant == "without-measure")
+		scene.scenarios[0].measures.clear();
+	// TW, a copy of TA, leaves A at 390 s and ends its run at P, where the measure end-tw ends it, so that it stands on the way out of
+	// the zone of TS when TA has arrived at B. A train that ran on into the zone would stop behind TA, which stands in it at B.
+	if (variant == "way-out") {
+		addStationP(scene);
+		SceneService wayOut = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "TA"; });
+		wayOut.id = wayOut.operatingCode = "TW";
+		wayOut.entryTimeSeconds = 330.0;
+		wayOut.stops.resize(1);
+		wayOut.stops.front().plannedDepartureSeconds = 390.0;
+		SceneStop end;
+		end.stationId = "P";
+		end.platformId = "P.platform.1";
+		end.hasPlannedArrival = true;
+		end.plannedArrivalSeconds = 520.0;
+		end.dwellSeconds = 30.0;
+		wayOut.stops.push_back(end);
+		scene.services.push_back(wayOut);
+		scene.scenarios[0].measures.push_back({"end-tw", MeasureType::CancelService, "TW", false, 1, 100.0, "P"});
+	}
 }
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
@@ -1798,6 +2578,10 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	} else if (set == "dwell-control-off" || set == "dwell-control-on") {
 		scene.settings.durationSeconds = 2200.0;
 		scene.settings.dwellControl = set == "dwell-control-on";
+		// Boarding takes 2 s per passenger instead of 0.815 s, so that the late D1 needs more than its planned dwell at B.
+		std::vector<double> coefficients(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
+		coefficients[2] = 2.0;
+		scene.settings.passengerDwellCoefficients = coefficients;
 		for (int k = 0; k < 4; ++k) {
 			const double offset = k * 300.0;
 			SceneService train;
@@ -1967,6 +2751,8 @@ const char* delayChangeName(DelayChange change) {
 			return "same";
 		case DelayChange::Later:
 			return "later";
+		case DelayChange::NotInBaseline:
+			return "not_in_baseline";
 		case DelayChange::NotAvailable:
 			break;
 	}
@@ -2038,7 +2824,15 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			east.level = spec.secondLevel;
 			loaded.scene.signallingAreas[0].id = "area.west";
 			loaded.scene.signallingAreas[0].endKm = spec.borderKm;
-			loaded.scene.signallingAreas.push_back(east);
+			if (spec.returnKm != kNoBorder) {
+				east.endKm = spec.returnKm;
+				SceneSignallingArea back = area;
+				back.id = "area.back";
+				back.startKm = spec.returnKm;
+				loaded.scene.signallingAreas.push_back(east);
+				loaded.scene.signallingAreas.push_back(back);
+			} else
+				loaded.scene.signallingAreas.push_back(east);
 		}
 	}
 	if (spec.stub) {
@@ -2076,6 +2870,42 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.services.push_back(stubService("U1", in.id, spec.arrivalEntry, "B", "C"));
 		loaded.scene.services.push_back(stubService("D1", out.id, spec.departureEntry, "C", "B"));
 	}
+	if (spec.opposingEntry) {
+		SceneRoute reverse;
+		reverse.id = "routeBA";
+		reverse.blocks = {"3-B0", "2-B0", "1-B0", "0-B0"};
+		loaded.scene.routes.push_back(reverse);
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "R1") {
+				service.route = reverse.id;
+				service.stops.erase(service.stops.begin());
+				const double offset = spec.departureEntry - service.entryTimeSeconds;
+				service.entryTimeSeconds = spec.departureEntry;
+				for (SceneStop& stop : service.stops) {
+					if (stop.hasPlannedArrival)
+						stop.plannedArrivalSeconds += offset;
+					if (stop.hasPlannedDeparture)
+						stop.plannedDepartureSeconds += offset;
+				}
+				service.stops.front().hasPlannedArrival = false;
+			}
+	}
+	if (!spec.turnaround.empty())
+		addTurnaround(loaded.scene, spec.turnaround);
+	if (!spec.shortTurn.empty())
+		addShortTurn(loaded.scene, spec.shortTurn);
+	if (!spec.standbyShortTurn.empty())
+		addStandbyShortTurn(loaded.scene, spec.standbyShortTurn);
+	if (!spec.splitJoin.empty())
+		splitjoin::addSplitJoin(loaded.scene, spec.splitJoin);
+	if (spec.gradient != 0.0)
+		for (SceneArc& arc : loaded.scene.arcs) {
+			const auto from = std::find_if(loaded.scene.nodes.begin(), loaded.scene.nodes.end(), [&](const SceneNode& node) {
+				return node.id == arc.fromNodeId;
+			});
+			if (arc.trackId == "B0" && from != loaded.scene.nodes.end())
+				arc.gradientPercent = from->xKm < kGradientBreakKm ? -spec.gradient : spec.gradient;
+		}
 	if (spec.leaderKmh > 0.0)
 		for (SceneService& service : loaded.scene.services)
 			if (service.id == "F1" || service.id == "R1") {
@@ -2083,7 +2913,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				service.maximumSpeedKmh = spec.leaderKmh;
 			}
 	if (spec.split || spec.merge) {
-		addBranch(loaded.scene);
+		addBranch(loaded.scene, spec.singleTrackJunction);
 		// The train on the branch ends or starts at D instead of C.
 		for (SceneService& service : loaded.scene.services) {
 			if (service.id != (spec.split ? "F2" : "R2"))
@@ -2092,15 +2922,61 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			// R2 is due later than in the fixture, so that it reaches the switch just after R1 has passed it.
 			const double delay = spec.merge ? kMergeDelaySeconds : 0.0;
 			service.entryTimeSeconds += delay;
+			// Without an entry time R2 starts at its first stop, E, and not at the start of its route.
+			service.hasEntryTime = !spec.singleTrackJunction;
 			for (SceneStop& stop : service.stops) {
 				if (stop.stationId == "C") {
-					stop.stationId = "D";
-					stop.platformId = "D.platform.1";
+					stop.stationId = spec.singleTrackJunction ? "E" : "D";
+					stop.platformId = spec.singleTrackJunction ? "E.platform.1" : "D.platform.1";
 				}
 				if (stop.hasPlannedArrival)
 					stop.plannedArrivalSeconds += delay;
 				if (stop.hasPlannedDeparture)
 					stop.plannedDepartureSeconds += delay;
+			}
+		}
+	}
+	if (spec.opposingSwitch || spec.opposingBranch) {
+		addBranch(loaded.scene);
+		const auto shift = [](SceneService& service, double entry) {
+			const double offset = entry - service.entryTimeSeconds;
+			service.entryTimeSeconds = entry;
+			for (SceneStop& stop : service.stops) {
+				if (stop.hasPlannedArrival)
+					stop.plannedArrivalSeconds += offset;
+				if (stop.hasPlannedDeparture)
+					stop.plannedDepartureSeconds += offset;
+			}
+		};
+		const auto rename = [](SceneStop& stop, const std::string& station, const std::string& platform) {
+			stop.stationId = station;
+			stop.platformId = platform;
+		};
+		if (spec.opposingBranch) {
+			SceneStation e;
+			e.id = e.name = "E";
+			e.hasPosition = true;
+			e.positionKm = kBranchKm;
+			e.platforms = {{"E.platform.1", {"B1.node.2"}}};
+			loaded.scene.stations.push_back(e);
+			SceneRoute in;
+			in.id = "routeBranchIn";
+			in.blocks = {"2-B1", "1-B1", "0-B1"};
+			loaded.scene.routes.push_back(in);
+		}
+		for (SceneService& service : loaded.scene.services) {
+			if (service.id == "F2") {
+				service.route = "routeSplit";
+				rename(service.stops.back(), "D", "D.platform.1");
+			}
+			if (spec.opposingSwitch && service.id == "R1")
+				shift(service, service.entryTimeSeconds + 200.0);
+			if (spec.opposingBranch && service.id == "R2") {
+				service.route = "routeBranchIn";
+				service.stops = {service.stops.front(), service.stops.back()};
+				rename(service.stops.front(), "D", "D.platform.1");
+				rename(service.stops.back(), "E", "E.platform.1");
+				shift(service, 600.0);
 			}
 		}
 	}
@@ -2111,6 +2987,15 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 					return stop.stationId == "B";
 				}),
 					service.stops.end());
+	if (spec.serviceLifecycle)
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F2")
+				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
+					return stop.stationId == "B";
+				}),
+					service.stops.end());
+	if (!spec.coupledHold.empty())
+		addCoupledHold(loaded.scene, spec.coupledHold);
 	if (spec.skipStop) {
 		const auto f1 = std::find_if(loaded.scene.services.begin(), loaded.scene.services.end(), [](const SceneService& service) {
 			return service.id == "F1";
@@ -2326,6 +3211,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"stop-f1", IncidentType::TrainBreakdown, "F1", 320.0, 700.0});
 	if (spec.name.find("cancel-from-b-level-") == 0)
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 200.0, "B"});
+	if (spec.name == "vc-end-at-b-level-4")
+		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 420.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
 	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
@@ -2355,7 +3242,9 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", true, 1, 300.0, ""});
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
-	if (spec.name.find("vc-breakdown-slow-") == 0) {
+	if (spec.name.find("vc-downhill-hold-") == 0)
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 266.0, 326.0});
+	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind || spec.followerDecelerationMs2 > 0.0) {
 		SceneIncident slow{"slow-f1", IncidentType::TrainBreakdown, "F1", 420.0, 600.0};
 		slow.hasReducedSpeed = true;
 		slow.reducedSpeedKmh = 40.0;
@@ -2363,6 +3252,46 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.name.find("vc-signal-failure-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"fail-5", IncidentType::SignalFailure, "5-B0", 420.0, 600.0});
+	if (spec.name.find("vc-track-closure-") == 0 || spec.name.find("vc-speed-restriction-") == 0) {
+		SceneIncident disruption;
+		disruption.id = "disrupt-5";
+		disruption.type = spec.name.find("vc-track-closure-") == 0 ? IncidentType::TrackClosure : IncidentType::SpeedRestriction;
+		disruption.sections = {"5-B0"};
+		disruption.startSeconds = 420.0;
+		// vc-track-closure-forever-level-4 closes the section until after the end of the run at 1500 s.
+		disruption.endSeconds = spec.name.find("-forever-") != std::string::npos ? 3600.0
+			: disruption.type == IncidentType::TrackClosure						 ? 600.0
+																				 : 650.0;
+		disruption.hasEndSeconds = true;
+		if (disruption.type == IncidentType::SpeedRestriction)
+			disruption.maxSpeedKmh = 40.0;
+		loaded.scene.scenarios[0].incidents.push_back(disruption);
+	}
+	if (spec.name == "vc-weak-follower-level-4")
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
+	if (spec.name == "vc-breakdown-end-at-b-level-4") {
+		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 420.0, 700.0};
+		end.endAtStation = kEndAtNextStation;
+		loaded.scene.scenarios[0].incidents.push_back(end);
+	}
+	if (spec.name == "vc-follower-ends-at-b-level-4" || spec.name == "vc-border-4-0-4-stop-b")
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F1")
+				service.stops.erase(std::remove_if(service.stops.begin(), service.stops.end(), [](const SceneStop& stop) {
+					return stop.stationId == "B";
+				}),
+					service.stops.end());
+	if (spec.name == "vc-follower-ends-at-b-level-4")
+		loaded.scene.scenarios[0].measures.push_back({"end-f2", MeasureType::CancelService, "F2", false, 1, 420.0, "B"});
+	// F2 ends its dwell of 60 s at B, without its planned times there, while a breakdown from 500 s to 650 s holds F1 in the level 0
+	// block beyond.
+	if (spec.name == "vc-border-4-0-4-stop-b") {
+		for (SceneService& service : loaded.scene.services)
+			for (SceneStop& stop : service.stops)
+				if (service.id == "F2" && stop.stationId == "B")
+					stop.hasPlannedArrival = stop.hasPlannedDeparture = false;
+		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 500.0, 650.0});
+	}
 	if (spec.name == "breakdown-end-at-b-level-0") {
 		SceneIncident end{"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 700.0};
 		end.endAtStation = kEndAtNextStation;
@@ -2422,12 +3351,34 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addPassengerSet(loaded.scene, spec.passengers);
 	loaded.scene.settings.passengerTransferPenaltySeconds = spec.transferPenaltySeconds;
 	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
+	if (!spec.virtualCouplingServices.empty())
+		loaded.scene.settings.virtualCouplingServices = spec.virtualCouplingServices;
+	loaded.scene.settings.safetyMarginKind = spec.safetyMarginKind;
+	loaded.scene.settings.safetyMarginTimeGapSeconds = spec.timeGapSeconds;
+	loaded.scene.settings.safetyMarginDelaySeconds = spec.delaySeconds;
+	if (spec.followerDecelerationMs2 > 0.0 || spec.followerTractionShare < 1.0) {
+		SceneTrainUnit unit = loaded.scene.trainUnits.front();
+		unit.id = "followerUnit";
+		if (spec.followerDecelerationMs2 > 0.0)
+			unit.physical.max_deceleration_ms2 = spec.followerDecelerationMs2;
+		for (std::array<double, 5>& row : unit.tractionCurve)
+			for (std::size_t coefficient = 2; coefficient < row.size(); ++coefficient)
+				row[coefficient] *= spec.followerTractionShare;
+		loaded.scene.trainUnits.push_back(unit);
+		loaded.scene.compositions.push_back({"followerComposition", {"followerUnit"}});
+		for (SceneService& service : loaded.scene.services)
+			if (service.id == "F2")
+				service.composition = "followerComposition";
+	}
 	SceneRunSelection selection;
 	for (const std::string& service : spec.services)
 		selection.insert({service, 1});
 	if (spec.name == "breakdown-end-repeat-level-0")
 		for (int occurrence = 2; occurrence <= 3; ++occurrence)
 			selection.insert({"F1", occurrence});
+	if (spec.turnaround == "occurrences")
+		for (const std::string& service : spec.services)
+			selection.insert({service, 2});
 
 	std::unique_ptr<QTemporaryDir> temporaryDir;
 	std::string outputDir = keptOutputDir;
@@ -2445,6 +3396,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	initial_variables.exportDetailedTrajectories = !keptOutputDir.empty();
 	initial_variables.OutputMainFolder = outputDir;
 	initial_variables.InputMainFolder.clear();
+	initial_variables.signallingLevelOverride = spec.signallingLevelOverride;
 
 	CoutSilencer silencer;
 	const std::vector<SceneDiagnostic> diagnostics =
@@ -2488,12 +3440,113 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 
 	PassengerTrace passengers;
 	StepRecorder recorder(routesInUse, boundarySteps, spec.passengers.empty() ? nullptr : &passengers);
+	bool coupledBeforeDwell = false, observedServiceDwell = false, observedLeaderExit = false;
+	int followsDwellingAt = -1, followsExitedAt = -1;
+	const bool bothServicesSelected = std::all_of(spec.services.begin(), spec.services.end(), [&](const std::string& service) {
+		return std::find(spec.virtualCouplingServices.begin(), spec.virtualCouplingServices.end(), service) != spec.virtualCouplingServices.end();
+	});
+	bool selectedPairCoupled = false;
+	// The state of F2 at the end of the step before the one in which each record of SimulationRun::appliedMeasures appeared, and at
+	// the end of that step, in the order of the records: "free", or "coupled:" or "unintentional:" and the leader. A measure that
+	// holds a train in the next step is recorded in this step.
+	struct FollowerAtMeasure {
+		int step = 0;
+		std::string before;
+		std::string after;
+	};
+	std::vector<FollowerAtMeasure> followerAtMeasures;
+	std::string followerState = "free";
+	std::string ineligibleCoupling;
+	std::string misplacedSwitchLock;
 	int reservationStep = -1;
 	bool movingTie = false;
 	int reservationDirection = 0, movingApproaches = 0;
 	std::vector<double> approachSpeeds;
+	std::string handoverProblem;
+	int standbyFormedAt = -1;
+	std::string dormantProblem;
+	// The cases with an area at level 3 or 4, or run at level 4 by the override, check the invariants of the moving block levels.
+	// So do the splits and joins at every level, for which the checker knows the exceptions.
+	const bool movingBlock = isMovingBlockLevel(spec.level) || isMovingBlockLevel(spec.secondLevel)
+		|| spec.signallingLevelOverride == SignallingLevelOverride::Level3To4 || !spec.splitJoin.empty() || !spec.standbyShortTurn.empty();
+	VirtualCouplingInvariants movingBlockInvariants;
 	QObject::connect(&simulation, &DispatchController::snapshotAvailable, &recorder, [&]() {
 		recorder.onSnapshotAvailable();
+		if (checkInvariants && movingBlock)
+			movingBlockInvariants.check(simulation.run(), recorder.callbacks() - 1);
+		if (!spec.standbyShortTurn.empty()) {
+			const SimulationRun& run = simulation.run();
+			const Train* returning = run.trainNamed("TS-1");
+			if (returning != nullptr && !returning->dormant() && standbyFormedAt < 0)
+				standbyFormedAt = recorder.callbacks() - 1;
+			// A dormant TS holds nothing. It has not entered, so it occupies no section, locks no switch and reports no position
+			// (every step skips a train with CanEnter false); it has no movement authority and takes no part in single-track
+			// locking. TS is the only train of the case that runs from B to A, so a zone held in that direction would be its.
+			if (checkInvariants && returning != nullptr && returning->dormant() && dormantProblem.empty()) {
+				if (returning->CanEnter || returning->earliestActiveTrajectoryIndex >= 0)
+					dormantProblem = "dormant TS entered or has a position sample";
+				for (const MovementAuthority& authority : run.etcsMa)
+					if (authority.TrainInfo.trainDescription == returning->trainDescription)
+						dormantProblem = "dormant TS has a movement authority";
+				for (const auto& reservations : run.infra.singleTrackReservations)
+					for (const SingleTrackReservation& reservation : reservations)
+						if (reservation.trainDescription == returning->trainDescription)
+							dormantProblem = "dormant TS reserves a single-track zone";
+				if (std::find(run.infra.singleTrackHeld.begin(), run.infra.singleTrackHeld.end(), -1) != run.infra.singleTrackHeld.end())
+					dormantProblem = "dormant TS holds a single-track zone";
+				if (!dormantProblem.empty())
+					dormantProblem += " at step " + std::to_string(recorder.callbacks() - 1);
+			}
+		}
+		if (!spec.virtualCouplingServices.empty())
+			for (int i = 0; i < simulation.run().numTrains; ++i) {
+				const Train& train = simulation.run().trains[i];
+				if (!bothServicesSelected && ineligibleCoupling.empty()
+					&& (train.IsTrainCoupling || train.IsTrainInFollowingMode || train.IsInUnintentionalDecoupling))
+					ineligibleCoupling = train.trainDescription + " enters virtual coupling with an unselected service at t="
+						+ std::to_string(recorder.callbacks() - 1);
+				selectedPairCoupled = selectedPairCoupled || (train.trainDescription == "F2-1" && train.IsTrainInFollowingMode
+					&& train.LeadingTrainInFollowingMode == "F1-1");
+			}
+		// A train that runs over the diverging switch locks it at the switch, on both blocks.
+		if (spec.split || spec.merge || spec.opposingSwitch || spec.opposingBranch)
+			for (const MovementAuthority& authority : simulation.run().etcsMa)
+				if (authority.type == AuthorityKind::DivergingSwitchOccupied && misplacedSwitchLock.empty()
+					&& std::abs(authority.AbsPosEoA - kSwitchKm * 1000) > 0.001 && std::abs(authority.AbsPosEoA - kBranchKm * 1000) > 0.001)
+					misplacedSwitchLock = authority.TrainInfo.trainDescription + " locks the switch at x=" + formatReal(authority.AbsPosEoA) + " on "
+						+ authority.BSID + " at t=" + std::to_string(recorder.callbacks() - 1);
+		if (spec.serviceLifecycle) {
+			const Train* leader = nullptr;
+			const Train* follower = nullptr;
+			for (int i = 0; i < simulation.run().numTrains; ++i) {
+				const Train& train = simulation.run().trains[i];
+				if (train.trainDescription == "F1-1")
+					leader = &train;
+				if (train.trainDescription == "F2-1")
+					follower = &train;
+			}
+			if (leader && follower && follower->CanEnter && !follower->OutOfSimulation) {
+				const int step = recorder.callbacks() - 1;
+				const bool following = follower->IsTrainInFollowingMode && follower->LeadingTrainInFollowingMode == leader->trainDescription;
+				const bool dwelling = leader->dwellsAtServiceStop(step);
+				coupledBeforeDwell = coupledBeforeDwell || (following && !observedServiceDwell && leader->instant_train_speed[step] > 0.001);
+				observedServiceDwell = observedServiceDwell || dwelling;
+				observedLeaderExit = observedLeaderExit || leader->OutOfSimulation;
+				if (following && dwelling && followsDwellingAt < 0)
+					followsDwellingAt = step;
+				if (following && leader->OutOfSimulation && followsExitedAt < 0)
+					followsExitedAt = step;
+			}
+		}
+		if (const Train* follower = simulation.run().trainNamed("F2-1"); follower && !spec.coupledHold.empty()) {
+			const std::string state = !follower->IsTrainInFollowingMode ? std::string("free")
+				: (follower->IsInUnintentionalDecoupling ? "unintentional:" : "coupled:") + follower->LeadingTrainInFollowingMode;
+			while (followerAtMeasures.size() < simulation.run().appliedMeasures.size())
+				followerAtMeasures.push_back({recorder.callbacks() - 1, followerState, state});
+			followerState = state;
+		}
+		if (checkInvariants && handoverProblem.empty())
+			handoverProblem = handoverGap(simulation.run(), recorder.callbacks() - 1);
 		if (!spec.runningConflict || reservationStep >= 0 || simulation.run().infra.singleTrackHeld.empty()
 			|| simulation.run().infra.singleTrackHeld[0] == 0)
 			return;
@@ -2525,6 +3578,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		return outcome;
 	}
 
+	if (checkInvariants && !spec.shortTurn.empty()) {
+		if (const std::string problem = shortTurnProblem(simulation.run(), spec.shortTurn); !problem.empty()) {
+			outcome.error = "short turn: " + problem + "\n";
+			return outcome;
+		}
+	}
+	if (!handoverProblem.empty()) {
+		outcome.error = "the train of a rolling stock handover left its station free: " + handoverProblem + "\n";
+		return outcome;
+	}
+	if (checkInvariants && !spec.standbyShortTurn.empty()) {
+		const std::string problem = standbyShortTurnProblem(simulation.run(), spec.standbyShortTurn, standbyFormedAt);
+		if (!dormantProblem.empty() || !problem.empty()) {
+			outcome.error = "standby short turn: " + (dormantProblem.empty() ? problem : dormantProblem) + "\n";
+			return outcome;
+		}
+	}
 	if (!recorder.signalChecker().problems().empty()) {
 		outcome.error = "the signal states of the snapshot differ from the route sections:\n";
 		for (const std::string& problem : recorder.signalChecker().problems())
@@ -2538,6 +3608,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	};
 
 	add("run", {integerField("steps", horizon), integerField("trains", simulation.run().numTrains)});
+	if (!spec.standbyShortTurn.empty())
+		add("standby TS-1", {textField("formed_at", standbyFormedAt < 0 ? "never" : std::to_string(standbyFormedAt))});
 	if (spec.runningConflict) {
 		add("reservation", {integerField("first_step", reservationStep), integerField("moving_tie", movingTie), integerField("direction", reservationDirection)});
 		if (checkInvariants && (spec.name.find("running-forward-first-") == 0 || spec.name.find("running-reverse-first-") == 0)
@@ -2646,6 +3718,11 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				integerField("refusals", paxSummary.leftBehindEvents), integerField("refused_passengers", paxSummary.refusedPassengers)});
 	}
 	const RunResults results = buildRunResults(trains, timestep);
+	if (checkInvariants && !spec.standbyShortTurn.empty() && standbyFormedAt < 0
+		&& (std::any_of(rows.begin(), rows.end(), [](const TimetableResultRow& row) { return row.trainId == "TS-1"; }) || std::any_of(results.trains.begin(), results.trains.end(), [](const TrainRunResult& result) { return result.trainId == "TS-1"; }))) {
+		outcome.error = "unused standby TS has a timetable or run result\n";
+		return outcome;
+	}
 	for (const TrainRunResult& result : results.trains)
 		add("run_result " + result.trainId,
 			{resultField("start", result.startSeconds), resultField("end", result.endSeconds),
@@ -2697,14 +3774,46 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			{textField("type", incidentTypeName(incident.type)), textField("target", incident.target),
 				realField("start", incident.startSeconds), integerField("has_end", incident.hasEndSeconds ? 1 : 0),
 				realField("end", incident.endSeconds), textField("sections", joinSet(incident.resolvedSectionIDs))});
-	// Only a run with measures has these lines, with the virtual coupling notices that a train that ends its run gives.
+	// Only a run with measures has these lines, with the virtual coupling notices that a train that ends its run gives. A case with
+	// couplingLines has the notices already.
 	for (const AppliedMeasure& applied : simulation.run().appliedMeasures)
 		for (const MeasureEffect& effect : applied.effects)
 			add("measure " + applied.measure.id + " " + effect.trainDescription,
 				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
+	// In the coupledHold cases, the state of F2 at the end of the step before each measure was taken and at the end of that step.
+	for (std::size_t record = 0; record < followerAtMeasures.size(); ++record) {
+		const FollowerAtMeasure& state = followerAtMeasures[record];
+		add("measure_follower " + simulation.run().appliedMeasures[record].measure.id,
+			{integerField("t", state.step), textField("before", state.before), textField("after", state.after)});
+	}
+	// Only a run with rolling stock connections has these lines.
+	// A split has one line per part, and a join names its trains with "+".
+	for (const RollingStockHandover& handover : simulation.run().handovers) {
+		std::string predecessors;
+		for (const int index : handover.predecessors)
+			predecessors += (predecessors.empty() ? "" : "+") + simulation.run().trains[static_cast<std::size_t>(index)].trainDescription;
+		const char* state = handover.state == RollingStockHandover::State::Done ? "done"
+			: handover.state == RollingStockHandover::State::Pending			? "pending"
+																				: "dissolved";
+		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+			const Train& successor = simulation.run().trains[static_cast<std::size_t>(handover.successors[k])];
+			add("handover " + predecessors + " " + successor.trainDescription,
+				{textField("state", state), integerField("t", handover.step), realField("arrival", handover.arrivalSeconds),
+					realField("ready", successor.departureNotBefore), realField("departure", firstDepartureSeconds(successor)),
+					realField("passed_on", handoverPassedOnDelay(simulation.run(), handover, k))});
+		}
+	}
+	// The place where a train stops short of a stop node: a rear part of a split at its first stop, or a joining train behind its
+	// partner.
+	for (const Train& train : simulation.run().trains)
+		if (train.shortCallStop >= 0)
+			add("short_call " + train.trainDescription,
+				{integerField("stop", train.shortCallStop), realField("x", train.stopRouteMetres(train.shortCallStop)),
+					textField("behind", train.partAhead >= 0 ? simulation.run().trains[static_cast<std::size_t>(train.partAhead)].trainDescription : train.joinPartner >= 0 ? simulation.run().trains[static_cast<std::size_t>(train.joinPartner)].trainDescription
+																																											: std::string())});
 	if (const ConnectionHoldCount holds = countConnectionHolds(simulation.run().appliedMeasures); holds.held > 0)
 		add("connection_holds", {integerField("held", holds.held), integerField("passengers", holds.passengers)});
-	if (!simulation.run().appliedMeasures.empty())
+	if (!simulation.run().appliedMeasures.empty() && !spec.couplingLines)
 		for (std::size_t notice = 0; notice < simulation.run().vcMsgText.size(); ++notice)
 			add("vc_notice " + simulation.run().vcMsgTrain[notice],
 				{integerField("t", simulation.run().vcMsgTimestep[notice]), textField("text", simulation.run().vcMsgText[notice])});
@@ -2774,6 +3883,83 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 
 	if (checkInvariants) {
 		outcome.invariantFailures = findInvariantViolations(spec, tracks, separations, rows);
+		if (!spec.virtualCouplingServices.empty()) {
+			if (!ineligibleCoupling.empty())
+				outcome.invariantFailures.push_back(ineligibleCoupling);
+			const SimulationRun& run = simulation.run();
+			if (!bothServicesSelected && (!run.vcMsgTimestep.empty() || !run.vcMsgTrain.empty() || !run.vcMsgText.empty()))
+				outcome.invariantFailures.push_back("an ineligible pair produces virtual coupling notices");
+			if (bothServicesSelected && !selectedPairCoupled)
+				outcome.invariantFailures.push_back("selected F2 does not follow selected F1");
+			if (bothServicesSelected && std::find(run.vcMsgText.begin(), run.vcMsgText.end(), "Virtually coupled") == run.vcMsgText.end())
+				outcome.invariantFailures.push_back("the selected pair produces no Virtually coupled notice");
+		}
+		if (!misplacedSwitchLock.empty())
+			outcome.invariantFailures.push_back(misplacedSwitchLock);
+		if (movingBlock && spec.knownWrong.empty()) {
+			movingBlockInvariants.finish(simulation.run());
+			outcome.invariantFailures.insert(outcome.invariantFailures.end(), movingBlockInvariants.problems().begin(),
+				movingBlockInvariants.problems().end());
+		}
+		if (spec.serviceLifecycle) {
+			if (!coupledBeforeDwell)
+				outcome.invariantFailures.push_back("F2 does not couple to moving F1 before its service dwell");
+			if (!observedServiceDwell)
+				outcome.invariantFailures.push_back("F1 has no service dwell while F2 is active");
+			if (!observedLeaderExit)
+				outcome.invariantFailures.push_back("F1 does not leave the simulation while F2 is active");
+			if (followsDwellingAt >= 0)
+				outcome.invariantFailures.push_back("F2 follows F1 during service dwell at t=" + std::to_string(followsDwellingAt));
+			if (followsExitedAt >= 0)
+				outcome.invariantFailures.push_back("F2 follows OutOfSimulation F1 at t=" + std::to_string(followsExitedAt));
+			bool followerFinished = false, leaderFinished = false;
+			const bool endsAtB = spec.name == "vc-end-at-b-level-4" || spec.name == "vc-breakdown-end-at-b-level-4";
+			for (const TimetableResultRow& row : rows) {
+				if (row.trainId == "F2-1" && row.stationId == "C" && row.simulatedArrivalSeconds.available)
+					followerFinished = true;
+				if (row.trainId == "F1-1" && row.stationId == (endsAtB ? "B" : "C") && row.simulatedArrivalSeconds.available)
+					leaderFinished = true;
+				if (endsAtB && row.trainId == "F1-1" && row.stationId == "C" && row.simulatedArrivalSeconds.available)
+					outcome.invariantFailures.push_back("F1 continues to C after its run ends at B");
+			}
+			if (!leaderFinished || !followerFinished)
+				outcome.invariantFailures.push_back("F1 and F2 do not both reach their final service stops");
+		}
+		if (!spec.coupledHold.empty()) {
+			// At the end of the step before the measure that holds F1 or F2 at B is taken, F2 is coupled to F1 when F1 is held, or
+			// follows it after an unintentional decoupling while it brakes for its own stop when F2 is held. F2 couples to F1 again,
+			// and only after the held train has left B.
+			const std::string held = spec.coupledHold == "follower" ? "F2-1" : "F1-1";
+			const std::string expectedBefore = spec.coupledHold == "follower" ? "unintentional:F1-1" : "coupled:F1-1";
+			int measureStep = -1;
+			for (std::size_t record = 0; record < followerAtMeasures.size() && measureStep < 0; ++record)
+				for (const MeasureEffect& effect : simulation.run().appliedMeasures[record].effects)
+					if (effect.trainDescription == held && effect.endStation == "B") {
+						const FollowerAtMeasure& state = followerAtMeasures[record];
+						measureStep = state.step;
+						if (state.before != expectedBefore)
+							outcome.invariantFailures.push_back("F2 is " + state.before + " and not " + expectedBefore + " in the step before the measure on "
+								+ held + " is taken at t=" + std::to_string(state.step));
+					}
+			if (measureStep < 0)
+				outcome.invariantFailures.push_back("no measure holds " + held + " at B");
+			double departure = -1.0;
+			for (const TimetableResultRow& row : rows)
+				if (row.trainId == held && row.stationId == "B" && row.simulatedDepartureSeconds.available)
+					departure = row.simulatedDepartureSeconds.value;
+			bool recoupled = false;
+			const SimulationRun& run = simulation.run();
+			for (std::size_t notice = 0; notice < run.vcMsgText.size(); ++notice) {
+				const int t = run.vcMsgTimestep[notice];
+				if (measureStep < 0 || run.vcMsgTrain[notice] != "F2-1" || run.vcMsgText[notice] != "Virtually coupled" || t <= measureStep)
+					continue;
+				if (departure < 0.0 || t < departure)
+					outcome.invariantFailures.push_back("F2 couples to F1 at t=" + std::to_string(t) + " while " + held + " stands at B");
+				recoupled = true;
+			}
+			if (!recoupled)
+				outcome.invariantFailures.push_back("F2 does not couple to F1 again after " + held + " has left B");
+		}
 		const std::vector<std::string> statisticsFailures = findStatisticsViolations(obs, rows);
 		outcome.invariantFailures.insert(outcome.invariantFailures.end(), statisticsFailures.begin(), statisticsFailures.end());
 		if (const std::string missed = missedConnections(simulation.run()); missed != spec.missedConnections)
@@ -2796,6 +3982,25 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		outcome.hasIncidents = !scenario.incidents.empty();
 		outcome.hasEntranceDelays = !scenario.entranceDelays.empty();
 	}
+	// A short turn that is refused leaves the run as it is without the measure, except for the line of the measure itself.
+	if (checkInvariants && spec.standbyShortTurn == "unused") {
+		CaseSpec withoutMeasure = spec;
+		withoutMeasure.standbyShortTurn = "without-measure";
+		const RunOutcome plain = runCase(sceneDir, withoutMeasure, true);
+		Observation measured;
+		std::copy_if(outcome.observation.begin(), outcome.observation.end(), std::back_inserter(measured),
+			[](const Line& line) { return line.key.rfind("measure ", 0) != 0; });
+		if (!plain.error.empty() || !plain.invariantFailures.empty())
+			outcome.error = "the run without the measure failed: " + plain.error + "\n";
+		else if (measured.size() != plain.observation.size())
+			outcome.error = "the refused measure changed the number of lines\n";
+		else
+			for (std::size_t line = 0; line < measured.size(); ++line)
+				if (renderLine(plain.observation[line]) != renderLine(measured[line])) {
+					outcome.error = "the refused measure changed: " + renderLine(measured[line]) + "\n";
+					break;
+				}
+	}
 	return outcome;
 }
 
@@ -2817,9 +4022,18 @@ std::string describeRun(const CaseSpec& spec, int horizon) {
 		+ describeRestriction(spec)
 		+ (spec.borderKm == kNoBorder ? std::string()
 									  : " border_km=" + formatReal(spec.borderKm) + " level_after=" + std::to_string(spec.secondLevel))
+		+ (spec.returnKm == kNoBorder ? std::string() : " return_km=" + formatReal(spec.returnKm))
+		+ (spec.virtualCouplingServices.empty() ? std::string() : " virtual_coupling_services=" + joinSet(spec.virtualCouplingServices))
+		+ (spec.signallingLevelOverride == SignallingLevelOverride::None ? std::string()
+																		 : " signalling_level_override=" + std::string(signallingLevelOverrideName(spec.signallingLevelOverride)))
 		+ (spec.passengers.empty() ? std::string() : " passengers=" + spec.passengers + " pax_gui=" + (spec.paxGui ? "1" : "0") + " capacity=" + (spec.capacity > 0 ? std::to_string(spec.capacity) : "built"))
 		+ (spec.transferPenaltySeconds == kDefaultPassengerTransferPenaltySeconds ? std::string() : " transfer_penalty=" + formatReal(spec.transferPenaltySeconds))
 		+ (spec.crowdingWeight == kDefaultPassengerCrowdingWeight ? std::string() : " crowding_weight=" + formatReal(spec.crowdingWeight))
+		+ (spec.safetyMarginKind == kDefaultSafetyMarginKind ? std::string() : " safety_margin=" + spec.safetyMarginKind)
+		+ (spec.safetyMarginKind == "time_gap" ? " time_gap=" + formatReal(spec.timeGapSeconds) : std::string())
+		+ (spec.safetyMarginKind == "relative_braking" ? " delay=" + formatReal(spec.delaySeconds) : std::string())
+		+ (spec.followerDecelerationMs2 > 0.0 ? " f2_deceleration=" + formatReal(spec.followerDecelerationMs2) : std::string())
+		+ (spec.followerTractionShare < 1.0 ? " f2_traction=" + formatReal(spec.followerTractionShare) : std::string())
 		+ " horizon=" + std::to_string(horizon);
 }
 

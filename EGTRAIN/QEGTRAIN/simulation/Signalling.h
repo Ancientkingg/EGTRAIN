@@ -73,6 +73,9 @@ enum class SwitchPosition {
 	Diverging	///< The switch is set to the diverging track.
 };
 
+/// The start of TrainEvent::trainDescription of the authority of a held single-track section, before the limit ID.
+inline constexpr const char* kSingleTrackAuthorityPrefix = "single_track:";
+
 /// A record of a train at a place and time. It serves as the passage of a train at an infrastructure element
 /// (InfraEvent), as a timetable point of a train (Train::TimetablePoints) and as the train data of a movement authority.
 /// Times are seconds from the start of the run, positions metres and speeds m/s. Numbers are -10000 and strings "None"
@@ -284,6 +287,18 @@ void setAllConnections(SimulationRun& run);
 
 /// Appends to BSConnected a copy of every section of run.infra.sections whose ID contains input.
 void setList(SimulationRun& run, const std::string& input, std::list<Section>& BSConnected);
+
+/// The two blocks of a diverging switch section, from its ID "<first block>-<km>/<second block>-<km>": the section starts on
+/// the first block, leaves it at the switch and ends on the second block.
+struct ConnectedSectionIdentity {
+	std::string firstBlockId;	   ///< ID of the block that the section starts on.
+	std::string secondBlockId;	   ///< ID of the block that the section ends on.
+	double firstCoordinate = 0.0;  ///< Position (km) of the switch on the first block.
+	double secondCoordinate = 0.0; ///< Position (km) of the switch on the second block.
+};
+
+/// Reads the blocks and switch positions of a diverging switch section from its ID into result; false when id has another form.
+bool parseConnectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& result);
 
 /// Gives every section the IDs of the other sections whose ID contains its own (IDConnectedBS, at most
 /// RuntimeLimits::kNativeMaxDependencies).

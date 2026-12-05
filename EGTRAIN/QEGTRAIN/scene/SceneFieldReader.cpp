@@ -109,6 +109,36 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional rolling_stock_connections section of services.json.
+void decodeRollingStockConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "rolling_stock_connections", "", false))
+		return;
+	for (std::size_t index = 0; index < root["rolling_stock_connections"].size(); ++index) {
+		const std::string path = "rolling_stock_connections[" + std::to_string(index) + "]";
+		const json& value = root["rolling_stock_connections"][index];
+		if (!reader.objectItem(value, path, "Rolling stock connection must be an object"))
+			continue;
+		SceneRollingStockConnection connection;
+		reader.stringField(value, "id", path, connection.id);
+		reader.stringField(value, "from_service", path, connection.fromServiceId, true, kUnchosen);
+		reader.stringField(value, "to_service", path, connection.toServiceId, true, kUnchosen);
+		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
+		connection.hasPart = reader.integerField(value, "part", path, connection.part, false);
+		connection.hasMinTurnaround = reader.integerField(value, "min_turnaround_seconds", path, connection.minTurnaroundSeconds, false);
+		if (reader.arraySection(value, "occurrences", path, false)) {
+			for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
+				int occurrence = 0;
+				if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
+					connection.occurrences.push_back(occurrence);
+				else
+					reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
+			}
+		}
+		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
+		scene.rollingStockConnections.push_back(std::move(connection));
+	}
+}
+
 // Reads the optional passenger dwell keys of simulation_settings. A key that is absent stays empty. The validator checks the values.
 void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	const char* const coefficientsKey = "passenger_dwell_coefficients";
@@ -133,12 +163,16 @@ void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, S
 		output.passengerCarBoardingThreshold = carThreshold;
 }
 
-// Reads the optional virtual coupling keys and the margin of the ends of authority of simulation_settings. A key that is absent
-// keeps its default, and a service that is not a string is reported and left out. The validator checks the values.
+// Reads the optional virtual coupling keys, the margin of the ends of authority and the safety margin keys of simulation_settings.
+// A key that is absent keeps its default, and a service that is not a string is reported and left out. The validator checks the
+// values.
 void decodeVirtualCouplingSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	reader.numberField(settings, "virtual_coupling_distance_m", "simulation_settings", output.virtualCouplingDistanceM, false);
 	reader.numberField(settings, "virtual_coupling_speed_tolerance_ms", "simulation_settings", output.virtualCouplingSpeedToleranceMs, false);
 	reader.numberField(settings, "end_of_authority_margin_m", "simulation_settings", output.endOfAuthorityMarginM, false);
+	reader.stringField(settings, "safety_margin_kind", "simulation_settings", output.safetyMarginKind, false);
+	reader.numberField(settings, "safety_margin_time_gap_seconds", "simulation_settings", output.safetyMarginTimeGapSeconds, false);
+	reader.numberField(settings, "safety_margin_delay_seconds", "simulation_settings", output.safetyMarginDelaySeconds, false);
 	if (!reader.arraySection(settings, "virtual_coupling_services", "simulation_settings", false))
 		return;
 	const json& services = settings["virtual_coupling_services"];
@@ -314,11 +348,18 @@ std::optional<SceneMeasure> decodeMeasure(const SceneFieldReader& reader, const 
 	const bool unknownType = reader.stringField(value, "type", path, typeName) && !measureTypeFromName(typeName, measure.type);
 	if (unknownType)
 		reader.report("scene.measure.type", "Unknown measure type " + typeName, joinPath(path, "type"), SceneSeverity::Error,
-			"Use cancel_service, or open the case with the version of EGTRAIN that saved it");
+			"Use cancel_service or short_turn, or open the case with the version of EGTRAIN that saved it");
 	reader.stringField(value, "service", path, measure.serviceId, true, kUnchosen);
-	measure.hasOccurrence = reader.integerField(value, "occurrence", path, measure.occurrence, false);
+	measure.hasOccurrence = reader.integerField(value, "occurrence", path, measure.occurrence, measure.type == MeasureType::ShortTurn);
 	reader.numberField(value, "time_seconds", path, measure.timeSeconds);
-	reader.stringField(value, "from_station", path, measure.fromStationId, false, kUnchosen);
+	if (measure.type == MeasureType::ShortTurn) {
+		reader.stringField(value, "station", path, measure.fromStationId, true, kUnchosen);
+		reader.stringField(value, "return_service", path, measure.returnServiceId, true, kUnchosen);
+		reader.integerField(value, "return_occurrence", path, measure.returnOccurrence);
+		measure.hasTurnaroundSeconds = reader.integerField(value, "turnaround_seconds", path, measure.turnaroundSeconds, false);
+	} else {
+		reader.stringField(value, "from_station", path, measure.fromStationId, false, kUnchosen);
+	}
 	if (unknownType)
 		return std::nullopt;
 	return measure;
@@ -424,6 +465,9 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.numberField(values, "passenger_walking_weight", "simulation_settings", settings.passengerWalkingWeight, false);
 	reader.numberField(values, "passenger_transfer_penalty_seconds", "simulation_settings", settings.passengerTransferPenaltySeconds, false);
 	reader.numberField(values, "passenger_crowding_weight", "simulation_settings", settings.passengerCrowdingWeight, false);
+	reader.integerField(values, "default_turnaround_seconds", "simulation_settings", settings.defaultTurnaroundSeconds, false);
+	reader.integerField(values, "default_split_seconds", "simulation_settings", settings.defaultSplitSeconds, false);
+	reader.integerField(values, "default_join_seconds", "simulation_settings", settings.defaultJoinSeconds, false);
 	decodeDwellSettings(reader, values, settings);
 	decodeVirtualCouplingSettings(reader, values, settings);
 }
@@ -563,6 +607,28 @@ void decodeStations(const SceneFieldReader& reader, const json& root, SceneModel
 		reader.stringField(value, "name", stationPath, station.name, true, SceneFieldReader::Empty::Allowed);
 		station.hasPosition = reader.numberField(value, "position_km", stationPath,
 			station.positionKm, false);
+		// The optional minimum dwell keys; a station that is no object has been reported by the fields above.
+		if (value.is_object()) {
+			station.hasMinimumDwell = reader.integerField(value, "minimum_dwell_seconds", stationPath, station.minimumDwellSeconds, false);
+			reader.stringField(value, "minimum_dwell_reason", stationPath, station.minimumDwellReason, false);
+			if (reader.arraySection(value, "minimum_dwell_except_services", stationPath, false)) {
+				const json& services = value["minimum_dwell_except_services"];
+				for (std::size_t serviceIndex = 0; serviceIndex < services.size(); ++serviceIndex) {
+					if (services[serviceIndex].is_string())
+						station.minimumDwellExceptServices.push_back(services[serviceIndex].get<std::string>());
+					else
+						reader.reportInvalidField("Service reference must be a string",
+							stationPath + ".minimum_dwell_except_services[" + std::to_string(serviceIndex) + "]");
+				}
+			}
+		}
+		const bool hasAreaStart = reader.numberField(value, "area_start_km", stationPath, station.areaStartKm, false);
+		const bool hasAreaEnd = reader.numberField(value, "area_end_km", stationPath, station.areaEndKm, false);
+		station.hasArea = hasAreaStart && hasAreaEnd;
+		if (hasAreaStart != hasAreaEnd)
+			reader.report("scene.station.area.incomplete", "A station area needs both area_start_km and area_end_km",
+				stationPath + (hasAreaStart ? ".area_end_km" : ".area_start_km"), SceneSeverity::Error,
+				"Give both ends of the area, or neither");
 		if (value.contains("platforms")) {
 			if (!value["platforms"].is_array()) {
 				reader.report("scene.field.missing", "platforms must be an array",
@@ -964,6 +1030,12 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 			else
 				service.through = value["through"].get<bool>();
 		}
+		if (value.contains("standby")) {
+			if (!value["standby"].is_boolean())
+				reader.report("scene.field.missing", "standby must be a boolean", path + ".standby");
+			else
+				service.standby = value["standby"].get<bool>();
+		}
 		service.hasEntryTime = reader.numberField(value, "entry_time_seconds", path,
 			service.entryTimeSeconds, false);
 		if (value.contains("repeat")) {
@@ -1011,6 +1083,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		}
 		scene.services.push_back(service);
 	}
+	decodeRollingStockConnections(reader, root, scene);
 }
 
 void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
@@ -1051,6 +1124,10 @@ void decodePassengers(const SceneFieldReader& reader, const json& root, SceneMod
 		const json& value = root["passengers"][index];
 		ScenePassenger passenger;
 		reader.stringField(value, "id", path, passenger.id);
+		std::string name;
+		// The ID check above has reported an item that is not an object.
+		if (value.is_object() && reader.stringField(value, "name", path, name, false))
+			passenger.name = std::move(name);
 		rejectResultFields(reader, value, path);
 		if (reader.arraySection(value, "journeys", path, true)) {
 			for (std::size_t journeyIndex = 0; journeyIndex < value["journeys"].size(); ++journeyIndex)

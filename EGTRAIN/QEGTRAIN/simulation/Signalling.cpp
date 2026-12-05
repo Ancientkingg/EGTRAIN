@@ -21,13 +21,6 @@ using namespace std;
 
 namespace {
 
-struct ConnectedSectionIdentity {
-	std::string firstBlockId;
-	std::string secondBlockId;
-	double firstCoordinate = 0.0;
-	double secondCoordinate = 0.0;
-};
-
 bool parseConnectedSectionPart(const std::string& part, std::string& blockId, double& coordinate) {
 	if (part.empty() || part.front() != '@')
 		return false;
@@ -41,16 +34,6 @@ bool parseConnectedSectionPart(const std::string& part, std::string& blockId, do
 		return false;
 	blockId = part.substr(0, blockEnd + 1);
 	return true;
-}
-
-bool parseConnectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& result) {
-	const std::size_t separator = id.find('/');
-	return separator != std::string::npos
-		&& id.find('/', separator + 1) == std::string::npos
-		&& parseConnectedSectionPart(id.substr(0, separator), result.firstBlockId,
-			result.firstCoordinate)
-		&& parseConnectedSectionPart(id.substr(separator + 1), result.secondBlockId,
-			result.secondCoordinate);
 }
 
 // Adds MA to run.etcsMa unless the train already has an end of authority on the same section within 1 mm of it, which rounding
@@ -84,6 +67,16 @@ bool resolveDoubleSwitchSections(SimulationRun& run, const Section& current, con
 }
 
 } // namespace
+
+bool parseConnectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& result) {
+	const std::size_t separator = id.find('/');
+	return separator != std::string::npos
+		&& id.find('/', separator + 1) == std::string::npos
+		&& parseConnectedSectionPart(id.substr(0, separator), result.firstBlockId,
+			result.firstCoordinate)
+		&& parseConnectedSectionPart(id.substr(separator + 1), result.secondBlockId,
+			result.secondCoordinate);
+}
 
 
 TrainEvent::TrainEvent() {
@@ -2429,8 +2422,8 @@ void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, dou
 
 		double AbsStartSwitchPos = -1, AbsEndSwitchPos = -1;
 		if (TrainRoute.reversed_direction == 0) {
-			AbsStartSwitchPos = BLS.XStartSwitch;
-			AbsEndSwitchPos = BLS.XEndSwitch;
+			AbsStartSwitchPos = BLS.XStartSwitch * 1000;
+			AbsEndSwitchPos = BLS.XEndSwitch * 1000;
 		}
 
 		else {
@@ -2932,6 +2925,7 @@ void resetSingleTrackLocks(SimulationRun& run) {
 	infra.singleTrackZonesDerived = false;
 	infra.singleTrackClosures.clear();
 	infra.singleTrackKeptOut.clear();
+	infra.singleTrackWayOutTrains.clear();
 }
 
 namespace {
@@ -3354,13 +3348,13 @@ void Apply_Single_Track_Authorities_Mixed_Signalling(SimulationRun& run) {
 		for (int b : {closures[slot], singleTrackZone(run, l, r).first}) {
 			const int level = route.sequence_of_block_sections[b].SignallingLevel;
 			if (level >= 0 && level <= 5)
-				addEndOfAuthorityBeforeSection(run, route, b, "single_track:" + std::get<0>(run.infra.singleTrackLimits[l]), r);
+				addEndOfAuthorityBeforeSection(run, route, b, kSingleTrackAuthorityPrefix + std::get<0>(run.infra.singleTrackLimits[l]), r);
 		}
 	}
 	for (std::size_t l = 0; l < run.infra.singleTrackHeld.size() && l < run.infra.singleTrackLimits.size(); ++l) {
 		if (run.infra.singleTrackHeld[l] == 0)
 			continue;
-		const std::string description = "single_track:" + std::get<0>(run.infra.singleTrackLimits[l]);
+		const std::string description = kSingleTrackAuthorityPrefix + std::get<0>(run.infra.singleTrackLimits[l]);
 		for (int r = 0; r < static_cast<int>(run.infra.routes.size()); r++) {
 			const Route& route = run.infra.routes[r];
 			if ((route.reversed_direction ? -1 : 1) == run.infra.singleTrackHeld[l])

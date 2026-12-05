@@ -257,6 +257,7 @@ class TestSceneImporter : public QObject {
 private slots:
 	void readsStrictTrainSourceFiles();
 	void importsSyntheticCase();
+	void importsStationAreas();
 	void rejectsUnsupportedSchemaVersion_data();
 	void rejectsUnsupportedSchemaVersion();
 	void rejectsInvalidRepeatCount_data();
@@ -333,6 +334,44 @@ void TestSceneImporter::readsStrictTrainSourceFiles() {
 		"Strict traction source rejects a malformed row instead of skipping it");
 	writeText(traction, "0 10 100 0 0\n5 20 90 0 0\n");
 	QVERIFY2(!parseTrainTractionSourceFile(traction.string()).success(), "Strict traction source rejects overlapping intervals");
+}
+
+// TrackLines/Areas.txt gives a station the area of the row with its exact name. The other rows are reported, and a
+// case without the file has no station areas.
+void TestSceneImporter::importsStationAreas() {
+	TempDir legacyDir, output;
+	const fs::path legacy(legacyDir.dir), destination(output.dir);
+	writeSyntheticLegacyCase(legacy);
+	json stations;
+	QVERIFY(importLegacyScene(legacyDir.dir, output.dir, "Areas").success());
+	QVERIFY(readJson(destination / "stations.json", stations));
+	QVERIFY(!stations["stations"][0].contains("area_start_km"));
+	QVERIFY(!stations["stations"][1].contains("area_start_km"));
+
+	writeText(legacy / "TrackLines/Areas.txt", "Guingamp\t0.000\t0.550\t0\nGuing-Paimp\t0.550\t0.900\t0\n");
+	const SceneImportResult imported = importLegacyScene(legacyDir.dir, output.dir, "Areas");
+	QVERIFY(imported.success());
+	QVERIFY(readJson(destination / "stations.json", stations));
+	QVERIFY(stations["stations"][0]["name"] == "Guingamp");
+	QVERIFY(stations["stations"][0]["area_start_km"] == 0.0);
+	QVERIFY(stations["stations"][0]["area_end_km"] == 0.55);
+	QVERIFY(!stations["stations"][1].contains("area_start_km"));
+	bool reported = false;
+	for (const auto& diagnostic : imported.diagnostics)
+		reported = reported
+			|| (diagnostic.code == "scene.import.station_areas.unmatched" && diagnostic.severity == SceneSeverity::Warning
+				&& diagnostic.message.find("holds 1 of 2 areas") != std::string::npos
+				&& diagnostic.message.find("imported: Guing-Paimp") != std::string::npos
+				&& diagnostic.file.find("Areas.txt") != std::string::npos && !diagnostic.suggestedFix.empty());
+	QVERIFY2(reported, "the area that names no station is reported by name");
+	json scene;
+	QVERIFY(readJson(destination / "scene.json", scene));
+	bool counted = false;
+	for (const auto& row : scene["import_report"])
+		counted = counted
+			|| (row["category"] == "station.areas" && row["source_count"] == 2 && row["converted_count"] == 1
+				&& row["skipped_count"] == 1);
+	QVERIFY2(counted, "the import report counts the rows of Areas.txt");
 }
 
 void TestSceneImporter::importsSyntheticCase() {
@@ -797,8 +836,8 @@ void TestSceneImporter::importsPassengersOnly() {
 	writeText(passengerDir / "RouteChoiceFC_EQ1.csv", routes);
 	SceneModel scene;
 	scene.stations = {{"origin", "Origin", false, 0.0, {}}, {"destination", "Destination", false, 1.0, {}}};
-	scene.services.push_back({"Guin-Paim-EXPRESS-1", "Guin-Paim-EXPRESS-1", {}, {}, 100.0, false, 0.0, false, false, 0.0,
-		false, 0.0, false, 0, false, 0, {}, {}, {}});
+	scene.services.push_back({"Guin-Paim-EXPRESS-1", "Guin-Paim-EXPRESS-1", {}, {}, 100.0, false, 0.0, false, false, false,
+		0.0, false, 0.0, false, 0, false, 0, {}, {}, {}});
 	scene.services[0].stops = {{"origin", ""}, {"destination", ""}};
 	const ScenePassengerImportResult imported = importLegacyPassengers(root.dir, scene);
 	// Passenger tokens normalize separators and omit unresolved dangling legs.

@@ -2,6 +2,7 @@
 
 #include "scene/SceneModel.h"
 #include "diagrams/SimulationHeaders.h"
+#include "simulation/RollingStockHandover.h"
 #include "util/TrajectoryUtil.h"
 
 #include <QCryptographicHash>
@@ -276,7 +277,7 @@ std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Tr
 		return results;
 
 	for (const Train* trainPtr : trains) {
-		if (!trainPtr)
+		if (!trainPtr || trainPtr->dormant())
 			continue;
 		const Train& train = *trainPtr;
 		if (train.Stations.empty() || train.numStations <= 0)
@@ -323,7 +324,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 
 	results.trains.reserve(trains.size());
 	for (const Train* trainPtr : trains) {
-		if (!trainPtr)
+		if (!trainPtr || trainPtr->dormant())
 			continue;
 		const Train& train = *trainPtr;
 		TrainRunResult row;
@@ -331,6 +332,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.operatingCode = train.operatingCode;
 		row.serviceId = train.serviceId;
 		row.occurrence = train.serviceOccurrence;
+		row.standby = train.standby;
 		row.performancePercent = train.servicePerformancePercent;
 		row.hasConfiguredMaximumSpeed = train.hasConfiguredMaximumSpeed;
 		row.configuredMaximumSpeedKmh = train.configuredMaximumSpeedKmh;
@@ -354,6 +356,14 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.cancelledBeforeEntry = train.OutOfSimulation && train.earliestActiveTrajectoryIndex < 0;
 		row.entranceDelaySeconds = train.EntranceDelay;
 		row.entranceDelayStationId = train.entranceDelayStationId;
+		row.formedFromTrainId = train.formedFrom;
+		row.formedFromTrainIds = train.formedFromTrains;
+		row.firstJourneyIndex = train.runStartStop + 1;
+		if (train.departureNotBefore >= 0.0) {
+			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
+			row.turnaroundDelaySeconds =
+				turnaroundDelaySeconds(train.departureNotBefore, train.ScheduledDepartures[train.runStartStop], firstDepartureSeconds(train));
+		}
 		const int stopCount = std::min({train.numStations, static_cast<int>(Train::kMaxTimetableStations),
 			static_cast<int>(train.Stations.size())});
 		for (int stopIndex = 0; stopIndex < stopCount; ++stopIndex) {
@@ -440,6 +450,25 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		results.substationKWh = availableValue(substation);
 	if (substationWithRegenComplete)
 		results.substationWithRegenKWh = availableValue(substationWithRegen);
+	// Of several trains that formed a train, the one whose arrival at the stop where it ended its run came last; only once the train
+	// has a ready time, so not for a join that was never done.
+	for (TrainRunResult& row : results.trains) {
+		if (row.formedFromTrainIds.size() < 2 || !row.turnaroundReadySeconds.available)
+			continue;
+		double latest = -1.0;
+		for (const std::string& id : row.formedFromTrainIds) {
+			const auto found = std::find_if(trains.begin(), trains.end(), [&id](const Train* train) { return train->trainDescription == id; });
+			if (found == trains.end())
+				continue;
+			const Train& from = **found;
+			const int end = from.runEndStop >= 0 ? from.runEndStop : from.numStations - 1;
+			const double arrival = end >= 0 ? from.StationArrivals[end] : -1.0;
+			if (arrival > latest) {
+				latest = arrival;
+				row.readyAfterTrainId = id;
+			}
+		}
+	}
 	return results;
 }
 
@@ -455,4 +484,8 @@ std::string runOccurrencesText(int selected, int total, int selectedInPeriod) {
 	if (selectedInPeriod != selected)
 		text += ", " + std::to_string(selectedInPeriod) + " in the run period";
 	return text;
+}
+
+bool hasFormedTrains(const RunResults& results) {
+	return std::any_of(results.trains.begin(), results.trains.end(), [](const TrainRunResult& train) { return !train.formedFromTrainId.empty(); });
 }

@@ -33,6 +33,7 @@ const char* passengerWhereWords(PassengerWhere where);
 /// and its events. Station names are as the run names them; times are seconds of the day, -1 where none is known.
 struct MonitoredPassenger {
 	std::string id;									///< The ID of the passenger.
+	std::string name;								///< The name of the passenger, or empty for a passenger that the run does not know.
 	PassengerWhere where = PassengerWhere::Unknown; ///< Where the passenger is.
 	std::string origin;								///< The origin of the journey of the moment.
 	std::string destination;						///< The destination of the journey of the moment.
@@ -79,8 +80,9 @@ std::string signedDurationText(int seconds);
 /// the same journey, or none for the first plan.
 std::vector<PassengerLegView> legsBefore(const std::vector<PassengerEventView>& events, std::size_t planEvent);
 
-/// The events of the passenger as CSV, one row per event: time, kind, reason, station, platform, train, the legs of a plan
-/// (passengerLegsText) and, for a plan that replaced another, the legs before it. The header names the columns.
+/// The events of the passenger as CSV, one row per event: the ID and the name of the passenger, time, kind, reason, station,
+/// platform, train, the legs of a plan (passengerLegsText) and, for a plan that replaced another, the legs before it. The header
+/// names the columns.
 std::string passengerHistoryCsv(const MonitoredPassenger& passenger);
 /// The name that the export of the history suggests, "passenger_<id>_history.csv", with each character that a file name
 /// cannot hold on Windows or macOS (backslash, / : * ? " < > |) as "_": the IDs of passengers of demand hold ":" and ">".
@@ -90,7 +92,7 @@ std::string passengerHistoryFileName(const std::string& id);
 struct PassengerQuery {
 	/// What the search looks at.
 	enum class Kind : std::uint8_t {
-		Text,	 ///< `text` is a state, such as "left behind" (passengerStateWords), or else part of an ID, an origin or a destination.
+		Text,	 ///< `text` is a state, such as "left behind" (passengerStateWords), or else part of a name, an ID, an origin or a destination.
 		Station, ///< The passengers who wait at the station `text`.
 		Train	 ///< The passengers on board the train with index `train`.
 	};
@@ -106,6 +108,7 @@ std::vector<std::string> passengerStateWords();
 /// One passenger that a search found.
 struct PassengerMatch {
 	std::string id;									///< The ID of the passenger.
+	std::string name;								///< The name of the passenger.
 	PassengerWhere where = PassengerWhere::Unknown; ///< Where the passenger is.
 	std::string station;							///< The station where the passenger waits, boarded, arrived or gave up, or empty.
 	std::string train;								///< The train that the passenger waits for or rides, or empty.

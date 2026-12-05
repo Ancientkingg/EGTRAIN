@@ -8,7 +8,6 @@
 #include <QSysInfo>
 #include <QStringList>
 #include <cmath>
-#include <utility>
 
 namespace {
 
@@ -26,38 +25,57 @@ QString normalizedNotes(QString notes) {
 	return notes.trimmed();
 }
 
-// Where a cut would break Markdown: code spans and fenced blocks, and links with their text.
-QList<std::pair<int, int>> unbreakableRanges(const QString& notes) {
-	static const QRegularExpression pattern(QStringLiteral("(?<!`)(`+)(?!`)(?s:.+?)(?<!`)\\1(?!`)|^~~~(?s:.*?)^~~~|!?\\[[^\\]\\n]*\\]\\([^)\\s]*\\)"),
-		QRegularExpression::MultilineOption);
-	QList<std::pair<int, int>> ranges;
-	for (QRegularExpressionMatchIterator it = pattern.globalMatch(notes); it.hasNext();) {
-		const QRegularExpressionMatch match = it.next();
-		ranges.append({static_cast<int>(match.capturedStart()), static_cast<int>(match.capturedEnd())});
+// The ends of the paragraphs, list items and fenced blocks of the notes, in order. A line that is not blank, a heading, a
+// list item or a fence continues the paragraph or list item before it. Headings are left out, so that a cut never ends
+// on one.
+QList<qsizetype> blockEnds(const QString& notes) {
+	static const QRegularExpression heading(QStringLiteral("^ {0,3}#{1,6}(?: |$)"));
+	static const QRegularExpression listItem(QStringLiteral("^ *(?:[-*+]|\\d{1,9}[.)])(?: |$)"));
+	static const QRegularExpression fence(QStringLiteral("^ {0,3}(```|~~~)"));
+	QList<qsizetype> ends;
+	QString openFence;
+	bool open = false;
+	qsizetype lineStart = 0;
+	for (const QString& line : notes.split(QLatin1Char('\n'))) {
+		const qsizetype previousEnd = lineStart - 1;
+		lineStart += line.size() + 1;
+		const QRegularExpressionMatch fenceMatch = fence.match(line);
+		if (!openFence.isEmpty()) {
+			if (fenceMatch.hasMatch() && fenceMatch.captured(1) == openFence) {
+				openFence.clear();
+				ends.append(lineStart - 1);
+			}
+			continue;
+		}
+		const bool item = listItem.match(line).hasMatch();
+		if (line.isEmpty() || item || fenceMatch.hasMatch() || heading.match(line).hasMatch()) {
+			if (open)
+				ends.append(previousEnd);
+			open = item;
+			openFence = fenceMatch.captured(1);
+		} else {
+			open = true;
+		}
 	}
-	return ranges;
+	if (open || !openFence.isEmpty())
+		ends.append(notes.size());
+	return ends;
 }
 
-// Cuts long notes at the end of a line or of a word, never inside a code span or a link, and points to the release page.
+// Cuts long notes after the last paragraph or list item that fits, never after a heading, and points to the release
+// page. When not even the first paragraph fits, it is kept whole.
 QString shortenedNotes(const QString& notes) {
 	constexpr int kMaxNotesLength = 360;
 	if (notes.size() <= kMaxNotesLength)
 		return notes;
-	const QList<std::pair<int, int>> ranges = unbreakableRanges(notes);
-	int cut = kMaxNotesLength;
-	for (bool moved = true; moved;) {
-		moved = false;
-		while (cut > 0 && !notes.at(cut).isSpace())
-			--cut;
-		for (const auto& range : ranges) {
-			if (range.first < cut && cut < range.second) {
-				cut = range.first;
-				moved = true;
-				break;
-			}
-		}
-	}
-	return notes.left(cut).trimmed() + QStringLiteral("\n\nThe full notes are on the release page.");
+	const QList<qsizetype> ends = blockEnds(notes);
+	qsizetype cut = ends.isEmpty() ? notes.size() : ends.first();
+	for (const qsizetype end : ends)
+		if (end <= kMaxNotesLength)
+			cut = end;
+	if (cut == notes.size())
+		return notes;
+	return notes.left(cut) + QStringLiteral("\n\nThe full notes are on the release page.");
 }
 
 QString releaseNotes(const QJsonObject& object) {

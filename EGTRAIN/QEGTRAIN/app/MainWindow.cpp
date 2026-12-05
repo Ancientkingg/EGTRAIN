@@ -85,6 +85,7 @@
 #include "widgets/UserPrompts.h"
 #include "widgets/AboutDialog.h"
 #include "widgets/CancelServiceDialog.h"
+#include "widgets/ShortTurnDialog.h"
 #include "widgets/CaseChooserDialog.h"
 #include "widgets/ElidedLabel.h"
 #include "widgets/FindDialog.h"
@@ -2082,6 +2083,8 @@ void MainWindow::openEntityEditor(const QString& targetType, const QString& targ
 	} else if (targetType == "service") {
 		targetList = m_editorDocks.servicePanel()->listWidget();
 		targetDock = m_editorDocks.serviceDock();
+		if (auto* tabs = targetDock->findChild<QTabWidget*>("serviceEditorTabs"))
+			tabs->setCurrentWidget(m_editorDocks.servicePanel());
 	}
 	if (targetList) {
 		const QList<QListWidgetItem*> matches = targetList->findItems(targetId, Qt::MatchExactly);
@@ -2726,6 +2729,70 @@ void MainWindow::cancelServiceFromView(int trainIndex) {
 		8000);
 }
 
+void MainWindow::shortTurnFromView(int trainIndex) {
+	if (const QString blocked = cancelServiceBlocked(trainIndex); !blocked.isEmpty()) {
+		statusBar()->showMessage(blocked + QLatin1Char('.'), 8000);
+		return;
+	}
+	const auto stateOf = [this](int index) {
+		const auto found = std::find_if(m_snapshot->trains.begin(), m_snapshot->trains.end(),
+			[index](const GuiTrainState& candidate) { return candidate.index == index; });
+		return found == m_snapshot->trains.end() ? nullptr : &*found;
+	};
+	const GuiTrainState train = *stateOf(trainIndex);
+	// The returns that have not entered by the last snapshot, by station in the order of the stops of the train.
+	QStringList stations;
+	QList<QStringList> returnNames;
+	// Values, not pointers into the snapshot, which the run replaces while the dialog is open.
+	std::vector<std::vector<std::pair<std::string, int>>> returns;
+	for (const ShortTurnOption& option : simulation.trainShortTurns(trainIndex, train.routeAxisPosition)) {
+		const GuiTrainState* returning = stateOf(option.returnTrain);
+		if (!returning || returning->entered || returning->outOfSimulation)
+			continue;
+		const QString station = QString::fromStdString(option.station);
+		if (stations.isEmpty() || stations.back() != station) {
+			stations << station;
+			returnNames.append(QStringList());
+			returns.emplace_back();
+		}
+		const auto& services = m_document->model().services;
+		const bool standby = std::any_of(services.begin(), services.end(), [&](const SceneService& service) {
+			return service.id == returning->serviceId && service.standby;
+		});
+		returnNames.back() << QString::fromStdString(guiTrainDisplayIdentifier(*returning)) + (standby ? tr(" (standby)") : QString());
+		returns.back().emplace_back(returning->serviceId, returning->occurrence);
+	}
+	const QString name = QString::fromStdString(guiTrainDisplayIdentifier(train));
+	ShortTurnDialog dialog(name, stations, returnNames, m_document->model().settings.defaultTurnaroundSeconds, this);
+	if (dialog.exec() != QDialog::Accepted || dialog.returnIndex() < 0)
+		return;
+	// The run can have ended while the dialog was open. A return train that has entered meanwhile refuses the measure in the run.
+	if (const QString blocked = cancelServiceBlocked(trainIndex); !blocked.isEmpty()) {
+		statusBar()->showMessage(QStringLiteral("%1 was not turned: %2.").arg(name, blocked.toLower()), 8000);
+		return;
+	}
+	const std::pair<std::string, int>& returning =
+		returns[static_cast<std::size_t>(dialog.stationIndex())][static_cast<std::size_t>(dialog.returnIndex())];
+	DispatchMeasure measure;
+	measure.id = "by_hand_" + std::to_string(++m_byHandMeasureCount);
+	measure.type = MeasureType::ShortTurn;
+	measure.serviceId = train.serviceId;
+	measure.occurrence = train.occurrence;
+	measure.fromStation = stations[dialog.stationIndex()].toStdString();
+	measure.returnServiceId = returning.first;
+	measure.returnOccurrence = returning.second;
+	measure.turnaroundSeconds = dialog.turnaroundSeconds();
+	measure.source = MeasureSource::ByHand;
+	if (!simulation.submitMeasure(measure)) {
+		--m_byHandMeasureCount;
+		statusBar()->showMessage(QStringLiteral("%1 was not turned: the run has no step left.").arg(name), 8000);
+		return;
+	}
+	statusBar()->showMessage(QStringLiteral("%1 turns at %2 to continue as %3, from the next step.")
+								 .arg(name, stations[dialog.stationIndex()], returnNames[dialog.stationIndex()][dialog.returnIndex()]),
+		8000);
+}
+
 void MainWindow::saveMeasuresToScenario() {
 	const std::shared_ptr<const CompletedRunData> run = m_runController->completedRun();
 	if (!run || !m_runController->resultsAvailable() || !m_document->isEditable())
@@ -3274,6 +3341,12 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		// The dialog waits until the menu has been handled.
 		connect(cancel, &QAction::triggered, this,
 			[this, trainIndex] { QTimer::singleShot(0, this, [this, trainIndex] { cancelServiceFromView(trainIndex); }); });
+		QAction* shortTurn = menu->addAction("Short turn at...");
+		shortTurn->setEnabled(cancelBlocked.isEmpty());
+		shortTurn->setToolTip(cancelBlocked);
+		shortTurn->setStatusTip(cancelBlocked);
+		connect(shortTurn, &QAction::triggered, this,
+			[this, trainIndex] { QTimer::singleShot(0, this, [this, trainIndex] { shortTurnFromView(trainIndex); }); });
 		menu->addSeparator();
 		QAction* center = menu->addAction("Center in view");
 		connect(center, &QAction::triggered, this, [this, trainIndex]() {

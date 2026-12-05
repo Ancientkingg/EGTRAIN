@@ -21,6 +21,7 @@ import argparse
 import glob
 import json
 import os
+import re
 import shutil
 import socket
 import subprocess
@@ -46,6 +47,12 @@ RUN_TIMEOUT = 180 * SCALE
 CLIENT_TIMEOUT = 60 * SCALE
 # Files that differ between two runs of the same input: the timings of the run.
 TIMING_FILES = {"Computing_Times.txt"}
+# The standard output dates events from the current day of the computer, so two runs on either side of midnight differ there.
+EVENT_DATE = re.compile(rb"\d{4}-\d{2}-\d{2} (?=\d{2}:\d{2}:\d{2})")
+
+
+def standard_output(app: "App") -> bytes:
+    return EVENT_DATE.sub(b"", app.stdout_path.read_bytes())
 
 
 class Failure(Exception):
@@ -167,7 +174,7 @@ def same_results(expected: App, actual: App, what: str) -> None:
            % (what, sorted(set(a) - set(b)), sorted(set(b) - set(a))))
     for name in a:
         expect(a[name] == b[name], "%s: %s differs from the run without a stream" % (what, name))
-    expect(expected.stdout_path.read_bytes() == actual.stdout_path.read_bytes(),
+    expect(standard_output(expected) == standard_output(actual),
            "%s: the standard output differs from the run without a stream" % what)
     expect("Live stream" not in expected.stderr_path.read_text(encoding="utf-8", errors="replace"),
            "%s: a run without --live mentions the stream" % what)

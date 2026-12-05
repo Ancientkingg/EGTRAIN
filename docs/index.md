@@ -45,6 +45,7 @@ guides/scene-schema
 guides/scene-bundle
 guides/v1-scene-migration-matrix
 guides/signalling-levels
+guides/dwell-model
 guides/assignment-workflow
 ```
 
@@ -67,7 +68,9 @@ development/readable-ids-decision
 architecture/source-layout
 architecture/scene-model
 architecture/single-track-locking
+architecture/macroscopic-model-export
 architecture/virtual-coupling
+architecture/timetable-transitions
 architecture/railml-import
 architecture/scene-editor-flow
 architecture/external-sharing
@@ -94,6 +97,7 @@ releases/1.1.0
 releases/1.1.1
 releases/1.1.2
 releases/1.2.0
+releases/1.3.0
 ```
 
 Each of these pages records one conversion, comparison, rehearsal, check or study. They are not guides for the current release.

@@ -1,6 +1,7 @@
 #include "simulation/RollingStock.h"
 #include "scene/SceneModel.h"
 #include "scene/SignallingLevel.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
@@ -9,6 +10,7 @@
 #include <cstdio>
 #include <cstdlib>
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <sstream>
@@ -81,10 +83,6 @@ Train::Train() {
 		StationConsecDelay[i] = -1;
 		StationDisturbance[i] = 0;
 	}
-
-	for (int p = 0; p < 8; p++) {
-		this->GibsonDwellTimeParameters[p] = -1;
-	}
 }
 
 // By default it is considered that a carriage can transport maximum 300 passengers so it is 300 pax for the traction unit and 300 pax for each carriage / wagon
@@ -98,151 +96,61 @@ double passengerOccupancyRatio(int passengers, int capacity) {
 	return static_cast<double>(passengers) / capacity;
 }
 
-// Function to compute dwell times based on the interaction with passengers
-// By default the dwell time is computed based on the microscopic dwell time model by Fernandez et al. (2007) which extends the model by Gibson et al. (1989)
-// The dwell is 0 when nobody boards or alights, so the planned dwell of the stop applies.
-double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate, float beta0, float beta1, float beta2, float beta3, float beta4, float beta5, float beta6, float beta7, double boardingWindow, int* places) {
+// The dwell model of Gibson et al. (1989) as used by Fernandez et al. (2007), with the coefficients equal for all passengers so
+// that the terms of a door sum to its passenger counts. The dwell is 0 when nobody boards or alights, so the planned dwell of the
+// stop applies.
+double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_AlightPax, double PlatformOccupancyRate,
+	const std::array<double, kPassengerDwellCoefficientCount>& beta, double boardingWindow, int* places) {
 	if (places)
 		*places = 0;
 	if (N_BoardPax <= 0 && N_AlightPax <= 0)
 		return 0.0;
 
 	const InitialParameters& settings = run_->settings;
+	// delta1: a crowded platform. delta3: a crowded train, where passengers about to board count as on board already.
+	const bool delta1 = PlatformOccupancyRate > settings.passengerPlatformCrowdingThreshold;
+	const bool delta3 = passengerOccupancyRatio(Current_OnBoard_Passengers + (places ? N_BoardPax : 0), MAX_OnBoard_Passengers)
+		> settings.passengerOnboardCrowdingThreshold;
+	// Every car, the traction unit included, has two doors. A fractional number of wagons adds no car.
+	const int cars = static_cast<int>(number_of_wagons) + 1;
 
-	// define parameters delta 1, delta 2 and delta 3
-	double delta1 = 0, delta3 = 0;
-	// delta1 measures the congestion at the platform if the platform occupancy rate is higher than the platform crowding threshold (0.65 by default) than delta1=1
-	if (PlatformOccupancyRate > settings.passengerPlatformCrowdingThreshold)
-		delta1 = 1;
-
-	// delta 3 measures the degree of congestion on board of the train. It becomes 1 if the onboard occupancy rate is larger than the on-board crowding threshold (0.7 by default)
-	double OnboardOccupancyrate = passengerOccupancyRatio(Current_OnBoard_Passengers + (places ? N_BoardPax : 0), MAX_OnBoard_Passengers);
-
-	if (OnboardOccupancyrate > settings.passengerOnboardCrowdingThreshold)
-		delta3 = 1;
-
-	// Split the boarding and alighting passengers equally among the coaches / wagons
-	int N_cars = static_cast<int>(number_of_wagons) + 1; // the one represents the power unit
-	list<int> BoardingPassengersInACar;
-	list<int> AlightingPassengersInACar;
-
-	if (N_cars > 1) {
-		int CounterBoardPax = 0, CounterAlightingPax = 0;
-
-		for (int i = 0; i < N_cars - 1; i++) {
-			int averageBoardingPassengers = (int)(N_BoardPax / N_cars);
-			BoardingPassengersInACar.push_back(averageBoardingPassengers);
-			CounterBoardPax = CounterBoardPax + averageBoardingPassengers;
-
-			int averageAlightingPassengers = (int)(N_AlightPax / N_cars);
-			AlightingPassengersInACar.push_back(averageAlightingPassengers);
-			CounterAlightingPax = CounterAlightingPax + averageAlightingPassengers;
+	// Splits passengers equally over the cars, the remainder going to the last car, and over the two doors of a car by a Gaussian
+	// draw for the first door with a mean of half the car and a standard deviation of 20 % of that mean. Every car draws, an empty
+	// one too.
+	const auto splitOverDoors = [this, cars](int passengers) {
+		std::vector<std::array<int, 2>> doors(cars);
+		for (int car = 0; car < cars; ++car) {
+			const int inCar = car + 1 < cars ? passengers / cars : passengers - passengers / cars * (cars - 1);
+			const int mean = inCar / 2;
+			const int firstDoor = static_cast<int>(run_->numberGenerator.getGaussianFloat(mean, mean * 0.20));
+			doors[car] = {firstDoor, inCar - firstDoor};
 		}
-		// Now identifying the number of alighting and boarding passengers in the last car
+		return doors;
+	};
+	// The boarding doors draw before the alighting doors.
+	const std::vector<std::array<int, 2>> boardingDoors = splitOverDoors(N_BoardPax);
+	const std::vector<std::array<int, 2>> alightingDoors = splitOverDoors(N_AlightPax);
 
-		int BoardingPaxLastCar = N_BoardPax - CounterBoardPax;
-		BoardingPassengersInACar.push_back(BoardingPaxLastCar); // Adding the board passengers of the last car to the list
-
-		int AlightingPaxLastCar = N_AlightPax - CounterAlightingPax;
-		AlightingPassengersInACar.push_back(AlightingPaxLastCar); // Adding the alighting passengers of the last car to the list
-
-	}
-
-	else { // if there is only one car then all passengers will aligth and board from the only car
-		BoardingPassengersInACar.push_back(N_BoardPax);
-		AlightingPassengersInACar.push_back(N_AlightPax);
-	}
-
-	// To apply the dwell time model by Gibson it is required to have the number of people boarding and alighting at each door
-	// We consider that every car, the traction unit included, has 2 doors. The doors are counted from N_cars, the cars the
-	// passengers were split over above, so a fractional number of wagons adds no door.
-	int N_Doors_In_a_Car = 2;
-	int Total_N_Doors_In_Train = N_Doors_In_a_Car * N_cars;
-
-	// defining list of passengers boarding and alighting from each door in a car
-	// they are defined by randomly drawin the number of passenger boarding or alighting from a door and deriving the remaining of that car from the randomly drawn number
-	list<int> BoardPaxFromDoor;
-	list<int> AlightPaxFromDoor;
-
-	if (BoardingPassengersInACar.empty() != 1) {
-		for (list<int>::iterator BoardInCar = BoardingPassengersInACar.begin(); BoardInCar != BoardingPassengersInACar.end(); BoardInCar++) {
-			NumberGenerator& N = run_->numberGenerator;
-			// The number of people boarding from the first door is drawn according to a Gaussian with mean equal to the total number of passenger boarding from that car/2 and standard deviation being 20% of the mean.
-			int Nboarding_FirstDoorInACar = (int)N.getGaussianFloat((*BoardInCar / 2), (*BoardInCar / 2 * 0.20)); // NOLINT(bugprone-integer-division): the door split divides as ints
-			int Nboarding_SecondDoorInACar = *BoardInCar - Nboarding_FirstDoorInACar;
-
-			BoardPaxFromDoor.push_back(Nboarding_FirstDoorInACar);
-			BoardPaxFromDoor.push_back(Nboarding_SecondDoorInACar);
-		}
-	}
-	if (AlightingPassengersInACar.empty() != 1) {
-		for (list<int>::iterator AlightFromCar = AlightingPassengersInACar.begin(); AlightFromCar != AlightingPassengersInACar.end(); AlightFromCar++) {
-			NumberGenerator& N = run_->numberGenerator;
-			// The number of people alighting from the first door is drawn according to a Gaussian with mean equal to the total number of passenger aligthing from that car/2 and standard deviation being 20% of the mean.
-			int NAlight_FirstDoorInACar = (int)N.getGaussianFloat((*AlightFromCar / 2), (*AlightFromCar / 2 * 0.20)); // NOLINT(bugprone-integer-division): the door split divides as ints
-			int NAlight_SecondDoorInACar = *AlightFromCar - NAlight_FirstDoorInACar;
-
-			AlightPaxFromDoor.push_back(NAlight_FirstDoorInACar);
-			AlightPaxFromDoor.push_back(NAlight_SecondDoorInACar);
-		}
-	}
-
-	double Max_door_alight_board_time = -9999;
-	list<double> Door_alight_board_time;
-
-	int DoorInCarCounter = 0; // This counts the number of the car in the train. It is needed to check wheter there are more than 15 pboarding passengers on a car as this will set delta2 to 1
-
-	list<int>::iterator B_Pax_Car = BoardingPassengersInACar.begin();
-	list<int>::iterator B_Pax_Door = BoardPaxFromDoor.begin();
-	list<int>::iterator A_Pax_Door = AlightPaxFromDoor.begin();
-
-	for (int door = 0; door < Total_N_Doors_In_Train; door++) {
-		double BoardProcessTime = 0, AlightProcessTime = 0;
-
-		// Computing the board process time
-		int delta2 = 0;
-		if (*B_Pax_Car > settings.passengerCarBoardingThreshold)
-			delta2 = 1; // set delta2 to 1 if the number of passenger boarding from the car is larger than the car boarding threshold (15 by default)
-
-		// beta2 and beta5 are the times of one boarding and one alighting passenger. A door that nobody uses takes no time.
-		if (*B_Pax_Door > 0)
-			BoardProcessTime = (*B_Pax_Door) * beta2 + beta3 * delta1 + beta4 * delta2;
-		if (*A_Pax_Door > 0)
-			AlightProcessTime = (*A_Pax_Door) * (beta5 * exp(-beta6 * (*A_Pax_Door))) + beta7 * delta3;
-
-		double Door_a_b_time = BoardProcessTime + AlightProcessTime;
-
-		if (places && *B_Pax_Door > 0) {
-			const double available = boardingWindow - beta0 - beta1 * delta1 - AlightProcessTime - beta3 * delta1 - beta4 * delta2;
-			if (available >= 0.0)
-				*places += beta2 > 0 ? static_cast<int>(min<double>(*B_Pax_Door, floor(available / beta2))) : *B_Pax_Door;
-		}
-
-		Door_alight_board_time.push_back(Door_a_b_time);
-		B_Pax_Door++; // Advancing the iterator over the boarding doors of one element
-		A_Pax_Door++; // Advancing the iterator over the alighting doors of one element
-
-		DoorInCarCounter++;
-		if (DoorInCarCounter == 2) { // if both doors of a car have been considered then advance the iterator on the boarding passengers per car (B_Pax_Car) to the next car
-			B_Pax_Car++;
-			DoorInCarCounter = 0; // and reset the car DoorinCarcounter to 0
-		}
-	}
-
-	// Identifying the max door boarding alighting time
-	if (Door_alight_board_time.empty() != 1) {
-		for (list<double>::iterator door_time = Door_alight_board_time.begin(); door_time != Door_alight_board_time.end(); door_time++) {
-			if (*door_time > Max_door_alight_board_time) {
-				Max_door_alight_board_time = *door_time;
+	const double fixedTime = beta[0] + beta[1] * delta1;
+	double busiestDoorTime = 0.0;
+	for (int car = 0; car < cars; ++car) {
+		// delta2: a car with many boarding passengers.
+		const bool delta2 = boardingDoors[car][0] + boardingDoors[car][1] > settings.passengerCarBoardingThreshold;
+		const double boardingTimePerPassenger = beta[2] + beta[3] * delta1 + beta[4] * delta2;
+		for (int door = 0; door < 2; ++door) {
+			// A draw above the passengers of the car leaves the other door a negative count, which takes no time.
+			const int boarding = max(boardingDoors[car][door], 0);
+			const int alighting = max(alightingDoors[car][door], 0);
+			const double alightingTime = alighting * (beta[5] * exp(-beta[6] * alighting) + beta[7] * delta3);
+			busiestDoorTime = max(busiestDoorTime, boarding * boardingTimePerPassenger + alightingTime);
+			if (places && boarding > 0) {
+				const double available = boardingWindow - fixedTime - alightingTime;
+				if (available >= 0.0)
+					*places += boardingTimePerPassenger > 0.0 ? static_cast<int>(min<double>(boarding, floor(available / boardingTimePerPassenger))) : boarding;
 			}
 		}
 	}
-
-	// finally computing the overall dwell time at the stop
-	double Total_Dwell_Time = beta0 + beta1 * delta1 + Max_door_alight_board_time;
-
-	// and returning it as output of the function
-	return Total_Dwell_Time;
+	return fixedTime + busiestDoorTime;
 }
 
 // Function to compute Blocking Times of trains in mixed signalling areas
@@ -280,7 +188,8 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 		return false;
 	for (Train& approaching : run_->trains) {
 		if (&approaching == this || !approaching.CanEnter || approaching.OutOfSimulation || step < approaching.departure_time
-			|| approaching.indexOfRoute < 0 || approaching.indexOfRoute >= static_cast<int>(run_->infra.routes.size()))
+			|| approaching.indexOfRoute < 0 || approaching.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
+			|| takesOverFrom(approaching))
 			continue;
 		Route& route = run_->infra.routes[approaching.indexOfRoute];
 		for (int b = 0; b + 2 < route.N_Block_Sections; ++b) {
@@ -312,6 +221,10 @@ bool Train::entryConflictsWithCrossover(int step, const Section& origin) const {
 	return false;
 }
 
+bool Train::takesOverFrom(const Train& other) const {
+	return !takeoverSectionIds.empty() && formedIn >= 0 && (other.continuesIn == formedIn || other.formedIn == formedIn);
+}
+
 bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 	if (step <= 0)
 		return false;
@@ -326,7 +239,7 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 		// A train of the other direction is left to the codes and the single-track rules.
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || step < other.departure_time
 			|| other.indexOfRoute < 0 || other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed)
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed || takesOverFrom(other))
 			continue;
 		Route& route = run_->infra.routes[other.indexOfRoute];
 		for (int b = 0; b < route.N_Block_Sections; ++b) {
@@ -347,9 +260,12 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			if (position > behind && position - other.train_length < behind + train_length)
 				return true;
 			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
-			// A train that ends its run before that point does not pass it.
+			// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
+			// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal.
 			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			if (position < limit && other.runEndRouteMetres() > limit
+			const bool heldByTakeover = !movingBlock
+				&& std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[k].ID) != takeoverSectionIds.end();
+			if (position < limit && !heldByTakeover && other.runEndRouteMetres() > limit
 				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				return true;
 			break;
@@ -410,8 +326,10 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	std::vector<int> activeOf(run.trains.size(), -1); // by train index: its index in active, or -1
 	for (int k = 0; k < run.numTrains && k < static_cast<int>(run.trains.size()); ++k) {
 		Train& train = run.trains[k];
+		// A train formed from another one takes no part until its handover, at which it takes the place of the other one. A dormant
+		// standby train takes no part at all.
 		if (train.OutOfSimulation || train.indexOfRoute < 0 || train.indexOfRoute >= routeCount
-			|| !singleTrackRouteHasZone(run, train.indexOfRoute))
+			|| !singleTrackRouteHasZone(run, train.indexOfRoute) || waitsToBeFormed(run, train))
 			continue;
 		Route& route = infra.routes[train.indexOfRoute];
 		const bool waiting = !train.CanEnter;
@@ -465,6 +383,16 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	std::vector<char> routeInUse(routeCount, 0);
 	for (const LockTrain& train : active)
 		routeInUse[train.route] = 1;
+	// The routes of the trains that wait to enter at a pending handover, which takes no part yet but asks whether the way out of
+	// its first zone is free (singleTrackHeldOnlyByPredecessors).
+	std::vector<char> routeAwaited(routeCount, 0);
+	for (int k = 0; k < run.numTrains && k < static_cast<int>(run.trains.size()); ++k) {
+		const Train& train = run.trains[k];
+		if (!train.CanEnter && !train.OutOfSimulation && train.indexOfRoute >= 0 && train.indexOfRoute < routeCount
+			&& isPendingHandover(run, train.formedIn))
+			routeAwaited[train.indexOfRoute] = 1;
+	}
+	infra.singleTrackWayOutTrains.assign(limits * routeCount, {});
 	auto sectionStart = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].start_node.X * 1000; };
 	auto sectionEnd = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].end_node.X * 1000; };
 	// Where a holder of zone l on route holder closes the way of each route of the other direction: in front of the way out
@@ -817,7 +745,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 			Route& route = infra.routes[train.route];
 			for (int r = 0; r < routeCount && r < static_cast<int>(zone.waitBefore.size()); ++r) {
 				const int start = zone.waitBefore[r];
-				if (!routeInUse[r] || start < 0 || start >= zone.first)
+				if ((!routeInUse[r] && !routeAwaited[r]) || start < 0 || start >= zone.first)
 					continue;
 				const double from = sectionStart(train.route, start), to = sectionStart(train.route, zone.first);
 				const bool on = !train.waiting && train.head > from;
@@ -830,6 +758,8 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 							committed = true;
 					}
 				if (on || committed)
+					infra.singleTrackWayOutTrains[l * routeCount + r].push_back(train.index);
+				if ((on || committed) && routeInUse[r])
 					blocks.push_back({l, &train, r, on, start});
 			}
 		}

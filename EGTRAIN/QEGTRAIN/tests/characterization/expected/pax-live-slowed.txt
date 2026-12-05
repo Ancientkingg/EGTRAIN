@@ -131,10 +131,10 @@ file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
 file JourneyDelays.txt s1 s1.1 -126
 file JourneyDelays.txt s2 s2.1 75
 file JourneyDelays.txt s3 s3.1 -126
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome
-file PassengerJourneys.txt s1 s1.1 live P C 25500 Q1-1+Q2-1 31 0 943 26474 -126 0 completed
-file PassengerJourneys.txt s2 s2.1 live P B 25500 Q1-1 31 0 504 26035 75 0 completed
-file PassengerJourneys.txt s3 s3.1 live B C 26040 Q2-1 0 0 434 26474 -126 0 completed
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt s1 s1.1 live P C 25500 Q1-1+Q2-1 31 0 943 26474 -126 0 completed Valeria Andre
+file PassengerJourneys.txt s2 s2.1 live P B 25500 Q1-1 31 0 504 26035 75 0 completed Jun Henry
+file PassengerJourneys.txt s3 s3.1 live B C 26040 Q2-1 0 0 434 26474 -126 0 completed Mette Gauthier
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
 file StationStops.txt Q1-1 P P.platform.1 25531 25661 2 0 0 2 300 0.007
 file StationStops.txt Q1-1 B B.platform.1 26035 26095 0 2 0 0 300 0.000

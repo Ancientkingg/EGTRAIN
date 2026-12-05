@@ -2,6 +2,7 @@
 #define INITIALPARAMETERS_H
 
 #include "scene/PassengerDwellModel.h"
+#include "scene/SafetyMargin.h"
 #include "scene/SignallingLevel.h"
 
 #include <array>
@@ -20,6 +21,8 @@ class InitialParameters {
 public:
 	/// Name of the scene that was built last, or of the case study that set_case chose before that. Empty when no case is chosen.
 	std::string name;
+	/// The turnaround in seconds of a short turn that gives none: the default_turnaround_seconds of the scene that was built last.
+	int defaultTurnaroundSeconds;
 	/// Base time of the scene in seconds since midnight. Step t of a run is at startingSimulationTime + t seconds since midnight.
 	int startingSimulationTime;
 	/// True when the process shows the window (-g 1), false for a run without a window (-g 0).
@@ -101,6 +104,9 @@ public:
 	/// The margin in metres of the ends of authority that the trains report at levels 3 and 4
 	/// (simulation_settings.end_of_authority_margin_m).
 	double endOfAuthorityMarginM = 50;
+	/// The safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead, with endOfAuthorityMarginM as its
+	/// minimum (simulation_settings.safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds).
+	SafetyMarginRule safetyMargin;
 	/// The services whose trains may couple virtually, sorted and without repeats (simulation_settings.virtual_coupling_services).
 	/// Empty lets every train couple.
 	std::vector<std::string> virtualCouplingServices;

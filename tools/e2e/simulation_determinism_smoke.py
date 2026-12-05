@@ -12,6 +12,8 @@ SCENE = ROOT / "EGTRAIN/QEGTRAIN/Scenes/Milano_Brescia"
 SCENE_OUTPUT_FILES = (
     Path("TrainTrajectories/TrainServicePathDiagram.txt"),
     Path("TrainTrajectories/TimetablePoints.txt"),
+    Path("TrainTrajectories/MacroEvents.csv"),
+    Path("TrainTrajectories/MacroProcesses.csv"),
     Path("TrainTrajectories/Stats_Stations.txt"),
     Path("EnergyConsumptionPerTrain.txt"),
 )

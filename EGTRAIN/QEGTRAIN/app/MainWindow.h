@@ -589,6 +589,9 @@ private:
 	// Asks how to cancel the train of the run with this index and hands the measure to the run, which applies it at the top of its
 	// next step through the same interface as the measures of a scenario.
 	void cancelServiceFromView(int trainIndex);
+	// Asks where the train of the run with this index turns short and which train that has not entered it continues as, and hands
+	// the measure to the run as cancelServiceFromView does.
+	void shortTurnFromView(int trainIndex);
 	// Adds the measures taken by hand during the completed run to the scenario of the run, in one edit that Undo takes back.
 	void saveMeasuresToScenario();
 	// Starts or ends picking the target of the selected incident on the network view: the cursor of the view, the hint in

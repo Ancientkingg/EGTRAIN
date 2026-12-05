@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, or `2` for a case whose scenarios have measures or a breakdown with `end_at_station` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` or `2`. The writer writes `2` only when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -91,6 +91,9 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `connection_holding` | boolean | `false` | when `true`, a train that is due to leave waits for a late train that brings passengers who change to it | |
 | `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
+| `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
+| `default_split_seconds` | integer, 0 to 86400 | 180 s | minimum time for a split whose connections give no override | `scene.split.invalid` |
+| `default_join_seconds` | integer, 0 to 86400 | 300 s | minimum time after the last arrival for a join whose connections give no override | `scene.join.invalid` |
 | `dwell_control` | boolean | `false` | when `true`, dwell control shortens the dwell of a late train and extends the dwell of a train that runs too close behind the train ahead | |
 | `dwell_control_min_s` | number, 0 to 3600 | 20 s | shortest dwell of a shortened stop; a stop never gets less than its planned dwell | `scene.dwell_control.min.invalid` |
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
@@ -101,13 +104,16 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_walking_weight` | number, 0 to 10 | 1 | weight of a second of walking between platforms | `scene.passenger.route_weight.invalid` |
 | `passenger_transfer_penalty_seconds` | number, 0 to 3600 | 0 s | cost in seconds of each train after the first | `scene.passenger.transfer_penalty.invalid` |
 | `passenger_crowding_weight` | number, 1 to 10 | 1 | factor on the in-vehicle weight on a crowded train | `scene.passenger.crowding_weight.invalid` |
-| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[7, 0.32, 1.823, 0.564, 4.838, 2.224, 0.04, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | `scene.passenger.dwell.coefficients.invalid` |
+| `passenger_dwell_coefficients` | array of 8 numbers, each 0 to 1,000,000 | `[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]` | coefficients beta0 to beta7 of the passenger-dependent dwell model | `scene.passenger.dwell.coefficients.invalid` |
 | `passenger_platform_crowding_threshold` | number, 0 to 1 | 0.65 | platform occupancy rate above which the platform is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `passenger_onboard_crowding_threshold` | number, 0 to 1 | 0.7 | on-board occupancy rate above which the train is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `passenger_car_boarding_threshold` | integer, 0 or more | 15 | boarding passengers per car above which the car is crowded | `scene.passenger.dwell.threshold.invalid` |
 | `virtual_coupling_distance_m` | number, 1 to 500 | 30 m | distance to the end of authority of the train ahead within which a train couples at level 4, and the lead beyond which a coupled train leaves the following mode | `scene.virtual_coupling.distance.invalid` |
 | `virtual_coupling_speed_tolerance_ms` | number, 0.01 to 10 | 0.278 m/s | difference in speed below which a train couples | `scene.virtual_coupling.speed_tolerance.invalid` |
-| `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head | `scene.authority.margin.invalid` |
+| `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head; the smallest safety margin of every kind | `scene.authority.margin.invalid` |
+| `safety_margin_kind` | `"fixed"`, `"time_gap"` or `"relative_braking"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
+| `safety_margin_time_gap_seconds` | number, 0 to 60 | 1 s | time gap of the kind `"time_gap"` | `scene.safety_margin.time_gap.invalid` |
+| `safety_margin_delay_seconds` | number, 0 to 60 | 0.5 s | delay of the kind `"relative_braking"` | `scene.safety_margin.delay.invalid` |
 | `virtual_coupling_services` | array of service ids | empty | the services whose trains may couple; empty lets every train in a level 4 area couple | `scene.virtual_coupling.service.unknown` |
 
 Route choice. With the five weights at their defaults, a plan takes the
@@ -121,16 +127,18 @@ passenger plans.
 
 Dwell model. beta0 is the fixed time of a stop, beta1 is added when the platform
 is crowded, beta2 is the time per boarding passenger at a door, beta3 and beta4
-are added to the boarding time of a door when the platform or the car is
+are added to the time of each boarding passenger when the platform or the car is
 crowded, beta5 and beta6 give the time per alighting passenger at a door, and
-beta7 is added to the alighting time of a door when the train is crowded. The
-default coefficients are per passenger: beta2 and beta5 are the whole-door times
-of the legacy Paimpol calibration divided by its 10 boarding and 10 alighting
-passengers per door. Each crowding flag applies when the value is above its
+beta7 is added to the time of each alighting passenger when the train is
+crowded. The defaults are the Santiago de Chile metro calibration described
+under [the dwell of a stop](#servicesjson). Each crowding flag applies when the value is above its
 threshold. The occupancy rate of a platform counts the passengers who waited
 there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
-count.
+count. The group **Dwell model** of **Case Settings** edits the
+four keys: an edit sets the key that it changes, also to its default value,
+and **Restore defaults** leaves all four out. [The dwell model](dwell-model.md)
+explains the model, its assumptions and its defaults with a worked example.
 
 Dwell control. When a train comes to a stand at a stop, dwell control compares
 its departure with a target: the latest departure of another train of the same route from that
@@ -160,6 +168,23 @@ Virtual coupling. When `virtual_coupling_services` lists services, a train
 couples only to a train when both services are listed. Any other pair in a
 level 4 area is separated as at level 3. The blocking times stay those of
 level 4.
+
+Safety margin. A train at level 3 or 4 keeps the safety margin m behind the
+tail of the train ahead in the same direction; at level 3 it stops m behind
+that tail, and at level 4 it couples and follows m behind it. The margin is
+computed for each pair of trains in each step, from the speed vF of the
+follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
+
+- `"fixed"`: m = m0.
+- `"time_gap"`: m = m0 + vF times `safety_margin_time_gap_seconds`.
+- `"relative_braking"`: m = m0 + max(0, dF - dL) + vF times
+  `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
+  of a train at its speed v with the braking deceleration b of its train unit
+  (`max_deceleration_ms2`, of the composition as described under
+  [rolling stock](#rolling_stockjson)).
+
+The ends of authority that the trains report and the margin that a train keeps
+from a train of the other direction stay m0.
 
 Older releases. Release 1.1.2 and older skip the keys that came in 1.2.0
 without a message, run the case with their own rules, and leave the keys out
@@ -203,6 +228,46 @@ and optional positive finite `length_m` and `width_m` values. Missing dimensions
 defaults of 100 m by 2.5 m. The passenger runtime derives integer platform
 capacity from the effective dimensions and rejects values that produce less
 than one passenger or exceed its integer capacity field.
+
+A station may require a longer stop, for example for a change of crew. All
+three keys are optional:
+
+| Key | Type | Default | Meaning | Error |
+| --- | --- | --- | --- | --- |
+| `minimum_dwell_seconds` | integer, 0 to 86400 | none | least time in seconds that a train stands at a call at the station | `scene.station.minimum_dwell.invalid` |
+| `minimum_dwell_reason` | string | empty | why, such as `"crew change"`; shown with the minimum in the views. No tab, line break or other control character | `scene.station.minimum_dwell.reason` |
+| `minimum_dwell_except_services` | array of service IDs | empty | services whose calls at the station keep their own dwell | `scene.station.minimum_dwell.service` for an unknown service |
+
+A call at the station lasts at least the longer of the stop's `dwell_seconds`
+and `minimum_dwell_seconds`, and the passenger-dependent dwell when that is
+longer still ([`services.json`](#servicesjson)). A train that passes the
+station without a stop there is not affected. The planned times of the stops
+are not moved: the warning `scene.station.minimum_dwell.late` names a stop with
+a planned departure whose planned stop is shorter than the minimum, so that its
+train leaves late there. The planned stop runs from `planned_arrival_seconds`
+to `planned_departure_seconds`, or is the `dwell_seconds` of a stop with a
+planned departure and no planned arrival. A train that starts at its first
+stop stands there for the longer dwell before its planned departure. Dwell
+control never shortens a call below the minimum. Renaming a service in the editor rewrites the exceptions,
+and a service that a station lists cannot be deleted. The legacy export writes
+the longer dwell in the timetable of each stop, since the original program has
+no minimum dwell of a station. A station with `minimum_dwell_seconds` above 0 makes
+the case schema version 3; a minimum of 0 changes no run and leaves the version as it is ([Versions](#versions)).
+
+A station can also have optional numeric `area_start_km` and `area_end_km`: the
+stretch of chainage, in km like `position_km`, whose blocks give its headways
+in the macroscopic model that a run writes (`MacroEvents.csv`,
+`MacroProcesses.csv` and `MacroProcessesOverview.csv` in `TrainTrajectories`).
+Give both keys or neither; one alone is the error
+`scene.station.area.incomplete`. The start must lie below the end, or
+validation reports the error `scene.station.area.invalid`. A section of a
+train's blocking times counts when a stretch of it lies inside the area, an
+infrastructure element of levels 3 and 4 when it lies inside. Without the keys,
+the area of a station for a train that calls there is the block sections of the
+train's route that contain the position of its timetable point at the station,
+from the lowest to the highest of their ends. So a station at the edge between
+two blocks has both blocks, one on each side. The area changes only these
+files, not what a run does.
 
 ## `signalling.json`
 
@@ -431,6 +496,22 @@ Optional runtime controls are:
   departure ([the rule](delay-analysis.md#units-and-the-reference-timetable)).
   The historical boolean `through` remains readable and
   writable, but the stop list determines scheduled calls.
+- `standby`: boolean, default `false`, written only when `true`, in schema 3.
+  Its trains are built in every run but remain dormant until a `short_turn`
+  forms them. They hold no track or authority, take no passengers and have no
+  Run Results row while dormant. Each occurrence counts toward the train and
+  memory limits. The service has its own route, stops, times and composition.
+  Its first stop must be the station where the train turns
+  (`scene.measure.short_turn.return_start`), on the platform where it arrives.
+  The stop must lie past the start of the route and have a planned departure,
+  or the run does not start (`scene.native.standby.start`).
+  `entry_time_seconds` is ignored: the train always starts at its first stop. No rolling stock
+  connection, including a split or join part, may use it
+  (`scene.connection.standby`). A passenger leg may not name it
+  (`scene.passenger.leg.standby`); passengers plan it when it becomes available.
+  A service that no short turn names gives the warning
+  `scene.service.standby.unused`. Legacy export skips it with
+  `scene.export.compatibility`, because standby services have no legacy form.
 - `repeat`: an object with positive finite `headway_seconds` in seconds. Its
   optional positive integer `count` is the total number of occurrences,
   including the base occurrence, and overrides the duration/headway horizon.
@@ -466,11 +547,36 @@ one. Boarding and alighting passengers can make the stop longer, never shorter:
 the stop lasts the passenger-dependent dwell when that is longer than
 `dwell_seconds`. The passenger-dependent dwell is 0 when nobody boards or
 alights, so a stop without passengers lasts exactly its planned dwell, in a
-scene without passengers as well. Otherwise it is a fixed time plus the time of
-the busiest door of the train. A door takes a boarding time and an alighting
-time, both counted per passenger, so a door that nobody uses takes no time
-([`Train::computePaxDependentDwellTimeAtStations`], after Fernandez et al. 2007
-and Gibson et al. 1989).
+scene without passengers as well. Otherwise, for boarding count `B_ij` and
+alighting count `A_ij` at door j of car i, the model computes:
+
+```text
+door_ij = B_ij * (beta2 + beta3 * delta1 + beta4 * delta2(i))
+        + A_ij * (beta5 * exp(-beta6 * A_ij) + beta7 * delta3(i))
+dwell = beta0 + beta1 * delta1 + max_ij(door_ij)
+```
+
+Each car, including the traction unit, has two doors. Passengers are split
+equally over cars, with any remainder in the last car, then split between its
+doors with Gaussian draws. `delta1` is 1 when waiting passengers divided by
+platform capacity exceeds `passenger_platform_crowding_threshold` (0.65).
+`delta2(i)` is 1 when boarding passengers in car i exceed
+`passenger_car_boarding_threshold` (15). `delta3(i)` is 1 when on-board
+occupancy exceeds `passenger_onboard_crowding_threshold` (0.7); the simulator
+uses the train's aggregate occupancy for its cars. The crowding terms apply
+per passenger, and the exponential uses that door's own alighting count.
+
+The default coefficients beta0 to beta7 are
+`[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]`, a calibration on
+the Santiago de Chile metro. The model follows Gibson, Baeza and Willumsen (1989), "Bus-stops,
+congestion and congested bus-stops", *Traffic Engineering and Control* 30(6),
+as used by Fernandez, Burgos and Cortes (2007)
+([`Train::computePaxDependentDwellTimeAtStations`]). With these values, the
+uncrowded alighting time of a door is largest at about 12 passengers and falls
+beyond that count, as in the source model. At a station with
+`minimum_dwell_seconds` the planned dwell of a call is the longer of
+`dwell_seconds` and that minimum ([`stations.json`](#stationsjson)). The
+guide page [The dwell model](dwell-model.md) works through an example.
 
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
@@ -482,6 +588,81 @@ explicit entry. Departure before arrival blocks Run. Inert off-route context
 can retain finite historical negative offsets. Missing intermediate departures
 and dwell exceeding the arrival/departure window are advisory warnings, not
 physical running-time predictions.
+
+### Rolling stock connections
+
+The optional root array `rolling_stock_connections` says that the train of one
+service continues as another service. Without connections the writer leaves the
+key out. Each connection has:
+
+- `id`: required string, unique among the connections.
+- `from_service`: required id of the arriving service.
+- `to_service`: required id of the service that the train continues as.
+- `station`: required id of the station where the train turns: the last stop of
+  `from_service` and the first stop of `to_service`.
+- `part`: optional integer, counted from 1 at the front. It orders the leaving services of a split or the arriving services of a join. Ordinary 1x1 connections omit it.
+- `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
+  from the arrival of the train to its departure as `to_service`. Without it
+  `simulation_settings.default_turnaround_seconds`, `default_split_seconds` or `default_join_seconds` applies according to the component kind. One split or join uses the longest resolved time of its connections.
+- `occurrences`: optional array of occurrences of `from_service`, counted from 1,
+  that continue. Without it every occurrence does.
+- `occurrence_offset`: optional integer, default 0. Occurrence n of
+  `from_service` continues as occurrence n + `occurrence_offset` of `to_service`;
+  an occurrence without such a partner runs on its own.
+
+```json
+{
+  "services": [],
+  "rolling_stock_connections": [
+    {"id": "turn-b", "from_service": "IC100", "to_service": "IC101", "station": "B", "min_turnaround_seconds": 300}
+  ]
+}
+```
+
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
+
+At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than `end_of_authority_margin_m` ahead.
+
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+
+A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
+
+The train stands on its platform from its arrival as `from_service` to its
+departure as `to_service`, so the platform sections are never free in between.
+It leaves no earlier than its arrival plus the minimum turnaround, and no
+earlier than the planned departure of `to_service`; a late arrival therefore
+delays `to_service` by what the planned time beyond the turnaround does not
+absorb. A train formed by a connection starts at its first stop, and the entry
+time of `to_service` is ignored for it. When a measure or a breakdown ends the
+run of the arriving train before `station` or at it, or cancels the leaving
+train, the handover is dropped and both run on their own. A breakdown that only
+holds the arriving train at `station` delays the handover until it ends.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
+| `scene.connection.station` | error | `station` is not the last stop of `from_service` or not the first stop of `to_service` |
+| `scene.connection.self` | error | `from_service` and `to_service` are the same service with offset 0 |
+| `scene.connection.composition` | error | a turnaround has different compositions, or the parts in front-first order do not concatenate to the whole train |
+| `scene.connection.turnaround` | error | `min_turnaround_seconds` is outside 0 to 86400 |
+| `scene.occurrence.invalid` | error | an occurrence is not positive, or not an occurrence of its service |
+| `scene.connection.predecessor` | error | a train is formed from more than one train without explicit parts |
+| `scene.connection.successor` | error | a train continues as more than one train without explicit parts |
+| `scene.connection.part` | error | missing, nonpositive, repeated or nonconsecutive parts, or a part on a turnaround |
+| `scene.connection.shape` | error | one component has several arriving and several leaving trains |
+| `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
+| `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
+| `scene.connection.standby` | error | `from_service` or `to_service` is a standby service |
+| `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
+| `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
+| `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
+| `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a rear part of a split or of a joined train does not reach far enough back for it to stand there |
+| `scene.native.connection.direction` | error when a run starts | the trains of a split or join do not all run in the same direction |
+| `scene.native.connection.join_track` | error when a run starts | an arriving train of a join does not run over the same track as the others over the length of the joined train before the station, or its route does not reach that far back |
+| `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
+
+Legacy export skips connections with the warning `scene.export.compatibility`.
 
 ## `scenarios.json`
 
@@ -583,7 +764,7 @@ numeric `delay_seconds`.
 
 A measure is a dispatching measure, not an incident. Each measure has `id`,
 `type`, `service`, `time_seconds`, and the optional `occurrence` and
-`from_station`. `type` is `cancel_service`; any other type is the error
+`from_station`. `type` is `cancel_service` or `short_turn` (below); any other type is the error
 `scene.measure.type`. `time_seconds` is finite, 0 or more, and before the end of
 the run (`scene.measure.time`). `occurrence` is a positive occurrence of the
 service (`scene.occurrence.invalid`); without it the measure acts on every
@@ -600,6 +781,54 @@ unknown service is `scene.ref.unresolved`.
 {"id": "cancel-1", "type": "cancel_service", "service": "service-1",
  "occurrence": 2, "time_seconds": 600, "from_station": "station-2"}
 ```
+
+A `short_turn` measure ends the run of one train at a station, where the same
+train continues as the train of another service in the other direction. It has
+`id`, `type`, `service`, `occurrence` (required), `time_seconds`, `station`,
+`return_service`, `return_occurrence` and the optional `turnaround_seconds`, a
+whole number from 0 to 86400. Without `turnaround_seconds` the turnaround is
+`default_turnaround_seconds` of the case. The train runs to `station`, where its
+passengers alight, and does not call at its later stops. The return train does
+not call at its stops before `station` and enters only by taking over the
+train there, no earlier than the turnaround after its arrival and no earlier
+than its own timetable. The return has to be an existing occurrence of a
+service. Set `standby: true` on a service to give the return its own route and
+stops without running it in every scenario. Its first stop must be `station`
+(`scene.measure.short_turn.return_start`). A measure that never applies leaves
+it dormant for the whole run. Formation opens all its stops for passenger
+planning in that step. To replace another timetable occurrence, add a
+`cancel_service` for that occurrence at the same time. A started standby train
+that the baseline did not run is reported as "Not run in baseline" in the delay
+comparison; it does not make the comparison incompatible.
+
+```json
+{"id": "turn-1", "type": "short_turn", "service": "outbound",
+ "occurrence": 1, "time_seconds": 600, "station": "station-2",
+ "return_service": "inbound", "return_occurrence": 2, "turnaround_seconds": 120}
+```
+
+The validator reports a station that is missing or unknown
+(`scene.ref.unresolved`) or that the service does not call at
+(`scene.measure.station`), an unknown return service (`scene.ref.unresolved`),
+a missing or impossible `occurrence` or `return_occurrence`
+(`scene.occurrence.invalid`), a return that does not call at the station or
+ends there (`scene.measure.short_turn.return_station`), a standby return whose
+first stop is not the station (`scene.measure.short_turn.return_start`), a return of another
+composition (`scene.measure.short_turn.composition`), a train that would
+continue as itself (`scene.measure.short_turn.self`) and a turnaround out of
+range (`scene.measure.short_turn.turnaround`). When the run is prepared, the
+layout is checked: the train has to be able to end its run at the station
+(`scene.measure.short_turn.station`), the return has to leave from the same
+platform, which has to hold the train (`scene.measure.short_turn.platform`),
+and the route of the return has to run the other way and let it stand at the
+station (`scene.measure.short_turn.turn`). These are errors that stop the run.
+During the run a short turn is refused, and changes nothing, when the train
+has passed the station or ends its run before it
+(`scene.measure.short_turn.passed`), when the return train has entered or will
+not run (`scene.measure.short_turn.return_entered`), or when the return train
+is itself to form the train (`scene.measure.short_turn.cycle`); the measure
+log names both trains and the reason. A case with a short turn is written as
+schema 3, so releases that cannot run it refuse the case.
 
 The four-column legacy `Incidents.txt` exporter cannot represent an enhanced
 breakdown (occurrence, reduced speed, destination termination, an end of the
@@ -677,8 +906,8 @@ their average, for a run with passengers.
 
 ## `passengers.json`
 
-This file is optional. Its root key is `passengers`. Each passenger has `id`
-and `journeys`. A journey has `id`, `origin`, `destination`, optional
+This file is optional. Its root key is `passengers`. Each passenger has `id`,
+an optional `name` and `journeys`. A journey has `id`, `origin`, `destination`, optional
 `activity`, required `planned_departure` and `planned_arrival` objects, and a
 `legs` array. Each time-window object uses numeric `start_seconds` and
 `end_seconds`, expressed as absolute seconds from midnight, not seconds from
@@ -692,6 +921,17 @@ selection stages a passenger journey only when all of its legs are selected;
 it never constructs a partial journey. Legacy-import provenance downgrades a
 historical reverse leg to an actionable warning and native staging omits the
 whole affected journey.
+
+A run gives every passenger a name, such as `Marie Le Goff`: a first name and a
+family name from built-in lists, picked by a hash of the passenger ID and the
+seed of the run. The same ID and seed give the same name on every platform, so
+a passenger keeps its name across runs with the same seed. Names are not unique.
+`name` replaces the generated name of a listed passenger; it must not be empty
+and must not hold a tab or a line break (`scene.passenger.name`). A passenger
+without the key gets a generated name, and the passengers of demand slices
+always do. The ID stays the key of a passenger in the result files; the name is
+shown next to it and is the last column of `PassengerJourneys.txt` and
+`PassengerEvents.txt`.
 
 Journey and leg IDs are stable across the scene. A journey with an empty `legs`
 array is live: when the passenger appears on the platform, the run plans the
@@ -931,6 +1171,8 @@ service.composition -> rolling_stock.compositions[].id
 service.route       -> signalling.routes[].id
 stop.station        -> stations[].id
 stop.platform       -> platform on that station
+connection services -> services[].id (from_service, to_service)
+connection.station  -> stations[].id
 scenario incident   -> signal/block or service target as appropriate
 ```
 
@@ -971,6 +1213,42 @@ The new `simulation_settings` keys of 1.2.0 are part of schema version 1;
 them. The incident types `track_closure` and `speed_restriction` need no new
 version: older releases refuse an unknown incident type with
 `scene.incident.type` and do not open the case.
+
+The `name` of a passenger came after release 1.2.0 and is part of schema version
+1. Release 1.2.0 and older releases skip it without a message, run the case
+without passenger names, and leave the key out when they save the case, so
+the names set in a case are lost when an older release saves it.
+
+A case with a station that has `minimum_dwell_seconds` above 0 is written as schema
+version 3, and every other case as before. Releases up to 1.2.0 read version
+1 or 2 and would run such a case without the minimum and drop it on save, so
+they refuse it as a newer case. A station with only `minimum_dwell_reason` or
+`minimum_dwell_except_services`, or with a minimum of 0, keeps the version of
+the case: without a minimum above 0 the keys change nothing.
+
+A case with `rolling_stock_connections` is also written as schema version 3.
+Release 1.2.0 would open such a case, run every train on its own and drop the
+connections when it saves, so it refuses version 3 as a newer case instead. A
+case without connections, without a station minimum dwell and with the fixed safety margin keeps version 1 or 2. `default_turnaround_seconds` is
+part of schema version 1: without connections it changes nothing, and older
+releases skip it. `default_split_seconds` and `default_join_seconds` do not
+raise the version either, for the same reason.
+
+A case with a service that has `standby: true` is also written as schema
+version 3. An older release would run that service in every scenario and drop
+the key when it saves.
+
+A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
+also written as schema version 3, for the same reason: an older release would
+run it with the fixed margin and drop the kind on save. The keys
+`safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
+version of the case, because with the kind `"fixed"` they change nothing.
+
+The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
+do not raise the schema version, because they change no run: only the macroscopic
+model files, which older releases do not write. Release 1.2.0 and older
+releases skip them without a message and leave them out when they save the
+case, so the areas are lost when an older release saves it.
 
 ## Case files
 
@@ -1025,6 +1303,15 @@ that is an error. A number written as `nan` or `inf` counts as malformed.
 A `TrackLines/AreasCaseStudy.txt` is reported in `import_report` and in a
 warning, but its rows are not converted: add the signalling areas in
 Infrastructure > Signalling area.
+
+A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
+optional track line, which the legacy program adds to the name after `_`) gives
+each station whose name is the name of a row the area of that row, as
+`area_start_km` and `area_end_km`; the first row of a station wins. The rows
+that name no station, or a station that already has an area, are counted as
+skipped in `import_report` (`station.areas`) and named in the warning
+`scene.import.station_areas.unmatched`. The signalling levels of the file are
+not converted.
 
 Example:
 
@@ -1088,7 +1375,7 @@ Legacy counts, GUI/output/network flags, and output paths do not belong here.
 
 `nodes` and `arcs` are required arrays. `tracks`, `blocks`, and `connections`
 may be empty or omitted on input. A station has `id`, `name`, optional
-`position_km`, and optional `platforms`; each platform has `id` and a `nodes`
+`position_km`, an optional area (`area_start_km` and `area_end_km`), and optional `platforms`; each platform has `id` and a `nodes`
 array of node IDs. Optional positive finite `length_m` and `width_m` values
 control passenger capacity. When either key is absent, its effective value is
 100 m or 2.5 m respectively, preserving existing scenes.
@@ -1321,7 +1608,8 @@ rules and the figures are in
 ### Passengers
 
 `passengers.json` is optional. Its root is `passengers`; each passenger has
-`id` and `journeys`. A journey uses `id`, `origin`, `destination`, optional
+`id`, an optional `name` that replaces its generated name, and `journeys`. A
+journey uses `id`, `origin`, `destination`, optional
 `activity`, required `planned_departure` and `planned_arrival` windows, and
 `legs`. Each window contains `start_seconds` and `end_seconds` as absolute
 seconds from midnight. Each leg has `id`, `origin`, `destination`, `service`,

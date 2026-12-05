@@ -163,27 +163,31 @@
         </div>
       </section>
 
-      <section class="band" id="passengers" aria-labelledby="pax-h">
+      <section class="band" id="new" aria-labelledby="new-h">
         <div class="band-head">
-          <h2 id="pax-h">The Passengers Update</h2>
-          <p>New in EGTRAIN 1.1.0</p>
+          <h2 id="new-h">Disruptions, measures and passengers who plan again</h2>
+          <p>New in EGTRAIN 1.2.0</p>
         </div>
         <div class="pax">
           <ul class="pts">
-            <li><b>Demand</b>Origin-destination demand per time slice, edited on the Demand tab.</li>
-            <li><b>Routing</b>Passengers follow the live timetable, with transfers.</li>
-            <li><b>Stations</b>Crowding gauges on platforms, waiting counts and a station card.</li>
-            <li><b>Results</b>Train load in Run Results, and files per journey, stop and station pair.</li>
+            <li><b>Disruptions</b>Track closures and speed restrictions for a period, drawn on the network.</li>
+            <li><b>Measures</b>Cancel a service, hold connections and control dwells, and compare the run with its baseline.</li>
+            <li><b>Passengers</b>They plan again when their train is late, full or cancelled. The Passenger Monitor follows each one.</li>
+            <li><b>Import</b>railML 2 files, and the demand of a whole day as one CSV file.</li>
           </ul>
           <!-- Up to three pictures: add a figure to this div; they sit side by side, and stack on phones. -->
           <div class="pax-shots">
             <figure>
-              <img src="assets/how-to-passengers.png" width="1200" height="750" loading="lazy" alt="The EGTRAIN network view in the replay of Paimpol at 07:36:40, zoomed in on Guingamp. The upper platform bar is full and red, with a row of red passenger figures above it. A card above the station reads 269 waiting, with a capacity of 99 on each platform, and lists the waiting passengers by destination.">
-              <figcaption>Guingamp, Paimpol case, 07:36:40</figcaption>
+              <img src="assets/scenarios-track-closure.png" width="1200" height="750" loading="lazy" alt="The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:45:40 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle, a train stands at 0 km/h at the signal beyond its right end, and the map key has the row Closed track.">
+              <figcaption>A track closure next to Guingamp, Paimpol case, 08:45:40</figcaption>
+            </figure>
+            <figure>
+              <img src="assets/how-to-passenger-monitor.png" width="1200" height="750" loading="lazy" alt="The dock Passenger Monitor beside the network view in the replay of Paimpol at 08:20:40. The search field reads left behind, the line under it Found for &quot;left behind&quot;: the first 200 of 1007 passengers, and the first row is selected. The passenger supervisor-od:Tregonneau_Squiffiec&gt;Brelidy-Plouec#2 has Journey Tregonneau_Squiffiec to Brelidy-Plouec, Where Waiting at Tregonneau_Squiffiec, platform 2, Train Waits for Guin-Paim-ALL-STOPS-3-1, Entered 07:40:40 and Arrival Planned 07:58:11, predicted 08:58:11 (+1:00:00). Follow is ticked, and the view at 100x shows a blue ring around the upper platform bar of Tregonneau_Squiffiec and its passenger figures, which end in the chip +279. The tab History lists Entered, Planned and Waiting for Guin-Paim-ALL-STOPS-1-1 at 07:40:40, then at 07:53:47 Refused by Guin-Paim-ALL-STOPS-1-1, Planned again at Tregonneau_Squiffiec (train full), opened to show its new leg and Before this plan:, and Waiting for Guin-Paim-ALL-STOPS-3-1. The line at the bottom reads Replay at 08:20:40.">
+              <figcaption>The Passenger Monitor following a passenger, Paimpol case, 08:20:40</figcaption>
             </figure>
           </div>
           <!-- latest -->
-          <p class="more"><a href="latest/guides/how-to.html#read-the-passengers-on-the-network">Reading the passengers on the network</a></p>
+          <p class="more"><a href="latest/guides/scenarios.html#incidents-and-follow">Disruptions and measures in a scenario</a></p>
           <!-- /latest -->
         </div>
       </section>

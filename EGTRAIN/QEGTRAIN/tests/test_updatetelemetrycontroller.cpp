@@ -159,7 +159,14 @@ void TestUpdateTelemetryController::mapsDiagnosticErrors() {
 		"an unsupported version is an unsupported format");
 	QVERIFY2(error({errorWithCode("scene.json.parse")}) == telemetry::Error::InvalidInput, "a parse error is an invalid input");
 	for (const char* code : {"scene.demand.total", "scene.demand.id.conflict", "scene.passenger.dwell.threshold.invalid", "scene.passenger.transfers.invalid",
-			 "scene.passengers.results"})
+			 "scene.passengers.results", "scene.measure.short_turn.station", "scene.measure.short_turn.platform",
+			 "scene.measure.short_turn.turn"})
+		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
+	for (const char* const code : {"scene.connection.part", "scene.connection.shape", "scene.connection.join_order",
+			 "scene.connection.split_order", "scene.split.invalid", "scene.join.invalid"})
+		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
+	for (const char* const code : {"scene.measure.short_turn.return_start", "scene.connection.standby", "scene.passenger.leg.standby",
+			 "scene.native.standby.start"})
 		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
 	QVERIFY2(error({errorWithCode("scene.bundle.file.read")}) == telemetry::Error::IoFailure,
 		"a file that cannot be read is an input failure");

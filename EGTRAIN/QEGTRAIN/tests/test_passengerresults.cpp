@@ -379,20 +379,23 @@ void TestPassengerResults::journeyRowListsRiddenLegs() {
 	waiting.Outcome = JourneyOutcome::InProgress;
 	const std::list<Passenger> passengers = {passengerWith("p1", journey), passengerWith("p2", waiting)};
 
-	const std::vector<std::string> lines = linesOf(passengerJourneysText(passengers));
+	// The last column is the name: the one that the case gave, else the generated one.
+	PassengerNames names(7);
+	names.give("p1", "Ann de Wit");
+	const std::vector<std::string> lines = linesOf(passengerJourneysText(passengers, names));
 	QCOMPARE(lines.size(), std::size_t(3));
-	QCOMPARE(lines[1], std::string("p1\tj\tlive\tA\tC\t100\tT1+T2\t30\t45\t350\t700\t12\t1\tcompleted"));
-	QCOMPARE(lines[2], std::string("p2\tk\tassigned\tA\tC\t-1\t-\t0\t0\t0\t-\t-\t0\tin_progress"));
+	QCOMPARE(lines[1], std::string("p1\tj\tlive\tA\tC\t100\tT1+T2\t30\t45\t350\t700\t12\t1\tcompleted\tAnn de Wit"));
+	QCOMPARE(lines[2], "p2\tk\tassigned\tA\tC\t-1\t-\t0\t0\t0\t-\t-\t0\tin_progress\t" + generatedPassengerName("p2", 7));
 }
 
 // A run without passengers and trains has a header line and nothing else in each of the three files.
 void TestPassengerResults::runWithoutPassengersWritesOnlyHeaders() {
 	SimulationRun run;
 	PassengerStepScope scope(run);
-	const std::string journeysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\n";
+	const std::string journeysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tName\n";
 	const std::string stopsHeader = "Train\tStation\tPlatform\tArrival\tDeparture\tBoarded\tAlighted\tLeftBehind\tLoadAfterDeparture\tCapacity\tLoadFactor\n";
 	const std::string summaryHeader = "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n";
-	QCOMPARE(passengerJourneysText(run.passengers), journeysHeader);
+	QCOMPARE(passengerJourneysText(run.passengers, run.passengerNames), journeysHeader);
 	QCOMPARE(stationStopsText(run), stopsHeader);
 	QCOMPARE(originDestinationSummaryText(run.passengers), summaryHeader);
 
@@ -593,7 +596,7 @@ void TestPassengerResults::runSummaryMatchesWrittenFiles() {
 	double fileTotalDelay = 0.0, filePositiveDelay = 0.0;
 	for (std::size_t i = 1; i < journeyLines.size(); ++i) {
 		const std::vector<std::string> f = splitTabs(journeyLines[i]);
-		QCOMPARE(f.size(), std::size_t(14));
+		QCOMPARE(f.size(), std::size_t(15)); // the last is the name
 		++fileJourneys;
 		const std::string& delayText = f[11];
 		const std::string& outcome = f[13];

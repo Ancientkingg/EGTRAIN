@@ -102,9 +102,9 @@ file PassengerStatus.txt 26699 z1 1 z1.1 None OnPlatform P P.platform.1 None Non
 file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
 file JourneyDelays.txt z1 z1.1 Journey_not_yet_completed
 file JourneyDelays.txt z2 z2.1 24
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome
-file PassengerJourneys.txt z1 z1.1 live P B 25350 - 71 0 0 - - 1 in_progress
-file PassengerJourneys.txt z2 z2.1 live B C 25400 Q2-1 100 0 974 26474 24 1 completed
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt z1 z1.1 live P B 25350 - 71 0 0 - - 1 in_progress Leila Rodriguez
+file PassengerJourneys.txt z2 z2.1 live B C 25400 Q2-1 100 0 974 26474 24 1 completed Hanneke Le Bihan
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
 file StationStops.txt Q1-1 P P.platform.1 25421 -1 1 1 0 0 300 0.000
 file StationStops.txt Q2-1 B B.platform.1 25492 26201 1 0 0 1 300 0.003

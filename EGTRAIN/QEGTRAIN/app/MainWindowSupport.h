@@ -121,8 +121,10 @@ inline std::string terminationOutcome(bool requested, bool terminated) {
 
 /// Run summary: per-train start, end, travel time, and energy totals, plus a
 /// network totals row. Times are seconds, energy kWh, the incident location metres, and the units are in the column
-/// names. When includeDwellControl is true, appends Dwell won[s] and Dwell added[s]. Empty when the run has no trains.
+/// names. When includeDwellControl is true, appends Dwell won[s] and Dwell added[s]; when a rolling stock connection formed a train
+/// (hasFormedTrains), appends Formed from and Turnaround delay[s]. Empty when the run has no trains.
 inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwellControl = false) {
+	const bool includeTurnaround = hasFormedTrains(results);
 	std::vector<std::vector<std::string>> rows;
 	for (const TrainRunResult& t : results.trains) {
 		std::vector<std::string> row = {t.trainId,
@@ -145,6 +147,10 @@ inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwe
 		if (includeDwellControl) {
 			row.push_back(csv::formatDouble(t.dwellWonSeconds));
 			row.push_back(csv::formatDouble(t.dwellAddedSeconds));
+		}
+		if (includeTurnaround) {
+			row.push_back(t.formedFromTrainId);
+			row.push_back(t.formedFromTrainId.empty() ? std::string(csv::kMissingValue) : csv::formatDouble(t.turnaroundDelaySeconds));
 		}
 		rows.push_back(std::move(row));
 	}
@@ -169,6 +175,10 @@ inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwe
 		totalRow.push_back(csv::formatDouble(results.totalDwellWonSeconds));
 		totalRow.push_back(csv::formatDouble(results.totalDwellAddedSeconds));
 	}
+	if (includeTurnaround) {
+		totalRow.emplace_back(csv::kMissingValue);
+		totalRow.emplace_back(csv::kMissingValue);
+	}
 	rows.push_back(std::move(totalRow));
 	if (results.trains.empty())
 		return std::string();
@@ -179,6 +189,10 @@ inline std::string buildRunSummaryCsv(const RunResults& results, bool includeDwe
 	if (includeDwellControl) {
 		headers.emplace_back("Dwell won[s]");
 		headers.emplace_back("Dwell added[s]");
+	}
+	if (includeTurnaround) {
+		headers.emplace_back("Formed from");
+		headers.emplace_back("Turnaround delay[s]");
 	}
 	return csv::makeDocument(headers, rows);
 }

@@ -687,6 +687,9 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.virtualCouplingDistanceM != kDefaultVirtualCouplingDistanceM
 		|| settings.virtualCouplingSpeedToleranceMs != kDefaultVirtualCouplingSpeedToleranceMs
 		|| settings.endOfAuthorityMarginM != kDefaultEndOfAuthorityMarginM || !settings.virtualCouplingServices.empty()
+		|| settings.safetyMarginKind != kDefaultSafetyMarginKind
+		|| settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds
+		|| settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds
 		|| settings.dwellControl
 		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
 		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
@@ -696,7 +699,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
 		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, connection holding, "
-					"the virtual coupling settings and the margin of the ends of authority in EGTRAINInitialParameters.json and uses its "
+					"the virtual coupling settings, the margin of the ends of authority and the safety margin in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";
 		result.diagnostics.push_back(d);
@@ -1450,6 +1453,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 	// Process Services
 	std::vector<std::string> trainFiles;
 	for (const auto& svc : scene.services) {
+		if (svc.standby) {
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
+			continue;
+		}
 		std::string sId = svc.id;
 		std::string sFile = sanitizeFilename(sId);
 		if (sFile.empty()) {
@@ -1562,7 +1570,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				std::string stId = stop.stationId;
 				std::string arr = stop.hasPlannedArrival ? formatNumber(stop.plannedArrivalSeconds) : "-1";
 				std::string dep = stop.hasPlannedDeparture ? formatNumber(stop.plannedDepartureSeconds) : "-1";
-				ttf << stId << "\t" << formatNumber(stop.dwellSeconds) << "\t" << arr << "\t" << dep << "\n";
+				// The original program has no minimum dwell of a station, so the stop carries it.
+				const auto station = std::find_if(scene.stations.begin(), scene.stations.end(),
+					[&stop](const SceneStation& candidate) { return candidate.id == stop.stationId; });
+				const double dwell = station == scene.stations.end() ? stop.dwellSeconds : sceneStopDwellSeconds(*station, svc.id, stop);
+				ttf << stId << "\t" << formatNumber(dwell) << "\t" << arr << "\t" << dep << "\n";
 			}
 		} else {
 			addDiag(SceneSeverity::Error, "scene.export.write", "Failed to write timetable file", ttPathRel);
@@ -1602,6 +1614,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		for (const SceneMeasure& measure : scenario->measures)
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
+
+	// Nor do they link services, so each train of an export runs alone.
+	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
+			connection.id);
 
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {

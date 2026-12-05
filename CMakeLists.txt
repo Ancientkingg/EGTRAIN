@@ -45,6 +45,9 @@ if(MSVC)
     add_compile_definitions(WIN32_LEAN_AND_MEAN NOMINMAX NOGDI)
     # MainWindow.cpp exceeds the section limit of a standard object file in RelWithDebInfo builds.
     add_compile_options(/bigobj)
+    # Sources and narrow string literals are UTF-8 in every target. Qt passes /utf-8 only to the targets that link it, so
+    # without this a literal such as "\u00b7" in a library without Qt would get the bytes of the Windows code page.
+    add_compile_options(/utf-8)
 endif()
 
 option(EGTRAIN_ENABLE_SANITIZERS "Enable AddressSanitizer/UndefinedBehaviorSanitizer for local debug checks" OFF)
@@ -170,6 +173,7 @@ add_library(egtrain_scene STATIC
     ${SRC_DIR}/scene/LoadedDataSummary.cpp
     ${SRC_DIR}/scene/PassengerDemandCsv.cpp
     ${SRC_DIR}/scene/RailmlImporter.cpp
+    ${SRC_DIR}/scene/RollingStockConnections.cpp
     ${SRC_DIR}/scene/RollingStockLibrary.cpp
     ${SRC_DIR}/scene/SceneBundle.cpp
     ${SRC_DIR}/scene/SceneCompatibility.cpp
@@ -191,6 +195,14 @@ add_library(egtrain_scene STATIC
 target_link_libraries(egtrain_scene
     PUBLIC nlohmann_json::nlohmann_json egtrain_miniz
     PRIVATE egtrain_util egtrain_pugixml)
+
+# No Qt: the blocking-time resource matcher and the pair headway of the capacity analysis. The diagrams and the macroscopic
+# model of a run (egtrain_sim) share them.
+add_library(egtrain_blockingtime STATIC
+    ${SRC_DIR}/diagrams/BlockingTimeDiagram.cpp
+    ${SRC_DIR}/diagrams/CapacityAnalysis.cpp)
+target_link_libraries(egtrain_blockingtime
+    PRIVATE egtrain_scene egtrain_util)
 
 # RollingStockTrajectory.cpp follows RollingStock.cpp instead of its alphabetical place. In that place the
 # unchanged braking functions were linked at other alignments and Copenhagen ran about 3.6 percent slower.
@@ -219,9 +231,13 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/PassengerResults.cpp
     ${SRC_DIR}/simulation/PassengerJourneys.cpp
     ${SRC_DIR}/simulation/PassengerRouting.cpp
-    ${SRC_DIR}/simulation/DispatchMeasures.cpp)
+    ${SRC_DIR}/simulation/DispatchMeasures.cpp
+    ${SRC_DIR}/simulation/PassengerNames.cpp
+    ${SRC_DIR}/simulation/RollingStockHandover.cpp
+    ${SRC_DIR}/simulation/MacroscopicModel.cpp
+    ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp)
 target_link_libraries(egtrain_sim
-    PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
+    PUBLIC egtrain_blockingtime egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
 # No Qt: the frames of the live contract, built from a GuiSimulationSnapshot, the checks on the requests of its clients,
 # and the server that publishes the frames and takes the requests.
@@ -230,7 +246,7 @@ target_link_libraries(egtrain_live
     PUBLIC nlohmann_json::nlohmann_json
     PRIVATE egtrain_util cppzmq Threads::Threads)
 
-foreach(egtrain_lib egtrain_util egtrain_scene egtrain_sim egtrain_live)
+foreach(egtrain_lib egtrain_util egtrain_scene egtrain_blockingtime egtrain_sim egtrain_live)
     target_include_directories(${egtrain_lib} PUBLIC ${SRC_DIR})
     set_target_properties(${egtrain_lib} PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF POSITION_INDEPENDENT_CODE ON)
@@ -271,6 +287,7 @@ target_link_libraries(egtrain_graphics
 add_library(egtrain_widgets STATIC
     ${SRC_DIR}/widgets/AboutDialog.cpp
     ${SRC_DIR}/widgets/CancelServiceDialog.cpp
+    ${SRC_DIR}/widgets/ShortTurnDialog.cpp
     ${SRC_DIR}/widgets/CaseChooserDialog.cpp
     ${SRC_DIR}/widgets/ColorChoiceButton.cpp
     ${SRC_DIR}/widgets/ConsoleWidget.cpp
@@ -304,6 +321,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/SceneDocument.cpp
     ${SRC_DIR}/editors/SceneEditorPanel.h
     ${SRC_DIR}/editors/ScenarioPanel.cpp
+    ${SRC_DIR}/editors/ServiceConnectionPanel.cpp
     ${SRC_DIR}/editors/ServicePanel.cpp
     ${SRC_DIR}/editors/StopEditorDialog.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp
@@ -412,10 +430,8 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/AreaCapacity.cpp
     ${SRC_DIR}/diagrams/AreaCapacityWindow.cpp
     ${SRC_DIR}/diagrams/BlockingTimeData.cpp
-    ${SRC_DIR}/diagrams/BlockingTimeDiagram.cpp
     ${SRC_DIR}/diagrams/BlockingTimeScope.cpp
     ${SRC_DIR}/diagrams/BlockSectionOverlay.cpp
-    ${SRC_DIR}/diagrams/CapacityAnalysis.cpp
     ${SRC_DIR}/diagrams/CapacityScope.cpp
     ${SRC_DIR}/diagrams/CapacityWindow.cpp
     ${SRC_DIR}/diagrams/ChartTicks.cpp
@@ -457,7 +473,7 @@ endforeach()
 
 # Warning flags per target. Strict targets build without a warning, so a new warning is an error
 # when EGTRAIN_WARNINGS_AS_ERRORS is ON.
-foreach(egtrain_lib egtrain_util egtrain_scene egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_diagrams
+foreach(egtrain_lib egtrain_util egtrain_scene egtrain_blockingtime egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_diagrams
         egtrain_graphics egtrain_widgets egtrain_editors ${EGTRAIN_TELEMETRY_LIBS})
     egtrain_target_warnings(${egtrain_lib} STRICT)
 endforeach()

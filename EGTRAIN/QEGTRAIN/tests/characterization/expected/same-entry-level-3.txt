@@ -25,15 +25,15 @@ train T1-1 braking t=286 x=7222.416060 v=36.111111 stop_t=331
 train F1-1 active start=75 end=1023
 train F1-1 sample t=75 x=0.615074 v=1.230149
 train F1-1 sample t=135 x=1167.379320 v=27.775853
-train F1-1 sample t=195 x=3094.543106 v=34.494647
-train F1-1 sample t=255 x=5212.502809 v=35.762627
-train F1-1 sample t=315 x=7296.008732 v=28.833862
+train F1-1 sample t=195 x=3094.561023 v=34.494173
+train F1-1 sample t=255 x=5212.465788 v=35.763566
+train F1-1 sample t=315 x=7295.974962 v=28.834887
 train F1-1 sample t=375 x=7879.997900 v=0.000000
 train F1-1 sample t=435 x=7879.997900 v=0.000000
 train F1-1 sample t=495 x=7879.997900 v=0.000000
 train F1-1 sample t=555 x=7879.997900 v=0.000000
 train F1-1 sample t=615 x=7879.997900 v=0.000000
-train F1-1 sample t=675 x=7941.957957 v=10.022932
+train F1-1 sample t=675 x=7939.723878 v=8.430465
 train F1-1 sample t=735 x=7999.999900 v=0.000000
 train F1-1 sample t=795 x=8834.974586 v=27.747359
 train F1-1 sample t=855 x=10852.974930 v=36.111111
@@ -41,9 +41,9 @@ train F1-1 sample t=915 x=13019.641596 v=36.111111
 train F1-1 sample t=975 x=15186.308263 v=36.111111
 train F1-1 sample t=1023 x=16000.000100 v=0.000100
 train F1-1 stop t_first=355 t_last=663 x=7879.997900 dwell=308
-train F1-1 braking t=287 x=6360.539518 v=35.953454 stop_t=355
+train F1-1 braking t=287 x=6360.468009 v=35.955269 stop_t=355
 train F1-1 stop t_first=688 t_last=749 x=7999.998000 dwell=61
-train F1-1 braking t=675 x=7941.957957 v=10.022932 stop_t=688
+train F1-1 braking t=676 x=7948.705975 v=8.982097 stop_t=688
 separation T1-1>F1-1 min_gap_t=354 min_gap=50.002000
 aspect route0 @0-B0@ 0:270 60:0 165:270
 aspect route0 @1-B0@ 0:270 142:0 223:270

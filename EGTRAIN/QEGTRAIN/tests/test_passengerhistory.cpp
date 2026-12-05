@@ -246,8 +246,9 @@ void TestPassengerHistory::writesTheEventsFileOnlyWhenOn() {
 	leg.predictedArrival = 3960;
 	run.passengerHistory.record(run.passengers.front(), PassengerEventKind::Planned, PassengerEventReason::FirstPlan, 3500, "A", "None", -1, {leg});
 	run.passengerHistory.record(run.passengers.front(), PassengerEventKind::Boarded, PassengerEventReason::None, 3600, "A", "A.platform.1", 0);
-	const std::string header = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\n";
-	QCOMPARE(passengerEventsText(run), header + "3500\tp\tp.2\tplanned\tfirst_plan\tA\t-\t-\tT1:A>B 01:00:00-01:05:00 (01:00:00-01:06:00)\t3960\n" + "3600\tp\tp.2\tboarded\t-\tA\tA.platform.1\tT1\t-\t-\n");
+	run.passengerNames.give("p", "Marie Le Goff");
+	const std::string header = "Time\tPaxID\tJourneyID\tEvent\tReason\tStation\tPlatform\tTrain\tLegs\tArrival\tName\n";
+	QCOMPARE(passengerEventsText(run), header + "3500\tp\tp.2\tplanned\tfirst_plan\tA\t-\t-\tT1:A>B 01:00:00-01:05:00 (01:00:00-01:06:00)\t3960\tMarie Le Goff\n" + "3600\tp\tp.2\tboarded\t-\tA\tA.platform.1\tT1\t-\t-\tMarie Le Goff\n");
 
 	QTemporaryDir on;
 	QVERIFY(on.isValid());

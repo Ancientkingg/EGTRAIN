@@ -41,6 +41,9 @@ constexpr int kCallsTab = 0;
 constexpr int kSummaryTab = 1;
 constexpr int kPunctualityTab = 2;
 constexpr int kBaselineTab = 3;
+// The header of the column of the rolling stock connections in the Calls and baseline tables, hidden when no connection formed a
+// train.
+constexpr const char* kTurnaroundHeader = "Formed from / turnaround delay (s)";
 
 // A figure with its unit, or "-".
 QString figureText(const RunResultValue& value) {
@@ -136,11 +139,20 @@ void setHeaderTip(QTableWidget* table, const QString& header, const QString& tip
 			item->setToolTip(tip);
 }
 
+// The cell "TA-1: 178.00" of the train that a rolling stock connection formed a train from and the delay its turnaround passed on;
+// for a join "B-1, C-1: 240.00 (after C-1)", with the train whose arrival set the ready time. Empty for a train formed from none.
+QString turnaroundText(const std::string& formedFromTrainId, double turnaroundDelaySeconds, const std::string& readyAfterTrainId) {
+	if (formedFromTrainId.empty())
+		return {};
+	const QString text = fromStd(formedFromTrainId) + ": " + decimalText(turnaroundDelaySeconds);
+	return readyAfterTrainId.empty() ? text : text + " (after " + fromStd(readyAfterTrainId) + ")";
+}
+
 QStringList callRow(const DelayEvent& event) {
 	return {fromStd(event.serviceId), QString::number(event.occurrence), fromStd(event.trainId), fromStd(event.operatingCode), fromStd(event.stationId),
 		QString::number(event.journeyIndex), QString::number(event.callIndex), eventName(event.kind), decimalText(event.plannedSeconds),
 		decimalText(event.simulatedSeconds), signedDecimalText(event.delaySeconds), delayClassText(event.delayClass),
-		delayStatusText(event.status)};
+		delayStatusText(event.status), turnaroundText(event.formedFromTrainId, event.turnaroundDelaySeconds, event.readyAfterTrainId)};
 }
 
 QStringList summaryRow(const QString& label, const DelayStatistics& statistics) {
@@ -167,7 +179,8 @@ QStringList differenceCells(const DelayDifference& difference) {
 QStringList occurrenceRow(const BaselineOccurrence& occurrence) {
 	QStringList row = {fromStd(occurrence.serviceId), QString::number(occurrence.occurrence), fromStd(occurrence.trainId), fromStd(occurrence.operatingCode),
 		decimalText(occurrence.inputDelaySeconds), fromStd(occurrence.inputDelayStationId), evidenceText(occurrence), fromStd(occurrence.finalStationId)};
-	row << differenceCells(occurrence.finalArrival) << signedDecimalText(occurrence.secondarySeconds);
+	row << differenceCells(occurrence.finalArrival) << signedDecimalText(occurrence.secondarySeconds)
+		<< turnaroundText(occurrence.formedFromTrainId, occurrence.turnaroundDelaySeconds, occurrence.readyAfterTrainId);
 	return row;
 }
 
@@ -184,7 +197,8 @@ QString totalsText(const BaselineTotals& totals) {
 		return QStringLiteral("No train is selected.");
 	QStringList counts;
 	const std::pair<int, const char*> parts[] = {
-		{totals.later, "later"}, {totals.same, "same"}, {totals.earlier, "earlier"}, {totals.notAvailable, "not available"}};
+		{totals.later, "later"}, {totals.same, "same"}, {totals.earlier, "earlier"}, {totals.notAvailable, "not available"},
+		{totals.notInBaseline, "not run in baseline"}};
 	for (const auto& part : parts)
 		if (part.first > 0)
 			counts << QString("%1 %2").arg(part.first).arg(part.second);
@@ -257,6 +271,7 @@ QString delayClassText(DelayClass delayClass) {
 QString delayChangeText(DelayChange change) {
 	switch (change) {
 		case DelayChange::NotAvailable: return QStringLiteral("Not available");
+		case DelayChange::NotInBaseline: return QStringLiteral("Not run in baseline");
 		case DelayChange::Earlier: return QStringLiteral("Earlier");
 		case DelayChange::Same: return QStringLiteral("Same");
 		case DelayChange::Later: return QStringLiteral("Later");
@@ -297,16 +312,27 @@ QString delayDiagnosticText(const DelayDiagnostic& diagnostic) {
 std::string delayCallsCsv(const std::vector<DelayEvent>& events) {
 	if (events.empty())
 		return std::string();
+	// The columns of the rolling stock connections only when a connection formed a train.
+	const bool includeTurnaround = hasFormedTrainEvents(events);
 	std::vector<std::vector<std::string>> rows;
 	for (const DelayEvent& event : events) {
 		rows.push_back({event.serviceId, std::to_string(event.occurrence), event.trainId, event.operatingCode, event.stationId,
 			std::to_string(event.journeyIndex), std::to_string(event.callIndex), eventName(event.kind).toStdString(), csvValue(event.plannedSeconds),
 			csvValue(event.simulatedSeconds), csvValue(event.delaySeconds), delayClassText(event.delayClass).toStdString(),
 			delayStatusText(event.status).toStdString()});
+		if (includeTurnaround) {
+			const bool formed = !event.formedFromTrainId.empty();
+			rows.back().push_back(event.formedFromTrainId);
+			rows.back().push_back(formed ? csv::formatDouble(event.turnaroundDelaySeconds) : std::string());
+		}
 	}
-	return csv::makeDocument({"Service", "Occurrence", "Train", "Operating code", "Station", "Journey order", "Call", "Event", "Planned[s]",
-								 "Simulated[s]", "Delay[s]", "Class", "Status"},
-		rows);
+	std::vector<std::string> header = {"Service", "Occurrence", "Train", "Operating code", "Station", "Journey order", "Call", "Event",
+		"Planned[s]", "Simulated[s]", "Delay[s]", "Class", "Status"};
+	if (includeTurnaround) {
+		header.emplace_back("Formed from");
+		header.emplace_back("Turnaround delay[s]");
+	}
+	return csv::makeDocument(header, rows);
 }
 
 std::string delaySummaryCsv(const DelaySummary& summary, DelayEventKind kind) {
@@ -395,7 +421,7 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 		"Direct incident evidence", "Incident IDs", "Secondary delay[s]", "Occurrences", "Later", "Same", "Earlier", "Not available",
 		"Positive sum[s]", "Net sum[s]", "Complete"};
 	static_assert(std::size(names) == kColumnCount, "one header name for each column");
-	const std::vector<std::string> header(std::begin(names), std::end(names));
+	std::vector<std::string> header(std::begin(names), std::end(names));
 	std::vector<std::vector<std::string>> rows;
 	const auto newRow = [](const char* type) {
 		std::vector<std::string> row(kColumnCount);
@@ -428,6 +454,25 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 		row[kSecondary] = csvValue(occurrence.secondarySeconds);
 		rows.push_back(std::move(row));
 	}
+	// The columns of the rolling stock connections come last and only when a connection formed a train; the occurrence rows are
+	// the first rows.
+	const bool includeTurnaround = hasFormedTrainOccurrences(comparison.occurrences);
+	if (includeTurnaround) {
+		header.emplace_back("Formed from");
+		header.emplace_back("Turnaround delay[s]");
+		for (std::size_t index = 0; index < rows.size(); ++index) {
+			const BaselineOccurrence& occurrence = comparison.occurrences[index];
+			rows[index].push_back(occurrence.formedFromTrainId);
+			rows[index].push_back(occurrence.formedFromTrainId.empty() ? std::string() : csv::formatDouble(occurrence.turnaroundDelaySeconds));
+		}
+	}
+	// The count of the standby trains that only the scenario ran is a column of the total row, after those, and only when there is one.
+	const bool includeNotInBaseline = comparison.totals.notInBaseline > 0;
+	if (includeNotInBaseline) {
+		header.emplace_back("Not run in baseline");
+		for (auto& row : rows)
+			row.resize(header.size());
+	}
 	for (const BaselineCall& call : comparison.calls) {
 		std::vector<std::string> row = newRow("call");
 		row[kService] = call.serviceId;
@@ -442,9 +487,11 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 		row[kScenarioDeparture] = csvValue(call.departure.scenarioSeconds);
 		row[kDepartureDifference] = csvValue(call.departure.additionalSeconds);
 		row[kDepartureChange] = delayChangeText(call.departure.change).toStdString();
+		row.resize(header.size());
 		rows.push_back(std::move(row));
 	}
 	std::vector<std::string> total = newRow("total");
+	total.resize(header.size());
 	total[kOccurrences] = std::to_string(comparison.totals.occurrences);
 	total[kLater] = std::to_string(comparison.totals.later);
 	total[kSame] = std::to_string(comparison.totals.same);
@@ -453,6 +500,8 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 	total[kPositive] = csvValue(comparison.totals.positiveSeconds);
 	total[kNet] = csvValue(comparison.totals.netSeconds);
 	total[kComplete] = comparison.totals.complete ? "yes" : "no";
+	if (includeNotInBaseline)
+		total.back() = std::to_string(comparison.totals.notInBaseline);
 	rows.push_back(std::move(total));
 	return csv::makeDocument(header, rows);
 }
@@ -491,7 +540,8 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 	auto* callsLayout = new QVBoxLayout(callsPage);
 	m_callsTable = makeResultTable(callsPage, "delayCalls",
 		{"Service", {"Occurrence", kNumberColumn}, "Train", "Operating code", "Station", {"Journey order", kNumberColumn}, {"Call", kNumberColumn}, "Event",
-			{"Planned (s)", kNumberColumn}, {"Simulated (s)", kNumberColumn}, {"Delay (s)", kNumberColumn}, "Class", "Status"});
+			{"Planned (s)", kNumberColumn}, {"Simulated (s)", kNumberColumn}, {"Delay (s)", kNumberColumn}, "Class", "Status",
+			kTurnaroundHeader});
 	setHeaderTip(m_callsTable, "Delay (s)", "Simulated minus planned time\nNegative is early");
 	callsLayout->addWidget(m_callsTable, 1);
 	m_tabs->addTab(callsPage, "Calls");
@@ -589,7 +639,7 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 	m_baselineOccurrences = makeResultTable(m_baselineResults, "delayBaselineOccurrences",
 		{"Service", {"Occurrence", kNumberColumn}, "Train", "Operating code", {"Input delay (s)", kNumberColumn}, "Input delay station",
 			"Direct incident evidence", "Final station", {"Baseline final arrival (s)", kNumberColumn}, {"Scenario final arrival (s)", kNumberColumn},
-			{"Additional delay (s)", kNumberColumn}, "Change", {"Secondary delay (s)", kNumberColumn}});
+			{"Additional delay (s)", kNumberColumn}, "Change", {"Secondary delay (s)", kNumberColumn}, kTurnaroundHeader});
 	setHeaderTip(m_baselineOccurrences, "Input delay (s)", "Entrance delay set in this scenario");
 	setHeaderTip(m_baselineOccurrences, "Secondary delay (s)", "Additional delay at the final arrival minus the input delay");
 	resultsLayout->addWidget(m_baselineOccurrences, 1);
@@ -603,6 +653,12 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 	for (QTableWidget* table : {m_baselineOccurrences, m_baselineCalls})
 		setHeaderTip(table, "Additional delay (s)", "This run minus the baseline, same call");
 	resultsLayout->addWidget(m_baselineCalls, 1);
+	// The column of the rolling stock connections shows when the filled rows use it.
+	for (QTableWidget* table : {m_callsTable, m_baselineOccurrences}) {
+		setHeaderTip(table, kTurnaroundHeader, "The train that a rolling stock connection formed this train from, and the delay at "
+											   "its first departure that the turnaround after the arrival of that train passed on");
+		table->setColumnHidden(table->columnCount() - 1, true);
+	}
 	baselineLayout->addWidget(m_baselineResults, 1);
 	m_tabs->addTab(baselinePage, "Against baseline");
 
@@ -756,6 +812,7 @@ void DelayAnalysisWindow::fillCalls() {
 	for (const DelayEvent& event : m_shownEvents)
 		rows.push_back(callRow(event));
 	fillResultTable(m_callsTable, rows);
+	m_callsTable->setColumnHidden(m_callsTable->columnCount() - 1, !hasFormedTrainEvents(m_shownEvents));
 }
 
 void DelayAnalysisWindow::fillSummary() {
@@ -810,6 +867,7 @@ void DelayAnalysisWindow::fillBaseline() {
 	for (const BaselineOccurrence& occurrence : m_shownBaseline.occurrences)
 		occurrenceRows.push_back(occurrenceRow(occurrence));
 	fillResultTable(m_baselineOccurrences, occurrenceRows);
+	m_baselineOccurrences->setColumnHidden(m_baselineOccurrences->columnCount() - 1, !hasFormedTrainOccurrences(m_shownBaseline.occurrences));
 	std::vector<QStringList> callRows;
 	for (const BaselineCall& call : m_shownBaseline.calls)
 		callRows.push_back(baselineCallRow(call));

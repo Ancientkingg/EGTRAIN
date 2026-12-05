@@ -42,7 +42,8 @@ constexpr int kStopAtSnapshot = 10;
 // Written by the energy stage, before the first stop check after the loop.
 const char* const kEnergyFile = "EnergyConsumptionPerTrain.txt";
 // Written by the last stages of the end-of-run output.
-const char* const kLateFiles[] = {"TrainTrajectories/TimetablePoints.txt", "TrainTrajectories/BlockingTimes.txt"};
+const char* const kLateFiles[] = {"TrainTrajectories/TimetablePoints.txt", "TrainTrajectories/BlockingTimes.txt",
+	"TrainTrajectories/MacroEvents.csv"};
 
 enum class StopAt { Never,
 	BeforeStart,
@@ -782,7 +783,9 @@ void TestSimulationWorker::blockedResultFileFailsRun_data() {
 	QTest::addColumn<bool>("detailed");
 	for (const char* file : {"EnergyConsumptionPerTrain.txt", "TotalEnergyConsumption.txt", "PassengerStatus/PassengerStatus.txt",
 			 "PassengerStatus/JourneyDelays.txt", "TrainTrajectories/Stats_Stations.txt", "TrainTrajectories/Pos&Neg_Stats_Stations.txt",
-			 "TrainTrajectories/Computing_Times.txt", "TrainTrajectories/BlockingTimes.txt", "TrainTrajectories/TimetablePoints.txt"})
+			 "TrainTrajectories/Computing_Times.txt", "TrainTrajectories/BlockingTimes.txt", "TrainTrajectories/TimetablePoints.txt",
+			 "TrainTrajectories/MacroEvents.csv", "TrainTrajectories/MacroProcesses.csv",
+			 "TrainTrajectories/MacroProcessesOverview.csv"})
 		QTest::newRow(file) << QString::fromUtf8(file) << false;
 	QTest::newRow("TrainTrajectories/TrainPathDiagram.txt") << QStringLiteral("TrainTrajectories/TrainPathDiagram.txt") << true;
 }

@@ -2,6 +2,7 @@
 #define SCENEMODEL_H
 
 #include "scene/PassengerDwellModel.h"
+#include "scene/SafetyMargin.h"
 #include "scene/SceneDiagnostic.h"
 #include <array>
 #include <cstddef>
@@ -11,12 +12,15 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 2 is schema 1 with the measures of
-/// scenarios and the end_at_station of breakdowns, which releases that read only schema 1 would drop without a message.
-inline constexpr int kCurrentSceneSchemaVersion = 2;
-/// The oldest schema_version that this application reads as current. It writes this version for a case without measures and
-/// without a breakdown that ends the run of a train at a station, so that older releases still open every case that they can keep
-/// whole.
+/// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
+/// of stations, the rolling stock connections of services.json, the kinds of safety margin other than "fixed" and the short turns
+/// of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or refuse.
+inline constexpr int kCurrentSceneSchemaVersion = 3;
+/// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
+/// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+inline constexpr int kMeasuresSceneSchemaVersion = 2;
+/// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
+/// newer versions, so that older releases still open every case that they can keep whole.
 inline constexpr int kOldestCurrentSceneSchemaVersion = 1;
 
 /// True for a schema_version from kOldestCurrentSceneSchemaVersion to kCurrentSceneSchemaVersion.
@@ -94,6 +98,18 @@ inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
 inline constexpr const char* kDefaultPassengerHistory = "on";
+
+/// The largest minimum_dwell_seconds of a station (one day).
+inline constexpr int kMaxStationMinimumDwellSeconds = 86400;
+/// The least time in seconds from the arrival of a train to its departure as the service it continues as, when neither the
+/// connection nor the scene gives one (7 minutes).
+inline constexpr int kDefaultTurnaroundSeconds = 420;
+/// The default minimum time in seconds for uncoupling a split.
+inline constexpr int kDefaultSplitSeconds = 180;
+/// The default minimum time in seconds for coupling a join.
+inline constexpr int kDefaultJoinSeconds = 300;
+/// The largest default turnaround, split or join time, and min_turnaround_seconds override of a connection.
+inline constexpr int kMaxTurnaroundSeconds = 86400;
 
 /// The default minimum dwell time in seconds when dwell control shortens a late train's dwell.
 inline constexpr double kDefaultDwellControlMinSeconds = 20.0;
@@ -189,6 +205,16 @@ struct SceneSimulationSettings {
 	/// of every train (end_of_authority_margin_m, 1 to 500). Always counts; the scene file holds it only when it differs from the
 	/// default.
 	double endOfAuthorityMarginM = kDefaultEndOfAuthorityMarginM;
+	/// The kind of safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead (safety_margin_kind,
+	/// "fixed", "time_gap" or "relative_braking"). The minimum margin is endOfAuthorityMarginM. Always counts; the scene file holds
+	/// it only when it differs from the default.
+	std::string safetyMarginKind = kDefaultSafetyMarginKind;
+	/// The time gap in seconds of the time gap kind (safety_margin_time_gap_seconds, 0 to 60). Always counts; the scene file holds
+	/// it only when it differs from the default.
+	double safetyMarginTimeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
+	/// The delay in seconds of the relative braking kind (safety_margin_delay_seconds, 0 to 60). Always counts; the scene file
+	/// holds it only when it differs from the default.
+	double safetyMarginDelaySeconds = kDefaultSafetyMarginDelaySeconds;
 	/// The services whose trains may couple virtually (virtual_coupling_services). A train couples to the train ahead only when
 	/// both of their services are listed. Empty lets every train in a level 4 area couple; the scene file holds the list only
 	/// when it is not empty.
@@ -205,6 +231,14 @@ struct SceneSimulationSettings {
 	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
 	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
 	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
+	/// The least time in seconds from the arrival of a train to its departure as the service that it continues as, for a rolling
+	/// stock connection that gives none (default_turnaround_seconds, 0 to 86400). Always counts; the scene file holds it only
+	/// when it differs from the default.
+	int defaultTurnaroundSeconds = kDefaultTurnaroundSeconds;
+	/// Minimum split time in seconds when a connection gives none (default_split_seconds, 0 to 86400).
+	int defaultSplitSeconds = kDefaultSplitSeconds;
+	/// Minimum join time in seconds when a connection gives none (default_join_seconds, 0 to 86400).
+	int defaultJoinSeconds = kDefaultJoinSeconds;
 };
 
 /// A track: a chain of nodes joined by arcs, with its own kilometre chainage.
@@ -286,12 +320,29 @@ struct SceneStation {
 	/// Chainage in kilometres. A station without platforms binds to the nodes at this chainage.
 	double positionKm = 0.0;
 	std::vector<ScenePlatform> platforms; ///< The platforms, in file order.
+	bool hasMinimumDwell = false;		  ///< True when minimum_dwell_seconds is given.
+	/// The least time in seconds that a train stands at a call here, for example for a change of crew (0 to 86400).
+	int minimumDwellSeconds = 0;
+	std::string minimumDwellReason = {}; ///< Why the station has a minimum dwell, such as "crew change"; empty when not given.
+	/// The services whose calls here keep their own dwell (minimum_dwell_except_services).
+	std::vector<std::string> minimumDwellExceptServices = {};
+	/// True when area_start_km and area_end_km are given: the stretch whose blocks give the station headways of the
+	/// macroscopic model of a run. It changes nothing else of a run.
+	bool hasArea = false;
+	double areaStartKm = 0.0; ///< Start of the area in kilometres of chainage; meaningful only when hasArea is set.
+	double areaEndKm = 0.0;	  ///< End of the area in kilometres of chainage, above areaStartKm; meaningful only when hasArea is set.
 };
 
 /// The name of a station as every view and the run use it: its name, or its id when it has no name.
 inline std::string sceneStationLabel(const SceneStation& station) {
 	return station.name.empty() ? station.id : station.name;
 }
+
+/// The minimum dwell in seconds that the station gives a call of the service: its minimum_dwell_seconds, or 0 when it has none
+/// or lists the service among its exceptions.
+int sceneStationMinimumDwellSeconds(const SceneStation& station, const std::string& serviceId);
+/// The minimum dwell of the station as the views show it, such as "Minimum dwell 300 s (crew change)"; empty when it has none.
+std::string sceneStationMinimumDwellText(const SceneStation& station);
 
 /// Where the preview places a station (views.json). It does not change the simulation.
 struct SceneStationView {
@@ -415,6 +466,10 @@ struct SceneStop {
 	double dwellSeconds = 0.0;			  ///< Least time the train stands at the stop, in seconds.
 };
 
+/// The least time in seconds that a train of the service stands at the stop at the station: the dwell of the stop, or the
+/// minimum dwell of the station (sceneStationMinimumDwellSeconds) when that is longer.
+double sceneStopDwellSeconds(const SceneStation& station, const std::string& serviceId, const SceneStop& stop);
+
 /// A service: a train of one composition on one route, with its timetable, possibly repeated.
 struct SceneService {
 	std::string id;			   ///< Unique id of the service; it does not change for repeated occurrences.
@@ -427,6 +482,7 @@ struct SceneService {
 	/// Speed cap of the service in km/h. The lower of it and the composition maximum applies.
 	double maximumSpeedKmh = 0.0;
 	bool through = false;			   ///< The legacy through flag. The stops decide the calls.
+	bool standby = false;			   ///< True when the service runs only as the return of a short turn that forms it.
 	bool hasEntryTime = false;		   ///< True when entry_time_seconds is given.
 	double entryTimeSeconds = 0.0;	   ///< Entry into the network in seconds after the base time.
 	bool hasRepeat = false;			   ///< True when the service repeats.
@@ -440,6 +496,27 @@ struct SceneService {
 	std::string category;		  ///< Category label for display; empty means none. It does not change the simulation.
 	/// Display colour as "#RRGGBB"; empty means the default colour. It does not change the simulation.
 	std::string visualizationColor;
+};
+
+/// A rolling stock connection from the last stop of service A to the first stop of service B at station X. A part position
+/// identifies one branch of a split or join; without parts, the same whole train continues as B. Occurrence filters and offsets
+/// select which runs of the services connect.
+struct SceneRollingStockConnection {
+	std::string id;				   ///< Unique id of the connection.
+	std::string fromServiceId;	   ///< Service A, which ends at stationId.
+	std::string toServiceId;	   ///< Service B, which starts at stationId.
+	std::string stationId;		   ///< Station X, the last stop of A and the first stop of B.
+	bool hasMinTurnaround = false; ///< True when min_turnaround_seconds is given.
+	/// The least seconds from arrival at X to departure; without it the scene default for the component kind applies.
+	int minTurnaroundSeconds = 0;
+	/// The occurrences of A that the connection applies to, counted from 1; empty for every occurrence that has a partner in B.
+	std::vector<int> occurrences = {};
+	/// The difference from an occurrence of A to the occurrence of B that it becomes: occurrence n of A continues as occurrence
+	/// n + occurrenceOffset of B (occurrence_offset, 0 by default).
+	int occurrenceOffset = 0;
+	bool hasPart = false; ///< True when part is given.
+	/// Position of the leaving split part or arriving join part, counted from 1 at the front.
+	int part = 0;
 };
 
 /// One run of a service: the service id with a 1-based occurrence number.
@@ -533,13 +610,16 @@ enum class MeasureType {
 	/// Holds a train at a stop for the passengers of a late feeder train who change to it there; spelt "hold_connection". Only
 	/// the connection holding of a run takes it, so scene files do not hold it.
 	HoldConnection,
+	/// Ends the run of one occurrence of a service at a station, where the same train continues as an occurrence of another
+	/// service in the other direction; spelt "short_turn".
+	ShortTurn,
 };
 
-/// The spelling of a measure type: "cancel_service" or "hold_connection".
+/// The spelling of a measure type: "cancel_service", "short_turn" or "hold_connection".
 const char* measureTypeName(MeasureType type);
 
-/// Reads the spelling of a measure type of a scene file into type: "cancel_service". False, with type unchanged, for any other
-/// text, "hold_connection" included.
+/// Reads the spelling of a measure type of a scene file into type: "cancel_service" or "short_turn". False, with type unchanged,
+/// for any other text, "hold_connection" included.
 bool measureTypeFromName(const std::string& name, MeasureType& type);
 
 /// A dispatching measure of a scenario, which the run applies at its time. A cancellation ends the run of the train at its call
@@ -551,8 +631,14 @@ struct SceneMeasure {
 	bool hasOccurrence = false;					   ///< True when occurrence is given; otherwise every occurrence of the service.
 	int occurrence = 1;							   ///< The occurrence of the service, counted from 1.
 	double timeSeconds = 0.0;					   ///< When the measure takes effect, in seconds after the base time.
-	/// The station from which the service is cancelled: the train ends its run at its call there. Empty cancels it completely.
+	/// The station where the train ends its run: from_station of a cancellation, where empty cancels it completely, or station of
+	/// a short turn.
 	std::string fromStationId;
+	std::string returnServiceId = {};  ///< A short turn: the service of the train that the train continues as (return_service).
+	int returnOccurrence = 1;		   ///< A short turn: the occurrence of returnServiceId, counted from 1 (return_occurrence).
+	bool hasTurnaroundSeconds = false; ///< A short turn: true when turnaround_seconds is given, instead of the case default.
+	/// A short turn: the least seconds from the arrival at the station to the departure of the return (turnaround_seconds).
+	int turnaroundSeconds = 0;
 };
 
 /// A delay added to the planned departure of one occurrence at one of its stops.
@@ -599,6 +685,9 @@ struct ScenePassengerJourney {
 struct ScenePassenger {
 	std::string id;								 ///< Unique id of the passenger.
 	std::vector<ScenePassengerJourney> journeys; ///< The journeys.
+	/// The name that the case gives the passenger instead of a generated one; none for a generated name. The validator wants it
+	/// non-empty and without a tab or a line break.
+	std::optional<std::string> name = {};
 };
 
 /// The passengers who travel from one station to another during a demand slice.
@@ -674,10 +763,13 @@ struct SceneModel {
 	std::vector<SceneTrainUnit> trainUnits;							  ///< rolling_stock.json train_units.
 	std::vector<SceneComposition> compositions;						  ///< rolling_stock.json compositions.
 	std::vector<SceneService> services;								  ///< services.json services.
-	std::string defaultScenarioId;									  ///< Id of the scenario a run uses.
-	std::vector<SceneScenario> scenarios;							  ///< scenarios.json scenarios.
-	std::vector<ScenePassenger> passengers;							  ///< passengers.json passengers.
-	std::vector<ScenePassengerDemandSlice> passengerDemand;			  ///< passengers.json demand slices.
+	/// services.json rolling_stock_connections, which the writer leaves out while there are none. They are not the infrastructure
+	/// connections of `connections`.
+	std::vector<SceneRollingStockConnection> rollingStockConnections;
+	std::string defaultScenarioId;							///< Id of the scenario a run uses.
+	std::vector<SceneScenario> scenarios;					///< scenarios.json scenarios.
+	std::vector<ScenePassenger> passengers;					///< passengers.json passengers.
+	std::vector<ScenePassengerDemandSlice> passengerDemand; ///< passengers.json demand slices.
 
 	/// True when a run of the scene has passengers: listed passengers, or demand slices that become passengers.
 	bool hasPassengers() const { return !passengers.empty() || !passengerDemand.empty(); }
@@ -822,8 +914,10 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a scenario has measures or a breakdown that
-/// ends the run of a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell, the scene has
+/// rolling stock connections, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
+/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 
 #endif // SCENEMODEL_H

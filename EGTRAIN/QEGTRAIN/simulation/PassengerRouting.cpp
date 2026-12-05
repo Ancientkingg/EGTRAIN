@@ -225,6 +225,19 @@ Router::Router(std::vector<TrainTimetable> trains, std::size_t stationCount, dou
 	}
 }
 
+void Router::allowBoarding(std::size_t train, std::size_t stop, double departure) {
+	if (train >= trains_.size() || stop + 1 >= trains_[train].stops.size() || trains_[train].stops[stop].departure >= 0.0)
+		return;
+	Stop& call = trains_[train].stops[stop];
+	call.departure = departure;
+	if (call.station < 0 || static_cast<std::size_t>(call.station) >= stationCount_)
+		return;
+	// The departures of a station stay in the order of the trains, as the constructor gives them.
+	std::vector<std::pair<std::size_t, std::size_t>>& departures = departures_[static_cast<std::size_t>(call.station)];
+	const std::pair<std::size_t, std::size_t> entry{train, stop};
+	departures.insert(std::upper_bound(departures.begin(), departures.end(), entry), entry);
+}
+
 Search Router::search(std::size_t origin, double readyTime, int maxTransfers, const std::vector<TrainState>& states,
 	int originPlatformNumber) const {
 	if (!weights_.isDefault())

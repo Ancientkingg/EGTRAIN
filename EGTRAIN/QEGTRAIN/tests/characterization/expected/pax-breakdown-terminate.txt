@@ -125,9 +125,9 @@ file PassengerStatus.txt Time PaxID IsInNetwork JourneyID TripID CurrentStatus C
 file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
 file JourneyDelays.txt e1 e1.1 123
 file JourneyDelays.txt e2 e2.1 123
-file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome
-file PassengerJourneys.txt e1 e1.1 live P C 25350 Q1-1 71 0 1152 26573 123 0 completed
-file PassengerJourneys.txt e2 e2.1 live B C 26100 Q1-1 0 0 473 26573 123 0 completed
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt e1 e1.1 live P C 25350 Q1-1 71 0 1152 26573 123 0 completed Soren Schroeder
+file PassengerJourneys.txt e2 e2.1 live B C 26100 Q1-1 0 0 473 26573 123 0 completed Pablo de Boer
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
 file StationStops.txt Q1-1 P P.platform.1 25421 25661 1 0 0 1 300 0.003
 file StationStops.txt Q1-1 B B.platform.1 25823 26300 1 0 0 2 300 0.007

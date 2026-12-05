@@ -948,6 +948,9 @@ void nativeBuildStations(SimulationRun& run, const SceneModel& scene, NativeRunt
 			station.X = anchor.X;
 			station.Y = anchor.Y;
 		}
+		station.hasArea = source.hasArea;
+		station.areaStartKm = source.areaStartKm;
+		station.areaEndKm = source.areaEndKm;
 		station.N_StationPlatforms = static_cast<int>(source.platforms.size());
 		for (const auto& platform : source.platforms)
 			station.StationPlatformIDs.push_back(platform.id);

@@ -39,7 +39,7 @@ const QString kReleaseSentence = QStringLiteral("The full notes are on the relea
 // The end of notes that were cut.
 const QString kTail = QStringLiteral("\n\n") + kReleaseSentence;
 
-// Long notes end at a line or a word and point to the release page.
+// A paragraph of 349 characters.
 const QString kFiller = QStringLiteral("Words go here and there. ").repeated(14).trimmed();
 }
 
@@ -52,9 +52,10 @@ private slots:
 	void showsInformativeTextAsMarkdown();
 	void showsReleaseBodyInDialog();
 	void keepsShortNotes();
-	void cutsLongNotesAtWord();
-	void keepsCodeSpanWhole();
-	void keepsLinkWhole();
+	void cutsAfterIntroduction();
+	void cutsAfterLastListItemThatFits();
+	void keepsLongFirstParagraphWhole();
+	void keepsFencedBlockWhole();
 	void shortNotesDoNotPointToReleasePage();
 };
 
@@ -161,38 +162,54 @@ void TestReleaseNotes::keepsShortNotes() {
 	QVERIFY2(blank->isEmpty(), "blank notes are not empty");
 }
 
-void TestReleaseNotes::cutsLongNotesAtWord() {
-	const QString plainBody = kFiller + QStringLiteral("\n") + kFiller;
-	const std::optional<QString> notes = notesOfReleaseBody(plainBody);
+// Notes shaped like those of 1.2.0, an introduction and then a heading with a list whose first item does not fit, show
+// the introduction alone.
+void TestReleaseNotes::cutsAfterIntroduction() {
+	const QString introduction = QStringLiteral(
+		"EGTRAIN 1.2.0 adds track closures, speed restrictions and the cancellation of a service, lets passengers plan again "
+		"when their train is late, full or cancelled, and adds a Passenger Monitor and a passenger comparison with the "
+		"baseline. It imports railML 2 files, and Paimpol runs all eight trains of its timetable.");
+	const QString body = introduction + QStringLiteral("\n\n## Passengers\n\n"
+													   "- Predicted times: passengers plan their route on the predicted times of each train. A train that is at most the "
+													   "late threshold late (300 s by default) is planned on its timetable; a later train on its timetable plus its delay "
+													   "(#1472).\n"
+													   "- Planning again: a passenger waiting for a train that is late takes another route when it arrives more than 60 s "
+													   "earlier (#1471, #1473).\n");
+	const std::optional<QString> notes = notesOfReleaseBody(body);
 	QVERIFY2(notes.has_value(), "the release does not parse");
-	QVERIFY2(notes->endsWith(kTail), "cut notes do not point to the release page");
-	const QString plain = notes->left(notes->size() - kTail.size());
-	// The notes are cut at a word.
-	QCOMPARE_LE(plain.size(), 360);
-	QVERIFY(plainBody.startsWith(plain));
-	QVERIFY(plainBody.at(plain.size()).isSpace());
+	QCOMPARE(*notes, introduction + kTail);
 }
 
-// A code span is not cut.
-void TestReleaseNotes::keepsCodeSpanWhole() {
-	const QString spanBody = kFiller.left(340) + QStringLiteral(" `a code span that is long enough` and more ") + kFiller;
-	const std::optional<QString> notes = notesOfReleaseBody(spanBody);
+// The notes end with the last list item that fits, not with a heading that fits after it.
+void TestReleaseNotes::cutsAfterLastListItemThatFits() {
+	const QString item = QStringLiteral("- A problem that this release fixes, described in one sentence that takes about a hundred characters.");
+	const QString shown = QStringLiteral("EGTRAIN 1.0.9 fixes three problems.\n\n## Fixes\n\n") + item + QLatin1Char('\n') + item;
+	const QString heading = QStringLiteral("\n\n## Other changes");
+	const QString body = shown + heading + QStringLiteral("\n\n") + item;
+	// The heading fits within the length budget, the item after it does not.
+	QVERIFY(shown.size() + heading.size() <= 360);
+	QVERIFY(body.size() > 360);
+	const std::optional<QString> notes = notesOfReleaseBody(body);
 	QVERIFY2(notes.has_value(), "the release does not parse");
-	QVERIFY2(notes->endsWith(kTail), "cut notes do not point to the release page");
-	const QString spanned = notes->left(notes->size() - kTail.size());
-	// The code span is not cut.
-	QCOMPARE(spanned, kFiller.left(340));
-	QVERIFY(!spanned.contains('`'));
+	QCOMPARE(*notes, shown + kTail);
 }
 
-// A link is not cut.
-void TestReleaseNotes::keepsLinkWhole() {
-	const QString linkBody = kFiller.left(340) + QStringLiteral(" [link text here](https://example.com/x) ") + kFiller;
-	const std::optional<QString> notes = notesOfReleaseBody(linkBody);
+// A first paragraph longer than the length budget is kept whole, with all its lines.
+void TestReleaseNotes::keepsLongFirstParagraphWhole() {
+	const QString paragraph = kFiller + QLatin1Char('\n') + kFiller;
+	const std::optional<QString> notes = notesOfReleaseBody(paragraph + QStringLiteral("\n\n- An item."));
 	QVERIFY2(notes.has_value(), "the release does not parse");
-	QVERIFY2(notes->endsWith(kTail), "cut notes do not point to the release page");
-	// The link is not cut.
-	QCOMPARE(notes->left(notes->size() - kTail.size()), kFiller.left(340));
+	QCOMPARE(*notes, paragraph + kTail);
+	// Notes of that one paragraph are shown whole, so they do not point to the release page.
+	QCOMPARE(notesOfReleaseBody(paragraph).value_or(QString()), paragraph);
+}
+
+// Blank lines and list items in a fenced block do not end a block, so the cut is before the fence.
+void TestReleaseNotes::keepsFencedBlockWhole() {
+	const QString code = QStringLiteral("- not a list item\n\n").repeated(20);
+	const std::optional<QString> notes = notesOfReleaseBody(QStringLiteral("Run this:\n\n```\n") + code + QStringLiteral("```\n\nDone."));
+	QVERIFY2(notes.has_value(), "the release does not parse");
+	QCOMPARE(*notes, QStringLiteral("Run this:") + kTail);
 }
 
 void TestReleaseNotes::shortNotesDoNotPointToReleasePage() {
