@@ -2,10 +2,12 @@
 #define ROLLING_STOCK_HANDOVER_H
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
 class Route;
+class Section;
 class Train;
 struct SimulationRun;
 
@@ -53,6 +55,14 @@ bool waitsToBeFormed(const SimulationRun& run, const Train& train);
 /// The IDs of the sections of route under a train whose head is at headMetres on the route and that is lengthMetres long, from the
 /// tail to the head.
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
+
+/// The IDs of section and every section of run that conflicts with it: section.IDConnectedBS, any section whose IDConnectedBS
+/// lists section, and the sections connected to those base sections.
+std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const Section& section);
+
+/// Maps an arriving tail to the leaving head through the physical section coordinates of the reversed route copies.
+/// Empty when the leaving route does not cover that position on the same physical section or scene arc.
+std::optional<double> reversedHandoverPosition(const Route& arriving, const Route& leaving, double tailMetres);
 
 /// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits), has reserved it, or stands
 /// on or is committed to the way out of it toward the route of train (RunInfrastructure::singleTrackWayOutTrains), but those that

@@ -381,14 +381,15 @@ public:
 	std::string compositionId; ///< The ID of the scene composition of the service, which a short turn checks.
 	/// Makes the train start at stopIndex: it enters standing just before it (kStopHoldbackM), on the section of that place
 	/// (entrySection), and does not call at the stops before it (runStartStop). With behindMetres above 0 it stands that much
-	/// further back, with a short call there (shortCallStop), as the rear part of a split does; otherwise it has no short call.
+	/// further back, with a short call there (shortCallStop), as the rear part of a split does. A negative offset places the
+	/// stop beyond the node after a reversal; zero uses the node itself.
 	/// It no longer starts behind another part (partAhead).
 	void startAtStop(int stopIndex, double behindMetres = 0.0);
-	/// The stop at which the train calls short of its stop node, or -1: the rear part of a split at its first stop, and the train
-	/// that closes up to another one in a join at its last stop. It stands there with its head shortCallMetres (plus
-	/// kStopHoldbackM) before the node, and the node itself is no stop of the train (isStopArc).
+	/// The stop at which the train calls away from its stop node, or -1: a part of a split, a joining train, or a train formed
+	/// after reversal. Its head stands shortCallMetres (plus kStopHoldbackM) before the node; a negative offset is beyond it.
+	/// The node itself is no stop of the train (isStopArc).
 	int shortCallStop = -1;
-	/// How far in metres before the stop node of shortCallStop the train calls there; 0 without a short call.
+	/// Signed distance in metres before the stop node of shortCallStop where the train calls; 0 without an offset.
 	double shortCallMetres = 0.0;
 	/// The index in SimulationRun::trains of the part of its split that stands directly ahead of this rear part at its first stop,
 	/// or -1. The train does not leave that stop while the part ahead stands in its way (heldBehindPartAhead).
@@ -597,7 +598,8 @@ public:
 	/// Sets the default values. The vectors stay empty until setTrainVectorSizesFromInput.
 	Train();
 	/// Fills stationBlockSection and stationArc: for each stop, the index of the route section and of the arc whose end node is the
-	/// station, or -1. Called after Stations or the route change, so that a step does not search the route for the stations.
+	/// stop's station (or its resolved scene node at a handover stop), or -1. Called after Stations, handover endpoints, or the route
+	/// change, so that a step does not search the route for the stations.
 	void cacheStationPositions();
 	/// True when the end node of arc arc of route section section is a stop of this train (stationBlockSection and stationArc).
 	/// The route is shared by the trains that run on it, so a stop is a property of the train and not of the route. False when

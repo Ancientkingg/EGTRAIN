@@ -1001,10 +1001,11 @@ void TestSceneValidator::splitJoinCompositionsAndOrder() {
 		const auto wrong = validateScene(scene);
 		QVERIFY(hasCodeAndPath(wrong, "scene.connection.composition", join ? "rolling_stock_connections[1].from_service" : "rolling_stock_connections[1].to_service"));
 		scene = splitJoinScene(join);
+		// These routes reverse, so part 1 is the rear part in physical arrival or departure order.
 		if (join) {
-			scene.services[2].stops.back().plannedArrivalSeconds = scene.services[0].stops.back().plannedArrivalSeconds - 1;
+			scene.services[2].stops.back().plannedArrivalSeconds = scene.services[0].stops.back().plannedArrivalSeconds + 1;
 		} else {
-			scene.services[2].stops.front().plannedDepartureSeconds = scene.services[1].stops.front().plannedDepartureSeconds - 1;
+			scene.services[2].stops.front().plannedDepartureSeconds = scene.services[1].stops.front().plannedDepartureSeconds + 1;
 		}
 		const auto diagnostics = validateScene(scene);
 		const char* const code = join ? "scene.connection.join_order" : "scene.connection.split_order";
@@ -1012,8 +1013,65 @@ void TestSceneValidator::splitJoinCompositionsAndOrder() {
 		const auto* orderWarning = findCode(diagnostics, code);
 		if (orderWarning == nullptr)
 			QFAIL("The planned order warning is missing");
-		QCOMPARE(orderWarning->path, std::string("rolling_stock_connections[1].part"));
+		QCOMPARE(orderWarning->path, std::string("rolling_stock_connections[0].part"));
 		QVERIFY(!hasErrors(diagnostics));
+		// With three reversing parts, blaming follows physical order rather than part number order:
+		// part 3 is first, part 2 second, and part 1 is planned ahead of part 2.
+		scene = splitJoinScene(join);
+		scene.trainUnits.push_back(scene.trainUnits[0]);
+		scene.trainUnits.back().id = "unit-3";
+		scene.compositions.push_back({"tail", {"unit-3"}});
+		scene.compositions[scene.compositions.size() - 2].units = {"unit-1", "unit-2", "unit-3"};
+		SceneService third = scene.services[join ? 0 : 1];
+		third.id = "service-4";
+		third.composition = "tail";
+		scene.services.push_back(third);
+		scene.rollingStockConnections.push_back({"part-3", join ? "service-4" : "service-1", join ? "service-2" : "service-4", "station-2"});
+		scene.rollingStockConnections.back().hasPart = true;
+		scene.rollingStockConnections.back().part = 3;
+		if (join) {
+			scene.services[3].stops.back().plannedArrivalSeconds = 190.0;
+			scene.services[2].stops.back().plannedArrivalSeconds = 205.0;
+			scene.services[0].stops.back().plannedArrivalSeconds = 200.0;
+		} else {
+			scene.services[3].stops.front().plannedDepartureSeconds = 790.0;
+			scene.services[2].stops.front().plannedDepartureSeconds = 805.0;
+			scene.services[1].stops.front().plannedDepartureSeconds = 800.0;
+		}
+		const auto threeDiagnostics = validateScene(scene);
+		const auto* threeWarning = findCode(threeDiagnostics, code);
+		if (threeWarning == nullptr)
+			QFAIL("The three-part reversing order warning is missing");
+		QCOMPARE(threeWarning->path, std::string("rolling_stock_connections[0].part"));
+		QVERIFY(!hasErrors(threeDiagnostics));
+		// Same-direction split or join still blames part 2 (connections[1]) when planned ahead of part 1.
+		scene = splitJoinScene(join);
+		scene.nodes.push_back({"node-4", "track-1", 3.0, 0.0});
+		scene.arcs.push_back({"arc-3", "track-1", "node-3", "node-4", 0.0, 0.0, 40.0});
+		scene.blocks.push_back({"block-3", "track-1", 1.0});
+		scene.signallingAreas[0].endKm = 3.0;
+		SceneStation terminus;
+		terminus.id = "station-3";
+		terminus.platforms.push_back({"platform-3", {"node-4"}});
+		scene.stations.push_back(terminus);
+		scene.routes[1].blocks = {"block-2", "block-3"};
+		scene.routes[1].reversed = false;
+		for (SceneService& service : scene.services)
+			if (service.route == "route-2") {
+				service.stops.back().stationId = "station-3";
+				service.stops.back().platformId = "platform-3";
+			}
+		if (join) {
+			scene.services[2].stops.back().plannedArrivalSeconds = scene.services[0].stops.back().plannedArrivalSeconds - 1;
+		} else {
+			scene.services[2].stops.front().plannedDepartureSeconds = scene.services[1].stops.front().plannedDepartureSeconds - 1;
+		}
+		const auto sameDirDiagnostics = validateScene(scene);
+		const auto* sameDirWarning = findCode(sameDirDiagnostics, code);
+		if (sameDirWarning == nullptr)
+			QFAIL("The same-direction planned order warning is missing");
+		QCOMPARE(sameDirWarning->path, std::string("rolling_stock_connections[1].part"));
+		QVERIFY(!hasErrors(sameDirDiagnostics));
 		scene = splitJoinScene(join);
 		scene.rollingStockConnections[1].hasMinTurnaround = true;
 		scene.rollingStockConnections[1].minTurnaroundSeconds = 700;

@@ -96,7 +96,7 @@ void Train::checkEntrance(int i, Section* BS) {
 	// A train that starts at its first stop stands on the sections from its tail (tailSection) to its head. Each of them has to be
 	// free, which its code shows at every level: a section that is failed, or in a single-track stretch that the other direction
 	// holds, counts as occupied for this route.
-	const bool startsAtStop = Start_Node_X > entry.start_node.X;
+	const bool startsAtStop = entrySection > 0 || Start_Node_X > entry.start_node.X;
 	int tailSection = entrySection;
 	while (startsAtStop && tailSection > 0 && BS[tailSection - 1].end_node.X * 1000 > Start_Node_X * 1000 - train_length)
 		--tailSection;
@@ -1107,9 +1107,12 @@ int Train::partInTheWay(int step) const {
 			continue;
 		const double aheadHead = ahead.instant_spatial_position[previous];
 		if (!isMovingBlockLevel(section->SignallingLevel)) {
+			const std::vector<std::string> conflicts = conflictingSectionIds(*run_, *section);
 			const std::vector<std::string> under =
 				routeSectionsUnder(run_->infra.routes[static_cast<std::size_t>(ahead.indexOfRoute)], aheadHead, ahead.train_length);
-			if (std::find(under.begin(), under.end(), section->ID) != under.end())
+			if (std::any_of(under.begin(), under.end(), [&conflicts](const std::string& id) {
+					return std::find(conflicts.begin(), conflicts.end(), id) != conflicts.end();
+				}))
 				return index;
 			continue;
 		}

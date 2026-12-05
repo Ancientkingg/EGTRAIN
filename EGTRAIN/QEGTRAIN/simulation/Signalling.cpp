@@ -487,6 +487,7 @@ void Section::reverseBlockSection(const Section& blockSets, double RouteLength) 
 		arcs_in_signalling_block_section[k].endNode = blockSets.arcs_in_signalling_block_section[j].startNode;
 		arcs_in_signalling_block_section[k].endNode.X = RouteLength - arcs_in_signalling_block_section[k].endNode.X;
 		arcs_in_signalling_block_section[k].ID = blockSets.arcs_in_signalling_block_section[j].ID;
+		arcs_in_signalling_block_section[k].sceneArcId = blockSets.arcs_in_signalling_block_section[j].sceneArcId;
 		arcs_in_signalling_block_section[k].length = blockSets.arcs_in_signalling_block_section[j].length;
 		arcs_in_signalling_block_section[k].curvature = blockSets.arcs_in_signalling_block_section[j].curvature;
 		arcs_in_signalling_block_section[k].speedLimit = blockSets.arcs_in_signalling_block_section[j].speedLimit;

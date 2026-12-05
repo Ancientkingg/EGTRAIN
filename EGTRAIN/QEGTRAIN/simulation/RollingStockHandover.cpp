@@ -11,6 +11,7 @@
 #include <cmath>
 #include <iterator>
 #include <list>
+#include <limits>
 
 namespace {
 // Why the pending handover can no longer be done; empty while it can.
@@ -61,6 +62,77 @@ const std::string& handoverStation(const SimulationRun& run, const RollingStockH
 	return predecessor.Stations[static_cast<std::size_t>(handover.predecessorStops.front())].stationName;
 }
 
+// True when id is in ids.
+bool containsId(const std::vector<std::string>& ids, const std::string& id) {
+	return std::find(ids.begin(), ids.end(), id) != ids.end();
+}
+
+// Appends id to ids when it is not already present.
+void appendUniqueId(std::vector<std::string>& ids, const std::string& id) {
+	if (!containsId(ids, id))
+		ids.push_back(id);
+}
+
+// The IDs of section and every section directly kept occupied with it: its own IDConnectedBS and any base section whose
+// IDConnectedBS lists section.
+std::vector<std::string> occupiedWithSection(const SimulationRun& run, const Section& section) {
+	std::vector<std::string> ids{section.ID};
+	for (int c = 0; c < section.N_ConnectedBS; ++c)
+		appendUniqueId(ids, section.IDConnectedBS[c]);
+	for (int i = 0; i < run.infra.numBlocks; ++i) {
+		const Section& candidate = run.infra.sections[static_cast<std::size_t>(i)];
+		if (std::find(candidate.IDConnectedBS, candidate.IDConnectedBS + candidate.N_ConnectedBS, section.ID)
+			!= candidate.IDConnectedBS + candidate.N_ConnectedBS)
+			appendUniqueId(ids, candidate.ID);
+	}
+	return ids;
+}
+
+// True when section is free of every bystander train, active incident and opposing single-track hold, so that its occupation
+// comes only from the handover's predecessors through a connected section.
+bool connectedSectionHeldOnlyByHandover(SimulationRun& run, const RollingStockHandover& handover, const Train& successor,
+	const Section& section, const std::vector<std::string>& related, int step) {
+	const auto previous = static_cast<std::size_t>(step - 1);
+	const auto member = [&handover](int index) {
+		return std::find(handover.predecessors.begin(), handover.predecessors.end(), index) != handover.predecessors.end()
+			|| std::find(handover.successors.begin(), handover.successors.end(), index) != handover.successors.end();
+	};
+	for (std::size_t index = 0; index < run.trains.size(); ++index) {
+		const Train& other = run.trains[index];
+		if (member(static_cast<int>(index)) || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
+			|| previous >= other.instant_spatial_position.size())
+			continue;
+		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)],
+			other.instant_spatial_position[previous], other.train_length);
+		if (std::any_of(under.begin(), under.end(), [&related](const std::string& id) { return containsId(related, id); }))
+			return false;
+	}
+	for (const MovementAuthority& authority : run.etcsMa)
+		if (authority.type == AuthorityKind::SignalFailure && authority.TrainInfo.NextSectionID == section.ID
+			&& successor.obeysAuthority(authority)
+			&& !singleTrackHeldOnlyByPredecessors(run, successor, authority.TrainInfo.trainDescription, step))
+			return false;
+	for (const SimulationIncident& incident : run.incidents) {
+		if ((incident.type != IncidentType::SignalFailure && incident.type != IncidentType::TrackClosure)
+			|| step < incident.startSeconds)
+			continue;
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		if (hasEnd && step > incident.endSeconds)
+			continue;
+		if (containsId(incident.resolvedSectionIDs, section.ID))
+			return false;
+	}
+	const int direction = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)].reversed_direction ? -1 : 1;
+	for (std::size_t l = 0; l < run.infra.singleTrackHeld.size(); ++l) {
+		if (run.infra.singleTrackHeld[l] == 0 || run.infra.singleTrackHeld[l] == direction)
+			continue;
+		const SingleTrackZone& zone = singleTrackZone(run, l, successor.indexOfRoute);
+		if (containsId(zone.sectionIDs, section.ID) && !singleTrackHeldOnlyByPredecessors(run, successor, l, step))
+			return false;
+	}
+	return true;
+}
+
 // The state of handover as RollingStockHandovers.txt gives it: "done", "pending" or "dissolved: " with the reason.
 std::string stateText(const RollingStockHandover& handover) {
 	switch (handover.state) {
@@ -88,6 +160,61 @@ std::vector<std::string> routeSectionsUnder(const Route& route, double headMetre
 			ids.push_back(section.ID);
 	}
 	return ids;
+}
+
+std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const Section& section) {
+	std::vector<std::string> ids = occupiedWithSection(run, section);
+	for (int i = 0; i < run.infra.numBlocks; ++i) {
+		const Section& candidate = run.infra.sections[static_cast<std::size_t>(i)];
+		if (std::find(candidate.IDConnectedBS, candidate.IDConnectedBS + candidate.N_ConnectedBS, section.ID)
+			== candidate.IDConnectedBS + candidate.N_ConnectedBS)
+			continue;
+		for (int c = 0; c < candidate.N_ConnectedBS; ++c)
+			appendUniqueId(ids, candidate.IDConnectedBS[c]);
+	}
+	return ids;
+}
+
+std::optional<double> reversedHandoverPosition(const Route& arriving, const Route& leaving, double tailMetres) {
+	constexpr double kPositionToleranceM = 1e-6;
+	const auto sharesArc = [](const Section& from, double fromMetres, const Section& to, double toMetres) {
+		const std::size_t fromCount = std::min(static_cast<std::size_t>(from.total_arcs), from.arcs_in_signalling_block_section.size());
+		const std::size_t toCount = std::min(static_cast<std::size_t>(to.total_arcs), to.arcs_in_signalling_block_section.size());
+		for (std::size_t sourceIndex = 0; sourceIndex < fromCount; ++sourceIndex) {
+			const Arc& source = from.arcs_in_signalling_block_section[sourceIndex];
+			if (!source.sceneArcId.empty() && fromMetres >= source.startNode.X * 1000 - kPositionToleranceM
+				&& fromMetres <= source.endNode.X * 1000 + kPositionToleranceM)
+				for (std::size_t targetIndex = 0; targetIndex < toCount; ++targetIndex) {
+					const Arc& target = to.arcs_in_signalling_block_section[targetIndex];
+					if (source.sceneArcId == target.sceneArcId && toMetres >= target.startNode.X * 1000 - kPositionToleranceM
+						&& toMetres <= target.endNode.X * 1000 + kPositionToleranceM)
+						return true;
+				}
+		}
+		return false;
+	};
+	for (int a = 0; a < arriving.N_Block_Sections; ++a) {
+		const Section& from = arriving.sequence_of_block_sections[static_cast<std::size_t>(a)];
+		if (tailMetres < from.start_node.X * 1000 - kPositionToleranceM
+			|| tailMetres > from.end_node.X * 1000 + kPositionToleranceM)
+			continue;
+		const double portion = tailMetres - from.start_node.X * 1000;
+		const double sceneMetres = from.GeoXBegNode + (arriving.reversed_direction ? -portion : portion);
+		for (int l = 0; l < leaving.N_Block_Sections; ++l) {
+			const Section& to = leaving.sequence_of_block_sections[static_cast<std::size_t>(l)];
+			const double low = std::min(to.GeoXBegNode, to.GeoXEndNode);
+			const double high = std::max(to.GeoXBegNode, to.GeoXEndNode);
+			if (sceneMetres < low - kPositionToleranceM || sceneMetres > high + kPositionToleranceM)
+				continue;
+			const double mapped = std::clamp(
+				to.start_node.X * 1000 + (leaving.reversed_direction ? to.GeoXBegNode - sceneMetres : sceneMetres - to.GeoXBegNode),
+				to.start_node.X * 1000, to.end_node.X * 1000);
+			// A switch section can wrap the same physical arc in a different section ID.
+			if (to.ID == from.ID || sharesArc(from, tailMetres, to, mapped))
+				return mapped;
+		}
+	}
+	return std::nullopt;
 }
 
 bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, const std::string& authorityDescription, int step) {
@@ -148,13 +275,72 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 		}
 		if (!handoverDue(run, handover, t))
 			continue;
-		// The successors may enter on the sections under the predecessors, which the step before still occupied.
-		std::vector<std::string> held;
+		const Train& arriving = run.trains[static_cast<std::size_t>(handover.predecessors.front())];
+		const Route& arrivingRoute = run.infra.routes[static_cast<std::size_t>(arriving.indexOfRoute)];
+		const Train& leaving = run.trains[static_cast<std::size_t>(handover.successors.front())];
+		if ((handover.isSplit() || handover.isJoin())
+			&& arrivingRoute.reversed_direction != run.infra.routes[static_cast<std::size_t>(leaving.indexOfRoute)].reversed_direction) {
+			double behind = 0.0;
+			std::vector<double> mappedHeads;
+			mappedHeads.reserve(handover.successors.size());
+			bool startsCovered = true;
+			for (const int indexOfSuccessor : handover.successors) {
+				const Train& successor = run.trains[static_cast<std::size_t>(indexOfSuccessor)];
+				const Route& route = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)];
+				double head = -std::numeric_limits<double>::infinity();
+				for (const int indexOfPredecessor : handover.predecessors) {
+					const Train& predecessor = run.trains[static_cast<std::size_t>(indexOfPredecessor)];
+					const auto mapped = reversedHandoverPosition(run.infra.routes[static_cast<std::size_t>(predecessor.indexOfRoute)], route,
+						predecessor.instant_spatial_position[static_cast<std::size_t>(t - 1)] - predecessor.train_length + behind);
+					if (!mapped) {
+						startsCovered = false;
+						break;
+					}
+					head = std::max(head, *mapped);
+				}
+				if (!startsCovered || head - successor.train_length < route.x_of_start_node * 1000 || head >= route.x_of_end_node * 1000) {
+					startsCovered = false;
+					break;
+				}
+				mappedHeads.push_back(head);
+				behind += successor.train_length;
+			}
+			if (!startsCovered)
+				continue;
+			for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+				Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
+				const int ahead = successor.partAhead;
+				successor.startAtStop(successor.runStartStop, successor.stopNodeMetres(successor.runStartStop) - kStopHoldbackM - mappedHeads[k]);
+				successor.partAhead = ahead;
+				successor.instant_spatial_position[static_cast<std::size_t>(t - 1)] = successor.Start_Node_X * 1000;
+			}
+		}
+		// The successors may enter on the sections under the predecessors, which the step before still occupied, and on any
+		// connected switch section whose occupation comes solely from those predecessors.
+		std::vector<std::string> directHeld;
 		for (const int p : handover.predecessors) {
 			const Train& predecessor = run.trains[static_cast<std::size_t>(p)];
 			const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(predecessor.indexOfRoute)],
 				predecessor.instant_spatial_position[static_cast<std::size_t>(t - 1)], predecessor.train_length);
-			held.insert(held.end(), under.begin(), under.end());
+			for (const std::string& id : under)
+				appendUniqueId(directHeld, id);
+		}
+		std::vector<std::string> held = directHeld;
+		for (const int s : handover.successors) {
+			const Train& successor = run.trains[static_cast<std::size_t>(s)];
+			const Route& route = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)];
+			const double head = successor.Start_Node_X * 1000;
+			for (int h = 0; h < route.N_Block_Sections; ++h) {
+				const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+				if (section.end_node.X * 1000 <= head - successor.train_length || section.start_node.X * 1000 > head
+					|| containsId(held, section.ID))
+					continue;
+				const std::vector<std::string> related = conflictingSectionIds(run, section);
+				const bool connectedToPredecessor = std::any_of(related.begin(), related.end(),
+					[&directHeld](const std::string& id) { return containsId(directHeld, id); });
+				if (connectedToPredecessor && connectedSectionHeldOnlyByHandover(run, handover, successor, section, related, t))
+					held.push_back(section.ID);
+			}
 		}
 		// The successors enter now, however late their own entry, and stand at their first stop until they may leave there. Either all
 		// of them enter or none does: those that entered are rolled back when another one cannot.
@@ -180,14 +366,21 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 			run.blocksOccupied = occupiedBefore;
 			continue;
 		}
-		// The predecessors leave keeping the sections that a successor stands on, which it occupies at the end of this step.
+		// The predecessors leave keeping the sections that a successor stands on and their connected sections, which the
+		// successor keeps occupied at the end of this step.
 		std::vector<std::string> kept;
 		double arrival = 0.0;
 		for (const int s : handover.successors) {
 			const Train& successor = run.trains[static_cast<std::size_t>(s)];
-			const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)],
-				successor.Start_Node_X * 1000, successor.train_length);
-			kept.insert(kept.end(), under.begin(), under.end());
+			const Route& route = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)];
+			const double head = successor.Start_Node_X * 1000;
+			for (int h = 0; h < route.N_Block_Sections; ++h) {
+				const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+				if (section.end_node.X * 1000 <= head - successor.train_length || section.start_node.X * 1000 > head)
+					continue;
+				for (const std::string& id : occupiedWithSection(run, section))
+					appendUniqueId(kept, id);
+			}
 		}
 		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
 			Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
