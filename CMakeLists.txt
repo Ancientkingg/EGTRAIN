@@ -159,6 +159,7 @@ endfunction()
 # Each source below is compiled once. The libraries are static, so a target that links one gets
 # only the objects it references.
 add_library(egtrain_util STATIC
+    ${SRC_DIR}/util/BlockingTimeCore.cpp
     ${SRC_DIR}/util/CsvWriter.cpp
     ${SRC_DIR}/util/Log.cpp
     ${SRC_DIR}/util/PlaybackProfiler.cpp
@@ -196,14 +197,6 @@ target_link_libraries(egtrain_scene
     PUBLIC nlohmann_json::nlohmann_json egtrain_miniz
     PRIVATE egtrain_util egtrain_pugixml)
 
-# No Qt: the blocking-time resource matcher and the pair headway of the capacity analysis. The diagrams and the macroscopic
-# model of a run (egtrain_sim) share them.
-add_library(egtrain_blockingtime STATIC
-    ${SRC_DIR}/diagrams/BlockingTimeDiagram.cpp
-    ${SRC_DIR}/diagrams/CapacityAnalysis.cpp)
-target_link_libraries(egtrain_blockingtime
-    PRIVATE egtrain_scene egtrain_util)
-
 # RollingStockTrajectory.cpp follows RollingStock.cpp instead of its alphabetical place. In that place the
 # unchanged braking functions were linked at other alignments and Copenhagen ran about 3.6 percent slower.
 # OperationsBuilder.cpp likewise stays right behind RollingStock.cpp, where its code used to be: at the end of the
@@ -237,7 +230,7 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/MacroscopicModel.cpp
     ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp)
 target_link_libraries(egtrain_sim
-    PUBLIC egtrain_blockingtime egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
+    PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
 # No Qt: the frames of the live contract, built from a GuiSimulationSnapshot, the checks on the requests of its clients,
 # and the server that publishes the frames and takes the requests.
@@ -246,7 +239,7 @@ target_link_libraries(egtrain_live
     PUBLIC nlohmann_json::nlohmann_json
     PRIVATE egtrain_util cppzmq Threads::Threads)
 
-foreach(egtrain_lib egtrain_util egtrain_scene egtrain_blockingtime egtrain_sim egtrain_live)
+foreach(egtrain_lib egtrain_util egtrain_scene egtrain_sim egtrain_live)
     target_include_directories(${egtrain_lib} PUBLIC ${SRC_DIR})
     set_target_properties(${egtrain_lib} PROPERTIES
         AUTOMOC OFF AUTOUIC OFF AUTORCC OFF POSITION_INDEPENDENT_CODE ON)
@@ -430,8 +423,10 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/AreaCapacity.cpp
     ${SRC_DIR}/diagrams/AreaCapacityWindow.cpp
     ${SRC_DIR}/diagrams/BlockingTimeData.cpp
+    ${SRC_DIR}/diagrams/BlockingTimeDiagram.cpp
     ${SRC_DIR}/diagrams/BlockingTimeScope.cpp
     ${SRC_DIR}/diagrams/BlockSectionOverlay.cpp
+    ${SRC_DIR}/diagrams/CapacityAnalysis.cpp
     ${SRC_DIR}/diagrams/CapacityScope.cpp
     ${SRC_DIR}/diagrams/CapacityWindow.cpp
     ${SRC_DIR}/diagrams/ChartTicks.cpp
@@ -473,7 +468,7 @@ endforeach()
 
 # Warning flags per target. Strict targets build without a warning, so a new warning is an error
 # when EGTRAIN_WARNINGS_AS_ERRORS is ON.
-foreach(egtrain_lib egtrain_util egtrain_scene egtrain_blockingtime egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_diagrams
+foreach(egtrain_lib egtrain_util egtrain_scene egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_diagrams
         egtrain_graphics egtrain_widgets egtrain_editors ${EGTRAIN_TELEMETRY_LIBS})
     egtrain_target_warnings(${egtrain_lib} STRICT)
 endforeach()

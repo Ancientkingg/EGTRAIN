@@ -1,7 +1,7 @@
 #ifndef MACROSCOPICMODEL_H
 #define MACROSCOPICMODEL_H
 
-#include "diagrams/BlockingTimeDiagram.h"
+#include "util/BlockingTimeCore.h"
 
 #include <cstddef>
 #include <optional>
@@ -112,8 +112,8 @@ struct MacroscopicModel {
 /// of `areas`, every ordered pair of trains that called there and occupy its area has a headway on each side of the
 /// station, where the side before is the one at lower scene positions: between the arrivals of trains in the forward
 /// direction and the departures of trains in the reverse direction before the station, and the other way round after
-/// it. The headway is capacityPairHeadway of the occupations of the two trains on that side, with the times of the two
-/// events as references. Only the first timetable point of a train at a station counts.
+/// it. The headway is blockingTimePairHeadway of the occupations of the two trains on that side, with the times of the
+/// two events as references. Only the first timetable point of a train at a station counts.
 MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains,
 	const std::vector<MacroscopicStationArea>& areas);
 

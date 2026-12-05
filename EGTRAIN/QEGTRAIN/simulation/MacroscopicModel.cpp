@@ -1,7 +1,5 @@
 #include "simulation/MacroscopicModel.h"
 
-#include "diagrams/CapacityAnalysis.h"
-
 #include <algorithm>
 #include <cmath>
 #include <limits>
@@ -40,8 +38,15 @@ struct CallingTrain {
 	std::size_t train = 0;									///< index of the train
 	StationEvents events;									///< its events at the station
 	double entry = std::numeric_limits<double>::infinity(); ///< its first start of occupation in the area
-	std::vector<BlockingTimeDiagramInput> before;			///< occupations that reach below the timetable point
-	std::vector<BlockingTimeDiagramInput> after;			///< occupations that reach above it
+	std::vector<PreparedBlockingTime> before;				///< occupations that reach below the timetable point
+	std::vector<PreparedBlockingTime> after;				///< occupations that reach above it
+};
+
+/// A validated, interned occupation with its geographic extent in scene metres.
+struct PreparedOccupation {
+	PreparedBlockingTime times; ///< Validated and resource-interned blocking time
+	double lowM = 0.0;			///< Lower scene position in metres
+	double highM = 0.0;			///< Upper scene position in metres
 };
 
 /// Adds the events of each train to the model and returns, for each train, its events at the first timetable point of
@@ -124,6 +129,7 @@ bool inArea(double low, double high, const std::pair<double, double>& extent) {
 
 /// The trains that called at the station of the area and occupied the area, in the order in which they entered it.
 std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, const std::vector<MacroscopicTrain>& trains,
+	const std::vector<std::vector<PreparedOccupation>>& preparedOccupations,
 	const std::vector<std::map<std::string, StationEvents>>& stationEvents) {
 	std::vector<CallingTrain> calling;
 	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
@@ -138,15 +144,13 @@ std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, cons
 		CallingTrain entry;
 		entry.train = trainIndex;
 		entry.events = events->second;
-		for (const MacroscopicOccupation& occupation : train.occupations) {
-			const double low = std::min(occupation.geoStartM, occupation.geoEndM);
-			const double high = std::max(occupation.geoStartM, occupation.geoEndM);
-			if (!validBlockingTimeDiagramInput(occupation.times) || !inArea(low, high, *extent))
+		for (const PreparedOccupation& occupation : preparedOccupations[trainIndex]) {
+			if (!inArea(occupation.lowM, occupation.highM, *extent))
 				continue;
 			entry.entry = std::min(entry.entry, occupation.times.startOccTime);
-			if (low < point - kPositionToleranceM)
+			if (occupation.lowM < point - kPositionToleranceM)
 				entry.before.push_back(occupation.times);
-			if (high > point + kPositionToleranceM)
+			if (occupation.highM > point + kPositionToleranceM)
 				entry.after.push_back(occupation.times);
 		}
 		if (std::isfinite(entry.entry))
@@ -173,12 +177,12 @@ void addStationHeadways(const std::vector<CallingTrain>& calling, const std::vec
 				const int secondEvent = eventOf(second);
 				if (firstEvent == 0 || secondEvent == 0)
 					continue;
-				const CapacityPairHeadway headway = capacityPairHeadway(afterStation ? first.after : first.before,
+				const BlockingTimePairHeadway headway = blockingTimePairHeadway(afterStation ? first.after : first.before,
 					afterStation ? second.after : second.before, model.events[firstEvent - 1].time,
 					model.events[secondEvent - 1].time);
 				if (headway.hasSharedConstraint)
 					model.processes.push_back({firstEvent, secondEvent, MacroscopicProcessType::Infra, headway.minimumHeadway,
-						std::nullopt, headway.leaderCriticalOccupation});
+						std::nullopt, headway.criticalOccupation.value_or(-1.0)});
 			}
 		}
 	}
@@ -237,9 +241,22 @@ MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& tr
 	MacroscopicModel model;
 	const std::vector<std::map<std::string, StationEvents>> stationEvents = addEvents(trains, model);
 	addTrainProcesses(model);
+	BlockingTimeResourceInterner interner;
+	std::vector<std::vector<PreparedOccupation>> preparedOccupations(trains.size());
+	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
+		const auto& source = trains[trainIndex].occupations;
+		preparedOccupations[trainIndex].reserve(source.size());
+		for (std::size_t index = 0; index < source.size(); ++index) {
+			if (!validBlockingTimeDiagramInput(source[index].times))
+				continue;
+			preparedOccupations[trainIndex].push_back({interner.prepareValidated(source[index].times, index),
+				std::min(source[index].geoStartM, source[index].geoEndM),
+				std::max(source[index].geoStartM, source[index].geoEndM)});
+		}
+	}
 	const std::size_t firstInfra = model.processes.size();
 	for (const MacroscopicStationArea& area : areas)
-		addStationHeadways(callingTrains(area, trains, stationEvents), trains, model);
+		addStationHeadways(callingTrains(area, trains, preparedOccupations, stationEvents), trains, model);
 	addMaximumDurations(model, firstInfra);
 	return model;
 }

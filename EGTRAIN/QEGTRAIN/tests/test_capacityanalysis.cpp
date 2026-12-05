@@ -87,6 +87,8 @@ private slots:
 	void ordersTrainsByTheirSharedBlocks();
 	void startsUnsharedTrainWithFirst();
 	void compressesTrainsWithDifferentEntries();
+	/// Interned evidence-free and governing-pair headway cores match capacityPairHeadway on plain, composite, invalid and tied inputs.
+	void preparedPairHeadwayMatchesCapacityPairHeadway();
 };
 
 void TestCapacityAnalysis::measuresHeadwayOfPair() {
@@ -371,6 +373,52 @@ void TestCapacityAnalysis::compressesTrainsWithDifferentEntries() {
 	QCOMPARE_EQ(withW.compression[2].compressedReference, 0.0);
 	QVERIFY(withW.compression[2].governingPredecessors.empty());
 	QCOMPARE_EQ(withW.cycleTime, 220.0);
+}
+
+void TestCapacityAnalysis::preparedPairHeadwayMatchesCapacityPairHeadway() {
+	BlockingTimeDiagramInput incomplete = occupation("@2-B0@-1.0/@3-B1@-2.0", 0.0, 999.0);
+	incomplete.isComplete = false;
+	const std::vector<BlockingTimeDiagramInput> leaderOccupations = {
+		incomplete,
+		occupation("@2-B0@-1.0/@3-B1@-2.0", 10.0, 40.0),
+		occupation("5-B0", 30.0, 70.0),
+	};
+	const std::vector<BlockingTimeDiagramInput> followerOccupations = {
+		occupation("2-B0", 15.0, 35.0),
+		occupation("5-B0", 45.0, 80.0),
+		occupation("None", 0.0, 10.0),
+	};
+	BlockingTimeResourceInterner interner;
+	const std::vector<PreparedBlockingTime> preparedLeader = interner.prepare(leaderOccupations);
+	const std::vector<PreparedBlockingTime> preparedFollower = interner.prepare(followerOccupations);
+	QCOMPARE(preparedLeader.size(), std::size_t(2));
+	QCOMPARE(preparedFollower.size(), std::size_t(2));
+
+	const CapacityPairHeadway full = capacityPairHeadway(leaderOccupations, followerOccupations, 5.0, 10.0);
+	const BlockingTimePairHeadway fast = blockingTimePairHeadway(preparedLeader, preparedFollower, 5.0, 10.0);
+	std::vector<BlockingTimeGoverningPair> governing;
+	const BlockingTimePairHeadway detailed = blockingTimePairHeadway(preparedLeader, preparedFollower, 5.0, 10.0, governing);
+
+	QVERIFY(full.hasSharedConstraint);
+	QVERIFY(fast.hasSharedConstraint);
+	QVERIFY(detailed.hasSharedConstraint);
+	QCOMPARE_EQ(fast.minimumHeadway, full.minimumHeadway);
+	QCOMPARE_EQ(detailed.minimumHeadway, full.minimumHeadway);
+	QVERIFY(fast.criticalOccupation.has_value());
+	QVERIFY(detailed.criticalOccupation.has_value());
+	// Both pairs tie at candidate headway (40 - 5) - (15 - 10) = 30 and (70 - 5) - (45 - 10) = 30; the first leader occupation wins.
+	QCOMPARE_EQ(*fast.criticalOccupation, 30.0);
+	QCOMPARE_EQ(*detailed.criticalOccupation, full.leaderCriticalOccupation);
+	QCOMPARE(governing.size(), full.governingEvidence.size());
+	QCOMPARE(governing.size(), std::size_t(2));
+	QCOMPARE(leaderOccupations[governing[0].leaderSourceIndex].blockId, full.governingEvidence[0].leaderBlockId);
+	QCOMPARE(followerOccupations[governing[1].followerSourceIndex].blockId, full.governingEvidence[1].followerBlockId);
+
+	const BlockingTimePairHeadway disjoint = blockingTimePairHeadway(
+		interner.prepare({occupation("X", 0.0, 10.0)}),
+		interner.prepare({occupation("Y", 0.0, 10.0)}), 0.0, 0.0);
+	QVERIFY(!disjoint.hasSharedConstraint);
+	QVERIFY(!disjoint.criticalOccupation.has_value());
 }
 
 QTEST_APPLESS_MAIN(TestCapacityAnalysis)
