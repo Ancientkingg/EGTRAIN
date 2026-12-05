@@ -801,13 +801,13 @@ int boardPassengers(PassengerFlow& flow, SimulationRun& run, Train& T, const Sta
 }
 
 // Changing the dwell time of the train at the station based on the number of alighted and boarded passengers
-void applyPassengerDependentDwellTime(Train& T, int N_BoardedPax, int N_AlightPax, double CurrentPlatformOccupationRate) {
+void applyPassengerDependentDwellTime(const SimulationRun& run, Train& T, int N_BoardedPax, int N_AlightPax, double CurrentPlatformOccupationRate) {
 	for (int s = 0; s < T.numStations; s++) {
 		// Change the Stopping Time of the train at the platform as it arrives based on the Gibson dwell time function
 		// The stopTime is changed only when the train first approaches the station (i.e. when StepStopped is = 1) and not later than that
 		// This means that the stopping time is not changes if an additional passenger arrives last minute as it is assumed that the platform will be less crowded and the passenger can enter with no additional dwell time required with respect to that necessary to alight / board all passengers when the train approached the platform
 		if ((T.Stations[s].stationName == T.CurrentServiceStop) && (T.Stations[s].StepStopped == 1)) {
-			const double passengerDependentDwellTime = T.computePaxDependentDwellTimeAtStations(N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate, T.run_->settings.passengerDwellCoefficients);
+			const double passengerDependentDwellTime = T.computePaxDependentDwellTimeAtStations(N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate, run.settings.passengerDwellCoefficients);
 			// Change the Stop Time of the train at the stopping station only if the Passenger dependent dwell time is larger than the pre-set minimum dwell time at that station / stop
 			// In case the passenger dependent well time is lower than the pre-set minimum dwell time, then the minimum dwell time is considered.
 			if (passengerDependentDwellTime > T.Stations[s].StopTime) {
@@ -960,7 +960,7 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 		counts->loadAfter = T.Current_OnBoard_Passengers;
 	}
 	if (!run.settings.dwellControl)
-		applyPassengerDependentDwellTime(T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
+		applyPassengerDependentDwellTime(run, T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
 }
 
 // The flow of the run, built again when it does not describe the passengers of the run or the time went back.
