@@ -551,8 +551,9 @@ scene without passengers as well. Otherwise, for boarding count `B_ij` and
 alighting count `A_ij` at door j of car i, the model computes:
 
 ```text
+A_speedup = min(A_ij, 1 / beta6) when beta6 > 0, otherwise A_ij
 door_ij = B_ij * (beta2 + beta3 * delta1 + beta4 * delta2(i))
-        + A_ij * (beta5 * exp(-beta6 * A_ij) + beta7 * delta3(i))
+        + A_ij * (beta5 * exp(-beta6 * A_speedup) + beta7 * delta3(i))
 dwell = beta0 + beta1 * delta1 + max_ij(door_ij)
 ```
 
@@ -564,16 +565,19 @@ platform capacity exceeds `passenger_platform_crowding_threshold` (0.65).
 `passenger_car_boarding_threshold` (15). `delta3(i)` is 1 when on-board
 occupancy exceeds `passenger_onboard_crowding_threshold` (0.7); the simulator
 uses the train's aggregate occupancy for its cars. The crowding terms apply
-per passenger, and the exponential uses that door's own alighting count.
+per passenger, and the exponential uses that door's own alighting count,
+capped at `1 / beta6` when `beta6 > 0` so that the per-passenger time stays at
+least `beta5 / e`.
 
 The default coefficients beta0 to beta7 are
 `[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]`, a calibration on
 the Santiago de Chile metro. The model follows Gibson, Baeza and Willumsen (1989), "Bus-stops,
 congestion and congested bus-stops", *Traffic Engineering and Control* 30(6),
 as used by Fernandez, Burgos and Cortes (2007)
-([`Train::computePaxDependentDwellTimeAtStations`]). With these values, the
-uncrowded alighting time of a door is largest at about 12 passengers and falls
-beyond that count, as in the source model. At a station with
+([`Train::computePaxDependentDwellTimeAtStations`]). With positive `beta6`,
+capping the speed-up at `1 / beta6` keeps the alighting time growing beyond
+about 11.6 passengers per door (each extra passenger adds `beta5 / e`, about
+0.740 s) instead of falling as in the uncapped source model. At a station with
 `minimum_dwell_seconds` the planned dwell of a call is the longer of
 `dwell_seconds` and that minimum ([`stations.json`](#stationsjson)). The
 guide page [The dwell model](dwell-model.md) works through an example.

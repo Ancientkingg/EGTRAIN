@@ -202,10 +202,12 @@ private slots:
 	void stationPositionsCacheMatchesComputation();
 	void fractionalWagonCount_data();
 	void fractionalWagonCount();
-	/// Hand-computed alighting times at each door, including the falling part of the curve.
+	/// Hand-computed alighting times below, at and above the speed-up limit, and with nonpositive beta6.
 	void alightingDoorFormula_data();
 	/// Checks the alighting formula with and without on-board crowding.
 	void alightingDoorFormula();
+	/// More alighting passengers never shorten the dwell, including above the speed-up limit.
+	void alightingDwellIsMonotonic();
 	/// Boarding crowding costs apply to every passenger, with strict threshold boundaries.
 	void boardingCrowdingAndCapacity_data();
 	/// Checks the dwell and boarding capacity using the same passenger cost.
@@ -214,7 +216,7 @@ private slots:
 	void unevenCarsPreserveRandomDraws();
 	/// Capacity reserves fixed and alighting time, including the predicted on-board crowding.
 	void boardingCapacityIncludesAlighting();
-	/// The largest combined door time decides the dwell, including when fewer alight at that door.
+	/// The largest combined door time decides the dwell after the alighting speed-up reaches its limit.
 	void busiestDoorDecides();
 	/// Dwell control shortens a late train's dwell to max(min, scheduled), leaves excess passengers behind and records the measure,
 	/// but not for lateness that its own holds at earlier stops caused.
@@ -389,23 +391,31 @@ void TestStopDwell::fractionalWagonCount() {
 
 void TestStopDwell::alightingDoorFormula_data() {
 	QTest::addColumn<int>("alightingPerDoor");
+	QTest::addColumn<double>("beta6");
 	QTest::addColumn<double>("doorSeconds");
-	// A * 2.012 * exp(-0.086 * A), evaluated independently of the implementation.
-	QTest::newRow("1") << 1 << 1.846199593214944;
-	QTest::newRow("25") << 25 << 5.859153136006897;
-	QTest::newRow("75") << 75 << 0.238500795262295;
-	QTest::newRow("150") << 150 << 0.000753911588347;
+	// Below the peak: A * 2.012 * exp(-beta6 * A); from the peak onward: A * 2.012 / e.
+	QTest::newRow("default-1") << 1 << 0.086 << 1.846199593214944;
+	QTest::newRow("below-peak") << 5 << 0.1 << 6.101698436709093;
+	QTest::newRow("at-peak") << 10 << 0.1 << 7.4017343563694205;
+	QTest::newRow("above-peak") << 20 << 0.1 << 14.803468712738841;
+	QTest::newRow("default-25") << 25 << 0.086 << 18.50433589092355;
+	QTest::newRow("default-75") << 75 << 0.086 << 55.51300767277065;
+	QTest::newRow("default-150") << 150 << 0.086 << 111.0260153455413;
+	QTest::newRow("zero-beta6") << 20 << 0.0 << 40.24;
+	QTest::newRow("negative-beta6") << 20 << -0.1 << 297.3356174209694;
 }
 
 void TestStopDwell::alightingDoorFormula() {
 	QFETCH(int, alightingPerDoor);
+	QFETCH(double, beta6);
 	QFETCH(double, doorSeconds);
 	const NumberGenerator savedDraws = defaultRun().numberGenerator;
 	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
 	Train formula = nativeTrain();
 	formula.number_of_wagons = 0;
 	formula.MAX_OnBoard_Passengers = 1000;
-	const auto& beta = kDefaultPassengerDwellCoefficients;
+	auto beta = kDefaultPassengerDwellCoefficients;
+	beta[6] = beta6;
 	for (const int onboard : {700, 701}) {
 		formula.Current_OnBoard_Passengers = onboard;
 		// Seed 56 gives equal alighting counts at both doors after the boarding draw, even at 150 per door.
@@ -414,6 +424,22 @@ void TestStopDwell::alightingDoorFormula() {
 			0, 2 * alightingPerDoor, 0.0, beta);
 		const double crowding = onboard > 700 ? alightingPerDoor * 0.562 : 0.0;
 		QVERIFY2(near(dwell, 5.631 + doorSeconds + crowding), "beta7 is per alighting passenger and outside the exponential");
+	}
+}
+
+void TestStopDwell::alightingDwellIsMonotonic() {
+	const NumberGenerator savedDraws = defaultRun().numberGenerator;
+	const auto restoreDraws = qScopeGuard([savedDraws] { defaultRun().numberGenerator = savedDraws; });
+	Train formula = nativeTrain();
+	formula.number_of_wagons = 0;
+	formula.Current_OnBoard_Passengers = 0;
+	double previous = formula.computePaxDependentDwellTimeAtStations(0, 0, 0.0, kDefaultPassengerDwellCoefficients);
+	QCOMPARE_EQ(previous, 0.0);
+	for (int perDoor = 1; perDoor <= 150; ++perDoor) {
+		defaultRun().numberGenerator = NumberGenerator(56);
+		const double dwell = formula.computePaxDependentDwellTimeAtStations(0, 2 * perDoor, 0.0, kDefaultPassengerDwellCoefficients);
+		QCOMPARE_GT(dwell, previous);
+		previous = dwell;
 	}
 }
 
@@ -484,18 +510,18 @@ void TestStopDwell::boardingCapacityIncludesAlighting() {
 	const auto& beta = kDefaultPassengerDwellCoefficients;
 	defaultRun().numberGenerator = NumberGenerator(56);
 	int places = -1;
-	// Both doors alight 10; the 20 ready boarders lift the occupancy above 0.7 before boarding is committed.
-	const double window = 5.631 + 8.514021096233108 + 10 * 0.562 + 4.5 * 0.831;
+	// Both doors alight 25 at 2.012 / e seconds each; ready boarders lift the occupancy above 0.7.
+	const double window = 5.631 + 18.50433589092355 + 25 * 0.562 + 4.5 * 0.831;
 	formula.computePaxDependentDwellTimeAtStations(
-		20, 20, 0.0, beta, window, &places);
+		20, 50, 0.0, beta, window, &places);
 	QCOMPARE(places, 8);
 	// Without a boarding time every ready passenger fits once the window covers the fixed and alighting times.
 	constexpr std::array<double, kPassengerDwellCoefficientCount> freeBoarding{5.631, 0, 0, 0, 0, 2.012, 0.086, 0.562};
 	defaultRun().numberGenerator = NumberGenerator(56);
-	formula.computePaxDependentDwellTimeAtStations(20, 20, 0.0, freeBoarding, 1.0, &places);
+	formula.computePaxDependentDwellTimeAtStations(20, 50, 0.0, freeBoarding, 1.0, &places);
 	QCOMPARE(places, 0);
 	defaultRun().numberGenerator = NumberGenerator(56);
-	formula.computePaxDependentDwellTimeAtStations(20, 20, 0.0, freeBoarding, window, &places);
+	formula.computePaxDependentDwellTimeAtStations(20, 50, 0.0, freeBoarding, window, &places);
 	QCOMPARE(places, 20);
 }
 
@@ -506,16 +532,16 @@ void TestStopDwell::busiestDoorDecides() {
 	formula.number_of_wagons = 0;
 	formula.Current_OnBoard_Passengers = 0;
 	const auto& beta = kDefaultPassengerDwellCoefficients;
-	// Seed 123456789 gives alighting counts 12/20. The door with 12 takes longer than the door with 20.
+	// Seed 123456789 gives alighting counts 12/20. Both exceed the speed-up limit; the door with 20 takes longer.
 	defaultRun().numberGenerator = NumberGenerator(123456789);
 	QVERIFY(near(formula.computePaxDependentDwellTimeAtStations(
 					 0, 32, 0.0, beta),
-		14.233354131534618));
-	// With boarding counts 13/27, the second door decides: 5.631 + 27 * 0.831 + 20 * 2.012 * exp(-0.086 * 20).
+		20.43446871273884));
+	// With boarding counts 13/27, the second door decides: 5.631 + 27 * 0.831 + 20 * 2.012 / e.
 	defaultRun().numberGenerator = NumberGenerator(123456789);
 	QVERIFY(near(formula.computePaxDependentDwellTimeAtStations(
 					 40, 32, 0.0, beta),
-		35.27362179195849));
+		42.87146871273884));
 }
 
 void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {

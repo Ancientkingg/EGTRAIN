@@ -686,8 +686,8 @@ public:
 
 	/// Passenger-dependent dwell time (s) of Gibson et al. (1989) as used by Fernandez et al. (2007), with the coefficients beta0 to
 	/// beta7 in beta and passengers spread over the doors at random: beta0 + beta1 * delta1 plus the longest door time
-	/// B * (beta2 + beta3 * delta1 + beta4 * delta2) + A * (beta5 * exp(-beta6 * A) + beta7 * delta3), for B boarding and A alighting
-	/// at the door; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
+	/// B * (beta2 + beta3 * delta1 + beta4 * delta2) + A * (beta5 * exp(-beta6 * As) + beta7 * delta3), for B boarding and A alighting
+	/// at the door, where As = min(A, 1 / beta6) for beta6 > 0 and As = A otherwise; 0 when nobody boards or alights. The three crowding thresholds are those of run_->settings
 	/// (passengerPlatformCrowdingThreshold, passengerOnboardCrowdingThreshold and passengerCarBoardingThreshold).
 	/// Before boarding, pass places to count how many of the N_BoardPax passengers fit within boardingWindow seconds; the on-board
 	/// load then counts them as on board already, as it does after boarding when places is null.
