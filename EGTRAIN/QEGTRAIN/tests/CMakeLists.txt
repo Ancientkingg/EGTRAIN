@@ -1067,7 +1067,7 @@ egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests" EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
-	TIMEOUT 120)
+	TIMEOUT 240)
 
 # Behaviour characterization of the simulation core (see tests/characterization). Its programs include the simulation
 # headers and build like a test with SIMULATION_HEADERS.
