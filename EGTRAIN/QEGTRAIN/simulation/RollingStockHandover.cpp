@@ -176,7 +176,7 @@ std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const S
 }
 
 std::optional<double> reversedHandoverPosition(const Route& arriving, const Route& leaving, double tailMetres) {
-	constexpr double kPositionToleranceM = 1e-6;
+	static constexpr double kPositionToleranceM = 1e-6;
 	const auto sharesArc = [](const Section& from, double fromMetres, const Section& to, double toMetres) {
 		const std::size_t fromCount = std::min(static_cast<std::size_t>(from.total_arcs), from.arcs_in_signalling_block_section.size());
 		const std::size_t toCount = std::min(static_cast<std::size_t>(to.total_arcs), to.arcs_in_signalling_block_section.size());
