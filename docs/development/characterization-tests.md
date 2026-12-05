@@ -645,3 +645,28 @@ grep -rn "known-wrong: #" EGTRAIN/QEGTRAIN/tests/characterization/expected
 
 No case carries a marker. The table is empty, every golden header says
 `# known-wrong: none`, the grep lists nothing and the checks apply to every case.
+
+## Split and join reversal regressions
+
+`test_splitjoin` also runs a split and a join at a stub terminus at fixed-block
+level 0 and moving-block level 4. The fixture ends 20 m beyond B, with the
+leaving routes returning to A. Three distinct unit lengths and an asymmetric
+two-unit part check composition order across reversal. The tests check physical
+arrival-tail to departure-head mapping, split departure order and the rear-part
+gate, the 2 m join gap, and departure after all parts are ready.
+They use the same per-step overlap, section-sharing and moving-block invariants
+as the same-direction tests. Mixed arrival and mixed departure directions
+remain errors. Existing characterization expected files stay unchanged.
+
+A builder regression also accepts a reversing departure whose shared physical
+arcs belong to a compound switch section, and rejects one whose route changes
+under the standing body. A coordinate regression covers kilometre-reference
+jumps, both mapping directions, and missing or cut-away physical positions.
+
+The reversing split also runs in the other arrival direction with two stop
+nodes on the same platform. It checks that the stop cache retains the resolved
+node and that physical body positions survive the handover at levels 0 and 4.
+Two further switch-section regressions check that a bystander train on the
+other branch of a compound switch section delays handover until clear, and that
+a reversing split whose parts leave on different routes sharing a switch still
+holds the diverging rear part until the front part clears the shared block.

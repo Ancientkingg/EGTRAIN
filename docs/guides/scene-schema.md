@@ -600,7 +600,7 @@ key out. Each connection has:
 - `to_service`: required id of the service that the train continues as.
 - `station`: required id of the station where the train turns: the last stop of
   `from_service` and the first stop of `to_service`.
-- `part`: optional integer, counted from 1 at the front. It orders the leaving services of a split or the arriving services of a join. Ordinary 1x1 connections omit it.
+- `part`: optional integer, counted from 1 at the front. In a split it places `to_service` in the arriving train, counted in the arrival direction; in a join it places `from_service` in the leaving train, counted in the departure direction. Ordinary 1x1 connections omit it.
 - `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
   from the arrival of the train to its departure as `to_service`. Without it
   `simulation_settings.default_turnaround_seconds`, `default_split_seconds` or `default_join_seconds` applies according to the component kind. One split or join uses the longest resolved time of its connections.
@@ -619,11 +619,11 @@ key out. Each connection has:
 }
 ```
 
-A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, read in the whole train's direction, must concatenate to the whole train, including repeated identical units. A part running in the opposite direction has its unit order reversed for this check. A many-to-many group is invalid. Every arriving train must run in one direction and every leaving train in one direction. The arrival and departure directions may be opposite, as at a stub terminus.
 
-At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than `end_of_authority_margin_m` ahead.
+At a split the parts stand where the arriving train stood. In the same direction, part 1 leads and each further part stands right behind the part ahead. After reversal, the last part leads with its head at the arriving tail; the other parts follow in reverse part order, without added gaps. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than `end_of_authority_margin_m` ahead.
 
-At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed and leaves the join time after the latest arrival at the earliest. In the same direction its head is where the head of the first train stood. After reversal its head is where the rearmost arriving tail stood, so the train that arrived last leads on departure. The coupling gaps are removed from the joined length. All passengers alight at the station of a split or join.
 
 A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
 
@@ -650,15 +650,15 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.connection.successor` | error | a train continues as more than one train without explicit parts |
 | `scene.connection.part` | error | missing, nonpositive, repeated or nonconsecutive parts, or a part on a turnaround |
 | `scene.connection.shape` | error | one component has several arriving and several leaving trains |
-| `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
-| `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
+| `scene.connection.join_order` | warning | a part behind another in physical arrival order is planned to arrive before the part ahead of it |
+| `scene.connection.split_order` | warning | a part behind another in physical departure order is planned to leave before the part ahead of it |
 | `scene.connection.standby` | error | `from_service` or `to_service` is a standby service |
 | `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
 | `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
-| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a rear part of a split or of a joined train does not reach far enough back for it to stand there |
-| `scene.native.connection.direction` | error when a run starts | the trains of a split or join do not all run in the same direction |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a split part or of a joined train does not cover its complete standing position, including the same physical track after reversal |
+| `scene.native.connection.direction` | error when a run starts | a split or join has mixed arrival directions or mixed departure directions; reversal between two uniform directions is allowed |
 | `scene.native.connection.join_track` | error when a run starts | an arriving train of a join does not run over the same track as the others over the length of the joined train before the station, or its route does not reach that far back |
 | `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
 
