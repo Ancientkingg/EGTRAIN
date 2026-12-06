@@ -5,7 +5,8 @@ usage: headless_scene_smoke.py APP SCENE [HORIZON_SECONDS]
 
 The first run uses the default options and an output folder whose name is not
 ASCII. It must finish and must not write the detailed trajectory files,
-TEMP/Traj_Train_*.txt and TrainTrajectories/TrainPathDiagram.txt. The second
+TEMP/Traj_Train_*.txt, TrainTrajectories/TrainPathDiagram.txt and
+TrainTrajectories/Processes_And_Connected_Events_Overview.csv. The second
 run goes to the same folder, where a folder takes the place of
 TrainTrajectories/BlockingTimes.txt: it must exit with 1 and name that file on
 standard error. The third run adds --detailed-trajectories, into a new output
@@ -91,10 +92,16 @@ def main() -> None:
         # TimetablePoints.txt is written right after TrainPathDiagram.txt and before the trajectory files.
         if not (run / "TrainTrajectories" / "TimetablePoints.txt").is_file():
             raise SystemExit("the default run wrote no TrainTrajectories/TimetablePoints.txt")
+        if not (run / "TrainTrajectories" / "Events.csv").is_file():
+            raise SystemExit("the default run wrote no TrainTrajectories/Events.csv")
+        if not (run / "TrainTrajectories" / "Processes.csv").is_file():
+            raise SystemExit("the default run wrote no TrainTrajectories/Processes.csv")
         if (run / "TEMP").exists():
             raise SystemExit("the default run created the folder TEMP")
         if (run / "TrainTrajectories" / "TrainPathDiagram.txt").exists():
             raise SystemExit("the default run wrote TrainTrajectories/TrainPathDiagram.txt")
+        if (run / "TrainTrajectories" / "Processes_And_Connected_Events_Overview.csv").exists():
+            raise SystemExit("the default run wrote TrainTrajectories/Processes_And_Connected_Events_Overview.csv")
         print(f"headless run passed: {scene}, {size} bytes of output, {run.name}")
 
         run_blocked_output(app, scene, horizon, Path(temp) / NON_ASCII_FOLDER, run)
@@ -103,6 +110,8 @@ def main() -> None:
         run, size = run_scene(app, scene, horizon, Path(temp) / "out-detailed", ["--detailed-trajectories"])
         if not (run / "TrainTrajectories" / "TrainPathDiagram.txt").is_file():
             raise SystemExit("the run with --detailed-trajectories wrote no TrainTrajectories/TrainPathDiagram.txt")
+        if not (run / "TrainTrajectories" / "Processes_And_Connected_Events_Overview.csv").is_file():
+            raise SystemExit("the run with --detailed-trajectories wrote no TrainTrajectories/Processes_And_Connected_Events_Overview.csv")
         if not list((run / "TEMP").glob("Traj_Train_*.txt")):
             raise SystemExit("the run with --detailed-trajectories wrote no TEMP/Traj_Train_*.txt")
         print(f"headless run with --detailed-trajectories passed: {scene}, {size} bytes of output, {run.name}")

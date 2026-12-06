@@ -11,9 +11,7 @@ struct SceneRollingStockLink {
 	std::size_t connection = 0; ///< Index of the connection in SceneModel::rollingStockConnections.
 	int fromOccurrence = 1;		///< The occurrence of the connection's fromServiceId, counted from 1.
 	int toOccurrence = 1;		///< The occurrence of its toServiceId that the train becomes, counted from 1.
-	/// The least seconds from the arrival of A at the station to the departure of B (sceneConnectionTurnaroundSeconds).
-	int turnaroundSeconds = 0;
-	int part = 0; ///< Position counted from 1 at the front, or 0 when absent.
+	int part = 0;				///< Position counted from 1 at the front, or 0 when absent.
 };
 
 /// The links of one handover at a station, with its parts ordered from front to rear.

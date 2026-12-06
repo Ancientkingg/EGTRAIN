@@ -5,6 +5,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -87,6 +89,9 @@ private slots:
 	void ordersTrainsByTheirSharedBlocks();
 	void startsUnsharedTrainWithFirst();
 	void compressesTrainsWithDifferentEntries();
+	/// The pair headway core and capacityPairHeadway give the hand-worked headway and governing pairs of plain, composite,
+	/// invalid and tied occupations.
+	void pairHeadwayOfPreparedOccupations();
 };
 
 void TestCapacityAnalysis::measuresHeadwayOfPair() {
@@ -371,6 +376,69 @@ void TestCapacityAnalysis::compressesTrainsWithDifferentEntries() {
 	QCOMPARE_EQ(withW.compression[2].compressedReference, 0.0);
 	QVERIFY(withW.compression[2].governingPredecessors.empty());
 	QCOMPARE_EQ(withW.cycleTime, 220.0);
+}
+
+void TestCapacityAnalysis::pairHeadwayOfPreparedOccupations() {
+	BlockingTimeDiagramInput incomplete = occupation("@2-B0@-1.0/@3-B1@-2.0", 0.0, 999.0);
+	incomplete.isComplete = false;
+	const std::vector<BlockingTimeDiagramInput> leaderOccupations = {
+		incomplete,
+		occupation("@2-B0@-1.0/@3-B1@-2.0", 10.0, 40.0),
+		occupation("5-B0", 30.0, 70.0),
+	};
+	const std::vector<BlockingTimeDiagramInput> followerOccupations = {
+		occupation("2-B0", 15.0, 35.0),
+		occupation("5-B0", 45.0, 80.0),
+		occupation("None", 0.0, 10.0),
+	};
+	BlockingTimeResourceInterner interner;
+	const std::vector<PreparedBlockingTime> preparedLeader = interner.prepare(leaderOccupations);
+	const std::vector<PreparedBlockingTime> preparedFollower = interner.prepare(followerOccupations);
+	// The incomplete leader occupation and the follower occupation without a block are left out.
+	QCOMPARE(preparedLeader.size(), std::size_t(2));
+	QCOMPARE(preparedFollower.size(), std::size_t(2));
+
+	// With references 5 s and 10 s, the composite block shares 2-B0 with the first follower occupation:
+	// (40 - 5) - (15 - 10) = 35 - 5 = 30; 5-B0 gives (70 - 5) - (45 - 10) = 65 - 35 = 30. The tie keeps both pairs, and the
+	// critical occupation is that of the first leader occupation, 40 - 10 = 30.
+	const BlockingTimePairHeadway fast = blockingTimePairHeadway(preparedLeader, preparedFollower, 5.0, 10.0);
+	QVERIFY(fast.hasSharedConstraint);
+	QCOMPARE_EQ(fast.minimumHeadway, 30.0);
+	QCOMPARE(fast.criticalOccupation, std::optional<double>(30.0));
+
+	std::vector<BlockingTimeGoverningPair> governing;
+	const BlockingTimePairHeadway detailed = blockingTimePairHeadway(preparedLeader, preparedFollower, 5.0, 10.0, governing);
+	QCOMPARE_EQ(detailed.minimumHeadway, 30.0);
+	QCOMPARE(detailed.criticalOccupation, std::optional<double>(30.0));
+	QCOMPARE(governing.size(), std::size_t(2));
+	QCOMPARE(governing[0].leaderSourceIndex, std::size_t(1));
+	QCOMPARE(governing[0].followerSourceIndex, std::size_t(0));
+	QCOMPARE_EQ(governing[0].leaderOffset, 35.0);
+	QCOMPARE_EQ(governing[0].followerOffset, 5.0);
+	QCOMPARE(governing[1].leaderSourceIndex, std::size_t(2));
+	QCOMPARE(governing[1].followerSourceIndex, std::size_t(1));
+	QCOMPARE_EQ(governing[1].leaderOffset, 65.0);
+	QCOMPARE_EQ(governing[1].followerOffset, 35.0);
+
+	const CapacityPairHeadway full = capacityPairHeadway(leaderOccupations, followerOccupations, 5.0, 10.0);
+	QVERIFY(full.hasSharedConstraint);
+	QCOMPARE_EQ(full.minimumHeadway, 30.0);
+	QCOMPARE_EQ(full.leaderCriticalOccupation, 30.0);
+	QCOMPARE(full.governingEvidence.size(), std::size_t(2));
+	QCOMPARE(full.governingEvidence[0].leaderBlockId, "@2-B0@-1.0/@3-B1@-2.0");
+	QCOMPARE(full.governingEvidence[0].followerBlockId, "2-B0");
+	QCOMPARE_EQ(full.governingEvidence[0].leaderOffset, 35.0);
+	QCOMPARE_EQ(full.governingEvidence[0].followerOffset, 5.0);
+	QCOMPARE(full.governingEvidence[1].leaderBlockId, "5-B0");
+	QCOMPARE(full.governingEvidence[1].followerBlockId, "5-B0");
+	QCOMPARE_EQ(full.governingEvidence[1].leaderOffset, 65.0);
+	QCOMPARE_EQ(full.governingEvidence[1].followerOffset, 35.0);
+
+	const BlockingTimePairHeadway disjoint = blockingTimePairHeadway(
+		interner.prepare({occupation("X", 0.0, 10.0)}),
+		interner.prepare({occupation("Y", 0.0, 10.0)}), 0.0, 0.0);
+	QVERIFY(!disjoint.hasSharedConstraint);
+	QVERIFY(!disjoint.criticalOccupation.has_value());
 }
 
 QTEST_APPLESS_MAIN(TestCapacityAnalysis)

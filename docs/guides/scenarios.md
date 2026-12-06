@@ -92,10 +92,12 @@ the turnaround after the arrival of the train. The return train has to call at
 the station and run on from there in the other direction, with the same
 composition, from the platform where the train arrives, and that platform has to
 be long enough for the train. Validation reports a short turn that does not meet
-these conditions. A short turn drops a [rolling stock
-connection](editing-a-case.md#rolling-stock-connections) of either train. A case
-with a short turn is saved as schema version 3, which releases up to 1.2.0 refuse
-to open.
+these conditions. A short turn applies to one arriving train and one returning
+train of the same composition rather than replacing a multi-part split or join.
+It drops a [rolling stock connection](editing-a-case.md#rolling-stock-connections)
+of either train, including the whole group of a same-direction or reversing
+split or join, and passengers still alight at the station. A case with a short
+turn is saved as schema version 3, which releases up to 1.2.0 refuse to open.
 
 During a run you can also take a measure by hand. Right-click a train and choose
 **Cancel service...**, or select it and click **Cancel service...** in its
@@ -111,9 +113,11 @@ turnaround is the one of the case unless you untick it and enter another.
 A short turn is refused, and the train runs on as before, when the return train
 has entered by the time the measure takes effect, when the train has passed the
 station, or when the return train is itself to form the train. Run Results says
-why. If a breakdown ends the run of the train before the station, the short turn
-falls through and the return train starts at the station on its own, at its
-planned time.
+why. If a breakdown or a cancellation ends the run of the train before it
+turns, the short turn falls through and the return train starts at the station
+on its own, at its planned time. A standby return does not: it stays out of the
+network (see below). A second short turn of the same train replaces the first,
+which falls through in the same way.
 
 After the run, Run Results lists the applied measures under **Measures**, and
 **Save measures to scenario** adds the ones taken by hand to the scenario of the
@@ -147,7 +151,12 @@ departure and no earlier than the turnaround after the turning train arrives,
 and then runs like any train. From then on passengers can plan their journeys
 with it, and the passengers who had found no route plan again. A scenario without a short
 turn onto the service does not run it, and a refused short turn leaves it
-unused; validation warns about a standby service that no short turn names. To
+unused; validation warns about a standby service that no short turn names. If
+the short turn falls through before the standby train has taken over, because a
+breakdown or a cancellation ends the run of the turning train or another short
+turn replaces it, the standby train does not run on its own: it stays out of
+the network until another short turn forms it. Passengers who planned on it plan
+again, as for a cancelled train. To
 replace a train of the timetable by the standby train, add a **Cancel service**
 for that train to the same scenario.
 

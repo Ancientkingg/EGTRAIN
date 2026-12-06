@@ -184,7 +184,10 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
   [rolling stock](#rolling_stockjson)).
 
 The ends of authority that the trains report and the margin that a train keeps
-from a train of the other direction stay m0.
+from a train of the other direction stay m0, except that a train held in front
+of a single-track zone caps its reported front just before the zone's end of
+authority (about 1 mm ahead of its head once stopped there) so that its margin
+does not reach into the zone.
 
 Older releases. Release 1.1.2 and older skip the keys that came in 1.2.0
 without a message, run the case with their own rules, and leave the keys out
@@ -256,18 +259,19 @@ the case schema version 3; a minimum of 0 changes no run and leaves the version 
 
 A station can also have optional numeric `area_start_km` and `area_end_km`: the
 stretch of chainage, in km like `position_km`, whose blocks give its headways
-in the macroscopic model that a run writes (`MacroEvents.csv`,
-`MacroProcesses.csv` and `MacroProcessesOverview.csv` in `TrainTrajectories`).
-Give both keys or neither; one alone is the error
+in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and,
+with `--detailed-trajectories`, `Processes_And_Connected_Events_Overview.csv`
+in `TrainTrajectories`). Give both keys or neither; one alone is the error
 `scene.station.area.incomplete`. The start must lie below the end, or
 validation reports the error `scene.station.area.invalid`. A section of a
 train's blocking times counts when a stretch of it lies inside the area, an
 infrastructure element of levels 3 and 4 when it lies inside. Without the keys,
-the area of a station for a train that calls there is the block sections of the
-train's route that contain the position of its timetable point at the station,
-from the lowest to the highest of their ends. So a station at the edge between
-two blocks has both blocks, one on each side. The area changes only these
-files, not what a run does.
+the default area of a station is its interlocking area: the block sections of
+the train's route containing its timetable point at the station, extended
+outward through the station's connected switch sections and crossovers up to
+its outer switches on each side, without crossing another station, reaching
+past halfway to it or entering its area. The area changes only these files,
+not what a run does.
 
 ## `signalling.json`
 
@@ -551,8 +555,9 @@ scene without passengers as well. Otherwise, for boarding count `B_ij` and
 alighting count `A_ij` at door j of car i, the model computes:
 
 ```text
+A_speedup = min(A_ij, 1 / beta6) when beta6 > 0, otherwise A_ij
 door_ij = B_ij * (beta2 + beta3 * delta1 + beta4 * delta2(i))
-        + A_ij * (beta5 * exp(-beta6 * A_ij) + beta7 * delta3(i))
+        + A_ij * (beta5 * exp(-beta6 * A_speedup) + beta7 * delta3(i))
 dwell = beta0 + beta1 * delta1 + max_ij(door_ij)
 ```
 
@@ -564,16 +569,19 @@ platform capacity exceeds `passenger_platform_crowding_threshold` (0.65).
 `passenger_car_boarding_threshold` (15). `delta3(i)` is 1 when on-board
 occupancy exceeds `passenger_onboard_crowding_threshold` (0.7); the simulator
 uses the train's aggregate occupancy for its cars. The crowding terms apply
-per passenger, and the exponential uses that door's own alighting count.
+per passenger, and the exponential uses that door's own alighting count,
+capped at `1 / beta6` when `beta6 > 0` so that the per-passenger time stays at
+least `beta5 / e`.
 
 The default coefficients beta0 to beta7 are
 `[5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562]`, a calibration on
 the Santiago de Chile metro. The model follows Gibson, Baeza and Willumsen (1989), "Bus-stops,
 congestion and congested bus-stops", *Traffic Engineering and Control* 30(6),
 as used by Fernandez, Burgos and Cortes (2007)
-([`Train::computePaxDependentDwellTimeAtStations`]). With these values, the
-uncrowded alighting time of a door is largest at about 12 passengers and falls
-beyond that count, as in the source model. At a station with
+([`Train::computePaxDependentDwellTimeAtStations`]). With positive `beta6`,
+capping the speed-up at `1 / beta6` keeps the alighting time growing beyond
+about 11.6 passengers per door (each extra passenger adds `beta5 / e`, about
+0.740 s) instead of falling as in the uncapped source model. At a station with
 `minimum_dwell_seconds` the planned dwell of a call is the longer of
 `dwell_seconds` and that minimum ([`stations.json`](#stationsjson)). The
 guide page [The dwell model](dwell-model.md) works through an example.
@@ -600,7 +608,7 @@ key out. Each connection has:
 - `to_service`: required id of the service that the train continues as.
 - `station`: required id of the station where the train turns: the last stop of
   `from_service` and the first stop of `to_service`.
-- `part`: optional integer, counted from 1 at the front. It orders the leaving services of a split or the arriving services of a join. Ordinary 1x1 connections omit it.
+- `part`: optional integer, counted from 1 at the front. In a split it places `to_service` in the arriving train, counted in the arrival direction; in a join it places `from_service` in the leaving train, counted in the departure direction. Ordinary 1x1 connections omit it.
 - `min_turnaround_seconds`: optional integer from 0 to 86400, the least time
   from the arrival of the train to its departure as `to_service`. Without it
   `simulation_settings.default_turnaround_seconds`, `default_split_seconds` or `default_join_seconds` applies according to the component kind. One split or join uses the longest resolved time of its connections.
@@ -619,13 +627,13 @@ key out. Each connection has:
 }
 ```
 
-A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, front first, must concatenate to the whole train, including repeated identical units. A many-to-many group is invalid. All trains of a split or join run in the same direction.
+A split groups one arriving train with several leaving trains; a join groups several arriving trains with one leaving train. Every connection of either kind must give a distinct `part` from 1 to the number of parts. Their compositions' units, read in the whole train's direction, must concatenate to the whole train, including repeated identical units. A part running in the opposite direction has its unit order reversed for this check. A many-to-many group is invalid. Every arriving train must run in one direction and every leaving train in one direction. The arrival and departure directions may be opposite, as at a stub terminus.
 
-At a split the parts stand where the arriving train stood: part 1 with its head where the head of the arriving train was, each further part right behind the part ahead of it. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level its tail has left the section of the head of the rear part, at levels 3 and 4 it is more than `end_of_authority_margin_m` ahead.
+At a split the parts stand where the arriving train stood. In the same direction, part 1 leads and each further part stands right behind the part ahead. After reversal, the last part leads with its head at the arriving tail; the other parts follow in reverse part order, without added gaps. The parts are ready the split time after the arrival. A rear part leaves no earlier than its own time and only once no part ahead of it stands in its way, also when a part between them was cancelled: at a fixed-block level once it has left the section of the head of the rear part and every section connected to it, such as a switch section over the same track, at levels 3 and 4 once its tail is more than `end_of_authority_margin_m` ahead.
 
-At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed with its head where the head of the first train stood, and leaves the join time after the latest arrival at the earliest. All passengers alight at the station of a split or join.
+At a join the first train to arrive stands at the platform as usual. Each later train calls 2 m behind the tail of the rearmost one standing. It may close up past the zero aspects and the movement authorities of that train while no other train is on the stretch between them, or on a section connected to it, and no signal failure, closure, single-track zone held the other way or reservation of the other direction lies there; from the call-on point, the start of the section of the partner's tail at a fixed-block level or `end_of_authority_margin_m` before its stand at levels 3 and 4, it runs at no more than 20 km/h, or the lower limit of the track. The arriving trains of a join must run over the same track over the length of the joined train before the station. Once every arriving train has dwelt, the joined train is formed and leaves the join time after the latest arrival at the earliest. In the same direction its head is where the head of the first train stood. After reversal its head is where the rearmost arriving tail stood, so the train that arrived last leads on departure. The coupling gaps are removed from the joined length. All passengers alight at the station of a split or join.
 
-A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own.
+A cancellation, a breakdown that ends a run, or a short turn of any train of a split or join drops the whole split or join, and each train runs on its own. A split or join that reverses is also dropped when a leaving train cannot stand on its route where the arriving trains actually stand, for example when the closing train of a join stops a few metres short of its call with its tail beyond the switch where the leaving route turns off.
 
 The train stands on its platform from its arrival as `from_service` to its
 departure as `to_service`, so the platform sections are never free in between.
@@ -650,15 +658,15 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.connection.successor` | error | a train continues as more than one train without explicit parts |
 | `scene.connection.part` | error | missing, nonpositive, repeated or nonconsecutive parts, or a part on a turnaround |
 | `scene.connection.shape` | error | one component has several arriving and several leaving trains |
-| `scene.connection.join_order` | warning | a rear part is planned to arrive before a part ahead of it |
-| `scene.connection.split_order` | warning | a rear part is planned to leave before a part ahead of it |
+| `scene.connection.join_order` | warning | a part behind another in physical arrival order is planned to arrive before the part ahead of it |
+| `scene.connection.split_order` | warning | a part behind another in physical departure order is planned to leave before the part ahead of it |
 | `scene.connection.standby` | error | `from_service` or `to_service` is a standby service |
 | `scene.connection.cycle` | error | a train is formed from itself through a chain of connections |
 | `scene.connection.entry_time` | warning | `to_service` has an entry time, which its connected trains ignore |
 | `scene.connection.turnaround.short` | warning | the planned time between arrival and departure is shorter than the turnaround, so the train leaves late |
 | `scene.native.connection.platform` | error when a run starts | the two stops are not on the same platform |
-| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a rear part of a split or of a joined train does not reach far enough back for it to stand there |
-| `scene.native.connection.direction` | error when a run starts | the trains of a split or join do not all run in the same direction |
+| `scene.native.connection.start` | error when a run starts | the leaving train cannot stand at its first stop, or the route of a split part or of a joined train does not cover its complete standing position, including the same physical track after reversal |
+| `scene.native.connection.direction` | error when a run starts | a split or join has mixed arrival directions or mixed departure directions; reversal between two uniform directions is allowed |
 | `scene.native.connection.join_track` | error when a run starts | an arriving train of a join does not run over the same track as the others over the length of the joined train before the station, or its route does not reach that far back |
 | `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
 
@@ -1307,9 +1315,10 @@ Infrastructure > Signalling area.
 A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
 optional track line, which the legacy program adds to the name after `_`) gives
 each station whose name is the name of a row the area of that row, as
-`area_start_km` and `area_end_km`; the first row of a station wins. The rows
-that name no station, or a station that already has an area, are counted as
-skipped in `import_report` (`station.areas`) and named in the warning
+`area_start_km` and `area_end_km`, when the start lies below the end; the first
+valid row of a station wins. Rows that name no station, a station that already
+has an area, or a range whose start is not below its end are counted as skipped
+in `import_report` (`station.areas`) and named in the warning
 `scene.import.station_areas.unmatched`. The signalling levels of the file are
 not converted.
 

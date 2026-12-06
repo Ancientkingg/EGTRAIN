@@ -18,9 +18,28 @@ double scheduledReference(const CapacityAnalysisTrain& train, double profile) {
 	return availableTime(train.scheduledReferenceTime) ? train.scheduledReferenceTime : profile;
 }
 
-CapacityPairRow pairConstraint(const CapacityAnalysisTrain& leader,
-	const CapacityAnalysisTrain& follower, double leaderProfile, double followerProfile,
-	bool adjacent) {
+CapacityPairHeadway capacityPairHeadwayPrepared(const std::vector<BlockingTimeDiagramInput>& leaderSource,
+	const std::vector<PreparedBlockingTime>& leaderPrepared, const std::vector<BlockingTimeDiagramInput>& followerSource,
+	const std::vector<PreparedBlockingTime>& followerPrepared, double leaderReference, double followerReference) {
+	std::vector<BlockingTimeGoverningPair> governingPairs;
+	const BlockingTimePairHeadway pairHeadway = blockingTimePairHeadway(leaderPrepared, followerPrepared,
+		leaderReference, followerReference, governingPairs);
+	CapacityPairHeadway headway;
+	headway.hasSharedConstraint = pairHeadway.hasSharedConstraint;
+	headway.minimumHeadway = pairHeadway.minimumHeadway;
+	headway.leaderCriticalOccupation = pairHeadway.criticalOccupation.value_or(-1.0);
+	headway.governingEvidence.reserve(governingPairs.size());
+	for (const BlockingTimeGoverningPair& pair : governingPairs) {
+		headway.governingEvidence.push_back({leaderSource[pair.leaderSourceIndex].blockId,
+			followerSource[pair.followerSourceIndex].blockId, pair.leaderOffset, pair.followerOffset,
+			pair.candidateHeadway});
+	}
+	return headway;
+}
+
+CapacityPairRow pairConstraint(const CapacityAnalysisTrain& leader, const std::vector<PreparedBlockingTime>& leaderPrepared,
+	const CapacityAnalysisTrain& follower, const std::vector<PreparedBlockingTime>& followerPrepared,
+	double leaderProfile, double followerProfile, bool adjacent) {
 	CapacityPairRow row;
 	row.leaderIdentity = leader.runtimeId;
 	row.followerIdentity = follower.runtimeId;
@@ -35,7 +54,8 @@ CapacityPairRow pairConstraint(const CapacityAnalysisTrain& leader,
 		row.scheduledHeadway = followerScheduled - leaderScheduled;
 	}
 
-	CapacityPairHeadway headway = capacityPairHeadway(leader.occupations, follower.occupations, leaderProfile, followerProfile);
+	CapacityPairHeadway headway = capacityPairHeadwayPrepared(leader.occupations, leaderPrepared,
+		follower.occupations, followerPrepared, leaderProfile, followerProfile);
 	row.hasSharedConstraint = headway.hasSharedConstraint;
 	row.governingEvidence = std::move(headway.governingEvidence);
 	if (row.hasSharedConstraint) {
@@ -47,14 +67,19 @@ CapacityPairRow pairConstraint(const CapacityAnalysisTrain& leader,
 }
 
 // The compressed occupations come from valid ones and can start before 0 s, which validBlockingTimeDiagramInput would
-// take for a missing time, so they are all compared.
-bool conflicts(const std::vector<std::vector<BlockingTimeDiagramInput>>& occupations) {
+// take for a missing time, so they are all compared using their pre-interned resources.
+bool conflicts(const std::vector<std::vector<BlockingTimeDiagramInput>>& occupations,
+	const std::vector<std::vector<PreparedBlockingTime>>& prepared) {
 	for (std::size_t leaderIndex = 0; leaderIndex < occupations.size(); ++leaderIndex) {
 		for (std::size_t followerIndex = leaderIndex + 1; followerIndex < occupations.size(); ++followerIndex) {
-			for (const auto& leader : occupations[leaderIndex]) {
-				for (const auto& follower : occupations[followerIndex]) {
-					if (!shareBlockingTimeResource(leader, follower))
+			for (std::size_t leaderOccupation = 0; leaderOccupation < occupations[leaderIndex].size(); ++leaderOccupation) {
+				const auto& leader = occupations[leaderIndex][leaderOccupation];
+				const auto& leaderPrepared = prepared[leaderIndex][leaderOccupation];
+				for (std::size_t followerOccupation = 0; followerOccupation < occupations[followerIndex].size();
+					++followerOccupation) {
+					if (!shareBlockingTimeResource(leaderPrepared, prepared[followerIndex][followerOccupation]))
 						continue;
+					const auto& follower = occupations[followerIndex][followerOccupation];
 					if (std::max(leader.startOccTime, follower.startOccTime)
 						< std::min(leader.endOccTime, follower.endOccTime) - kBlockingTimeToleranceSeconds)
 						return true;
@@ -69,35 +94,10 @@ bool conflicts(const std::vector<std::vector<BlockingTimeDiagramInput>>& occupat
 
 CapacityPairHeadway capacityPairHeadway(const std::vector<BlockingTimeDiagramInput>& leader,
 	const std::vector<BlockingTimeDiagramInput>& follower, double leaderReference, double followerReference) {
-	CapacityPairHeadway headway;
-	double maximumCandidate = -std::numeric_limits<double>::infinity();
-	for (const BlockingTimeDiagramInput& leaderOccupation : leader) {
-		if (!validBlockingTimeDiagramInput(leaderOccupation))
-			continue;
-		for (const BlockingTimeDiagramInput& followerOccupation : follower) {
-			if (!validBlockingTimeDiagramInput(followerOccupation)
-				|| !shareBlockingTimeResource(leaderOccupation, followerOccupation))
-				continue;
-			const double leaderOffset = leaderOccupation.endOccTime - leaderReference;
-			const double followerOffset = followerOccupation.startOccTime - followerReference;
-			const double candidate = leaderOffset - followerOffset;
-			if (!isFiniteValue(candidate))
-				continue;
-			if (!headway.hasSharedConstraint || candidate > maximumCandidate + kBlockingTimeToleranceSeconds) {
-				headway.governingEvidence.clear();
-				maximumCandidate = candidate;
-				headway.hasSharedConstraint = true;
-				headway.leaderCriticalOccupation = leaderOccupation.endOccTime - leaderOccupation.startOccTime;
-			} else if (std::abs(candidate - maximumCandidate) > kBlockingTimeToleranceSeconds) {
-				continue;
-			}
-			headway.governingEvidence.push_back({leaderOccupation.blockId, followerOccupation.blockId,
-				leaderOffset, followerOffset, candidate});
-		}
-	}
-	if (headway.hasSharedConstraint)
-		headway.minimumHeadway = maximumCandidate;
-	return headway;
+	BlockingTimeResourceInterner interner;
+	const std::vector<PreparedBlockingTime> preparedLeader = interner.prepare(leader);
+	const std::vector<PreparedBlockingTime> preparedFollower = interner.prepare(follower);
+	return capacityPairHeadwayPrepared(leader, preparedLeader, follower, preparedFollower, leaderReference, followerReference);
 }
 
 CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>& trains,
@@ -125,11 +125,18 @@ CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>&
 		scheduledReferences.push_back(scheduledReference(train, profile));
 	}
 
+	BlockingTimeResourceInterner interner;
+	std::vector<std::vector<PreparedBlockingTime>> preparedOccupations;
+	preparedOccupations.reserve(trains.size());
+	for (const CapacityAnalysisTrain& train : trains)
+		preparedOccupations.push_back(interner.prepare(train.occupations));
+
 	std::vector<std::vector<CapacityPairRow>> pairMatrix(trains.size());
 	for (std::size_t leaderIndex = 0; leaderIndex < trains.size(); ++leaderIndex) {
 		pairMatrix[leaderIndex].resize(trains.size());
 		for (std::size_t followerIndex = leaderIndex + 1; followerIndex < trains.size(); ++followerIndex) {
-			CapacityPairRow pair = pairConstraint(trains[leaderIndex], trains[followerIndex],
+			CapacityPairRow pair = pairConstraint(trains[leaderIndex], preparedOccupations[leaderIndex],
+				trains[followerIndex], preparedOccupations[followerIndex],
 				profileReferences[leaderIndex], profileReferences[followerIndex],
 				followerIndex == leaderIndex + 1);
 			pairMatrix[leaderIndex][followerIndex] = pair;
@@ -184,10 +191,9 @@ CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>&
 		const double shift = isFiniteValue(compressedReferences[index]) && availableTime(profileReferences[index])
 			? compressedReferences[index] - profileReferences[index]
 			: 0.0;
-		for (const BlockingTimeDiagramInput& source : trains[index].occupations) {
-			if (!validBlockingTimeDiagramInput(source))
-				continue;
-			BlockingTimeDiagramInput shifted = source;
+		result.compressedOccupations[index].reserve(preparedOccupations[index].size());
+		for (const PreparedBlockingTime& prepared : preparedOccupations[index]) {
+			BlockingTimeDiagramInput shifted = trains[index].occupations[prepared.sourceIndex];
 			shifted.startOccTime += shift;
 			shifted.endOccTime += shift;
 			result.compressedOccupations[index].push_back(std::move(shifted));
@@ -205,10 +211,11 @@ CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>&
 			for (std::size_t leaderOccupation = 0;
 				leaderOccupation < result.compressedOccupations[leaderIndex].size(); ++leaderOccupation) {
 				auto& leader = result.compressedOccupations[leaderIndex][leaderOccupation];
+				const auto& leaderPrepared = preparedOccupations[leaderIndex][leaderOccupation];
 				for (std::size_t followerOccupation = 0;
 					followerOccupation < result.compressedOccupations[followerIndex].size(); ++followerOccupation) {
 					auto& follower = result.compressedOccupations[followerIndex][followerOccupation];
-					if (!shareBlockingTimeResource(leader, follower))
+					if (!shareBlockingTimeResource(leaderPrepared, preparedOccupations[followerIndex][followerOccupation]))
 						continue;
 					const double gap = follower.startOccTime - leader.endOccTime;
 					if (std::abs(gap) > kBlockingTimeToleranceSeconds)
@@ -222,7 +229,7 @@ CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>&
 		}
 	}
 
-	result.conflictFree = !conflicts(result.compressedOccupations);
+	result.conflictFree = !conflicts(result.compressedOccupations, preparedOccupations);
 	const bool hasValidProfiles = std::all_of(profileReferences.begin(), profileReferences.end(), availableTime);
 	result.analyzable = trains.size() >= 2 && hasValidProfiles && result.conflictFree;
 	if (result.compression.empty())

@@ -18,7 +18,7 @@ inline constexpr double kMaxPassengerDwellCoefficient = 1000000.0;
 ///  beta3 added per boarding passenger when the platform is crowded,
 ///  beta4 added per boarding passenger when the car has many boarding passengers,
 ///  beta5 time per alighting passenger at a door in s,
-///  beta6 rate at which that time falls with the number of passengers alighting at the door,
+///  beta6 rate at which that time falls, floored at beta5 / e above 1 / beta6 passengers when beta6 > 0,
 ///  beta7 added per alighting passenger when the train is crowded on board.
 inline constexpr std::array<double, kPassengerDwellCoefficientCount> kDefaultPassengerDwellCoefficients{
 	5.631, 0.000, 0.815, 0.564, 0.016, 2.012, 0.086, 0.562};

@@ -83,7 +83,7 @@ header of `simulation/`. It lists its exceptions with their reasons:
 sidecar of a legacy folder and `base_time` as a key of the settings sidecar. The limits of the native runtime, which the validator
 and the builders check against, are in `scene/RuntimeLimits.h`.
 
-Rolling stock connections may carry a front-first `part` position. `sceneRollingStockComponents` groups their expanded occurrence links by arrival end and departure start, keeping consecutive handovers separate. It identifies turnarounds, splits, joins and invalid many-to-many groups, and resolves the longest minimum time using the default for that kind. The native builder still consumes individual links; component-based split and join execution is not implemented yet.
+Rolling stock connections may carry a front-first `part` position. `sceneRollingStockComponents` groups their expanded occurrence links by arrival end and departure start, keeping consecutive handovers separate. It identifies turnarounds, splits, joins and invalid many-to-many groups, and resolves the longest minimum time using the default for that kind. The native builder executes one handover per component, with the parts ordered in the direction of travel on each side.
 
 ## Model ownership
 
@@ -142,8 +142,11 @@ settings.
 Passenger dwell uses the busiest door's combined boarding and alighting time,
 plus the fixed stop time. `Train::computePaxDependentDwellTimeAtStations`
 computes `B * (beta2 + beta3 * delta1 + beta4 * delta2)` plus
-`A * (beta5 * exp(-beta6 * A) + beta7 * delta3)` for each door, using the
-crowding thresholds of the run. The defaults are the Santiago de Chile metro
+`A * (beta5 * exp(-beta6 * A_speedup) + beta7 * delta3)` for each door,
+where `A_speedup = min(A, 1 / beta6)` when `beta6 > 0` and `A_speedup = A`
+otherwise. This floors the time per alighting passenger at `beta5 / e` for
+positive beta6 so that total alighting time does not fall as A grows. The
+crowding flags use the thresholds of the run. The defaults are the Santiago de Chile metro
 calibration in `scene/PassengerDwellModel.h`; the formula, thresholds and
 references are in the [scene schema](../guides/scene-schema.md#servicesjson).
 The boarding capacity during a shortened dwell divides the time remaining
@@ -642,9 +645,10 @@ whether the train has passed the station, the return train has entered, or
 pending handovers would make the return form itself). A refused short turn
 changes nothing and is logged with its code. Otherwise it dissolves the
 pending handovers that formed the return train or in which the train
-continued, ends the run of the train with `endTrainRun`, as a cancellation
-from the station does, makes the return start at its call there
-(`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
+continued, ends the run of the train at the call that it checked
+(`shortTurnStop`), as a cancellation from the station does, also on a route
+that calls at the station more than once, makes the return start at its call
+there (`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
 from the train to the return at that stop. The return then enters standing at
 the stop, only through the handover. Its stops before `runStartStop` are never
 reached and get no arrival in the results (`Train::startAtStop`,
@@ -670,20 +674,31 @@ station at the end of the zone (`singleTrackHeldOnlyByPredecessors`). A
 cancellation of the return before it enters that reaches back to the stop
 where it starts takes it out of the run, which dissolves the handover. When the
 handover is dissolved later, the return keeps its start at the station and
-enters there on its own. The layout check also runs when the run is prepared,
-for the short turns of the scenario (`buildOperationsFromScene`, errors that
-stop the run), and the window uses it to list the short turns that a train
-can take by hand. Only an existing occurrence can be the return.
+enters there on its own, unless it is a standby train (below). The layout check
+also runs when the run is prepared, for the short turns of the scenario, on the
+staged trains before anything of the run changes (`buildOperationsFromScene`,
+errors that stop the run), and the window uses it to list the short turns that
+a train can take by hand. Only an existing occurrence can be the return.
 
 A standby service (`SceneService::standby`, optional `standby: true`) supplies
 its own route and stops for a short-turn return. Its occurrences are built at
 stop 0 regardless of entry time and count toward the run's train and memory
-limits. `Train::dormant()` stays true until a short turn sets `formedIn`.
+limits. `Train::dormant()` stays true until a short turn sets `formedIn`, and
+is true again when that handover is dissolved before it was done, after a
+breakdown or cancellation of the turning train or a later short turn of it:
+`dissolveRollingStockHandover` sets `formedIn` of a standby successor back to
+-1, so the train stays out until another short turn forms it.
 `waitsToBeFormed` keeps a dormant train out of entry and single-track locking;
 it holds no sections, switch locks or movement authority. The router includes
 its stops from the start with closed departures. `ensureStates` opens every
 served departure once it is formed, before passenger planning in that step,
 without rebuilding the router. Passengers without a route can then plan it.
+A train that is dormant again keeps those departures open in the router, but the
+passenger step treats it like a train cancelled before it entered: it serves no
+stop (`servedStopCount`, `boardableStopCount`, `TrainState::servedStops`), so no
+plan uses it, and `settleTrains` notices the change and replans the passengers
+who wait for it with the reason `TrainCancelled`. When another short turn forms
+it, the passengers without a route plan again.
 A refused or unapplied short turn leaves it dormant and absent from Run Results
 and timetable results. A started standby train has no arrival at its first
 stop and otherwise uses the existing handover, authority and result paths.
@@ -697,8 +712,7 @@ A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.
 `sceneRollingStockLinks` (`scene/RollingStockConnections.h`) expands each
 connection to the occurrence pairs that it links within the run duration, with
-the occurrence filter and offset applied and the minimum turnaround resolved
-against `default_turnaround_seconds`. The operations builder turns the pairs of
+the occurrence filter and offset applied. The operations builder turns the pairs of
 the selected occurrences into `RollingStockHandover` records
 (`simulation/RollingStockHandover.h`, `SimulationRun::handovers`): the
 predecessors, the successors and the stop where each predecessor ends its run.
@@ -714,10 +728,18 @@ the warning `scene.native.connection.footprint`.
 
 The builder makes one handover of each component of connections
 (`sceneRollingStockComponents`): a turnaround has one predecessor and one
-successor, a split one predecessor and its parts as successors, front first, and
-a join its arriving trains, front first, and one successor. Its minimum time is
-the longest resolved time of the connections of the component. All trains of a
-split or join run in the same direction (`scene.native.connection.direction`).
+successor, a split one predecessor and its parts as successors in departure
+order, and a join its arriving trains in arrival order and one successor. Its
+minimum time is the longest resolved time of the connections of the component.
+Every arriving train of a split or join must run in one direction, and every
+leaving train in one direction (`scene.native.connection.direction`). The two
+sides may run in opposite directions. `part` counts split parts from the front
+of the arriving train, and join parts from the front of the leaving train. The
+validator compares each part's units in the whole train's direction, reversing
+the units within a part when necessary, using the scene's `SceneSectionInventory`
+to resolve route directions. Planned-order warnings walk the parts in physical
+departure order for a split and physical arrival order for a join, so the warning
+identifies the rear part that is planned too early.
 Each rear part of a split starts `Train::startAtStop(stop, behindMetres)` with
 the lengths of the parts ahead of it behind the stop node, and calls there: its
 short call (`Train::shortCallStop`, `shortCallMetres`), which
@@ -725,12 +747,26 @@ short call (`Train::shortCallStop`, `shortCallMetres`), which
 targets as a stop, and `standingTrainStep` serves as the stop. It names the part
 directly ahead of it (`Train::partAhead`) and does not leave its first stop
 while a part ahead of it stands in its way (`Train::partInTheWay`, read in
-`serviceStopStep`): at a fixed-block level while the tail of that part is on the
-section of its head, at levels 3 and 4 while that tail is not more than
+`serviceStopStep`): at a fixed-block level while the body of that part occupies
+the section of its head or a section conflicting with it (`conflictingSectionIds`),
+at levels 3 and 4 while that tail is not more than
 `endOfAuthorityMarginM` ahead. Every part ahead counts, also beyond one that has
 left the network at the stop, as after a cancellation. The parts of a split enter together, and the
 entry checks and the single-track rules do not count one part against another
 (`Train::takesOverFrom`, `singleTrackHeldOnlyByPredecessors`).
+
+When a split reverses, its successors are in reverse `part` order, so the
+arriving rear part leads on departure. At the handover, `reversedHandoverPosition`
+maps the arriving tail through the geographic coordinates of the shared
+physical section copies to the leaving head. This also handles routes that cross
+a jump in kilometre references and switch sections cut to different ranges. Each
+further successor starts the combined lengths of the successors ahead of it
+behind that head, without adding gaps. `startAtStop` accepts signed offsets:
+a negative `shortCallMetres` puts the call beyond the stop node after reversal.
+At a handover stop, the stop cache (`Train::cacheStationPositions`) binds to the
+resolved scene node, so several nodes of one platform cannot move the call to
+another stopping point; other stops keep the station-name lookup. The builder checks that each complete departing body fits on its route and
+follows the same physical arcs as the arriving body. Both rear-part gates use the resulting departure positions and order.
 
 A join closes its trains up at the station. `updateJoinApproaches`, right after
 `applyRollingStockHandovers`, gives each arriving train of a pending join that
@@ -738,7 +774,10 @@ has not stood at its stop yet a short call `kJoinGapM` (2 m) behind the tail of
 the rearmost one that stands there, and names that one its partner
 (`Train::joinPartner`, `joinStandMetres`). When another train of the join comes
 to stand behind the partner, the train moves its partner and its short call to
-that one, until it is committed to its approach. From the positions of the step
+that one, until it is committed to its approach. A short turn into a train of
+the join that has not entered (`Train::startAtStop`) drops its short call and
+its partner together, so that the train gets both again in the same step. From
+the positions of the step
 before it decides whether the approach is clear (`Train::joinApproachClear`): no
 train other than those that stand at the station for the join has its body on
 the sections from the head of the train to the partner's tail or on a section
@@ -762,17 +801,28 @@ distance of its tail from the stop node, which is exact because the builder
 refuses a join whose arriving trains do not run over the same arcs over the
 length of the joined train before the station, or whose routes do not reach that
 far back (`scene.native.connection.join_track`). The handover is due once
-every arriving train has dwelt, and the joined train enters with its head where
-the head of the first train stood.
+every arriving train has dwelt. In the same direction the joined train enters
+with its head where the head of the first train stood. After reversal it enters
+with its head at the mapped rearmost arriving tail, so the train that arrived
+last is at the front on departure. The coupling gaps are removed from the joined
+length. The approach geometry and partner checks remain on the arrival routes.
+The runtime stand uses the actual tails, including every 2 m approach gap,
+rather than an estimate from the departure stop node. Passengers alight and
+board again at the handover station as for a same-direction split or join.
 
 In each step, right after `applyBreakdownRunEnds` and before the trains move,
 `applyRollingStockHandovers` does the handovers that are due: once each
 predecessor has dwelt at its stop and no breakdown holds it, each successor
 enters through
 `Train::checkEntrance` with `Train::takeoverSectionIds` set to the sections
-under the predecessors, which it may take over although they show occupied, and
+under the predecessors plus any connected switch section under a successor
+whose occupation comes solely from those predecessors (no bystander train on it
+or on any section conflicting with it, no active signal failure or track
+closure, and no opposing single-track lock held by another train), which it may
+take over although they show occupied, and
 each predecessor leaves the network with `Train::leaveNetworkAtStop`, keeping
-the sections that a successor stands on occupied. Either every successor enters
+the sections that a successor stands on and the sections directly occupied with
+them occupied. Either every successor enters
 or none does. An entering train puts every section under it in
 `SimulationRun::blocksOccupied` at once. The platform sections are therefore
 never free between the arrival and the departure, which the characterization
@@ -793,9 +843,14 @@ handover a successor takes no part in the single-track rule
 (`updateSingleTrackLocks`), so it neither reserves a zone nor is kept out of
 one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
 predecessor no longer runs to its stop, a breakdown ends its run at the stop,
-or a successor will not run, as after a cancellation; the predecessor then leaves the
-network at the end of its run and the successor enters on its own, the return
-of a short turn at the stop where it was to be formed. A dissolved split or
+or a successor will not run, as after a cancellation. A split or join that
+reverses is also dissolved when `reversedHandoverPosition` finds no stand on the
+route of a successor where the predecessors actually stand, or the stand does not
+fit on that route: the builder checks only the planned stand, and a closing train
+of a join can stop up to `kAtPointM` (4 m) short of its call. The predecessor then
+leaves the network at the end of its run and the successor enters on its own, the
+return of a short turn at the stop where it was to be formed; a standby successor
+is dormant again instead. A dissolved split or
 join is dissolved as a whole; a rear part keeps its place behind the part ahead,
 and a joining train keeps its short call. A short turn dissolves the pending
 handovers of the train that turns and of its return. Each run with handovers

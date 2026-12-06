@@ -153,7 +153,7 @@ private slots:
 	void refusesConnectedTrainThatCannotStartAtItsStop();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
-	/// Standby returns retain the shared platform and reversal validation.
+	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
 	void standbyReturnLayoutIsChecked();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
@@ -252,6 +252,10 @@ private slots:
 	void aspectIsRestrictive();
 	void stagesAndSimulatesTrackClosure();
 	void trackClosureRoomIgnoresTrainsLeavingBeforeClosure();
+	void enteredMovingBlockTrainSkipsEntranceOpposingCheck();
+	void connectedSectionIdentityTableMatchesParser();
+	void brakingPredictionCacheMatchesPredictBraking();
+	void standingAtClosedBorderUsesKnownSectionIndex();
 	void cleanup();
 	void cleanupTestCase();
 
@@ -874,7 +878,16 @@ void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
 	platform.hasLength = true;
 	platform.lengthM = 1.0;
 	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// The refused build leaves the trains of the run and initial_variables as the build before made them, also with another duration.
+	const double times = initial_variables.times;
+	const std::size_t samples = defaultRun().trains.front().instant_train_speed.size();
+	scene.settings.durationSeconds += 600.0;
 	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.platform"));
+	QCOMPARE_EQ(initial_variables.times, times);
+	QCOMPARE(defaultRun().numTrains, 2);
+	QCOMPARE(defaultRun().trains.front().instant_train_speed.size(), samples);
+	QVERIFY(defaultRun().trains.back().standby);
+	scene.settings.durationSeconds -= 600.0;
 	platform.hasLength = false;
 	platform.lengthM = kDefaultPlatformLengthM;
 	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
@@ -7565,6 +7578,392 @@ void TestOperationsBuilder::trackClosureRoomIgnoresTrainsLeavingBeforeClosure() 
 		defaultRun().infra.singleTrackReservations[0].end(),
 		[](const SingleTrackReservation& res) { return res.trainIndex == 1; });
 	QVERIFY2(!train1ReservedBehindSwitch, "train is refused when the train ahead heads into another closed section");
+}
+
+// An already-entered moving-block train, and one that is not yet due, skip entrance checks without querying opposing trains or
+// populating their braking caches, while a due waiting train still checks opposing trains and enters once clear.
+void TestOperationsBuilder::enteredMovingBlockTrainSkipsEntranceOpposingCheck() {
+	const double inf = std::numeric_limits<double>::infinity();
+	const auto makeSection = [](const std::string& id, double startKm, double endKm, int level) {
+		Section sec = brakingRoute(startKm, endKm, 0.0)[0];
+		sec.ID = id;
+		sec.SignallingLevel = level;
+		sec.code = 270;
+		sec.GeoXBegNode = startKm * 1000.0;
+		return sec;
+	};
+	SimulationRun run;
+	run.settings.endOfAuthorityMarginM = 30.0;
+	Route forward;
+	forward.reversed_direction = false;
+	forward.sequence_of_block_sections = {makeSection("B0", 0.0, 1.0, 4), makeSection("B1", 1.0, 2.0, 4)};
+	forward.N_Block_Sections = 2;
+	forward.x_of_end_node = 2.0;
+	Route reversed;
+	reversed.reversed_direction = true;
+	reversed.sequence_of_block_sections = {makeSection("B1", 0.0, 1.0, 4), makeSection("B0", 1.0, 2.0, 4)};
+	reversed.N_Block_Sections = 2;
+	reversed.x_of_end_node = 2.0;
+	run.infra.routes = {forward, reversed};
+	run.infra.numRoutes = 2;
+	run.infra.numberRouteSections();
+
+	run.trains.resize(2);
+	run.numTrains = 2;
+	Train& entering = run.trains[0];
+	entering = brakingTrain(1.0);
+	entering.run_ = &run;
+	entering.trainDescription = "F-1";
+	entering.indexOfRoute = 0;
+	entering.entrySection = 0;
+	entering.Start_Node_X = 0.0;
+	entering.train_length = 100.0;
+	entering.departure_time = 2.0;
+	entering.CanEnter = true;
+	entering.counter2 = 1;
+
+	Train& opposing = run.trains[1];
+	opposing = brakingTrain(1.0);
+	opposing.run_ = &run;
+	opposing.trainDescription = "O-1";
+	opposing.indexOfRoute = 1;
+	opposing.entrySection = 0;
+	opposing.max_train_speed = 30.0;
+	opposing.CanEnter = true;
+	opposing.OutOfSimulation = false;
+	opposing.instant_spatial_position = {0.0, 900.0, 900.0};
+	opposing.instant_train_speed = {25.0, 25.0, 25.0};
+
+	Section* const forwardSections = run.infra.routes[0].sequence_of_block_sections.data();
+	Section* const reversedSections = run.infra.routes[1].sequence_of_block_sections.data();
+	const TrainStepCache::BrakingQuery opposingQuery{reversedSections, 2, 25.0, 0.0, 970.0, inf};
+
+	// An already-entered train skips entryMeetsOpposingTrain, keeps counter2 at 1 and leaves the opposing cache untouched.
+	opposing.stepCache.beginStep(2);
+	entering.checkEntrance(2, forwardSections);
+	QVERIFY(entering.CanEnter);
+	QCOMPARE(entering.counter2, 1);
+	double cachedStart = 0.0;
+	QVERIFY2(!opposing.stepCache.findBrakingStart(opposingQuery, cachedStart),
+		"entered train must not run opposing-train braking queries");
+
+	// A waiting train before departure_time also skips entry checks and leaves the opposing cache untouched.
+	entering.CanEnter = false;
+	entering.counter2 = 0;
+	entering.departure_time = 5.0;
+	entering.checkEntrance(2, forwardSections);
+	QVERIFY(!entering.CanEnter);
+	QCOMPARE(entering.counter2, 0);
+	QVERIFY(!opposing.stepCache.findBrakingStart(opposingQuery, cachedStart));
+
+	// Once due, a waiting train checks the opposing train, refuses entry when the opposing train cannot stop, and keeps counter2 0.
+	entering.departure_time = 2.0;
+	entering.checkEntrance(2, forwardSections);
+	QVERIFY(!entering.CanEnter);
+	QCOMPARE(entering.counter2, 0);
+	QVERIFY2(opposing.stepCache.findBrakingStart(opposingQuery, cachedStart),
+		"due waiting train must still check opposing trains");
+	opposing.stepCache.endStep();
+
+	// Once the opposing train is stopped with room to spare, the waiting train enters and occupies its entry section.
+	opposing.instant_spatial_position[1] = 100.0;
+	opposing.instant_train_speed[1] = 0.0;
+	entering.checkEntrance(2, forwardSections);
+	QVERIFY(entering.CanEnter);
+	QCOMPARE(entering.counter2, 1);
+	QVERIFY(std::find(run.blocksOccupied.begin(), run.blocksOccupied.end(), "B0") != run.blocksOccupied.end());
+
+	// Fixed-block entry still sets CanEnter once and leaves counter2 at 1 on subsequent steps.
+	forwardSections[0].SignallingLevel = 0;
+	run.blocksOccupied.clear();
+	entering.CanEnter = false;
+	entering.counter2 = 0;
+	entering.checkEntrance(2, forwardSections);
+	QVERIFY(entering.CanEnter);
+	QCOMPARE(entering.counter2, 1);
+	entering.checkEntrance(3, forwardSections);
+	QCOMPARE(entering.counter2, 1);
+}
+
+// RunInfrastructure::connectedSectionIdentity serves pre-parsed identities from numberRouteSections(), falls back to
+// parseConnectedSectionIdentity for unindexed switch IDs, rejects plain or malformed IDs, and clears on reset().
+void TestOperationsBuilder::connectedSectionIdentityTableMatchesParser() {
+	RunInfrastructure infra;
+	Section plain;
+	plain.ID = "B0";
+	plain.N_ConnectedBS = 1;
+	plain.IDConnectedBS[0] = "@B0@-0.500000/@B1@-0.600000";
+	plain.total_arcs = 1;
+	plain.arcs_in_signalling_block_section.resize(1);
+	plain.arcs_in_signalling_block_section[0].endNode.IDConnectedBlocks.push_back("@B1@-1.250000/@B2@-1.750000");
+
+	Section switchSec;
+	switchSec.ID = "@B0@-0.500000/@B1@-0.600000";
+	switchSec.withSwitchDiv = true;
+
+	Route route;
+	route.sequence_of_block_sections = {plain, switchSec};
+	route.N_Block_Sections = 2;
+	infra.routes = {route};
+	infra.numRoutes = 1;
+	infra.numberRouteSections();
+
+	QCOMPARE(infra.connectedSectionIdentities.size(), std::size_t(2));
+	const char* const indexedIds[2] = {"@B0@-0.500000/@B1@-0.600000", "@B1@-1.250000/@B2@-1.750000"};
+	for (const char* const id : indexedIds) {
+		ConnectedSectionIdentity fallback;
+		ConnectedSectionIdentity expected;
+		QVERIFY(parseConnectedSectionIdentity(id, expected));
+		const ConnectedSectionIdentity* const found = infra.connectedSectionIdentity(id, fallback);
+		QVERIFY(found != nullptr);
+		QVERIFY(found != &fallback);
+		QCOMPARE(found->firstBlockId, expected.firstBlockId);
+		QCOMPARE(found->secondBlockId, expected.secondBlockId);
+		QCOMPARE_EQ(found->firstCoordinate, expected.firstCoordinate);
+		QCOMPARE_EQ(found->secondCoordinate, expected.secondCoordinate);
+	}
+
+	ConnectedSectionIdentity fallback;
+	QVERIFY(infra.connectedSectionIdentity("B0", fallback) == nullptr);
+	QVERIFY(infra.connectedSectionIdentity("@B0@-bad/@B1@-1.0", fallback) == nullptr);
+
+	// An unindexed valid switch ID falls back to parsing into fallback.
+	const std::string unindexed = "@B3@-2.000000/@B4@-2.500000";
+	ConnectedSectionIdentity expectedUnindexed;
+	QVERIFY(parseConnectedSectionIdentity(unindexed, expectedUnindexed));
+	const ConnectedSectionIdentity* const parsed = infra.connectedSectionIdentity(unindexed, fallback);
+	QCOMPARE(parsed, &fallback);
+	QCOMPARE(parsed->firstBlockId, expectedUnindexed.firstBlockId);
+	QCOMPARE(parsed->secondBlockId, expectedUnindexed.secondBlockId);
+	QCOMPARE_EQ(parsed->firstCoordinate, expectedUnindexed.firstCoordinate);
+	QCOMPARE_EQ(parsed->secondCoordinate, expectedUnindexed.secondCoordinate);
+
+	infra.reset();
+	QVERIFY(infra.connectedSectionIdentities.empty());
+}
+
+// TrainStepCache caches leader predictBraking runs across calls and consecutive steps, skips the redundant shifted call on a
+// single uniform arc without changing the result, and authorityTarget uses the leader's cached BrakDist_Block.
+void TestOperationsBuilder::brakingPredictionCacheMatchesPredictBraking() {
+	const double inf = std::numeric_limits<double>::infinity();
+	const auto same = [](double a, double b) { return std::memcmp(&a, &b, sizeof(double)) == 0; };
+
+	SimulationRun run;
+	run.settings.endOfAuthorityMarginM = 30.0;
+	Route graded;
+	graded.sequence_of_block_sections = brakingRouteOfTwoArcs(4.9, 10.0, -0.02, 0.03);
+	graded.sequence_of_block_sections[0].ID = "S0";
+	graded.sequence_of_block_sections[0].SignallingLevel = 4;
+	graded.N_Block_Sections = 1;
+	graded.x_of_end_node = 10.0;
+
+	Route flat;
+	flat.sequence_of_block_sections = brakingRoute(0.0, 10.0, 0.0);
+	flat.sequence_of_block_sections[0].ID = "F0";
+	flat.sequence_of_block_sections[0].SignallingLevel = 4;
+	flat.N_Block_Sections = 1;
+	flat.x_of_end_node = 10.0;
+
+	run.infra.routes = {graded, flat};
+	run.infra.numRoutes = 2;
+	run.infra.numberRouteSections();
+
+	run.trains.resize(2);
+	run.numTrains = 2;
+	Train& leader = run.trains[0];
+	leader = brakingTrain(1.0);
+	leader.run_ = &run;
+	leader.trainDescription = "L-1";
+	leader.indexOfRoute = 0;
+	leader.train_length = 100.0;
+
+	Train& follower = run.trains[1];
+	follower = brakingTrain(0.5);
+	follower.run_ = &run;
+	follower.trainDescription = "F-1";
+	follower.indexOfRoute = 0;
+	follower.train_length = 100.0;
+	run.trainIndex = {{"L-1", 0}, {"F-1", 1}};
+
+	MovementAuthority tail;
+	tail.BSID = "S0";
+	tail.AbsPosEoA = 4500.0;
+	tail.type = AuthorityKind::TrainEnd;
+	tail.typePart = AuthorityTrainEnd::Tale;
+	tail.ReversedDirection = false;
+	tail.TrainInfo.trainDescription = "L-1";
+	tail.TrainInfo.TrainSpeed = 25.0;
+	tail.TrainInfo.Acceleration = 0.0;
+	tail.TrainInfo.CurrentSectionID = "S0";
+	tail.TrainInfo.NextSectionID = kNoneId;
+
+	Section* const gradedSections = run.infra.routes[0].sequence_of_block_sections.data();
+	const double expectedHead = 4500.0 + 30.0 + 100.0;
+	const double uncachedRun = follower.leaderBrakingRun(tail, 4500.0, 4500.0, leader, 25.0);
+	bool complete = false;
+	double end = 0.0;
+	const TrainStepCache::BrakingPredictionQuery firstQuery{gradedSections, 1, expectedHead, 25.0, 0.0};
+	const TrainStepCache::BrakingPredictionQuery shiftedQuery{gradedSections, 1, expectedHead + 25.0 * timestep, 25.0, 0.0};
+	QVERIFY(!leader.stepCache.findBrakingPrediction(firstQuery, complete, end));
+
+	// Across a gradient change, both the current and shifted predictions are stored and match predictBraking bit for bit.
+	leader.stepCache.beginStep(1);
+	follower.stepCache.beginStep(1);
+	const double cachedRun = follower.leaderBrakingRun(tail, 4500.0, 4500.0, leader, 25.0);
+	QVERIFY(same(cachedRun, uncachedRun));
+	QVERIFY(leader.stepCache.findBrakingPrediction(firstQuery, complete, end));
+	QVERIFY(complete);
+	double directEnd = 0.0;
+	QVERIFY(leader.predictBraking(expectedHead, 25.0, 0.0, gradedSections, 1, directEnd));
+	QVERIFY(same(end, directEnd));
+	QVERIFY(leader.stepCache.findBrakingPrediction(shiftedQuery, complete, end));
+	QVERIFY(complete);
+	// A query that differs in any one key field misses.
+	QVERIFY(!leader.stepCache.findBrakingPrediction({run.infra.routes[1].sequence_of_block_sections.data(), 1, expectedHead, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 2, expectedHead, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead + 1.0, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead, 24.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead, 25.0, 1.0}, complete, end));
+	leader.stepCache.endStep();
+	follower.stepCache.endStep();
+
+	// The next consecutive step reuses the shifted prediction stored in step 1; a gap or copy drops it.
+	leader.stepCache.beginStep(2);
+	QVERIFY(leader.stepCache.findBrakingPrediction(shiftedQuery, complete, end));
+	leader.stepCache.endStep();
+	leader.stepCache.beginStep(5);
+	QVERIFY(!leader.stepCache.findBrakingPrediction(shiftedQuery, complete, end));
+	leader.stepCache.endStep();
+	leader.stepCache.beginStep(6);
+	leader.stepCache.storeBrakingPrediction(firstQuery, true, directEnd);
+	Train copy = leader;
+	copy.stepCache.beginStep(7);
+	QVERIFY(!copy.stepCache.findBrakingPrediction(firstQuery, complete, end));
+	Train assigned;
+	assigned.stepCache.beginStep(6);
+	assigned.stepCache.storeBrakingPrediction(firstQuery, true, directEnd);
+	assigned = leader;
+	assigned.stepCache.beginStep(7);
+	QVERIFY(!assigned.stepCache.findBrakingPrediction(firstQuery, complete, end));
+	leader.stepCache.endStep();
+
+	// On a uniform single arc, the shifted call is skipped while matching the direct run bit for bit.
+	leader.indexOfRoute = 1;
+	MovementAuthority flatTail = tail;
+	flatTail.BSID = "F0";
+	flatTail.AbsPosEoA = 1000.0;
+	flatTail.TrainInfo.CurrentSectionID = "F0";
+	Section* const flatSections = run.infra.routes[1].sequence_of_block_sections.data();
+	const double flatHead = 1000.0 + 30.0 + 100.0;
+	double flatDirectEnd = 0.0;
+	QVERIFY(leader.predictBraking(flatHead, 25.0, 0.0, flatSections, 1, flatDirectEnd));
+	// The skip rests on this: on one arc, the run from the shifted head does not end before the direct one.
+	double flatShiftedEnd = 0.0;
+	QVERIFY(leader.predictBraking(flatHead + 25.0 * timestep, 25.0, 0.0, flatSections, 1, flatShiftedEnd));
+	QVERIFY(flatShiftedEnd >= flatDirectEnd);
+	leader.stepCache.beginStep(10);
+	const double flatRun = follower.leaderBrakingRun(flatTail, 1000.0, 1000.0, leader, 25.0);
+	QVERIFY(same(flatRun, std::max(flatDirectEnd - flatHead, 0.0)));
+	QVERIFY(leader.stepCache.findBrakingPrediction({flatSections, 1, flatHead, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({flatSections, 1, flatHead + 25.0 * timestep, 25.0, 0.0}, complete, end));
+	leader.stepCache.endStep();
+
+	// A weaker follower calling authorityTarget populates the leader's stepCache via BrakDist_Block instead of bypassing it.
+	leader.indexOfRoute = 0;
+	leader.stepCache.beginStep(20);
+	follower.stepCache.beginStep(20);
+	const Train::AuthorityTarget target = follower.authorityTarget(tail, gradedSections, 1, 0, 4000.0, 25.0, 25.0);
+	QVERIFY(target.moved);
+	double leaderStart = 0.0;
+	QVERIFY2(leader.stepCache.findBrakingStart({gradedSections, 1, 25.0, 0.0, 4500.0, inf}, leaderStart),
+		"authorityTarget must use leader's cached BrakDist_Block");
+	leader.stepCache.endStep();
+	follower.stepCache.endStep();
+}
+
+// standingTrainStep and serviceStopStep hold a standing train at a closed moving-block to fixed-block border when given BsIndex
+// directly, matching the fallback search when BsIndex is omitted or does not match Bs.ID.
+void TestOperationsBuilder::standingAtClosedBorderUsesKnownSectionIndex() {
+	SimulationRun run;
+	Section mb = brakingRoute(0.0, 1.0, 0.0)[0];
+	mb.ID = "MB0";
+	mb.SignallingLevel = 4;
+	mb.code = 270;
+	mb.state = SignalState::Green;
+	mb.arcs_in_signalling_block_section[0].endNode.stationName = "St1";
+	Section fb = brakingRoute(1.0, 2.0, 0.0)[0];
+	fb.ID = "FB1";
+	fb.SignallingLevel = 0;
+	fb.code = 0;
+	fb.state = SignalState::Red;
+	Route route;
+	route.sequence_of_block_sections = {mb, fb};
+	route.N_Block_Sections = 2;
+	route.x_of_end_node = 2.0;
+	run.infra.routes = {route};
+	run.infra.numRoutes = 1;
+	run.infra.numberRouteSections();
+
+	auto makeStandingTrain = [&]() {
+		Train train = brakingTrain(1.0);
+		train.run_ = &run;
+		train.indexOfRoute = 0;
+		train.setTrainVectorSizesFromInput(10, false);
+		train.Bs = run.infra.routes[0].sequence_of_block_sections[0];
+		train.instant_spatial_position[0] = 999.0;
+		train.instant_train_speed[0] = 0.0;
+		train.instant_spatial_position[1] = 999.0;
+		train.instant_train_speed[1] = 0.0;
+		return train;
+	};
+	const Arc& borderArc = run.infra.routes[0].sequence_of_block_sections[0].arcs_in_signalling_block_section[0];
+
+	// With the fixed-block section occupied (code 0), standingTrainStep holds at the border for BsIndex 0, -1 and mismatched 1.
+	for (const int index : {0, -1, 1}) {
+		Train train = makeStandingTrain();
+		train.standingTrainStep(1, borderArc, 999.0, false, false, 20.0, index);
+		QCOMPARE_EQ(train.instant_train_speed[1], 0.0);
+	}
+
+	// serviceStopStep likewise holds at a closed border once dwell is over, and departs once the fixed-block section clears.
+	auto runStopStep = [&](int code, int index) {
+		run.infra.routes[0].sequence_of_block_sections[1].code = code;
+		Train train = makeStandingTrain();
+		train.Stations.resize(1);
+		train.numStations = 1;
+		train.Stations[0].stationName = "St1";
+		train.Stations[0].StopTime = 0;
+		train.Stations[0].StepStopped = 1;
+		train.ScheduledDepartures[0] = 0.0;
+		train.stop = 0;
+		train.serviceStopStep(2, borderArc, 999.0, false, index);
+		return train.instant_train_speed[2];
+	};
+	QCOMPARE_EQ(runStopStep(0, 0), 0.0);
+	QCOMPARE_EQ(runStopStep(0, -1), 0.0);
+	QVERIFY(runStopStep(270, 0) > 0.0);
+	QVERIFY(runStopStep(270, -1) > 0.0);
+
+	// With the fixed-block section clear (code 270), standingTrainStep leaves the border.
+	run.infra.routes[0].sequence_of_block_sections[1].code = 270;
+	{
+		Train train = makeStandingTrain();
+		train.standingTrainStep(1, borderArc, 999.0, false, false, 20.0, 0);
+		QVERIFY(train.instant_train_speed[1] > 0.0);
+	}
+
+	// The last section of the route has no next section and is never a closed border.
+	run.infra.routes[0].sequence_of_block_sections[1].SignallingLevel = 4;
+	run.infra.routes[0].sequence_of_block_sections[1].code = 0;
+	run.infra.routes[0].sequence_of_block_sections[1].state = SignalState::Green;
+	{
+		Train train = makeStandingTrain();
+		train.Bs = run.infra.routes[0].sequence_of_block_sections[1];
+		train.instant_spatial_position[0] = 1999.0;
+		const Arc& lastArc = run.infra.routes[0].sequence_of_block_sections[1].arcs_in_signalling_block_section[0];
+		train.standingTrainStep(1, lastArc, 1999.0, false, false, 20.0, 1);
+		QVERIFY(train.instant_train_speed[1] > 0.0);
+	}
 }
 
 void TestOperationsBuilder::cleanup() {

@@ -21,7 +21,6 @@
 #include <memory>
 #include <map>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <optional>
 #include <cstdio>
@@ -463,19 +462,31 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 	shortTurns_.clear();
 	for (int index = 0; index < run().numTrains; ++index)
 		trainStops_.push_back(runStops(run(), run().trains[static_cast<std::size_t>(index)]));
-	// The short turns that the layout allows, found once: the run does not change the timetables, platforms or routes.
-	std::unordered_map<std::string, std::vector<int>> callers;
+	// The short turns that the layout allows, found once: the run does not change the timetables, platforms or routes. Only a train of
+	// the same composition whose route runs the other way can be the return (shortTurnLayoutRefusal), so only those are checked.
+	std::map<std::pair<std::string, std::string>, std::vector<int>> callers; // the trains by the stations they call at and composition
 	for (int index = 0; index < run().numTrains; ++index)
 		for (const RunStop& stop : trainStops_[static_cast<std::size_t>(index)])
-			if (std::vector<int>& trains = callers[stop.station]; trains.empty() || trains.back() != index)
+			if (std::vector<int>& trains = callers[{stop.station, run().trains[static_cast<std::size_t>(index)].compositionId}];
+				trains.empty() || trains.back() != index)
 				trains.push_back(index);
+	const auto reversed = [this](const Train& train) {
+		return run().infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction;
+	};
 	shortTurns_.resize(static_cast<std::size_t>(run().numTrains));
 	for (int index = 0; index < run().numTrains; ++index) {
 		const Train& train = run().trains[static_cast<std::size_t>(index)];
-		for (int stop = 1; stop < static_cast<int>(trainStops_[static_cast<std::size_t>(index)].size()); ++stop)
-			for (const int returning : callers[train.Stations[static_cast<std::size_t>(stop)].stationName])
-				if (shortTurnLayoutRefusal(run(), train, stop, run().trains[static_cast<std::size_t>(returning)]).empty())
+		for (int stop = 1; stop < static_cast<int>(trainStops_[static_cast<std::size_t>(index)].size()); ++stop) {
+			const auto found = callers.find({train.Stations[static_cast<std::size_t>(stop)].stationName, train.compositionId});
+			if (found == callers.end())
+				continue;
+			for (const int returning : found->second) {
+				const Train& candidate = run().trains[static_cast<std::size_t>(returning)];
+				if (reversed(candidate) != reversed(train)
+					&& shortTurnLayoutRefusal(run().infra.routes, run().platforms, train, stop, candidate).empty())
 					shortTurns_[static_cast<std::size_t>(index)].push_back({stop, returning});
+			}
+		}
 	}
 	outputTime = elapsed(checkpoint, now());
 	reportDetail("success");

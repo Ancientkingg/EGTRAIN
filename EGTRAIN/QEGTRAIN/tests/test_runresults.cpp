@@ -658,13 +658,13 @@ void TestRunResults::turnaroundDelayAndColumnsOnlyForFormedTrains() {
 	QCOMPARE(results.trains[1].formedFromTrainIds, (std::vector<std::string>{"TA-1"}));
 	QVERIFY(results.trains[1].readyAfterTrainId.empty());
 
-	// A join of TA and TC, which arrives later: both trains in order, and TC set the ready time.
+	// A join of TA and TC, which arrives later: both trains in order, and TC set the ready time. A missing train is passed over.
 	auto later = makeTimetableTrain("TC-1", {"A", "B"});
 	arriving->StationArrivals[1] = 558.0;
 	later->StationArrivals[1] = 678.0;
 	formed->formedFrom = "TA-1, TC-1";
 	formed->formedFromTrains = {"TA-1", "TC-1"};
-	const RunResults joined = buildRunResults({arriving.get(), later.get(), formed.get()}, 1.0);
+	const RunResults joined = buildRunResults({nullptr, arriving.get(), later.get(), formed.get()}, 1.0);
 	QCOMPARE(joined.trains[2].formedFromTrainIds, (std::vector<std::string>{"TA-1", "TC-1"}));
 	QCOMPARE(joined.trains[2].readyAfterTrainId, "TC-1");
 	QVERIFY2(buildRunSummaryCsv(joined).find(",\"TA-1, TC-1\",178\r\n") != std::string::npos, buildRunSummaryCsv(joined).c_str());

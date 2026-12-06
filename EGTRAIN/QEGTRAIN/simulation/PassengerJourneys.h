@@ -205,10 +205,11 @@ public:
 	/// Settles the trains at the start of the passenger step at `t`: the passengers who wait for a train that has left a stop,
 	/// or cannot call there any more, plan again, and the passengers on a train that ended its service are set down at its last
 	/// stop and plan again from there. The passengers who wait for a train whose run a dispatching measure has just ended early plan
-	/// again when it no longer takes them where their trip goes. Then the passengers who wait for a train whose prediction changed look for an earlier
+	/// again when it no longer takes them where their trip goes, and those who wait for a standby train that has become dormant
+	/// again (Train::dormant), as when its short turn was dissolved, plan again as for a train cancelled before it entered. Then the passengers who wait for a train whose prediction changed look for an earlier
 	/// plan (see the rule above). The trains whose prediction changed are kept for offerEarlierPlansOnBoard in the same step. Last,
-	/// the passengers who wait with no train plan again when a prediction changed, an incident began or ended or a dispatching
-	/// measure was applied, and those who have waited long enough give up.
+	/// the passengers who wait with no train plan again when a prediction changed, an incident began or ended, a dispatching
+	/// measure was applied or a standby train became dormant or was formed again, and those who have waited long enough give up.
 	void settleTrains(SimulationRun& run, PassengerFlow& flow, int t);
 
 	/// The train stands at its stop at `t`, after settleTrains of this step and after the passengers whose trip ends there have
@@ -231,7 +232,8 @@ private:
 		int firstStop = 0; ///< advanceFirstStop of the train.
 		int handled = 0;   ///< The stops before this one have had their waiting passengers planned again.
 		bool ended = false;
-		int runEndStop = -1; ///< Train::runEndStop when the passengers who wait for the train were last checked against it.
+		int runEndStop = -1;  ///< Train::runEndStop when the passengers who wait for the train were last checked against it.
+		bool dormant = false; ///< Train::dormant() when the passengers who wait for the train were last checked against it.
 	};
 	void ensureBuilt(const SimulationRun& run);
 	void ensureStates(const SimulationRun& run, int t);
@@ -288,8 +290,9 @@ private:
 	/// arrival station of the trip: always for a train that runs its whole route, otherwise only from a stop before the one where a
 	/// dispatching measure ends its run (Train::runEndStop) to that stop or one before it.
 	bool takesToTripEnd(const SimulationRun& run, int train, const Passenger& passenger, const Trip& trip) const;
-	/// A dispatching measure or a breakdown has just ended the run of the train early: the passengers who wait for it at its stops
-	/// and whose trip it no longer makes (takesToTripEnd) plan again, in the order of the passenger list.
+	/// A dispatching measure or a breakdown has just ended the run of the train early, or the train has become dormant again: the
+	/// passengers who wait for it at its stops and whose trip it no longer makes (callsAt, takesToTripEnd) plan again, in the order
+	/// of the passenger list.
 	void replanCutTrips(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	void setDownEndedTrain(SimulationRun& run, PassengerFlow& flow, int train, int t);
 	/// Everyone on board of the train alights at `stop` now and plans the rest of the journey from there (setDownEarly), recorded

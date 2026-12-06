@@ -372,6 +372,34 @@ void TestSceneImporter::importsStationAreas() {
 			|| (row["category"] == "station.areas" && row["source_count"] == 2 && row["converted_count"] == 1
 				&& row["skipped_count"] == 1);
 	QVERIFY2(counted, "the import report counts the rows of Areas.txt");
+
+	// Rows whose start is not below their end (start == end or start > end) are skipped and named in the warning,
+	// so the imported scene does not trigger scene.station.area.invalid.
+	TempDir invalidOutput;
+	const fs::path invalidDest(invalidOutput.dir);
+	writeText(legacy / "TrackLines/Areas.txt", "Guingamp\t0.550\t0.550\t0\nPaimpol\t1.200\t0.900\t0\n");
+	const SceneImportResult importedInvalid = importLegacyScene(legacyDir.dir, invalidOutput.dir, "AreasInvalid");
+	QVERIFY(importedInvalid.success());
+	QVERIFY(readJson(invalidDest / "stations.json", stations));
+	QVERIFY(!stations["stations"][0].contains("area_start_km"));
+	QVERIFY(!stations["stations"][1].contains("area_start_km"));
+	bool reportedInvalid = false;
+	for (const auto& diagnostic : importedInvalid.diagnostics)
+		reportedInvalid = reportedInvalid
+			|| (diagnostic.code == "scene.import.station_areas.unmatched" && diagnostic.severity == SceneSeverity::Warning
+				&& diagnostic.message.find("holds 2 of 2 areas") != std::string::npos
+				&& diagnostic.message.find("Guingamp, Paimpol") != std::string::npos);
+	QVERIFY2(reportedInvalid, "rows with start >= end are named in the station areas warning");
+	QVERIFY(readJson(invalidDest / "scene.json", scene));
+	bool countedInvalid = false;
+	for (const auto& row : scene["import_report"])
+		countedInvalid = countedInvalid
+			|| (row["category"] == "station.areas" && row["source_count"] == 2 && row["converted_count"] == 0
+				&& row["skipped_count"] == 2);
+	QVERIFY2(countedInvalid, "the import report counts rows with start >= end as skipped");
+	const std::vector<SceneDiagnostic> validatedInvalid = validateSceneDirectory(invalidOutput.dir);
+	QVERIFY2(!hasDiag(validatedInvalid, "scene.station.area.invalid", SceneSeverity::Error),
+		"skipped invalid Areas.txt rows leave no invalid station area for the validator");
 }
 
 void TestSceneImporter::importsSyntheticCase() {

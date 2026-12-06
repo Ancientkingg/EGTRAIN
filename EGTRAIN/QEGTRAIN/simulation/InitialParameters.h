@@ -142,7 +142,8 @@ public:
 	bool enabled_log = true;
 	/// Nothing reads this flag.
 	bool log_to_file = true;
-	/// Writes the per-train files in TEMP and TrainTrajectories/TrainPathDiagram.txt (--detailed-trajectories).
+	/// Writes the per-train files in TEMP, TrainTrajectories/TrainPathDiagram.txt and
+	/// TrainTrajectories/Processes_And_Connected_Events_Overview.csv (--detailed-trajectories).
 	bool exportDetailedTrajectories = false;
 	/// Seeds the passenger sampling of a run (--seed, 1 to kMaxRandomSeed). Equal seeds give equal runs.
 	unsigned long randomSeed = kDefaultRandomSeed;

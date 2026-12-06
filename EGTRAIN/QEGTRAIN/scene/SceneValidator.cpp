@@ -855,7 +855,7 @@ double occurrencePlannedTime(const SceneService& service, double seconds, int oc
 /// Checks connection fields, ordered component parts and compositions, planned ordering and cycles between occurrences.
 void validateRollingStockConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
 	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
-	double durationSeconds, DiagnosticBuilder& diagnostics) {
+	const SceneSectionInventory& sectionInventory, double durationSeconds, DiagnosticBuilder& diagnostics) {
 	const std::string file = "services.json";
 	const std::string type = "rolling_stock_connection";
 	std::unordered_set<std::string> ids;
@@ -871,6 +871,17 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 	std::set<std::size_t> multiConnections;
 	const auto links = sceneRollingStockLinks(scene, durationSeconds);
 	const auto components = sceneRollingStockComponents(scene, links);
+	std::unordered_map<std::string, int> directions;
+	const auto directionOf = [&](const SceneServiceOccurrence& occurrence) {
+		const std::string& routeId = serviceOf(occurrence.serviceId)->route;
+		const auto cached = directions.find(routeId);
+		if (cached != directions.end())
+			return cached->second;
+		const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&](const SceneRoute& candidate) { return candidate.id == routeId; });
+		const int direction = route == scene.routes.end() ? 0 : (route->reversed ? -1 : buildSceneRouteTraversal(scene, *route, sectionInventory).direction);
+		directions.emplace(routeId, direction);
+		return direction;
+	};
 	for (const auto& component : components)
 		if (component.kind != SceneRollingStockComponent::Kind::Turnaround)
 			for (const std::size_t index : component.links)
@@ -1021,7 +1032,8 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 		std::size_t mismatch = parts.rbegin()->second;
 		bool mismatchFound = false;
 		bool known = wholeUnits != nullptr;
-		std::optional<double> latestPlanned;
+		bool uniformDirection = true;
+		int partDirection = 0;
 		for (const auto& entry : parts) {
 			const auto& link = links[entry.second];
 			const auto& connection = scene.rollingStockConnections[link.connection];
@@ -1029,10 +1041,17 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 				split ? link.toOccurrence : link.fromOccurrence};
 			trains.push_back(occurrenceText(part.serviceId, part.occurrence));
 			const auto* partUnits = unitsOf(part);
+			const int direction = directionOf(part);
+			if (partDirection == 0)
+				partDirection = direction;
+			else if (direction != 0 && direction != partDirection)
+				uniformDirection = false;
+			const bool reversedPart = direction * directionOf(whole) < 0;
 			if (partUnits == nullptr)
 				known = false;
 			else {
-				for (const std::string& unit : *partUnits) {
+				for (std::size_t unitIndex = 0; unitIndex < partUnits->size(); ++unitIndex) {
+					const std::string& unit = (*partUnits)[reversedPart ? partUnits->size() - 1 - unitIndex : unitIndex];
 					if (!mismatchFound && wholeUnits != nullptr && (units.size() >= wholeUnits->size() || unit != (*wholeUnits)[units.size()])) {
 						mismatch = entry.second;
 						mismatchFound = true;
@@ -1040,18 +1059,34 @@ void validateRollingStockConnections(const SceneModel& scene, const std::unorder
 					units.push_back(unit);
 				}
 			}
-			const auto& service = *serviceOf(part.serviceId);
-			if (service.stops.empty())
-				continue;
-			const auto& stop = split ? service.stops.front() : service.stops.back();
-			if (split ? !stop.hasPlannedDeparture : !stop.hasPlannedArrival)
-				continue;
-			const double planned = occurrencePlannedTime(service, split ? stop.plannedDepartureSeconds : stop.plannedArrivalSeconds, part.occurrence);
-			if (latestPlanned && planned < *latestPlanned && orderWarned.insert(link.connection).second)
-				diagnostics.warning(split ? "scene.connection.split_order" : "scene.connection.join_order",
-					split ? "A rear part is planned to leave before a part ahead of it" : "A rear part is planned to arrive before a part ahead of it",
-					file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "].part");
-			latestPlanned = latestPlanned ? std::max(*latestPlanned, planned) : planned;
+		}
+		if (uniformDirection) {
+			const bool reverseOrder = partDirection * directionOf(whole) < 0;
+			std::vector<std::size_t> physicalOrder;
+			physicalOrder.reserve(parts.size());
+			for (const auto& entry : parts)
+				physicalOrder.push_back(entry.second);
+			if (reverseOrder)
+				std::reverse(physicalOrder.begin(), physicalOrder.end());
+			std::optional<double> latestPlanned;
+			for (const std::size_t linkIndex : physicalOrder) {
+				const auto& link = links[linkIndex];
+				const auto& connection = scene.rollingStockConnections[link.connection];
+				const SceneServiceOccurrence part{split ? connection.toServiceId : connection.fromServiceId,
+					split ? link.toOccurrence : link.fromOccurrence};
+				const auto& service = *serviceOf(part.serviceId);
+				if (service.stops.empty())
+					continue;
+				const auto& stop = split ? service.stops.front() : service.stops.back();
+				if (split ? !stop.hasPlannedDeparture : !stop.hasPlannedArrival)
+					continue;
+				const double planned = occurrencePlannedTime(service, split ? stop.plannedDepartureSeconds : stop.plannedArrivalSeconds, part.occurrence);
+				if (latestPlanned && planned < *latestPlanned && orderWarned.insert(link.connection).second)
+					diagnostics.warning(split ? "scene.connection.split_order" : "scene.connection.join_order",
+						split ? "A rear part is planned to leave before a part ahead of it" : "A rear part is planned to arrive before a part ahead of it",
+						file, type, connection.id, "rolling_stock_connections[" + std::to_string(link.connection) + "].part");
+				latestPlanned = latestPlanned ? std::max(*latestPlanned, planned) : planned;
+			}
 		}
 		if (known && units != *wholeUnits) {
 			const auto list = [](const std::vector<std::string>& values) {
@@ -2195,7 +2230,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		}
 	}
 
-	validateRollingStockConnections(scene, services, serviceOccurrences, stationIds, effectiveDurationSeconds, diagnostics);
+	validateRollingStockConnections(scene, services, serviceOccurrences, stationIds, sectionInventory, effectiveDurationSeconds, diagnostics);
 
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;

@@ -141,7 +141,9 @@ double Train::computePaxDependentDwellTimeAtStations(int N_BoardPax, int N_Aligh
 			// A draw above the passengers of the car leaves the other door a negative count, which takes no time.
 			const int boarding = max(boardingDoors[car][door], 0);
 			const int alighting = max(alightingDoors[car][door], 0);
-			const double alightingTime = alighting * (beta[5] * exp(-beta[6] * alighting) + beta[7] * delta3);
+			// Floor the per-passenger time at the peak of the total alighting curve so larger groups take longer.
+			const double speedupCount = beta[6] > 0.0 ? min<double>(alighting, 1.0 / beta[6]) : static_cast<double>(alighting);
+			const double alightingTime = alighting * (beta[5] * exp(-beta[6] * speedupCount) + beta[7] * delta3);
 			busiestDoorTime = max(busiestDoorTime, boarding * boardingTimePerPassenger + alightingTime);
 			if (places && boarding > 0) {
 				const double available = boardingWindow - fixedTime - alightingTime;

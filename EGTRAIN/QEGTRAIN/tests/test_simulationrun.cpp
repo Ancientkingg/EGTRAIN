@@ -71,7 +71,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 	const auto& [tracks, links, stationArray, trackCount, linkCount, stationCount, sections, blockCount, detectionSections, infraEvents,
 		exceedPlan, limits, held, reservations, zones, zoneLimits, zoneRoutes, routeZone, zonesDerived, closures, keptOut, wayOut, boundaries, routes,
 		routeCount,
-		sectionIdNumbers, routeSectionNumbers] = infrastructure;
+		sectionIdNumbers, routeSectionNumbers, connectedSectionIdentities] = infrastructure;
 	return {{"infra.blockSets", arrayText(tracks, [](const BlockSet& track) { return !track.sceneTrackId.empty() || !track.N.empty(); })},
 		{"infra.connections", arrayText(links, [](const Connections& link) { return !link.ID.empty(); })},
 		{"infra.stations", arrayText(stationArray, [](const Stations& station) { return !station.stationName.empty(); })},
@@ -98,7 +98,8 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 		{"infra.routes", std::to_string(routes.size())},
 		{"infra.numRoutes", std::to_string(routeCount)},
 		{"infra.sectionIdNumbers", std::to_string(sectionIdNumbers.size())},
-		{"infra.routeSectionNumbers", std::to_string(routeSectionNumbers.size())}};
+		{"infra.routeSectionNumbers", std::to_string(routeSectionNumbers.size())},
+		{"infra.connectedSectionIdentities", std::to_string(connectedSectionIdentities.size())}};
 }
 
 Description describe(const SimulationRun& run) {
@@ -270,6 +271,7 @@ void fill(SimulationRun& run) {
 	infrastructure.numRoutes = 1;
 	infrastructure.sectionIdNumbers.emplace("1-B0", 0);
 	infrastructure.routeSectionNumbers.push_back({0});
+	infrastructure.connectedSectionIdentities.emplace("@1-B0@-1.0/@2-B0@-2.0", ConnectedSectionIdentity{"1-B0", "2-B0", 1.0, 2.0});
 }
 
 // The files a run wrote, by path below its output folder, with their content.
@@ -979,8 +981,9 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QVERIFY(written.count("TrainTrajectories/Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/Pos&Neg_Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/BlockingTimes.txt") == 1);
-	for (const char* const name : {"MacroEvents.csv", "MacroProcesses.csv", "MacroProcessesOverview.csv"})
+	for (const char* const name : {"Events.csv", "Processes.csv"})
 		QVERIFY(written.count(std::string("TrainTrajectories/") + name) == 1);
+	QVERIFY(written.count("TrainTrajectories/Processes_And_Connected_Events_Overview.csv") == 0);
 	QVERIFY(written.count("PassengerStatus/JourneyDelays.txt") == 1);
 	for (const auto& [name, content] : written) {
 		const auto found = reference.files.find(name);

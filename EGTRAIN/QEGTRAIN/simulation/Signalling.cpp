@@ -52,8 +52,11 @@ bool resolveDoubleSwitchSections(SimulationRun& run, const Section& current, con
 	sections[0] = &current;
 	sections[1] = &previous;
 	for (int switchIndex = 0; switchIndex < 2; ++switchIndex) {
-		if (!parseConnectedSectionIdentity(sections[switchIndex]->ID, identities[switchIndex]))
+		const ConnectedSectionIdentity* const parsed = run.infra.connectedSectionIdentity(sections[switchIndex]->ID, identities[switchIndex]);
+		if (!parsed)
 			return false;
+		if (parsed != &identities[switchIndex])
+			identities[switchIndex] = *parsed;
 		for (int blockIndex = 0; blockIndex < run.infra.numBlocks; ++blockIndex) {
 			if (run.infra.sections[blockIndex].ID == identities[switchIndex].firstBlockId)
 				branches[switchIndex][0] = &run.infra.sections[blockIndex];
@@ -487,6 +490,7 @@ void Section::reverseBlockSection(const Section& blockSets, double RouteLength) 
 		arcs_in_signalling_block_section[k].endNode = blockSets.arcs_in_signalling_block_section[j].startNode;
 		arcs_in_signalling_block_section[k].endNode.X = RouteLength - arcs_in_signalling_block_section[k].endNode.X;
 		arcs_in_signalling_block_section[k].ID = blockSets.arcs_in_signalling_block_section[j].ID;
+		arcs_in_signalling_block_section[k].sceneArcId = blockSets.arcs_in_signalling_block_section[j].sceneArcId;
 		arcs_in_signalling_block_section[k].length = blockSets.arcs_in_signalling_block_section[j].length;
 		arcs_in_signalling_block_section[k].curvature = blockSets.arcs_in_signalling_block_section[j].curvature;
 		arcs_in_signalling_block_section[k].speedLimit = blockSets.arcs_in_signalling_block_section[j].speedLimit;
@@ -1968,11 +1972,12 @@ void unlockDoubleSwitches(SimulationRun& run) {
 
 // Function to Activate blocks connected with block sections having switches in diverging position
 void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int TrackLineIDPrevBS, double S) {
-	ConnectedSectionIdentity identity;
-	if (!parseConnectedSectionIdentity(BS.ID, identity))
+	ConnectedSectionIdentity fallback;
+	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
+	if (!identity)
 		return;
-	string BlockID1 = identity.firstBlockId;
-	string BlockID2 = identity.secondBlockId;
+	string BlockID1 = identity->firstBlockId;
+	string BlockID2 = identity->secondBlockId;
 
 	// if TrackLineIDPrevBS is -1 or is equal to the trackLineId of the previous block section leave everything as it is otherwise
 	if (BS.SecondConnectedTrackLineID == TrackLineIDPrevBS) { // if the trackLineId of the second block section is equal to the one of the previous block section then invert BlockID1 and BlockID2
@@ -2034,11 +2039,12 @@ void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int Tr
 
 // Function to Activate blocks connected with block sections having switches in diverging position
 void activateBlocksWithSwitchesDivFixedBlock(SimulationRun& run, const Section& BS, int TrackLineIDPrevBS) {
-	ConnectedSectionIdentity identity;
-	if (!parseConnectedSectionIdentity(BS.ID, identity))
+	ConnectedSectionIdentity fallback;
+	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
+	if (!identity)
 		return;
-	string BlockID1 = identity.firstBlockId;
-	string BlockID2 = identity.secondBlockId;
+	string BlockID1 = identity->firstBlockId;
+	string BlockID2 = identity->secondBlockId;
 
 	// if TrackLineIDPrevBS is -1 or is equal to the trackLineId of the previous block section leave everything as it is otherwise
 	if (BS.SecondConnectedTrackLineID == TrackLineIDPrevBS) { // if the trackLineId of the second block section is equal to the one of the previous block section then invert BlockID1 and BlockID2
@@ -2111,14 +2117,15 @@ void releaseLastBlockAndConnected(SimulationRun& run, const Section& BLS) {
 		bool IsInBlocksConnected[40]; // The test to see if that ID is present in the BlocksConnected
 		IDToAdd[0] = BLS.ID;
 		IsInBlocksConnected[0] = false; // The first element of the array is the ID of BLS
-		ConnectedSectionIdentity identity;
-		if (!parseConnectedSectionIdentity(BLS.ID, identity)) {
+		ConnectedSectionIdentity fallback;
+		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BLS.ID, fallback);
+		if (!identity) {
 			return;
 		}
 		// Adding ID of Connected Block Sections to the lists BlocksOccupied and BlocksConnected
-		IDToAdd[1] = identity.firstBlockId;
+		IDToAdd[1] = identity->firstBlockId;
 		IsInBlocksConnected[1] = false;
-		IDToAdd[2] = identity.secondBlockId;
+		IDToAdd[2] = identity->secondBlockId;
 		IsInBlocksConnected[2] = false;
 		for (int i = 0; i < BLS.N_ConnectedBS; i++) {
 			IDToAdd[i + 3] = BLS.IDConnectedBS[i];
@@ -2178,13 +2185,14 @@ void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, 
 			for (list<string>::iterator h = ListBlocksConnected.begin(); h != ListBlocksConnected.end(); h++) {
 				MovementAuthority MA1, MA2, MA3;
 				const string& ConnectedBlockName = *h;
-				ConnectedSectionIdentity identity;
-				if (!parseConnectedSectionIdentity(ConnectedBlockName, identity))
+				ConnectedSectionIdentity fallback;
+				const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(ConnectedBlockName, fallback);
+				if (!identity)
 					continue;
-				const string& BlockID1 = identity.firstBlockId;
-				const string& BlockID2 = identity.secondBlockId;
-				const double SwitchStartPos = identity.firstCoordinate;
-				const double SwitchEndPos = identity.secondCoordinate;
+				const string& BlockID1 = identity->firstBlockId;
+				const string& BlockID2 = identity->secondBlockId;
+				const double SwitchStartPos = identity->firstCoordinate;
+				const double SwitchEndPos = identity->secondCoordinate;
 				// We do not need to block the switch edge connected to a non-diverging block connected with Block signalling_block_sections, but just the switch edge on Block signalling_block_sections and the switch edges on the connected Blocks with Switch Div=true. In this way we allow trains on non-diverging block connected with signalling_block_sections to go ahead flawlessly
 				string RightSectionToConsider;
 				double RightSwitchEdgeToConsider = 0.0;
@@ -2310,11 +2318,12 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 	if (type != AuthorityKind::TrainEnd || BLS.withSwitchDiv || MA.BSID != BLS.ID)
 		return;
 	for (int i = 0; i < BLS.N_ConnectedBS; i++) {
-		ConnectedSectionIdentity identity;
-		if (!parseConnectedSectionIdentity(BLS.IDConnectedBS[i], identity))
+		ConnectedSectionIdentity fallback;
+		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BLS.IDConnectedBS[i], fallback);
+		if (!identity)
 			continue;
-		const bool beforeSwitch = identity.firstBlockId == BLS.ID && MA.AbsPosEoA <= identity.firstCoordinate * 1000;
-		const bool afterSwitch = identity.secondBlockId == BLS.ID && MA.AbsPosEoA >= identity.secondCoordinate * 1000;
+		const bool beforeSwitch = identity->firstBlockId == BLS.ID && MA.AbsPosEoA <= identity->firstCoordinate * 1000;
+		const bool afterSwitch = identity->secondBlockId == BLS.ID && MA.AbsPosEoA >= identity->secondCoordinate * 1000;
 		if (!beforeSwitch && !afterSwitch)
 			continue;
 		MovementAuthority shared = MA;
@@ -2327,11 +2336,12 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 void elaborateMaOnBlockSectionsWithSwitchDiv(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
 	// the string of the next block section ID
 	string NextSectionID;
-	ConnectedSectionIdentity identity;
-	if (!parseConnectedSectionIdentity(BS.ID, identity))
+	ConnectedSectionIdentity fallback;
+	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
+	if (!identity)
 		return;
-	string BlockID1 = identity.firstBlockId;
-	string BlockID2 = identity.secondBlockId;
+	string BlockID1 = identity->firstBlockId;
+	string BlockID2 = identity->secondBlockId;
 
 	// Identifying the next section ID
 	for (int b = 0; b < TrainRoute.N_Block_Sections; b++) {
@@ -2391,11 +2401,12 @@ void elaborateMaOnBlockSectionsWithSwitchDiv(SimulationRun& run, double S_i, dou
 void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
 	// Defining the next block section ID on the route of the train after BLS
 	string NextSectionID;
-	ConnectedSectionIdentity identity;
-	if (!parseConnectedSectionIdentity(BLS.ID, identity))
+	ConnectedSectionIdentity fallback;
+	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BLS.ID, fallback);
+	if (!identity)
 		return;
-	string BlockID1 = identity.firstBlockId;
-	string BlockID2 = identity.secondBlockId;
+	string BlockID1 = identity->firstBlockId;
+	string BlockID2 = identity->secondBlockId;
 
 	// Identifying the next section ID
 	for (int b = 0; b < TrainRoute.N_Block_Sections; b++) {

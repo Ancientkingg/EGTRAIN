@@ -2,10 +2,12 @@
 #define ROLLING_STOCK_HANDOVER_H
 
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <vector>
 
 class Route;
+class Section;
 class Train;
 struct SimulationRun;
 
@@ -30,7 +32,7 @@ struct RollingStockHandover {
 	enum class State {
 		Pending,   ///< The predecessors have not handed over yet.
 		Done,	   ///< The successors entered in place of the predecessors.
-		Dissolved, ///< The trains run apart: a predecessor ends its run elsewhere or a successor does not run.
+		Dissolved, ///< The trains run apart: a predecessor ends its run elsewhere, or a successor does not run or cannot stand there.
 	};
 	State state = State::Pending; ///< What became of the handover.
 	/// The latest time in seconds of the run at which a predecessor came to a stand at its stop, its arrival in the results, recorded
@@ -54,6 +56,14 @@ bool waitsToBeFormed(const SimulationRun& run, const Train& train);
 /// tail to the head.
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
 
+/// The IDs of section and every section of run that conflicts with it: section.IDConnectedBS, any section whose IDConnectedBS
+/// lists section, and the sections connected to those base sections.
+std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const Section& section);
+
+/// Maps an arriving tail to the leaving head through the physical section coordinates of the reversed route copies.
+/// Empty when the leaving route does not cover that position on the same physical section or scene arc.
+std::optional<double> reversedHandoverPosition(const Route& arriving, const Route& leaving, double tailMetres);
+
 /// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits), has reserved it, or stands
 /// on or is committed to the way out of it toward the route of train (RunInfrastructure::singleTrackWayOutTrains), but those that
 /// train is formed from by its pending handover, and the other trains that the handover forms (a split). They take the place of the
@@ -68,7 +78,8 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 /// their first stop (Train::runStartStop) until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
 /// those are never free in between, and the train holds its place in a single-track zone throughout. A handover whose successors
 /// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
-/// successor will not run, is dissolved first (dissolveRollingStockHandover).
+/// successor will not run, is dissolved first (dissolveRollingStockHandover), and so is a split or join that reverses when a successor
+/// cannot stand on its route where the predecessors actually stand (reversedHandoverPosition).
 void applyRollingStockHandovers(SimulationRun& run, int t);
 
 /// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each
@@ -81,7 +92,8 @@ void applyRollingStockHandovers(SimulationRun& run, int t);
 void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the
-/// network at the end of their run as other trains do, and the successors enter on their own at their departure time.
+/// network at the end of their run as other trains do, and the successors enter on their own at their departure time. A standby
+/// successor is dormant again instead (Train::dormant) and stays out of the network until another short turn forms it.
 void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const std::string& reason);
 
 /// The delay in seconds at a departure planned at plannedSeconds and made at departedSeconds that a train ready to leave at readySeconds

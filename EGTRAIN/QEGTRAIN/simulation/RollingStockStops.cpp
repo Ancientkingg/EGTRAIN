@@ -11,9 +11,12 @@ using namespace std;
 
 void Train::startAtStop(int stopIndex, double behindMetres) {
 	runStartStop = stopIndex;
-	shortCallStop = behindMetres > 0.0 ? stopIndex : -1;
-	shortCallMetres = behindMetres > 0.0 ? behindMetres : 0.0;
+	shortCallStop = behindMetres != 0.0 ? stopIndex : -1;
+	shortCallMetres = behindMetres;
 	partAhead = -1;
+	// A short call of a join goes with the partner that it was given for, so that updateJoinApproaches gives both again. A train
+	// that has not entered is not committed to its approach.
+	joinPartner = -1;
 	// Passages recorded while the train waited at the start of its route are not calls.
 	for (int s = 0; s < stopIndex && s < kMaxTimetableStations; ++s) {
 		StationArrivals[s] = -1;
@@ -33,9 +36,12 @@ void Train::cacheStationPositions() {
 		stationArc[s] = -1;
 	}
 	for (int s = 0; s < numStations; s++) {
+		const bool matchNode = !Stations[s].sceneNodeId.empty()
+			&& ((continuesIn >= 0 && s == runEndStop) || (formedIn >= 0 && s == runStartStop));
 		for (int h = 0; h < run_->infra.routes[indexOfRoute].N_Block_Sections; h++) {
 			for (int k = 0; k < run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].total_arcs; k++) {
-				if (run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].arcs_in_signalling_block_section[k].endNode.stationName == Stations[s].stationName) {
+				const Node& node = run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].arcs_in_signalling_block_section[k].endNode;
+				if (matchNode ? node.sceneNodeId == Stations[s].sceneNodeId : node.stationName == Stations[s].stationName) {
 					stationBlockSection[s] = h;
 					stationArc[s] = k;
 				}

@@ -32,8 +32,10 @@ Without dwell control the run computes the passenger dwell once, in the first se
 For each car i of the train and each of its two doors j, with B boarding and A alighting passengers at that door:
 
 ```text
+A_speedup = min(A, 1 / beta6) when beta6 > 0, otherwise A
+
 door(i, j) = B * (beta2 + beta3 * delta1 + beta4 * delta2(i))
-           + A * (beta5 * exp(-beta6 * A) + beta7 * delta3)
+           + A * (beta5 * exp(-beta6 * A_speedup) + beta7 * delta3)
 
 dwell = beta0 + beta1 * delta1 + the largest door(i, j) of the train
 ```
@@ -46,10 +48,12 @@ dwell = beta0 + beta1 * delta1 + the largest door(i, j) of the train
 | beta3 | **Extra per boarding passenger, crowded platform (s)** | seconds added per boarding passenger when the platform is crowded |
 | beta4 | **Extra per boarding passenger, crowded car (s)** | seconds added per boarding passenger when the car is crowded |
 | beta5 | **Time per alighting passenger (s)** | seconds per alighting passenger, before the speed-up |
-| beta6 | **Alighting speed-up per passenger at a door** | how fast the time per alighting passenger falls with the passengers who alight at the door |
+| beta6 | **Alighting speed-up per passenger at a door** | how fast the time per alighting passenger falls, down to beta5 / e when beta6 is positive |
 | beta7 | **Extra per alighting passenger, crowded train (s)** | seconds added per alighting passenger when the train is crowded |
 
 The busiest door decides the dwell: the doors work at the same time, and the train leaves when the slowest one is done.
+
+EGTRAIN limits the speed-up of the source model at A = 1 / beta6 when beta6 is positive. Beyond that count, each additional alighting passenger takes beta5 / e seconds, so the total alighting time keeps growing. With the defaults, the limit is about 11.6 passengers per door and the minimum time per passenger is about 0.740 s: 20 passengers take 14.8 s and 50 take 37.0 s, before any crowding term. With beta6 = 0 the term is A * beta5; for a negative beta6 it keeps the exponential formula without a limit.
 
 The three crowding flags are 1 when their value is above the threshold, and 0 otherwise:
 
@@ -89,15 +93,15 @@ Earlier releases used other defaults, based on the calibration of the legacy Pai
 
 In 1.2.0 beta2 and beta5 were the whole-door times of the Paimpol calibration divided by its 10 boarding and 10 alighting passengers per door. The passenger dwell of a 2-car train with the passengers spread evenly over its doors, on an uncrowded platform and train:
 
-| Boarding / alighting | 1.2.0 | 1.3.0 |
-| --- | --- | --- |
-| 20 / 0 | 16.1 s | 9.7 s |
-| 40 / 20 | 39.2 s | 20.5 s |
-| 100 / 100 | 77.9 s | 32.3 s |
-| 200 / 200 | 118.0 s | 48.5 s |
-| 0 / 300 | 15.3 s | 5.9 s |
+| Boarding / alighting | 1.2.0 | 1.3.0 | Current |
+| --- | --- | --- | --- |
+| 20 / 0 | 16.1 s | 9.7 s | 9.7 s |
+| 40 / 20 | 39.2 s | 20.5 s | 20.5 s |
+| 100 / 100 | 77.9 s | 32.3 s | 44.9 s |
+| 200 / 200 | 118.0 s | 48.5 s | 84.2 s |
+| 0 / 300 | 15.3 s | 5.9 s | 61.1 s |
 
-A case that sets its own coefficients keeps them, but its crowded stops now take the crowding terms per passenger.
+The current model uses the 1.3.0 coefficients and crowding terms, with the alighting speed-up limit described above. A case that sets its own coefficients keeps them and uses the same limit when beta6 is positive.
 
 ## Worked example
 
@@ -155,7 +159,6 @@ This shows only the dwell keys; `scene.json` has other keys too.
 
 ## Known limitations
 
-- **Alighting time falls beyond about 12 passengers.** The alighting time of a door, A × beta5 × exp(-beta6 × A), is largest at A = 1 / beta6, about 12 passengers with the defaults (8.6 s), and falls beyond that: 20 passengers take 7.2 s and 50 take 1.4 s. The source model has the same shape. At stops where many passengers alight at one door, such as a terminus, the passenger dwell is too short; set a planned dwell or a station minimum dwell that covers it.
 - **The same coefficients everywhere.** The coefficients and thresholds apply to every stop, station and train of the case. Door width, step height, platform height and the type of rolling stock do not enter the model.
 - **Two doors per car.** Every car has two doors, whatever the rolling stock has.
 - **One load for the whole train.** delta3 uses the load of the whole train for every car, and delta2 compares the boarding passengers of a car, not of a door, with its threshold.

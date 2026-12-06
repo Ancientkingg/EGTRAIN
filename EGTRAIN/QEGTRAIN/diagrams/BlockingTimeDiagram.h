@@ -1,17 +1,17 @@
 #ifndef BLOCKINGTIMEDIAGRAM_H
 #define BLOCKINGTIMEDIAGRAM_H
 
+#include "util/BlockingTimeCore.h"
+
 #include <algorithm>
 #include <cstddef>
 #include <limits>
-#include <string>
 #include <optional>
+#include <string>
 #include <utility>
 #include <vector>
 
 struct SceneSectionLabels;
-
-constexpr double kBlockingTimeToleranceSeconds = 1e-7;
 
 enum class BlockingTimeSegmentStyle {
 	Default,
@@ -20,23 +20,6 @@ enum class BlockingTimeSegmentStyle {
 	SwitchStation,
 	Critical,
 	CriticalStation
-};
-
-struct BlockingTimeDiagramInput {
-	std::string blockId;
-	double startOccTime = -1.0;
-	double endOccTime = -1.0;
-	double posStart = -1.0;
-	double posEnd = -1.0;
-	std::string switchName = "None";
-	std::string stationName = "None";
-	bool isComplete = false;
-	bool capacityCritical = false;
-	// Optional measured/calculated components; negative is the runtime sentinel.
-	double startApproachTime = -1.0, startRunTime = -1.0;
-	double endRunTime = -1.0, endClearTime = -1.0;
-	double setupTime = -1.0, sightReactionTime = -1.0;
-	double releaseTime = -1.0, runTimeMargin = -1.0;
 };
 
 struct BlockingTimeDiagramSegment {
@@ -77,10 +60,6 @@ std::vector<BlockingTimeDiagramSegment> buildBlockingTimeDiagramSegments(
 	const std::vector<std::vector<BlockingTimeDiagramInput>>& trains,
 	const std::vector<std::string>& trainNames);
 
-/// The blocks that a block id names, which the resource matcher compares: the first and the third field between "@"
-/// signs, such as "71-B0" and "0-B1" for "@71-B0@-21.235000/@0-B1@-21.252000", or the id itself without such a field.
-/// Empty for an empty id.
-std::vector<std::string> comparableBlockTokens(const std::string& blockId);
 /// The short form of a block id that the hovers of the blocking-time charts show: its comparable tokens joined with "/",
 /// such as "71-B0/0-B1", or the id itself when it has no short form.
 std::string shortBlockId(const std::string& blockId);
@@ -88,13 +67,6 @@ std::string shortBlockId(const std::string& blockId);
 /// round brackets at its end in its short form (shortBlockId), or the short form of `reference` when the labels name no
 /// section.
 std::string readableSectionLabel(const std::string& reference, const SceneSectionLabels& labels);
-
-// Shared resource matcher used by both diagram conflict classification and
-// capacity analysis. It matches exact plain and decorated/composite components.
-bool shareBlockingTimeResource(const std::string& firstBlockId, const std::string& secondBlockId);
-bool shareBlockingTimeResource(const BlockingTimeDiagramInput& first,
-	const BlockingTimeDiagramInput& second);
-bool validBlockingTimeDiagramInput(const BlockingTimeDiagramInput& input);
 
 // Return copies of already-classified occupation segments in the selected
 // train/block/time scope. Empty train or block lists mean no restriction.

@@ -3,10 +3,13 @@
 
 #include "scene/SceneModel.h"
 
+#include <list>
 #include <mutex>
 #include <string>
 #include <vector>
 
+class Route;
+class StationPlatform;
 struct SimulationRun;
 class Train;
 
@@ -104,7 +107,8 @@ struct AppliedMeasure {
 /// that does not stand at that station is not held.
 ///
 /// A short turn names one occurrence and its return train, another train of the run that has not entered. It ends the run of the
-/// train at fromStation as a cancellation from there does, and appends a pending rolling stock handover (RollingStockHandover)
+/// train at its call at fromStation that shortTurnStop gives, as a cancellation from there does, and appends a pending rolling
+/// stock handover (RollingStockHandover)
 /// there to the return train, which starts at its call there (Train::startAtStop) and does not call at its stops before it. The
 /// return train enters only through the handover and leaves no earlier than the turnaround after the arrival. A pending handover
 /// that formed the return train, or in which the train continued, is dissolved first. A short turn is refused, and changes
@@ -119,18 +123,20 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 int shortTurnStop(const Train& train, const std::string& station);
 
 /// Why the train cannot turn at its stop `stop` and continue as returning from the first call of returning at the same station
-/// (from Train::runStartStop on), as a short turn (applyMeasure): the code of the reason, or empty when it can. Only the timetables, platforms and routes
-/// count, which a run does not change, so a run can be checked before it starts. The codes are, in the order in which they are
-/// checked:
+/// (from Train::runStartStop on), as a short turn (applyMeasure): the code of the reason, or empty when it can. Only the timetables
+/// of the two trains, the platforms and the routes of the run count, which a run does not change, so a run can be checked before it
+/// starts, also before its trains and platforms are in the run. The codes are, in the order in which they are checked:
 /// - "scene.measure.short_turn.self": the two are the same train;
 /// - "scene.measure.short_turn.composition": the two trains have different compositions;
 /// - "scene.measure.short_turn.station": train cannot end its run at the stop: it is its first, or one where it does not halt;
 /// - "scene.measure.short_turn.return_station": returning does not leave from the station: it has no call there,
 ///   or it is its last or has no planned departure;
+/// - "scene.measure.short_turn.return_start": returning is a standby train that does not start at the station;
 /// - "scene.measure.short_turn.platform": returning calls at another platform there, or the platform is shorter than the train;
 /// - "scene.measure.short_turn.turn": no route turns there: the route of returning runs in the same direction as that of train,
 ///   or the station is at the start of the route of returning or not on it.
-std::string shortTurnLayoutRefusal(const SimulationRun& run, const Train& train, int stop, const Train& returning);
+std::string shortTurnLayoutRefusal(const std::vector<Route>& routes, const std::list<StationPlatform>& platforms, const Train& train, int stop,
+	const Train& returning);
 
 /// The reason of a short turn refused with this code (shortTurnLayoutRefusal, applyMeasure) in words, such as "the return train has
 /// entered or does not run"; empty for another code.
