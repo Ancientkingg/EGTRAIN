@@ -17,17 +17,20 @@ int stopCount(const Train& train) {
 	return max(0, min(train.numStations, static_cast<int>(train.Stations.size())));
 }
 
-// The stops that the train still serves, from the first of its timetable: all of them, or those up to the stop where a dispatching
-// measure ends its run (Train::runEndStop).
+// The stops that the train still serves, from the first of its timetable: all of them, those up to the stop where a dispatching
+// measure ends its run (Train::runEndStop), or none for a dormant standby train (Train::dormant), which does not run.
 int servedStopCount(const Train& train) {
+	if (train.dormant())
+		return 0;
 	return train.runEndStop >= 0 ? min(stopCount(train), train.runEndStop + 1) : stopCount(train);
 }
 
 // The stops where the train can still be boarded, from the first of its timetable: all of them, those before the stop where a
 // dispatching measure or a breakdown ends its run, or none when a measure cancelled it before it entered the network (it is out
-// of the simulation and never entered, Train::CanEnter). A passenger can miss the train only at a stop before this count.
+// of the simulation and never entered, Train::CanEnter) or it is a dormant standby train, also one whose short turn was
+// dissolved after its stops were opened. A passenger can miss the train only at a stop before this count.
 int boardableStopCount(const Train& train) {
-	if (train.OutOfSimulation && !train.CanEnter)
+	if ((train.OutOfSimulation && !train.CanEnter) || train.dormant())
 		return 0;
 	return train.runEndStop >= 0 ? min(stopCount(train), train.runEndStop) : stopCount(train);
 }
@@ -485,7 +488,8 @@ passenger_routing::TrainProgress liveTrainProgress(const SimulationRun& run, con
 TrainState liveTrainState(const SimulationRun& run, const Train& train, const passenger_routing::TrainTimetable& timetable, int firstStop, int elapsed) {
 	TrainState state = passenger_routing::predictTrainState(timetable, liveTrainProgress(run, train, firstStop, elapsed),
 		run.settings.passengerLateThresholdSeconds);
-	if (train.runEndStop >= 0)
+	// The router leaves out the calls after the end of the run, and every call of a dormant train.
+	if (train.runEndStop >= 0 || train.dormant())
 		state.servedStops = static_cast<size_t>(servedStopCount(train));
 	return state;
 }
@@ -530,6 +534,8 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 	router_ = make_unique<passenger_routing::Router>(std::move(timetables), stationIndices_.size(), run.settings.passengerWalkingSecondsPerPlatform,
 		weights);
 	watches_.assign(static_cast<size_t>(run.numTrains), Watch());
+	for (int n = 0; n < run.numTrains; ++n)
+		watches_[static_cast<size_t>(n)].dormant = run.trains[static_cast<size_t>(n)].dormant();
 }
 
 void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
@@ -1425,8 +1431,12 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 			watch.ended = true;
 			setDownEndedTrain(run, flow, n, t);
 		}
-		if (run.trains[static_cast<size_t>(n)].runEndStop != watch.runEndStop) {
-			watch.runEndStop = run.trains[static_cast<size_t>(n)].runEndStop;
+		// A standby train whose short turn was dissolved is dormant again: like a train cancelled before it entered, it no longer
+		// calls anywhere, and becomes a train to plan on again when another short turn forms it.
+		const Train& T = run.trains[static_cast<size_t>(n)];
+		if (T.runEndStop != watch.runEndStop || T.dormant() != watch.dormant) {
+			watch.runEndStop = T.runEndStop;
+			watch.dormant = T.dormant();
 			replanCutTrips(run, flow, n, t);
 			measured = true;
 		}

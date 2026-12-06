@@ -690,6 +690,12 @@ it holds no sections, switch locks or movement authority. The router includes
 its stops from the start with closed departures. `ensureStates` opens every
 served departure once it is formed, before passenger planning in that step,
 without rebuilding the router. Passengers without a route can then plan it.
+A train that is dormant again keeps those departures open in the router, but the
+passenger step treats it like a train cancelled before it entered: it serves no
+stop (`servedStopCount`, `boardableStopCount`, `TrainState::servedStops`), so no
+plan uses it, and `settleTrains` notices the change and replans the passengers
+who wait for it with the reason `TrainCancelled`. When another short turn forms
+it, the passengers without a route plan again.
 A refused or unapplied short turn leaves it dormant and absent from Run Results
 and timetable results. A started standby train has no arrival at its first
 stop and otherwise uses the existing handover, authority and result paths.

@@ -155,7 +155,8 @@ unused; validation warns about a standby service that no short turn names. If
 the short turn falls through before the standby train has taken over, because a
 breakdown or a cancellation ends the run of the turning train or another short
 turn replaces it, the standby train does not run on its own: it stays out of
-the network until another short turn forms it. To
+the network until another short turn forms it. Passengers who planned on it plan
+again, as for a cancelled train. To
 replace a train of the timetable by the standby train, add a **Cancel service**
 for that train to the same scenario.
 
