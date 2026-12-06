@@ -9,6 +9,7 @@
 #include "simulation/PassengerResults.h"
 #include "simulation/SimulationRun.h"
 #include "simulation/SimulationWorker.h"
+#include "simulation/TrainLockup.h"
 #include "util/Log.h"
 #include "util/portability.h" // localtime_r shim on MSVC
 #include "util/PlaybackProfiler.h"
@@ -61,11 +62,11 @@ std::optional<SceneDiagnostic> makeRunOutputFolders(const string& outputFolder) 
 
 // Makes the output folder of a run and its subfolders, and removes the file that Train::printTrainServicePathDiagram
 // appends to, so each run starts without it. A run without a passenger history also removes the PassengerEvents.txt of an
-// earlier run, which it does not write. Returns the error when one of them fails.
+// earlier run, which it does not write. Lock-up notices belong to this run only. Returns the error when one of them fails.
 std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool passengerHistory) {
 	if (std::optional<SceneDiagnostic> failure = makeRunOutputFolders(outputFolder))
 		return failure;
-	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt"};
+	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt", outputFolder + "/Lockups.txt"};
 	if (!passengerHistory)
 		stale.push_back(outputFolder + "/PassengerStatus/PassengerEvents.txt");
 	for (const std::string& path : stale)
@@ -818,6 +819,10 @@ void DispatchController::runSimulationStages() {
 	emit executionPostprocessing();
 	if (!runSimulationPostprocessing(run, stoppedHere))
 		return;
+	for (std::size_t index = 0; index < run.lockups.size(); ++index) {
+		EG_LOG(AppRun, Warning) << (index == 0 ? "\n" : "")
+								<< formatLockupNotice(run.lockups[index], run.settings.startingSimulationTime) << '\n';
+	}
 	// The window reports the end of the run here. A run without a window leaves it to main.
 	if (worker) {
 		EG_LOG(AppRun, Info) << "\n End of Simulation";

@@ -257,6 +257,8 @@ private slots:
 	void odTableSaysWhenNoPairChanged();
 	void exportsPassengerSummaryAndComparisonCsvWithProvenance();
 	void dockExportsPassengerCsvThroughItsButton();
+	/// Shows lock-up warnings and clears them for the next run.
+	void dockShowsLockupNoteAndMarksTrains();
 };
 
 void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
@@ -708,6 +710,50 @@ void TestPassengerComparison::dockExportsPassengerCsvThroughItsButton() {
 	QCOMPARE(sidecar.value("artifact").toObject().value("kind").toString(), QStringLiteral("csv"));
 	QCOMPARE(sidecar.value("run").toObject().value("case_name").toString(), QStringLiteral("PaxCase"));
 	QCOMPARE(sidecar.value("run").toObject().value("applied_scenario").toString(), QStringLiteral("disruption"));
+}
+
+// Run Results shows a warning note above the table when lock-ups occurred and marks the trains involved;
+// a later run without lock-ups hides the note and restores plain train names.
+void TestPassengerComparison::dockShowsLockupNoteAndMarksTrains() {
+	DockFixture fixture;
+	CompletedRunData locked = makeRunData("baseline", false);
+	locked.settings.startOffsetSeconds = 7 * 3600;
+	locked.results.trains.clear();
+	for (const auto& entry : {std::pair<const char*, bool>{"Arr-1", true}, {"Dep-1", true}, {"Other-1", false}}) {
+		TrainRunResult row;
+		row.trainId = entry.first;
+		row.lockedUp = entry.second;
+		locked.results.trains.push_back(row);
+	}
+	TrainLockup lockup;
+	lockup.startStep = 391;
+	lockup.stubHint = true;
+	lockup.waits = {
+		{"Arr-1", "@7-B0@", "Dep-1"},
+		{"Dep-1", "@6-B0@", "Arr-1"},
+	};
+	locked.results.lockups = {lockup};
+
+	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(locked));
+	fixture.dock.refresh();
+	QApplication::processEvents();
+
+	QVERIFY(fixture.dock.lockupsLabel()->isVisible());
+	const QString note = fixture.dock.lockupsLabel()->text();
+	QVERIFY2(note.contains(QStringLiteral("07:06:31")), qPrintable(note));
+	QVERIFY2(note.contains(QStringLiteral("Arr-1 waits for @7-B0@ held by Dep-1")), qPrintable(note));
+	QVERIFY2(note.contains(QStringLiteral("Dep-1 waits for @6-B0@ held by Arr-1")), qPrintable(note));
+	QVERIFY2(note.contains(QString::fromLatin1(kLockupStubHint)), qPrintable(note));
+	QCOMPARE(cell(fixture.dock.table(), 0, 0), QStringLiteral("Arr-1 (locked up)"));
+	QCOMPARE(cell(fixture.dock.table(), 1, 0), QStringLiteral("Dep-1 (locked up)"));
+	QCOMPARE(cell(fixture.dock.table(), 2, 0), QStringLiteral("Other-1"));
+
+	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(makeRunData("baseline", false)));
+	fixture.dock.refresh();
+	QApplication::processEvents();
+
+	QVERIFY(fixture.dock.lockupsLabel()->isHidden());
+	QCOMPARE(cell(fixture.dock.table(), 0, 0), QStringLiteral("T1-1"));
 }
 
 QTEST_MAIN(TestPassengerComparison)

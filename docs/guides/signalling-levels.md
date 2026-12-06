@@ -75,7 +75,15 @@ The order is fixed in `runSimulationStep` (`simulation/Simulation.cpp`), which
    not free. A routine writes
    only on sections of its own level, with the exceptions in
    [Sections of different levels on one route](#sections-of-different-levels-on-one-route).
-8. The simulation hands the codes to the window.
+8. `detectLockups` (`simulation/TrainLockup.cpp`) checks standing trains that
+   want to move and records any mutual wait cycle of two or more trains that
+   holds for 300 s (`kLockupThresholdSeconds`) in `SimulationRun::lockups`. It
+   covers fixed-block levels 0, 1, 2 and 5 (including connected sections, double
+   switches, station boundaries, single-track holds and level 5 double-red
+   buffer blocks), moving-block levels 3 and 4 (through movement authorities and
+   closed borders into fixed blocks), and sections without a signalling level
+   only where they sit directly behind an occupied level 1 or 2 section.
+9. The simulation hands the codes to the window.
 
 The signalling delay `signallingDelay` is 0 and nothing else sets it, so the signalling
 uses the train positions of the current step.

@@ -161,6 +161,8 @@ private slots:
 	void namesTrajectoryFile_data();
 	void namesTrajectoryFile();
 	void trajectoryWithoutFolderFails();
+	/// Copies lock-ups to completed results and marks only their participants.
+	void lockupsMarkInvolvedTrains();
 };
 
 void TestRunResults::allocatesActiveEnd() {
@@ -1331,6 +1333,39 @@ void TestRunResults::trajectoryWithoutFolderFails() {
 	}
 	const std::string expected = "Cannot write " + temp.path().toStdString() + "/TEMP/Traj_Train_no-folder-1.txt: ";
 	QVERIFY2(error.rfind(expected, 0) == 0, error.c_str());
+}
+
+void TestRunResults::lockupsMarkInvolvedTrains() {
+	auto makeTrain = [](const char* name) {
+		auto train = std::make_unique<Train>();
+		train->trainDescription = name;
+		train->serviceId = name;
+		train->serviceOccurrence = 1;
+		return train;
+	};
+	auto arr = makeTrain("Arr-1");
+	auto dep = makeTrain("Dep-1");
+	auto other = makeTrain("Other-1");
+	const std::vector<const Train*> trains = {arr.get(), dep.get(), other.get()};
+
+	const RunResults clean = buildRunResults(trains, 1.0);
+	QVERIFY(clean.lockups.empty());
+	QCOMPARE(clean.trains.size(), std::size_t(3));
+	for (const TrainRunResult& row : clean.trains)
+		QVERIFY(!row.lockedUp);
+
+	TrainLockup lockup;
+	lockup.startStep = 391;
+	lockup.stubHint = true;
+	lockup.waits = {
+		{"Arr-1", "@7-B0@", "Dep-1"},
+		{"Dep-1", "@6-B0@", "Arr-1"},
+	};
+	const RunResults marked = buildRunResults(trains, 1.0, {lockup});
+	QCOMPARE(marked.lockups.size(), std::size_t(1));
+	QVERIFY(marked.trains[0].lockedUp);
+	QVERIFY(marked.trains[1].lockedUp);
+	QVERIFY(!marked.trains[2].lockedUp);
 }
 
 QTEST_APPLESS_MAIN(TestRunResults)

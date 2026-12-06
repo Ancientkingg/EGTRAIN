@@ -228,7 +228,8 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/PassengerNames.cpp
     ${SRC_DIR}/simulation/RollingStockHandover.cpp
     ${SRC_DIR}/simulation/MacroscopicModel.cpp
-    ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp)
+    ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp
+    ${SRC_DIR}/simulation/TrainLockup.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 

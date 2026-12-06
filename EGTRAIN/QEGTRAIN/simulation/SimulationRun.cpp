@@ -96,6 +96,8 @@ void SimulationRun::reset() {
 	appliedMeasures.clear();
 	breakdownRunEnds.clear();
 	handovers.clear();
+	lockups.clear();
+	lockupTracker.clear();
 	vcMsgTimestep.clear();
 	vcMsgTrain.clear();
 	vcMsgText.clear();
@@ -149,6 +151,7 @@ void SimulationRun::adopt(SimulationRun&& staged) {
 	stopCalls.clear();
 	passengerHistory.clear();
 	stationPlanTotals.clear();
+	lockupTracker.clear();
 }
 
 namespace {

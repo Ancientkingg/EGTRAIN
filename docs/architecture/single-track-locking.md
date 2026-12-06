@@ -352,3 +352,66 @@ Closures act on a whole route, so a refused train holds back the trains of its
 route behind it too. A train counts as ahead of another only when its head is on
 a section of the other train's route; a train on a section that only shares
 track with it, such as a switch section over a plain block, does not count.
+
+## Lock-up detection
+
+When two or more trains hold each other in a wait cycle (for example on a stub
+terminal without a single-track restriction at levels 0, 1 or 2, where an
+arriving train enters the block or crossover in front of an occupied stub and
+blocks the departing train inside it), the run does not change their behaviour
+but reports the lock-up (`simulation/TrainLockup.h`, `simulation/TrainLockup.cpp`).
+
+`runSimulationStep` calls `detectLockups` right after the signalling pass of
+each step. The standing and final braking branches collect candidates while
+computing movement; moving trains are not scanned again. Departure and hold
+checks run after passenger interaction and connection updates, so a connection
+released in that step is included:
+
+- **Waiting trains.** A train counts as waiting when it is in the network
+  (`CanEnter` and not `OutOfSimulation`), has zero speed at the end of the step, has not
+  reached the end of its route, is past its departure time at any service stop
+  where it stands, and is not held by dwell, a planned departure or turnaround
+  ready time, a connection hold, a split front part, a run end (cancellation,
+  short turn, breakdown run end or pending handover), or a breakdown hold. When
+  fewer than two trains wait, `detectLockups` clears active cycles and returns
+  without building caches or scanning sections.
+- **Wait-for relation.** Occupation tables are cached lazily once per
+  infrastructure using `RunInfrastructure::routeSectionNumbers`, mirroring
+  `Det_Section_Occupied_By_Train` (including connected sections, diverging
+  switches and double switches).
+  - At fixed-block levels (0, 1, 2 and 5) and at a closed moving-block to
+    fixed-block border, a waiting train waits for the waiting train(s) holding
+    the first section ahead on its route that it may not enter (including
+    connected sections, double-switch exit lookahead, station boundary entrance
+    protection, single-track closures or opposing holds, and at level 5 the
+    occupied section behind a double-red buffer block). Active `signal_failure`
+    and `track_closure` incidents are excluded as incident holds rather than
+    train blockers.
+  - At moving-block levels (3 and 4), a waiting train held by a `TrainEnd` or
+    `DivergingSwitchOccupied` movement authority waits for the train named in
+    `MovementAuthority::TrainInfo.trainDescription`, and one held by a
+    `single_track:` authority waits for the opposing waiting trains holding,
+    reserving or blocking the way out of that zone.
+  - Sections without a signalling level have no signalling of their own and only
+    produce wait-for edges where an unset section sits directly behind an
+    occupied level 1 or level 2 section. A hold without a named train authority
+    or a section holder is left out; detection does not guess a blocker from
+    proximity alone.
+- **Cycles and persistence.** Strongly connected components of size 2 or more
+  among waiting trains yield all elementary cycles (smallest train index first),
+  including cycles that share trains. Each keeps its own persistence when
+  another cycle in the same component breaks.
+  Each cycle keeps the step at which it first formed and is appended once to
+  `SimulationRun::lockups` after holding with the same trains for
+  `kLockupThresholdSeconds` (300 s) of run time. If the cycle breaks (for
+  example through a dispatching measure or an incident hold) and forms again
+  later, it is reported as a new lock-up.
+- **Stub hint and consumers.** A lock-up sets `TrainLockup::stubHint` when any
+  blocked section in the cycle is a stub (the last section of one route and the
+  first section of an opposing route) or lies directly in front of one on either
+  route. All consumers read `SimulationRun::lockups`:
+  `runSimulationPostprocessing` writes `Lockups.txt` in the run's output folder
+  only when at least one lock-up occurred; `DispatchController` logs one
+  `AppRun` warning line per lock-up; and `CompletedRunCapture` copies the list
+  into `RunResults` so `RunResultsDock` shows a warning note above the table and
+  marks the involved trains.

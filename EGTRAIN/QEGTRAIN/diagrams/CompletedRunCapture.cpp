@@ -304,7 +304,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 		data.sectionLabels = sceneSectionLabels(buildSceneSectionInventory(*scene));
 
 	const std::vector<const Train*> trains = runResultTrainPointers(run);
-	data.results = buildRunResults(trains, timestep);
+	data.results = buildRunResults(trains, timestep, run.lockups);
 	data.timetable = buildTimetableResults(trains);
 	if (scene)
 		noteStationMinimumDwells(*scene, data.timetable);

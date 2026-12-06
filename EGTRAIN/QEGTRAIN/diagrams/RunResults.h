@@ -3,6 +3,7 @@
 
 #include "simulation/InitialParameters.h"
 #include "simulation/PassengerSummary.h"
+#include "simulation/TrainLockup.h"
 
 #include <string>
 #include <vector>
@@ -135,6 +136,8 @@ struct TrainRunResult {
 	/// TimetableResultRow::journeyIndex of the stop where the train starts its run (Train::runStartStop + 1): 1, or the station of
 	/// a short turn, where a handover forms the train.
 	int firstJourneyIndex = 1;
+	/// True when this train was part of a lock-up cycle during the run.
+	bool lockedUp = false;
 };
 
 /// Whether the planned and the simulated time of an arrival or departure exist.  The delay is available only
@@ -184,6 +187,7 @@ struct RunResults {
 	double totalDwellAddedSeconds = 0.0;   ///< Total dwell time extended by dwell control across all trains, in seconds
 	int totalDwellShortenedStops = 0;	   ///< Total stops shortened by dwell control across all trains
 	int totalDwellExtendedStops = 0;	   ///< Total stops extended by dwell control across all trains
+	std::vector<TrainLockup> lockups;	   ///< Mutual wait cycles detected during the run, in detection order
 };
 
 /// One completed run as values for the delay analysis. It holds no pointer into the simulation, so it outlives the run.
@@ -212,7 +216,9 @@ constexpr double energyMJKWh(double energyMJ) {
 }
 
 /// The Run Results of the trains. `timestepSeconds` turns sample indices into seconds; a null train is skipped.
-RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds);
+/// When `lockups` is non-empty, it is stored on the result and marks each involved train with TrainRunResult::lockedUp.
+RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds,
+	const std::vector<TrainLockup>& lockups = {});
 
 /// True when a rolling stock connection formed one of the trains of results from another train (TrainRunResult::formedFromTrainId).
 bool hasFormedTrains(const RunResults& results);
