@@ -24,6 +24,8 @@ constexpr double kBrakingCurveEndMarginM = 0.002;
 /// How close (m) a reported tail has to lie to the start of its section to count as reported at that start: a tail within the
 /// safety margin of that start is reported there, and the route position of a report can differ from it by rounding.
 constexpr double kSnappedTailToleranceM = 1e-6;
+/// How many block sections beyond the one of its head a train looks ahead for braking targets and ends of authority in one step.
+constexpr int kBrakingLookaheadSections = 8;
 
 // True when the two values have the same bits, so that 0.0 and -0.0 differ and a NaN matches itself.
 bool sameBits(double a, double b) {
@@ -1210,8 +1212,9 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 					// candidate speed below the leader's speed.
 					const bool stopsEarlier = leaderMayStopShorter || leaderStopsShorter
 						|| (dynamicMargin && LeaderBrakingStart >= 0 && leaderSpeed > 0);
-					// Relative braking projects from the margin at vL to leave the leader's stopping distance, independent of vF.
-					if (relativeBraking && target.dynamicMargin) {
+					// Relative braking projects from the margin at vL to leave the leader's stopping distance, independent of vF. Without
+					// a projection the target keeps the margin at the start speed that it subtracted above.
+					if (relativeBraking && target.dynamicMargin && LeaderBrakingStart >= 0 && leaderSpeed > 0) {
 						target.extraMarginApplied = extraSafetyMarginWithLeader(train, authority, leaderTrain, leaderSpeed,
 							std::max(speed, target.speedMarginFloor));
 						target.brakingMarginFloor = leaderSpeed;
@@ -1287,7 +1290,7 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 			break;
 		}
 	}
-	const int last = std::min(Blocks - 1, blockPos + 8);
+	const int last = std::min(Blocks - 1, blockPos + kBrakingLookaheadSections);
 	bool hasVirtualCoupling = false;
 	for (int index = blockPos; index <= last; ++index)
 		if (BS[index].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)) {
@@ -1486,7 +1489,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	}
 
 	// Calculating the total number of breaking points to find the minimum breaking distance (all the arcs of the block section which follows the occupied one are also considered)
-	int Cons_Block = 8;
+	int Cons_Block = kBrakingLookaheadSections;
 	if (BlockPos + Cons_Block > Blocks - 1) {
 		Cons_Block = Blocks - BlockPos - 1;
 	}

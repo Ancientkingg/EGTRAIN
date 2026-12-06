@@ -1168,6 +1168,8 @@ void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::str
 	heldUncoupled.couplingDistanceM = kMinVirtualCouplingDistanceM;
 	heldUncoupled.leaderHeldFromSeconds = kSlowedFromSeconds;
 	heldUncoupled.leaderHeldToSeconds = kSlowedFromSeconds + 120.0;
+	Variant heldCoupled = heldUncoupled;
+	heldCoupled.couplingDistanceM = kDefaultVirtualCouplingDistanceM;
 
 	const std::vector<Case> cases = {
 		{"uncoupled time_gap 3 s", makeSlowed("time_gap", 3.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
@@ -1177,6 +1179,7 @@ void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::str
 		{"uncoupled relative_braking delay 3 s, weaker follower", makeSlowed("relative_braking", 3.0, kMinVirtualCouplingDistanceM, 0.5), kSlowWindowTo + 1, kFastWindowFrom, 0},
 		{"uncoupled time_gap 20 s", makeSlowed("time_gap", 20.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
 		{"uncoupled time_gap 3 s, held leader", heldUncoupled, static_cast<int>(kSlowedFromSeconds), static_cast<int>(kSlowedFromSeconds) + 120, 0},
+		{"coupled time_gap 3 s, held leader", heldCoupled, static_cast<int>(kSlowedFromSeconds), static_cast<int>(kSlowedFromSeconds) + 120, 0},
 	};
 	constexpr double kAccelerationEpsilonMs2 = 0.05;
 	constexpr double kEndMarginToleranceM = 0.002;
