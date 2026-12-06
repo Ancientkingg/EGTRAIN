@@ -87,7 +87,8 @@ removes the selected one. The fields of the selected connection are:
   **Minimum turnaround (s)** applies, or **Minimum split (s)** or **Minimum join
   (s)** for a split or a join (420, 180 and 300 s by default).
 - **Part**: the position of the service in a split or a join, counted from 1 at
-  the front. **None** for a plain turnaround.
+  the front: in a split, from the front of the arriving train; in a join, from
+  the front of the leaving train. **None** for a plain turnaround.
 - **Occurrences**: the occurrences of the arriving service that continue, such as
   `1, 3`. Empty means every occurrence.
 - **Occurrence offset**: occurrence n of the arriving service continues as
@@ -97,8 +98,15 @@ removes the selected one. The fields of the selected connection are:
 
 A split is one arriving train with several leaving trains, and a join several
 arriving trains with one leaving train: give each connection of the group its own
-**Part**, from 1 without gaps. The compositions of the parts, front first, must
-make up the whole train. The train waits on its platform at least the minimum time
+**Part**, from 1 without gaps. Every arriving train of the group must run in one
+direction and every leaving train in one direction, and the two sides may run in
+opposite directions, as at a stub terminus. The compositions of the parts must
+make up the whole train, front first; when a part runs in the opposite direction
+from the whole train, list the units inside a multi-unit part in the opposite
+order in its returning service so each service stays front first in its own
+direction of travel. After reversal, the physical front in the leaving direction
+leads: the arriving rear part leaves first in a split, and the last arriving
+train leads in a join. The train waits on its platform at least the minimum time
 after it arrives, and leaves no earlier than the planned departure of the next
 service, so a late arrival makes that service late by what the plan does not
 absorb. During a run, the inspector and the follow status at the right of the
@@ -112,7 +120,8 @@ the rules for splits and joins are in the
 dropped, and both trains run on their own, when a measure cancels either train
 completely or ends the run of the arriving train before the station, when a
 breakdown ends the run of the arriving train, or when a short turn involves either
-train ([measures](scenarios.md#measures)).
+train ([measures](scenarios.md#measures)). A split or join that reverses is also
+dropped when a leaving train cannot stand where the arriving trains actually stand.
 
 ## Timetable stops
 

@@ -92,10 +92,12 @@ the turnaround after the arrival of the train. The return train has to call at
 the station and run on from there in the other direction, with the same
 composition, from the platform where the train arrives, and that platform has to
 be long enough for the train. Validation reports a short turn that does not meet
-these conditions. A short turn drops a [rolling stock
-connection](editing-a-case.md#rolling-stock-connections) of either train. A case
-with a short turn is saved as schema version 3, which releases up to 1.2.0 refuse
-to open.
+these conditions. A short turn applies to one arriving train and one returning
+train of the same composition rather than replacing a multi-part split or join.
+It drops a [rolling stock connection](editing-a-case.md#rolling-stock-connections)
+of either train, including the whole group of a same-direction or reversing
+split or join, and passengers still alight at the station. A case with a short
+turn is saved as schema version 3, which releases up to 1.2.0 refuse to open.
 
 During a run you can also take a measure by hand. Right-click a train and choose
 **Cancel service...**, or select it and click **Cancel service...** in its

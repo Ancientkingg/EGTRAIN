@@ -645,3 +645,41 @@ grep -rn "known-wrong: #" EGTRAIN/QEGTRAIN/tests/characterization/expected
 
 No case carries a marker. The table is empty, every golden header says
 `# known-wrong: none`, the grep lists nothing and the checks apply to every case.
+
+## Split and join reversal regressions
+
+`test_splitjoin` also runs a split and a join at a stub terminus at fixed-block
+level 0 and moving-block level 4. The fixture ends 20 m beyond B, with the
+leaving routes returning to A. Three distinct unit lengths and an asymmetric
+two-unit part check composition order across reversal. The tests check physical
+arrival-tail to departure-head mapping, split departure order and the rear-part
+gate, the 2 m join gap, and departure after all parts are ready.
+They use the same per-step overlap, section-sharing and moving-block invariants
+as the same-direction tests. Mixed arrival and mixed departure directions
+remain errors. Existing characterization expected files stay unchanged.
+
+A builder regression also accepts a reversing departure whose shared physical
+arcs belong to a compound switch section, and rejects one whose route changes
+under the standing body. A coordinate regression covers kilometre-reference
+jumps, both mapping directions, and missing or cut-away physical positions.
+
+The reversing split also runs in the other arrival direction with two stop
+nodes on the same platform. It checks that the stop cache retains the resolved
+node and that physical body positions survive the handover at levels 0 and 4.
+Two further switch-section regressions check that a bystander train on the
+other branch of a compound switch section delays handover until clear, and that
+a reversing split whose parts leave on different routes sharing a switch still
+holds the diverging rear part until the front part clears the shared block.
+
+A three-part reversing split checks that the parts cover the arriving body in
+reverse part order and leave one after the other. A reversing join whose closing
+train is held a few metres short of its call, with its tail beyond the switch
+where the leaving route turns off, checks that the join is dissolved with its
+reason and that every train then finishes on its own. Two same-direction
+regressions cover what the reversal work changed for every handover: a split
+whose front part leaves over a switch section above the block of the rear part
+takes over that switch section, and the rear part waits until the front part has
+left every section connected to the section of its head; and a join on reversed
+routes whose arriving trains stand on two tracks of one platform is refused with
+`scene.native.connection.join_track`, also where the arcs of the two tracks lie
+at the same distances from the station.
