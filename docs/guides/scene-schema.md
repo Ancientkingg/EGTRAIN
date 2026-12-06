@@ -184,7 +184,10 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
   [rolling stock](#rolling_stockjson)).
 
 The ends of authority that the trains report and the margin that a train keeps
-from a train of the other direction stay m0.
+from a train of the other direction stay m0, except that a train held in front
+of a single-track zone caps its reported front just before the zone's end of
+authority (about 1 mm ahead of its head once stopped there) so that its margin
+does not reach into the zone.
 
 Older releases. Release 1.1.2 and older skip the keys that came in 1.2.0
 without a message, run the case with their own rules, and leave the keys out
