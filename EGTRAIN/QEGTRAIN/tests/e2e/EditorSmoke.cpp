@@ -257,6 +257,11 @@ QStringList menuBarDuplicates(const QMenuBar& bar, const QMenu* cases) {
 
 } // namespace
 
+void MainWindowTestAccess::takeLinkedFile(MainWindow& w, const QString& path) {
+	trainUnitSourceLinker(w)->m_pendingPaths.insert(path);
+	trainUnitSourceLinker(w)->processChanges();
+}
+
 // Opens the scene named by QEGTRAIN_E2E_SCENE, and QEGTRAIN_E2E_SCENE_ALT when that is another one, and drives each editor of
 // the window through its controls: a new case, infrastructure, stations and signalling, passengers, the explorer, train units
 // and their source links, compositions, services and their occurrences, timetables, entrance delays, incidents, validation,
@@ -2500,7 +2505,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		} else {
 			trackEditor->setText(typedTrackId);
 			writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 74\n");
-			trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+			takeLinkedFile(w, sourcePhysicalPath);
 			if (w.m_document->model().trainUnits.front().physical.length_m != 74.0 || !trackExists(cellTrackId)
 				|| !trackEditor || infrastructureTable->indexWidget(infrastructureTable->model()->index(0, 0)) != trackEditor
 				|| trackEditor->text() != typedTrackId)
@@ -2535,7 +2540,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			keepEdits.start(25);
 			trackEditor->setText(typedTrackId);
 			writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 76\n");
-			trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+			takeLinkedFile(w, sourcePhysicalPath);
 			settle();
 			keepEdits.stop();
 			if (prompts != 1 || w.m_document->model().trainUnits.front().physical.length_m != 75.0
@@ -2566,7 +2571,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		scenarioNameEdit->setText(storedScenarioName + " typed");
 		// The file holds the length of the unit, so it is reloaded without a question.
 		writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 75\n");
-		trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+		takeLinkedFile(w, sourcePhysicalPath);
 		if (trainUnitSourceLinker(w)->m_links.at(sourceLinkUnitId).dataStatus != "Up to date" || !w.selectedScenario()
 			|| QString::fromStdString(w.selectedScenario()->name) != storedScenarioName + " typed"
 			|| scenarioNameEdit->text() != storedScenarioName + " typed")
@@ -2586,7 +2591,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		trainUnitPanel(w)->physicalEdits()[8]->findChild<QLineEdit*>()->setText("73");
 		writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 72\n");
 		answerReload("Keep Edits");
-		trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+		takeLinkedFile(w, sourcePhysicalPath);
 		if (w.m_document->mutableModel().trainUnits.front().physical.length_m != 73.0)
 			facetFailure(facetOk, "source links", "focused local edit was overwritten");
 		const quint64 keptRevision = w.m_document->revision();
@@ -6381,7 +6386,7 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 		trainUnitSourceLinker(w)->refreshWatches();
 		// The linker reads the file again on any change in its folder until it has read it once. Read now, the empty file
 		// is not read during a later step, where the message of the failed read would replace the message that it checks.
-		trainUnitSourceLinker(w)->processFile(link.dataPath, false);
+		takeLinkedFile(w, link.dataPath);
 	}
 	if (!step("a duplicated composition", "Add composition", [&] {
 			compositionPanel(w)->listWidget()->setCurrentRow(0);

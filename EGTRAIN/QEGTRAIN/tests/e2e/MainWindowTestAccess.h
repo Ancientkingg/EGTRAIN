@@ -90,6 +90,9 @@ public:
 	static QDockWidget* trainUnitDock(MainWindow& w) { return w.m_editorDocks.trainUnitDock(); }
 	/// The links of the train units to their source files.
 	static TrainUnitSourceLinker* trainUnitSourceLinker(MainWindow& w) { return w.m_editorDocks.trainUnitSourceLinker(); }
+	/// Takes a linked file the way a change that the watcher reports is taken. A change that the watcher reports while the
+	/// question about the file is open then waits for the answer instead of asking again.
+	static void takeLinkedFile(MainWindow& w, const QString& path);
 	/// The Compositions panel.
 	static CompositionPanel* compositionPanel(MainWindow& w) { return w.m_editorDocks.compositionPanel(); }
 	/// The Compositions dock.
