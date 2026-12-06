@@ -670,3 +670,16 @@ Two further switch-section regressions check that a bystander train on the
 other branch of a compound switch section delays handover until clear, and that
 a reversing split whose parts leave on different routes sharing a switch still
 holds the diverging rear part until the front part clears the shared block.
+
+A three-part reversing split checks that the parts cover the arriving body in
+reverse part order and leave one after the other. A reversing join whose closing
+train is held a few metres short of its call, with its tail beyond the switch
+where the leaving route turns off, checks that the join is dissolved with its
+reason and that every train then finishes on its own. Two same-direction
+regressions cover what the reversal work changed for every handover: a split
+whose front part leaves over a switch section above the block of the rear part
+takes over that switch section, and the rear part waits until the front part has
+left every section connected to the section of its head; and a join on reversed
+routes whose arriving trains stand on two tracks of one platform is refused with
+`scene.native.connection.join_track`, also where the arcs of the two tracks lie
+at the same distances from the station.

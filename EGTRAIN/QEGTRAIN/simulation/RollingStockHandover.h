@@ -32,7 +32,7 @@ struct RollingStockHandover {
 	enum class State {
 		Pending,   ///< The predecessors have not handed over yet.
 		Done,	   ///< The successors entered in place of the predecessors.
-		Dissolved, ///< The trains run apart: a predecessor ends its run elsewhere or a successor does not run.
+		Dissolved, ///< The trains run apart: a predecessor ends its run elsewhere, or a successor does not run or cannot stand there.
 	};
 	State state = State::Pending; ///< What became of the handover.
 	/// The latest time in seconds of the run at which a predecessor came to a stand at its stop, its arrival in the results, recorded
@@ -78,7 +78,8 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 /// their first stop (Train::runStartStop) until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
 /// those are never free in between, and the train holds its place in a single-track zone throughout. A handover whose successors
 /// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
-/// successor will not run, is dissolved first (dissolveRollingStockHandover).
+/// successor will not run, is dissolved first (dissolveRollingStockHandover), and so is a split or join that reverses when a successor
+/// cannot stand on its route where the predecessors actually stand (reversedHandoverPosition).
 void applyRollingStockHandovers(SimulationRun& run, int t);
 
 /// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each

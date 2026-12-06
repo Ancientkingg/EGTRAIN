@@ -826,9 +826,13 @@ handover a successor takes no part in the single-track rule
 (`updateSingleTrackLocks`), so it neither reserves a zone nor is kept out of
 one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
 predecessor no longer runs to its stop, a breakdown ends its run at the stop,
-or a successor will not run, as after a cancellation; the predecessor then leaves the
-network at the end of its run and the successor enters on its own, the return
-of a short turn at the stop where it was to be formed. A dissolved split or
+or a successor will not run, as after a cancellation. A split or join that
+reverses is also dissolved when `reversedHandoverPosition` finds no stand on the
+route of a successor where the predecessors actually stand, or the stand does not
+fit on that route: the builder checks only the planned stand, and a closing train
+of a join can stop up to `kAtPointM` (4 m) short of its call. The predecessor then
+leaves the network at the end of its run and the successor enters on its own, the
+return of a short turn at the stop where it was to be formed. A dissolved split or
 join is dissolved as a whole; a rear part keeps its place behind the part ahead,
 and a joining train keeps its short call. A short turn dissolves the pending
 handovers of the train that turns and of its return. Each run with handovers

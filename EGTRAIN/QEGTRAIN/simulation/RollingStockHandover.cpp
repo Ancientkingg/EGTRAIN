@@ -280,10 +280,12 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 		const Train& leaving = run.trains[static_cast<std::size_t>(handover.successors.front())];
 		if ((handover.isSplit() || handover.isJoin())
 			&& arrivingRoute.reversed_direction != run.infra.routes[static_cast<std::size_t>(leaving.indexOfRoute)].reversed_direction) {
+			// The arriving trains no longer move, so a successor that cannot stand where they stand never will, and the split or join
+			// is dissolved. The builder checked the planned stand, and a closing train of a join can stop a few metres short of it.
 			double behind = 0.0;
 			std::vector<double> mappedHeads;
 			mappedHeads.reserve(handover.successors.size());
-			bool startsCovered = true;
+			std::string unmapped;
 			for (const int indexOfSuccessor : handover.successors) {
 				const Train& successor = run.trains[static_cast<std::size_t>(indexOfSuccessor)];
 				const Route& route = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)];
@@ -293,24 +295,27 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 					const auto mapped = reversedHandoverPosition(run.infra.routes[static_cast<std::size_t>(predecessor.indexOfRoute)], route,
 						predecessor.instant_spatial_position[static_cast<std::size_t>(t - 1)] - predecessor.train_length + behind);
 					if (!mapped) {
-						startsCovered = false;
+						unmapped = "train " + predecessor.trainDescription + " does not stand on the route of train " + successor.trainDescription;
 						break;
 					}
 					head = std::max(head, *mapped);
 				}
-				if (!startsCovered || head - successor.train_length < route.x_of_start_node * 1000 || head >= route.x_of_end_node * 1000) {
-					startsCovered = false;
+				if (unmapped.empty() && (head - successor.train_length < route.x_of_start_node * 1000 || head >= route.x_of_end_node * 1000))
+					unmapped = "the route of train " + successor.trainDescription + " does not cover its standing position";
+				if (!unmapped.empty())
 					break;
-				}
 				mappedHeads.push_back(head);
 				behind += successor.train_length;
 			}
-			if (!startsCovered)
+			if (!unmapped.empty()) {
+				dissolveRollingStockHandover(run, static_cast<int>(index), t, unmapped);
 				continue;
+			}
 			for (std::size_t k = 0; k < handover.successors.size(); ++k) {
 				Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
 				const int ahead = successor.partAhead;
-				successor.startAtStop(successor.runStartStop, successor.stopNodeMetres(successor.runStartStop) - kStopHoldbackM - mappedHeads[k]);
+				successor.startAtStop(successor.runStartStop,
+					successor.Stations[static_cast<std::size_t>(successor.runStartStop)].X * 1000 - kStopHoldbackM - mappedHeads[k]);
 				successor.partAhead = ahead;
 				successor.instant_spatial_position[static_cast<std::size_t>(t - 1)] = successor.Start_Node_X * 1000;
 			}

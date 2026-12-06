@@ -120,7 +120,8 @@ the rules for splits and joins are in the
 dropped, and both trains run on their own, when a measure cancels either train
 completely or ends the run of the arriving train before the station, when a
 breakdown ends the run of the arriving train, or when a short turn involves either
-train ([measures](scenarios.md#measures)).
+train ([measures](scenarios.md#measures)). A split or join that reverses is also
+dropped when a leaving train cannot stand where the arriving trains actually stand.
 
 ## Timetable stops
 
