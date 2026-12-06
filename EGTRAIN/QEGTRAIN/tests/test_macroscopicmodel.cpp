@@ -662,27 +662,28 @@ void TestMacroscopicModel::writesResearchFormatAndOverviewSwitch() {
 	QTemporaryDir defaultFolder;
 	writeMacroscopicModelFiles(trains, model, defaultFolder.path().toStdString(), false);
 	QVERIFY(!QFileInfo::exists(defaultFolder.filePath("Processes_And_Connected_Events_Overview.csv")));
-	// A name with a comma is quoted; segmentno is 1; track is empty; a field without a value is empty; rows end with CR LF.
+	// A name with a comma is quoted; segmentno is 1; track is empty; a field without a value is empty; rows end with a
+	// line feed alone, as the research format writes them.
 	const std::string expectedEvents =
-		"event_id,line_id,hourlyrunno,direction,segmentno,station_abbr,farstation_abbr,event_type,time,track\r\n"
-		"1,\"F, 1\",7,0,1,A,S,0-dep,100,\r\n"
-		"2,\"F, 1\",7,0,1,S,A,3-arr,300,\r\n"
-		"3,\"F, 1\",7,0,1,S,C,0-dep,360,\r\n"
-		"4,\"F, 1\",7,0,1,C,S,3-arr,600,\r\n"
-		"5,R,1,1,1,C,S,0-dep,200,\r\n"
-		"6,R,1,1,1,S,C,3-arr,290,\r\n"
-		"7,R,1,1,1,S,A,0-dep,330,\r\n"
-		"8,R,1,1,1,A,S,3-arr,500,\r\n";
+		"event_id,line_id,hourlyrunno,direction,segmentno,station_abbr,farstation_abbr,event_type,time,track\n"
+		"1,\"F, 1\",7,0,1,A,S,0-dep,100,\n"
+		"2,\"F, 1\",7,0,1,S,A,3-arr,300,\n"
+		"3,\"F, 1\",7,0,1,S,C,0-dep,360,\n"
+		"4,\"F, 1\",7,0,1,C,S,3-arr,600,\n"
+		"5,R,1,1,1,C,S,0-dep,200,\n"
+		"6,R,1,1,1,S,C,3-arr,290,\n"
+		"7,R,1,1,1,S,A,0-dep,330,\n"
+		"8,R,1,1,1,A,S,3-arr,500,\n";
 	const std::string expectedProcesses =
-		"from_event_id,to_event_id,mindur,scheddur,maxdur,process_type\r\n"
-		"1,2,200,195,,run\r\n"
-		"2,3,60,60,,dwell\r\n"
-		"3,4,240,240,,run\r\n"
-		"5,6,90,95,,run\r\n"
-		"6,7,40,,,dwell\r\n"
-		"7,8,170,,,run\r\n"
-		"3,6,170,-55,80,infra\r\n"
-		"2,7,0.5,,-160,infra\r\n";
+		"from_event_id,to_event_id,mindur,scheddur,maxdur,process_type\n"
+		"1,2,200,195,,run\n"
+		"2,3,60,60,,dwell\n"
+		"3,4,240,240,,run\n"
+		"5,6,90,95,,run\n"
+		"6,7,40,,,dwell\n"
+		"7,8,170,,,run\n"
+		"3,6,170,-55,80,infra\n"
+		"2,7,0.5,,-160,infra\n";
 	QCOMPARE(readText(defaultFolder.filePath("Events.csv")), expectedEvents);
 	QCOMPARE(readText(defaultFolder.filePath("Processes.csv")), expectedProcesses);
 
@@ -692,15 +693,15 @@ void TestMacroscopicModel::writesResearchFormatAndOverviewSwitch() {
 	QCOMPARE(readText(detailedFolder.filePath("Processes.csv")), expectedProcesses);
 	QCOMPARE(readText(detailedFolder.filePath("Processes_And_Connected_Events_Overview.csv")),
 		std::string("Process_ID, Process_Type, Event_1_Type, Line1_ID, Direction_Line1, Station1_ID, Time_Event1,"
-					" Event_2_Type, Line2_ID, Direction_Line2, Station2_ID, Time_Event2, MinDur, MaxDur, SchedDur\r\n"
-					"1,run,0-dep,\"F, 1\",0,A,100,3-arr,\"F, 1\",0,S,300,200,,195\r\n"
-					"2,dwell,3-arr,\"F, 1\",0,S,300,0-dep,\"F, 1\",0,S,360,60,,60\r\n"
-					"3,run,0-dep,\"F, 1\",0,S,360,3-arr,\"F, 1\",0,C,600,240,,240\r\n"
-					"4,run,0-dep,R,1,C,200,3-arr,R,1,S,290,90,,95\r\n"
-					"5,dwell,3-arr,R,1,S,290,0-dep,R,1,S,330,40,,\r\n"
-					"6,run,0-dep,R,1,S,330,3-arr,R,1,A,500,170,,\r\n"
-					"7,infra,0-dep,\"F, 1\",0,S,360,3-arr,R,1,S,290,170,80,-55\r\n"
-					"8,infra,3-arr,\"F, 1\",0,S,300,0-dep,R,1,S,330,0.5,-160,\r\n"));
+					" Event_2_Type, Line2_ID, Direction_Line2, Station2_ID, Time_Event2, MinDur, MaxDur, SchedDur\n"
+					"1,run,0-dep,\"F, 1\",0,A,100,3-arr,\"F, 1\",0,S,300,200,,195\n"
+					"2,dwell,3-arr,\"F, 1\",0,S,300,0-dep,\"F, 1\",0,S,360,60,,60\n"
+					"3,run,0-dep,\"F, 1\",0,S,360,3-arr,\"F, 1\",0,C,600,240,,240\n"
+					"4,run,0-dep,R,1,C,200,3-arr,R,1,S,290,90,,95\n"
+					"5,dwell,3-arr,R,1,S,290,0-dep,R,1,S,330,40,,\n"
+					"6,run,0-dep,R,1,S,330,3-arr,R,1,A,500,170,,\n"
+					"7,infra,0-dep,\"F, 1\",0,S,360,3-arr,R,1,S,290,170,80,-55\n"
+					"8,infra,3-arr,\"F, 1\",0,S,300,0-dep,R,1,S,330,0.5,-160,\n"));
 }
 
 void TestMacroscopicModel::matchesIndependentResearchFormula() {

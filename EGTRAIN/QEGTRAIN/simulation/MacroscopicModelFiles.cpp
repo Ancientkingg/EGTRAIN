@@ -201,9 +201,9 @@ bool sharesSwitchEndpoint(const Connections& connection, const std::vector<std::
 	return false;
 }
 
-/// Writes one CSV record to `file` using the existing RFC 4180 helper and CRLF terminator.
+/// Writes one CSV record to `file` with RFC 4180 quoting, ended by a line feed as in the research format.
 void writeCsvRow(std::ofstream& file, const std::vector<std::string>& row) {
-	file << csv::makeRow(row) << csv::kLineEnding;
+	file << csv::makeRow(row) << '\n';
 }
 
 /// A time as a whole number of seconds.

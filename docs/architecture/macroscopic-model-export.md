@@ -97,8 +97,9 @@ the planned time of the second event minus the planned time of the first.
 ## Files
 
 All three files are streamed row by row with one reused row buffer, RFC 4180
-CSV quoting, CRLF line endings, C locale numbers and an empty field for a
-missing value.
+CSV quoting, C locale numbers and an empty field for a missing value. Rows end
+with a line feed alone, as in the research version, while the other CSV
+exports of EGTRAIN end theirs with CRLF (`csv::kLineEnding`).
 
 | File | Written | Columns |
 | --- | --- | --- |
