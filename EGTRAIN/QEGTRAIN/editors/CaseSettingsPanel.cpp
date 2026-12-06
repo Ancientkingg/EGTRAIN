@@ -209,7 +209,8 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 		{"caseDwellBeta5Edit", "Time per alighting passenger (s)", 0.1,
 			"beta5: the seconds per passenger who alights at a door, before the speed-up"},
 		{"caseDwellBeta6Edit", "Alighting speed-up per passenger at a door", 0.01,
-			"beta6: the time per alighting passenger is beta5 times exp(-beta6 times the passengers who alight at the door)"},
+			"beta6: the time per alighting passenger is beta5 times exp(-beta6 times min(alighting at the door, 1 / beta6)) "
+			"when beta6 is positive, so it stays at least beta5 / e"},
 		{"caseDwellBeta7Edit", "Extra per alighting passenger, crowded train (s)", 0.1,
 			"beta7: the seconds added per passenger who alights at a door when the train is crowded on board"},
 	}};

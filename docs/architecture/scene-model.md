@@ -142,8 +142,11 @@ settings.
 Passenger dwell uses the busiest door's combined boarding and alighting time,
 plus the fixed stop time. `Train::computePaxDependentDwellTimeAtStations`
 computes `B * (beta2 + beta3 * delta1 + beta4 * delta2)` plus
-`A * (beta5 * exp(-beta6 * A) + beta7 * delta3)` for each door, using the
-crowding thresholds of the run. The defaults are the Santiago de Chile metro
+`A * (beta5 * exp(-beta6 * A_speedup) + beta7 * delta3)` for each door,
+where `A_speedup = min(A, 1 / beta6)` when `beta6 > 0` and `A_speedup = A`
+otherwise. This floors the time per alighting passenger at `beta5 / e` for
+positive beta6 so that total alighting time does not fall as A grows. The
+crowding flags use the thresholds of the run. The defaults are the Santiago de Chile metro
 calibration in `scene/PassengerDwellModel.h`; the formula, thresholds and
 references are in the [scene schema](../guides/scene-schema.md#servicesjson).
 The boarding capacity during a shortened dwell divides the time remaining

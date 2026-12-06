@@ -45,7 +45,7 @@ Paths are relative to `EGTRAIN/QEGTRAIN/`. A file named without its extension ha
 | `widgets/` | Dock widgets, dialogs and small controls: [`ConsoleWidget`], [`InfoDockWidget`], [`InspectorPanel`] (the inspector dock on the right, whose title names the selected item: the form of the selected item and the selection that the window marks), [`TimeProgressBar`], [`AboutDialog`], [`CaseChooserDialog`], `FindDialog`, [`NetworkLegendWidget`], [`ColorChoiceButton`], [`ChoiceComboBox`], [`CompactDoubleSpinBox`], `DialogLayout`, `EditorLayout`, [`ElidedLabel`] and [`UserPrompts`] |
 | `diagrams/` | Result views and their data. `CompletedRunCapture` copies a finished run into [`CompletedRunData`]; [`RunResults`] builds the Run Results table; `RunCsv` makes the CSV text of a run, `BlockingTimeData` what the blocking-time diagram shows and exports, `RouteDiagramData` what the route diagrams show and export and what the Delays chart shows, `ResultFrame` the frame and side panel of a result window and the export helpers that the windows share, such as `fullTableImage`, and `ResultTable` the read-only number tables and the number texts that the Run Results dock and the result windows share; `RouteCharts` turns run data into the charts of the diagram windows, with their series and axes, `SeriesMeta` is what a chart builder tells a window about a series or an axis, and `ChartTicks` holds the rules for where the ticks and labels of a chart go. The windows are [`DiagramWindow`], with its section strip in `BlockSectionOverlay`, [`TimetableTableWindow`], `BlockingTimeDiagram`, [`DelayAnalysisWindow`], `PassengerComparisonWindow`, `CapacityWindow` and [`AreaCapacityWindow`], over [`BlockingTimeScope`], `CapacityAnalysis`, `CapacityScope`, `AreaCapacity`, `DelayAnalysis` and `PassengerComparison`. Also `PositionScale` (route distance to geo X), `RouteDiagramCoordinates`, [`RouteReferenceChoice`], `TractionCurve`, `TrainColors`, [`TrainFilterButton`] (the train filter of the table windows), `TrainKeyList` and `DiagramKey` (the Trains and Key sections of a diagram window) and `SimulationHeaders` |
 | `io/` | Interoperability formats. `LiveFrame` (the JSON frames of the live contract in `docs/live/frame-v1.schema.json`), [`LiveCommand`] (the requests of its clients and the checks on them) and [`LiveServer`] (the ZeroMQ transport) make the live stream. The vendored miniz and pugixml are in `io/third_party/` |
-| `util/` | Helpers used everywhere: `Log` (the logging core), `timeutil.hpp`, `TimeFormat`, `SpeedFormat`, `CsvWriter`, `TrajectoryUtil`, [`PlaybackProfiler`], `Version` and `portability.h` |
+| `util/` | Helpers used everywhere: `Log` (the logging core), `BlockingTimeCore` (Qt-free blocking-time input, resource interning and pair headway core shared by `simulation/` and `diagrams/`), `timeutil.hpp`, `TimeFormat`, `SpeedFormat`, `CsvWriter`, `TrajectoryUtil`, [`PlaybackProfiler`], `Version` and `portability.h` |
 | `update/` | Release check, package download and self-update: [`UpdateChecker`], [`HttpTransport`], `WinHttpTransport`, `ReleaseInfo`, `Distribution`, [`SelfUpdater`], `UpdatePreparation`, `UpdateSettings`, [`UpdateRecord`], `UpdateNotices`, `UpdateTiming.h` and `WindowsStaging.h`. `UpdateHelper.cpp` is the source of the `egtrain_update_helper` program |
 | `telemetry/` | Consent, queue and sender for usage and diagnostics events: [`TelemetryConsent`], [`TelemetryConsentDialog`], `TelemetryEvent`, `TelemetryOperation`, `TelemetryQueue` and `TelemetrySender` |
 | `recovery/` | Recovery copies of a scene with unsaved edits. [`RecoveryStore`] keeps them below a folder that the caller names, [`RecoveryController`] writes them on a timer on one worker thread, and [`RecoveryPrompt`] offers the copies that an earlier run left behind. It has nothing to do with the recovery time of a timetable |
@@ -89,9 +89,8 @@ The application, `scene_tool` and the tests link them.
 | Library | Sources | Depends on |
 | --- | --- | --- |
 | `egtrain_scene` | `scene/` except `SceneTool.cpp` | nlohmann-json, `egtrain_miniz`, `egtrain_util`, `egtrain_pugixml` |
-| `egtrain_blockingtime` | `diagrams/BlockingTimeDiagram.cpp`, `diagrams/CapacityAnalysis.cpp` | `egtrain_scene`, `egtrain_util` |
-| `egtrain_sim` | `simulation/` except `RunControl` and `SimulationWorker` | `egtrain_blockingtime`, `egtrain_scene`, `egtrain_util` |
-| `egtrain_util` | `util/*.cpp` | nlohmann-json |
+| `egtrain_sim` | `simulation/` except `RunControl` and `SimulationWorker` | `egtrain_scene`, `egtrain_util` |
+| `egtrain_util` | `util/*.cpp` (including `BlockingTimeCore`) | nlohmann-json |
 | `egtrain_live` | `io/LiveCommand.cpp`, `io/LiveFrame.cpp`, `io/LiveServer.cpp` | nlohmann-json, `egtrain_util`, cppzmq |
 | `egtrain_graphics` | `graphics/` | Qt Core, Gui and Widgets, `egtrain_scene`, `egtrain_util` |
 | `egtrain_widgets` | `widgets/*.cpp` | Qt Core, Gui and Widgets, `egtrain_graphics`, `egtrain_util` |
@@ -104,11 +103,10 @@ The application, `scene_tool` and the tests link them.
 | `egtrain_recovery` | `recovery/` | Qt Core, Gui and Widgets, `egtrain_scene` |
 | `egtrain_telemetry` | `telemetry/` except `TelemetryConsentDialog` | Qt Core, Gui, Network and Widgets, `egtrain_http` |
 | `egtrain_dispatch` | `app/DispatchController.cpp`, `app/GuiReplayHistory.cpp`, `simulation/RunControl.cpp`, `simulation/SimulationWorker.cpp` | Qt Core, Gui and Widgets, `egtrain_live`, `egtrain_sim` |
-| `egtrain_diagrams` | `diagrams/` except the two files of `egtrain_blockingtime` | Qt Core, Gui, Network, Widgets and Charts, `egtrain_sim` |
+| `egtrain_diagrams` | `diagrams/` | Qt Core, Gui, Network, Widgets and Charts, `egtrain_sim` |
 
-`egtrain_miniz` holds the vendored zip code and `egtrain_pugixml` the vendored XML parser of the railML import, pugixml 1.16. The first five libraries and
-`scene_tool` use no Qt. `egtrain_blockingtime` holds the resource matcher of the blocking times and the pair headway of the
-capacity analysis, which the diagrams and the macroscopic model of a run (`simulation/MacroscopicModel`) share. The dependencies point one way; no library depends on `MainWindow`.
+`egtrain_miniz` holds the vendored zip code and `egtrain_pugixml` the vendored XML parser of the railML import, pugixml 1.16. The first four libraries and
+`scene_tool` use no Qt. `util/BlockingTimeCore` (in `egtrain_util`) holds the resource matcher of the blocking times and the evidence-free pair headway core, which the diagrams and the macroscopic model of a run (`simulation/MacroscopicModel`) share. The dependencies point one way; no library depends on `MainWindow`.
 `egtrain_recovery` is linked by `QEGTRAIN`, `test_recoverystore`, `test_recoverycontroller` and `test_recoveryprompt`.
 
 The update code and the telemetry sender make their HTTP requests through `HttpTransport`

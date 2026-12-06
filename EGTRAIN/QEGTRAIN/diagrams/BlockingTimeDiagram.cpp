@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cmath>
 #include <iterator>
-#include <sstream>
 
 namespace {
 
@@ -36,23 +35,6 @@ BlockingTimeSegmentStyle segmentStyle(const BlockingTimeDiagramInput& block, boo
 
 } // namespace
 
-std::vector<std::string> comparableBlockTokens(const std::string& blockId) {
-	std::vector<std::string> tokens;
-	std::istringstream line(blockId);
-	std::string token;
-	int validTokenIndex = 0;
-	while (std::getline(line, token, '@')) {
-		if (token.empty())
-			continue;
-		if (validTokenIndex == 0 || validTokenIndex == 2)
-			tokens.push_back(token);
-		validTokenIndex++;
-	}
-	if (tokens.empty() && hasValue(blockId))
-		tokens.push_back(blockId);
-	return tokens;
-}
-
 std::string shortBlockId(const std::string& blockId) {
 	std::string text;
 	for (const std::string& token : comparableBlockTokens(blockId))
@@ -70,30 +52,6 @@ std::string readableSectionLabel(const std::string& reference, const SceneSectio
 		if (id.find('@') != std::string::npos) text = text.substr(0, open + 2) + shortBlockId(id) + ")";
 	}
 	return text;
-}
-
-bool shareBlockingTimeResource(const std::string& aBlockId, const std::string& bBlockId) {
-	std::vector<std::string> aTokens = comparableBlockTokens(aBlockId);
-	std::vector<std::string> bTokens = comparableBlockTokens(bBlockId);
-	for (const std::string& aToken : aTokens) {
-		for (const std::string& bToken : bTokens) {
-			if (aToken == bToken)
-				return true;
-		}
-	}
-	return false;
-}
-
-bool shareBlockingTimeResource(const BlockingTimeDiagramInput& first,
-	const BlockingTimeDiagramInput& second) {
-	return shareBlockingTimeResource(first.blockId, second.blockId);
-}
-
-bool validBlockingTimeDiagramInput(const BlockingTimeDiagramInput& block) {
-	return block.isComplete && hasValue(block.blockId) && std::isfinite(block.startOccTime)
-		&& std::isfinite(block.endOccTime) && std::isfinite(block.posStart) && std::isfinite(block.posEnd)
-		&& block.startOccTime >= 0.0 && block.endOccTime > block.startOccTime
-		&& block.posStart >= 0.0 && block.posEnd >= 0.0;
 }
 
 std::vector<BlockingTimeDiagramSegment> buildBlockingTimeDiagramSegments(
