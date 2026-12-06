@@ -457,7 +457,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 			continue;
 		double latest = -1.0;
 		for (const std::string& id : row.formedFromTrainIds) {
-			const auto found = std::find_if(trains.begin(), trains.end(), [&id](const Train* train) { return train->trainDescription == id; });
+			const auto found = std::find_if(trains.begin(), trains.end(), [&id](const Train* train) { return train && train->trainDescription == id; });
 			if (found == trains.end())
 				continue;
 			const Train& from = **found;

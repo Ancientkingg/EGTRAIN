@@ -33,11 +33,10 @@ std::vector<SceneRollingStockLink> sceneRollingStockLinks(const SceneModel& scen
 			continue;
 		const int fromCount = sceneServiceOccurrenceCount(*from, durationSeconds);
 		const int toCount = sceneServiceOccurrenceCount(*to, durationSeconds);
-		const int turnaround = sceneConnectionTurnaroundSeconds(scene, connection);
 		const auto add = [&](int occurrence) {
 			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
 			if (occurrence >= 1 && occurrence <= fromCount && partner >= 1 && partner <= toCount)
-				links.push_back({index, occurrence, static_cast<int>(partner), turnaround, connection.hasPart ? connection.part : 0});
+				links.push_back({index, occurrence, static_cast<int>(partner), connection.hasPart ? connection.part : 0});
 		};
 		if (connection.occurrences.empty()) {
 			for (int occurrence = 1; occurrence <= fromCount; ++occurrence)

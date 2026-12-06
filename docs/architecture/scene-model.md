@@ -642,9 +642,10 @@ whether the train has passed the station, the return train has entered, or
 pending handovers would make the return form itself). A refused short turn
 changes nothing and is logged with its code. Otherwise it dissolves the
 pending handovers that formed the return train or in which the train
-continued, ends the run of the train with `endTrainRun`, as a cancellation
-from the station does, makes the return start at its call there
-(`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
+continued, ends the run of the train at the call that it checked
+(`shortTurnStop`), as a cancellation from the station does, also on a route
+that calls at the station more than once, makes the return start at its call
+there (`Train::startAtStop`, `Train::runStartStop`) and appends a pending handover
 from the train to the return at that stop. The return then enters standing at
 the stop, only through the handover. Its stops before `runStartStop` are never
 reached and get no arrival in the results (`Train::startAtStop`,
@@ -670,15 +671,20 @@ station at the end of the zone (`singleTrackHeldOnlyByPredecessors`). A
 cancellation of the return before it enters that reaches back to the stop
 where it starts takes it out of the run, which dissolves the handover. When the
 handover is dissolved later, the return keeps its start at the station and
-enters there on its own. The layout check also runs when the run is prepared,
-for the short turns of the scenario (`buildOperationsFromScene`, errors that
-stop the run), and the window uses it to list the short turns that a train
-can take by hand. Only an existing occurrence can be the return.
+enters there on its own, unless it is a standby train (below). The layout check
+also runs when the run is prepared, for the short turns of the scenario, on the
+staged trains before anything of the run changes (`buildOperationsFromScene`,
+errors that stop the run), and the window uses it to list the short turns that
+a train can take by hand. Only an existing occurrence can be the return.
 
 A standby service (`SceneService::standby`, optional `standby: true`) supplies
 its own route and stops for a short-turn return. Its occurrences are built at
 stop 0 regardless of entry time and count toward the run's train and memory
-limits. `Train::dormant()` stays true until a short turn sets `formedIn`.
+limits. `Train::dormant()` stays true until a short turn sets `formedIn`, and
+is true again when that handover is dissolved before it was done, after a
+breakdown or cancellation of the turning train or a later short turn of it:
+`dissolveRollingStockHandover` sets `formedIn` of a standby successor back to
+-1, so the train stays out until another short turn forms it.
 `waitsToBeFormed` keeps a dormant train out of entry and single-track locking;
 it holds no sections, switch locks or movement authority. The router includes
 its stops from the start with closed departures. `ensureStates` opens every
@@ -697,8 +703,7 @@ A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.
 `sceneRollingStockLinks` (`scene/RollingStockConnections.h`) expands each
 connection to the occurrence pairs that it links within the run duration, with
-the occurrence filter and offset applied and the minimum turnaround resolved
-against `default_turnaround_seconds`. The operations builder turns the pairs of
+the occurrence filter and offset applied. The operations builder turns the pairs of
 the selected occurrences into `RollingStockHandover` records
 (`simulation/RollingStockHandover.h`, `SimulationRun::handovers`): the
 predecessors, the successors and the stop where each predecessor ends its run.
@@ -760,7 +765,10 @@ has not stood at its stop yet a short call `kJoinGapM` (2 m) behind the tail of
 the rearmost one that stands there, and names that one its partner
 (`Train::joinPartner`, `joinStandMetres`). When another train of the join comes
 to stand behind the partner, the train moves its partner and its short call to
-that one, until it is committed to its approach. From the positions of the step
+that one, until it is committed to its approach. A short turn into a train of
+the join that has not entered (`Train::startAtStop`) drops its short call and
+its partner together, so that the train gets both again in the same step. From
+the positions of the step
 before it decides whether the approach is clear (`Train::joinApproachClear`): no
 train other than those that stand at the station for the join has its body on
 the sections from the head of the train to the partner's tail or on a section
@@ -832,7 +840,8 @@ route of a successor where the predecessors actually stand, or the stand does no
 fit on that route: the builder checks only the planned stand, and a closing train
 of a join can stop up to `kAtPointM` (4 m) short of its call. The predecessor then
 leaves the network at the end of its run and the successor enters on its own, the
-return of a short turn at the stop where it was to be formed. A dissolved split or
+return of a short turn at the stop where it was to be formed; a standby successor
+is dormant again instead. A dissolved split or
 join is dissolved as a whole; a rear part keeps its place behind the part ahead,
 and a joining train keeps its short call. A short turn dissolves the pending
 handovers of the train that turns and of its return. Each run with handovers

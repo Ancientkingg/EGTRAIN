@@ -133,6 +133,11 @@ bool connectedSectionHeldOnlyByHandover(SimulationRun& run, const RollingStockHa
 	return true;
 }
 
+// True when the body of a train whose head is at headMetres on the route of section and that is lengthMetres long is on section.
+bool bodyOnSection(const Section& section, double headMetres, double lengthMetres) {
+	return section.end_node.X * 1000 > headMetres - lengthMetres && section.start_node.X * 1000 <= headMetres;
+}
+
 // The state of handover as RollingStockHandovers.txt gives it: "done", "pending" or "dissolved: " with the reason.
 std::string stateText(const RollingStockHandover& handover) {
 	switch (handover.state) {
@@ -156,7 +161,7 @@ std::vector<std::string> routeSectionsUnder(const Route& route, double headMetre
 	std::vector<std::string> ids;
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
 		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
-		if (section.end_node.X * 1000 > headMetres - lengthMetres && section.start_node.X * 1000 <= headMetres)
+		if (bodyOnSection(section, headMetres, lengthMetres))
 			ids.push_back(section.ID);
 	}
 	return ids;
@@ -443,10 +448,13 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()
 			|| !other.CanEnter || other.OutOfSimulation || previous >= other.instant_spatial_position.size())
 			continue;
-		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)],
-			other.instant_spatial_position[previous], other.train_length);
-		if (std::any_of(under.begin(), under.end(), onStretch))
-			return false;
+		// The sections that routeSectionsUnder gives for the body of the other train, without building their list.
+		const Route& otherRoute = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+		for (int h = 0; h < otherRoute.N_Block_Sections; ++h) {
+			const Section& section = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(h)];
+			if (bodyOnSection(section, other.instant_spatial_position[previous], other.train_length) && onStretch(section.ID))
+				return false;
+		}
 	}
 	for (const MovementAuthority& authority : run.etcsMa)
 		if (authority.type == AuthorityKind::SignalFailure && train.obeysAuthority(authority) && onStretch(authority.BSID))
@@ -481,6 +489,12 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 		if (!handover.isJoin())
 			continue;
 		const bool pending = handover.state == RollingStockHandover::State::Pending;
+		// A join that is done or dissolved gives no partners and opens no approach: below, it only closes the clear approaches of its
+		// trains that stop running or are not latched. Without a clear approach left it changes nothing.
+		if (!pending && std::none_of(handover.predecessors.begin(), handover.predecessors.end(), [&run](int predecessor) {
+				return run.trains[static_cast<std::size_t>(predecessor)].joinApproachClear;
+			}))
+			continue;
 		// The rearmost predecessor that stands at its stop, by the position of its tail from the stop node.
 		int partner = -1;
 		double partnerTail = 0.0;
@@ -550,8 +564,12 @@ void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const
 	record.step = t;
 	record.reason = reason;
 	for (const int s : record.successors) {
-		run.trains[static_cast<std::size_t>(s)].formedFrom.clear();
-		run.trains[static_cast<std::size_t>(s)].formedFromTrains.clear();
+		Train& successor = run.trains[static_cast<std::size_t>(s)];
+		successor.formedFrom.clear();
+		successor.formedFromTrains.clear();
+		// A standby train runs only as the return of a short turn, so it is dormant again until another short turn forms it.
+		if (successor.standby)
+			successor.formedIn = -1;
 	}
 	EG_LOG(SimEvents, Info) << "At time instant " << t << " train " << trainsText(run, record.predecessors) << " does not continue as train "
 							<< trainsText(run, record.successors) << " at " << handoverStation(run, record) << ": " << reason << "\n";

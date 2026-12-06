@@ -1833,6 +1833,47 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 				+ ". Shorten the duration, run fewer trains or close other programs.");
 		return diagnostics;
 	}
+	for (std::size_t index = 0; index < stagedHandovers.size(); ++index) {
+		const RollingStockHandover& handover = stagedHandovers[index];
+		std::string from;
+		std::vector<std::string> fromTrains;
+		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
+			Train& predecessor = storage[static_cast<std::size_t>(handover.predecessors[k])];
+			predecessor.continuesIn = static_cast<int>(index);
+			predecessor.runEndStop = handover.predecessorStops[k];
+			predecessor.cacheStationPositions();
+			from += (from.empty() ? "" : ", ") + predecessor.trainDescription;
+			fromTrains.push_back(predecessor.trainDescription);
+		}
+		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
+			Train& successor = storage[static_cast<std::size_t>(handover.successors[k])];
+			successor.formedIn = static_cast<int>(index);
+			successor.formedFrom = from;
+			successor.formedFromTrains = fromTrains;
+			// Each rear part of a split leaves after the part directly ahead of it.
+			if (k > 0)
+				successor.partAhead = handover.successors[k - 1];
+			successor.cacheStationPositions();
+		}
+	}
+	// A short turn of the scenario has to be possible where the two trains call, whenever it takes effect.
+	for (const DispatchMeasure& measure : stagedMeasures) {
+		const auto arriving = occurrenceIndex.find({measure.serviceId, measure.occurrence});
+		const auto returning = occurrenceIndex.find({measure.returnServiceId, measure.returnOccurrence});
+		if (measure.type != MeasureType::ShortTurn || arriving == occurrenceIndex.end() || returning == occurrenceIndex.end())
+			continue;
+		const Train& train = storage[arriving->second];
+		const Train& returnTrain = storage[returning->second];
+		const std::string refusal =
+			shortTurnLayoutRefusal(run.infra.routes, stagedPlatforms, train, shortTurnStop(train, measure.fromStation), returnTrain);
+		if (!refusal.empty())
+			addNativeDiagnostic(diagnostics, refusal,
+				"Train " + train.trainDescription + " cannot turn at " + measure.fromStation + " to continue as train "
+					+ returnTrain.trainDescription + ": " + shortTurnRefusalText(refusal),
+				"scenarios.json", "measure", measure.id, "measures[" + measure.id + "].station", measure.fromStation);
+	}
+	if (hasErrors(diagnostics))
+		return diagnostics;
 	initial_variables = stagedParameters;
 	run.trains = std::move(storage);
 	run.numTrains = static_cast<int>(trains.size());
@@ -1869,42 +1910,5 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.nextMeasure = 0;
 	run.appliedMeasures.clear();
 	run.handovers = stagedHandovers;
-	for (std::size_t index = 0; index < run.handovers.size(); ++index) {
-		const RollingStockHandover& handover = run.handovers[index];
-		std::string from;
-		std::vector<std::string> fromTrains;
-		for (std::size_t k = 0; k < handover.predecessors.size(); ++k) {
-			Train& predecessor = run.trains[static_cast<std::size_t>(handover.predecessors[k])];
-			predecessor.continuesIn = static_cast<int>(index);
-			predecessor.runEndStop = handover.predecessorStops[k];
-			predecessor.cacheStationPositions();
-			from += (from.empty() ? "" : ", ") + predecessor.trainDescription;
-			fromTrains.push_back(predecessor.trainDescription);
-		}
-		for (std::size_t k = 0; k < handover.successors.size(); ++k) {
-			Train& successor = run.trains[static_cast<std::size_t>(handover.successors[k])];
-			successor.formedIn = static_cast<int>(index);
-			successor.formedFrom = from;
-			successor.formedFromTrains = fromTrains;
-			// Each rear part of a split leaves after the part directly ahead of it.
-			if (k > 0)
-				successor.partAhead = handover.successors[k - 1];
-			successor.cacheStationPositions();
-		}
-	}
-	// A short turn of the scenario has to be possible where the two trains call, whenever it takes effect.
-	for (const DispatchMeasure& measure : run.measures) {
-		const auto arriving = occurrenceIndex.find({measure.serviceId, measure.occurrence});
-		const auto returning = occurrenceIndex.find({measure.returnServiceId, measure.returnOccurrence});
-		if (measure.type != MeasureType::ShortTurn || arriving == occurrenceIndex.end() || returning == occurrenceIndex.end())
-			continue;
-		const Train& train = run.trains[arriving->second];
-		const std::string refusal = shortTurnLayoutRefusal(run, train, shortTurnStop(train, measure.fromStation), run.trains[returning->second]);
-		if (!refusal.empty())
-			addNativeDiagnostic(diagnostics, refusal,
-				"Train " + train.trainDescription + " cannot turn at " + measure.fromStation + " to continue as train "
-					+ run.trains[returning->second].trainDescription + ": " + shortTurnRefusalText(refusal),
-				"scenarios.json", "measure", measure.id, "measures[" + measure.id + "].station", measure.fromStation);
-	}
 	return diagnostics;
 }
