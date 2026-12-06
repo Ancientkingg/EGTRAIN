@@ -266,8 +266,9 @@ infrastructure element of levels 3 and 4 when it lies inside. Without the keys,
 the default area of a station is its interlocking area: the block sections of
 the train's route containing its timetable point at the station, extended
 outward through the station's connected switch sections and crossovers up to
-its outer switches on each side without crossing another station. The area
-changes only these files, not what a run does.
+its outer switches on each side, without crossing another station, reaching
+past halfway to it or entering its area. The area changes only these files,
+not what a run does.
 
 ## `signalling.json`
 

@@ -66,6 +66,10 @@ struct CallingTrain {
 	std::vector<PreparedBlockingTime> after;				///< Occupations that reach above it
 };
 
+/// The explicit extent or, without one, the switch cluster (MacroscopicStationArea::defaultExtentM) of each station that
+/// has either, by station name.
+using StationExtents = std::unordered_map<std::string, std::pair<double, double>>;
+
 /// Hash for a pair of event indices.
 struct EventPairHash {
 	/// Combines the two event indices into a single hash value.
@@ -150,11 +154,31 @@ bool hasOtherStation(const MacroscopicSection& section, const std::string& stati
 
 /// The stretch of the area of a station for a train whose timetable point there lies at positionM: the explicit extent,
 /// or the stop-containing sections of its route extended through the station's connected switch sections and crossovers
-/// up to the outer switches on each side without crossing another station. Empty when no route section contains it.
+/// up to the outer switches on each side without crossing another station or taking in its switches. Empty when no
+/// route section contains it.
 std::optional<std::pair<double, double>> areaFor(const MacroscopicStationArea& area, const MacroscopicTrain& train,
-	double positionM) {
+	double positionM, const StationExtents& stationExtents) {
 	if (area.extentM)
 		return area.extentM;
+	// The outward walk through switch sections stops halfway to each timetable point of another station on the route of the
+	// train, or before the extent of that station where it lies nearer, so a default area never takes in another station's
+	// switches.
+	double lowerLimitM = -std::numeric_limits<double>::infinity();
+	double upperLimitM = std::numeric_limits<double>::infinity();
+	for (const MacroscopicTimetablePoint& point : train.points) {
+		if (point.station == area.station)
+			continue;
+		const double halfwayM = (point.positionM + positionM) / 2.0;
+		const auto other = stationExtents.find(point.station);
+		const bool hasExtent = other != stationExtents.end();
+		if (point.positionM <= positionM)
+			lowerLimitM = std::max({lowerLimitM, halfwayM, hasExtent ? other->second.second : halfwayM});
+		if (point.positionM >= positionM)
+			upperLimitM = std::min({upperLimitM, halfwayM, hasExtent ? other->second.first : halfwayM});
+	}
+	const auto withinLimits = [lowerLimitM, upperLimitM](const std::pair<double, double>& switches) {
+		return switches.first >= lowerLimitM - kPositionToleranceM && switches.second <= upperLimitM + kPositionToleranceM;
+	};
 	std::optional<std::pair<double, double>> extent;
 	const auto mergeRange = [&extent](double low, double high) {
 		extent = extent ? std::make_pair(std::min(extent->first, low), std::max(extent->second, high))
@@ -209,16 +233,17 @@ std::optional<std::pair<double, double>> areaFor(const MacroscopicStationArea& a
 			}
 		}
 
-		// Extend outward along the route through consecutive switch sections up to the outermost switch on each side.
+		// Extend outward along the route through consecutive switch sections up to the outermost switch on each side that
+		// lies within the limits.
 		for (std::size_t sectionIndex = loIndex; sectionIndex > lowerStopIndex; --sectionIndex) {
 			const MacroscopicSection& adjacent = train.routeSections[sectionIndex - 1];
-			if (!adjacent.switchExtentM)
+			if (!adjacent.switchExtentM || !withinLimits(*adjacent.switchExtentM))
 				break;
 			mergeRange(adjacent.switchExtentM->first, adjacent.switchExtentM->second);
 		}
 		for (std::size_t sectionIndex = hiIndex + 1; sectionIndex < upperStopIndex; ++sectionIndex) {
 			const MacroscopicSection& adjacent = train.routeSections[sectionIndex];
-			if (!adjacent.switchExtentM)
+			if (!adjacent.switchExtentM || !withinLimits(*adjacent.switchExtentM))
 				break;
 			mergeRange(adjacent.switchExtentM->first, adjacent.switchExtentM->second);
 		}
@@ -243,7 +268,8 @@ void addOccupationToCall(const PreparedOccupation& occupation, const std::pair<d
 /// The calls of trains at the station of the area that occupied the area, in the order in which they entered it.
 std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, const std::vector<MacroscopicTrain>& trains,
 	const std::vector<std::vector<PreparedOccupation>>& preparedOccupations,
-	const std::vector<std::map<std::string, std::vector<StationEvents>>>& stationEvents) {
+	const std::vector<std::map<std::string, std::vector<StationEvents>>>& stationEvents,
+	const StationExtents& stationExtents) {
 	std::vector<CallingTrain> calling;
 	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
 		const auto events = stationEvents[trainIndex].find(area.station);
@@ -256,7 +282,7 @@ std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, cons
 		for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
 			entries[callIndex].train = trainIndex;
 			entries[callIndex].events = calls[callIndex];
-			extents[callIndex] = areaFor(area, train, calls[callIndex].positionM);
+			extents[callIndex] = areaFor(area, train, calls[callIndex].positionM, stationExtents);
 		}
 		for (const PreparedOccupation& occupation : preparedOccupations[trainIndex]) {
 			// Assign each occupation to the nearest visit so a later call cannot constrain an earlier one.
@@ -384,9 +410,16 @@ MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& tr
 				std::max(source[index].geoStartM, source[index].geoEndM)});
 		}
 	}
+
+	StationExtents stationExtents;
+	for (const MacroscopicStationArea& area : areas) {
+		const std::optional<std::pair<double, double>>& extent = area.extentM ? area.extentM : area.defaultExtentM;
+		if (extent)
+			stationExtents.emplace(area.station, *extent);
+	}
 	const std::size_t firstInfra = model.processes.size();
 	for (const MacroscopicStationArea& area : areas)
-		addStationHeadways(callingTrains(area, trains, preparedOccupations, stationEvents), trains, model);
+		addStationHeadways(callingTrains(area, trains, preparedOccupations, stationEvents, stationExtents), trains, model);
 	addMaximumDurations(model, firstInfra);
 	return model;
 }

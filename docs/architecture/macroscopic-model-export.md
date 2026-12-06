@@ -66,7 +66,12 @@ The headways at a station are computed in its area:
   through any switch cluster connected to tracks exclusive to that station
   (`macroscopicStationAreas`) and outward along the route through consecutive
   switch sections up to the outer switches on each side, stopping before any
-  section that holds another station.
+  section that holds another station. This outward walk takes in a switch
+  section only when its switches lie no further than halfway to the timetable
+  point of any other station of the train, and outside the explicit area or
+  switch cluster of that station. So when the throat switch sections of two
+  neighbouring stations follow each other, each station takes in only the
+  switches on its own side.
 
 Every call of a train at the station takes part, not only its first call there,
 with unique event ids. When a train calls at the same station more than once,

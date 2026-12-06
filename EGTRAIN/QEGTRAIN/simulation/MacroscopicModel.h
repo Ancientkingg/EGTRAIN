@@ -54,9 +54,11 @@ struct MacroscopicTrain {
 /// The area of a station whose blocks give its headways.
 struct MacroscopicStationArea {
 	std::string station; ///< Name of the station, as the timetable points name it
-	/// Explicit area extent in metres, start below end; when set, overrides any default interlocking area.
+	/// Explicit area extent in metres, start below end; when set, overrides any default interlocking area. The default
+	/// area of another station takes in no switch inside it.
 	std::optional<std::pair<double, double>> extentM;
-	/// Optional interlocking extent inferred from station-local tracks and switches, combined with route sections by default.
+	/// Optional interlocking extent inferred from station-local tracks and switches, combined with route sections by
+	/// default. Without an explicit extent, the default area of another station takes in no switch inside it.
 	std::optional<std::pair<double, double>> defaultExtentM;
 };
 

@@ -182,6 +182,7 @@ private slots:
 	void headwaysEqualCapacityPairHeadways();
 	void areaAndMaximumDurations();
 	void defaultInterlockingArea();
+	void neighbouringStationsShareNoSwitches();
 	void repeatedCallsAtStation();
 	void scheduledDurations();
 	void midRouteStartKeepsDepartureAndHeadways();
@@ -387,9 +388,9 @@ void TestMacroscopicModel::areaAndMaximumDurations() {
 }
 
 void TestMacroscopicModel::defaultInterlockingArea() {
-	// Layout around station S (1000 m):
+	// Layout around station S (1000 m), with the stop of Other at 0 m and of C at 2000 m:
 	//   [0, 400]    open line (plain, holds station Other)
-	//   [400, 600]  outer left switch (SW_OUT_L)
+	//   [400, 600]  outer left switch (SW_OUT_L), on the side of S of halfway to Other
 	//   [600, 800]  inner left switch (SW_IN_L)
 	//   [800, 1200] platform block (P1 for F, P2 for R; holds station S)
 	//   [1200, 1400] plain throat block between platform and right siding switch
@@ -404,13 +405,13 @@ void TestMacroscopicModel::defaultInterlockingArea() {
 		t.points = reversed
 			? std::vector<MacroscopicTimetablePoint>{timetablePoint("C", 0 + offset, 20 + offset, 2000),
 				  timetablePoint("S", 100 + offset, 140 + offset, 1000),
-				  timetablePoint("Other", 260 + offset, kNotReached, 200)}
-			: std::vector<MacroscopicTimetablePoint>{timetablePoint("Other", 0 + offset, 20 + offset, 200),
+				  timetablePoint("Other", 260 + offset, kNotReached, 0)}
+			: std::vector<MacroscopicTimetablePoint>{timetablePoint("Other", 0 + offset, 20 + offset, 0),
 				  timetablePoint("S", 100 + offset, 140 + offset, 1000),
 				  timetablePoint("C", 260 + offset, kNotReached, 2000)};
 		t.routeSections = {
 			{0, 400, std::make_pair(100.0, 200.0), {"Other"}}, // switch inside Other's section must never be crossed into
-			{400, 600, std::make_pair(450.0, 550.0), {}},
+			{400, 600, std::make_pair(520.0, 580.0), {}},
 			{600, 800, std::make_pair(650.0, 750.0), {}},
 			{800, 1200, std::nullopt, {"S"}},
 			{1200, 1400, std::nullopt, {}},
@@ -470,6 +471,82 @@ void TestMacroscopicModel::defaultInterlockingArea() {
 		trains, {{"S", std::make_pair(800.0, 1200.0), std::make_pair(650.0, 1550.0)}});
 	for (const MacroscopicProcess& process : explicitArea.processes)
 		QVERIFY(process.type != MacroscopicProcessType::Infra);
+}
+
+void TestMacroscopicModel::neighbouringStationsShareNoSwitches() {
+	// The throat switch sections of S and T follow each other without a station name or a plain section between them:
+	//   [0, 800]     open line (holds A, stop at 0)
+	//   [800, 1200]  platform of S (stop at 1000)
+	//   [1200, 1450] throat switch of S (1250 to 1300)
+	//   [1450, 1800] throat switch of T (1600 to 1700)
+	//   [1800, 2200] platform of T (stop at 2000)
+	//   [2200, 3000] open line (holds C, stop at 2600)
+	// Halfway between S and T lies at 1500 m, so S takes in only its own switch and T only its own. F runs A, S, T, C and
+	// R the other way; of the throat blocks they share only `shared`, so the headways show which area holds it.
+	const auto makeTrain = [](const char* name, bool reversed, const std::string& shared) {
+		const auto block = [name, &shared](const std::string& id) { return id == shared ? id : id + name; };
+		MacroscopicTrain value;
+		value.description = name;
+		value.number = 1;
+		value.reversed = reversed;
+		value.routeSections = {{0, 800, std::nullopt, {"A"}}, {800, 1200, std::nullopt, {"S"}},
+			{1200, 1450, std::make_pair(1250.0, 1300.0), {}}, {1450, 1800, std::make_pair(1600.0, 1700.0), {}},
+			{1800, 2200, std::nullopt, {"T"}}, {2200, 3000, std::nullopt, {"C"}}};
+		if (!reversed) {
+			value.points = {timetablePoint("A", 0, 20, 0), timetablePoint("S", 100, 140, 1000),
+				timetablePoint("T", 260, 300, 2000), timetablePoint("C", 420, kNotReached, 2600)};
+			value.occupations = {occupation(block("PS").c_str(), 800, 1200, 80, 150),
+				occupation(block("SWS").c_str(), 1200, 1450, 130, 170),
+				occupation(block("SWT").c_str(), 1450, 1800, 160, 200),
+				occupation(block("PT").c_str(), 1800, 2200, 240, 310)};
+			return value;
+		}
+		std::reverse(value.routeSections.begin(), value.routeSections.end());
+		for (MacroscopicSection& section : value.routeSections)
+			std::swap(section.geoStartM, section.geoEndM);
+		value.points = {timetablePoint("C", 500, 520, 2600), timetablePoint("T", 600, 640, 2000),
+			timetablePoint("S", 760, 800, 1000), timetablePoint("A", 920, kNotReached, 0)};
+		value.occupations = {occupation(block("PT").c_str(), 2200, 1800, 580, 650),
+			occupation(block("SWT").c_str(), 1800, 1450, 630, 670),
+			occupation(block("SWS").c_str(), 1450, 1200, 660, 700),
+			occupation(block("PS").c_str(), 1200, 800, 740, 810)};
+		return value;
+	};
+	struct Case {
+		const char* shared;
+		std::optional<std::pair<double, double>> clusterOfS;
+		std::optional<std::pair<double, double>> clusterOfT;
+		int headwaysAtS;
+		int headwaysAtT;
+	};
+	const Case cases[] = {
+		// The switch of S gives the two headways after S, that of T the two before T.
+		{"SWS", std::nullopt, std::nullopt, 2, 0},
+		{"SWT", std::nullopt, std::nullopt, 0, 2},
+		// A switch cluster of its own does not let a station take in the switch of its neighbour.
+		{"SWS", std::make_pair(1250.0, 1300.0), std::make_pair(1600.0, 1700.0), 2, 0},
+		{"SWT", std::make_pair(1250.0, 1300.0), std::make_pair(1600.0, 1700.0), 0, 2},
+		// When the cluster of T holds the switch on the side of S, as a siding of T would, S stops before it.
+		{"SWS", std::nullopt, std::make_pair(1250.0, 1300.0), 0, 2},
+	};
+	for (const Case& testCase : cases) {
+		const MacroscopicModel model = computeMacroscopicModel(
+			{makeTrain("F", false, testCase.shared), makeTrain("R", true, testCase.shared)},
+			{{"S", std::nullopt, testCase.clusterOfS}, {"T", std::nullopt, testCase.clusterOfT}});
+		int headwaysAtS = 0;
+		int headwaysAtT = 0;
+		for (const MacroscopicProcess& process : model.processes) {
+			if (process.type != MacroscopicProcessType::Infra)
+				continue;
+			const std::string& station = model.events[process.fromEvent].station;
+			if (station == "S")
+				++headwaysAtS;
+			else if (station == "T")
+				++headwaysAtT;
+		}
+		QCOMPARE(headwaysAtS, testCase.headwaysAtS);
+		QCOMPARE(headwaysAtT, testCase.headwaysAtT);
+	}
 }
 
 void TestMacroscopicModel::repeatedCallsAtStation() {
