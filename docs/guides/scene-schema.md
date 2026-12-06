@@ -256,18 +256,18 @@ the case schema version 3; a minimum of 0 changes no run and leaves the version 
 
 A station can also have optional numeric `area_start_km` and `area_end_km`: the
 stretch of chainage, in km like `position_km`, whose blocks give its headways
-in the macroscopic model that a run writes (`MacroEvents.csv`,
-`MacroProcesses.csv` and `MacroProcessesOverview.csv` in `TrainTrajectories`).
-Give both keys or neither; one alone is the error
+in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and,
+with `--detailed-trajectories`, `Processes_And_Connected_Events_Overview.csv`
+in `TrainTrajectories`). Give both keys or neither; one alone is the error
 `scene.station.area.incomplete`. The start must lie below the end, or
 validation reports the error `scene.station.area.invalid`. A section of a
 train's blocking times counts when a stretch of it lies inside the area, an
 infrastructure element of levels 3 and 4 when it lies inside. Without the keys,
-the area of a station for a train that calls there is the block sections of the
-train's route that contain the position of its timetable point at the station,
-from the lowest to the highest of their ends. So a station at the edge between
-two blocks has both blocks, one on each side. The area changes only these
-files, not what a run does.
+the default area of a station is its interlocking area: the block sections of
+the train's route containing its timetable point at the station, extended
+outward through the station's connected switch sections and crossovers up to
+its outer switches on each side without crossing another station. The area
+changes only these files, not what a run does.
 
 ## `signalling.json`
 
@@ -1311,9 +1311,10 @@ Infrastructure > Signalling area.
 A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
 optional track line, which the legacy program adds to the name after `_`) gives
 each station whose name is the name of a row the area of that row, as
-`area_start_km` and `area_end_km`; the first row of a station wins. The rows
-that name no station, or a station that already has an area, are counted as
-skipped in `import_report` (`station.areas`) and named in the warning
+`area_start_km` and `area_end_km`, when the start lies below the end; the first
+valid row of a station wins. Rows that name no station, a station that already
+has an area, or a range whose start is not below its end are counted as skipped
+in `import_report` (`station.areas`) and named in the warning
 `scene.import.station_areas.unmatched`. The signalling levels of the file are
 not converted.
 
