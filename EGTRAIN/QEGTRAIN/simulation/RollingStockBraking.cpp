@@ -863,7 +863,7 @@ int firstFixedBlockAfter(const Section* BS, int Blocks, int endSection) {
 	return -1;
 }
 
-double fixedBlockBorderWithLeader(Train& train, const Train* ahead, int aheadTailIndex, int border, Section* BS, int Blocks, double S, double V) {
+double fixedBlockBorderWithLeader(Train& train, const Train* ahead, int border, Section* BS, int Blocks, double S, double V) {
 	const double none = std::numeric_limits<double>::quiet_NaN();
 	if (border < 0 || BS[border].start_node.X * 1000 <= S)
 		return none;
@@ -871,7 +871,7 @@ double fixedBlockBorderWithLeader(Train& train, const Train* ahead, int aheadTai
 		return none;
 	const Route& route = train.run_->infra.routes[ahead->indexOfRoute];
 	bool runsInto = false;
-	for (int index = std::max(aheadTailIndex, 0); index < route.N_Block_Sections && !runsInto; ++index)
+	for (int index = 0; index < route.N_Block_Sections && !runsInto; ++index)
 		runsInto = route.sequence_of_block_sections[index].ID == BS[border].ID;
 	if (!runsInto)
 		return none;
@@ -891,7 +891,7 @@ double Train::fixedBlockBorder(const std::string& leader, int endSection, Sectio
 	const int border = firstFixedBlockAfter(BS, Blocks, endSection);
 	if (border < 0 || BS[border].start_node.X * 1000 <= S)
 		return std::numeric_limits<double>::quiet_NaN();
-	return fixedBlockBorderWithLeader(*this, run_->trainNamed(leader), -1, border, BS, Blocks, S, V);
+	return fixedBlockBorderWithLeader(*this, run_->trainNamed(leader), border, BS, Blocks, S, V);
 }
 
 double Train::reportedFrontOnRoute(const MovementAuthority& tail, const Section* BS, int Blocks) const {
@@ -1018,8 +1018,8 @@ double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, 
 	return std::max(stopsAt - head, 0.0);
 }
 
-Train::AuthorityTarget authorityTargetWithBest(Train& train, const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V,
-	double speed, double bestBrakingPoint) {
+Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V,
+	double speed) {
 	Train::AuthorityTarget target;
 	const bool sameDirection = authority.ReversedDirection == train.run_->infra.routes[train.indexOfRoute].reversed_direction;
 	const bool isTrainEnd = authority.type == AuthorityKind::TrainEnd;
@@ -1154,18 +1154,6 @@ Train::AuthorityTarget authorityTargetWithBest(Train& train, const MovementAutho
 						&& authority.typePart == AuthorityTrainEnd::Tale && reported > S;
 					const double projectedFrom =
 						relativeBraking ? reported - extraSafetyMarginWithLeader(train, authority, leaderTrain, leaderSpeed, 0.0) - speedPart : target.position;
-					// When even the lowest position this target can take cannot beat an authority already found by closestEndOfAuthority,
-					// skip the braking-curve projections and border check.
-					if (std::isfinite(bestBrakingPoint) && bestBrakingPoint < 9999999999 && train.max_train_decelaration > 0
-						&& std::isfinite(V) && V >= 0 && leaderSpeed >= 0) {
-						double minPos = std::min(std::min(target.position, projectedFrom), std::min(reported - speedPart, routeEnd));
-						if (borderIndex >= 0)
-							minPos = std::min(minPos, BS[borderIndex].start_node.X * 1000);
-						if (std::isfinite(minPos) && minPos - std::pow(V, 2) / (2 * train.max_train_decelaration) > bestBrakingPoint) {
-							target.speed = -1;
-							return target;
-						}
-					}
 					const double LeaderBrakingStart = leaderSpeed == 0.0 ? -1.0 : train.BrakDist_Block(leaderSpeed, 0, projectedFrom, BS, Blocks);
 					// The inverse ends at X - kBrakingCurveEndMarginM; its holdback is not forward travel.
 					double leaderTravel = (projectedFrom - kBrakingCurveEndMarginM) - LeaderBrakingStart;
@@ -1232,7 +1220,7 @@ Train::AuthorityTarget authorityTargetWithBest(Train& train, const MovementAutho
 				// A leader that runs on into a block of a fixed-block level ahead occupies that block, so this train stops at its signal,
 				// the start of the block, once it has to brake for it, and does not couple to the leader any more.
 				const double border = borderIndex >= 0
-					? fixedBlockBorderWithLeader(train, leaderTrain, leaderLoc.tailIndex, borderIndex, BS, Blocks, S, V)
+					? fixedBlockBorderWithLeader(train, leaderTrain, borderIndex, BS, Blocks, S, V)
 					: std::numeric_limits<double>::quiet_NaN();
 				if (!std::isnan(border)) {
 					const double reportedEnd = target.moved ? target.position - target.distance : target.position;
@@ -1266,7 +1254,7 @@ double Train::leaderBrakingRun(const MovementAuthority& tail, double raw, double
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
-	return authorityTargetWithBest(*this, authority, BS, Blocks, section, S, V, speed, std::numeric_limits<double>::infinity());
+	return authorityTargetFor(*this, authority, BS, Blocks, section, S, V, speed);
 }
 
 void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed,
@@ -1274,73 +1262,40 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	if (first > last || run_->etcsMa.empty())
 		return;
 	const int span = last - first + 1;
-	std::array<std::string_view, 16> stackIds{};
-	std::array<bool, 16> stackActive{};
-	std::vector<std::string_view> heapIds;
-	std::vector<char> heapActive;
-	std::string_view* ids = stackIds.data();
-	if (span > static_cast<int>(stackIds.size())) {
-		heapIds.resize(static_cast<std::size_t>(span));
-		heapActive.resize(static_cast<std::size_t>(span), 0);
-		ids = heapIds.data();
-	}
-	const auto isActive = [&](int offset) -> bool {
-		return heapActive.empty() ? stackActive[static_cast<std::size_t>(offset)] : heapActive[static_cast<std::size_t>(offset)] != 0;
-	};
-	const auto setActive = [&](int offset) {
-		if (heapActive.empty())
-			stackActive[static_cast<std::size_t>(offset)] = true;
-		else
-			heapActive[static_cast<std::size_t>(offset)] = 1;
-	};
+	std::vector<std::string_view> ids(static_cast<std::size_t>(span));
+	std::vector<char> active(static_cast<std::size_t>(span), 0);
 	for (int offset = 0; offset < span; ++offset) {
 		const Section& sec = BS[first + offset];
-		ids[offset] = sec.ID;
-		if (isMovingBlockLevel(sec.SignallingLevel))
-			setActive(offset);
+		ids[static_cast<std::size_t>(offset)] = sec.ID;
+		active[static_cast<std::size_t>(offset)] = isMovingBlockLevel(sec.SignallingLevel) ? 1 : 0;
 	}
 	struct AuthorityMatch {
 		int section = 0;
 		const MovementAuthority* authority = nullptr;
 	};
-	std::array<AuthorityMatch, 16> stackMatches{};
-	int stackMatchCount = 0;
-	std::vector<AuthorityMatch> heapMatches;
-	const auto pushMatch = [&](int section, const MovementAuthority* authority) {
-		if (heapMatches.empty() && stackMatchCount < static_cast<int>(stackMatches.size())) {
-			stackMatches[static_cast<std::size_t>(stackMatchCount++)] = {section, authority};
-			return;
-		}
-		if (heapMatches.empty())
-			heapMatches.assign(stackMatches.begin(), stackMatches.begin() + stackMatchCount);
-		heapMatches.push_back({section, authority});
-	};
+	std::vector<AuthorityMatch> matches;
 	// Scan run_->etcsMa once across [first..last]: a SignalFailure EoA activates its section at every signalling level.
 	for (const MovementAuthority& authority : run_->etcsMa) {
 		if (!obeysAuthority(authority))
 			continue;
 		const std::string_view bsid = authority.BSID;
 		for (int offset = 0; offset < span; ++offset) {
-			if (ids[offset] != bsid)
+			if (ids[static_cast<std::size_t>(offset)] != bsid)
 				continue;
 			if (authority.type == AuthorityKind::SignalFailure)
-				setActive(offset);
+				active[static_cast<std::size_t>(offset)] = 1;
 			if (authority.TrainInfo.trainDescription != trainDescription && !joinsBehind(authority))
-				pushMatch(first + offset, &authority);
+				matches.push_back({first + offset, &authority});
 		}
 	}
-	AuthorityMatch* const matchBegin = heapMatches.empty() ? stackMatches.data() : heapMatches.data();
-	AuthorityMatch* const matchEnd = heapMatches.empty() ? stackMatches.data() + stackMatchCount : heapMatches.data() + heapMatches.size();
-	if (matchBegin == matchEnd)
-		return;
-	if (matchEnd - matchBegin > 1)
-		std::stable_sort(matchBegin, matchEnd, [](const AuthorityMatch& a, const AuthorityMatch& b) { return a.section < b.section; });
+	// Visit the matches section by section, in list order within a section.
+	std::stable_sort(matches.begin(), matches.end(), [](const AuthorityMatch& a, const AuthorityMatch& b) { return a.section < b.section; });
 	double ClosestPointToBrakeForETCS = 9999999999; // This is the value of the closese Point to Brake For ETCS
-	for (const AuthorityMatch* match = matchBegin; match != matchEnd; ++match) {
-		if (!isActive(match->section - first))
+	for (const AuthorityMatch& match : matches) {
+		if (active[static_cast<std::size_t>(match.section - first)] == 0)
 			continue;
-		const MovementAuthority& authority = *match->authority;
-		const AuthorityTarget target = authorityTargetWithBest(*this, authority, BS, Blocks, match->section, S, V, speed, ClosestPointToBrakeForETCS);
+		const MovementAuthority& authority = *match.authority;
+		const AuthorityTarget target = authorityTarget(authority, BS, Blocks, match.section, S, V, speed);
 		if (target.speed > -1) { // if we have a valid MA and the SpeedForEoa is therefore different from -1
 			// let us compute the approximate abscissa to Brake at for EoA
 			// A train inside the safety margin of the train ahead has to brake now, or earlier if its braking curve says so.

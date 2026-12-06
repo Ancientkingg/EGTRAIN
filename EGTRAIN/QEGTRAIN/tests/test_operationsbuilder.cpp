@@ -7809,6 +7809,12 @@ void TestOperationsBuilder::brakingPredictionCacheMatchesPredictBraking() {
 	QVERIFY(same(end, directEnd));
 	QVERIFY(leader.stepCache.findBrakingPrediction(shiftedQuery, complete, end));
 	QVERIFY(complete);
+	// A query that differs in any one key field misses.
+	QVERIFY(!leader.stepCache.findBrakingPrediction({run.infra.routes[1].sequence_of_block_sections.data(), 1, expectedHead, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 2, expectedHead, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead + 1.0, 25.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead, 24.0, 0.0}, complete, end));
+	QVERIFY(!leader.stepCache.findBrakingPrediction({gradedSections, 1, expectedHead, 25.0, 1.0}, complete, end));
 	leader.stepCache.endStep();
 	follower.stepCache.endStep();
 
@@ -7842,6 +7848,10 @@ void TestOperationsBuilder::brakingPredictionCacheMatchesPredictBraking() {
 	const double flatHead = 1000.0 + 30.0 + 100.0;
 	double flatDirectEnd = 0.0;
 	QVERIFY(leader.predictBraking(flatHead, 25.0, 0.0, flatSections, 1, flatDirectEnd));
+	// The skip rests on this: on one arc, the run from the shifted head does not end before the direct one.
+	double flatShiftedEnd = 0.0;
+	QVERIFY(leader.predictBraking(flatHead + 25.0 * timestep, 25.0, 0.0, flatSections, 1, flatShiftedEnd));
+	QVERIFY(flatShiftedEnd >= flatDirectEnd);
 	leader.stepCache.beginStep(10);
 	const double flatRun = follower.leaderBrakingRun(flatTail, 1000.0, 1000.0, leader, 25.0);
 	QVERIFY(same(flatRun, std::max(flatDirectEnd - flatHead, 0.0)));

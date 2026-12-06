@@ -79,7 +79,7 @@ bool Train::isEntrySectionFailed(const Section& section, int step, bool handedOv
 
 void Train::checkEntrance(int i, Section* BS) {
 	// Once a train has entered, or before it is due, entry checks have nothing left to do.
-	if (CanEnter || i < departure_time)
+	if (CanEnter || !(i >= departure_time))
 		return;
 	// Where a signalling level applies, one train enters a section per step: a train that entered earlier in
 	// this step has put the section in BlocksOccupied, which the aspect only shows from the next step. The list
