@@ -251,19 +251,6 @@ std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, cons
 			continue;
 		const MacroscopicTrain& train = trains[trainIndex];
 		const std::vector<StationEvents>& calls = events->second;
-		if (calls.size() == 1) {
-			const std::optional<std::pair<double, double>> extent = areaFor(area, train, calls.front().positionM);
-			if (!extent)
-				continue;
-			CallingTrain entry;
-			entry.train = trainIndex;
-			entry.events = calls.front();
-			for (const PreparedOccupation& occupation : preparedOccupations[trainIndex])
-				addOccupationToCall(occupation, *extent, entry);
-			if (std::isfinite(entry.entry))
-				calling.push_back(std::move(entry));
-			continue;
-		}
 		std::vector<CallingTrain> entries(calls.size());
 		std::vector<std::optional<std::pair<double, double>>> extents(calls.size());
 		for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
