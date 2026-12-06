@@ -535,8 +535,10 @@ private slots:
 	void lockupThresholdStartsAtFirstStoppedStep();
 	/// Removes a prior warning when a clear run reuses its output folder.
 	void clearRunRemovesPreviousLockupFile();
-	/// Reports a stub behind a crossover through the double-switch rules.
-	void crossoverStubLockupReported();
+	/// The switch in front of the stub of the switch stub runs.
+	void stubBehindSwitchLockup_data();
+	/// Reports a stub behind a crossover or a diverging switch at level 0.
+	void stubBehindSwitchLockup();
 	/// Reports a jam of three trains once, and again only after one of its trains moved.
 	void jamReportedOnceUntilATrainMoves();
 	/// Does not report a mutual wait cleared before 300 s.
@@ -1949,26 +1951,28 @@ void TestSimulationRun::lockupThresholdStartsAtFirstStoppedStep() {
 	QVERIFY(atThreshold.files.at("Lockups.txt").find("07:06:30\t390\t") != std::string::npos);
 }
 
-// A stub terminal at level 0 behind the second crossover of fixtures/scenes/crossovers: routeStubIn runs from A over both
-// crossovers into stub 1-T4, and routeStubOut runs back. The departing train waits at platform S2 at the end of the stub until
-// 400 s. The arriving train stops at the end of the first crossover, as the second one counts as occupied while the stub after it
-// is, and the departing train may not enter the second crossover while the arriving train holds the section after it. One
-// lock-up is reported from 400 s with the stub hint.
-void TestSimulationRun::crossoverStubLockupReported() {
+void TestSimulationRun::stubBehindSwitchLockup_data() {
+	QTest::addColumn<bool>("singleSwitch");
+	QTest::addColumn<QString>("arrivingWaitsFor");
+	QTest::addColumn<QString>("departingWaitsFor");
+	QTest::newRow("crossover") << false << "@0-T2@-2.175000/@0-T3@-2.210000" << "@1-T3@-2.220000/@0-T4@-2.250000";
+	QTest::newRow("diverging switch") << true << "@1-T4@" << "@0-T4@";
+}
+
+// A stub terminal at level 0 on T4 of fixtures/scenes/crossovers. The departing train starts in stub 1-T4 and waits at platform S2
+// at its end until 400 s. With the fixture's two crossovers, the arriving train runs from A over both into the stub and stops at
+// the end of the first crossover, as the second one counts as occupied while the stub after it is; the departing train, which runs
+// back to A, may not enter the second crossover while the arriving train holds the section after it. With a single diverging switch
+// from T0 to T4 instead, the arriving train stops at the end of the switch, which also occupies 0-T4, the block that the departing
+// train needs to run to W at the other end of T4. Either way one lock-up is reported from 400 s with the stub hint.
+void TestSimulationRun::stubBehindSwitchLockup() {
+	QFETCH(bool, singleSwitch);
+	QFETCH(QString, arrivingWaitsFor);
+	QFETCH(QString, departingWaitsFor);
 	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
 	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
 	SceneModel scene = std::move(loaded.scene);
 	setStubLevelAndBaseline(scene, 0, 6.0);
-	const std::vector<std::string> blocks = {"0-T0", "1-T0", "2-T0", "3-T0", "4-T0", "5-T0", "6-T0", "7-T0",
-		"@8-T0@-2.100000/@0-T1@-2.135000", "@1-T1@-2.145000/@0-T2@-2.159000", "@0-T2@-2.175000/@0-T3@-2.210000",
-		"@1-T3@-2.220000/@0-T4@-2.250000", "1-T4"};
-	SceneRoute inRoute;
-	inRoute.id = "routeStubIn";
-	inRoute.blocks = blocks;
-	SceneRoute outRoute;
-	outRoute.id = "routeStubOut";
-	outRoute.blocks.assign(blocks.rbegin(), blocks.rend());
-	scene.routes = {inRoute, outRoute};
 	const auto addStation = [&scene](const std::string& id, const std::string& node, double km) {
 		SceneStation station;
 		station.id = station.name = id;
@@ -1979,7 +1983,28 @@ void TestSimulationRun::crossoverStubLockupReported() {
 	};
 	addStation("S", "T4.node.5", 3.0);
 	addStation("S2", "T4.node.4", 2.5);
-	SceneService departing = stubService("Dep", "routeStubOut", 60.0, "S", 60.0, "A", 800.0);
+	SceneRoute inRoute;
+	inRoute.id = "routeStubIn";
+	inRoute.blocks = {"0-T0", "1-T0", "2-T0", "3-T0", "4-T0", "5-T0", "6-T0", "7-T0"};
+	SceneRoute outRoute;
+	outRoute.id = "routeStubOut";
+	std::string departingTo = "A";
+	if (singleSwitch) {
+		SceneConnection connection;
+		connection.id = "connection.1";
+		connection.fromNodeId = "T0.node.10";
+		connection.toNodeId = "T4.node.2";
+		scene.connections = {connection};
+		inRoute.blocks.insert(inRoute.blocks.end(), {"@8-T0@-2.100000/@0-T4@-2.250000", "1-T4"});
+		outRoute.blocks = {"1-T4", "0-T4"};
+		addStation("W", "T4.node.1", 2.0);
+		departingTo = "W";
+	} else {
+		inRoute.blocks.insert(inRoute.blocks.end(), {"@8-T0@-2.100000/@0-T1@-2.135000", "@1-T1@-2.145000/@0-T2@-2.159000", "@0-T2@-2.175000/@0-T3@-2.210000", "@1-T3@-2.220000/@0-T4@-2.250000", "1-T4"});
+		outRoute.blocks.assign(inRoute.blocks.rbegin(), inRoute.blocks.rend());
+	}
+	scene.routes = {inRoute, outRoute};
+	SceneService departing = stubService("Dep", "routeStubOut", 60.0, "S", 60.0, departingTo, 800.0);
 	SceneStop stubEnd;
 	stubEnd.stationId = "S2";
 	stubEnd.platformId = "S2.platform.1";
@@ -2001,10 +2026,10 @@ void TestSimulationRun::crossoverStubLockupReported() {
 	QCOMPARE(lockup.waits.size(), std::size_t(2));
 	QVERIFY(lockup.stubHint);
 	QCOMPARE(lockup.waits[0].trainId, std::string("Arr-1"));
-	QCOMPARE(lockup.waits[0].sectionId, std::string("@0-T2@-2.175000/@0-T3@-2.210000"));
+	QCOMPARE(lockup.waits[0].sectionId, arrivingWaitsFor.toStdString());
 	QCOMPARE(lockup.waits[0].heldById, std::string("Dep-1"));
 	QCOMPARE(lockup.waits[1].trainId, std::string("Dep-1"));
-	QCOMPARE(lockup.waits[1].sectionId, std::string("@1-T3@-2.220000/@0-T4@-2.250000"));
+	QCOMPARE(lockup.waits[1].sectionId, departingWaitsFor.toStdString());
 	QCOMPARE(lockup.waits[1].heldById, std::string("Arr-1"));
 }
 

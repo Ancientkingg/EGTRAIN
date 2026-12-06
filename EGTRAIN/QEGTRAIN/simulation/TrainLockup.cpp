@@ -13,8 +13,6 @@
 #include <fstream>
 #include <functional>
 #include <string>
-#include <string_view>
-#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -33,61 +31,6 @@ int lookupSectionNumber(const RunInfrastructure& infra, const std::string& id) {
 void appendUnique(std::vector<int>& values, int value) {
 	if (value >= 0 && std::find(values.begin(), values.end(), value) == values.end())
 		values.push_back(value);
-}
-
-using InfraSectionMap = std::unordered_map<std::string_view, const Section*>;
-
-/// Indexes infrastructure sections only when a double-switch lookup needs them.
-void ensureInfraSectionMap(const RunInfrastructure& infra, InfraSectionMap& map) {
-	if (!map.empty())
-		return;
-	const int count = std::min(infra.numBlocks, static_cast<int>(infra.sections.size()));
-	map.reserve(static_cast<std::size_t>(count));
-	for (int i = 0; i < count; ++i) {
-		const Section& sec = infra.sections[static_cast<std::size_t>(i)];
-		map.try_emplace(sec.ID, &sec);
-	}
-}
-
-/// Mirrors occupyDoubleSwitch + lockDoubleSwitch in RollingStockOccupation.cpp / Signalling.cpp:
-// adds both halves, their connected sections, their two base blocks and their branches' connected sections,
-// excluding aheadSecNum if it was not already occupied before this lock.
-void appendDoubleSwitchOccupied(const RunInfrastructure& infra, InfraSectionMap& sectionMap,
-	const Section& current, const Section& previous, int aheadSecNum, std::vector<int>& out) {
-	ensureInfraSectionMap(infra, sectionMap);
-	const Section* const pair[2] = {&current, &previous};
-	ConnectedSectionIdentity identities[2];
-	const Section* branches[2][2] = {};
-	for (int idx = 0; idx < 2; ++idx) {
-		const ConnectedSectionIdentity* const parsed = infra.connectedSectionIdentity(pair[idx]->ID, identities[idx]);
-		if (!parsed)
-			return;
-		if (parsed != &identities[idx])
-			identities[idx] = *parsed;
-		const auto firstIt = sectionMap.find(identities[idx].firstBlockId);
-		const auto secondIt = sectionMap.find(identities[idx].secondBlockId);
-		if (firstIt == sectionMap.end() || secondIt == sectionMap.end())
-			return;
-		branches[idx][0] = firstIt->second;
-		branches[idx][1] = secondIt->second;
-	}
-	const bool aheadWasPresent = aheadSecNum >= 0 && std::find(out.begin(), out.end(), aheadSecNum) != out.end();
-	for (int idx = 0; idx < 2; ++idx) {
-		const Section& sec = *pair[idx];
-		appendUnique(out, lookupSectionNumber(infra, sec.ID));
-		for (int c = 0; c < sec.N_ConnectedBS; ++c)
-			appendUnique(out, lookupSectionNumber(infra, sec.IDConnectedBS[c]));
-		appendUnique(out, lookupSectionNumber(infra, identities[idx].firstBlockId));
-		appendUnique(out, lookupSectionNumber(infra, identities[idx].secondBlockId));
-		for (int b = 0; b < 2; ++b) {
-			const Section& branch = *branches[idx][b];
-			appendUnique(out, lookupSectionNumber(infra, branch.ID));
-			for (int c = 0; c < branch.N_ConnectedBS; ++c)
-				appendUnique(out, lookupSectionNumber(infra, branch.IDConnectedBS[c]));
-		}
-	}
-	if (aheadSecNum >= 0 && !aheadWasPresent)
-		out.erase(std::remove(out.begin(), out.end(), aheadSecNum), out.end());
 }
 
 /// Sizes the per-run tables on first use; reset() and adopt() clear the tracker before each run. False when the infrastructure
@@ -115,7 +58,6 @@ void ensureRouteOccupied(LockupTracker& tracker, const RunInfrastructure& infra,
 	const std::vector<int>& nums = infra.routeSectionNumbers[r];
 	const int count = std::min(route.N_Block_Sections, static_cast<int>(nums.size()));
 	tracker.routeSectionOccupied[r].resize(static_cast<std::size_t>(count));
-	InfraSectionMap sectionMap;
 	for (int h = 0; h < count; ++h) {
 		const Section& sec = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
 		std::vector<int>& occ = tracker.routeSectionOccupied[r][static_cast<std::size_t>(h)];
@@ -130,16 +72,6 @@ void ensureRouteOccupied(LockupTracker& tracker, const RunInfrastructure& infra,
 				appendUnique(occ, lookupSectionNumber(infra, parsed->firstBlockId));
 				appendUnique(occ, lookupSectionNumber(infra, parsed->secondBlockId));
 			}
-		}
-
-		// Double-switch locks when this section is the 2nd half or 1st half of a double switch.
-		if (h > 0 && sec.start_node.virtualSignal) {
-			const int aheadNum = h + 1 < count ? nums[static_cast<std::size_t>(h + 1)] : -1;
-			appendDoubleSwitchOccupied(infra, sectionMap, sec, route.sequence_of_block_sections[static_cast<std::size_t>(h - 1)], aheadNum, occ);
-		}
-		if (sec.end_node.virtualSignal && h + 1 < count) {
-			const int aheadNum = h + 2 < count ? nums[static_cast<std::size_t>(h + 2)] : -1;
-			appendDoubleSwitchOccupied(infra, sectionMap, route.sequence_of_block_sections[static_cast<std::size_t>(h + 1)], sec, aheadNum, occ);
 		}
 	}
 	tracker.routeOccupiedBuilt[r] = 1;

@@ -377,8 +377,8 @@ step is included:
   without building tables or scanning sections.
 - **Wait-for relation.** Occupation tables are cached lazily per route using
   `RunInfrastructure::routeSectionNumbers`, mirroring
-  `Det_Section_Occupied_By_Train` for connected sections, the base blocks of a
-  diverging switch at fixed-block levels, and double switches.
+  `Det_Section_Occupied_By_Train` for connected sections and the base blocks of
+  a diverging switch at fixed-block levels.
   - At fixed-block levels (0, 1, 2 and 5) and at a closed moving-block to
     fixed-block border, a waiting train waits for the waiting trains that hold
     the first section ahead on its route that it may not enter, also behind a
