@@ -8,42 +8,34 @@
 struct SimulationRun;
 class Train;
 
-/// Duration in seconds of run time for which a mutual wait cycle of the same trains must hold before it is reported as a lock-up.
+/// Duration in seconds of run time for which a group of trains must wait for each other before it is reported as a lock-up.
 inline constexpr double kLockupThresholdSeconds = 300.0;
 
 /// Hint appended to a lock-up notice when a blocked section is a stub or lies directly in front of one.
 inline constexpr const char* kLockupStubHint =
 	"A single-track restriction over the stub and the section in front of it may prevent this.";
 
-/// One train's part in a detected lock-up cycle: the waiting train, the section it may not enter, and the train that holds it.
+/// One train's part in a lock-up: the waiting train, the section it may not enter, and a train of the lock-up that holds it.
 struct LockupWait {
 	std::string trainId;   ///< Description of the waiting train (Train::trainDescription).
 	std::string sectionId; ///< ID of the section the train waits to enter.
 	std::string heldById;  ///< Description of the train holding that section (Train::trainDescription).
 };
 
-/// A mutual wait cycle of two or more trains that held for at least kLockupThresholdSeconds of run time.
+/// Two or more trains that waited for each other for at least kLockupThresholdSeconds of run time.
 struct TrainLockup {
-	int startStep = 0;			   ///< Simulation step at which the wait cycle first formed.
-	std::vector<LockupWait> waits; ///< Trains in the cycle, each waiting for the next.
+	int startStep = 0;			   ///< Simulation step at which the trains first waited for each other.
+	std::vector<LockupWait> waits; ///< Every train of the lock-up in the order of SimulationRun::trains.
 	bool stubHint = false;		   ///< True when one of the blocked sections is a stub or lies directly in front of one.
 };
 
-/// Per-run state and lazily built section lookup caches used by detectLockups to track mutual wait cycles across steps.
+/// Per-run state and lazily built section lookup tables with which detectLockups follows groups of waiting trains across steps.
 struct LockupTracker {
-	/// A currently active wait cycle tracked across consecutive steps until it breaks or reaches kLockupThresholdSeconds.
-	struct ActiveCycle {
-		std::vector<int> trainIndices; ///< Canonical cycle of train indices in SimulationRun::trains, smallest index first.
-		std::vector<LockupWait> waits; ///< Wait descriptions captured when the cycle formed.
-		int startStep = 0;			   ///< First step at which this cycle held.
-		bool stubHint = false;		   ///< True when a blocked section of the cycle is stub-related.
-		bool reported = false;		   ///< True once this occurrence of the cycle has been appended to SimulationRun::lockups.
-	};
-
-	/// Base block numbers of a diverging-switch section on a moving-block route, used to resolve tail-dependent occupation.
-	struct MovingDivBaseBlocks {
-		int firstNumber = -1;  ///< Section number of the first base block in the route's traversal order, or -1.
-		int secondNumber = -1; ///< Section number of the second base block in the route's traversal order, or -1.
+	/// A group of trains waiting for each other (a strongly connected component of the wait graph), followed across steps.
+	struct Candidate {
+		std::vector<int> trains; ///< Indices in SimulationRun::trains of the trains of the group at its last step, ascending.
+		int startStep = 0;		 ///< First step at which the group, or an earlier group sharing a train with it, waited.
+		bool reported = false;	 ///< True once appended to SimulationRun::lockups; it then ends only when one of its trains moves.
 	};
 
 	/// Linked-list node in the per-step section-to-waiting-train map.
@@ -58,24 +50,17 @@ struct LockupTracker {
 		std::size_t edgePos = 0; ///< Next edge offset in edgeDst for node.
 	};
 
-	bool cacheBuilt = false;			///< True once the base lookup tables match the current infrastructure.
-	bool stubRelatedBuilt = false;		///< True once stubRelated has been derived for the current infrastructure.
-	std::size_t cachedRouteCount = 0;	///< Number of routes for which the cache was built.
-	std::size_t cachedSectionCount = 0; ///< Number of numbered section IDs for which the cache was built.
+	bool cacheBuilt = false; ///< True once the per-run tables below have been sized for the run's infrastructure and trains.
 
 	/// Indexed by route index: 1 once routeSectionOccupied[r] has been populated.
 	std::vector<char> routeOccupiedBuilt;
 	/// For each populated route and section index, the distinct section numbers occupied when a train covers that section.
 	std::vector<std::vector<std::vector<int>>> routeSectionOccupied;
-	/// For each populated route and section index, base block numbers for moving-block diverging switches.
-	std::vector<std::vector<MovingDivBaseBlocks>> movingDivBaseBlocks;
-	/// Indexed by section number: 1 when at least one station boundary uses that section as its entrance.
-	std::vector<char> hasStationBoundary;
-	/// Indexed by section number: 1 when the section is a stub or lies directly in front of one on an arriving or departing route.
+	/// Indexed by section number: 1 when the section is a stub or lies directly in front of one; empty until a lock-up is described.
 	std::vector<char> stubRelated;
 
-	/// Active wait cycles still holding after the previous step.
-	std::vector<ActiveCycle> activeCycles;
+	/// Groups of waiting trains followed from earlier steps, and reported lock-ups whose trains have not moved since.
+	std::vector<Candidate> candidates;
 
 	/// Step for which noteStandingTrainForLockups populated waiting, or -1 before stepping.
 	int candidatesStep = -1;
@@ -83,18 +68,10 @@ struct LockupTracker {
 	std::vector<int> waiting;
 	/// Scratch buffer of head section indices for each train in waiting.
 	std::vector<int> waitingHeadSection;
-	/// Scratch buffer of tail section indices for each train in waiting.
-	std::vector<int> waitingTailSection;
 	/// Scratch buffer of pointers to the blocked section ID string for each train in waiting (null when none).
 	std::vector<const std::string*> waitingSectionPtr;
-	/// Scratch lookup indexed by train index: 1 while the train is in waiting, else 0.
-	std::vector<char> isWaiting;
 	/// Scratch lookup indexed by train index: its slot in waiting, or -1.
 	std::vector<int> waitingPosition;
-	/// Cached service-stop index per train for the dwell that started at cachedStopStart[i], avoiding repeated serviceStopOf scans.
-	std::vector<int> cachedStopIndex;
-	/// Value of Train::stop for which cachedStopIndex[i] was resolved, or -1.
-	std::vector<int> cachedStopStart;
 	/// Scratch head pointer per section number into holderEntries, or -1.
 	std::vector<int> holderHead;
 	/// Scratch list of section numbers touched in holderHead during the current step.
@@ -122,8 +99,8 @@ struct LockupTracker {
 		waiting.clear();
 	}
 
-	/// Clears the tracked cycles and the cached route tables.
-	void clear();
+	/// Returns the tracker to the state of a new run: no followed groups and no tables.
+	void clear() { *this = LockupTracker(); }
 };
 
 /// Records a standing train belonging to run as a candidate during step; called by standing and final braking steps.
