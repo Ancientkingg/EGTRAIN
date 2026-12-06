@@ -8,11 +8,13 @@
 #include "simulation/PassengerJourneys.h"
 #include "simulation/PassengerResults.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
 #include "simulation/SimulationRun.h"
 
 #include <QTest>
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <limits>
@@ -851,6 +853,10 @@ private slots:
 	void passengerWithNoRoutePlansAgainWhenATrainArrivesAtItsPlatform();
 	void passengerWithNoRoutePlansAgainWhenALateTrainIsOnTimeAgain();
 	void passengerWithNoRoutePlansAgainWhenAStandbyTrainIsFormed();
+	/// A standby train whose short turn is dissolved after a passenger planned on it is dormant again: the passenger plans again as
+	/// for a train cancelled before it entered and waits with no train, new plans leave the train out, and the passenger plans on
+	/// it again once another short turn forms it.
+	void passengerOfADissolvedStandbyTrainPlansAgain();
 	void passengerWhoBeginsToWaitPlansAgainForATrainThatStandsInTheSameStep();
 	void passengerWithNoRoutePlansAgainForATrainOnAnotherPlatform();
 	void trainThatEndsEarlyCountsThePassengersItSetsDown();
@@ -1455,6 +1461,53 @@ void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenAStandbyTrainIsFor
 	QVERIFY(!passenger.waitsWithoutService());
 	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
 	QCOMPARE(passenger.Journeys.front().Trips.back().TrainServiceDescription, std::string("T2"));
+}
+
+void TestPassengerJourneys::passengerOfADissolvedStandbyTrainPlansAgain() {
+	EndedTrainRun ended(true);
+	ended.run.settings.passengerNoRouteWaitSeconds = 3600;
+	ended.run.passengerHistory.start(ended.run.passengers.size(), true);
+	Train& standby = ended.run.trains[1];
+	standby.standby = true;
+	const double arrivals[] = {-1, 250, 350};
+	const double departures[] = {100, 260, -1};
+	for (int stop = 0; stop < 3; ++stop) {
+		standby.ScheduledArrivals[stop] = arrivals[stop];
+		standby.ScheduledDepartures[stop] = departures[stop];
+	}
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 150);
+	const Passenger& passenger = ended.passenger();
+	QVERIFY(passenger.waitsWithoutService());
+	// A short turn of T1 at B forms T2, and the passenger set down at B plans on it.
+	RollingStockHandover turn;
+	turn.predecessors = {0};
+	turn.successors = {1};
+	turn.predecessorStops = {1};
+	ended.run.handovers.push_back(turn);
+	standby.formedIn = 0;
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 152);
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
+	// T1 does not run on to the handover, which is dissolved: T2 is dormant again, with its stops open to the router.
+	applyRollingStockHandovers(ended.run, 153);
+	QVERIFY(ended.run.handovers.front().state == RollingStockHandover::State::Dissolved);
+	QVERIFY(standby.dormant());
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 153);
+	QVERIFY(passenger.waitsWithoutService());
+	QVERIFY(passenger.Current_Train_To_Wait != "T2");
+	const auto& events = ended.run.passengerHistory.events();
+	QVERIFY(std::any_of(events.begin(), events.end(), [](const PassengerEvent& event) {
+		return event.kind == PassengerEventKind::Missed && event.reason == PassengerEventReason::TrainCancelled && event.train == 1 && event.time == 153;
+	}));
+	QVERIFY(ended.flow.waitingFor(ended.flow.platformNumber("B", "B.platform.1"), ended.flow.trainNumber("T2")).empty());
+	QCOMPARE(ended.flow.noServiceCount("B", "B.platform.1"), 1);
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 154);
+	QVERIFY(passenger.waitsWithoutService());
+	// Another short turn forms T2 again, and the passenger plans on it again.
+	ended.run.handovers.emplace_back();
+	standby.formedIn = 1;
+	ended.run.passengerJourneys.settleTrains(ended.run, ended.flow, 155);
+	QVERIFY(!passenger.waitsWithoutService());
+	QCOMPARE(passenger.Current_Train_To_Wait, std::string("T2"));
 }
 
 // A late train that becomes punctual enough to plan on its timetable again changes what passengers plan on, with no incident or

@@ -14,6 +14,7 @@
 #include "simulation/RollingStock.h"
 #include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
+#include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
 #ifdef signals
 #undef signals
@@ -29,10 +30,12 @@
 #include <cmath>
 #include <functional>
 #include <limits>
+#include <list>
 #include <map>
 #include <iostream>
 #include <sstream>
 #include <string>
+#include <tuple>
 #include <utility>
 #include <vector>
 
@@ -517,6 +520,13 @@ private slots:
 	/// plain breakdown of a train that stands for the split or join only delays it.
 	void measuresKeepEveryTrainSafe_data();
 	void measuresKeepEveryTrainSafe();
+	/// JC calls at Q on its way to B. Once JB stands at B and JC has its short call behind it, a short turn of X at Q into JC
+	/// makes JC start at Q: it gets its short call again and stops kJoinGapM behind JB, at a fixed-block and a moving-block level.
+	void shortTurnIntoAJoinKeepsItsStand_data();
+	void shortTurnIntoAJoinKeepsItsStand();
+	/// While SC, the rear part of a split, cannot enter, SB, which could, stays out as well: the handover leaves the occupied
+	/// sections, the entry, CanEnter and counter2 of SB as they were, and SA keeps standing at B. Once SC can enter, both enter.
+	void splitEntersAllPartsOrNone();
 };
 
 void TestSplitJoin::mapsReversedPositionsAcrossRegionJumps() {
@@ -1584,6 +1594,114 @@ void TestSplitJoin::refusesReversedJoinsOnDifferentTracks() {
 						 && diagnostic.message.find("same track as train JB-1") != std::string::npos;
 				 }),
 		codes.c_str());
+}
+
+void TestSplitJoin::shortTurnIntoAJoinKeepsItsStand_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {0, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::shortTurnIntoAJoinKeepsItsStand() {
+	QFETCH(int, level);
+	SceneModel scene = splitJoinScene("join", level);
+	// Stations Q at 4 km and P at 6 km, with platforms that hold a unit.
+	const std::tuple<const char*, const char*, double> added[] = {{"Q", "B0.node.3", 4.0}, {"P", "B0.node.4", 6.0}};
+	for (const auto& [id, node, km] : added) {
+		SceneStation station;
+		station.id = station.name = id;
+		station.hasPosition = true;
+		station.positionKm = km;
+		station.platforms = {{std::string(id) + ".platform.1", {node}}};
+		station.platforms.front().hasLength = true;
+		station.platforms.front().lengthM = 200.0;
+		scene.stations.push_back(station);
+	}
+	SceneRoute back;
+	back.id = "routePA";
+	back.blocks = {"2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	serviceOf(scene, "JC").stops = {splitjoin::stop("A", -1, 500, 0), splitjoin::stop("Q", 600, 700, 30), splitjoin::stop("B", 1080, -1, 30)};
+	scene.services.push_back(splitjoin::service("X", "routePA", "SLT_Sprinter", -1.0,
+		{splitjoin::stop("P", -1, 450, 0), splitjoin::stop("Q", 520, 560, 30), splitjoin::stop("A", 800, -1, 0)}));
+	// At 450 s JB stands at B, from about 393 s, and JC, which has not entered, has its short call behind it.
+	SceneMeasure turn;
+	turn.id = "turn-X";
+	turn.type = MeasureType::ShortTurn;
+	turn.serviceId = "X";
+	turn.timeSeconds = 450.0;
+	turn.fromStationId = "Q";
+	turn.hasOccurrence = true;
+	turn.returnServiceId = "JC";
+	scene.scenarios.front().measures.push_back(turn);
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const SimulationRun& run = simulation.run();
+	QCOMPARE(run.handovers.size(), std::size_t{2});
+	const RollingStockHandover& join = run.handovers.front();
+	QVERIFY(join.state == RollingStockHandover::State::Done);
+	QVERIFY(run.handovers.back().state == RollingStockHandover::State::Done);
+	const Train& first = trainOf("JB");
+	const Train& closing = trainOf("JC");
+	QCOMPARE(trainOf("X").runEndStop, 1);
+	QCOMPARE(closing.runStartStop, 1);
+	QCOMPARE(closing.joinPartner, indexOf("JB"));
+	QCOMPARE(closing.shortCallStop, 2);
+	const auto before = static_cast<std::size_t>(join.step - 1);
+	const double stood = first.instant_spatial_position[before] - first.train_length - closing.instant_spatial_position[before];
+	QVERIFY2(stood >= kJoinGapM && stood < kJoinGapM + kAtStopM, std::to_string(stood).c_str());
+}
+
+void TestSplitJoin::splitEntersAllPartsOrNone() {
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.exportDetailedTrajectories = false;
+	const SceneModel scene = splitJoinScene("split", 0);
+	std::ostringstream sink;
+	std::streambuf* const saved = std::cout.rdbuf(sink.rdbuf());
+	SimulationRun run;
+	const bool built = !hasErrors(buildInfrastructureAndSignallingFromScene(run, scene)) && !hasErrors(buildOperationsFromScene(run, scene, "baseline"));
+	std::cout.rdbuf(saved);
+	QVERIFY(built);
+	run.settings = initial_variables;
+	const auto serviceIndex = [&run](const char* id) {
+		return static_cast<std::size_t>(
+			std::find_if(run.trains.begin(), run.trains.end(), [id](const Train& train) { return train.serviceId == id; }) - run.trains.begin());
+	};
+	QCOMPARE(run.trains.size(), std::size_t{3});
+	const Train& arriving = run.trains[serviceIndex("SA")];
+	const Train& front = run.trains[serviceIndex("SB")];
+	const std::size_t rearIndex = serviceIndex("SC");
+	const Train& rear = run.trains[rearIndex];
+	// The single-track rule keeps SC out; without a single-track zone in the fixture nothing else sets or clears it. SA stands at B
+	// from about 331 s, ready to split once it has dwelt there.
+	run.infra.singleTrackKeptOut.assign(run.trains.size(), 0);
+	run.infra.singleTrackKeptOut[rearIndex] = 1;
+	TrainMovementOrder order(run);
+	std::cout.rdbuf(sink.rdbuf());
+	for (int t = 0; t < 600; ++t)
+		runSimulationStep(run, t, order);
+	std::cout.rdbuf(saved);
+	const RollingStockHandover& split = run.handovers.front();
+	const std::list<std::string> occupied = run.blocksOccupied;
+	const double entry = front.departure_time;
+	QCOMPARE_GT(entry, 600.0);
+	applyRollingStockHandovers(run, 600);
+	QVERIFY(split.state == RollingStockHandover::State::Pending);
+	QVERIFY(!front.CanEnter);
+	QVERIFY(!rear.CanEnter);
+	QCOMPARE(front.counter2, 0);
+	QCOMPARE(front.departure_time, entry);
+	QVERIFY(run.blocksOccupied == occupied);
+	QVERIFY(arriving.CanEnter && !arriving.OutOfSimulation && arriving.StoppedForServiceStop);
+	run.infra.singleTrackKeptOut[rearIndex] = 0;
+	std::cout.rdbuf(sink.rdbuf());
+	applyRollingStockHandovers(run, 600);
+	std::cout.rdbuf(saved);
+	QVERIFY(split.state == RollingStockHandover::State::Done);
+	QCOMPARE(split.step, 600);
+	QVERIFY(front.CanEnter && rear.CanEnter);
+	QVERIFY(arriving.OutOfSimulation);
 }
 
 QTEST_GUILESS_MAIN(TestSplitJoin)

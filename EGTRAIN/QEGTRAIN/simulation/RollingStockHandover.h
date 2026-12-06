@@ -92,7 +92,8 @@ void applyRollingStockHandovers(SimulationRun& run, int t);
 void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the
-/// network at the end of their run as other trains do, and the successors enter on their own at their departure time.
+/// network at the end of their run as other trains do, and the successors enter on their own at their departure time. A standby
+/// successor is dormant again instead (Train::dormant) and stays out of the network until another short turn forms it.
 void dissolveRollingStockHandover(SimulationRun& run, int handover, int t, const std::string& reason);
 
 /// The delay in seconds at a departure planned at plannedSeconds and made at departedSeconds that a train ready to leave at readySeconds

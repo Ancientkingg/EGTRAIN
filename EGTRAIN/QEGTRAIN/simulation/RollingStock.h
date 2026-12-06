@@ -402,7 +402,8 @@ public:
 	/// (entrySection), and does not call at the stops before it (runStartStop). With behindMetres above 0 it stands that much
 	/// further back, with a short call there (shortCallStop), as the rear part of a split does. A negative offset places the
 	/// stop beyond the node after a reversal; zero uses the node itself.
-	/// It no longer starts behind another part (partAhead).
+	/// It no longer starts behind another part (partAhead), and loses its partner in a join (joinPartner) with the short call of
+	/// that join, which updateJoinApproaches gives it again.
 	void startAtStop(int stopIndex, double behindMetres = 0.0);
 	/// The stop at which the train calls away from its stop node, or -1: a part of a split, a joining train, or a train formed
 	/// after reversal. Its head stands shortCallMetres (plus kStopHoldbackM) before the node; a negative offset is beyond it.
@@ -464,12 +465,13 @@ public:
 	/// The index in SimulationRun::handovers of the rolling stock handover (RollingStockHandover) in which the train continues as
 	/// another one at runEndStop, or -1. While that handover is pending the train stands there.
 	int continuesIn = -1;
-	/// The index in SimulationRun::handovers of the rolling stock handover that forms the train from another one, or -1. While that
-	/// handover is pending the train enters only through it.
+	/// The index in SimulationRun::handovers of the rolling stock handover that forms the train from another one, or -1, also for a
+	/// standby train whose handover was dissolved. While that handover is pending the train enters only through it.
 	int formedIn = -1;
 	/// True for a train of a standby service, which runs only when a short turn forms it.
 	bool standby = false;
-	/// True until a short turn forms this standby train: it cannot enter, reserve track or carry planned passengers.
+	/// True until a short turn forms this standby train, and again once the handover of that short turn is dissolved
+	/// (dissolveRollingStockHandover): it cannot enter, reserve track or carry planned passengers.
 	bool dormant() const { return standby && formedIn < 0; }
 	/// The trains that this train is formed from, as "A-1, B-2", while it waits for its handover or once that was done; empty for a
 	/// train that is not formed from another one or whose handover was dissolved.

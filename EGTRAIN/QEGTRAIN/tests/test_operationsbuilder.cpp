@@ -153,7 +153,7 @@ private slots:
 	void refusesConnectedTrainThatCannotStartAtItsStop();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
-	/// Standby returns retain the shared platform and reversal validation.
+	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
 	void standbyReturnLayoutIsChecked();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
@@ -878,7 +878,16 @@ void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
 	platform.hasLength = true;
 	platform.lengthM = 1.0;
 	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	// The refused build leaves the trains of the run and initial_variables as the build before made them, also with another duration.
+	const double times = initial_variables.times;
+	const std::size_t samples = defaultRun().trains.front().instant_train_speed.size();
+	scene.settings.durationSeconds += 600.0;
 	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.platform"));
+	QCOMPARE_EQ(initial_variables.times, times);
+	QCOMPARE(defaultRun().numTrains, 2);
+	QCOMPARE(defaultRun().trains.front().instant_train_speed.size(), samples);
+	QVERIFY(defaultRun().trains.back().standby);
+	scene.settings.durationSeconds -= 600.0;
 	platform.hasLength = false;
 	platform.lengthM = kDefaultPlatformLengthM;
 	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
