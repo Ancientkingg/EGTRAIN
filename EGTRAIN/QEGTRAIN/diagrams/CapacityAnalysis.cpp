@@ -21,15 +21,15 @@ double scheduledReference(const CapacityAnalysisTrain& train, double profile) {
 CapacityPairHeadway capacityPairHeadwayPrepared(const std::vector<BlockingTimeDiagramInput>& leaderSource,
 	const std::vector<PreparedBlockingTime>& leaderPrepared, const std::vector<BlockingTimeDiagramInput>& followerSource,
 	const std::vector<PreparedBlockingTime>& followerPrepared, double leaderReference, double followerReference) {
-	std::vector<BlockingTimeGoverningPair> governing;
-	const BlockingTimePairHeadway core = blockingTimePairHeadway(leaderPrepared, followerPrepared,
-		leaderReference, followerReference, governing);
+	std::vector<BlockingTimeGoverningPair> governingPairs;
+	const BlockingTimePairHeadway pairHeadway = blockingTimePairHeadway(leaderPrepared, followerPrepared,
+		leaderReference, followerReference, governingPairs);
 	CapacityPairHeadway headway;
-	headway.hasSharedConstraint = core.hasSharedConstraint;
-	headway.minimumHeadway = core.minimumHeadway;
-	headway.leaderCriticalOccupation = core.criticalOccupation.value_or(-1.0);
-	headway.governingEvidence.reserve(governing.size());
-	for (const BlockingTimeGoverningPair& pair : governing) {
+	headway.hasSharedConstraint = pairHeadway.hasSharedConstraint;
+	headway.minimumHeadway = pairHeadway.minimumHeadway;
+	headway.leaderCriticalOccupation = pairHeadway.criticalOccupation.value_or(-1.0);
+	headway.governingEvidence.reserve(governingPairs.size());
+	for (const BlockingTimeGoverningPair& pair : governingPairs) {
 		headway.governingEvidence.push_back({leaderSource[pair.leaderSourceIndex].blockId,
 			followerSource[pair.followerSourceIndex].blockId, pair.leaderOffset, pair.followerOffset,
 			pair.candidateHeadway});
@@ -72,13 +72,14 @@ bool conflicts(const std::vector<std::vector<BlockingTimeDiagramInput>>& occupat
 	const std::vector<std::vector<PreparedBlockingTime>>& prepared) {
 	for (std::size_t leaderIndex = 0; leaderIndex < occupations.size(); ++leaderIndex) {
 		for (std::size_t followerIndex = leaderIndex + 1; followerIndex < occupations.size(); ++followerIndex) {
-			for (std::size_t li = 0; li < occupations[leaderIndex].size(); ++li) {
-				const auto& leader = occupations[leaderIndex][li];
-				const auto& leaderRes = prepared[leaderIndex][li];
-				for (std::size_t fi = 0; fi < occupations[followerIndex].size(); ++fi) {
-					if (!shareBlockingTimeResource(leaderRes, prepared[followerIndex][fi]))
+			for (std::size_t leaderOccupation = 0; leaderOccupation < occupations[leaderIndex].size(); ++leaderOccupation) {
+				const auto& leader = occupations[leaderIndex][leaderOccupation];
+				const auto& leaderPrepared = prepared[leaderIndex][leaderOccupation];
+				for (std::size_t followerOccupation = 0; followerOccupation < occupations[followerIndex].size();
+					++followerOccupation) {
+					if (!shareBlockingTimeResource(leaderPrepared, prepared[followerIndex][followerOccupation]))
 						continue;
-					const auto& follower = occupations[followerIndex][fi];
+					const auto& follower = occupations[followerIndex][followerOccupation];
 					if (std::max(leader.startOccTime, follower.startOccTime)
 						< std::min(leader.endOccTime, follower.endOccTime) - kBlockingTimeToleranceSeconds)
 						return true;
@@ -210,11 +211,11 @@ CapacityAnalysisResult analyzeCapacity(const std::vector<CapacityAnalysisTrain>&
 			for (std::size_t leaderOccupation = 0;
 				leaderOccupation < result.compressedOccupations[leaderIndex].size(); ++leaderOccupation) {
 				auto& leader = result.compressedOccupations[leaderIndex][leaderOccupation];
-				const auto& leaderRes = preparedOccupations[leaderIndex][leaderOccupation];
+				const auto& leaderPrepared = preparedOccupations[leaderIndex][leaderOccupation];
 				for (std::size_t followerOccupation = 0;
 					followerOccupation < result.compressedOccupations[followerIndex].size(); ++followerOccupation) {
 					auto& follower = result.compressedOccupations[followerIndex][followerOccupation];
-					if (!shareBlockingTimeResource(leaderRes, preparedOccupations[followerIndex][followerOccupation]))
+					if (!shareBlockingTimeResource(leaderPrepared, preparedOccupations[followerIndex][followerOccupation]))
 						continue;
 					const double gap = follower.startOccTime - leader.endOccTime;
 					if (std::abs(gap) > kBlockingTimeToleranceSeconds)
