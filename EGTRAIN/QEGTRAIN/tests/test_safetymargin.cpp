@@ -17,6 +17,8 @@ private slots:
 	void relativeBrakingBehindAFasterLeader();
 	void brakingWithoutADecelerationAddsNoDistance();
 	void splitsTheMarginIntoItsParts();
+	/// Inverts each piece of the dynamic margin, including its zero-delay plateau.
+	void invertsTheExtraMarginToMaxFollowerSpeed();
 };
 
 namespace {
@@ -107,6 +109,43 @@ void TestSafetyMargin::splitsTheMarginIntoItsParts() {
 	QCOMPARE_EQ(rule(SafetyMarginKind::RelativeBraking).brakingMarginM(kMinimum, 20.0, kWeakerBrake, 15.0, kBrake), kMinimum + 800.0 - 225.0);
 	QCOMPARE_EQ(rule(SafetyMarginKind::RelativeBraking).speedMarginM(20.0), 10.0);
 	QCOMPARE_EQ(rule(SafetyMarginKind::Fixed).speedMarginM(20.0), 0.0);
+}
+
+// maxFollowerSpeedMs inverts the extra margin beyond the minimum across all margin kinds and pieces.
+void TestSafetyMargin::invertsTheExtraMarginToMaxFollowerSpeed() {
+	const SafetyMarginRule fixed = rule(SafetyMarginKind::Fixed);
+	QVERIFY(std::isinf(fixed.maxFollowerSpeedMs(0.0, kBrake, 20.0, kBrake)));
+	QVERIFY(std::isinf(fixed.maxFollowerSpeedMs(50.0, kBrake, 20.0, kBrake)));
+	QCOMPARE_EQ(fixed.maxFollowerSpeedMs(-1.0, kBrake, 20.0, kBrake), 0.0);
+
+	const SafetyMarginRule timeGap = rule(SafetyMarginKind::TimeGap);
+	QCOMPARE_EQ(timeGap.maxFollowerSpeedMs(40.0, kBrake, 20.0, kBrake), 20.0);
+	QCOMPARE_EQ(timeGap.maxFollowerSpeedMs(0.0, kBrake, 20.0, kBrake), 0.0);
+	QCOMPARE_EQ(timeGap.maxFollowerSpeedMs(-5.0, kBrake, 20.0, kBrake), 0.0);
+	SafetyMarginRule zeroTimeGap = timeGap;
+	zeroTimeGap.timeGapSeconds = 0.0;
+	QVERIFY(std::isinf(zeroTimeGap.maxFollowerSpeedMs(10.0, kBrake, 20.0, kBrake)));
+
+	const SafetyMarginRule relative = rule(SafetyMarginKind::RelativeBraking);
+	QCOMPARE_EQ(relative.maxFollowerSpeedMs(-1.0, kWeakerBrake, 20.0, kBrake), 0.0);
+	// Equal brakes: braking part is 0 for speeds up to the leader's, so only the delay remains.
+	QCOMPARE_EQ(relative.maxFollowerSpeedMs(10.0, kBrake, 20.0, kBrake), 20.0);
+	// Weaker follower (0.25 vs 0.5 m/s2 behind a leader at 20 m/s): braking matches at sqrt(200) m/s,
+	// and at 20 m/s the extra margin is 400 m braking + 10 m delay = 410 m.
+	QCOMPARE_EQ(relative.maxFollowerSpeedMs(5.0, kWeakerBrake, 20.0, kBrake), 10.0);
+	for (const double available : {5.0, 7.0, 20.0, 150.0, 410.0, 425.0}) {
+		const double speed = relative.maxFollowerSpeedMs(available, kWeakerBrake, 20.0, kBrake);
+		const double extra = relative.brakingMarginM(0.0, std::min(speed, 20.0), kWeakerBrake, 20.0, kBrake)
+			+ relative.speedMarginM(speed);
+		QVERIFY2(std::abs(extra - available) < 1e-9, qPrintable(QString::number(available)));
+	}
+	QCOMPARE_EQ(relative.maxFollowerSpeedMs(425.0, kWeakerBrake, 20.0, kBrake), 50.0);
+	// Zero delay with a weaker follower: bounded inside the braking piece, unbounded past the leader's speed.
+	SafetyMarginRule zeroDelay = relative;
+	zeroDelay.delaySeconds = 0.0;
+	QVERIFY(std::abs(zeroDelay.maxFollowerSpeedMs(100.0, kWeakerBrake, 20.0, kBrake) - std::sqrt(250.0)) < 1e-9);
+	QVERIFY(std::isinf(zeroDelay.maxFollowerSpeedMs(400.0, kWeakerBrake, 20.0, kBrake)));
+	QVERIFY(std::isinf(zeroDelay.maxFollowerSpeedMs(401.0, kWeakerBrake, 20.0, kBrake)));
 }
 
 QTEST_APPLESS_MAIN(TestSafetyMargin)

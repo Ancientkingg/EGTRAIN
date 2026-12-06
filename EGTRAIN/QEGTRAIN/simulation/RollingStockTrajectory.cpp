@@ -549,6 +549,17 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			double candidateSpeed = speed, candidateHead = head + speed * timestep;
 			if (accelerating)
 				accelerationCandidate(time_seconds, As, V_lim, candidateSpeed, candidateHead);
+			bool marginCapped = false;
+			if (accelerating && candidateSpeed > speed && run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed) {
+				const double marginCap = marginSafeSpeedLimit(head, speed, candidateSpeed,
+					run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
+					run_->infra.routes[indexOfRoute].N_Block_Sections);
+				if (marginCap < candidateSpeed) {
+					candidateSpeed = std::max(speed, marginCap);
+					candidateHead = head + 0.5 * (speed + candidateSpeed) * timestep;
+					marginCapped = true;
+				}
+			}
 			bool continueCached;
 			const double Braking_Distance = europeanVitalComputerWithListsImproved(head, std::max(speed, candidateSpeed),
 				time_seconds - 1, run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
@@ -564,7 +575,9 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				instant_spatial_position[time_seconds] = candidateHead;
 
 				setStepBranch(TrajectoryBranch::Accelerate);
-				instant_train_tractive_effort[time_seconds] = tractiveEffort(instant_train_speed[time_seconds - 1]);
+				instant_train_tractive_effort[time_seconds] = marginCapped
+					? total_train_mass * massFactor * (candidateSpeed - speed) / timestep + total_train_resistances(speed, As.gradient, As.curvature)
+					: tractiveEffort(instant_train_speed[time_seconds - 1]);
 				instant_train_power_consumption[time_seconds] = instant_train_tractive_effort[time_seconds] * instant_train_speed[time_seconds - 1];
 				train_energy_consumption(time_seconds);
 				temp = time_seconds;

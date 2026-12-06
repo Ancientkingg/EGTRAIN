@@ -469,7 +469,9 @@ differ in the blocking times only.
   are in [Simulation settings](scene-schema.md#simulation-settings)). With
   **Fixed**, the default, it is the authority margin at every speed. With
   **Time gap** it grows by the speed of the train times **Time gap (s)**, 1 s by
-  default: a train at 72 km/h keeps 20 m more. With **Relative braking** it grows
+  default: a train at 72 km/h keeps 20 m more. At level 4 the train checks
+  the margin at the speed it is about to take, and eases off traction as it
+  closes up to the train ahead. With **Relative braking** it grows
   by the braking distance that the train needs beyond that of the train ahead,
   plus its speed times **Delay (s)**, 0.5 s by default. Use it where trains with
   weaker brakes follow trains with stronger brakes. The ends of authority that

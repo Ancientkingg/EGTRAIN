@@ -3032,7 +3032,9 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
 	QTest::addColumn<QString>("situation");
 	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
 			 "relative braking, inside the margin", "train behind at level 3", "train behind at level 4", "coupled at the end at level 4",
-			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section"})
+			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section",
+			 "time gap slower keeps leader stop at level 4", "fixed margin slower keeps leader speed at level 4",
+			 "relative braking candidate margin at level 4", "relative braking projected candidate margin at level 4"})
 		QTest::newRow(situation) << QString::fromLatin1(situation);
 }
 
@@ -3153,7 +3155,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		QCOMPARE_EQ(live.Vobmin, 0.0);
 		QVERIFY(live.BrakingForEoA);
 	}
-	if (situation.startsWith("relative braking")) {
+	if (situation == "relative braking, slower" || situation == "relative braking, inside the margin") {
 		// Relative braking, this train braking at half the deceleration of the leader, which reports its tail end at 4950 m at
 		// 20 m/s and brakes.
 		useLevel(4);
@@ -3288,6 +3290,73 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 20, 20);
 		QVERIFY(!target.insideMargin);
 		QCOMPARE_GT(target.speed, 0.0);
+	}
+	if (situation == "time gap slower keeps leader stop at level 4"
+		|| situation == "fixed margin slower keeps leader speed at level 4") {
+		useLevel(4);
+		const bool useTimeGap = situation.startsWith(QLatin1String("time gap"));
+		defaultRun().settings.safetyMargin = useTimeGap ? timeGap : SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 4858, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		tail.TrainInfo.Acceleration = 0;
+		defaultRun().etcsMa = {tail};
+		Train live = follower(19);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 19, 19);
+		QVERIFY(!target.insideMargin);
+		if (useTimeGap) {
+			QVERIFY(target.moved);
+			QCOMPARE_EQ(target.speed, 0.0);
+			QVERIFY(target.dynamicMargin);
+			QCOMPARE_EQ(target.extraMarginApplied, 57.0);
+			QCOMPARE_EQ(target.speedMarginFloor, 0.0);
+			const double safe = live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2);
+			QCOMPARE_GE(safe, 19.0);
+			QCOMPARE_LT(safe, 19.5);
+			QCOMPARE_LT(live.extraSafetyMargin(tail, safe, safe), 58.0);
+		} else {
+			QVERIFY(!target.moved);
+			QCOMPARE_EQ(target.speed, 20.0);
+			QVERIFY(!target.dynamicMargin);
+			QCOMPARE_EQ(live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2), 19.5);
+		}
+	}
+	if (situation == "relative braking candidate margin at level 4"
+		|| situation == "relative braking projected candidate margin at level 4") {
+		useLevel(4);
+		SafetyMarginRule relative;
+		relative.kind = SafetyMarginKind::RelativeBraking;
+		relative.delaySeconds = 3.0;
+		defaultRun().settings.safetyMargin = relative;
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		leader.max_train_decelaration = 1.0;
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		const bool projected = situation.contains(QLatin1String("projected"));
+		if (!projected)
+			tail.TrainInfo.NextSectionID = "other-branch";
+		defaultRun().etcsMa = {tail};
+		Train live = follower(15);
+		live.max_train_decelaration = 0.5;
+		Node closest;
+		double targetSpeed = -1;
+		bool inside = false;
+		live.closestEndOfAuthority(4800, 16, 15, route.sequence_of_block_sections.data(), 2, 0, 1, closest, targetSpeed, inside);
+		QVERIFY(live.dynamicMarginTarget);
+		QVERIFY(!inside);
+		QCOMPARE_EQ(targetSpeed, 0.0);
+		// An unprojected tail changes by 31 m of braking plus 3 m of delay; the stop projection fixes its braking part at vL.
+		QCOMPARE_EQ(live.planMarginShift(16), projected ? 3.0 : 34.0);
+		QCOMPARE_EQ(live.Last_Received_MA.TrainInfo.TrainSpeed, 20.0);
+		if (!projected) {
+			QCOMPARE_EQ(live.targetExtraMarginApplied, 70.0);
+			QCOMPARE_EQ(live.extraSafetyMargin(tail, 14, 14), 42.0);
+		}
+		QCOMPARE_EQ(live.planMarginShift(14), projected ? -3.0 : -28.0);
 	}
 }
 
