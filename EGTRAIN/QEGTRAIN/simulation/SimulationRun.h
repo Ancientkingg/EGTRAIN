@@ -94,11 +94,17 @@ struct RunInfrastructure {
 	std::unordered_map<std::string, int> sectionIdNumbers;
 	/// For each route, the number of the ID of each of its sections. numberRouteSections() fills it.
 	std::vector<std::vector<int>> routeSectionNumbers;
+	/// Parsed identity of each diverging switch section ID of the run, keyed by section ID. numberRouteSections() fills it;
+	/// connectedSectionIdentity() reads it and falls back to parsing an ID not in the table.
+	std::unordered_map<std::string, ConnectedSectionIdentity> connectedSectionIdentities;
 
-	/// Numbers the section IDs of the routes again. setUpRoutesFromScene calls it once the routes are built. Code that changes the
-	/// routes or the ID of a route section afterwards calls it before the next signalling step, so the numbers never describe other
-	/// routes.
+	/// Numbers the section IDs of the routes and caches the parsed diverging switch section identities again.
+	/// setUpRoutesFromScene calls it once the routes are built. Code that changes the routes or the ID of a route section
+	/// afterwards calls it before the next signalling step, so the tables never describe other routes.
 	void numberRouteSections();
+	/// Parsed identity of a diverging switch section ID, or nullptr when id is not one. Uses connectedSectionIdentities when
+	/// the ID is in the table and falls back to parseConnectedSectionIdentity into fallback otherwise.
+	const ConnectedSectionIdentity* connectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& fallback) const;
 	/// Returns every member to the state of a new object.
 	void reset();
 };

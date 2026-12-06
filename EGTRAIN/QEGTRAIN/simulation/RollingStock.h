@@ -213,14 +213,14 @@ enum class TrajectoryBranch : int {
 	FollowLeader = 1002,	///< Follows the leader of its virtual coupling.
 };
 
-/// What one train reuses within the steps of a run: the results of Train::BrakDist_Block of the current step and of the step
-/// before, and the route positions of its stops. A braking result depends on the arguments, on the rolling stock values of the
-/// train and on the arcs of the sections (their X, gradient and curvature), which only the builders write. A route position
-/// depends on the route index and the X of the stop, which are part of its key, and on the route, the stops and the stations of
-/// the run, which only the builders write. The cache answers only between beginStep and endStep, which runSimulationStep calls
-/// for every train around each step. It keeps the braking results of a step only for the step that follows it, and the route
-/// positions while each step follows the one before. A copy starts empty and outside a step, so a result never passes to another
-/// train or run.
+/// What one train reuses within the steps of a run: the results of Train::BrakDist_Block and Train::predictBraking of the current
+/// step and of the step before, and the route positions of its stops. A braking result depends on the arguments, on the rolling
+/// stock values of the train and on the arcs of the sections (their X, gradient and curvature), which only the builders write. A
+/// route position depends on the route index and the X of the stop, which are part of its key, and on the route, the stops and the
+/// stations of the run, which only the builders write. The cache answers only between beginStep and endStep, which
+/// runSimulationStep calls for every train around each step. It keeps the braking results of a step only for the step that follows
+/// it, and the route positions while each step follows the one before. A copy starts empty and outside a step, so a result never
+/// passes to another train or run.
 class TrainStepCache {
 public:
 	/// The arguments of one Train::BrakDist_Block call. The doubles are compared bit for bit.
@@ -231,6 +231,15 @@ public:
 		double toSpeed = 0.0;		 ///< V2 in m/s.
 		double target = 0.0;		 ///< X0 in metres.
 		double cutoff = 0.0;		 ///< cutoff in metres.
+	};
+
+	/// The arguments of one Train::predictBraking call without trajectory vectors. The doubles are compared bit for bit.
+	struct BrakingPredictionQuery {
+		Section* sections = nullptr; ///< The sections of the call.
+		int count = 0;				 ///< Their number.
+		double head = 0.0;			 ///< Starting head position in metres.
+		double speed = 0.0;			 ///< Starting speed in m/s.
+		double targetSpeed = 0.0;	 ///< Target speed in m/s.
 	};
 
 	/// An empty cache outside a step.
@@ -249,6 +258,10 @@ public:
 	bool findBrakingStart(const BrakingQuery& query, double& start);
 	/// Keeps start as the answer to query in this step. Does nothing outside a step.
 	void storeBrakingStart(const BrakingQuery& query, double start);
+	/// True when query was answered in this step or in the step before; complete and end receive that answer.
+	bool findBrakingPrediction(const BrakingPredictionQuery& query, bool& complete, double& end);
+	/// Keeps complete and end as the answer to query in this step. Does nothing outside a step.
+	void storeBrakingPrediction(const BrakingPredictionQuery& query, bool complete, double end);
 	/// True when a route position (m) of stop `stop` was kept for the route index route and the stop X x (km); position receives it.
 	bool findStationPosition(int stop, int route, double x, double& position) const;
 	/// Keeps position (m) as the route position of stop `stop` for the route index route and the stop X x (km). Does nothing outside
@@ -260,6 +273,11 @@ private:
 		BrakingQuery query;
 		double start = 0.0;
 	};
+	struct BrakingPredictionEntry {
+		BrakingPredictionQuery query;
+		bool complete = false;
+		double end = 0.0;
+	};
 	struct StationEntry {
 		bool kept = false;
 		int route = 0;
@@ -267,6 +285,7 @@ private:
 		double position = 0.0;
 	};
 	std::vector<BrakingEntry> m_brakingStarts, m_previousBrakingStarts;
+	std::vector<BrakingPredictionEntry> m_brakingPredictions, m_previousBrakingPredictions;
 	std::vector<StationEntry> m_stationPositions; // by stop
 	int m_step = 0;
 	bool m_inStep = false, m_hasStep = false;
@@ -534,7 +553,7 @@ public:
 	std::string entranceDelayStationId;
 	bool CanEnter;				 ///< True once checkEntrance let the train enter: the step reached departure_time and the first section allowed it.
 	bool OutOfSimulation;		 ///< True once the train has passed the end of its route.
-	int counter2;				 ///< Number of steps in which checkEntrance found entry allowed; CanEnter is set at the first.
+	int counter2;				 ///< 0 until checkEntrance lets the train enter, then 1.
 	bool IsTrainCoupling;		 ///< True when the braking target is a point where the train can couple virtually to the train ahead (level 4).
 	bool IsTrainInFollowingMode; ///< This boolean is true when the train is following another one in VC mode
 	/// True when a train in following mode falls behind its leader because of speed limits, gradient or curvature, not
@@ -1071,13 +1090,15 @@ public:
 	/// Step time_seconds of a train that stood still in the step before, with its head at head (m) on arc As. It stays at, or
 	/// leaves, a stop (serviceStopStep), a node with a train order, a signal or an end of authority, and it stays on an arc whose
 	/// speed limit V_lim is 0. mustBrake is the braking decision of the step, and stopAtEndOfAs is true when As ends at a stop of
-	/// this train (isStopArc); a platform where it does not call is an ordinary node.
-	void standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim);
+	/// this train (isStopArc); a platform where it does not call is an ordinary node. BsIndex is the index of Bs on the route when
+	/// known, or -1 to search the route by Bs.ID.
+	void standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim, int BsIndex = -1);
 
 	/// Step time_seconds of a train that stands at the stop at the end of arc As with its head at head (m). It records the arrival
 	/// and counts the dwell, and it leaves once the dwell time and the planned departure have passed and no restrictive aspect or
-	/// red signal holds it there. authorityHold, an end of authority that holds the train, keeps it at head.
-	void serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold);
+	/// red signal holds it there. authorityHold, an end of authority that holds the train, keeps it at head. BsIndex is the index
+	/// of Bs on the route when known, or -1 to search the route by Bs.ID.
+	void serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold, int BsIndex = -1);
 
 	/// Finds the steps in which the head reaches and leaves the route position LocationPosition (m) and writes them to PassingPoint as
 	/// Time and Time2 (s), with Position in the coordinates of the original direction. Nothing is written when the train never gets

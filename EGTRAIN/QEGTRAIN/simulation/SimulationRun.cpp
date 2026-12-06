@@ -35,20 +35,54 @@ void RunInfrastructure::reset() {
 	numRoutes = 0;
 	sectionIdNumbers.clear();
 	routeSectionNumbers.clear();
+	connectedSectionIdentities.clear();
 }
 
 void RunInfrastructure::numberRouteSections() {
 	sectionIdNumbers.clear();
 	routeSectionNumbers.assign(routes.size(), {});
+	connectedSectionIdentities.clear();
+	const auto indexIdentity = [&](const std::string& id) {
+		if (id.find('/') == std::string::npos || connectedSectionIdentities.find(id) != connectedSectionIdentities.end())
+			return;
+		ConnectedSectionIdentity parsed;
+		if (parseConnectedSectionIdentity(id, parsed))
+			connectedSectionIdentities.emplace(id, std::move(parsed));
+	};
+	for (const Section& section : sections) {
+		indexIdentity(section.ID);
+		for (int c = 0; c < section.N_ConnectedBS; ++c)
+			indexIdentity(section.IDConnectedBS[c]);
+	}
 	for (std::size_t r = 0; r < routes.size(); ++r) {
 		const Route& route = routes[r];
 		std::vector<int>& numbers = routeSectionNumbers[r];
 		numbers.reserve(static_cast<std::size_t>(route.N_Block_Sections));
 		for (int h = 0; h < route.N_Block_Sections; ++h) {
+			const Section& section = route.sequence_of_block_sections[h];
 			const int next = static_cast<int>(sectionIdNumbers.size());
-			numbers.push_back(sectionIdNumbers.try_emplace(route.sequence_of_block_sections[h].ID, next).first->second);
+			numbers.push_back(sectionIdNumbers.try_emplace(section.ID, next).first->second);
+			indexIdentity(section.ID);
+			for (int c = 0; c < section.N_ConnectedBS; ++c)
+				indexIdentity(section.IDConnectedBS[c]);
+			for (int a = 0; a < section.total_arcs; ++a) {
+				const Arc& arc = section.arcs_in_signalling_block_section[a];
+				for (const std::string& connected : arc.startNode.IDConnectedBlocks)
+					indexIdentity(connected);
+				for (const std::string& connected : arc.endNode.IDConnectedBlocks)
+					indexIdentity(connected);
+			}
 		}
 	}
+}
+
+const ConnectedSectionIdentity* RunInfrastructure::connectedSectionIdentity(const std::string& id, ConnectedSectionIdentity& fallback) const {
+	if (id.find('/') == std::string::npos)
+		return nullptr;
+	const auto found = connectedSectionIdentities.find(id);
+	if (found != connectedSectionIdentities.end())
+		return &found->second;
+	return parseConnectedSectionIdentity(id, fallback) ? &fallback : nullptr;
 }
 
 void SimulationRun::reset() {

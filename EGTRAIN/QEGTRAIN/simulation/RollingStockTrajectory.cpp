@@ -32,11 +32,17 @@ constexpr double kDropBackBrakingShare = 0.1;
 // True when arc As ends where section Bs of route ends, Bs is of level 3 or 4, and the next section of the route is of another
 // level and occupied. A section of level 3 or 4 has no signal aspect of its own; manageEtcs3TransitionsToOtherSignalling gives
 // it the end speed 0 then, and this holds a standing train at its end as a red signal does: at a stop, at a node with a train order
-// and at the signal.
-bool isClosedBorder(const Route& route, const Section& Bs, const Arc& As) {
+// and at the signal. Uses BsIndex directly when it names Bs on route, and searches route by Bs.ID otherwise.
+bool isClosedBorder(const Route& route, const Section& Bs, int BsIndex, const Arc& As) {
 	if (!isMovingBlockLevel(Bs.SignallingLevel) || Bs.total_arcs <= 0
 		|| std::fabs(Bs.arcs_in_signalling_block_section[Bs.total_arcs - 1].endNode.X - As.endNode.X) >= 1e-9)
 		return false;
+	if (BsIndex >= 0 && BsIndex < route.N_Block_Sections && route.sequence_of_block_sections[BsIndex].ID == Bs.ID) {
+		if (BsIndex + 1 >= route.N_Block_Sections)
+			return false;
+		const Section& next = route.sequence_of_block_sections[BsIndex + 1];
+		return !isMovingBlockLevel(next.SignallingLevel) && next.code == 0;
+	}
 	for (int index = 0; index + 1 < route.N_Block_Sections; ++index)
 		if (route.sequence_of_block_sections[index].ID == Bs.ID) {
 			const Section& next = route.sequence_of_block_sections[index + 1];
@@ -72,14 +78,16 @@ bool Train::isEntrySectionFailed(const Section& section, int step, bool handedOv
 }
 
 void Train::checkEntrance(int i, Section* BS) {
+	// Once a train has entered, or before it is due, entry checks have nothing left to do.
+	if (CanEnter || i < departure_time)
+		return;
 	// Where a signalling level applies, one train enters a section per step: a train that entered earlier in
 	// this step has put the section in BlocksOccupied, which the aspect only shows from the next step. The list
 	// is cleared at the end of every step, so here it holds only entries of this step. Waiting trains are
 	// visited in the order in which they are due, so the one due first enters first.
-	const bool waiting = !CanEnter;
 	// A train formed from another one enters only through its handover, which lists the sections that it takes over. A standby train
 	// that no short turn has formed does not enter at all.
-	if (waiting && takeoverSectionIds.empty() && waitsToBeFormed(*run_, *this))
+	if (takeoverSectionIds.empty() && waitsToBeFormed(*run_, *this))
 		return;
 	const auto takenOver = [this](const Section& section) {
 		return std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), section.ID) != takeoverSectionIds.end();
@@ -116,21 +124,21 @@ void Train::checkEntrance(int i, Section* BS) {
 		}
 		return false;
 	};
-	if (waiting && startsAtStop)
+	if (startsAtStop)
 		for (int under = entrySection; under >= tailSection; --under)
 			if ((!clear(BS[under]) && !heldForPredecessors(under)) || (!takenOver(BS[under]) && occupiedThisStep(BS[under])))
 				return;
 	const bool separated = entry.SignallingLevel >= levelValue(SignallingLevel::Atb);
-	if (waiting && separated && !takenOver(entry) && occupiedThisStep(entry))
+	if (separated && !takenOver(entry) && occupiedThisStep(entry))
 		return;
 	// In a single-track zone it takes the place of the trains it is formed from, which leave the network as it enters, also where it
 	// starts beyond their sections, as the return of a short turn does at a station at the end of the zone.
 	const bool handedOver = !takeoverSectionIds.empty();
-	if (waiting && isEntrySectionFailed(entry, i, handedOver)) // enters when the failure has ended, at any signalling level
+	if (isEntrySectionFailed(entry, i, handedOver)) // enters when the failure has ended, at any signalling level
 		return;
 	// Nor does it start on the closed way out of a single-track zone (RunInfrastructure::singleTrackClosures), unless the trains it
 	// is formed from alone hold the zone.
-	for (std::size_t slot = static_cast<std::size_t>(indexOfRoute); waiting && routeCount > 0 && slot < closures.size(); slot += routeCount)
+	for (std::size_t slot = static_cast<std::size_t>(indexOfRoute); routeCount > 0 && slot < closures.size(); slot += routeCount)
 		if (closures[slot] >= 0 && closures[slot] <= entrySection && entrySection < singleTrackZone(*run_, slot / routeCount, indexOfRoute).first
 			&& !(handedOver && singleTrackHeldOnlyByPredecessors(*run_, *this, slot / routeCount, i)))
 			return;
@@ -138,10 +146,10 @@ void Train::checkEntrance(int i, Section* BS) {
 	const std::vector<char>& keptOut = run_->infra.singleTrackKeptOut;
 	const Train* const first = run_->trains.data();
 	const Train* const end = first + std::min(keptOut.size(), run_->trains.size());
-	if (waiting && !std::less<const Train*>()(this, first) && std::less<const Train*>()(this, end)
+	if (!std::less<const Train*>()(this, first) && std::less<const Train*>()(this, end)
 		&& keptOut[static_cast<std::size_t>(this - first)] != 0)
 		return;
-	if (waiting && separated && i >= departure_time && (entryConflictsWithCrossover(i, entry) || entryCutsOffTrain(i, BS)))
+	if (separated && (entryConflictsWithCrossover(i, entry) || entryCutsOffTrain(i, BS)))
 		return;
 	// The authorities of the trains it is formed from, which leave the network as it enters, do not keep it out, also where it does
 	// not stand on their sections, as after a short turn at a stop in the middle of their route. Nor does the authority of a
@@ -155,32 +163,33 @@ void Train::checkEntrance(int i, Section* BS) {
 	};
 	if (isMovingBlockLevel(entry.SignallingLevel)) { // if the signalling system of the entry section is ETCS Level 3 or Level 4 (Virtual Coupling)
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train
-		if (run_->etcsMa.size() > 0) {
-			for (list<MovementAuthority>::iterator it = run_->etcsMa.begin(); it != run_->etcsMa.end(); it++) {
-				// Keep the origin free of an opposing train anywhere in the section, as well as an authority at the entry point.
-				if ((it->BSID == entry.ID) && !ofPredecessor(*it) && (std::abs(it->AbsPosEoA - entry.GeoXBegNode) < 0.001 || (it->type == AuthorityKind::TrainEnd && it->ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction)) && (it->TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(*it)) {
-					IsRouteStartingPointOccupied = true;
-					break;
-				}
+		for (const MovementAuthority& authority : run_->etcsMa) {
+			// Keep the origin free of an opposing train anywhere in the section, as well as an authority at the entry point.
+			if ((authority.BSID == entry.ID) && !ofPredecessor(authority)
+				&& (std::abs(authority.AbsPosEoA - entry.GeoXBegNode) < 0.001
+					|| (authority.type == AuthorityKind::TrainEnd && authority.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction))
+				&& (authority.TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(authority)) {
+				IsRouteStartingPointOccupied = true;
+				break;
 			}
 		}
 		// Nor while a train of the other direction can no longer stop before the track of the entry section.
-		if (!IsRouteStartingPointOccupied && i >= departure_time)
+		if (!IsRouteStartingPointOccupied)
 			IsRouteStartingPointOccupied = entryMeetsOpposingTrain(i, entry);
-		if ((i >= departure_time) && (IsRouteStartingPointOccupied == 0)) {
+		if (!IsRouteStartingPointOccupied) {
 			counter2++;
 			if (counter2 == 1)
 				CanEnter = true;
 		}
 
 	} else { // if instead the signalling system of the first block section is a fixed-block signalling system
-		if ((i >= departure_time) && (clear(entry) || heldForPredecessors(entrySection))) {
+		if (clear(entry) || heldForPredecessors(entrySection)) {
 			counter2++;
 			if (counter2 == 1)
 				CanEnter = true;
 		}
 	}
-	if (waiting && separated && CanEnter) // the entering train occupies the sections under it at once
+	if (separated && CanEnter) // the entering train occupies the sections under it at once
 		for (int under = tailSection; under <= entrySection; ++under)
 			occupyBlockAndConnected(*run_, BS[under], BS[under], Start_Node_X * 1000, Start_Node_X * 1000);
 }
@@ -695,7 +704,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 
 			// Standing Train Conditions
 			if (instant_train_speed[time_seconds - 1] == 0)
-				standingTrainStep(time_seconds, As, head, mustBrake, stopAtEndOfAs, V_lim);
+				standingTrainStep(time_seconds, As, head, mustBrake, stopAtEndOfAs, V_lim, BsIndex);
 
 			// Update the status of Infrastructure elements on the route of the train
 			if (time_seconds > 0) {
@@ -880,21 +889,21 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 	return false;
 }
 
-void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim) {
+void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool mustBrake, bool stopAtEndOfAs, double V_lim, int BsIndex) {
 	// A replacement authority's approved stationary step also constrains node handling.
 	const bool authorityHold = IsTrainStoppedForEoA || (mustBrake && BrakingForEoA && instant_train_speed[time_seconds] == 0 && instant_spatial_position[time_seconds] == head);
 	// On its join approach the fixed-block section beyond holds only the partner, which the train closes up to.
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, BsIndex, As) && !inJoinApproach(As.endNode.X * 1000);
 
 	// Calling short of the node of a stop (shortCallStop), at the place where the train stands, until it leaves there
 	const double shortCall = shortCallStop >= 0 && StationDepartures[shortCallStop] < 0 ? stopRouteMetres(shortCallStop) : -1.0;
 	if (shortCall >= instant_spatial_position[time_seconds - 1] && shortCall - instant_spatial_position[time_seconds - 1] < kAtPointM) {
-		serviceStopStep(time_seconds, shortCallArc(As), head, authorityHold);
+		serviceStopStep(time_seconds, shortCallArc(As), head, authorityHold, BsIndex);
 	}
 
 	// Stopping at a station for an estabilished dwell time
 	else if (((As.endNode.X * 1000 - instant_spatial_position[time_seconds - 1]) < kAtPointM) && stopAtEndOfAs) {
-		serviceStopStep(time_seconds, As, head, authorityHold);
+		serviceStopStep(time_seconds, As, head, authorityHold, BsIndex);
 	}
 
 	// Stopping at a checkpoint Node where a certain train order must be respected
@@ -964,7 +973,7 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 	GradientExceptionInBraking = false;
 }
 
-void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold) {
+void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold, int BsIndex) {
 	this->StoppedForServiceStop = true; // Stating that the train is stopping at a station to perform a service stop
 	setStepBranch(TrajectoryBranch::ServiceStop);
 	double stoptime = 0;
@@ -1006,7 +1015,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	}
 
 
-	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, As) && !inJoinApproach(As.endNode.X * 1000);
+	const bool closedBorder = isClosedBorder(run_->infra.routes[indexOfRoute], Bs, BsIndex, As) && !inJoinApproach(As.endNode.X * 1000);
 	// The rear part of a split does not leave its first stop while the part ahead stands in its way.
 	const bool behindPartAhead = s >= 0 && s == runStartStop && partInTheWay(time_seconds) >= 0;
 
