@@ -72,6 +72,8 @@ public:
 	QTableWidget* table() const { return m_table; }
 	/// The lines that say which run the table shows.
 	QLabel* summaryLabel() const { return m_summaryLabel; }
+	/// The warning note naming any train lock-ups detected during the run; hidden when there were none.
+	QLabel* lockupsLabel() const { return m_lockupsLabel; }
 	/// The lines that summarise the passengers of the run; hidden when the run had no passengers.
 	QLabel* passengerSummaryLabel() const { return m_passengerSummaryLabel; }
 	/// The totals of dwell time won and added by dwell control; hidden when dwell control was off.
@@ -118,6 +120,8 @@ private:
 	QDockWidget* m_dock = nullptr;
 	QTableWidget* m_table = nullptr;
 	QLabel* m_summaryLabel = nullptr;
+	/// The note above the table describing lock-ups of the completed run.
+	QLabel* m_lockupsLabel = nullptr;
 	QLabel* m_passengerSummaryLabel = nullptr;
 	/// Network dwell totals for a completed run with dwell control.
 	QLabel* m_dwellControlSummaryLabel = nullptr;

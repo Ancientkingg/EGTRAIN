@@ -317,10 +317,20 @@ std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Tr
 	return results;
 }
 
-RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds) {
+RunResults buildRunResults(const std::vector<const Train*>& trains, double timestepSeconds,
+	const std::vector<TrainLockup>& lockups) {
 	RunResults results;
+	results.lockups = lockups;
 	if (trains.empty() || !std::isfinite(timestepSeconds))
 		return results;
+
+	const auto isLockedUpTrain = [&lockups](const std::string& trainId) {
+		for (const TrainLockup& lockup : lockups)
+			for (const LockupWait& wait : lockup.waits)
+				if (wait.trainId == trainId)
+					return true;
+		return false;
+	};
 
 	results.trains.reserve(trains.size());
 	for (const Train* trainPtr : trains) {
@@ -359,6 +369,7 @@ RunResults buildRunResults(const std::vector<const Train*>& trains, double times
 		row.formedFromTrainId = train.formedFrom;
 		row.formedFromTrainIds = train.formedFromTrains;
 		row.firstJourneyIndex = train.runStartStop + 1;
+		row.lockedUp = !lockups.empty() && isLockedUpTrain(row.trainId);
 		if (train.departureNotBefore >= 0.0) {
 			row.turnaroundReadySeconds = availableValue(train.departureNotBefore);
 			row.turnaroundDelaySeconds =

@@ -4,6 +4,7 @@
 #include "simulation/PassengerResults.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
+#include "simulation/TrainLockup.h"
 #include "util/Log.h"
 #include "util/PlaybackProfiler.h"
 #include <algorithm>
@@ -336,6 +337,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 				++nextDue;
 			place = *nextDue++;
 		}
+		run.lockupTracker.beginStep(t);
 		for (const int j : movementOrder) {
 			run.trains[j].trajectoryComputationIncludingMovingBlock(t);
 			run.trains[j].recordEarliestActiveTrajectoryIndex(t);
@@ -384,6 +386,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 		run.blocksOccupied.clear();	 // Clear the list of the occupied blocks
 		run.blocksConnected.clear(); // Clear the list of the connected blocks
 	}
+	detectLockups(run, t);
 	for (Train& train : run.trains)
 		train.stepCache.endStep();
 
@@ -441,6 +444,7 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 
 	Print_Computing_Times(run, trajectoryFolder); // Printing the total computation time of ROMA and EGTRAIN
 	printRollingStockHandovers(run, trajectoryFolder);
+	printLockups(run, settings.OutputMainFolder);
 
 
 	if (stopRequested())

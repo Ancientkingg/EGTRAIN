@@ -631,6 +631,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					BX[time_seconds] = Braking_Distance;
 				currentXob = Xobmin;
 				currentVob = Vobmin;
+				if (speed > 0 && instant_train_speed[time_seconds] == 0)
+					noteStandingTrainForLockups(*run_, *this, time_seconds);
 			}
 
 			// Cruising Phase
@@ -716,8 +718,11 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			/**************************************************************************************************************************/
 
 			// Standing Train Conditions
-			if (instant_train_speed[time_seconds - 1] == 0)
+			if (instant_train_speed[time_seconds - 1] == 0) {
 				standingTrainStep(time_seconds, As, head, mustBrake, stopAtEndOfAs, V_lim, BsIndex);
+				if (instant_train_speed[time_seconds] == 0 && !OutOfSimulation)
+					noteStandingTrainForLockups(*run_, *this, time_seconds);
+			}
 
 			// Update the status of Infrastructure elements on the route of the train
 			if (time_seconds > 0) {

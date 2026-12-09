@@ -427,7 +427,10 @@ first section of its route lies in the held stretch, and in front of the stretch
 otherwise. The stretch is free again when the last train of the holding direction
 has left it. At level 0, without the restriction, trains of opposite directions
 on a stub pass through each other, or stand head to head until the end of the run
-when they meet at a block edge.
+when they meet at a block edge. When two or more trains hold each other for 300 s
+or more, EGTRAIN reports the lock-up in `Lockups.txt` ([Run output](run-output.md)),
+in the headless output and in **Run Results**, with a hint when a blocked section
+is a stub or lies directly in front of one.
 
 Runnable validation reports each restriction whose start, end or protected
 blocks have no signalling level in one `scene.single_track.no_effect` warning.
