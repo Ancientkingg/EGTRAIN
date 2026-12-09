@@ -72,14 +72,31 @@ the ends of trains of the other direction (`opposingTrainHold`,
 `entryMeetsOpposingTrain`) and single-track sections keep the minimum.
 
 The margin only ever keeps a follower further back than the minimum. Its
-braking part, min + max(0, dF - dL), compares the braking distances at the
-speed of the follower at the start of the step, but at no more than vL: a
-faster follower already brakes down to vL, or to a stop, on its braking curve,
-so it still keeps the whole margin. The time gap or the delay runs at vF. A
-coupled train runs at the speed of its leader and takes that part at the larger
-of its own speed and vL, so that its small speed steps do not move the end back
-and forth; a train that is not coupled, or that has lost its coupling, takes
-its own speed. A follower couples where the margin at vL ends.
+braking part, min + max(0, dF - dL), compares the braking distances at no more
+than vL: a faster follower already brakes down to vL, or to a stop, on its
+braking curve. This runtime gap check and the track-aware braking curve work
+together; the full nominal dF(vF) formula is not a separate geometric gap
+invariant while a faster follower catches up. The time gap or the delay runs at
+vF. A coupled train takes that part at the larger of its own speed and vL, so
+that its small speed steps do not move the end back and forth; a train that is
+not coupled, or that has lost its coupling, takes its own speed. A follower
+couples where the margin at vL ends.
+
+At level 4 an accelerating train first bounds its candidate speed so that the
+enlarged margin does not exceed its current head-to-tail gap
+(`marginSafeSpeedLimit`, using `SafetyMarginRule::maxFollowerSpeedMs`). This
+matters while the follower is slower than the leader: its margin can grow
+faster than their gap even though its stopping point is still short of the
+leader's. The authority search still takes the margin at the speed at the start
+of the step. The candidate check (`overrunsTrainAhead`) and the braking planner
+(`planBraking`) shift that target by the change in margin at the candidate
+speed (`planMarginShift`). The planner solves for a force-bounded first speed
+whose braking run ends at that shifted target. This lets the train reduce
+traction before an increase in speed puts it inside its margin. It replans on
+the next step when that shift changes the target, rather than reusing a curve
+for the old margin. Unprojected relative-braking targets apply the same check
+to both the braking and delay parts. With the fixed margin and at levels other
+than 4 neither the speed bound nor the shift applies.
 
 When the end of the margin is not ahead of the head of the follower but the
 tail authority is, the follower brakes towards that authority
@@ -94,7 +111,10 @@ step), and takes traction again once the gap plus the distance that it still
 loses while speeding up to vL is as long as the margin. Where coasting does not
 slow it, downhill, it brakes gently (a tenth of its service deceleration) while
 it is not slower than the leader. A leader that brakes or stands makes the whole
-margin a braking target again.
+margin a braking target again. Any other train at level 4 with a dynamic margin
+brakes towards the end of the braking part of the margin while that is ahead of
+its head, shifted by the rest of the margin at the candidate speed
+(`planMarginShift`); where no braking run reaches that end, it brakes fully.
 
 At level 4 a train that is faster than its leader, or whose leader brakes,
 brakes towards the point where the leader would stop. That point is where the
@@ -103,18 +123,21 @@ braking margin the projection starts where the margin at vL ends, so that it
 lies the leader's braking distance dL(vL) beyond the end with the minimum
 margin, less the time gap or the delay, also when the follower is slower than
 the leader. The leader's stop point is fixed while the follower speeds up, but
-the end of the margin moves back. So with the relative braking margin a train
-that is slower than its leader also brakes towards that point whenever that
-asks for braking earlier than the end of the margin at vL does. With the time
-gap the projection starts at the end of the margin, so it never lies further
-than with the fixed margin.
+the end of the margin moves back. With either dynamic margin a slower follower
+keeps the leader's stop point as a target too, so that it does not drop the
+target each time its candidate speed falls below vL and alternate between full
+traction and braking near vL. The relative-braking projection keeps its braking
+part at vL, which leaves dL(vL) beyond the minimum-margin authority; only its
+delay part changes with the candidate speed. With the time gap the projection
+starts at the end of the margin, so it never lies further than with the fixed
+margin.
 
-The checks of `test_virtual_coupling` (`checkDynamicMargin` and
-`checkDynamicMarginKeepsMinimum`) and the cases `vc-time-gap-level-3`,
-`vc-time-gap-level-4` and `vc-relative-braking-level-4` cover this, with
-leaders that stop for a breakdown or a dwell at levels 3 and 4 and followers
-that do not couple. `safetyMarginKeepsTheTailTarget` in `test_operationsbuilder`
-checks the targets directly.
+The checks of `test_virtual_coupling` (`checkDynamicMargin`,
+`checkDynamicMarginKeepsMinimum` and `checkDynamicMarginApproach`) and the cases
+`vc-time-gap-level-3`, `vc-time-gap-level-4` and `vc-relative-braking-level-4`
+cover this, with leaders that stop for a breakdown or a dwell at levels 3 and 4
+and followers that do not couple. `safetyMarginKeepsTheTailTarget` in
+`test_operationsbuilder` checks the targets directly.
 
 The projection uses the braking curve of the follower from vL. A leader that
 brakes harder than the follower (`max_train_decelaration`) stops shorter than
@@ -147,7 +170,7 @@ way.
 A coupled train copies the braking of its leader, so when the leader slows down
 it keeps the gap of the higher speed while the margin shrinks. It then loses
 its coupling for a while and closes up again: `vc-time-gap-level-4` decouples
-from 426 s to 460 s and `vc-relative-braking-level-4` from 421 s to 489 s.
+from 426 s to 459 s and `vc-relative-braking-level-4` from 421 s to 489 s.
 
 ## Gradients
 

@@ -603,6 +603,20 @@ The step is when the short turn formed the train, before its handover entry;
 there must be no active trajectory sample before it. `never` means that the
 train stayed dormant throughout the run.
 
+`test_virtual_coupling` also checks dynamic-margin approaches at level 4:
+uncoupled followers with time gaps of 3, 6 and 20 s, a coupled follower with a
+3 s gap, relative braking with equal and unequal brakes, and a stop behind a
+held leader with an uncoupled and with a coupled follower. Every step must keep
+the runtime margin, whose braking part compares speeds at no more than the
+leader's speed, within the 2 mm stop tolerance. The existing
+braking-feasibility and minimum-separation checks also apply. Each case checks
+the acceleration in its own window: from the end of the leader's speed
+restriction at 600 s to 800 s for the slowed leader, and the two minutes of the
+hold, 420 to 540 s, for the held leader. A window must contain no switch
+between traction and braking in which both steps change the speed by more than
+0.05 m/s; the coupled 3 s case behind the slowed leader permits one switch from
+traction to braking. These checks do not depend on golden files.
+
 ### Changing an expectation deliberately
 
 Run the case with the update switch, then review the diff before committing:

@@ -1142,6 +1142,94 @@ void checkDynamicMargins(const std::string& fixture, std::vector<std::string>& f
 		failures.push_back("level 4, relative_braking margin: the follower with the weaker brake does not keep a longer gap at speed");
 }
 
+/// Checks dynamic margins at every step and rejects traction/braking reversals during a level 4 approach or stop.
+void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::string>& failures) {
+	/// One approach or held-leader regression and its acceleration window.
+	struct Case {
+		std::string name;	///< Scenario description for failures.
+		Variant variant;	///< Changes to the line fixture.
+		int checkFrom;		///< First step in the approach or hold window.
+		int checkTo;		///< Last step in the approach or hold window.
+		int maxSignChanges; ///< One traction-to-braking transition is allowed when coupled.
+	};
+	auto makeSlowed = [](const std::string& kind, double param, double couplingDistance, double followerDecel = 0.0) {
+		Variant v;
+		v.leaderSlowed = true;
+		v.safetyMarginKind = kind;
+		v.timeGapSeconds = param;
+		v.delaySeconds = param;
+		v.couplingDistanceM = couplingDistance;
+		v.followerDecelerationMs2 = followerDecel;
+		return v;
+	};
+	Variant heldUncoupled;
+	heldUncoupled.safetyMarginKind = "time_gap";
+	heldUncoupled.timeGapSeconds = 3.0;
+	heldUncoupled.couplingDistanceM = kMinVirtualCouplingDistanceM;
+	heldUncoupled.leaderHeldFromSeconds = kSlowedFromSeconds;
+	heldUncoupled.leaderHeldToSeconds = kSlowedFromSeconds + 120.0;
+	Variant heldCoupled = heldUncoupled;
+	heldCoupled.couplingDistanceM = kDefaultVirtualCouplingDistanceM;
+
+	const std::vector<Case> cases = {
+		{"uncoupled time_gap 3 s", makeSlowed("time_gap", 3.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
+		{"uncoupled time_gap 6 s", makeSlowed("time_gap", 6.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
+		{"coupled time_gap 3 s", makeSlowed("time_gap", 3.0, kDefaultVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 1},
+		{"uncoupled relative_braking delay 3 s", makeSlowed("relative_braking", 3.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
+		{"uncoupled relative_braking delay 3 s, weaker follower", makeSlowed("relative_braking", 3.0, kMinVirtualCouplingDistanceM, 0.5), kSlowWindowTo + 1, kFastWindowFrom, 0},
+		{"uncoupled time_gap 20 s", makeSlowed("time_gap", 20.0, kMinVirtualCouplingDistanceM), kSlowWindowTo + 1, kFastWindowFrom, 0},
+		{"uncoupled time_gap 3 s, held leader", heldUncoupled, static_cast<int>(kSlowedFromSeconds), static_cast<int>(kSlowedFromSeconds) + 120, 0},
+		{"coupled time_gap 3 s, held leader", heldCoupled, static_cast<int>(kSlowedFromSeconds), static_cast<int>(kSlowedFromSeconds) + 120, 0},
+	};
+	constexpr double kAccelerationEpsilonMs2 = 0.05;
+	constexpr double kEndMarginToleranceM = 0.002;
+	for (const Case& item : cases) {
+		const std::string assertion = "level 4 approach, " + item.name;
+		const Outcome outcome = runScenario(fixture, 4, kFastLeaderKmh, item.variant);
+		for (const std::string& problem : outcome.problems)
+			failures.push_back(assertion + ": " + problem);
+		if (!outcome.problems.empty())
+			continue;
+		double smallestExcess = std::numeric_limits<double>::infinity();
+		int smallestExcessStep = -1;
+		for (int t = outcome.bothFirst; t <= outcome.bothLast; ++t) {
+			const Step& step = outcome.steps[static_cast<std::size_t>(t)];
+			const double required = outcome.safetyMargin.brakingMarginM(outcome.authorityMargin,
+										std::min(step.speed, step.leaderSpeed), outcome.followerDeceleration, step.leaderSpeed, outcome.leaderDeceleration)
+				+ outcome.safetyMargin.speedMarginM(step.speed);
+			const double excess = gapAt(outcome, t) - required;
+			if (excess < smallestExcess) {
+				smallestExcess = excess;
+				smallestExcessStep = t;
+			}
+		}
+		if (smallestExcess < -kEndMarginToleranceM)
+			failures.push_back(assertion + ": follower entered its safety margin at step " + std::to_string(smallestExcessStep)
+				+ " by " + number(-smallestExcess) + " m");
+		// Count adjacent acceleration sign changes and brake-to-traction reversals in the catch-up or hold window.
+		const int from = std::max(outcome.bothFirst + 2, item.checkFrom);
+		const int to = std::min(outcome.bothLast, item.checkTo);
+		if (from >= to)
+			failures.push_back(assertion + ": missing approach window");
+		int signChanges = 0;
+		int brakeToTraction = 0;
+		for (int t = from; t <= to; ++t) {
+			const double prevA = outcome.steps[static_cast<std::size_t>(t - 1)].speed - outcome.steps[static_cast<std::size_t>(t - 2)].speed;
+			const double currA = outcome.steps[static_cast<std::size_t>(t)].speed - outcome.steps[static_cast<std::size_t>(t - 1)].speed;
+			if (std::fabs(prevA) > kAccelerationEpsilonMs2 && std::fabs(currA) > kAccelerationEpsilonMs2 && prevA * currA < 0.0) {
+				++signChanges;
+				if (prevA < 0.0 && currA > 0.0)
+					++brakeToTraction;
+			}
+		}
+		if (signChanges > item.maxSignChanges || brakeToTraction > 0)
+			failures.push_back(assertion + ": " + std::to_string(signChanges) + " acceleration sign changes ("
+				+ std::to_string(brakeToTraction) + " brake-to-traction) in steps " + std::to_string(from) + " to " + std::to_string(to));
+		std::cout << assertion << ": " << signChanges << " sign changes, smallest margin excess " << number(smallestExcess)
+				  << " m at step " << smallestExcessStep << "\n";
+	}
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1232,6 +1320,7 @@ int main(int argc, char** argv) {
 	checkCouplingLimits(fixture, failures);
 	checkCouplingServices(fixture, failures);
 	checkDynamicMargins(fixture, failures);
+	checkDynamicMarginApproach(fixture, failures);
 	checkWeakerFollower(fixture, failures);
 	checkDynamicMarginKeepsMinimum(fixture, failures);
 	checkGradients(fixture, failures);
