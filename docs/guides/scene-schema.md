@@ -997,7 +997,10 @@ id, marked as a timetable switch. Passengers who planned a suspended train or
 ride a train that ends early plan again. Passengers cannot plan on a train of
 the variant before A: until then it has no stop where they can board. From A
 they see it, also those who plan again because a suspended train was
-cancelled. The ends of runs of the trains on the network still come at S.
+cancelled, and passengers who wait at a station where a train of the variant
+halts are offered it: they take it when it reaches their destination earlier
+(event reason `timetable_switch`). The ends of runs of the trains on the
+network still come at S.
 
 ```json
 {"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600}

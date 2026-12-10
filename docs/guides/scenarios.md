@@ -196,8 +196,10 @@ before the start. In the window:
   would have turned into one of them ends its run as planned.
 
 Passengers plan on the trains of the variant only from the announcement; before
-it they do not know them. Trains already on the network change at the start,
-whatever the announcement.
+it they do not know them. At the announcement, passengers who wait at a station
+where a train of the variant halts take it when it reaches their destination
+earlier. Trains already on the network change at the start, whatever the
+announcement.
 
 At the start, a train of a replaced service that is on the network, or due to
 enter, and would run into a section that a track closure of the scenario closes

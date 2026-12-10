@@ -400,7 +400,10 @@ details.
    and its entry. The passenger router builds each variant train without a
    boardable stop and opens its stops at A, before the passengers who waited for
    a cancelled suspended train plan again in that step, so they can take the
-   variant trains. A run without the key behaves as one announced at S.
+   variant trains. In the same step the passengers who wait at a station where
+   an announced train halts are offered an earlier plan, as for a late train,
+   with the event reason `timetable_switch`. A run without the key behaves as
+   one announced at S.
 5. The transient analysis: phases, recovery, baseline comparison, lines over
    time, the Transition tab and its CSV files. Done (#1624): the pure module
    `diagrams/TransitionPhases.h` computes the phases of each switch

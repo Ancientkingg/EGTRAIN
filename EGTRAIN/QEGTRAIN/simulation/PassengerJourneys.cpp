@@ -121,8 +121,10 @@ pair<int, int> replanStart(const Trip* givenUp, int now, optional<int> alightedA
 PassengerEventKind planKind(PassengerEventReason reason) {
 	if (reason == PassengerEventReason::FirstPlan)
 		return PassengerEventKind::Planned;
-	return reason == PassengerEventReason::TrainLate || reason == PassengerEventReason::DirectTrain ? PassengerEventKind::Switched
-																									: PassengerEventKind::Replanned;
+	return reason == PassengerEventReason::TrainLate || reason == PassengerEventReason::DirectTrain
+			|| reason == PassengerEventReason::TimetableSwitch
+		? PassengerEventKind::Switched
+		: PassengerEventKind::Replanned;
 }
 
 // A time of the router as whole seconds of the day, -1 for none.
@@ -563,6 +565,7 @@ void PassengerJourneys::announceTrains(const SimulationRun& run, int t) {
 			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
 				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
 				boardingOpened_ = true;
+				announcedStations_.insert(train.Stations[at].stationName);
 			}
 		}
 	}
@@ -1022,7 +1025,7 @@ void PassengerJourneys::checkWaiting(SimulationRun& run, Passenger& passenger, i
 		replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, alightedAtPlatform, &*direct);
 	} else if (states_[static_cast<size_t>(train)].late || states_[static_cast<size_t>(train)].slowed) {
 		// The prediction of the train is new to this passenger.
-		switchToEarlierPlan(run, passenger, t, alightedAtPlatform);
+		switchToEarlierPlan(run, passenger, t, alightedAtPlatform, PassengerEventReason::TrainLate);
 	}
 }
 
@@ -1305,7 +1308,8 @@ double PassengerJourneys::planValue(const Plan& plan, double readyAt, int platfo
 	return router_->cost(plan, readyAt, platformNumber, states_, ridden, onBoard);
 }
 
-bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform) {
+bool PassengerJourneys::switchToEarlierPlan(
+	SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform, PassengerEventReason reason) {
 	Journey* journey = activeJourney(passenger);
 	if (journey == nullptr)
 		return false;
@@ -1326,7 +1330,7 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 	const optional<Plan> plan = earlierPlan(run, *journey, passenger.Current_WaitingStationID, t, readyAt, platformNumber, kept, planned, false);
 	if (!plan)
 		return false;
-	replanWaiting(run, passenger, t, PassengerEventReason::TrainLate, alightedAtPlatform, &*plan);
+	replanWaiting(run, passenger, t, reason, alightedAtPlatform, &*plan);
 	return true;
 }
 
@@ -1436,7 +1440,23 @@ void PassengerJourneys::offerEarlierPlans(SimulationRun& run, PassengerFlow& flo
 			waiting.insert(waiting.end(), found.begin(), found.end());
 		}
 	}
-	// In the order of the passenger list, and once for a passenger at a platform where the train calls twice.
+	offerEarlierPlansTo(run, flow, std::move(waiting), t, PassengerEventReason::TrainLate);
+}
+
+void PassengerJourneys::offerAnnouncedTrains(SimulationRun& run, PassengerFlow& flow, int t) {
+	if (announcedStations_.empty())
+		return;
+	vector<int> waiting;
+	for (const string& station : announcedStations_) {
+		const vector<int> found = flow.waitingForTrainsAt(station);
+		waiting.insert(waiting.end(), found.begin(), found.end());
+	}
+	announcedStations_.clear();
+	offerEarlierPlansTo(run, flow, std::move(waiting), t, PassengerEventReason::TimetableSwitch);
+}
+
+void PassengerJourneys::offerEarlierPlansTo(SimulationRun& run, PassengerFlow& flow, vector<int> waiting, int t, PassengerEventReason reason) {
+	// In the order of the passenger list, and once for a passenger listed twice, such as at a platform where a train calls twice.
 	sort(waiting.begin(), waiting.end());
 	waiting.erase(unique(waiting.begin(), waiting.end()), waiting.end());
 	const int now = t + run.settings.startingSimulationTime;
@@ -1446,7 +1466,7 @@ void PassengerJourneys::offerEarlierPlans(SimulationRun& run, PassengerFlow& flo
 		const string oldStation = passenger.Current_WaitingStationID;
 		const string oldPlatform = passenger.Current_WaitingStationPlatformID;
 		Journey* const journey = activeJourney(passenger);
-		if (switchToEarlierPlan(run, passenger, t, nullopt))
+		if (switchToEarlierPlan(run, passenger, t, nullopt, reason))
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 	}
 }
@@ -1485,6 +1505,7 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 	}
 	newPredictions_ = trainsWithNewPrediction(run, t);
 	offerEarlierPlans(run, flow, newPredictions_, t);
+	offerAnnouncedTrains(run, flow, t);
 	// The passengers with no train to their destination plan again when the network changes, and give up after their wait.
 	const bool incidents = incidentsChanged(run, t);
 	if (incidents || measured || predictionsMoved_ || boardingOpened_) {

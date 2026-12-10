@@ -111,23 +111,24 @@ pax s1 state t=30 in=1 status=OnPlatform journey=s1.1 trip=s1.1.live1 waiting=B/
 gui_platform B B.platform.1 t=30 ids=- count=1
 pax s1 state t=60 in=1 status=OnPlatform journey=s1.1 trip=s1.1.live2 waiting=B/B.platform.1 to_wait=Q2-1 boarded=None arrival=C
 gui_platform B B.platform.1 t=60 ids=- count=1 new_route=1
-pax s1 state t=292 in=1 status=OnBoard journey=s1.1 trip=s1.1.live2 waiting=None/None to_wait=None boarded=Q2-1 arrival=C
-gui_platform B B.platform.1 t=292 ids=-
-onboard Q2-1 t=292 n=1 max=300
-pax s1 state t=1274 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
-onboard Q2-1 t=1274 n=0 max=300
-journey s1 s1.1 started=1 completed=1 dep=25230.000000 arr=26474.000000 walking=0.000000 waiting=262.000000 delay=24 replanned=1
-trip s1 s1.1.live2 started=1 completed=1 dep=25260 arr=26474 delay=-126
+pax s1 state t=100 in=1 status=OnPlatform journey=s1.1 trip=s1.1.live3 waiting=B/B.platform.1 to_wait=QV-1 boarded=None arrival=C
+pax s1 state t=623 in=1 status=OnBoard journey=s1.1 trip=s1.1.live3 waiting=None/None to_wait=None boarded=QV-1 arrival=C
+gui_platform B B.platform.1 t=623 ids=-
+onboard QV-1 t=623 n=1 max=300
+pax s1 state t=1074 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+onboard QV-1 t=1074 n=0 max=300
+journey s1 s1.1 started=1 completed=1 dep=25230.000000 arr=26274.000000 walking=0.000000 waiting=593.000000 delay=-176 replanned=1
+trip s1 s1.1.live3 started=1 completed=1 dep=25300 arr=26274 delay=-156
 file PassengerStatus.txt Time PaxID IsInNetwork JourneyID TripID CurrentStatus CurrentWaitingStationID CurrentWaitingPlatformID CurrentWaitingTrain CurrentBoardedTrain CurrentArrivalStation
 file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
-file JourneyDelays.txt s1 s1.1 24
+file JourneyDelays.txt s1 s1.1 -176
 file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
-file PassengerJourneys.txt s1 s1.1 live B C 25230 Q2-1 262 0 982 26474 24 1 completed Valeria Andre
+file PassengerJourneys.txt s1 s1.1 live B C 25230 QV-1 593 0 451 26274 -176 1 completed Valeria Andre
 file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
-file StationStops.txt Q2-1 B B.platform.1 25492 26201 1 0 0 1 300 0.003
-file StationStops.txt Q2-1 C C.platform.1 26474 26534 0 1 0 0 300 0.000
+file StationStops.txt Q2-1 B B.platform.1 25492 26201 0 0 0 0 300 0.000
+file StationStops.txt Q2-1 C C.platform.1 26474 26534 0 0 0 0 300 0.000
 file StationStops.txt QV-1 P P.platform.1 25401 25661 0 0 0 0 300 0.000
-file StationStops.txt QV-1 B B.platform.1 25823 26001 0 0 0 0 300 0.000
-file StationStops.txt QV-1 C C.platform.1 26274 -1 0 0 0 0 300 0.000
+file StationStops.txt QV-1 B B.platform.1 25823 26001 1 0 0 1 300 0.003
+file StationStops.txt QV-1 C C.platform.1 26274 -1 0 1 0 0 300 0.000
 file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay NoRouteWait MeanNoRouteWait
-file ODSummary.txt B C 1 1 0 262.000 262 1244.000 24.000 0 -
+file ODSummary.txt B C 1 1 0 593.000 593 1044.000 -176.000 0 -

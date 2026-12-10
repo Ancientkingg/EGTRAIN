@@ -5110,8 +5110,9 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:10:23 boarded - B QV-1 -",
 				"07:17:54 arrived - C QV-1 -",
 			}},
-		// Announced at its start, 100 s, the switch cancels Q1 when it is due to enter at 60 s. QV, though earlier than Q2, is not
-		// known yet, so the passenger plans again with Q2 as in pax-switch-suspended. Without announce_seconds the events are the same.
+		// Announced at its start, 100 s, the switch cancels Q1 when it is due to enter at 60 s. QV is not known yet, so the passenger
+		// plans again with Q2 as in pax-switch-suspended, and switches to QV, which reaches C earlier, at the announcement. Without
+		// announce_seconds the events are the same.
 		{"pax-switch-announce-start", "s1",
 			{
 				"07:00:30 entered - B - -",
@@ -5120,8 +5121,10 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:01:00 missed train_cancelled B Q1-1 -",
 				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
 				"07:01:00 waiting - B Q2-1 -",
-				"07:04:52 boarded - B Q2-1 -",
-				"07:21:14 arrived - C Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
 			}},
 		{"pax-switch-announce-default", "s1",
 			{
@@ -5131,8 +5134,10 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:01:00 missed train_cancelled B Q1-1 -",
 				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
 				"07:01:00 waiting - B Q2-1 -",
-				"07:04:52 boarded - B Q2-1 -",
-				"07:21:14 arrived - C Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
 			}},
 		// A breakdown ends the run of the train at its next station before the destination of the passenger: set down there when the
 		// train arrives, planned again.

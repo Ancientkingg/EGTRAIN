@@ -758,7 +758,9 @@ completely at A or in the step when it is due to enter, whichever comes first.
 The passenger router (`PassengerJourneys`) builds the timetable of each variant
 train without a boardable stop and opens its stops in the first step at or
 after A (`announceTrains`), before the passengers who waited for a suspended
-train plan again in that step. In the first
+train plan again in that step. In that step `offerAnnouncedTrains` offers the
+passengers who wait at the stations where those trains halt an earlier plan
+(`switchToEarlierPlan`, reason `TimetableSwitch`). In the first
 step at or after S it ends the run of each old-plan train that has not left the
 network and whose remaining route crosses a section that a track closure of the
 run closes in that step, at the last stop before that section where it can end
