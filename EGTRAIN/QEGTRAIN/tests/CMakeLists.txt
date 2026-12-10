@@ -1104,6 +1104,15 @@ egtrain_add_test(test_rollingstockhandover SIMULATION_HEADERS
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 	TIMEOUT 300)
 
+# Runs the two scenarios of the committed scene Paimpol_closure in this process and analyses the timetable switch of the second.
+egtrain_add_test(test_paimpolclosure SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_paimpolclosure.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
 egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationrun.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets
