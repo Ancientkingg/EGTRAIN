@@ -122,15 +122,15 @@ QString rollingStockText(const SceneModel& model, const SceneService& service) {
 		using Kind = SceneRollingStockComponent::Kind;
 		if (includes(component.arriving)) {
 			if (component.kind == Kind::Split)
-				lines << "Splits into " + componentServices(component.leaving) + where;
+				lines << "Decouples into " + componentServices(component.leaving) + where;
 			else if (component.kind == Kind::Join)
-				lines << "Joins with " + componentServices(component.arriving, service.id) + " as " + componentServices(component.leaving) + where;
+				lines << "Couples with " + componentServices(component.arriving, service.id) + " into " + componentServices(component.leaving) + where;
 			else
 				lines << "Continues as " + componentServices(component.leaving) + where;
 		}
 		if (includes(component.leaving)) {
-			const QString action = component.kind == Kind::Split ? QStringLiteral("Split from ")
-				: component.kind == Kind::Join					 ? QStringLiteral("Joined from ")
+			const QString action = component.kind == Kind::Split ? QStringLiteral("Decoupled from ")
+				: component.kind == Kind::Join					 ? QStringLiteral("Coupled from ")
 																 : QStringLiteral("Formed from ");
 			lines << action + componentServices(component.arriving) + where;
 		}
@@ -264,7 +264,7 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_rollingStockLabel->setTextFormat(Qt::PlainText);
 	m_rollingStockLabel->setWordWrap(true);
 	m_rollingStockLabel->setToolTip("The trains of the services that this train continues as or is formed from. Edit them on the "
-									"Connections tab");
+									"Rolling stock connections tab");
 	form->addRow("Rolling stock", m_rollingStockLabel);
 
 	// the fields are tall, so let them scroll instead of overflowing the dock and overlapping the tab bar
@@ -365,7 +365,7 @@ void ServicePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	}
 	if (kinds.testFlag(SceneDocument::CaseSettings))
 		refreshOccurrencePreview();
-	// The Connections tab edits the connections as services, and the case settings hold their default turnaround.
+	// The Rolling stock connections tab edits the connections as services, and the case settings hold their default turnaround.
 	if (kinds & (SceneDocument::CaseSettings | SceneDocument::Services))
 		refreshRollingStock();
 }

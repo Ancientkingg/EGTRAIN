@@ -135,7 +135,7 @@ under [the dwell of a stop](#servicesjson). Each crowding flag applies when the 
 threshold. The occupancy rate of a platform counts the passengers who waited
 there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
-count. The group **Dwell model** of **Case Settings** edits the
+count. The tab **Dwell Time Model** of the **Passengers** dock edits the
 four keys: an edit sets the key that it changes, also to its default value,
 and **Restore defaults** leaves all four out. [The dwell model](dwell-model.md)
 explains the model, its assumptions and its defaults with a worked example.

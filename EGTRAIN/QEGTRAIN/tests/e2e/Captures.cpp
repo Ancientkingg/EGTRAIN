@@ -7,6 +7,7 @@
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
 #include "editors/ScenarioPanel.h"
@@ -1017,24 +1018,26 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 				  : failCaptures(QStringLiteral("the incident of Express breakdown could not be entered"));
 	});
 
-	// Editing a case: the group Dwell model of Case Settings with the default coefficients, and a rolling stock connection on
-	// the tab Connections of Services, by which the train of the first express continues as Paim-Guin-EXPRESS-4 at Paimpol.
+	// Editing a case: the tab Dwell Time Model of Passengers with the default coefficients, and a rolling stock connection on
+	// the tab Rolling stock connections of Services, by which the train of the first express continues as Paim-Guin-EXPRESS-4
+	// at Paimpol.
 	steps.push_back([&w, showOnly, windowShot] {
-		w.revealEditorDock(caseSettingsDock(w));
-		showOnly({caseSettingsDock(w)});
-		w.resizeDocks({caseSettingsDock(w)}, {760}, Qt::Horizontal);
+		w.revealEditorDock(passengerDock(w));
+		showTab(passengerDock(w), QStringLiteral("Dwell Time Model"));
+		showOnly({passengerDock(w)});
+		w.resizeDocks({passengerDock(w)}, {760}, Qt::Horizontal);
 		settle();
-		auto* dwellModel = caseSettingsPanel(w)->findChild<QGroupBox*>(QStringLiteral("caseDwellModelGroup"));
+		auto* dwellModel = dwellModelPanel(w)->findChild<QGroupBox*>(QStringLiteral("dwellModelGroup"));
 		if (!dwellModel)
-			return failCaptures(QStringLiteral("Case Settings has no group Dwell model"));
+			return failCaptures(QStringLiteral("Passengers has no group Dwell time model"));
 		scrollIntoView(dwellModel);
 		return saveCapture(windowShot(), QStringLiteral("editing-a-case-dwell-model.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("Case Settings scrolled to the group Dwell model, with the default coefficients and thresholds"));
+			QStringLiteral("Passengers on Dwell Time Model, with the default coefficients and thresholds"));
 	});
 	steps.push_back([&w, showOnly, windowShot] {
 		ServiceConnectionPanel* connections = w.m_editorDocks.serviceConnectionPanel();
 		w.revealEditorDock(serviceDock(w));
-		showTab(serviceDock(w), QStringLiteral("Connections"));
+		showTab(serviceDock(w), QStringLiteral("Rolling stock connections"));
 		connections->addButton()->click();
 		settle();
 		const bool connected = chooseText(connections->fromServiceCombo(), QStringLiteral("Guin-Paim-EXPRESS-1"))
@@ -1042,7 +1045,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		showOnly({serviceDock(w)});
 		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
 		return connected ? saveCapture(windowShot(), QStringLiteral("editing-a-case-connections.png"), QStringLiteral("Paimpol"),
-							   QStringLiteral("Services on Connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol"))
+							   QStringLiteral("Services on Rolling stock connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol"))
 						 : failCaptures(QStringLiteral("the rolling stock connection of the express could not be added"));
 	});
 

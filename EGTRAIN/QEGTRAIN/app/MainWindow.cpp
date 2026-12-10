@@ -121,17 +121,24 @@
 #include "diagrams/TractionCurve.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/EntranceDelayPanel.h"
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
 #include "editors/PassengerDemandPanel.h"
 #include "editors/PassengerPanel.h"
+#include "editors/PassengerSettingsPanel.h"
+#include "editors/RouteChoicePanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/SceneDocument.h"
 #include "editors/SceneEditorPanel.h"
+#include "editors/ServiceConnectionPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TrafficManagementPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/ValidationPanel.h"
@@ -1496,7 +1503,8 @@ void MainWindow::revealEditorDock(QDockWidget* dock) {
 void MainWindow::revealEditorDock(QDockWidget* dock, const telemetry::OperationObservation& operation) {
 	if (dock == m_editorDocks.caseSettingsDock() || dock == m_editorDocks.infrastructureDock()
 		|| dock == m_editorDocks.trainUnitDock() || dock == m_editorDocks.compositionDock()
-		|| dock == m_editorDocks.serviceDock() || dock == m_editorDocks.incidentDock()
+		|| dock == m_editorDocks.serviceDock() || dock == m_editorDocks.timetableGenerationDock()
+		|| dock == m_editorDocks.trafficManagementDock() || dock == m_editorDocks.incidentDock()
 		|| dock == m_editorDocks.passengerDock())
 		telemetry::revealEditor(dock, operation);
 	else if (dock) {
@@ -1994,7 +2002,8 @@ void MainWindow::updateSceneActions() {
 	}
 	// The editors of what a run uses. Case Settings, Rolling Stock Units and Compositions stay open during a run, and
 	// refreshInfrastructurePanel() does the same for Infrastructure.
-	for (QDockWidget* dock : {m_editorDocks.serviceDock(), m_editorDocks.passengerDock(), m_editorDocks.incidentDock()}) {
+	for (QDockWidget* dock : {m_editorDocks.serviceDock(), m_editorDocks.timetableGenerationDock(),
+			 m_editorDocks.trafficManagementDock(), m_editorDocks.passengerDock(), m_editorDocks.incidentDock()}) {
 		if (dock)
 			dock->widget()->setEnabled(m_document->isLoaded() && !m_runController->running());
 	}
@@ -2305,10 +2314,17 @@ void MainWindow::restoreSceneFromHistory(const SceneModel& previous, const Scene
 // Shows the scene in every editor, in the order in which sceneOpened refreshes them: validation last.
 void MainWindow::refreshAllEditorPanels() {
 	m_editorDocks.caseSettingsPanel()->refresh();
+	m_editorDocks.timetableGenerationPanel()->refresh();
+	m_editorDocks.trafficManagementPanel()->refresh();
+	m_editorDocks.passengerSettingsPanel()->refresh();
+	m_editorDocks.dwellModelPanel()->refresh();
+	m_editorDocks.routeChoicePanel()->refresh();
 	m_editorDocks.trainUnitPanel()->refresh();
 	m_editorDocks.compositionPanel()->refresh();
 	m_editorDocks.servicePanel()->refresh();
 	m_editorDocks.timetableStopsPanel()->refresh();
+	m_editorDocks.serviceConnectionSettingsPanel()->refresh();
+	m_editorDocks.serviceConnectionPanel()->refresh();
 	refreshIncidentPanel();
 	refreshInfrastructurePanel();
 	refreshValidationPanel();

@@ -40,16 +40,16 @@ door(i, j) = B * (beta2 + beta3 * delta1 + beta4 * delta2(i))
 dwell = beta0 + beta1 * delta1 + the largest door(i, j) of the train
 ```
 
-| Term | Field in **Case Settings > Dwell model** | What it adds |
+| Term | Field in **Passengers > Dwell Time Model** | What it adds |
 | --- | --- | --- |
-| beta0 | **Fixed time of a stop (s)** | seconds that every stop with passengers takes |
-| beta1 | **Extra time on a crowded platform (s)** | seconds added once when the platform is crowded |
-| beta2 | **Time per boarding passenger (s)** | seconds per passenger who boards at the door |
-| beta3 | **Extra per boarding passenger, crowded platform (s)** | seconds added per boarding passenger when the platform is crowded |
-| beta4 | **Extra per boarding passenger, crowded car (s)** | seconds added per boarding passenger when the car is crowded |
-| beta5 | **Time per alighting passenger (s)** | seconds per alighting passenger, before the speed-up |
-| beta6 | **Alighting speed-up per passenger at a door** | how fast the time per alighting passenger falls, down to beta5 / e when beta6 is positive |
-| beta7 | **Extra per alighting passenger, crowded train (s)** | seconds added per alighting passenger when the train is crowded |
+| beta0 | **Min dwell time to open and close doors** (β0) | seconds that every stop with passengers takes |
+| beta1 | **Extra time on a crowded platform** (β1) | seconds added once when the platform is crowded |
+| beta2 | **Time per boarding passenger** (β2) | seconds per passenger who boards at the door |
+| beta3 | **Extra time per boarding passenger, crowded platform** (β3) | seconds added per boarding passenger when the platform is crowded |
+| beta4 | **Extra time per boarding passenger, crowded car** (β4) | seconds added per boarding passenger when the car is crowded |
+| beta5 | **Time per alighting passenger** (β5) | seconds per alighting passenger, before the speed-up |
+| beta6 | **Alighting speed-up per passenger at a door** (β6) | how fast the time per alighting passenger falls, down to beta5 / e when beta6 is positive |
+| beta7 | **Extra time per alighting passenger, crowded train** (β7) | seconds added per alighting passenger when the train is crowded |
 
 The busiest door decides the dwell: the doors work at the same time, and the train leaves when the slowest one is done.
 
@@ -60,10 +60,10 @@ The three crowding flags are 1 when their value is above the threshold, and 0 ot
 | Flag | Crowded when | Threshold field (key) | Default |
 | --- | --- | --- | --- |
 | delta1, platform | the passengers on the platform, divided by its capacity, are above the share | **Platform crowded above (share of capacity)** (`passenger_platform_crowding_threshold`) | 0.65 |
-| delta2(i), car | more passengers than the number board car i | **Car crowded above (boarding passengers)** (`passenger_car_boarding_threshold`) | 15 |
-| delta3, train | the passengers on board, divided by the capacity of the train, are above the share | **Train crowded above (share of capacity)** (`passenger_onboard_crowding_threshold`) | 0.7 |
+| delta2(i), car | more passengers than the number board car i | **Threshold no. boarding passengers per car triggering a crowded car boarding** (`passenger_car_boarding_threshold`) | 15 |
+| delta3, train | the passengers on board, divided by the capacity of the train, are above the share | **Max allowed onboard occupancy rate (for passenger comfort)** (`passenger_onboard_crowding_threshold`) | 0.7 |
 
-The platform count is the passengers who waited on the platform before the train let anyone off, for any train, plus those who alight. Passengers held at the station entrance do not count. The capacity of a platform comes from its length and width; a platform of the default 100 m by 2.5 m holds 99 passengers. The train count is its load after the stop: the passengers who stay on board plus those who board. The same on-board threshold decides when a train is crowded for the **Crowding weight** of the route choice.
+The platform count is the passengers who waited on the platform before the train let anyone off, for any train, plus those who alight. Passengers held at the station entrance do not count. The capacity of a platform comes from its length and width; a platform of the default 100 m by 2.5 m holds 99 passengers. The train count is its load after the stop: the passengers who stay on board plus those who board. The same on-board threshold decides when a train is crowded for the **On-board crowding weight** of the route choice model.
 
 ## Assumptions in the code
 
@@ -121,14 +121,14 @@ At a busier stop, with 200 passengers waiting for the train and the rest the sam
 
 ## Dwell control and the platform capacity limit
 
-**Dwell control** (the group **Dwell control** of **Case Settings**, `dwell_control`) works with the passenger dwell instead of replacing it. When a train comes to a stand, dwell control computes the passenger dwell at once, from the passengers who alight and those who wait on the platform for the train and fit on board, and makes it the dwell of the stop when it is longer. It then:
+Dwell control (the group **Dwell time control** of the dock **Traffic Management**, `dwell_control`) works with the passenger dwell instead of replacing it. When a train comes to a stand, dwell control computes the passenger dwell at once, from the passengers who alight and those who wait on the platform for the train and fit on board, and makes it the dwell of the stop when it is longer. It then:
 
 - holds a train that would leave too soon after the train ahead on its route, for at most **Maximum hold (s)** after that dwell;
 - shortens the dwell of a train that arrived more than **Late threshold (s)** late, down to **Minimum dwell (s)** of the group or the planned dwell of the stop, whichever is longer, but never below the minimum dwell of the station. The passengers who cannot board in the shorter time at their door, by the boarding time per passenger of the formula, are left behind and plan again.
 
 The rules are under [simulation settings](scene-schema.md#simulation-settings) in the scene schema.
 
-**Platform capacity limit** keeps passengers off a full platform at the station entrance. They are not on the platform, so they do not count for delta1 and do not board until they are let in. A full train takes no more passengers, so the passengers it leaves behind add no boarding time.
+The platform capacity limit, **No** for **Join the waiting queue even on a full platform** on the tab **General** of the dock **Passengers**, keeps passengers off a full platform at the station entrance. They are not on the platform, so they do not count for delta1 and do not board until they are let in. A full train takes no more passengers, so the passengers it leaves behind add no boarding time.
 
 ## Station minimum dwell
 
@@ -136,7 +136,7 @@ A station can require a longer stop, for example for a crew change: **Minimum dw
 
 ## Changing the coefficients
 
-Open **Editors > Case Settings** and go to the group **Dwell model**. It has the eight coefficient fields (0 to 1,000,000 each; the tooltip of each names its beta) and the three thresholds: **Platform crowded above (share of capacity)** and **Train crowded above (share of capacity)** take 0 to 1, and **Car crowded above (boarding passengers)** a whole number of 0 or more. A case that sets none of them shows the defaults. An edit writes the coefficients or the threshold to the case, also when the value equals the default, and **Restore defaults** gives every field its default again and removes the keys from the case. Each change is one step of **Edit > Undo** and applies from the next run.
+Open **Editors > Passengers** and choose the tab **Dwell Time Model**. Its group **Dwell time model** starts with a line on the model, then has the eight coefficient fields (0 to 1,000,000 each; each label ends with its beta, such as **Time per boarding passenger** (β2)) and the three thresholds: **Platform crowded above (share of capacity)** and **Max allowed onboard occupancy rate (for passenger comfort)** take 0 to 1, and **Threshold no. boarding passengers per car triggering a crowded car boarding** a whole number of 0 or more. A case that sets none of them shows the defaults. An edit writes the coefficients or the threshold to the case, also when the value equals the default, and **Restore defaults** gives every field its default again and removes the keys from the case. Each change is one step of **Edit > Undo** and applies from the next run.
 
 ![The dock Case Settings of Paimpol scrolled to the group Dwell model, below the end of the group Dwell control. The defaults are shown: Fixed time of a stop (s) 5.631, Extra time on a crowded platform (s) 0, Time per boarding passenger (s) 0.815, Extra per boarding passenger, crowded platform (s) 0.564, Extra per boarding passenger, crowded car (s) 0.016, Time per alighting passenger (s) 2.012, Alighting speed-up per passenger at a door 0.086, Extra per alighting passenger, crowded train (s) 0.562, Platform crowded above (share of capacity) 0.65, Train crowded above (share of capacity) 0.7 and Car crowded above (boarding passengers) 15, with the button Restore defaults at the bottom of the group.](../images/editing-a-case-dwell-model.png)
 

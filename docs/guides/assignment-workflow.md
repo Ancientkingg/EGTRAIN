@@ -20,8 +20,9 @@ optional project work that is still open.
 
 An instructor can build the case through the normal application workflow:
 
-1. Choose **File > New Case...** and enter the case name, base time,
-   duration, buffer, and recovery settings in **Case Settings**.
+1. Choose **File > New Case...** and enter the case name, base time and
+   duration in **Case Settings**, and the buffer and recovery times in
+   **Timetable Generation**.
 2. Use the **Infrastructure** table and network preview to add tracks, nodes,
    arcs, blocks, connections, stations, platforms, signals, routes, dependencies,
    restrictions, boundaries, and signalling areas.

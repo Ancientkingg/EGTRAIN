@@ -82,8 +82,8 @@ back the other way as another train, the return train: a train of the timetable
 or of a [standby service](#standby-return-services). Choose
 the **Service** and its **Occurrence**, **From time (s)**, the station in **Turn
 at**, the return train in **Continue as** and **Return occurrence**, and the
-turnaround: **Turnaround of the case** takes **Minimum turnaround (s)** of **Case
-Settings**, and unticked it takes the seconds in **Turnaround**. The train runs to
+turnaround: **Turnaround of the case** takes **Minimum turnaround time (s)** of
+the tab **Rolling stock connections** of the dock **Services**, and unticked it takes the seconds in **Turnaround**. The train runs to
 the station as timetabled and does not call at its later stops; its passengers
 alight there and plan their journey again. The return train does not call at its
 stops before the station, so the passengers who wait for it there plan again too.
@@ -126,7 +126,8 @@ The [delay analysis](delay-analysis.md) shows a train that turned short as endin
 at the station, and its return train as formed from it, with the delay that the
 turnaround passed on.
 
-Connection holding and dwell control of **Case Settings** also record their
+Connection holding of **Case Settings** and dwell control of **Traffic
+Management** also record their
 actions as measures in that list. A run in which a measure changed a train
 cannot be the delay baseline.
 

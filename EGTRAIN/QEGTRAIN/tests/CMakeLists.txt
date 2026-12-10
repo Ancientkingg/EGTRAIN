@@ -635,6 +635,22 @@ egtrain_add_test(test_editor_casesettings SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
+egtrain_add_test(test_editor_passengersettings SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_editor_passengersettings.cpp
+	LIBS egtrain_editors egtrain_dispatch Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_timetablegeneration
+	SOURCES ${SRC_DIR}/tests/test_editor_timetablegeneration.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_trafficmanagement
+	SOURCES ${SRC_DIR}/tests/test_editor_trafficmanagement.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_editor_composition
 	SOURCES ${SRC_DIR}/tests/test_editor_composition.cpp
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets

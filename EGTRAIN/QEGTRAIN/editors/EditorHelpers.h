@@ -6,16 +6,23 @@
 #include "widgets/CompactDoubleSpinBox.h"
 #include "widgets/DisplayPath.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QObject>
+#include <QSignalBlocker>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
 #include <QWidget>
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <limits>
+#include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 /// Whether the field or a widget inside it has the focus. A number field of a panel takes the text that is typed in it
@@ -31,6 +38,38 @@ inline double shownValue(const QDoubleSpinBox* edit, double stored) {
 	return std::clamp(stored, edit->minimum(), edit->maximum());
 }
 
+/// The value that a whole number field shows for a stored value, as shownValue() for a number field with decimals.
+inline int shownValue(const QSpinBox* edit, int stored) {
+	return std::clamp(stored, edit->minimum(), edit->maximum());
+}
+
+/// Shows a stored value in a number field of a settings panel without reporting it as an edit, and enables the field while
+/// `enabled`. A value outside the range of the field shows at the nearest limit.
+template <typename Field, typename Value>
+void showSetting(Field* field, Value value, bool enabled) {
+	const QSignalBlocker blocker(field);
+	field->setValue(value);
+	field->setEnabled(enabled);
+}
+
+/// The line above the fields of a settings panel that names the values that the command line replaces in every run of the
+/// session, such as "This session uses -b 30 and -c 7 from the command line instead of the values of the case, for every run
+/// and every case it opens.", for the options in `overrides` that have a value; empty when none has.
+inline QString commandLineOverrideText(std::initializer_list<std::pair<const char*, std::optional<double>>> overrides) {
+	QStringList options;
+	for (const auto& [option, value] : overrides) {
+		if (value)
+			options << QStringLiteral("%1 %2").arg(QLatin1String(option)).arg(*value, 0, 'g', 12);
+	}
+	if (options.isEmpty())
+		return {};
+	const QString last = options.takeLast();
+	const QString listed = options.isEmpty() ? last : options.join(QStringLiteral(", ")) + QStringLiteral(" and ") + last;
+	return QStringLiteral("This session uses %1 from the command line instead of the values of the case, for every run and "
+						  "every case it opens.")
+		.arg(listed);
+}
+
 /// A field of a number of 0 or more, such as a time in seconds, that keeps every digit of a stored value. Its value
 /// changes when editing finishes, not for each key.
 inline CompactDoubleSpinBox* exactNumberEdit(const char* objectName, QWidget* parent) {
@@ -40,6 +79,37 @@ inline CompactDoubleSpinBox* exactNumberEdit(const char* objectName, QWidget* pa
 	edit->setDecimals(std::numeric_limits<double>::max_digits10);
 	edit->setKeyboardTracking(false);
 	return edit;
+}
+
+/// A field of a number from `minimum` to `maximum`, as exactNumberEdit(), with the step of its arrows and its tooltip.
+inline CompactDoubleSpinBox* rangedNumberEdit(
+	const char* objectName, double minimum, double maximum, double step, const QString& toolTip, QWidget* parent) {
+	CompactDoubleSpinBox* edit = exactNumberEdit(objectName, parent);
+	edit->setRange(minimum, maximum);
+	edit->setSingleStep(step);
+	edit->setToolTip(toolTip);
+	return edit;
+}
+
+/// A field of a whole number from `minimum` to `maximum`, with its tooltip. Its value changes when editing finishes, not for
+/// each key.
+inline QSpinBox* wholeNumberEdit(const char* objectName, int minimum, int maximum, const QString& toolTip, QWidget* parent) {
+	auto* edit = new QSpinBox(parent);
+	edit->setObjectName(objectName);
+	edit->setRange(minimum, maximum);
+	edit->setKeyboardTracking(false);
+	edit->setToolTip(toolTip);
+	return edit;
+}
+
+/// Calls `edited` in the context of `receiver` each time the value of a whole number field or a number field changes: when
+/// editing finishes, and for each step of its arrows.
+template <typename Function>
+void connectValueChanged(QAbstractSpinBox* field, QObject* receiver, Function edited) {
+	if (auto* whole = qobject_cast<QSpinBox*>(field))
+		QObject::connect(whole, QOverload<int>::of(&QSpinBox::valueChanged), receiver, [edited](int) { edited(); });
+	else if (auto* number = qobject_cast<QDoubleSpinBox*>(field))
+		QObject::connect(number, QOverload<double>::of(&QDoubleSpinBox::valueChanged), receiver, [edited](double) { edited(); });
 }
 
 /// The first error among the diagnostics, else the first diagnostic, else null.

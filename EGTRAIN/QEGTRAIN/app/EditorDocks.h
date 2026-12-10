@@ -6,24 +6,30 @@
 
 class CaseSettingsPanel;
 class CompositionPanel;
+class DwellModelPanel;
 class EntranceDelayPanel;
 class MeasurePanel;
 class IncidentPanel;
 class InfrastructurePanel;
 class PassengerDemandPanel;
 class PassengerPanel;
+class PassengerSettingsPanel;
 class QDockWidget;
 class QMainWindow;
 class QShortcut;
 class QString;
+class RouteChoicePanel;
 class RunSelection;
 class ScenarioPanel;
 class SceneDocument;
 class SceneEditorPanel;
 class SceneSession;
 class ServiceConnectionPanel;
+class ServiceConnectionSettingsPanel;
 class ServicePanel;
+class TimetableGenerationPanel;
 class TimetableStopsPanel;
+class TrafficManagementPanel;
 class TrainUnitPanel;
 class TrainUnitSourceLinker;
 class UserPrompts;
@@ -33,9 +39,10 @@ class OperationObservation;
 } // namespace telemetry
 
 /// The editor docks at the right of the main window, in one group of tabs: Case Settings, Infrastructure, Rolling Stock
-/// Units, Compositions, Services with the stops of the selected service, Scenarios with its Incidents and Entrance delays
-/// tabs, and Passengers, whose dock has a Passengers tab and a Demand tab. It builds the panels and their docks, which the window owns, and connects the panels to each
-/// other, to the scene document and, through the Host, to the window.
+/// Units, Compositions, Services with the stops of the selected service and a Rolling stock connections tab, Timetable
+/// Generation, Traffic Management, Scenarios with its Incidents, Entrance delays and Measures tabs, and Passengers, whose dock
+/// has the tabs General, Passengers, Demand, Dwell Time Model and Route Choice Model. It builds the panels and their docks,
+/// which the window owns, and connects the panels to each other, to the scene document and, through the Host, to the window.
 class EditorDocks {
 public:
 	/// What the editor docks ask of the window.
@@ -118,10 +125,20 @@ public:
 	ServicePanel* servicePanel() const { return m_servicePanel; }
 	/// The ordered stops of the selected service, inside the Services panel.
 	TimetableStopsPanel* timetableStopsPanel() const { return m_timetableStopsPanel; }
-	/// The Connections tab of the Services dock: the rolling stock connections between the services.
+	/// The Rolling stock connections tab of the Services dock: the rolling stock connections between the services.
 	ServiceConnectionPanel* serviceConnectionPanel() const { return m_serviceConnectionPanel; }
+	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
+	ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel() const { return m_serviceConnectionSettingsPanel; }
 	/// The Services dock.
 	QDockWidget* serviceDock() const { return m_serviceDock; }
+	/// The Timetable Generation panel: the buffer and recovery time of the case.
+	TimetableGenerationPanel* timetableGenerationPanel() const { return m_timetableGenerationPanel; }
+	/// The Timetable Generation dock.
+	QDockWidget* timetableGenerationDock() const { return m_timetableGenerationDock; }
+	/// The Traffic Management panel: the dwell time control of trains.
+	TrafficManagementPanel* trafficManagementPanel() const { return m_trafficManagementPanel; }
+	/// The Traffic Management dock.
+	QDockWidget* trafficManagementDock() const { return m_trafficManagementDock; }
 	/// The Scenario tab of the Scenarios dock: the scenario library.
 	ScenarioPanel* scenarioPanel() const { return m_scenarioPanel; }
 	/// The Incidents tab of the Scenarios dock: the incidents of the selected scenario.
@@ -135,10 +152,16 @@ public:
 	MeasurePanel* measurePanel() const { return m_measurePanel; }
 	/// The Scenarios dock.
 	QDockWidget* incidentDock() const { return m_incidentDock; }
+	/// The General tab of the Passengers dock: the passenger preference settings of the case.
+	PassengerSettingsPanel* passengerSettingsPanel() const { return m_passengerSettingsPanel; }
 	/// The Passengers panel: the passengers with their journeys and ordered legs.
 	PassengerPanel* passengerPanel() const { return m_passengerPanel; }
 	/// The Demand tab of the Passengers dock: the origin-destination demand slices of the case.
 	PassengerDemandPanel* demandPanel() const { return m_demandPanel; }
+	/// The Dwell Time Model tab of the Passengers dock.
+	DwellModelPanel* dwellModelPanel() const { return m_dwellModelPanel; }
+	/// The Route Choice Model tab of the Passengers dock.
+	RouteChoicePanel* routeChoicePanel() const { return m_routeChoicePanel; }
 	/// The Passengers dock.
 	QDockWidget* passengerDock() const { return m_passengerDock; }
 	/// The editor panels, in the order in which the window takes their pending edits.
@@ -162,6 +185,11 @@ private:
 	ServicePanel* m_servicePanel = nullptr;
 	TimetableStopsPanel* m_timetableStopsPanel = nullptr;
 	ServiceConnectionPanel* m_serviceConnectionPanel = nullptr;
+	ServiceConnectionSettingsPanel* m_serviceConnectionSettingsPanel = nullptr;
+	QDockWidget* m_timetableGenerationDock = nullptr;
+	TimetableGenerationPanel* m_timetableGenerationPanel = nullptr;
+	QDockWidget* m_trafficManagementDock = nullptr;
+	TrafficManagementPanel* m_trafficManagementPanel = nullptr;
 	QDockWidget* m_incidentDock = nullptr;
 	ScenarioPanel* m_scenarioPanel = nullptr;
 	IncidentPanel* m_incidentPanel = nullptr;
@@ -169,8 +197,11 @@ private:
 	EntranceDelayPanel* m_entranceDelayPanel = nullptr;
 	MeasurePanel* m_measurePanel = nullptr;
 	QDockWidget* m_passengerDock = nullptr;
+	PassengerSettingsPanel* m_passengerSettingsPanel = nullptr;
 	PassengerPanel* m_passengerPanel = nullptr;
 	PassengerDemandPanel* m_demandPanel = nullptr;
+	DwellModelPanel* m_dwellModelPanel = nullptr;
+	RouteChoicePanel* m_routeChoicePanel = nullptr;
 	std::vector<SceneEditorPanel*> m_panels;
 };
 

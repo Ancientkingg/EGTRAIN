@@ -103,6 +103,18 @@ public:
 	static TimetableStopsPanel* timetableStopsPanel(MainWindow& w) { return w.m_editorDocks.timetableStopsPanel(); }
 	/// The Services dock.
 	static QDockWidget* serviceDock(MainWindow& w) { return w.m_editorDocks.serviceDock(); }
+	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
+	static ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel(MainWindow& w) {
+		return w.m_editorDocks.serviceConnectionSettingsPanel();
+	}
+	/// The Timetable Generation panel.
+	static TimetableGenerationPanel* timetableGenerationPanel(MainWindow& w) { return w.m_editorDocks.timetableGenerationPanel(); }
+	/// The Timetable Generation dock.
+	static QDockWidget* timetableGenerationDock(MainWindow& w) { return w.m_editorDocks.timetableGenerationDock(); }
+	/// The Traffic Management panel.
+	static TrafficManagementPanel* trafficManagementPanel(MainWindow& w) { return w.m_editorDocks.trafficManagementPanel(); }
+	/// The Traffic Management dock.
+	static QDockWidget* trafficManagementDock(MainWindow& w) { return w.m_editorDocks.trafficManagementDock(); }
 	/// The Scenario tab of the Scenarios dock.
 	static ScenarioPanel* scenarioPanel(MainWindow& w) { return w.m_editorDocks.scenarioPanel(); }
 	/// The Incidents tab of the Scenarios dock.
@@ -117,6 +129,12 @@ public:
 	static QDockWidget* incidentDock(MainWindow& w) { return w.m_editorDocks.incidentDock(); }
 	/// The Passengers panel.
 	static PassengerPanel* passengerPanel(MainWindow& w) { return w.m_editorDocks.passengerPanel(); }
+	/// The General tab of the Passengers dock.
+	static PassengerSettingsPanel* passengerSettingsPanel(MainWindow& w) { return w.m_editorDocks.passengerSettingsPanel(); }
+	/// The Dwell Time Model tab of the Passengers dock.
+	static DwellModelPanel* dwellModelPanel(MainWindow& w) { return w.m_editorDocks.dwellModelPanel(); }
+	/// The Route Choice Model tab of the Passengers dock.
+	static RouteChoicePanel* routeChoicePanel(MainWindow& w) { return w.m_editorDocks.routeChoicePanel(); }
 	/// The Passengers dock.
 	static QDockWidget* passengerDock(MainWindow& w) { return w.m_editorDocks.passengerDock(); }
 
