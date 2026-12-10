@@ -7152,8 +7152,8 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 
 // The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
 // ends before the next zone does not wait for it, but needs room on the stretch where it ends, and a stretch is on a way out only
-// for a train whose run, or the run of the train that it continues as, leaves the next zone, also when it starts with its tail in
-// that zone.
+// for a train whose run, or the run of a train that it continues as through pending handovers, leaves the next zone, also when it
+// starts with its tail in that zone.
 void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	const auto restore = keepSingleTrackState();
 	std::vector<RollingStockHandover> handovers;
@@ -7164,7 +7164,7 @@ void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	// its way out of B.
 	setLockRoutes({{{"u.0", "a.1", "p.2", "b.3", "s.4", "c.5", "e.6"}, false},
 					  {{"e.6", "c.5", "s.4", "b.3", "p.2", "a.1", "w.1"}, true}},
-		4);
+		5);
 	defaultRun().infra.singleTrackLimits = {{"a.1", "a.1", "a.1", "a.1"}, {"b.3", "b.3", "b.3", "b.3"}, {"c.5", "c.5", "c.5", "c.5"}};
 	resetSingleTrackLocks(defaultRun());
 	QCOMPARE(singleTrackZone(defaultRun(), 1, 0).waitBefore[1], 1);
@@ -7231,10 +7231,37 @@ void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	handover.predecessorStops = {0};
 	defaultRun().handovers = {handover};
 	QVERIFY(!getsA());
-	// Without the handover train 1 does not leave B.
+	// Train 1 ends its run at the end of C instead and continues there as train 3, which ends its run at the end of B and
+	// continues there as train 4, which runs on out of B onto p.2.
+	predecessor.stationBlockSection[0] = 1;
+	QCOMPARE(predecessor.runEndRouteMetres(), 4000.0);
+	successor.Start_Node_X = 4.0;
+	successor.Stations.assign(1, Node());
+	successor.numStations = 1;
+	successor.stationBlockSection[0] = 3;
+	successor.stationArc[0] = 0;
+	successor.runEndStop = 0;
+	successor.continuesIn = 1;
+	QCOMPARE(successor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(4, 1, 8000.0, true);
+	Regional& onward = defaultRun().trains[4];
+	onward.CanEnter = false;
+	onward.formedIn = 1;
+	onward.Start_Node_X = 8.0;
+	RollingStockHandover second;
+	second.predecessors = {3};
+	second.successors = {4};
+	second.predecessorStops = {0};
+	defaultRun().handovers.push_back(second);
+	QVERIFY(!getsA());
+	// A handover that the chain reaches again ends the walk.
+	onward.continuesIn = 1;
+	QVERIFY(!getsA());
+	// Without the handovers train 1 does not leave B.
 	predecessor.continuesIn = -1;
 	defaultRun().handovers.clear();
 	placeLockTrain(3, 0, 0.0, false);
+	placeLockTrain(4, 0, 0.0, false);
 	QVERIFY(getsA());
 }
 

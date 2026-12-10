@@ -266,7 +266,8 @@ gives the head, less the train length) and before the place where its run ends
 length past a zone has its tail in the zone and runs out of it. A train that
 continues as another one in a pending rolling stock handover also runs out of
 the zones that the run of the other one leaves, because the other one takes no
-part in the lock before the handover. A train whose
+part in the lock before the handover, and so on through every pending handover
+that follows. A train whose
 route starts before its run, such as a service whose first stop lies in the
 middle of its route, does not run out of a zone that it starts after. A train
 whose run ends before the next zone, as it ends for its requests, does not wait
@@ -372,7 +373,8 @@ released again.
   blocks the room after a zone, but the first still needs room on the stretch
   where its run ends, and the second leaves the zone when it starts with its
   tail in it. A train whose run ends at the end of a zone, but that continues
-  there as a train that runs on, leaves the zone (`singleTrackRoomWithinRun`).
+  there as a train that runs on, also after a chain of two handovers, leaves the
+  zone (`singleTrackRoomWithinRun`).
   Two trains whose routes run beyond their runs cross at a loop while a third
   train stands in front of a later zone (characterization case
   `loop-cross-beyond-runs-level-0`).
