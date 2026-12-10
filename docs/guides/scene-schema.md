@@ -393,7 +393,8 @@ cases:
   direction that wait there for the next stretch. Otherwise the last of them
   would stand in the stretch and keep it held.
 - An active `track_closure` lies in the stretch, on its way out or so close
-  after it that the train cannot clear the stretch first.
+  after it that the train cannot clear the stretch first. A closure that starts
+  where the run of the train ends, or after that point, does not count.
 
 Of the trains of one direction on one track in front of a stretch only the
 first asks, so the trains of a direction get the stretch in the order in which

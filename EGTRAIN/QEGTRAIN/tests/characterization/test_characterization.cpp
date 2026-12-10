@@ -235,6 +235,8 @@ constexpr double kMergeDelaySeconds = 80.0;
 // The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
 constexpr double kDownhillGradient = 0.03;
 constexpr double kGradientBreakKm = 4.0;
+// The end in seconds of the track closure of the closure-past-run-end cases.
+constexpr double kClosurePastRunEndSeconds = 700.0;
 
 struct CaseSpec {
 	std::string name;
@@ -902,6 +904,16 @@ std::vector<CaseSpec> buildCaseTable() {
 	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
 	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
 	cases.push_back(runEndBefore);
+	// A measure at 30 s ends the run of F1 at B, where the track closure of 4-B0 and 5-B0 from 90 s to 700 s starts, so the closure
+	// lies past the end of its run; F2 runs on to C through it. In the first case a restriction from 2-B0 to 3-B0 ends at B, and a
+	// train that runs into the closure could not leave it: F1, which asks for it after 90 s, crosses it without waiting, while F2 is
+	// kept out until the closure ends. In the queue case the restriction is 2-B0 alone, and 3-B0 has room for one train before the
+	// closure: F1, which leaves the network at B, does not take it, so F2 enters behind F1 at 200 s and reaches B after the closure.
+	for (const bool queue : {false, true}) {
+		CaseSpec spec{std::string("closure-past-run-end-") + (queue ? "queue-" : "") + "level-0", "baseline", {"F1", "F2"}, 0, "", true};
+		spec.restriction = queue ? std::vector<std::string>{"2-B0", "2-B0", "2-B0", "2-B0"} : std::vector<std::string>{"2-B0", "3-B0", "2-B0", "3-B0"};
+		cases.push_back(spec);
+	}
 	// TA runs from A to B, where its train continues as TB back to A after a turnaround of 420 s (addTurnaround). TB leaves at its
 	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
 	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
@@ -1998,6 +2010,26 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				crossed = row.simulatedArrivalSeconds.value;
 		if (crossed < 0.0 || crossed >= 1300.0)
 			fail("R1 does not cross the restriction while F1 stands at B at the end of its run");
+	}
+	if (spec.name.find("closure-past-run-end-") == 0) {
+		const auto trackOf = [&tracks](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&name](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto ending = trackOf("F1-1");
+		const auto continuing = trackOf("F2-1");
+		double arrived = -1.0;
+		for (const TimetableResultRow& row : rows)
+			if (row.trainId == "F1-1" && row.stationId == "B" && row.simulatedArrivalSeconds.available)
+				arrived = row.simulatedArrivalSeconds.value;
+		if (arrived < 0.0 || arrived >= kClosurePastRunEndSeconds)
+			fail("F1 waits for the closure past the end of its run");
+		const bool queue = spec.name.find("-queue-") != std::string::npos;
+		if (ending != tracks.end() && continuing != tracks.end()) {
+			if (queue && continuing->first >= ending->last)
+				fail("F2 waits until F1 has left the network at B, as if F1 were queued before the closure");
+			if (!queue && continuing->first <= kClosurePastRunEndSeconds)
+				fail("F2 enters at t=" + std::to_string(continuing->first) + ", before the closure that it cannot pass has ended");
+		}
 	}
 	if (spec.stub && !waived) {
 		// Each route lies completely inside the stub, so opposing trains are never active together.
@@ -3309,6 +3341,17 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 420.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
+	if (spec.name.find("closure-past-run-end-") == 0) {
+		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 30.0, "B"});
+		SceneIncident closure;
+		closure.id = "close-mid";
+		closure.type = IncidentType::TrackClosure;
+		closure.sections = {"4-B0", "5-B0"};
+		closure.startSeconds = 90.0;
+		closure.endSeconds = kClosurePastRunEndSeconds;
+		closure.hasEndSeconds = true;
+		loaded.scene.scenarios[0].incidents.push_back(closure);
+	}
 	// The closure of track-closure-at-b and closure-at-b starts before F1 or Q1 brakes for B, where its first section starts.
 	if (spec.name.find("track-closure-") == 0 || spec.passengers == "closure-at-b") {
 		SceneIncident closure;
