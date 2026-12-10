@@ -435,11 +435,14 @@ void RunResultsDock::refreshSummary() {
 	}
 
 	QStringList measures;
-	if (completed.settings.transferConnections)
-		measures << QStringLiteral("Connections held: %1, made by %2 transferring %3")
-						.arg(completed.connectionsHeld)
+	if (completed.settings.transferConnections) {
+		QString held = QStringLiteral("Connections held: %1").arg(completed.connectionsHeld);
+		if (completed.settings.hasPassengers)
+			held += QStringLiteral(", made by %1 transferring %2")
 						.arg(completed.connectionHoldPassengers)
 						.arg(completed.connectionHoldPassengers == 1 ? QStringLiteral("passenger") : QStringLiteral("passengers"));
+		measures << held;
+	}
 	for (const std::string& line : completed.measureLines)
 		measures << QString::fromStdString(line);
 	m_measuresLabel->setText(measures.join('\n'));

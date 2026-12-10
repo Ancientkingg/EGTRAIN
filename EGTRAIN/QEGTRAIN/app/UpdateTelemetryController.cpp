@@ -208,6 +208,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.train.traction.overlap",
 		"scene.trains.none",
 		"scene.transfer.max_wait",
+		"scene.transfer.same_train",
 		"scene.transfer.standby",
 		"scene.transfer.station",
 		"scene.turnaround.invalid",

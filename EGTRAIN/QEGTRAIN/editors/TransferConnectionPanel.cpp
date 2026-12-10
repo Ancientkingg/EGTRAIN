@@ -186,7 +186,8 @@ void TransferConnectionPanel::refresh() {
 		restoreListSelection(m_listWidget, QString(), previousRow);
 		m_listWidget->setEnabled(canEdit());
 	}
-	m_addButton->setEnabled(canEdit() && !m_document->model().services.empty());
+	// A train cannot wait for itself, so a connection needs two services.
+	m_addButton->setEnabled(canEdit() && m_document->model().services.size() > 1);
 	updateDetail();
 }
 
@@ -235,28 +236,31 @@ void TransferConnectionPanel::updateDetail() {
 		field->setEnabled(enabled);
 	QString emptyState;
 	if (canEdit() && !connection)
-		emptyState = m_listWidget->count() == 0
+		emptyState = m_listWidget->count() > 0 ? QStringLiteral("Select a transfer connection or use Add.")
+			: m_addButton->isEnabled()
 			? QStringLiteral("No train waits for another. Use Add to let the train of a service wait for passengers who change from another.")
-			: QStringLiteral("Select a transfer connection or use Add.");
+			: QStringLiteral("No train waits for another. A transfer connection needs two services.");
 	DialogLayout::setHelp(m_emptyStateLabel, emptyState);
 }
 
 void TransferConnectionPanel::addConnection() {
-	if (!canEdit() || m_document->model().services.empty())
+	if (!canEdit() || m_document->model().services.size() < 2)
 		return;
 	const SceneModel& model = m_document->model();
 	SceneTransferConnection connection;
 	connection.id = sceneUniqueTransferConnectionId(model, "transfer");
-	const SceneService& from = model.services.front();
-	const SceneService& to = model.services.size() > 1 ? model.services[1] : from;
+	const SceneService& from = model.services[0];
+	const SceneService& to = model.services[1];
 	connection.fromServiceId = from.id;
 	connection.toServiceId = to.id;
-	// The first station that the waiting train leaves from and where the feeder calls, or else the first that it leaves from.
-	const auto feederCalls = [&from](const SceneStop& stop) {
-		return std::any_of(from.stops.begin(), from.stops.end(), [&stop](const SceneStop& call) { return call.stationId == stop.stationId; });
+	// The first station that the waiting train leaves from and where the feeder arrives, after its first stop, or else the first
+	// that the waiting train leaves from.
+	const auto feederArrives = [&from](const SceneStop& stop) {
+		return !from.stops.empty()
+			&& std::any_of(std::next(from.stops.begin()), from.stops.end(), [&stop](const SceneStop& call) { return call.stationId == stop.stationId; });
 	};
 	if (!to.stops.empty()) {
-		const auto shared = std::find_if(to.stops.begin(), std::prev(to.stops.end()), feederCalls);
+		const auto shared = std::find_if(to.stops.begin(), std::prev(to.stops.end()), feederArrives);
 		connection.stationId = shared != std::prev(to.stops.end()) ? shared->stationId : to.stops.front().stationId;
 	}
 	if (!m_document->edit(SceneDocument::Services, "Add transfer connection",

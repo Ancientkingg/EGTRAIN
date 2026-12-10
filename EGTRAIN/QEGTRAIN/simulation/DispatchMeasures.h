@@ -176,9 +176,10 @@ int transferConnectionMaxWait(const SimulationRun& run, int feeder, int connecti
 double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& train, int stop, int passenger);
 
 /// The connections that the holds of a run kept and the transferring passengers who made them: the measures whose effect was
-/// MeasureOutcome::Held, and the sum of their MeasureEffect::boardedPassengers.
+/// MeasureOutcome::Held, and the sum of their MeasureEffect::boardedPassengers. A train that is held again at the station where its
+/// last hold was, for the same or another transfer connection, counts as one connection held.
 struct ConnectionHoldCount {
-	int held = 0;		///< The connections held.
+	int held = 0;		///< The departures held, each counted once.
 	int passengers = 0; ///< The transferring passengers who boarded a held train.
 };
 

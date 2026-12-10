@@ -853,18 +853,19 @@ double occurrencePlannedTime(const SceneService& service, double seconds, int oc
 	return service.hasRepeat ? seconds + (occurrence - 1) * service.headwaySeconds : seconds;
 }
 
-// The first stop of service at the station, or null when it does not call there. With `leaving` only a stop before the last
-// one counts, a stop that the train leaves.
-const SceneStop* firstCallAt(const SceneService& service, const std::string& stationId, bool leaving) {
-	const std::size_t calls = leaving && !service.stops.empty() ? service.stops.size() - 1 : service.stops.size();
-	for (std::size_t stop = 0; stop < calls; ++stop)
+// The first stop of the service at the station that its train arrives at, any but its first stop, with `arriving`, or else that it
+// leaves, any but its last stop; null when there is none.
+const SceneStop* firstCallAt(const SceneService& service, const std::string& stationId, bool arriving) {
+	const std::size_t count = service.stops.size();
+	const std::size_t end = arriving || count == 0 ? count : count - 1;
+	for (std::size_t stop = arriving ? 1 : 0; stop < end; ++stop)
 		if (service.stops[stop].stationId == stationId)
 			return &service.stops[stop];
 	return nullptr;
 }
 
-/// Checks the transfer connections: their ids, services, station, max wait and occurrences, and warns when the feeder is not
-/// planned there before the connecting train leaves.
+/// Checks the transfer connections: their ids, services, station, max wait and occurrences, and warns when the feeder has no
+/// planned arrival there or is not planned there before the connecting train leaves.
 void validateTransferConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
 	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
 	DiagnosticBuilder& diagnostics) {
@@ -896,17 +897,24 @@ void validateTransferConnections(const SceneModel& scene, const std::unordered_m
 			if (service != nullptr && service->standby)
 				diagnostics.error("scene.transfer.standby", "A transfer connection cannot use standby service " + service->id, file,
 					type, connection.id, path + key, service->id);
+		if (connection.fromServiceId == connection.toServiceId && connection.occurrenceOffset == 0)
+			diagnostics.error("scene.transfer.same_train", "A train cannot wait for itself", file, type, connection.id,
+				path + ".from_service", connection.fromServiceId, "Choose another feeder service or an occurrence offset");
 		const SceneStop* feederCall = nullptr;
 		const SceneStop* connectingCall = nullptr;
 		if (!hasId(stationIds, connection.stationId)) {
 			diagnostics.unresolved(connection.stationId, entry, "station", "Transfer connection refers to unknown station", file, type,
 				connection.id, path + ".station");
 		} else {
-			feederCall = from == nullptr ? nullptr : firstCallAt(*from, connection.stationId, false);
-			connectingCall = to == nullptr ? nullptr : firstCallAt(*to, connection.stationId, true);
+			feederCall = from == nullptr ? nullptr : firstCallAt(*from, connection.stationId, true);
+			connectingCall = to == nullptr ? nullptr : firstCallAt(*to, connection.stationId, false);
 			if (from != nullptr && feederCall == nullptr)
-				diagnostics.error("scene.transfer.station", "Service " + from->id + " does not call at the station", file, type,
-					connection.id, path + ".station", connection.stationId, "Choose a station where " + from->id + " calls");
+				diagnostics.error("scene.transfer.station", "Service " + from->id + " does not arrive at the station", file, type,
+					connection.id, path + ".station", connection.stationId, "Choose a station where " + from->id + " calls after its first stop");
+			else if (feederCall != nullptr && !feederCall->hasPlannedArrival)
+				diagnostics.warning("scene.transfer.arrival",
+					"Service " + from->id + " has no planned arrival at the station, so no train waits for it before it arrives", file,
+					type, connection.id, path + ".station", connection.stationId, "Give the stop of " + from->id + " a planned arrival");
 			if (to != nullptr && connectingCall == nullptr)
 				diagnostics.error("scene.transfer.station", "Service " + to->id + " does not leave from the station", file, type,
 					connection.id, path + ".station", connection.stationId, "Choose a station that " + to->id + " leaves from");
@@ -928,10 +936,8 @@ void validateTransferConnections(const SceneModel& scene, const std::unordered_m
 				diagnostics.error("scene.occurrence.invalid", "The occurrence that it waits for is not an occurrence of the feeder service",
 					file, type, connection.id, itemPath, from->id + "-" + std::to_string(partner), "Choose another occurrence or offset");
 		}
-		if (feederCall == nullptr || connectingCall == nullptr || !connectingCall->hasPlannedDeparture
-			|| !(feederCall->hasPlannedArrival || feederCall->hasPlannedDeparture))
+		if (feederCall == nullptr || connectingCall == nullptr || !feederCall->hasPlannedArrival || !connectingCall->hasPlannedDeparture)
 			continue;
-		const double feederSeconds = feederCall->hasPlannedArrival ? feederCall->plannedArrivalSeconds : feederCall->plannedDepartureSeconds;
 		std::vector<int> waiting = connection.occurrences;
 		if (waiting.empty())
 			for (int occurrence = 1; occurrence <= countOf(to->id); ++occurrence)
@@ -940,7 +946,7 @@ void validateTransferConnections(const SceneModel& scene, const std::unordered_m
 			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
 			if (occurrence < 1 || partner < 1 || partner > countOf(from->id))
 				continue;
-			const double arrives = occurrencePlannedTime(*from, feederSeconds, static_cast<int>(partner));
+			const double arrives = occurrencePlannedTime(*from, feederCall->plannedArrivalSeconds, static_cast<int>(partner));
 			const double leaves = occurrencePlannedTime(*to, connectingCall->plannedDepartureSeconds, occurrence);
 			if (arrives < leaves)
 				continue;

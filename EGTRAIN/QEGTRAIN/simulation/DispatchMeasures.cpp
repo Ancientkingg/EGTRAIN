@@ -13,6 +13,7 @@
 #include <limits>
 #include <cmath>
 #include <cstdio>
+#include <unordered_map>
 
 namespace {
 std::string formatDwellSeconds(double value) {
@@ -321,21 +322,26 @@ double transferWalkSeconds(const SimulationRun& run, const Train& feeder, int fe
 // The time of day at which the passengers of the feeder of the connection are ready to board the train at its stop `stop`, after
 // the walk from the platform of the feeder. For a feeder that has stood at the station and whose passengers are not ready at step t,
 // from the step in which it came to a stand, and at least one step after it, as passengers who alight in that step may do so after
-// the train has boarded. Otherwise from its predicted arrival at its next call there, or below 0 when it is not predicted there.
+// the train has boarded. Otherwise from its predicted arrival at its next call there, unless it still stands at that call, or below 0
+// when it is not predicted there.
 double feederReadyTime(SimulationRun& run, const RunTransferConnection& connection, const Train& train, int stop, int t) {
 	const Train& feeder = run.trains[static_cast<std::size_t>(connection.feeder)];
 	const double start = run.settings.startingSimulationTime;
-	for (int call = stopCount(feeder) - 1; call >= 0; --call) {
-		if (feeder.StationStandStarts[call] < 0 || feeder.Stations[static_cast<std::size_t>(call)].stationName != connection.station)
-			continue;
-		const double ready = start + feeder.StationStandStarts[call] + std::max(1.0, transferWalkSeconds(run, feeder, call, train, stop));
-		if (ready > start + t)
-			return ready;
-		break;
-	}
+	// The last call at the station where the feeder has stood, and when its passengers are ready from it.
+	int stood = stopCount(feeder) - 1;
+	while (stood >= 0
+		&& (feeder.StationStandStarts[stood] < 0 || feeder.Stations[static_cast<std::size_t>(stood)].stationName != connection.station))
+		--stood;
+	const double stoodReady =
+		stood < 0 ? -1.0 : start + feeder.StationStandStarts[stood] + std::max(1.0, transferWalkSeconds(run, feeder, stood, train, stop));
+	if (stoodReady > start + t)
+		return stoodReady;
 	int call = -1;
 	const double arrival = run.passengerJourneys.predictedArrival(run, connection.feeder, connection.station, t + 1, &call);
-	return arrival < 0 || call < 0 ? -1.0 : arrival + transferWalkSeconds(run, feeder, call, train, stop);
+	if (arrival < 0 || call < 0)
+		return -1.0;
+	// A feeder that still stands at that call has brought its passengers, also when it came early and is predicted at its plan.
+	return call == stood ? stoodReady : arrival + transferWalkSeconds(run, feeder, call, train, stop);
 }
 
 // The time of day until which the connection needs to hold the train at its stop `stop` in step t: when the passengers of its feeder
@@ -541,10 +547,16 @@ double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& tra
 
 ConnectionHoldCount countConnectionHolds(const std::vector<AppliedMeasure>& applied) {
 	ConnectionHoldCount count;
+	// The station of the last hold of each train: a hold that follows one of the same train at the same station counts with it.
+	std::unordered_map<std::string, std::string> lastHeldAt;
 	for (const AppliedMeasure& record : applied)
 		for (const MeasureEffect& effect : record.effects)
 			if (effect.outcome == MeasureOutcome::Held) {
-				++count.held;
+				std::string& station = lastHeldAt[effect.trainDescription];
+				if (station != record.measure.fromStation) {
+					station = record.measure.fromStation;
+					++count.held;
+				}
 				count.passengers += effect.boardedPassengers;
 			}
 	return count;

@@ -910,7 +910,9 @@ stand there, the start of that stand plus the walk
 `passenger_walking_seconds_per_platform`, and at least one step, as passengers
 alight in the step after the train has boarded); for a feeder that has not, its
 predicted arrival (`PassengerJourneys::predictedArrival`, with its current delay
-and speed cap) plus the walk. A feeder that is not predicted at the station,
+and speed cap) plus the walk. A feeder that still stands at the call that the
+prediction gives has brought its passengers: as the prediction never makes a
+train early, an early feeder would otherwise count as arriving at its plan. A feeder that is not predicted at the station,
 because a measure or breakdown ended its run before it, it never entered or it
 has no planned arrival there, gives no time; one whose run ends at the station
 still sets passengers down there and counts. The train holds when that time is
@@ -940,8 +942,11 @@ report. While a train is held, its snapshot carries `GuiTrainState::holdText`
 (`connectionHoldText`), such as "Holding for Q1-1 (5 transferring passengers)",
 or "Holding for Q1-1" when it names none, for the status bar, the inspector and
 the canvas. Run Results lists each hold, its duration and its boarding count,
-after a line with the connections held and the passengers who made them
-(`countConnectionHolds`), shown for a run with transfer connections.
+after a line with the connections held (`countConnectionHolds`), shown for a
+run with transfer connections, and in a run with passengers with the passengers
+who made them. A connection held counts one departure: a train held again at the
+station of its last hold, for the same or another connection, adds a measure
+line but not a connection held.
 
 Older releases had `connection_holding`, which held a departing train for the
 feeder with the most transferring passengers, at least

@@ -732,8 +732,8 @@ Without transfer connections the writer leaves the key out. Each one has:
 - `from_service`: required id of the feeder service, whose train brings the
   passengers.
 - `to_service`: required id of the connecting service, whose train waits.
-- `station`: required id of the station where the feeder calls and the
-  connecting train leaves from.
+- `station`: required id of the station where the feeder arrives, at a stop
+  after its first one, and the connecting train leaves from.
 - `max_wait_seconds`: optional integer from 0 to 3600, the longest wait,
   counted from when the connecting train could first leave. Without it
   `simulation_settings.connection_hold_max_s` applies.
@@ -741,7 +741,8 @@ Without transfer connections the writer leaves the key out. Each one has:
   that wait. Without it every occurrence does.
 - `occurrence_offset`: optional integer, default 0. Occurrence n of `to_service`
   waits for occurrence n + `occurrence_offset` of `from_service`; an occurrence
-  without such a feeder does not wait.
+  without such a feeder does not wait. With the same service on both sides the
+  offset cannot be 0, as a train cannot wait for itself.
 
 ```json
 {
@@ -757,8 +758,10 @@ waits while the passengers of its feeder cannot board yet and could board before
 the wait ends. They can board after the feeder has come to a stand at the
 station and they have walked from its platform, which takes
 `passenger_walking_seconds_per_platform` for each platform number of
-difference. A feeder that has not arrived counts with its predicted arrival, as
-passengers plan with it, also in a run without passengers. A feeder that is not
+difference. A feeder that stands at the station has brought its passengers,
+also when it came early. A feeder that has not arrived counts with its
+predicted arrival, as passengers plan with it, also in a run without
+passengers. A feeder that is not
 predicted there, because it was cancelled or turned short before the station,
 its run ended before it, or it has no planned arrival there, is not waited for.
 Of several transfer connections of one departure the train waits for the one
@@ -772,10 +775,12 @@ run, named by the `id` of the transfer connection.
 | Code | Severity | Meaning |
 | --- | --- | --- |
 | `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
-| `scene.transfer.station` | error | `from_service` does not call at `station`, or `to_service` does not leave from it |
+| `scene.transfer.station` | error | `from_service` does not arrive at `station` (its first stop does not count), or `to_service` does not leave from it |
+| `scene.transfer.same_train` | error | `from_service` and `to_service` are the same service and `occurrence_offset` is 0 |
 | `scene.transfer.standby` | error | `from_service` or `to_service` is a standby service |
 | `scene.transfer.max_wait` | error | `max_wait_seconds` is outside 0 to 3600 |
 | `scene.occurrence.invalid` | error | an occurrence is not positive, not an occurrence of `to_service`, or its feeder is not an occurrence of `from_service` |
+| `scene.transfer.arrival` | warning | the stop of `from_service` at `station` has no planned arrival, so the connecting train cannot wait for it before it arrives |
 | `scene.transfer.order` | warning | a feeder is planned at the station when or after its connecting train is planned to leave, so that train always waits |
 | `scene.transfer.legacy_holding` | warning | `simulation_settings.connection_holding` is `true` and the case has no transfer connections |
 

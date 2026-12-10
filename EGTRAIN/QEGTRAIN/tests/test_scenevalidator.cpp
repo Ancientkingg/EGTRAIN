@@ -725,6 +725,17 @@ static const ConnectionFailure kTransferFailures[] = {
 			scene.transferConnections[0].stationId = "station-3";
 		},
 		"scene.transfer.station", "transfer_connections[0].station"},
+	{"feeder starts there",
+		[](SceneModel& scene) {
+			SceneService onward = scene.services[1];
+			onward.id = "service-3";
+			scene.services.push_back(onward);
+			scene.transferConnections[0].fromServiceId = "service-2";
+			scene.transferConnections[0].toServiceId = "service-3";
+		},
+		"scene.transfer.station", "transfer_connections[0].station"},
+	{"waits for itself", [](SceneModel& scene) { scene.transferConnections[0].fromServiceId = "service-2"; }, "scene.transfer.same_train",
+		"transfer_connections[0].from_service"},
 	{"connecting service ends there",
 		[](SceneModel& scene) {
 			scene.transferConnections[0].fromServiceId = "service-2";
@@ -781,6 +792,8 @@ private slots:
 	void transferConnectionErrors();
 	/// A feeder planned at the station at or after the departure of the connecting train is a warning.
 	void transferConnectionOrderWarning();
+	/// A feeder without a planned arrival at the station is waited for only once it arrives, which is a warning.
+	void transferConnectionArrivalWarning();
 	void runnableValidationNeedsTrains();
 	void acceptsValidServiceColour_data();
 	void acceptsValidServiceColour();
@@ -1362,6 +1375,17 @@ void TestSceneValidator::transferConnectionOrderWarning() {
 	const SceneDiagnostic* const warning = findCode(diagnostics, "scene.transfer.order");
 	QVERIFY(warning != nullptr && warning->severity == SceneSeverity::Warning);
 	QCOMPARE(warning->path, std::string("transfer_connections[0].station"));
+}
+
+void TestSceneValidator::transferConnectionArrivalWarning() {
+	SceneModel scene = transferScene();
+	QVERIFY(!hasCode(validateScene(scene), "scene.transfer.arrival"));
+	scene.services[0].stops[1].hasPlannedArrival = false;
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	const SceneDiagnostic* const warning = findCode(diagnostics, "scene.transfer.arrival");
+	QVERIFY(warning != nullptr && warning->severity == SceneSeverity::Warning);
+	QCOMPARE(warning->path, std::string("transfer_connections[0].station"));
+	QVERIFY(!hasCode(diagnostics, "scene.transfer.order"));
 }
 
 void TestSceneValidator::runnableValidationNeedsTrains() {

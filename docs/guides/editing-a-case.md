@@ -139,19 +139,22 @@ late train of another service, so that passengers can change. The tab **Transfer
 connections** of the dock **Services** starts with **Max transfer connection time
 (s)** (0 to 3600, 180 by default), the longest wait of a connection that has no
 wait of its own. Below it, the list shows each connection with what it does, such
-as `q1-q3: Q3 waits for Q1 at B, up to 180 s`. **Add** adds a connection from the
-first service to the second, at the first station where both call, and **Delete**
-removes the selected one. The fields of the selected connection are:
+as `q1-q3: Q3 waits for Q1 at B, up to 180 s`. **Add**, which needs two services,
+adds a connection from the first service to the second, at the first station
+where both call, and **Delete** removes the selected one. The fields of the selected connection are:
 
 - **Feeder service**: the service whose train brings the passengers who change.
 - **Connecting service**: the service whose train waits.
-- **At station**: where both services call and the connecting train waits.
+- **At station**: where the feeder arrives, after its first stop, and the
+  connecting train waits.
 - **Own max wait** and **Max wait (s)**: the longest wait of this connection.
   Unchecked, **Max transfer connection time (s)** applies.
 - **Occurrences**: the occurrences of the connecting service that wait, such as
   `1, 3`. Empty means every occurrence.
 - **Occurrence offset**: occurrence n of the connecting service waits for
-  occurrence n + offset of the feeder service.
+  occurrence n + offset of the feeder service. A service can wait for a later or
+  earlier train of its own, but not for itself, so with one service on both
+  sides the offset is not 0.
 
 A train of the connecting service that is due to leave the station waits while
 its feeder has not arrived there, or arrived less than the walk between their two

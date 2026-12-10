@@ -98,6 +98,8 @@ private slots:
 	void editsFieldsAsOneUndoableEditEach();
 	/// Add appends a connection at the station where both services call, and Delete removes it.
 	void addsAndDeletes();
+	/// With fewer than two services Add is off, so that no train waits for itself.
+	void addsOnlyWithTwoServices();
 	/// A service rename reaches the connection, and a service that it names cannot be deleted.
 	void followsServiceRenameAndRefusesDelete();
 	/// While a run uses the scene, nothing can be edited.
@@ -245,6 +247,22 @@ void TestTransferConnectionPanel::addsAndDeletes() {
 	QVERIFY(!f.panel.emptyStateLabel()->isHidden());
 	QVERIFY(f.panel.emptyStateLabel()->text().startsWith("No train waits for another."));
 	QVERIFY(f.panel.caseMaxWaitEdit()->isEnabled());
+}
+
+void TestTransferConnectionPanel::addsOnlyWithTwoServices() {
+	SceneModel scene = transferScene();
+	scene.services.pop_back();
+	scene.transferConnections.clear();
+	SceneDocument document;
+	TransferConnectionPanel panel;
+	panel.setDocument(&document);
+	document.replace(scene, false);
+	QVERIFY(!panel.addButton()->isEnabled());
+	panel.addConnection();
+	QVERIFY(document.model().transferConnections.empty());
+	QVERIFY(!document.isDirty());
+	QCOMPARE(panel.emptyStateLabel()->text(), "No train waits for another. A transfer connection needs two services.");
+	panel.hide();
 }
 
 void TestTransferConnectionPanel::followsServiceRenameAndRefusesDelete() {

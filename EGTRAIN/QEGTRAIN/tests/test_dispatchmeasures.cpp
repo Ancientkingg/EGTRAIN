@@ -597,10 +597,14 @@ void TestDispatchMeasures::holdIgnoresAFeederThatDoesNotCome_data() {
 	QTest::newRow("ends its run before the station") << "ends before" << false;
 	QTest::newRow("cancelled before it entered") << "not entered" << false;
 	QTest::newRow("no planned arrival there") << "no arrival" << false;
+	QTest::newRow("stands there since its early arrival") << "stands early" << false;
+	QTest::newRow("came to a stand there in this step") << "stands now" << true;
 }
 
 // A feeder that is due at B at 190 holds s-1, also when its run ends at B, where its passengers alight. A feeder whose run ends
-// before B, that does not enter or that has no planned arrival at B is not predicted there and holds nothing.
+// before B, that does not enter or that has no planned arrival at B is not predicted there and holds nothing. A feeder that
+// arrived early, at 100, and stands at B until its planned departure at 200 has brought its passengers, although it is predicted
+// there at its planned arrival; one that came to a stand in this step holds s-1 for the step in which they alight.
 void TestDispatchMeasures::holdIgnoresAFeederThatDoesNotCome() {
 	QFETCH(QString, feeder);
 	QFETCH(bool, held);
@@ -616,8 +620,15 @@ void TestDispatchMeasures::holdIgnoresAFeederThatDoesNotCome() {
 	else if (feeder == "not entered") {
 		train.CanEnter = false;
 		train.OutOfSimulation = true;
-	} else if (feeder == "no arrival")
+	} else if (feeder == "no arrival") {
 		train.ScheduledArrivals[1] = -1;
+	} else if (feeder.startsWith("stands")) {
+		train.StoppedForServiceStop = true;
+		train.CurrentServiceStop = "B";
+		train.Stations[1].StepStopped = 41;
+		train.ScheduledDepartures[1] = 200;
+		train.StationArrivals[1] = train.StationStandStarts[1] = feeder == "stands early" ? 100 : 140;
+	}
 	holdConnections(run, 140);
 	QCOMPARE(run.appliedMeasures.size(), held ? std::size_t{1} : std::size_t{0});
 }
@@ -669,7 +680,7 @@ void TestDispatchMeasures::holdEndsWhenThePassengersHaveBoarded() {
 	QCOMPARE(measureEffectText(run.appliedMeasures[0].effects[0]), std::string("waited at B for 30 s, 1 boarded"));
 }
 
-// The results list a hold with its feeder, and count the connections held and the passengers who made them.
+// The results list a hold with its feeder, and count the departures held and the passengers who made them.
 void TestDispatchMeasures::holdIsListedWithItsFeederAndCounted() {
 	SimulationRun run = twoTrains();
 	standAtB(run);
@@ -680,9 +691,12 @@ void TestDispatchMeasures::holdIsListedWithItsFeederAndCounted() {
 	QCOMPARE(appliedMeasureText(applied, 8 * 3600),
 		std::string("08:02:21 hold-1 (automatic): s-1 holds the connection from s-2 (2 transferring passengers): waited at B for 84 s, 2 boarded"));
 	AppliedMeasure cancelled = applyMeasure(run, cancel("m", "C", 2), 150);
-	const ConnectionHoldCount count = countConnectionHolds({applied, cancelled, applied});
+	// A hold of s-1 at B again, after a measure on another train, counts with the first; one at C counts on its own.
+	AppliedMeasure elsewhere = applied;
+	elsewhere.measure.fromStation = "C";
+	const ConnectionHoldCount count = countConnectionHolds({applied, cancelled, applied, elsewhere});
 	QCOMPARE(count.held, 2);
-	QCOMPARE(count.passengers, 4);
+	QCOMPARE(count.passengers, 6);
 }
 
 // A measure that ends the run of the feeder before the station ends the hold: it no longer comes there.
