@@ -3,11 +3,12 @@
 This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
-agreed with the supervisor. Phase 1, the variants in the case, phase 2, the
-switch in a scenario with the default transition, phase 3, the explicit
-transition rules, phase 4, the announcement time, and phase 5, the transient
-analysis, are implemented. Paths are relative to
-`EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
+agreed with the supervisor. All six phases are implemented: the variants in
+the case, the switch in a scenario with the default transition, the explicit
+transition rules, the announcement time, the transient analysis and a Paimpol
+closure case, whose run is recorded in the [Paimpol example](#paimpol-example).
+Paths are relative to `EGTRAIN/QEGTRAIN/` and line numbers are those of main at
+`2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
 [Scene model](scene-model.md).
@@ -120,7 +121,9 @@ rules make A work:
 3. A variant service ends its run at its last stop (the builder sets
    `runEndStop`). A disruption service usually turns short of the end of an
    existing route, and authoring a route for every turn would be infrastructure
-   work in every case.
+   work in every case. A track closure past the last stop does not hold such a
+   train at a single-track zone; the first Paimpol run found that it did, which
+   #1635 fixed ([Paimpol example](#paimpol-example)).
 4. A passenger leg in `passengers.json` may not name a variant service: in runs
    without the switch the builder would drop the journey with a warning
    (`OperationsBuilder.cpp:1521`). Live passengers use variant trains through
@@ -274,10 +277,10 @@ The proposed keys, all optional:
 ```json
 {
   "services": [
-    {"id": "W-PG", "timetable": "closure-pontrieux-lancerf", "route": "route5", "composition": "Draisy", "stops": []}
+    {"id": "W-PG", "timetable": "closure-pontrieaux-lancerf", "route": "route13", "composition": "Draisy", "stops": []}
   ],
   "timetables": [
-    {"id": "closure-pontrieux-lancerf", "name": "Closure Pontrieux to Lancerf", "replaces": ["R-GP", "R-PG"]}
+    {"id": "closure-pontrieaux-lancerf", "name": "Closure Pontrieaux to Lancerf", "replaces": ["R-GP", "R-PG"]}
   ]
 }
 ```
@@ -287,7 +290,7 @@ The proposed keys, all optional:
   "timetable_switches": [
     {
       "id": "switch-closure",
-      "timetable": "closure-pontrieux-lancerf",
+      "timetable": "closure-pontrieaux-lancerf",
       "start_seconds": 4200,
       "end_seconds": 14400,
       "announce_seconds": 3000,
@@ -430,86 +433,185 @@ details.
    starts at R of the previous one. Variant trains reuse "Not run
    in baseline" instead of a new "added" change, and the journey record keeps
    the delay instead of the planned and simulated arrival.
-6. A Paimpol closure case as a test fixture or demo, if the supervisor wants one.
+6. A Paimpol closure case. Done (#1625): the committed case
+   `Scenes/Paimpol_closure` and `test_paimpolclosure`, which runs it and checks
+   the figures of the [Paimpol example](#paimpol-example).
 
-## Paimpol example, on paper
+## Paimpol example
 
-Nothing here was run. The committed Paimpol case runs 2.5 hours with four
-trains per direction at irregular times, so the example assumes a copy with
-base time 07:00:00, a run to 13:00 and an hourly regular timetable, with running
-times taken from the existing all-stops services: Guingamp to Pontrieaux about
-29 minutes, Pontrieaux to Lancerf about 15, Lancerf to Paimpol about 7 to 9. The
-line is single track with loops at Guingamp, Tregonneau_Squiffiec, Pontrieaux,
-Lancerf and Paimpol, and the case has no running time supplement.
+The committed case `Scenes/Paimpol_closure` runs this example. Its scenario
+`regular` is the delay baseline, and its scenario `closure` closes the line and
+switches the timetable. `test_paimpolclosure` runs both. It checks the trains
+that the switch suspends and cuts short, the trains that the transitions and
+connections form, that the regular trains and the shuttles arrive at most 90 s
+late, S, E, the range of T_in, that R is not found, and relations between the
+passenger figures. It prints S, T_in, E and R, the figures of the phase table
+below and the passenger totals of both runs. The times of single trains and the
+passengers left behind come from the output files of headless runs of the two
+scenarios (`Events.csv`, `RollingStockHandovers.txt`, `StationStops.txt`).
+Figures marked *modified copy* come from such a run of a copy of the case with
+the change that the text names. The section was first written on paper; where
+the run showed otherwise, the paper statement is corrected and marked
+**Corrected**.
 
-**Regular timetable.** R-GP leaves Guingamp at hh:03, crosses R-PG at Pontrieaux
-(hh:32 to hh:34), calls at Lancerf at hh:49 and reaches Paimpol at about hh:57.
-R-PG leaves Paimpol at hh:05, calls at Lancerf at hh:14, crosses at Pontrieaux
-and reaches Guingamp at about hh:02, a minute before the next R-GP leaves.
+**The case.** A copy of Paimpol with base time 07:00:00, a run to 13:00 and an
+hourly timetable of six trains each way: R-GP leaves Guingamp at hh:03 and R-PG
+leaves Paimpol at hh:05, with the planned times of Guin-Paim-ALL-STOPS-1 and
+Paim-Guin-ALL-STOPS-2. They cross at Pontrieaux (hh:32 to hh:34). The
+infrastructure, the stations, the rolling stock (one Draisy unit of 46 m with
+600 places) and signalling level 0 are those of Paimpol. The demand is the
+origin-destination matrix of Paimpol, 4674 journeys, spread evenly over 07:00
+to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
 
-**Disruption.** A `track_closure` closes the track between Pontrieaux and
-Lancerf, with the halts Frynaudour and Traou_Nez, from 08:10 to 11:00. The switch
-has the same window and an announcement at 07:50; these are the numbers of the
-JSON example above. At 08:10 the closed section is clear: R-GP 07:03 left it at
-07:49 and R-PG 08:05 would enter it only at 08:16.
+- **Corrected: running times.** The planned times are about 85 s too short for
+  R-PG between Pontrieaux and Guingamp, and R-GP loses about 30 s between
+  Guingamp and Tregonneau_Squiffiec. With the minimum dwells of the old
+  services, which equal the planned dwells, nothing absorbed this (*modified
+  copy*): R-PG 07:05 reached Guingamp at 08:02:18, R-GP 08:03 waited for it on
+  the single track and left 83 s late, and the delay grew by about 30 s an hour,
+  to 196 s for R-GP 12:03. The case therefore sets the minimum dwell at
+  Tregonneau_Squiffiec to 30 s, so that the planned stops of 120 and 150 s there
+  hold recovery time. R-PG then reaches Guingamp at hh:01:29, R-GP 08:03 and
+  later leave 24 to 34 s late, and no arrival of the regular run is more than
+  63 s late.
+- **Corrected: platforms.** A train formed by a turn stands on the other side
+  of the stop from the train that formed it, so the footprint check of a
+  connection passes only where one section reaches 46 m past the stop on both
+  sides. At Pontrieaux only platform 2 has that room (section 1-B1); platform 1
+  lies 26 m from the end of 72-B0. R-GP and the west shuttle therefore use
+  platform 2 there and R-PG platform 1. At Lancerf neither platform has the
+  room: platform 1 lies 40 m from the end of 103-B0 and platform 2 20 m from the
+  switch. The east shuttle turns on platform 1, and its route to Paimpol starts
+  at 104-B0, so the 6 m of the unit that stand on 103-B0 are not on its route
+  and the check passes; with 103-B0 in the route it warns. R-PG uses platform 1
+  at Lancerf and Paimpol to match. R-GP runs on route4 (platform 2 everywhere)
+  and R-PG on route7 (platform 1 everywhere).
+- **Routes of the shuttles.** W-PG runs on route13 (Pontrieaux platform 2,
+  Tregonneau_Squiffiec platform 2, Guingamp platform 1) and E-PL on route7,
+  routes of Paimpol that run on past the closure. Two routes are added, each a
+  part of route0:
+  - route16, from 104-B0 at Lancerf platform 1 to Paimpol platform 1, for E-LP,
+    because of the footprint check above. With E-LP on route0 the check warns at
+    E-PL-to-E-LP.
+  - route15, from Guingamp platform 1 through Tregonneau_Squiffiec platform 1 to
+    Pontrieaux platform 2, for W-GP. With W-GP on route0 as well (*modified
+    copy*), W-GP 08:45 waits at Tregonneau_Squiffiec from 08:59 until W-PG
+    08:42, on route13, has ended its run at Guingamp at 09:11, and reaches
+    Pontrieaux 709 s late; W-GP 09:45 does the same. This happens with or
+    without the track closure, and only when one route starts before the first
+    stop of its train (route13, from Paimpol, for W-PG) and the other runs on
+    past the last stop of its train (route0 for W-GP) (#1637).
 
-**Disruption timetable.** Two shuttles, each ending at its last stop:
+  **Corrected:** the first run of the case also held shuttles on whole routes
+  until the closure ended, because the check of the single-track zones looked
+  for closed sections up to the end of the route, not up to the stop where the
+  run ends. With the shuttles on whole routes (*modified copy*), W-GP 08:45
+  reached Pontrieaux at 11:29 and E-PL 08:45 reached Lancerf at 11:06. #1635
+  fixed that.
 
-- West, two units crossing at Tregonneau_Squiffiec at about hh:57: W-PG leaves
-  Pontrieaux at 08:42, 09:42 and 10:42 and reaches Guingamp about 28 minutes
+**Disruption.** `track-closure` closes the sections 75-B0 to 102-B0, between
+the switches east of Pontrieaux and west of Lancerf, with the halts Frynaudour
+and Traou_Nez, from 08:10 to 11:00. `switch-closure` switches to
+`closure-pontrieaux-lancerf` for the same window and announces it at 07:50;
+these are the numbers of the JSON example above. At 08:10 the closed section is
+clear: R-GP 07:03 left Lancerf at 07:50 and R-PG 08:05 reaches Lancerf at
+08:11.
+
+**Disruption timetable.** Two shuttles, each ending at its last stop, and no
+bus between Pontrieaux and Lancerf:
+
+- West, two units crossing at Tregonneau_Squiffiec at hh:57 to hh:59: W-PG
+  leaves Pontrieaux at 08:42, 09:42 and 10:42 and reaches Guingamp 28 minutes
   later; W-GP leaves Guingamp at 08:45 and 09:45 and reaches Pontrieaux
   29 minutes later.
 - East, one unit: E-LP leaves Lancerf at 08:25, 09:25 and 10:25 for Paimpol;
   E-PL leaves Paimpol at 08:45 and 09:45 for Lancerf.
-- No bus between Pontrieaux and Lancerf.
 
 **Which trains run.** R-GP 09:03 and 10:03 and R-PG 09:05 and 10:05 are
 suspended and cancelled at 07:50, so passengers who planned on them plan again
-from then. The ten shuttle trips run. R-GP 11:03 and R-PG 11:05 run as planned.
+from then. The ten shuttle trips run, none more than 55 s late. R-GP 11:03 and
+R-PG 11:05 run.
 
-**Rolling stock at the closure.**
+**Rolling stock.**
 
-- R-GP 08:03 is between Gourland and Tregonneau_Squiffiec at 08:10. Its path
-  crosses the closure, so by default it ends at Pontrieaux at about 08:32; its
-  passengers for Frynaudour to Paimpol alight there. A transition rule lets it
-  continue as W-PG 08:42, 10 minutes later, above the 7-minute default
-  turnaround.
-- R-PG 08:05 is between Paimpol and Lancerf. It ends at Lancerf at 08:14 and, by
-  a transition rule, continues as E-LP 08:25. That unit is the east shuttle until
-  E-LP 10:25 reaches Paimpol at about 10:33 and forms R-PG 11:05 through a #1549
-  connection.
-- R-PG 07:05 reached Guingamp at 08:02, before the switch; a connection makes it
-  W-GP 08:45. The west units alternate through connections between the shuttles
-  at Guingamp and Pontrieaux; W-PG 09:42 forms R-GP 11:03, and W-PG 10:42 forms
-  R-GP 12:03.
-- Without these connections the simulation still runs, but shuttle trains
-  appear at their first stop and leave at their last; no unit is accounted for.
-  Two prototype checks apply: the train standing in the Pontrieaux and Lancerf
-  loops must be on the platform from which the opposite route starts
-  (`scene.native.connection.platform`), and its footprint must match (#1549).
+- R-GP 08:03 left Guingamp 29 s late and was between Gourland and
+  Tregonneau_Squiffiec at 08:10. Its path crosses the closure, and its
+  transition rule ends it at Pontrieaux, which it reached at 08:32:21. Its unit
+  became W-PG 08:42 at 08:34:22, after its stop there.
+- R-PG 08:05 ended at Lancerf at 08:11:21 and continued as E-LP 08:25. That unit
+  is the east shuttle until E-LP 10:25 reaches Paimpol at 10:31 and forms R-PG
+  11:05 through a #1549 connection.
+- R-PG 07:05 reached Guingamp at 08:01:29, before the switch; a connection makes
+  it W-GP 08:45. The west units alternate through connections at Guingamp and
+  Pontrieaux: W-PG 08:42 forms W-GP 09:45, W-GP 08:45 forms W-PG 09:42 and
+  W-GP 09:45 forms W-PG 10:42.
+- **Corrected:** the paper let W-PG 09:42 form R-GP 11:03 and W-PG 10:42 form
+  R-GP 12:03. A service has one route, so its trains start on one platform. R-PG
+  reaches Guingamp shortly before R-GP leaves, so R-GP leaves from platform 2,
+  while W-PG ends on platform 1, where W-GP starts. W-PG 09:42 and 10:42
+  therefore leave the network at Guingamp, as every R-PG does, and R-GP 11:03
+  and 12:03 enter as regular trains.
+- Both transitions and the six connections pass the platform, footprint and
+  short-turn checks. Validation warns once (`scene.connection.entry_time`):
+  R-PG 11:05, which a connection forms, ignores the entry time of R-PG. The
+  other R-PG trains need it to take passengers at Paimpol.
 
-**What the transient figures would show.**
+**Figures of the run.** S is 08:10:00 (4200 s), T_in 08:34:22 (5662 s) and E
+11:00:00 (14400 s). There is no R: the timetable did not recover before the run
+ended at 13:00, so recovery lasts to the end and After is empty. Per phase,
+with delays of arrivals against their plan and passenger figures by planned
+departure:
 
-- Before (to 08:10): regular trains on time.
-- Transition in (08:10 to about 08:32): two trains cut short, so T_in minus S is
-  about 22 minutes. Passengers on board for stations past the closure alight
-  with no onward route.
-- Disruption (to 11:00): the shuttles are on time against their own plan, so
-  train punctuality alone looks perfect. The loss shows in the passenger
-  figures: journeys across the closure and to Frynaudour or Traou_Nez find no
-  route and wait or give up, with large delays against the original plan.
-- Recovery (from 11:00): W-PG 10:42 still holds the single track towards
-  Guingamp, so R-GP 11:03 waits there until about 11:10 and leaves about
-  7 minutes late. R-PG 11:05 then waits for it at the Pontrieaux crossing and
-  reaches Guingamp late, so R-GP 12:03 waits for it in turn. With a minute of
-  slack at Guingamp and no running time supplement, the delay is passed from
-  crossing to crossing every hour, and the figures would most likely report
-  that the timetable did not recover before 13:00. Without the 10:42 shuttle
-  R-GP 11:03 leaves on time and R equals E. This is the kind of design choice
-  the analysis is meant to show.
+| Phase | Planned time | Trains (run) | Arrivals | Mean / largest delay | At most 3 min late | Additional delay | Journeys | Completed | Replanned | Mean journey delay | Passenger-hours lost |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Before | 07:00 to 08:10 | 4 (4): 2 cut short | 19 | -8 / 49 s | 100 % | 0 s | 1134 | 1088 | 583 | 5010 s | 1515.5 |
+| Transition in | 08:10 to 08:34:22 | 3 (3): 2 cut short, 1 formed | 6 | -14 / 53 s | 100 % | -3 s | 378 | 369 | 23 | 577 s | 59.4 |
+| Disruption | 08:34:22 to 11:00 | 15 (9): 4 suspended, 2 cut short, 9 formed | 27 | 5 / 55 s | 100 % | - | 2267 | 2034 | 605 | 1141 s | 646.3 |
+| Recovery | 11:00 to 13:00 | 6 (5): 1 suspended, 2 formed | 34 | 523 / 892 s | 17 % | 561 s | 895 | 696 | 232 | 1353 s | 269.8 |
+
+A train counts in every phase in which it has a planned call, so the two trains
+cut short count in all three of the first phases. Over the whole run, 4187 of
+the 4674 journeys completed, 487 were still under way at 13:00 and 1443 were
+planned again, with a mean delay of 2133 s and 2491.0 passenger-hours lost. In
+the regular run 4632 completed and 42 were under way, with a mean delay of 7 s
+and 21.6 passenger-hours lost. No journey ended without a route in either run.
+The passenger figures depend on the routing of the passengers and change with
+it.
+
+**What the figures show.**
+
+- Before (to 08:10): regular trains on time, largest delay 49 s.
+  **Corrected:** the paper expected the passenger loss in the disruption. By
+  planned departure, 1515.5 of the 2491.0 passenger-hours fall before S: the
+  journeys planned before 08:10 include those on R-GP 08:03 and R-PG 08:05 past
+  the closure, whose passengers alight at Pontrieaux or Lancerf and wait for the
+  trains after 11:00 (open question 5).
+- Transition in (08:10 to 08:34:22): two trains cut short. **Corrected:** T_in
+  minus S is 24 minutes 22 seconds, not about 22, since T_in is when R-GP 08:03
+  hands its unit to W-PG 08:42, two minutes after it reached Pontrieaux.
+- Disruption (to 11:00): as expected, the shuttles run on time, so train
+  punctuality alone looks perfect, and the loss shows in the passenger figures.
+  **Corrected:** no journey gives up with no route. The passengers wait for the
+  trains after 11:00, and 487 journeys are still under way when the run ends.
+- Recovery (from 11:00): as expected, the timetable does not recover before
+  13:00. W-PG 10:42 reaches Guingamp at 11:10:33, and R-GP 11:03 leaves at
+  11:13:33, 633 s late. **Corrected:** the paper expected about 7 minutes, with
+  R-GP leaving when W-PG arrives. R-PG 11:05 waits for it at Pontrieaux and
+  reaches Guingamp 703 s late, so R-GP 12:03 leaves 688 s late. R-GP 11:03 and
+  R-PG 11:05 also fill up and leave passengers behind at seven stations, 923
+  refused boardings in all. The arrivals of recovery are 523 s late on average
+  and 561 s later than in the regular run.
+- **Corrected:** without the 10:42 shuttle R does not equal E. In a *modified
+  copy* with two W-PG trips, R-GP 11:03 leaves 41 s late, but it is the first
+  train through Frynaudour and Traou_Nez since 08:10. It takes on 183 and 101
+  passengers there, its stops grow by 131 and 68 s, and it reaches Lancerf 268 s
+  later than in the regular run. R-PG 11:05 is full at the two halts and leaves
+  295 passengers behind there. R is then 12:57:55, the last regular arrival of
+  the run (R-PG 12:05 at Gourland); the arrivals of recovery are 90 s late on
+  average and 79 % of them within 3 minutes.
 - Against the baseline: the trains from 11:03 on show the additional delay of
-  recovery, the suspended trains compare as not available and the shuttles are
-  listed as added.
+  recovery, the suspended trains compare as "Suspended" and the shuttles as "Not
+  run in baseline".
 
 ## Open questions for the supervisor
 
@@ -525,7 +627,8 @@ from then. The ten shuttle trips run. R-GP 11:03 and R-PG 11:05 run as planned.
 4. **Recovery.** Is "every later regular arrival within 3 minutes of the
    baseline" the right definition, and is 3 minutes the right threshold?
 5. **Phase assignment.** Group calls and journeys by planned time, as proposed,
-   or by simulated time?
+   or by simulated time? By planned departure, most passenger-hours lost in the
+   Paimpol run fall before S ([Paimpol example](#paimpol-example)).
 6. **Switching by hand.** Do dispatcher experiments need a switch during a run,
    or are switches defined in the scenario enough?
 7. **Scope of a variant.** Does one variant per closure, replacing a listed set

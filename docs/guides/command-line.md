@@ -57,7 +57,7 @@ Each number selects the case folder of that name in `EGTRAIN/QEGTRAIN/Scenes`.
 | 4 | `Milano_Brescia` |
 | 5 | `Assignment_Gvc_Gdg_Ut` |
 
-The case folder `Amsterdam_Hilversum_Student` has no `-n` number. Start it with `--scene`, for example `--scene Scenes/Amsterdam_Hilversum_Student` from `EGTRAIN/QEGTRAIN`. The [student case guide](amsterdam-hilversum-student-case.md) describes the exercise.
+The case folders `Amsterdam_Hilversum_Student` and `Paimpol_closure` have no `-n` number. Start them with `--scene`, for example `--scene Scenes/Amsterdam_Hilversum_Student` from `EGTRAIN/QEGTRAIN`. The [student case guide](amsterdam-hilversum-student-case.md) describes the exercise of the first. A run without a window runs the default scenario of a case, which for `Paimpol_closure` is Regular; [Run the Paimpol closure case](scenarios.md#run-the-paimpol-closure-case) runs its closure in the window.
 
 ## Startup of the window
 

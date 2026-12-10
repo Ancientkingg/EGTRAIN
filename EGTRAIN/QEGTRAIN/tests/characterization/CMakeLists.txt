@@ -480,7 +480,7 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 # release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
 math(EXPR vc_run_timeout "25 * ${vc_timeout_scale}")
 math(EXPR vc_scene_timeout "120 * ${vc_timeout_scale}")
-foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol)
+foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol Paimpol_closure)
 	string(TOLOWER ${scene} scene_name)
 	add_test(NAME characterization_virtual_coupling_${scene_name}
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py

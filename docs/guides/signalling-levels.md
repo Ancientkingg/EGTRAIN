@@ -909,8 +909,9 @@ section only to resolve signal failures. See the
 | `Milano_Brescia` | one network-wide area, 0 to 79 km, level 0 | `0 ATB fixed block` |
 | `Paimpol` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 | `Amsterdam_Hilversum_Student` | one network-wide area, 0 to 64 km, level 0 | `0 ATB fixed block` |
+| `Paimpol_closure` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 
-The case descriptions of `Paimpol`, `Milano_Brescia` and
+The case descriptions of `Paimpol`, `Paimpol_closure`, `Milano_Brescia` and
 `Copenhagen` call their area a placeholder.
 
 `Netherlands` and `Assignment_Gvc_Gdg_Ut` use level 0 (`0 ATB fixed block`) by

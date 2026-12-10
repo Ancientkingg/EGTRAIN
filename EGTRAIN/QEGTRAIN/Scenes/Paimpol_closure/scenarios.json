@@ -1,0 +1,85 @@
+{
+    "default_scenario_id": "regular",
+    "scenarios": [
+        {
+            "description": "The hourly timetable without incidents, the delay baseline of the closure.",
+            "entrance_delays": [],
+            "id": "regular",
+            "incidents": [],
+            "name": "Regular"
+        },
+        {
+            "description": "The track between Pontrieaux and Lancerf is closed from 08:10 to 11:00, announced at 07:50. Shuttles run between Guingamp and Pontrieaux and between Lancerf and Paimpol.",
+            "entrance_delays": [],
+            "id": "closure",
+            "incidents": [
+                {
+                    "end_seconds": 14400.0,
+                    "id": "track-closure",
+                    "sections": [
+                        "75-B0",
+                        "76-B0",
+                        "77-B0",
+                        "78-B0",
+                        "79-B0",
+                        "80-B0",
+                        "81-B0",
+                        "82-B0",
+                        "83-B0",
+                        "84-B0",
+                        "85-B0",
+                        "86-B0",
+                        "87-B0",
+                        "88-B0",
+                        "89-B0",
+                        "90-B0",
+                        "91-B0",
+                        "92-B0",
+                        "93-B0",
+                        "94-B0",
+                        "95-B0",
+                        "96-B0",
+                        "97-B0",
+                        "98-B0",
+                        "99-B0",
+                        "100-B0",
+                        "101-B0",
+                        "102-B0"
+                    ],
+                    "start_seconds": 4200.0,
+                    "type": "track_closure"
+                }
+            ],
+            "name": "Closure Pontrieaux to Lancerf",
+            "timetable_switches": [
+                {
+                    "announce_seconds": 3000.0,
+                    "end_seconds": 14400.0,
+                    "id": "switch-closure",
+                    "start_seconds": 4200.0,
+                    "timetable": "closure-pontrieaux-lancerf",
+                    "transitions": [
+                        {
+                            "continue_as": {
+                                "occurrence": 1,
+                                "service": "W-PG"
+                            },
+                            "end_at_station": "Pontrieaux",
+                            "occurrence": 2,
+                            "service": "R-GP"
+                        },
+                        {
+                            "continue_as": {
+                                "occurrence": 1,
+                                "service": "E-LP"
+                            },
+                            "end_at_station": "Lancerf",
+                            "occurrence": 2,
+                            "service": "R-PG"
+                        }
+                    ]
+                }
+            ]
+        }
+    ]
+}

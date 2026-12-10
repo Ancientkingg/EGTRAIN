@@ -1,6 +1,6 @@
 # Bundled cases
 
-The application packages contain six bundled cases, and the release pages of the [EGTRAIN website](https://egtrain.samuelbruin.com/) offer each as an `.egscene` file. This page lists them with their size.
+The application packages contain seven bundled cases, and the release pages of the [EGTRAIN website](https://egtrain.samuelbruin.com/) offer them as `.egscene` files. This page lists them with their size.
 
 | Case | Release file | Tracks | Stations | Services | Note |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -10,6 +10,7 @@ The application packages contain six bundled cases, and the release pages of the
 | Milano_Brescia | `Milano_Brescia.egscene` | 38 | 29 | 62 | Milan to Brescia, Italy. The gradients are stored as rise per length; the dataset readme gives them in per mille. |
 | Assignment Gvc-Gdg-Ut | `Assignment_Gvc_Gdg_Ut.egscene` | 2 | 3 | 4 | Synthetic two-track fixture. Sources and terms in [Data of the bundled cases](case-data.md). |
 | Amsterdam_Hilversum_Student | `Amsterdam_Hilversum_Student.egscene` | 268 | 41 | 1 | Fictional teaching timetable on the Netherlands network, added after release v1.0.2. See the [student case guide](amsterdam-hilversum-student-case.md). |
+| Paimpol_closure | `Paimpol_closure.egscene` | 6 | 10 | 6 | Added after release v1.3.1. The Paimpol line with an hourly train each way from 07:00 to 13:00. The one hour of Paimpol demand is spread over 07:00 to 12:00. Its scenario `Closure Pontrieaux to Lancerf` closes the track between the two stations from 08:10 to 11:00 and switches to a timetable of shuttles on both sides. See [Run the Paimpol closure case](scenarios.md#run-the-paimpol-closure-case). |
 
 The counts are the numbers of entries in `infrastructure.json` (tracks), `stations.json` (stations) and `services.json` (services), so they can differ from the number of trains in a result window. The case folders are in the folder `Scenes` inside the application packages.
 
