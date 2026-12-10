@@ -4005,7 +4005,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			|| scenarioTabs->tabText(3) != "Measures" || scenarioTabs->tabText(4) != "Timetable switches"
 			|| scenarioTabs->widget(0) != scenarioPanel(w) || scenarioTabs->widget(1) != incidentPanel(w)
 			|| scenarioTabs->widget(2) != entranceDelayPanel(w) || scenarioTabs->widget(3) != measurePanel(w)
-			|| scenarioTabs->widget(4) != timetableSwitchPanel(w))
+			|| !scenarioTabs->widget(4)->isAncestorOf(timetableSwitchPanel(w)))
 			facetFailure(facetOk, "incident", "the dock lacks the Scenario, Incidents, Entrance delays, Measures and Timetable switches tabs");
 		else if (scenarioHeader->parentWidget() != scenarioTabs->parentWidget()
 			|| scenarioHeader->text() != scenarioPanel(w)->headerText()
@@ -5231,6 +5231,12 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						 scenarioPanel(w)->importButton(), scenarioPanel(w)->exportButton()}) {
 					if (!inViewport(button))
 						facetFailure(ok, "presentation", "a scenario button is outside the dock viewport at 1280 by 698 pixels");
+				}
+				// The tab Timetable switches, the highest, scrolls on its own and does not set the height of the other tabs, so the
+				// fields of the scenario fit the dock.
+				for (const QLineEdit* field : {scenarioPanel(w)->idEdit(), scenarioPanel(w)->nameEdit(), scenarioPanel(w)->descriptionEdit()}) {
+					if (!inViewport(field))
+						facetFailure(ok, "presentation", "a field of the scenario is outside the dock viewport at 1280 by 698 pixels");
 				}
 				incidentTabs->setCurrentWidget(incidentPanel(w));
 				QApplication::processEvents();

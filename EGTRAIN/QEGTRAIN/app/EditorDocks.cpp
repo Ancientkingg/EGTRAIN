@@ -402,8 +402,15 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_measurePanel = new MeasurePanel(scenarioEditorTabs);
 	scenarioEditorTabs->addTab(m_measurePanel, "Measures");
 
-	m_timetableSwitchPanel = new TimetableSwitchPanel(scenarioEditorTabs);
-	scenarioEditorTabs->addTab(m_timetableSwitchPanel, "Timetable switches");
+	// A tab widget is as high as its highest tab, and the switches with their transitions need more height than the other tabs.
+	// Their tab scrolls on its own, so that the dock keeps the height of the other tabs.
+	auto* timetableSwitchScroll = new EditorLayout::VerticalScrollArea(scenarioEditorTabs);
+	timetableSwitchScroll->setObjectName("timetableSwitchScroll");
+	// Tab reaches the fields inside, and the area scrolls to show them.
+	timetableSwitchScroll->setFocusPolicy(Qt::NoFocus);
+	m_timetableSwitchPanel = new TimetableSwitchPanel(timetableSwitchScroll);
+	timetableSwitchScroll->setWidget(m_timetableSwitchPanel);
+	scenarioEditorTabs->addTab(timetableSwitchScroll, "Timetable switches");
 	scenarioEditorTabs->setMinimumSize(0, 0);
 	incidentLayout->addWidget(scenarioEditorTabs, 1);
 
