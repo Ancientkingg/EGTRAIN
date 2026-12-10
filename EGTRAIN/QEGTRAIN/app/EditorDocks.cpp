@@ -386,6 +386,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	// passenger; no second tree model or transient copy is needed.
 	m_passengerDock = new QDockWidget("Passengers", m_window);
 	m_passengerDock->setObjectName("passengerDock");
+	m_passengerDock->setProperty("manualSection", QStringLiteral("passengers-editor"));
 	m_passengerSettingsPanel = new PassengerSettingsPanel(m_passengerDock);
 	m_passengerPanel = new PassengerPanel(m_passengerDock);
 	// The origin-destination demand and the passenger models belong to the case, not to a passenger, so they are panels
@@ -428,7 +429,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 		QObject::connect(
 			dock, &QDockWidget::topLevelChanged, m_window, [dock](bool floating) { fitFloatingDock(dock, floating); });
 	}
-	// A run disables the widget of a dock, which is its scroll area only after the loop above, so these two wait for it.
+	// A run disables the widget of a dock, which is its scroll area only after the loop above, so these four docks wait for it.
 	m_host.refreshInfrastructurePanel(false);
 	m_timetableGenerationDock->widget()->setEnabled(false);
 	m_trafficManagementDock->widget()->setEnabled(false);

@@ -24,7 +24,7 @@ Every row below keeps the identifier that the editor proposes (`track`, `node`, 
 ## 1. Create the case
 
 1. Choose **File > New Case...** (Ctrl+N). The docks **Case Settings** and **Infrastructure** open as tabs on the right, with **Infrastructure** in front. If you have unsaved changes, EGTRAIN asks first.
-2. Click the tab **Case Settings** and replace **Name** (`Untitled case`) with `Minimal line` and press Enter. Leave **Base time** at `08:00:00`, **Duration (s)** at 3600, **Buffer (s)** at 0 and **Recovery (%)** at 0.
+2. Click the tab **Case Settings** and replace **Name** (`Untitled case`) with `Minimal line` and press Enter. Leave **Base time** at `08:00:00` and **Duration (s)** at 3600.
 
 A new case holds one scenario, `baseline`, and nothing else. **Run** stays disabled while validation reports errors for the railway data that is still missing, such as "Add a track to run this case". The status bar counts them after "Cannot run:", and the title bar shows the mark for unsaved changes.
 

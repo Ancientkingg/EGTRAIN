@@ -29,7 +29,7 @@ These buttons are under the table of their kind. Each works on the selected row 
 
 ## Services
 
-The dock **Services** has two tabs, **Services** and **Connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, splits into or joins, with the station and the minimum time, such as `Continues as IC101 at B (420 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
+The dock **Services** has two tabs, **Services** and **Rolling stock connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Rolling stock connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, decouples into or couples with, with the station and the minimum time, such as `Continues as IC101 at B (420 s)` or `Decouples into SB, SC at B (180 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
 
 In Services, Category offers Intercity, Regional, High speed/international,
 Freight, Metro/urban, Suburban and No category. Unknown imported values remain
@@ -72,9 +72,16 @@ stops.
 ## Rolling stock connections
 
 A rolling stock connection says that the train of one service continues as
-another service at a station, after a turnaround. The tab **Connections** of the
-dock **Services** lists the connections of the case, each with what it does, such
-as `turn: IC100 continues as IC101 at B, 420 s`. **Add** adds a connection from
+another service at a station, after a turnaround. The tab **Rolling stock
+connections** of the dock **Services** starts with the group **General rolling
+stock connection settings**, the least times of the case that apply to every
+connection without a time of its own: **Minimum turnaround time (s)** for a
+turnaround, **Minimum coupling time (s)** for a join and **Minimum decoupling time
+(s)** for a split, 420, 300 and 180 s by default, each from 0 to 86400
+(`default_turnaround_seconds`, `default_join_seconds` and `default_split_seconds`).
+Below it the tab lists the connections of the case, each with what it does, such
+as `turn: IC100 continues as IC101 at B, 420 s` or, for a split,
+`split-2: IC100 decouples into IC102 at B, 180 s (part 2)`. **Add** adds a connection from
 the first service to the second at the last stop of the first, and **Delete**
 removes the selected one. The fields of the selected connection are:
 
@@ -83,9 +90,9 @@ removes the selected one. The fields of the selected connection are:
 - **At station**: where the train turns, the last stop of the arriving service and
   the first stop of the other one.
 - **Own minimum time** and **Minimum time (s)**: the least time from the arrival
-  of the train to its departure as the next service. Unchecked, the case setting
-  **Minimum turnaround (s)** applies, or **Minimum split (s)** or **Minimum join
-  (s)** for a split or a join (420, 180 and 300 s by default).
+  of the train to its departure as the next service. Unchecked, **Minimum
+  turnaround time (s)** of the general settings applies, or **Minimum decoupling
+  time (s)** or **Minimum coupling time (s)** for a split or a join.
 - **Part**: the position of the service in a split or a join, counted from 1 at
   the front: in a split, from the front of the arriving train; in a join, from
   the front of the leaving train. **None** for a plain turnaround.
@@ -150,6 +157,42 @@ changing the case base time does not shift stored offsets. Entry stays elapsed
 seconds. Invalid chronology blocks Run; incomplete departures and insufficient
 dwell windows are warnings. These checks do not guarantee physical feasibility.
 
+## Timetable Generation
+
+The dock **Timetable Generation**, under the heading **Automatic
+capacity-effective timetable generation**, holds the two settings of the case that
+shape the blocking times and the station headways that a run writes ([capacity
+analysis](capacity-analysis.md)). **Buffer time (s)** is added to the release time
+of every blocking time (`buffer_time_seconds`, rounded to a whole second), and
+**Recovery time (%)** is a running time supplement, in percent of the running time,
+on every block section of the blocking times (`recovery_time_percent`). Both take 0
+or more and show 0 for a case that does not set them. Each change takes effect at
+the next run and is one step of **Edit > Undo**. When the program was started with
+`-b` or `-c`, a line above the fields says that the session uses those values
+instead ([command line](command-line.md)). The fields are off while a run uses the
+case.
+
+## Traffic Management
+
+The dock **Traffic Management**, under the heading **Real-time traffic
+management**, holds the settings of the case that act on the trains during a run.
+Each change takes effect at the next run and is one step of **Edit > Undo**, and
+the fields are off while a run uses the case.
+
+The group **Dwell time control**, with the check box **Shorten or extend dwells to keep
+headways even**, shortens the dwell of a train that arrives more than **Late
+threshold (s)** late, down to **Minimum dwell (s)** or its planned dwell, never
+below the minimum dwell of the station, and holds a
+train that would leave less than **Target headway fraction** of its planned headway
+after the train ahead of it, for at most **Maximum hold (s)** after the model dwell.
+Passengers who cannot board in a shortened dwell are left behind and plan again.
+With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
+added (s)** and a line with the totals, and `StationStops.txt` has the columns
+`DwellWon` and `DwellAdded`. The rules are in the
+[scene schema](scene-schema.md#simulation-settings), and [the dwell
+model](dwell-model.md#dwell-control-and-the-platform-capacity-limit) says how
+dwell control works with the dwell of the passengers.
+
 ## Records, scenarios and passengers
 
 Keep IDs unique and keep service links consistent; [Links between records](scene-schema.md#links-between-records) lists the links.
@@ -163,78 +206,8 @@ Rescheduling, and GUI files have their own active/inert/output classifications;
 see the [migration matrix](v1-scene-migration-matrix.md) instead of inferring
 behavior from a filename.
 
-The dock **Passengers** has two tabs, **Passengers** and **Demand**. On the tab
-**Passengers**, **Name** under **Passenger ID** gives the passenger a name that a
-run shows with its ID. Left empty, it reads Generated: the run makes up a name
-from the ID and the random seed. A name may not hold a tab or a line break, and
-the passengers of demand slices always get generated names. The four window fields of a journey, **Departure start**,
-**Departure end**, **Arrival start** and **Arrival end**, show and accept a time of day. Type
-`07:38:00`, or `+1d 00:00:30` for a time on the next day. `passengers.json` still
-stores seconds from midnight, and a fraction of a second that it holds shows as
-written. Text that is not a time restores the field and shows an error. A journey
-without legs is live: when the passenger appears on the platform, the run plans
-the earliest route on the timetable of the moment, with at most the number of
-transfers of **Passenger transfers** in **Case Settings**. It plans again when the
-passenger misses a train or finds it full, and when the train the passenger waits
-for, or rides, runs late or slowed and another route arrives clearly earlier
-(rule 5). A journey with legs follows them until one cannot be taken or rule 5
-finds an earlier route, and is then planned in the same way. A passenger for whom
-no train reaches the destination waits for one for up to **Passenger wait with no
-train (s)**, plans again whenever the network changes, and then leaves with the
-outcome `no_route` ([run output](run-output.md)). Case Validation reports nothing
-for a journey without legs.
-
-The dock **Case Settings** holds the passenger settings below. Each takes effect
-at the next run, and each change is one step of **Edit > Undo**. The key of each
-setting in `scene.json` is in the
-[scene schema](scene-schema.md#simulation-settings).
-
-**Passenger transfers** is the most transfers of a live journey. When the
-passenger plans again on the way, the trains already ridden count, and a passenger
-who has used them all may still take one more train. It takes 0 to 10 and shows 2
-for a case that does not set it; in `scene.json` it is `passenger_max_transfers`
-under `simulation_settings`.
-
-**Passenger walking (s per platform)** is the walking time at a transfer: the seconds
-for each platform number of difference between the platform of the arriving train and
-the platform of the next one, so that platform 1 to 2 takes 30 s and 1 to 3 takes 60 s
-at the default. It takes 0 to 600 and shows 30 for a case that does not set it. There
-is no walk on the same platform, or when one of the platform numbers is unknown. In
-`scene.json` it is `passenger_walking_seconds_per_platform` under
-`simulation_settings`. The plans use it to see whether a passenger reaches the next
-train in time, and the run counts the walk as walking time.
-
-**Passenger late threshold (s)** is the delay up to which passengers plan on the
-planned times of a train. It takes 0 to 3600 and shows 300 for a case that does not
-set it (`passenger_late_threshold_seconds`).
-
-**Passenger wait with no train (s)** is how long a passenger with no train to its
-destination waits before it leaves the network. It takes 0 to 86400 and shows 3600
-for a case that does not set it; 0 lets the passenger leave at once
-(`passenger_no_route_wait_seconds`).
-
-**Demand arrivals** chooses whether the passengers of a demand slice appear evenly
-spread over the period of their slice (**Even**, the default) or at independent
-random times (**Random**), drawn with the random seed of the run
-(`passenger_demand_arrivals`).
-
-**Platform capacity limit**, with the check box **Keep passengers off a full
-platform**, keeps a passenger who enters a station whose platform is at its
-capacity at the station entrance until there is room. Passengers who arrive by
-train are never held. The held time counts as waiting time, and the run writes it
-in the column `Held` of `PassengerJourneys.txt`
-(`passenger_platform_capacity_limit`).
-
-**Passenger history** decides whether a run records what each passenger does:
-entering, each plan and why it was made, waiting, refusals, missed trains,
-boarding, changing trains and arriving. The run writes it to
-`PassengerStatus/PassengerEvents.txt` ([run output](run-output.md)), and the
-details of a passenger in the network view and the dock **Passenger Monitor** use
-it, also in a replay. It shows **On** for a case that does not set it; **Off**
-saves memory in runs with very many passengers (`passenger_history`).
-
-**Connection holding**, with the check box **Hold a train for transferring
-passengers**, lets a train that is due to leave wait for a late train that brings
+The dock **Case Settings** has **Connection holding**, with the check box **Hold a train for transferring
+passengers**, which lets a train that is due to leave wait for a late train that brings
 passengers who change to it. **Longest connection hold (s)** (0 to 3600, 180 by
 default) is the longest wait, and **Fewest transferring passengers** (1 to 100000,
 5 by default) is the fewest passengers for whom a train waits. Both fields are
@@ -244,21 +217,90 @@ for, with the number of transferring passengers, such as `Holding for Q1-1 (5
 transferring passengers)`, in the inspector and in the follow status at the right
 of the status bar.
 
-The group **Dwell control**, with the check box **Shorten or extend dwells to keep
-headways even**, shortens the dwell of a train that arrives more than **Late
-threshold (s)** late, down to **Minimum dwell (s)** or its planned dwell, never
-below the minimum dwell of the station, and holds a
-train that would leave less than **Target headway fraction** of its planned headway
-after the train ahead of it, for at most **Maximum hold (s)** after the model dwell.
-Passengers who cannot board in a shortened dwell are left behind and plan again.
-With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
-added (s)** and a line with the totals, and `StationStops.txt` has the columns
-`DwellWon` and `DwellAdded`. The rules are in the
-[scene schema](scene-schema.md#simulation-settings).
+### Passengers dock
 
-The group **Route choice** has **In-vehicle weight**, **Waiting weight** and
-**Walking weight** (0 to 10, 1 by default), **Transfer penalty (s)** (0 to 3600, 0 by
-default) and **Crowding weight** (1 to 10, 1 by default). With every field at its
+The dock **Passengers** has five tabs: **General**, **Passengers**, **Demand**,
+**Dwell Time Model** and **Route Choice Model**. **General**, **Dwell Time Model**
+and **Route Choice Model** hold the passenger settings of the case, described
+below. Each setting takes effect at the next run, and each change is one step of
+**Edit > Undo**. The key of each setting in `scene.json` is in the
+[scene schema](scene-schema.md#simulation-settings). While a run uses the case,
+the contents of the dock are off.
+
+On the tab **Passengers**, **Name** under **Passenger ID** gives the passenger a name that a
+run shows with its ID. Left empty, it reads Generated: the run makes up a name
+from the ID and the random seed. A name may not hold a tab or a line break, and
+the passengers of demand slices always get generated names. The four window fields of a journey, **Departure start**,
+**Departure end**, **Arrival start** and **Arrival end**, show and accept a time of day. Type
+`07:38:00`, or `+1d 00:00:30` for a time on the next day. `passengers.json` still
+stores seconds from midnight, and a fraction of a second that it holds shows as
+written. Text that is not a time restores the field and shows an error. A journey
+without legs is live: when the passenger appears on the platform, the run plans
+the earliest route on the timetable of the moment, with at most the number of
+transfers of **Max number of transfers** on the tab **Route Choice Model**. It plans again when the
+passenger misses a train or finds it full, and when the train the passenger waits
+for, or rides, runs late or slowed and another route arrives clearly earlier
+(rule 5). A journey with legs follows them until one cannot be taken or rule 5
+finds an earlier route, and is then planned in the same way. A passenger for whom
+no train reaches the destination waits for one for up to **Max waiting time with
+no journey option (s)**, plans again whenever the network changes, and then leaves with the
+outcome `no_route` ([run output](run-output.md)). Case Validation reports nothing
+for a journey without legs.
+
+The tab **General** has the group **General passenger settings**, with the
+subsection **Passenger preference settings**.
+
+**Walking time across platforms (s per platform)** is the walking time at a transfer: the seconds
+for each platform number of difference between the platform of the arriving train and
+the platform of the next one, so that platform 1 to 2 takes 30 s and 1 to 3 takes 60 s
+at the default. It takes 0 to 600 and shows 30 for a case that does not set it. There
+is no walk on the same platform, or when one of the platform numbers is unknown. In
+`scene.json` it is `passenger_walking_seconds_per_platform` under
+`simulation_settings`. The plans use it to see whether a passenger reaches the next
+train in time, and the run counts the walk as walking time.
+
+**Max waiting time for a late service (s)** is the delay up to which passengers
+plan on the planned times of a train (rules 4 and 5 below). It takes 0 to 3600 and shows 300 for a case that does not
+set it (`passenger_late_threshold_seconds`).
+
+**Max waiting time with no journey option (s)** is how long a passenger with no
+train to its destination waits before it leaves the network. It takes 0 to 86400 and shows 3600
+for a case that does not set it; 0 lets the passenger leave at once
+(`passenger_no_route_wait_seconds`).
+
+**Arrival times at origin platform** chooses whether the passengers of a demand
+slice arrive at their origin platform evenly spread over the period of their slice
+(**Deterministic**, the default) or at independent random times (**Random**),
+drawn with the random seed of the run (`passenger_demand_arrivals`, `even` or
+`random`).
+
+**Join the waiting queue even on a full platform** is **Yes** for a case that does
+not set it: passengers join the queue on their platform even when it is full.
+**No** keeps a passenger who enters a station whose platform is at its capacity at
+the station entrance until there is room. Passengers who arrive by train are never
+held. The held time counts as waiting time, and the run writes it in the column
+`Held` of `PassengerJourneys.txt` (`passenger_platform_capacity_limit`, `true` for
+**No**).
+
+**Visualize real-time journey details** decides whether a run records what each passenger does:
+entering, each plan and why it was made, waiting, refusals, missed trains,
+boarding, changing trains and arriving. The run writes it to
+`PassengerStatus/PassengerEvents.txt` ([run output](run-output.md)), and the
+details of a passenger in the network view and the dock **Passenger Monitor** use
+it, also in a replay. It shows **Yes** for a case that does not set it; **No**
+saves memory in runs with very many passengers (`passenger_history`, `off` for
+**No**).
+
+The tab **Route Choice Model** has the group **Route choice model**. Its first
+field, **Max number of transfers**, is the most transfers of a live journey. When
+the passenger plans again on the way, the trains already ridden count, and a
+passenger who has used them all may still take one more train. It takes 0 to 10
+and shows 2 for a case that does not set it (`passenger_max_transfers`). Below it
+are **In-vehicle time weight**, **Waiting time weight** and **Walking time weight**
+(0 to 10, 1 by default), **Transfer penalty (s per transfer)** (0 to 3600, 0 by
+default) and **On-board crowding weight** (1 to 10, 1 by default). A train is
+crowded when its passengers on board are above **Max allowed onboard occupancy
+rate (for passenger comfort)** of the tab **Dwell Time Model**. With every field at its
 default, the plans follow rules 1 and 2 below. Otherwise a plan takes the least
 generalised cost: each second on board, waiting and walking counts with its weight,
 each train after the first adds the transfer penalty, and a second on board of a
@@ -277,9 +319,10 @@ Five rules decide the plan of a passenger:
    start of a journey with legs, or a transfer), for the trains that stand there then.
    Other trains are not looked at, and neither is the train that the passenger has just
    left.
-3. The walking time between platforms is the setting above.
-4. The plans use the planned times of a train while it is at most **Passenger late
-   threshold (s)** late. A train that is later is planned on its planned times plus its
+3. The walking time between platforms is **Walking time across platforms (s per
+   platform)** of the tab **General**.
+4. The plans use the planned times of a train while it is at most **Max waiting
+   time for a late service (s)** late. A train that is later is planned on its planned times plus its
    current delay: a train 10 minutes late at A that was due at B at 10:00 is planned at
    B at 10:10. A train that has not reached its next stop is at least as late as the
    time since it was due there, so a train that is held between two stations gets
@@ -287,8 +330,8 @@ Five rules decide the plan of a passenger:
    restriction is planned on predicted times, and the time lost carries over to the
    later stops. A train that stands at the platform can be boarded there whatever its
    delay.
-5. A passenger who waits for, or rides, a train that is more than **Passenger late
-   threshold (s)** late, or that runs under a speed cap, plans again when the train
+5. A passenger who waits for, or rides, a train that is more than **Max waiting
+   time for a late service (s)** late, or that runs under a speed cap, plans again when the train
    becomes late or slowed, and then each time its predicted delay at a later stop moves
    to another whole minute. The passenger takes the new route only when it reaches the
    destination more than 60 s before the train, on the predicted times, and otherwise
@@ -296,17 +339,15 @@ Five rules decide the plan of a passenger:
    new route starts, when its first train has room there. The journey counts as
    planned again, and its delay stays measured against its first plan.
 
-The group **Dwell model** holds the coefficients of the passenger-dependent
-dwell, each labelled by what it adds: **Fixed time of a stop (s)**, **Extra time
-on a crowded platform (s)**, **Time per boarding passenger (s)**, **Extra per
-boarding passenger, crowded platform (s)**, **Extra per boarding passenger,
-crowded car (s)**, **Time per alighting passenger (s)**, **Alighting speed-up per
-passenger at a door** and **Extra per alighting passenger, crowded train (s)**
-(beta0 to beta7, each 0 to 1,000,000; the tooltip names the beta). Below them,
-**Platform crowded above (share of capacity)** and **Train crowded above (share
-of capacity)** (0 to 1) and **Car crowded above (boarding passengers)** (0 or
-more) decide when the crowding terms apply. A case that sets none of them shows
-the defaults. Changing a field writes it to `scene.json`, also when you set it
+The tab **Dwell Time Model** has the group **Dwell time model**, with the
+parameters of the passenger-dependent dwell: the eight coefficients, each labelled
+by what it adds with its beta in brackets, from **Min dwell time to open and close
+doors** (β0) to **Extra time per alighting passenger, crowded train** (β7)
+(each 0 to 1,000,000), and the three thresholds **Platform crowded above (share of
+capacity)**, **Max allowed onboard occupancy rate (for passenger comfort)** (both 0
+to 1) and **Threshold no. boarding passengers per car triggering a crowded car
+boarding** (0 or more), which decide when the crowding terms apply. A case that
+sets none of them shows the defaults. Changing a field writes it to `scene.json`, also when you set it
 back to the default, and **Restore defaults** gives every field its default again
 and removes the keys from the case. [The dwell model](dwell-model.md) explains
 the formula, the defaults and a worked example.
