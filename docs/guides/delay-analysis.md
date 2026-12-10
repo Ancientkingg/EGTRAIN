@@ -159,7 +159,7 @@ When an occurrence has no arrival at its final call in the scenario run, its add
 
 ### Transition
 
-The tab shows only for a run with a [timetable switch](scenarios.md#timetable-switches). It splits the run into five phases of planned time for each switch from S to E, and shows the delays and passengers of each phase. The line at the top gives the times of each switch, one line for each, such as "Switch closure-switch to closure from 400 s to 1000 s. Transition in ends at 520 s. Recovery ends at 1100 s."
+The tab shows only for a run with a [timetable switch](scenarios.md#timetable-switches). It splits the run into five phases of planned time for each switch from S to E, and shows the delays and passengers of each phase. The line at the top gives the times of each switch, one line for each, such as "Switch closure-switch to closure from 400 s to 1000 s. Transition in ends at 520 s. Recovery ends at 1100 s." [Run the Paimpol closure case](scenarios.md#run-the-paimpol-closure-case) shows the tab for a closure of a whole line.
 
 - Before: from the start of the run to S.
 - Transition in: from S to T in, when the last train that the switch ended at its start ended its run; S when it ended none.

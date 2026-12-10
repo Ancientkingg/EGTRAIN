@@ -247,7 +247,7 @@ window shows the phases of each switch and the delays over time
 Two switches of one scenario may follow each other but not overlap, and the end
 of a switch has to be after its start; validation reports both. A case with a
 timetable switch is saved as schema version 4, which releases up to 1.3.1 refuse
-to open.
+to open. The next section walks through a switch on a whole line.
 
 ## Run the Paimpol closure case
 
