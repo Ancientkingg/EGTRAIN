@@ -109,6 +109,19 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional occurrences list of a rolling stock or transfer connection.
+void decodeOccurrences(const SceneFieldReader& reader, const json& value, const std::string& path, std::vector<int>& occurrences) {
+	if (!reader.arraySection(value, "occurrences", path, false))
+		return;
+	for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
+		int occurrence = 0;
+		if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
+			occurrences.push_back(occurrence);
+		else
+			reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
+	}
+}
+
 // Reads the optional rolling_stock_connections section of services.json.
 void decodeRollingStockConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
 	if (!reader.arraySection(root, "rolling_stock_connections", "", false))
@@ -125,15 +138,7 @@ void decodeRollingStockConnections(const SceneFieldReader& reader, const json& r
 		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
 		connection.hasPart = reader.integerField(value, "part", path, connection.part, false);
 		connection.hasMinTurnaround = reader.integerField(value, "min_turnaround_seconds", path, connection.minTurnaroundSeconds, false);
-		if (reader.arraySection(value, "occurrences", path, false)) {
-			for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
-				int occurrence = 0;
-				if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
-					connection.occurrences.push_back(occurrence);
-				else
-					reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
-			}
-		}
+		decodeOccurrences(reader, value, path, connection.occurrences);
 		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
 		scene.rollingStockConnections.push_back(std::move(connection));
 	}
@@ -161,6 +166,27 @@ void decodeTimetableVariants(const SceneFieldReader& reader, const json& root, S
 			}
 		}
 		scene.timetables.push_back(std::move(variant));
+	}
+}
+
+// Reads the optional transfer_connections section of services.json.
+void decodeTransferConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "transfer_connections", "", false))
+		return;
+	for (std::size_t index = 0; index < root["transfer_connections"].size(); ++index) {
+		const std::string path = "transfer_connections[" + std::to_string(index) + "]";
+		const json& value = root["transfer_connections"][index];
+		if (!reader.objectItem(value, path, "Transfer connection must be an object"))
+			continue;
+		SceneTransferConnection connection;
+		reader.stringField(value, "id", path, connection.id);
+		reader.stringField(value, "from_service", path, connection.fromServiceId, true, kUnchosen);
+		reader.stringField(value, "to_service", path, connection.toServiceId, true, kUnchosen);
+		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
+		connection.hasMaxWait = reader.integerField(value, "max_wait_seconds", path, connection.maxWaitSeconds, false);
+		decodeOccurrences(reader, value, path, connection.occurrences);
+		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
+		scene.transferConnections.push_back(std::move(connection));
 	}
 }
 
@@ -477,9 +503,13 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.boolField(values, "passenger_platform_capacity_limit", "simulation_settings",
 		settings.passengerPlatformCapacityLimit);
 	reader.stringField(values, "passenger_history", "simulation_settings", settings.passengerHistory, false);
-	reader.boolField(values, "connection_holding", "simulation_settings", settings.connectionHolding);
 	reader.integerField(values, "connection_hold_max_s", "simulation_settings", settings.connectionHoldMaxSeconds, false);
-	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", settings.connectionHoldMinPassengers, false);
+	// Older releases held trains for any transferring passengers with these two keys. They are still read, so that a case
+	// that has them loads, and are no longer kept: loadScene warns about connection_holding, and the writer drops both.
+	bool connectionHolding = false;
+	reader.boolField(values, "connection_holding", "simulation_settings", connectionHolding);
+	int connectionHoldMinPassengers = 0;
+	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", connectionHoldMinPassengers, false);
 	reader.boolField(values, "dwell_control", "simulation_settings", settings.dwellControl);
 	reader.numberField(values, "dwell_control_min_s", "simulation_settings", settings.dwellControlMinSeconds, false);
 	reader.numberField(values, "dwell_control_max_hold_s", "simulation_settings", settings.dwellControlMaxHoldSeconds, false);
@@ -1111,6 +1141,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 	}
 	decodeRollingStockConnections(reader, root, scene);
 	decodeTimetableVariants(reader, root, scene);
+	decodeTransferConnections(reader, root, scene);
 }
 
 void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneModel& scene) {

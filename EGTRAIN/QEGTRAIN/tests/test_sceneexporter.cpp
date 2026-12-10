@@ -228,7 +228,7 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"passenger_history":"on"})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_history":"off"})"), 1);
 	QCOMPARE(warningCount(R"({"connection_holding":false,"connection_hold_max_s":180,"connection_hold_min_passengers":5})"), 0);
-	QCOMPARE(warningCount(R"({"connection_holding":true})"), 1);
+	QCOMPARE(warningCount(R"({"connection_holding":true})"), 0);
 	QCOMPARE(warningCount(R"({"connection_hold_max_s":240})"), 0);
 	QCOMPARE(warningCount(R"({"connection_hold_min_passengers":2})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_in_vehicle_weight":1,"passenger_waiting_weight":1,"passenger_walking_weight":1,)"

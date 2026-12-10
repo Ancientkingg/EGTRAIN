@@ -7,19 +7,18 @@
 
 #include <optional>
 
-class QCheckBox;
 class QComboBox;
 class QDoubleSpinBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
-class QSpinBox;
 
-/// The scene-level values: name, description, base time (HH:MM:SS), duration in seconds, connection holding and, in the group
-/// "Virtual coupling", the settings of levels 3 and 4. The other settings of the case have editors of their own: the
-/// passenger settings, the dwell time model and the route choice model in the Passengers dock, the least connection times on
-/// the Rolling stock connections tab, the buffer and recovery time in Timetable Generation and dwell control in Traffic
-/// Management. Opening the panel never changes the model, and every edit takes the same path through commit().
+/// The scene-level values: name, description, base time (HH:MM:SS), duration in seconds and, in the group "Virtual coupling",
+/// the settings of levels 3 and 4. The other settings of the case have editors of their own: the passenger settings, the
+/// dwell time model and the route choice model in the Passengers dock, the least connection times on the Rolling stock
+/// connections tab, the max transfer connection time on the Transfer connections tab, the buffer and recovery time in
+/// Timetable Generation and dwell control in Traffic Management. Opening the panel never changes the model, and every edit
+/// takes the same path through commit().
 class CaseSettingsPanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -72,12 +71,6 @@ public:
 	QListWidget* couplingServiceList() const { return m_couplingServiceList; }
 	/// The line under the list of services that says which trains may couple.
 	QLabel* couplingServicesNote() const { return m_couplingServicesNote; }
-	/// The check box that lets a train due to leave a stop wait for a late feeder train with transferring passengers.
-	QCheckBox* connectionHoldingCheck() const { return m_connectionHoldingCheck; }
-	/// The field of the longest that a train holds a connection, in seconds, 0 to 3600.
-	QSpinBox* connectionHoldMaxEdit() const { return m_connectionHoldMaxEdit; }
-	/// The field of the fewest transferring passengers for whom a train holds a connection, 1 to 100000.
-	QSpinBox* connectionHoldMinPassengersEdit() const { return m_connectionHoldMinPassengersEdit; }
 
 Q_SIGNALS:
 	/// The base time of the model has been set to this text. Emitted before the document is marked changed.
@@ -112,12 +105,6 @@ private:
 	QDoubleSpinBox* m_safetyMarginDelayEdit = nullptr;
 	QListWidget* m_couplingServiceList = nullptr;
 	QLabel* m_couplingServicesNote = nullptr;
-	/// Enables connection holding for this case.
-	QCheckBox* m_connectionHoldingCheck = nullptr;
-	/// Maximum wait in seconds.
-	QSpinBox* m_connectionHoldMaxEdit = nullptr;
-	/// Minimum number of transfers from one feeder.
-	QSpinBox* m_connectionHoldMinPassengersEdit = nullptr;
 };
 
 #endif // CASESETTINGSPANEL_H

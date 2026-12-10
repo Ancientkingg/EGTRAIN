@@ -4,6 +4,7 @@
 #include "scene/SceneWriter.h"
 #include "scene/SignallingLevel.h"
 #include "scene/SignallingLevelNames.h"
+#include "simulation/DispatchMeasures.h"
 #include "simulation/GuiSimulationSnapshot.h"
 #include "simulation/PassengerFlow.h"
 #include "simulation/Passengers.h"
@@ -151,6 +152,10 @@ private slots:
 	void reducedBreakdownTargetsOneOccurrence();
 	void breakdownEndAtStationNamesTheRunStation();
 	void refusesConnectedTrainThatCannotStartAtItsStop();
+	/// Transfer connections pair the occurrences of the run by their offset and filter, with the max wait of each resolved.
+	void pairsTransferConnections();
+	/// A transfer connection with a service of a timetable variant pairs no trains.
+	void leavesOutTransferConnectionsOfVariants();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
 	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
@@ -825,6 +830,67 @@ void TestOperationsBuilder::refusesConnectedTrainThatCannotStartAtItsStop() {
 	// A run without the arriving train does not form the other one, which enters as before.
 	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base", {{"service.second", 1}})));
 	QVERIFY(defaultRun().handovers.empty());
+}
+
+// Occurrence 1 of service.native waits at One for occurrence 2, up to the case time; occurrence 3 would wait for occurrence 4,
+// which the run does not have. Service.second waits there for occurrence 1 up to its own 90 s. The run lists the connections in
+// the order of the waiting trains.
+void TestOperationsBuilder::pairsTransferConnections() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	scene.services.push_back(second);
+	scene.settings.connectionHoldMaxSeconds = 200;
+	scene.transferConnections = {{"second", "service.native", "service.second", "station.1"}, {"same", "service.native", "service.native", "station.1"}};
+	scene.transferConnections[0].hasMaxWait = true;
+	scene.transferConnections[0].maxWaitSeconds = 90;
+	scene.transferConnections[1].occurrences = {1, 3};
+	scene.transferConnections[1].occurrenceOffset = 1;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const SimulationRun& run = defaultRun();
+	const auto index = [&run](const std::string& name) {
+		for (std::size_t train = 0; train < run.trains.size(); ++train)
+			if (run.trains[train].trainDescription == name)
+				return static_cast<int>(train);
+		return -1;
+	};
+	QCOMPARE(run.transferConnections.size(), std::size_t(2));
+	const RunTransferConnection& same = run.transferConnections[0];
+	QCOMPARE(same.id, std::string("same"));
+	QCOMPARE(same.feeder, index("service.native-2"));
+	QCOMPARE(same.connecting, index("service.native-1"));
+	QCOMPARE(same.station, std::string("One"));
+	QCOMPARE(same.maxWaitSeconds, 200);
+	const RunTransferConnection& own = run.transferConnections[1];
+	QCOMPARE(own.id, std::string("second"));
+	QCOMPARE(own.feeder, index("service.native-1"));
+	QCOMPARE(own.connecting, index("service.second-1"));
+	QCOMPARE(own.maxWaitSeconds, 90);
+	QVERIFY(own.connecting > same.connecting);
+	QCOMPARE(transferConnectionMaxWait(run, index("service.native-1"), index("service.second-1"), "One"), 90);
+}
+
+// Service.second is in the timetable variant "closure", so neither the connection that it feeds nor the one where it waits holds
+// a train; the connection of service.native with itself still pairs its occurrences.
+void TestOperationsBuilder::leavesOutTransferConnectionsOfVariants() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	second.timetable = "closure";
+	scene.services.push_back(second);
+	scene.timetables.push_back({"closure", "Closure", {}});
+	scene.transferConnections = {{"feeds", "service.second", "service.native", "station.1"},
+		{"waits", "service.native", "service.second", "station.1"}, {"same", "service.native", "service.native", "station.1"}};
+	scene.transferConnections[2].occurrenceOffset = 1;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const std::vector<RunTransferConnection>& connections = defaultRun().transferConnections;
+	QVERIFY(!connections.empty());
+	for (const RunTransferConnection& connection : connections)
+		QCOMPARE(connection.id, std::string("same"));
 }
 
 void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {

@@ -679,7 +679,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds
 		|| settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals
 		|| settings.passengerPlatformCapacityLimit
-		|| settings.passengerHistory != kDefaultPassengerHistory || settings.connectionHolding
+		|| settings.passengerHistory != kDefaultPassengerHistory
 		|| settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight || settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight
 		|| settings.passengerWalkingWeight != kDefaultPassengerWalkingWeight
 		|| settings.passengerTransferPenaltySeconds != kDefaultPassengerTransferPenaltySeconds
@@ -698,7 +698,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, connection holding, "
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, "
 					"the virtual coupling settings, the margin of the ends of authority and the safety margin in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";
@@ -1621,11 +1621,14 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
 
-	// Nor do they link services, so each train of an export runs alone.
+	// Nor do they link services, so each train of an export runs alone and holds for no other.
 	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections)
 		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
 			connection.id);
+	for (const SceneTransferConnection& connection : scene.transferConnections)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Transfer connection " + connection.id + " was skipped: the legacy files cannot hold a train for another", connection.id);
 
 	// Nor do they hold timetable variants, whose services are left out above.
 	for (const SceneTimetableVariant& variant : scene.timetables)

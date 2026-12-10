@@ -516,7 +516,8 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
-	if (!scene.timetables.empty() || std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
+	if (!scene.timetables.empty() || !scene.transferConnections.empty()
+		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
 		return kCurrentSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
@@ -558,6 +559,18 @@ std::string sceneStationMinimumDwellText(const SceneStation& station) {
 		text += " (" + station.minimumDwellReason + ")";
 	return text;
 }
+
+namespace {
+// True when the simulation_settings of scene.json turn on connection_holding, which older releases had instead of the
+// transfer connections.
+bool legacyConnectionHolding(const json& sceneJson) {
+	const auto settings = sceneJson.find("simulation_settings");
+	if (settings == sceneJson.end() || !settings->is_object())
+		return false;
+	const auto holding = settings->find("connection_holding");
+	return holding != settings->end() && holding->is_boolean() && holding->get<bool>();
+}
+} // namespace
 
 SceneLoadResult loadScene(const std::string& sceneDir) {
 	SceneLoadResult result;
@@ -680,6 +693,10 @@ SceneLoadResult loadScene(const std::string& sceneDir) {
 		decodeRollingStock(readerFor("rolling_stock.json"), rollingStockJson, result.scene);
 	if (servicesOk)
 		decodeServices(readerFor("services.json"), servicesJson, result.scene);
+	if (result.scene.transferConnections.empty() && legacyConnectionHolding(sceneJson))
+		addWarning("scene.transfer.legacy_holding", "scene.json",
+			"Connection holding is no longer a case setting: a train waits only for the transfer connections under Services > Transfer connections, and this case has none",
+			"simulation_settings.connection_holding");
 
 	if (scenariosPresent && incidentsPresent) {
 		addWarning("scene.compatibility.incidents_ignored", "incidents.json",

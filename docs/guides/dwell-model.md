@@ -23,7 +23,7 @@ When a train comes to a stand at a stop, it stands for the longest of:
 
 It does not leave before the planned departure of the stop, when the stop has one. The run counts in steps of one second, so a dwell of 20.5 s keeps the train 20 s. Where nobody boards or alights, the passenger dwell is 0 and the stop lasts its planned dwell, also in a case without passengers. Passengers can make a stop longer than planned, never shorter. [Dwell control](#dwell-control-and-the-platform-capacity-limit) can shorten or extend the passenger dwell.
 
-Other rules can keep the train after its dwell is over without changing the dwell: a red signal, connection holding and the turnaround of a [rolling stock connection](editing-a-case.md#rolling-stock-connections).
+Other rules can keep the train after its dwell is over without changing the dwell: a red signal, a hold for a [transfer connection](editing-a-case.md#transfer-connections) and the turnaround of a [rolling stock connection](editing-a-case.md#rolling-stock-connections).
 
 Without dwell control the run computes the passenger dwell once, in the first second of the stop, from the passengers who alight and board in that second. Passengers who reach the platform later still board while the train stands, but do not make the stop longer.
 

@@ -853,6 +853,112 @@ double occurrencePlannedTime(const SceneService& service, double seconds, int oc
 	return service.hasRepeat ? seconds + (occurrence - 1) * service.headwaySeconds : seconds;
 }
 
+// The first stop of the service at the station that its train arrives at, any but its first stop, with `arriving`, or else that it
+// leaves, any but its last stop; null when there is none.
+const SceneStop* firstCallAt(const SceneService& service, const std::string& stationId, bool arriving) {
+	const std::size_t count = service.stops.size();
+	const std::size_t end = arriving || count == 0 ? count : count - 1;
+	for (std::size_t stop = arriving ? 1 : 0; stop < end; ++stop)
+		if (service.stops[stop].stationId == stationId)
+			return &service.stops[stop];
+	return nullptr;
+}
+
+/// Checks the transfer connections: their ids, services, station, max wait and occurrences, and warns when the feeder has no
+/// planned arrival there or is not planned there before the connecting train leaves.
+void validateTransferConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
+	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
+	DiagnosticBuilder& diagnostics) {
+	const std::string file = "services.json";
+	const std::string type = "transfer_connection";
+	std::unordered_set<std::string> ids;
+	collectIds(scene.transferConnections, file, type, "transfer_connections", diagnostics, ids, "transfer connection");
+	const auto serviceOf = [&services](const std::string& id) {
+		const auto found = services.find(id);
+		return found == services.end() ? nullptr : found->second;
+	};
+	const auto countOf = [&occurrenceCounts](const std::string& id) {
+		const auto found = occurrenceCounts.find(id);
+		return found == occurrenceCounts.end() ? 0 : found->second;
+	};
+	for (std::size_t index = 0; index < scene.transferConnections.size(); ++index) {
+		const SceneTransferConnection& connection = scene.transferConnections[index];
+		const std::string path = "transfer_connections[" + std::to_string(index) + "]";
+		const std::string entry = "Transfer connection " + connection.id;
+		const SceneService* from = serviceOf(connection.fromServiceId);
+		const SceneService* to = serviceOf(connection.toServiceId);
+		if (from == nullptr)
+			diagnostics.unresolved(connection.fromServiceId, entry, "feeder service", "Transfer connection refers to unknown service",
+				file, type, connection.id, path + ".from_service");
+		if (to == nullptr)
+			diagnostics.unresolved(connection.toServiceId, entry, "connecting service", "Transfer connection refers to unknown service",
+				file, type, connection.id, path + ".to_service");
+		for (const auto& [service, key] : {std::pair(from, ".from_service"), std::pair(to, ".to_service")})
+			if (service != nullptr && service->standby)
+				diagnostics.error("scene.transfer.standby", "A transfer connection cannot use standby service " + service->id, file,
+					type, connection.id, path + key, service->id);
+		if (connection.fromServiceId == connection.toServiceId && connection.occurrenceOffset == 0)
+			diagnostics.error("scene.transfer.same_train", "A train cannot wait for itself", file, type, connection.id,
+				path + ".from_service", connection.fromServiceId, "Choose another feeder service or an occurrence offset");
+		const SceneStop* feederCall = nullptr;
+		const SceneStop* connectingCall = nullptr;
+		if (!hasId(stationIds, connection.stationId)) {
+			diagnostics.unresolved(connection.stationId, entry, "station", "Transfer connection refers to unknown station", file, type,
+				connection.id, path + ".station");
+		} else {
+			feederCall = from == nullptr ? nullptr : firstCallAt(*from, connection.stationId, true);
+			connectingCall = to == nullptr ? nullptr : firstCallAt(*to, connection.stationId, false);
+			if (from != nullptr && feederCall == nullptr)
+				diagnostics.error("scene.transfer.station", "Service " + from->id + " does not arrive at the station", file, type,
+					connection.id, path + ".station", connection.stationId, "Choose a station where " + from->id + " calls after its first stop");
+			else if (feederCall != nullptr && !feederCall->hasPlannedArrival)
+				diagnostics.warning("scene.transfer.arrival",
+					"Service " + from->id + " has no planned arrival at the station, so no train waits for it before it arrives", file,
+					type, connection.id, path + ".station", connection.stationId, "Give the stop of " + from->id + " a planned arrival");
+			if (to != nullptr && connectingCall == nullptr)
+				diagnostics.error("scene.transfer.station", "Service " + to->id + " does not leave from the station", file, type,
+					connection.id, path + ".station", connection.stationId, "Choose a station that " + to->id + " leaves from");
+		}
+		if (connection.hasMaxWait && (connection.maxWaitSeconds < 0 || connection.maxWaitSeconds > kMaxConnectionHoldMaxSeconds))
+			diagnostics.error("scene.transfer.max_wait", "The max wait must be from 0 to 3600 s", file, type, connection.id,
+				path + ".max_wait_seconds", "", "Use a whole number of seconds from 0 to 3600");
+		for (std::size_t item = 0; item < connection.occurrences.size(); ++item) {
+			const int occurrence = connection.occurrences[item];
+			const std::string itemPath = path + ".occurrences[" + std::to_string(item) + "]";
+			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
+			if (occurrence <= 0)
+				diagnostics.error("scene.occurrence.invalid", "Transfer connection occurrence must be positive", file, type, connection.id,
+					itemPath);
+			else if (to != nullptr && occurrence > countOf(to->id))
+				diagnostics.error("scene.occurrence.invalid", "Transfer connection refers to an occurrence that the connecting service does not have",
+					file, type, connection.id, itemPath, occurrenceText(to->id, occurrence), "Choose an occurrence of " + to->id);
+			else if (from != nullptr && (partner < 1 || partner > countOf(from->id)))
+				diagnostics.error("scene.occurrence.invalid", "The occurrence that it waits for is not an occurrence of the feeder service",
+					file, type, connection.id, itemPath, from->id + "-" + std::to_string(partner), "Choose another occurrence or offset");
+		}
+		if (feederCall == nullptr || connectingCall == nullptr || !feederCall->hasPlannedArrival || !connectingCall->hasPlannedDeparture)
+			continue;
+		std::vector<int> waiting = connection.occurrences;
+		if (waiting.empty())
+			for (int occurrence = 1; occurrence <= countOf(to->id); ++occurrence)
+				waiting.push_back(occurrence);
+		for (const int occurrence : waiting) {
+			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
+			if (occurrence < 1 || partner < 1 || partner > countOf(from->id))
+				continue;
+			const double arrives = occurrencePlannedTime(*from, feederCall->plannedArrivalSeconds, static_cast<int>(partner));
+			const double leaves = occurrencePlannedTime(*to, connectingCall->plannedDepartureSeconds, occurrence);
+			if (arrives < leaves)
+				continue;
+			diagnostics.warning("scene.transfer.order",
+				"Train " + occurrenceText(from->id, static_cast<int>(partner)) + " is planned at the station after train "
+					+ occurrenceText(to->id, occurrence) + " leaves, so that train always waits for it",
+				file, type, connection.id, path + ".station", connection.stationId, "Check the occurrences, the offset and the timetable");
+			break;
+		}
+	}
+}
+
 /// Checks connection fields, ordered component parts and compositions, planned ordering and cycles between occurrences.
 void validateRollingStockConnections(const SceneModel& scene, const std::unordered_map<std::string, const SceneService*>& services,
 	const std::unordered_map<std::string, int>& occurrenceCounts, const std::unordered_set<std::string>& stationIds,
@@ -1223,12 +1329,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"Use a whole number of seconds from 0 to 3600");
 	}
 	if (scene.settings.connectionHoldMaxSeconds < 0 || scene.settings.connectionHoldMaxSeconds > kMaxConnectionHoldMaxSeconds) {
-		diagnostics.error("scene.connection_hold.invalid", "The longest connection hold must be from 0 to 3600 s", "scene.json",
+		diagnostics.error("scene.connection_hold.invalid", "The max transfer connection time must be from 0 to 3600 s", "scene.json",
 			"scene", "", "simulation_settings.connection_hold_max_s", "", "Use a whole number of seconds from 0 to 3600");
-	}
-	if (scene.settings.connectionHoldMinPassengers < 1 || scene.settings.connectionHoldMinPassengers > kMaxConnectionHoldMinPassengers) {
-		diagnostics.error("scene.connection_hold.invalid", "The fewest transferring passengers of a connection hold must be from 1 to 100000",
-			"scene.json", "scene", "", "simulation_settings.connection_hold_min_passengers", "", "Use a whole number from 1 to 100000");
 	}
 	if (scene.settings.defaultTurnaroundSeconds < 0 || scene.settings.defaultTurnaroundSeconds > kMaxTurnaroundSeconds) {
 		diagnostics.error("scene.turnaround.invalid", "The minimum turnaround must be from 0 to 86400 s", "scene.json", "scene", "",
@@ -2256,6 +2358,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	}
 
 	validateRollingStockConnections(scene, services, serviceOccurrences, stationIds, sectionInventory, effectiveDurationSeconds, diagnostics);
+	validateTransferConnections(scene, services, serviceOccurrences, stationIds, diagnostics);
 
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;

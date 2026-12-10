@@ -737,7 +737,7 @@ private slots:
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
-	void writesConnectionHoldingOnlyWhenSet();
+	void writesConnectionHoldMaxOnlyWhenNotDefault();
 	/// Checks omitted defaults and saved dwell control settings.
 	void writesDwellControlSettingsOnlyWhenNotDefault();
 	void writesRouteChoiceWeightsOnlyWhenNotDefault();
@@ -752,6 +752,8 @@ private slots:
 	void writesBreakdownEndAtStationWithSchemaTwo();
 	void writesStationMinimumDwellWithSchemaThree();
 	void writesRollingStockConnectionsWithSchemaThree();
+	/// Transfer connections are written as schema 4 with only the keys that differ from their defaults, and read back.
+	void writesTransferConnectionsWithSchemaFour();
 	/// Round-trips optional parts and split/join settings; the settings alone do not raise the schema version.
 	void writesSplitJoinFields();
 	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
@@ -1150,37 +1152,47 @@ void TestSceneWriter::writesPassengerHistoryOnlyWhenOff() {
 	QCOMPARE(reloaded.settings.passengerHistory, std::string("off"));
 }
 
-// Even edited limits disappear from a disabled case. An enabled case keeps all three settings.
-void TestSceneWriter::writesConnectionHoldingOnlyWhenSet() {
+// The max transfer connection time is written only when it differs from 180 s. The connection holding keys of older cases load
+// without error but are not written again.
+void TestSceneWriter::writesConnectionHoldMaxOnlyWhenNotDefault() {
 	TempDir temp;
 	SceneModel scene = completeScene();
-	scene.settings.connectionHoldMaxSeconds = 240;
-	scene.settings.connectionHoldMinPassengers = 12;
-	const fs::path offPath = temp.path / "hold-off";
-	QVERIFY2(saveScene(scene, offPath.string()).success(), "scene with the default connection holding saves");
-	json written;
-	{
-		std::ifstream input(offPath / "scene.json");
-		input >> written;
-	}
-	for (const char* key : {"connection_holding", "connection_hold_max_s", "connection_hold_min_passengers"})
-		QVERIFY2(!written.contains("simulation_settings") || !written["simulation_settings"].contains(key), key);
+	const fs::path defaultPath = temp.path / "hold-default";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with the default max transfer connection time saves");
+	QVERIFY(!readJsonFile(defaultPath / "scene.json")["simulation_settings"].contains("connection_hold_max_s"));
 
-	scene.settings.connectionHolding = true;
-	const fs::path onPath = temp.path / "hold-on";
-	QVERIFY2(saveScene(scene, onPath.string()).success(), "scene with connection holding on saves");
-	{
-		std::ifstream input(onPath / "scene.json");
-		input >> written;
-	}
-	QCOMPARE(written["simulation_settings"].value("connection_holding", false), true);
+	scene.settings.connectionHoldMaxSeconds = 240;
+	const fs::path changedPath = temp.path / "hold-changed";
+	QVERIFY2(saveScene(scene, changedPath.string()).success(), "scene with another max transfer connection time saves");
+	json written = readJsonFile(changedPath / "scene.json");
 	QCOMPARE(written["simulation_settings"].value("connection_hold_max_s", 0), 240);
-	QCOMPARE(written["simulation_settings"].value("connection_hold_min_passengers", 0), 12);
 	SceneModel reloaded;
-	QVERIFY(loadHasNoErrors(onPath, reloaded));
-	QVERIFY(reloaded.settings.connectionHolding);
+	QVERIFY(loadHasNoErrors(changedPath, reloaded));
 	QCOMPARE(reloaded.settings.connectionHoldMaxSeconds, 240);
-	QCOMPARE(reloaded.settings.connectionHoldMinPassengers, 12);
+
+	written["simulation_settings"]["connection_holding"] = true;
+	written["simulation_settings"]["connection_hold_min_passengers"] = 12;
+	std::ofstream(changedPath / "scene.json", std::ios::trunc) << written.dump(4) << "\n";
+	const auto legacyHolding = [](const SceneLoadResult& loaded) {
+		return static_cast<int>(std::count_if(loaded.diagnostics.begin(), loaded.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+			return diagnostic.severity == SceneSeverity::Warning && diagnostic.code == "scene.transfer.legacy_holding"
+				&& diagnostic.path == "simulation_settings.connection_holding";
+		}));
+	};
+	QCOMPARE(legacyHolding(loadScene(changedPath.string())), 1);
+	QVERIFY(loadHasNoErrors(changedPath, reloaded));
+	const fs::path againPath = temp.path / "hold-again";
+	QVERIFY2(saveScene(reloaded, againPath.string()).success(), "the older case saves");
+	written = readJsonFile(againPath / "scene.json");
+	for (const char* const key : {"connection_holding", "connection_hold_min_passengers"})
+		QVERIFY2(!written["simulation_settings"].contains(key), key);
+	QCOMPARE(written["simulation_settings"].value("connection_hold_max_s", 0), 240);
+
+	// A case that lists transfer connections holds for them, so the key needs no warning.
+	json services = readJsonFile(changedPath / "services.json");
+	services["transfer_connections"] = json::array({{{"id", "wait"}, {"from_service", "service-1"}, {"to_service", "service-1"}, {"station", "station-1"}}});
+	std::ofstream(changedPath / "services.json", std::ios::trunc) << services.dump(4) << "\n";
+	QCOMPARE(legacyHolding(loadScene(changedPath.string())), 0);
 }
 
 // Dwell control settings are omitted while at their defaults and written and loaded back when changed.
@@ -1610,6 +1622,55 @@ void TestSceneWriter::writesRollingStockConnectionsWithSchemaThree() {
 	TempDir fourth;
 	QVERIFY2(saveScene(loaded, fourth.path.string()).success(), "the case saves with the default turnaround");
 	QVERIFY(!readJsonFile(fourth.path / "scene.json")["simulation_settings"].contains("default_turnaround_seconds"));
+}
+
+void TestSceneWriter::writesTransferConnectionsWithSchemaFour() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	SceneService back = source.services[0];
+	back.id = "service-2";
+	std::reverse(back.stops.begin(), back.stops.end());
+	source.services.push_back(back);
+	SceneTransferConnection wait{"wait-1", "service-1", "service-2", "station-2"};
+	wait.hasMaxWait = true;
+	wait.maxWaitSeconds = 300;
+	wait.occurrences = {1, 3};
+	wait.occurrenceOffset = 1;
+	source.transferConnections = {wait, {"wait-2", "service-2", "service-1", "station-1"}};
+	QVERIFY2(saveScene(source, temp.path.string()).success(), "a case with transfer connections saves");
+	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	const json connections = readJsonFile(temp.path / "services.json")["transfer_connections"];
+	QCOMPARE(connections.size(), std::size_t(2));
+	QVERIFY2(connections[0] == json({{"id", "wait-1"}, {"from_service", "service-1"}, {"to_service", "service-2"}, {"station", "station-2"}, {"max_wait_seconds", 300}, {"occurrences", {1, 3}}, {"occurrence_offset", 1}}),
+		connections[0].dump().c_str());
+	QVERIFY2(connections[1] == json({{"id", "wait-2"}, {"from_service", "service-2"}, {"to_service", "service-1"}, {"station", "station-1"}}),
+		connections[1].dump().c_str());
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(temp.path, loaded));
+	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(loaded.transferConnections.size(), std::size_t(2));
+	const SceneTransferConnection& read = loaded.transferConnections[0];
+	QCOMPARE(read.id, std::string("wait-1"));
+	QCOMPARE(read.fromServiceId, std::string("service-1"));
+	QCOMPARE(read.toServiceId, std::string("service-2"));
+	QCOMPARE(read.stationId, std::string("station-2"));
+	QVERIFY(read.hasMaxWait);
+	QCOMPARE(read.maxWaitSeconds, 300);
+	QCOMPARE(read.occurrences, std::vector<int>({1, 3}));
+	QCOMPARE(read.occurrenceOffset, 1);
+	QVERIFY(!loaded.transferConnections[1].hasMaxWait);
+	QVERIFY(loaded.transferConnections[1].occurrences.empty());
+	QCOMPARE(loaded.transferConnections[1].occurrenceOffset, 0);
+	TempDir second;
+	QVERIFY2(saveScene(loaded, second.path.string()).success(), "the loaded case saves");
+	QVERIFY2(sameDirectoryBytes(temp.path, second.path, "transfer connections"), "the second save equals the first byte for byte");
+
+	loaded.transferConnections.clear();
+	TempDir third;
+	QVERIFY2(saveScene(loaded, third.path.string()).success(), "the case saves without transfer connections");
+	QVERIFY(readJsonFile(third.path / "scene.json")["schema_version"] == kOldestCurrentSceneSchemaVersion);
+	QVERIFY(!readJsonFile(third.path / "services.json").contains("transfer_connections"));
 }
 
 void TestSceneWriter::writesSplitJoinFields() {

@@ -126,9 +126,9 @@ The [delay analysis](delay-analysis.md) shows a train that turned short as endin
 at the station, and its return train as formed from it, with the delay that the
 turnaround passed on.
 
-Connection holding of **Case Settings** and dwell control of **Traffic
-Management** also record their
-actions as measures in that list. A run in which a measure changed a train
+Holds for [transfer connections](editing-a-case.md#transfer-connections) and
+dwell control of **Traffic Management** also record their actions as measures in
+that list. A run in which a measure changed a train
 cannot be the delay baseline.
 
 ### Standby return services

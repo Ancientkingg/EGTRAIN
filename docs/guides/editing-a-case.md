@@ -29,7 +29,7 @@ These buttons are under the table of their kind. Each works on the selected row 
 
 ## Services
 
-The dock **Services** has three tabs, **Services**, **Timetable variants** and **Rolling stock connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Rolling stock connections** holds the [rolling stock connections](#rolling-stock-connections) between services. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, decouples into or couples with, with the station and the minimum time, such as `Continues as IC101 at B (420 s)` or `Decouples into SB, SC at B (180 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
+The dock **Services** has four tabs, **Services**, **Timetable variants**, **Rolling stock connections** and **Transfer connections**. On **Services**, a list of services is above three tabs: **Service** for the fields of the selected service, **Timetable** for its stops and the display of planned times, and **Run occurrences** for the occurrences a run includes. **Rolling stock connections** holds the [rolling stock connections](#rolling-stock-connections) between services, and **Transfer connections** the [transfer connections](#transfer-connections) for which a train waits. Under **Rolling stock**, the tab **Service** says what the train of the selected service continues as, is formed from, decouples into or couples with, with the station and the minimum time, such as `Continues as IC101 at B (420 s)` or `Decouples into SB, SC at B (180 s)`, or `Runs on its own`. The box **Standby: runs only as the return of a short turn**, below **Route**, makes the service a [standby service](scenarios.md#standby-return-services): its trains run only when a short turn continues as them, and the return service list of a short turn on the tab **Measures** of the dock **Scenarios** marks it "(standby)".
 
 The tab **Timetable variants** lists the [timetable variants](scene-schema.md#timetable-variants) of the case, such as the timetable that runs while a line is closed. **Add Variant** adds one, and a double-click on its **ID** or **Name** cell changes it. **Replaces...** chooses the regular services that the selected variant replaces; with none checked it replaces them all. **Delete** is refused while a service is in the variant. The field **Timetable** on the tab **Service** puts the selected service in a variant. Once the case has a variant, a filter above the list of services shows the services of one timetable, and **Add Service** puts a new service in the variant that it shows. No run builds the services of a variant yet.
 
@@ -132,6 +132,52 @@ breakdown ends the run of the arriving train, or when a short turn involves eith
 train ([measures](scenarios.md#measures)). A split or join that reverses is also
 dropped when a leaving train cannot stand where the arriving trains actually stand.
 
+## Transfer connections
+
+A transfer connection says that a train of one service waits at a station for a
+late train of another service, so that passengers can change. The tab **Transfer
+connections** of the dock **Services** starts with **Max transfer connection time
+(s)** (0 to 3600, 180 by default), the longest wait of a connection that has no
+wait of its own. Below it, the list shows each connection with what it does, such
+as `q1-q3: Q3 waits for Q1 at B, up to 180 s`. **Add**, which needs two services,
+adds a connection from the first service to the second, at the first station
+where both call, and **Delete** removes the selected one. The fields of the selected connection are:
+
+- **Feeder service**: the service whose train brings the passengers who change.
+- **Connecting service**: the service whose train waits.
+- **At station**: where the feeder arrives, after its first stop, and the
+  connecting train waits.
+- **Own max wait** and **Max wait (s)**: the longest wait of this connection.
+  Unchecked, **Max transfer connection time (s)** applies.
+- **Occurrences**: the occurrences of the connecting service that wait, such as
+  `1, 3`. Empty means every occurrence.
+- **Occurrence offset**: occurrence n of the connecting service waits for
+  occurrence n + offset of the feeder service. A service can wait for a later or
+  earlier train of its own, but not for itself, so with one service on both
+  sides the offset is not 0.
+
+A train of the connecting service that is due to leave the station waits while
+its feeder has not arrived there, or arrived less than the walk between their two
+platforms ago, as long as the feeder is expected before the wait ends. The wait
+counts from the first moment the train could leave and lasts at most the max wait.
+When several connections apply to one departure, the train waits for the one that
+ends last. It does not wait for a feeder that is cancelled, turned short or ends
+its run before the station, or that is not expected in time. Passengers board as
+usual, also while the train waits. Each hold is a measure named after the
+connection: the dock **Run Results** lists it under **Measures**, and a held train
+shows "Holding for" the train it waits for, with the number of transferring
+passengers when it brings some, such as `Holding for Q1-1 (5 transferring
+passengers)`, in the inspector and in the follow status at the right of the
+status bar.
+
+A service or station that a transfer connection names cannot be deleted until the
+connection is changed or removed, and renaming a service changes the connection
+with it. A standby service cannot be part of a transfer connection. Case
+Validation reports a connection that cannot run, and the keys are in the
+[scene schema](scene-schema.md#transfer-connections). A case from an earlier
+version that had connection holding on in **Case Settings** opens with a warning
+and holds no train until you add transfer connections.
+
 ## Timetable stops
 
 Click a timetable row to edit its station, platform, dwell, arrival and departure.
@@ -207,17 +253,6 @@ passenger draws and simulation results are excluded from case input. Likewise, l
 Rescheduling, and GUI files have their own active/inert/output classifications;
 see the [migration matrix](v1-scene-migration-matrix.md) instead of inferring
 behavior from a filename.
-
-The dock **Case Settings** has **Connection holding**, with the check box **Hold a train for transferring
-passengers**, which lets a train that is due to leave wait for a late train that brings
-passengers who change to it. **Longest connection hold (s)** (0 to 3600, 180 by
-default) is the longest wait, and **Fewest transferring passengers** (1 to 100000,
-5 by default) is the fewest passengers for whom a train waits. Both fields are
-enabled only while holding is on. Each hold is a measure: the dock **Run Results**
-lists it under **Measures**, and a held train shows "Holding for" the train it waits
-for, with the number of transferring passengers, such as `Holding for Q1-1 (5
-transferring passengers)`, in the inspector and in the follow status at the right
-of the status bar.
 
 ### Passengers dock
 

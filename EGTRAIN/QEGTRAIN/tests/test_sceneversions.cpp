@@ -354,6 +354,8 @@ private slots:
 	void rollingStockConnectionsRaiseTheSchema();
 	/// A timetable variant, or a service that names one, raises the schema above what release 1.3 reads.
 	void timetableVariantsRaiseTheSchema();
+	/// A case with transfer connections is written as schema 4, which release 1.3 refuses.
+	void transferConnectionsRaiseTheSchema();
 
 private:
 	TempDir m_temp;
@@ -592,6 +594,27 @@ void TestSceneVersions::timetableVariantsRaiseTheSchema() {
 	SceneModel serviceOnly = loaded.scene;
 	serviceOnly.timetables.clear();
 	QCOMPARE(sceneSchemaVersionToWrite(serviceOnly), kCurrentSceneSchemaVersion);
+}
+
+// A case with transfer connections is written with a schema that release 1.3 does not read, so 1.3 refuses it as a newer case
+// instead of dropping the connections when it saves. This version opens it as current.
+void TestSceneVersions::transferConnectionsRaiseTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(loaded.scene.services.size() >= 2, "the fixture has two services to connect");
+	const SceneService& first = loaded.scene.services[0];
+	const SceneService& second = loaded.scene.services[1];
+	loaded.scene.transferConnections.push_back({"transfer", first.id, second.id, second.stops.front().stationId});
+	const fs::path connected = m_temp.path / "transfer-connections";
+	QVERIFY2(saveScene(loaded.scene, connected.u8string()).success(), "the case with a transfer connection saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(connected.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease13, "release 1.3 refuses the case as a newer case");
+	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
+	const SceneLoadResult reloaded = loadScenePath(connected.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QCOMPARE(reloaded.scene.transferConnections.size(), std::size_t(1));
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

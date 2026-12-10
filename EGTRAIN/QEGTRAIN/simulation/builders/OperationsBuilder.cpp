@@ -1053,9 +1053,6 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	stagedParameters.passengerPlatformCapacityLimit = scene.settings.passengerPlatformCapacityLimit;
 	if (!stagedParameters.passengerHistoryOverride)
 		stagedParameters.passengerHistory = scene.settings.passengerHistory != "off";
-	stagedParameters.connectionHolding = scene.settings.connectionHolding;
-	stagedParameters.connectionHoldMaxSeconds = std::clamp(scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
-	stagedParameters.connectionHoldMinPassengers = std::clamp(scene.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers);
 	// Not a number takes the default, as the validator refuses it.
 	const auto limited = [](double value, double low, double high, double fallback) { return std::isnan(value) ? fallback : std::clamp(value, low, high); };
 	stagedParameters.passengerInVehicleWeight = limited(scene.settings.passengerInVehicleWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerInVehicleWeight);
@@ -1318,6 +1315,43 @@ std::vector<std::string> nativeArcsBefore(const Route& route, double endMetres, 
 		}
 	}
 	return ids;
+}
+
+// The transfer connections of the scene for the pairs of trains that the run builds (occurrenceIndex), with the max wait of each
+// resolved, in the order of the trains that wait and, for each of them, of the connections and their occurrences. A connection
+// with a service of a timetable variant is left out, as no run builds a variant service yet.
+std::vector<RunTransferConnection> nativeTransferConnections(const SceneModel& scene, const std::unordered_map<std::string, int>& repeatCounts,
+	const std::map<SceneServiceOccurrence, std::size_t>& occurrenceIndex, const NativeIndex<SceneService>& serviceById,
+	const std::unordered_map<std::string, const SceneStation*>& stationById) {
+	const auto isVariantService = [&serviceById](const std::string& id) {
+		const auto found = serviceById.find(id);
+		return found != serviceById.end() && sceneServiceIsVariant(*found->second);
+	};
+	std::vector<RunTransferConnection> result;
+	for (const SceneTransferConnection& connection : scene.transferConnections) {
+		const auto station = stationById.find(connection.stationId);
+		const auto connectingCount = repeatCounts.find(connection.toServiceId);
+		if (station == stationById.end() || connectingCount == repeatCounts.end() || isVariantService(connection.fromServiceId)
+			|| isVariantService(connection.toServiceId))
+			continue;
+		const int maxWait =
+			std::clamp(connection.hasMaxWait ? connection.maxWaitSeconds : scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
+		for (int occurrence = 1; occurrence <= connectingCount->second; ++occurrence) {
+			const long long partner = static_cast<long long>(occurrence) + connection.occurrenceOffset;
+			if ((!connection.occurrences.empty()
+					&& std::find(connection.occurrences.begin(), connection.occurrences.end(), occurrence) == connection.occurrences.end())
+				|| partner < 1 || partner > INT_MAX)
+				continue;
+			const auto connecting = occurrenceIndex.find({connection.toServiceId, occurrence});
+			const auto feeder = occurrenceIndex.find({connection.fromServiceId, static_cast<int>(partner)});
+			if (connecting != occurrenceIndex.end() && feeder != occurrenceIndex.end())
+				result.push_back({connection.id, static_cast<int>(feeder->second), static_cast<int>(connecting->second),
+					sceneStationLabel(*station->second), maxWait});
+		}
+	}
+	std::stable_sort(result.begin(), result.end(),
+		[](const RunTransferConnection& first, const RunTransferConnection& second) { return first.connecting < second.connecting; });
+	return result;
 }
 
 // The handovers of the components of the links (sceneRollingStockComponents) whose trains the run builds (occurrenceIndex), with
@@ -1934,5 +1968,6 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.nextMeasure = 0;
 	run.appliedMeasures.clear();
 	run.handovers = stagedHandovers;
+	run.transferConnections = nativeTransferConnections(scene, repeatCounts, occurrenceIndex, serviceById, stationById);
 	return diagnostics;
 }

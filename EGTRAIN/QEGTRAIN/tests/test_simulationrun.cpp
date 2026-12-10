@@ -106,7 +106,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
 		egtrainTime, romaTime, infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
@@ -126,6 +126,7 @@ Description describe(const SimulationRun& run) {
 		{"appliedMeasures", std::to_string(appliedMeasures.size())},
 		{"breakdownRunEnds", std::to_string(breakdownRunEnds.size())},
 		{"handovers", std::to_string(handovers.size())},
+		{"transferConnections", std::to_string(transferConnections.size())},
 		{"lockups", std::to_string(lockups.size())},
 		{"lockupTracker", std::to_string(lockupTracker.cacheBuilt) + "/" + std::to_string(lockupTracker.candidates.size())},
 		{"vcMsgTimestep", std::to_string(vcTimesteps.size())},
@@ -187,9 +188,9 @@ bool infrastructureIs(const SimulationRun& run, bool isNew) {
 }
 
 // True when the run is as a new run in every member that the builders do not fill. A prepared scene has its settings, infrastructure,
-// platforms, passengers, incidents, measures, rolling stock handovers and seeded generator.
+// platforms, passengers, incidents, measures, rolling stock handovers, transfer connections and seeded generator.
 bool carriesNothingOver(const SimulationRun& run) {
-	const std::set<std::string> builderState = {"settings", "incidents", "measures", "handovers", "platforms", "numPlatforms", "passengers", "numPassengers",
+	const std::set<std::string> builderState = {"settings", "incidents", "measures", "handovers", "transferConnections", "platforms", "numPlatforms", "passengers", "numPassengers",
 		"passengerNames", "passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "trainIndex", "numberGenerator"};
 	const std::vector<std::string> unchanged = membersOfNewRun(run);
 	for (const auto& [name, text] : describe(run))
@@ -201,7 +202,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
 		infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys;
@@ -221,6 +222,7 @@ void fill(SimulationRun& run) {
 	appliedMeasures.emplace_back();
 	breakdownRunEnds.emplace_back(0, 0);
 	handovers.emplace_back();
+	transferConnections.emplace_back();
 	lockups.emplace_back();
 	lockupTracker.cacheBuilt = true;
 	lockupTracker.candidates.emplace_back();

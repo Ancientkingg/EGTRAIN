@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants or transfer connections ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -69,9 +69,6 @@ The writer leaves most keys out while they have their default. The exceptions:
 
 - `duration_seconds`, `buffer_time_seconds` and `recovery_time_percent` are
   written whenever the case has them, also as 0;
-- `connection_hold_max_s` and `connection_hold_min_passengers` are written, with
-  their values, only while `connection_holding` is `true`, and left out while it
-  is `false`, whatever their values;
 - the four dwell model keys (`passenger_dwell_coefficients` and the three
   crowding thresholds) are written whenever the case sets them, also when the
   value equals the default.
@@ -88,9 +85,7 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_demand_arrivals` | `"even"` or `"random"` | `"even"` | how the passengers of a demand slice appear: evenly over the slice, or at independent random times drawn with the seed of the run | `scene.passenger.demand_arrivals.invalid` |
 | `passenger_platform_capacity_limit` | boolean | `false` | when `true`, a passenger who enters a station whose platform is full waits at the station entrance until there is room; the writer writes it only when `true` | |
 | `passenger_history` | `"on"` or `"off"` | `"on"` | whether a run records the events of each passenger and writes `PassengerEvents.txt` | `scene.passenger.history.invalid` |
-| `connection_holding` | boolean | `false` | when `true`, a train that is due to leave waits for a late train that brings passengers who change to it | |
-| `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
-| `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
+| `connection_hold_max_s` | integer, 0 to 3600 | 180 s | max transfer connection time: the longest wait of a [transfer connection](#transfer-connections) that has no `max_wait_seconds` of its own, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
 | `default_split_seconds` | integer, 0 to 86400 | 180 s | minimum time for a split whose connections give no override | `scene.split.invalid` |
 | `default_join_seconds` | integer, 0 to 86400 | 300 s | minimum time after the last arrival for a join whose connections give no override | `scene.join.invalid` |
@@ -156,13 +151,15 @@ can only hold the train, not shorten its dwell. Dwell control does not act at th
 the stop where its run ends. A run where dwell control acted counts as a run
 with measures for the [delay baseline](delay-analysis.md#delay-comparison-against-a-baseline).
 
-Connection holding. A train that is due to leave a stop that is not its last
-looks for the feeder train with the most passengers who change to it there and
-whose predicted arrival falls within the hold time that is left. When at least
-`connection_hold_min_passengers` of them fit on the train, it waits. The hold
-ends when they have boarded or changed their plans, when the feeder is no longer
-predicted in time, or `connection_hold_max_s` after the train could first leave.
-Each hold is a measure of the run.
+Transfer connections. A train waits only for the
+[transfer connections](#transfer-connections) of `services.json`, up to their own
+`max_wait_seconds` or `connection_hold_max_s`. Older releases had the keys
+`connection_holding`, which held a train for any feeder train that brought
+transferring passengers, and `connection_hold_min_passengers`. This release
+still reads both, checks their type and does nothing with them, and the writer
+leaves them out. A case with `connection_holding` set to `true` and no transfer
+connections loads with the warning `scene.transfer.legacy_holding`: its trains
+no longer wait until you add transfer connections.
 
 Virtual coupling. When `virtual_coupling_services` lists services, a train
 couples only to a train when both services are listed. Any other pair in a
@@ -706,12 +703,12 @@ No run builds a variant service yet: every run leaves the services of every
 variant out, so a case with variants gives the same results as the same case
 without them. A switch to a variant in a scenario is planned for a later
 release. Variant services have no occurrences to select or leave out before a
-run. A rolling stock connection, a measure, a breakdown or an entrance delay may
-name a variant service. While no run builds it, the whole turnaround, split or
-join that it takes part in is dropped, so each regular train of it runs on its
-own, and the other records apply to no train, as for an occurrence that a run
-leaves out. The occurrences of a
-variant service do not count toward the train limit of a run
+run. A rolling stock connection, a measure, a breakdown, an entrance delay or a
+transfer connection may name a variant service. While no run builds it, the
+whole turnaround, split or join that it takes part in is dropped, so each regular
+train of it runs on its own, a transfer connection holds no train, and the other
+records apply to no train, as for an occurrence that a run leaves out. The
+occurrences of a variant service do not count toward the train limit of a run
 (`scene.capacity.runtime`).
 
 | Code | Severity | Meaning |
@@ -724,6 +721,71 @@ variant service do not count toward the train limit of a run
 
 Legacy export skips variant services and the variants with the warning
 `scene.export.compatibility`, because the legacy files have one timetable.
+
+### Transfer connections
+
+The optional root array `transfer_connections` lets the train of one service
+wait at a station for the train of another, so that passengers can change.
+Without transfer connections the writer leaves the key out. Each one has:
+
+- `id`: required string, unique among the transfer connections.
+- `from_service`: required id of the feeder service, whose train brings the
+  passengers.
+- `to_service`: required id of the connecting service, whose train waits.
+- `station`: required id of the station where the feeder arrives, at a stop
+  after its first one, and the connecting train leaves from.
+- `max_wait_seconds`: optional integer from 0 to 3600, the longest wait,
+  counted from when the connecting train could first leave. Without it
+  `simulation_settings.connection_hold_max_s` applies.
+- `occurrences`: optional array of occurrences of `to_service`, counted from 1,
+  that wait. Without it every occurrence does.
+- `occurrence_offset`: optional integer, default 0. Occurrence n of `to_service`
+  waits for occurrence n + `occurrence_offset` of `from_service`; an occurrence
+  without such a feeder does not wait. With the same service on both sides the
+  offset cannot be 0, as a train cannot wait for itself.
+
+```json
+{
+  "services": [],
+  "transfer_connections": [
+    {"id": "ic-to-local", "from_service": "IC100", "to_service": "L200", "station": "B", "max_wait_seconds": 240}
+  ]
+}
+```
+
+A connecting train whose dwell is over and whose planned departure has come
+waits while the passengers of its feeder cannot board yet and could board before
+the wait ends. They can board after the feeder has come to a stand at the
+station and they have walked from its platform, which takes
+`passenger_walking_seconds_per_platform` for each platform number of
+difference. A feeder that stands at the station has brought its passengers,
+also when it came early. A feeder that has not arrived counts with its
+predicted arrival, as passengers plan with it, also in a run without
+passengers. A feeder that is not
+predicted there, because it was cancelled or turned short before the station,
+its run ended before it, or it has no planned arrival there, is not waited for.
+Of several transfer connections of one departure the train waits for the one
+whose passengers are ready last within its own wait. In a run with passengers
+the wait also lasts while a transferring passenger of the feeder still walks to
+the train and reaches it before the wait ends. A train waits only at a stop
+where it can be boarded and that is not its last stop, and the wait is over
+when the run of the train ends at the station. Each wait is a measure of the
+run, named by the `id` of the transfer connection.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
+| `scene.transfer.station` | error | `from_service` does not arrive at `station` (its first stop does not count), or `to_service` does not leave from it |
+| `scene.transfer.same_train` | error | `from_service` and `to_service` are the same service and `occurrence_offset` is 0 |
+| `scene.transfer.standby` | error | `from_service` or `to_service` is a standby service |
+| `scene.transfer.max_wait` | error | `max_wait_seconds` is outside 0 to 3600 |
+| `scene.occurrence.invalid` | error | an occurrence is not positive, not an occurrence of `to_service`, or its feeder is not an occurrence of `from_service` |
+| `scene.transfer.arrival` | warning | the stop of `from_service` at `station` has no planned arrival, so the connecting train cannot wait for it before it arrives |
+| `scene.transfer.order` | warning | a feeder is planned at the station when or after its connecting train is planned to leave, so that train always waits |
+| `scene.transfer.legacy_holding` | warning | `simulation_settings.connection_holding` is `true` and the case has no transfer connections |
+
+Legacy export skips transfer connections with the warning
+`scene.export.compatibility`.
 
 ## `scenarios.json`
 
@@ -1236,6 +1298,8 @@ connection services -> services[].id (from_service, to_service)
 connection.station  -> stations[].id
 service.timetable   -> timetables[].id
 timetable.replaces  -> services[].id (regular services)
+transfer services   -> services[].id (from_service, to_service)
+transfer.station    -> stations[].id
 scenario incident   -> signal/block or service target as appropriate
 ```
 
@@ -1312,6 +1376,12 @@ version 4. Release 1.3 reads `services.json` without complaint about these keys,
 so it would run the services of every variant with the regular ones and drop the
 keys when it saves. Releases that read up to version 3 refuse the case as a newer
 one instead. A case without variants keeps the version it had.
+
+A case with `transfer_connections` is written as schema version 4, and every
+other case as before. Releases up to 1.3.1 read versions 1 to 3 and would run
+such a case without the waits and drop the transfer connections when they save
+it, so they refuse it as a newer case. `connection_hold_max_s` alone keeps the
+version of the case: without transfer connections it changes nothing.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

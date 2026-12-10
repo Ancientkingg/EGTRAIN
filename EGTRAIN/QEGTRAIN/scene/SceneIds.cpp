@@ -100,6 +100,10 @@ std::string sceneUniqueTimetableVariantId(const SceneModel& model, const std::st
 	return firstFreeId(baseId, [&model](const std::string& id) { return hasItemWithId(model.timetables, id); });
 }
 
+std::string sceneUniqueTransferConnectionId(const SceneModel& model, const std::string& baseId) {
+	return firstFreeId(baseId, [&model](const std::string& id) { return hasItemWithId(model.transferConnections, id); });
+}
+
 std::string sceneUniqueMeasureId(const SceneModel& model, const std::string& baseId) {
 	return firstFreeId(baseId, [&model](const std::string& id) {
 		return std::any_of(model.scenarios.begin(), model.scenarios.end(),

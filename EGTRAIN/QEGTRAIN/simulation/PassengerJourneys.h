@@ -219,8 +219,9 @@ public:
 	int offerEarlierPlansOnBoard(SimulationRun& run, PassengerFlow& flow, int train, int t);
 
 	/// Predicted arrival in seconds since midnight at the next served call at this station, using all known delay.
-	/// Returns a negative time when the train has no timed arrival there.
-	double predictedArrival(const SimulationRun& run, int train, const std::string& station, int elapsed);
+	/// Returns a negative time when the train has no timed arrival there. With `call`, it also gives the stop of that call, or -1
+	/// when there is none.
+	double predictedArrival(const SimulationRun& run, int train, const std::string& station, int elapsed, int* call = nullptr);
 
 	/// The train stands at `t` at the stop where a breakdown ends its run and keeps it (Train::runEndStandUntil above 0): everyone
 	/// still on board alights there and plans again from its platform, as when a train leaves the network before their stop.
@@ -341,9 +342,10 @@ private:
 	/// below 0, with no legs, when the trip leaves the train only where it has no arrival, so that the time is not known.
 	/// `passenger` is the place of the passenger in SimulationRun::passengerFlow (Passenger::ListIndex): a train that holds a
 	/// connection for the passenger at a call can be boarded there until the hold ends (connectionHoldBoardingDeadline), whatever
-	/// its predicted departure, and the leg then departs when the hold ends. With possibleHolds and the connection holding of the
-	/// run on, a train of any trip but the first of the journey can be boarded up to SimulationRun::settings.connectionHoldMaxSeconds
-	/// after its boarding deadline, as a hold might allow. With onBoardAt at least 0 the passenger is on board of the train of the
+	/// its predicted departure, and the leg then departs when the hold ends. With possibleHolds, a train of any trip but the first
+	/// of the journey that a transfer connection of the run makes wait at the station of the trip for the train of the trip before
+	/// can be boarded up to the max wait of that connection (transferConnectionMaxWait) after its boarding deadline, as a hold might
+	/// allow. With onBoardAt at least 0 the passenger is on board of the train of the
 	/// first trip, which stands at that stop, and stays on it from there.
 	passenger_routing::Plan tripsPlan(const SimulationRun& run, const Journey& journey, std::size_t from, double readyAt, int platformNumber,
 		const std::string& platformId, int passenger, int onBoardAt = -1, bool possibleHolds = false) const;

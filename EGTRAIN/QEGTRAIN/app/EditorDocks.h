@@ -33,6 +33,7 @@ class TimetableVariantPanel;
 class TrafficManagementPanel;
 class TrainUnitPanel;
 class TrainUnitSourceLinker;
+class TransferConnectionPanel;
 class UserPrompts;
 struct SceneTrainUnit;
 namespace telemetry {
@@ -132,6 +133,8 @@ public:
 	ServiceConnectionPanel* serviceConnectionPanel() const { return m_serviceConnectionPanel; }
 	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
 	ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel() const { return m_serviceConnectionSettingsPanel; }
+	/// The Transfer connections tab of the Services dock: the trains that wait for passengers who change from another train.
+	TransferConnectionPanel* transferConnectionPanel() const { return m_transferConnectionPanel; }
 	/// The Services dock.
 	QDockWidget* serviceDock() const { return m_serviceDock; }
 	/// The Timetable Generation panel: the buffer and recovery time of the case.
@@ -194,6 +197,7 @@ private:
 	TimetableGenerationPanel* m_timetableGenerationPanel = nullptr;
 	QDockWidget* m_trafficManagementDock = nullptr;
 	TrafficManagementPanel* m_trafficManagementPanel = nullptr;
+	TransferConnectionPanel* m_transferConnectionPanel = nullptr; ///< The panel of transferConnectionPanel().
 	QDockWidget* m_incidentDock = nullptr;
 	ScenarioPanel* m_scenarioPanel = nullptr;
 	IncidentPanel* m_incidentPanel = nullptr;

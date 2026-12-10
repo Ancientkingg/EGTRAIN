@@ -27,6 +27,7 @@
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
+#include "editors/TransferConnectionPanel.h"
 #include "editors/ValidationPanel.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PlatformItem.h"
@@ -4640,12 +4641,14 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 
 	if (ok) {
 		auto* servicePages = w.findChild<QTabWidget*>("serviceEditorPages");
-		// The Services dock has the services, then the timetable variants of the case, in tabs of their own.
+		// The Services dock has the services, the timetable variants of the case, the rolling stock connections and the transfer
+		// connections, in tabs of their own.
 		auto* serviceTabs = w.findChild<QTabWidget*>("serviceEditorTabs");
 		const bool serviceStructure = servicePages && servicePages->count() == 3 && servicePages->tabText(0) == "Service"
 			&& servicePages->tabText(1) == "Timetable" && servicePages->tabText(2) == "Run occurrences"
-			&& serviceTabs && serviceTabs->count() == 3 && serviceTabs->widget(0) == servicePanel(w)
+			&& serviceTabs && serviceTabs->count() == 4 && serviceTabs->widget(0) == servicePanel(w)
 			&& serviceTabs->tabText(1) == "Timetable variants" && serviceTabs->widget(1) == w.m_editorDocks.timetableVariantPanel()
+			&& serviceTabs->tabText(3) == "Transfer connections" && serviceTabs->widget(3) == transferConnectionPanel(w)
 			&& servicePanel(w)->occurrenceTable() && servicePanel(w)->occurrenceTable()->parentWidget()
 			&& timetableStopsPanel(w)->table() && timetableStopsPanel(w)->timeBaseLabel() && timetableStopsPanel(w)->timeBaseLabel()->wordWrap()
 			&& servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->table()) && servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->timeModeCombo())
@@ -5607,7 +5610,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					facetFailure(ok, "presentation", QString("the Editors menu lists %1").arg(menuOrder.join(", ")));
 				if (groupOrder != editorOrder)
 					facetFailure(ok, "presentation", QString("the group of editor tabs lists %1").arg(groupOrder.join(", ")));
-				if (serviceTabs != QStringList{"Services", "Timetable variants", "Rolling stock connections"})
+				if (serviceTabs != QStringList{"Services", "Timetable variants", "Rolling stock connections", "Transfer connections"})
 					facetFailure(ok, "presentation", QString("the Services dock has the tabs %1").arg(serviceTabs.join(", ")));
 				if (passengerTabs != QStringList{"General", "Passengers", "Demand", "Dwell Time Model", "Route Choice Model"})
 					facetFailure(ok, "presentation", QString("the Passengers dock has the tabs %1").arg(passengerTabs.join(", ")));
@@ -6014,6 +6017,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			return QStringLiteral("composition");
 		if (count(servicePanel(w)->listWidget()) != model.services.size())
 			return QStringLiteral("service");
+		if (count(transferConnectionPanel(w)->listWidget()) != model.transferConnections.size())
+			return QStringLiteral("transfer connection");
 		const int serviceRow = servicePanel(w)->listWidget()->currentRow();
 		if (serviceRow >= 0 && serviceRow < servicePanel(w)->listWidget()->count()
 			&& static_cast<std::size_t>(timetableStopsPanel(w)->table()->rowCount()) != model.services[static_cast<std::size_t>(serviceRow)].stops.size())
@@ -6498,6 +6503,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			"Save did not keep the history or did not mark the scene as saved");
 	}
 
+	if (!step("an added transfer connection", "Add transfer connection", [&] { transferConnectionPanel(w)->addButton()->click(); }))
+		return finish();
 	std::set<std::string> serviceIdsBefore;
 	for (const SceneService& service : w.m_document->mutableModel().services)
 		serviceIdsBefore.insert(service.id);

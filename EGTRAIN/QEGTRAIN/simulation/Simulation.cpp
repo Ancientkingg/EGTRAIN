@@ -353,7 +353,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 			"worker/playback_step/compute");
 		// The interaction of trains and passengers, with the passenger-dependent dwell times at the platforms
 		simulateTrainPassengerInteractions(run, t);
-		// The trains due to leave in the next step that wait for transferring passengers, before the single-track zones are locked
+		// The trains due to leave in the next step that wait for a transfer connection, before the single-track zones are locked
 		holdConnections(run, t);
 	}
 

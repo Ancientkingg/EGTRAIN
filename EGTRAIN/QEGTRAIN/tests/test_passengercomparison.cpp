@@ -250,6 +250,8 @@ private slots:
 	void summaryShownOnlyWhenRunHasPassengers();
 	/// Shows dwell totals only for the completed run that used control.
 	void dwellTotalsFollowCompletedRun();
+	/// Shows the connections held, and the transferring passengers who made them only in a run with passengers.
+	void connectionHoldTotalsNamePassengersOnlyWithPassengers();
 	void comparePassengersButtonStateAndOpensWindow();
 	void comparisonWindowShowsFiguresAndDifferences();
 	void windowOpensWideEnoughForTheSummary();
@@ -327,6 +329,20 @@ void TestPassengerComparison::dwellTotalsFollowCompletedRun() {
 	fixture.dock.refresh();
 	QVERIFY(!fixture.dock.dwellControlSummaryLabel()->isVisible());
 	QCOMPARE(fixture.dock.table()->columnCount(), 13);
+}
+
+void TestPassengerComparison::connectionHoldTotalsNamePassengersOnlyWithPassengers() {
+	DockFixture fixture;
+	for (const bool hasPassengers : {false, true}) {
+		CompletedRunData run = makeRunData("baseline", hasPassengers);
+		run.settings.transferConnections = true;
+		run.connectionsHeld = 2;
+		run.connectionHoldPassengers = hasPassengers ? 1 : 0;
+		MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(run));
+		fixture.dock.refresh();
+		QCOMPARE(fixture.dock.measuresLabel()->text(),
+			hasPassengers ? QStringLiteral("Connections held: 2, made by 1 transferring passenger") : QStringLiteral("Connections held: 2"));
+	}
 }
 
 void TestPassengerComparison::comparePassengersButtonStateAndOpensWindow() {

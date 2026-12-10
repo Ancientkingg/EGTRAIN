@@ -166,6 +166,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-platform-limit
 	pax-hold-connection
 	pax-hold-late-feeder
+	pax-hold-feeder-only
 	pax-breakdown-end-at-b
 	pax-dwell-control-off
 	pax-dwell-control-on

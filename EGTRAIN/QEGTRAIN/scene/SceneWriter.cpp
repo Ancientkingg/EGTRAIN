@@ -459,6 +459,26 @@ json encodeServices(const SceneModel& scene) {
 		}
 		file["timetables"] = std::move(timetables);
 	}
+	// Likewise a case without transfer connections.
+	if (!scene.transferConnections.empty()) {
+		json connections = json::array();
+		for (const SceneTransferConnection& connection : scene.transferConnections) {
+			json value = {
+				{"id", connection.id},
+				{"from_service", connection.fromServiceId},
+				{"to_service", connection.toServiceId},
+				{"station", connection.stationId},
+			};
+			if (connection.hasMaxWait)
+				value["max_wait_seconds"] = connection.maxWaitSeconds;
+			if (!connection.occurrences.empty())
+				value["occurrences"] = connection.occurrences;
+			if (connection.occurrenceOffset != 0)
+				value["occurrence_offset"] = connection.occurrenceOffset;
+			connections.push_back(std::move(value));
+		}
+		file["transfer_connections"] = std::move(connections);
+	}
 	return file;
 }
 
@@ -788,11 +808,8 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_platform_capacity_limit"] = true;
 	if (scene.settings.passengerHistory != kDefaultPassengerHistory)
 		settings["passenger_history"] = scene.settings.passengerHistory;
-	if (scene.settings.connectionHolding) {
-		settings["connection_holding"] = true;
+	if (scene.settings.connectionHoldMaxSeconds != kDefaultConnectionHoldMaxSeconds)
 		settings["connection_hold_max_s"] = scene.settings.connectionHoldMaxSeconds;
-		settings["connection_hold_min_passengers"] = scene.settings.connectionHoldMinPassengers;
-	}
 	if (scene.settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight)
 		settings["passenger_in_vehicle_weight"] = scene.settings.passengerInVehicleWeight;
 	if (scene.settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight)

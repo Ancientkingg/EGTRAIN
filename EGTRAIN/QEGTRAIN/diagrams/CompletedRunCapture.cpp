@@ -265,7 +265,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	data.settings.startOffsetSeconds = startOffsetSeconds;
 	data.settings.caseName = provenance.caseName;
 	data.settings.passengerOnboardCrowdingThreshold = run.settings.passengerOnboardCrowdingThreshold;
-	data.settings.connectionHolding = run.settings.connectionHolding;
+	data.settings.transferConnections = !run.transferConnections.empty();
 	data.settings.hasPassengers = !run.passengers.empty();
 	data.settings.dwellControl = run.settings.dwellControl;
 	if (data.settings.hasPassengers) {
