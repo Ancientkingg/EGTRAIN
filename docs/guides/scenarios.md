@@ -53,9 +53,9 @@ a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
 in the replay too.
 
-![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:45:40 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle, a train stands at 0 km/h at the signal beyond its right end, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:48:50 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
 
-![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:45:40 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:48:50 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
 
 During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
@@ -234,6 +234,8 @@ regular timetable at the end, add a
 [rolling stock connection](editing-a-case.md#rolling-stock-connections) from the
 last variant service to a regular one; without the switch it does nothing.
 **Delete transition** removes the selected rule.
+
+![The dock Scenarios of Paimpol_closure, headed Scenario: Closure Pontrieaux to Lancerf, on its tab Timetable switches. The list Timetable switches holds one row, switch-closure: Closure Pontrieaux to Lancerf from 4200 s to 14400 s, with Add, Duplicate and Delete below it. Its fields read Timetable variant Closure Pontrieaux to Lancerf, Start (s) 4200, End (s) 14400, Announce (s) 3000 and Track closure track-closure (4200 s to 14400 s), beside the button Copy times. The list Transitions holds R-GP-2 ends at Pontrieaux, continues as W-PG-1, which is selected, and R-PG-2 ends at Lancerf, continues as E-LP-1, with Add transition and Delete transition below it. The fields of the selected transition read Service R-GP-1 (route route4, +85 s), Occurrence 2 of 6 and End at Pontrieaux; the rest of the form is below the edge of the dock. The view draws the closed track past Pontrieaux as a hatched amber band, and the map key has the row Closed track.](../images/scenarios-timetable-switches.png)
 
 Run Results lists the trains that a switch cancelled or ended under
 **Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
