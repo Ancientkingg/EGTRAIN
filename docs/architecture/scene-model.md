@@ -716,9 +716,11 @@ refusals and dissolution rules for split and join parts still apply.
 
 A service of a timetable variant (`SceneService::timetable`, see
 `SceneTimetableVariant` and `sceneServiceIsVariant`) is never built: the
-operations builder skips it, its entrance delays and the rolling stock links
-(below) to or from it, so a case with variants runs as the same case without
-them. Measures and breakdowns that name it find no train, as for an occurrence
+operations builder skips it, its entrance delays and every rolling stock
+component (below) that it takes part in: a split or join with one part in a
+variant is dropped whole, so that each of its regular trains runs on its own and
+no handover is built that the validator did not check. A case with variants runs
+as the same case without them. Measures and breakdowns that name it find no train, as for an occurrence
 that the run selection leaves out. `RunSelection` gives it no occurrences, so
 the Run occurrences tab of the Services dock and the run review neither list
 nor count it, and the validator leaves it out of the train limit. A later phase of [Timetable transitions](timetable-transitions.md)

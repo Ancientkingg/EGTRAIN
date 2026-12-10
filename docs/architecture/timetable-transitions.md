@@ -343,8 +343,8 @@ details.
    Services dock has a Timetable field, a timetable filter above the list and a
    Variants tab. Rolling stock connections, measures, breakdowns and entrance
    delays may name a variant service; while no run builds it, the builder drops
-   its connections, so their regular trains run on their own, and the other
-   records apply to no train.
+   the whole turnaround, split or join that it takes part in, so each regular
+   train of it runs on its own, and the other records apply to no train.
 2. The switch in a scenario: window, suspended occurrences, variant services
    built in the window and ending at their last stop, the default transition
    rule, `MeasureSource::TimetableSwitch`, Scenarios dock tab.

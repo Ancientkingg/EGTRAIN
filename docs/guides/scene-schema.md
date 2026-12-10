@@ -705,12 +705,12 @@ timetable. Without variants the writer leaves the key out. Each variant has:
 No run builds a variant service yet: every run leaves the services of every
 variant out, so a case with variants gives the same results as the same case
 without them. A switch to a variant in a scenario is planned for a later
-release. Variant
-services have no occurrences to select or leave out before a run. A rolling
-stock connection, a measure, a breakdown or an entrance delay may name a variant
-service. While no run builds it, a connection to or from it is dropped, so the
-regular train of the connection runs on its own, and the other records apply to
-no train, as for an occurrence that a run leaves out. The occurrences of a
+release. Variant services have no occurrences to select or leave out before a
+run. A rolling stock connection, a measure, a breakdown or an entrance delay may
+name a variant service. While no run builds it, the whole turnaround, split or
+join that it takes part in is dropped, so each regular train of it runs on its
+own, and the other records apply to no train, as for an occurrence that a run
+leaves out. The occurrences of a
 variant service do not count toward the train limit of a run
 (`scene.capacity.runtime`).
 
