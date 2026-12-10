@@ -7,6 +7,7 @@
 #include <array>
 #include <cstddef>
 
+class QAbstractSpinBox;
 class QDoubleSpinBox;
 class QPushButton;
 class QSpinBox;
@@ -50,6 +51,9 @@ private:
 	/// Leaves the four dwell model keys out of the case, so that it uses the defaults again, as one change "Restore dwell
 	/// model defaults". Nothing changes when the case sets none of them.
 	void restoreDefaults();
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, kPassengerDwellCoefficientCount + 3> numberFields() const;
 
 	/// The fields of the coefficients beta0 to beta7.
 	std::array<QDoubleSpinBox*, kPassengerDwellCoefficientCount> m_coefficientEdits{};

@@ -25,41 +25,34 @@ TrafficManagementPanel::TrafficManagementPanel(QWidget* parent) : SceneEditorPan
 	m_dwellControlCheck->setToolTip("Acts on trains: when on, a late train closes its doors earlier than the passenger dwell model "
 									"gives, and a train too close to the train ahead holds at the platform");
 	form->addRow(m_dwellControlCheck);
-	const auto number = [group](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
-		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, group);
-		edit->setRange(minimum, maximum);
-		edit->setSingleStep(step);
-		edit->setToolTip(toolTip);
-		return edit;
-	};
-	m_dwellControlMinEdit = number("dwellControlMinEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
-		"Least dwell time in seconds when dwell control shortens a late train's dwell; the scheduled dwell of the stop still applies");
+	m_dwellControlMinEdit = rangedNumberEdit("dwellControlMinEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Least dwell time in seconds when dwell control shortens a late train's dwell; the scheduled dwell of the stop still applies",
+		group);
 	form->addRow("Minimum dwell (s)", m_dwellControlMinEdit);
-	m_dwellControlMaxHoldEdit = number("dwellControlMaxHoldEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
-		"Most extra holding time in seconds added after the model dwell when the train ahead is too close");
+	m_dwellControlMaxHoldEdit = rangedNumberEdit("dwellControlMaxHoldEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 5.0,
+		"Most extra holding time in seconds added after the model dwell when the train ahead is too close", group);
 	form->addRow("Maximum hold (s)", m_dwellControlMaxHoldEdit);
-	m_dwellControlHeadwayFractionEdit = number("dwellControlHeadwayFractionEdit", 0.0, 1.0, 0.05,
-		"Hold a train when its headway behind the previous train on the same route falls below this fraction of the scheduled headway");
+	m_dwellControlHeadwayFractionEdit = rangedNumberEdit("dwellControlHeadwayFractionEdit", 0.0, 1.0, 0.05,
+		"Hold a train when its headway behind the previous train on the same route falls below this fraction of the scheduled headway",
+		group);
 	form->addRow("Target headway fraction", m_dwellControlHeadwayFractionEdit);
-	m_dwellControlLateThresholdEdit = number("dwellControlLateThresholdEdit", kMinDwellControlSeconds, kMaxDwellControlSeconds, 10.0,
-		"Arrival lateness in seconds above which dwell control may shorten a train's dwell");
+	m_dwellControlLateThresholdEdit = rangedNumberEdit("dwellControlLateThresholdEdit", kMinDwellControlSeconds,
+		kMaxDwellControlSeconds, 10.0, "Arrival lateness in seconds above which dwell control may shorten a train's dwell", group);
 	form->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
 	layout->addWidget(group);
 	layout->addStretch();
 
 	connect(m_dwellControlCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
-	for (QDoubleSpinBox* edit :
-		{m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit})
-		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
+	for (QAbstractSpinBox* field : numberFields())
+		connectValueChanged(field, this, [this] { commit(); });
 	TrafficManagementPanel::refresh();
 }
 
 TrafficManagementPanel::~TrafficManagementPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	QObject* const fields[] = {m_dwellControlCheck, m_dwellControlMinEdit, m_dwellControlMaxHoldEdit,
-		m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit};
-	for (QObject* field : fields)
+	m_dwellControlCheck->disconnect(this);
+	for (QAbstractSpinBox* field : numberFields())
 		field->disconnect(this);
 }
 
@@ -80,10 +73,9 @@ void TrafficManagementPanel::refresh() {
 
 void TrafficManagementPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QDoubleSpinBox* edit :
-		{m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit}) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
+	for (QAbstractSpinBox* field : numberFields()) {
+		if (hasEditorFocus(field))
+			field->interpretText();
 	}
 	commit();
 }
@@ -121,4 +113,8 @@ void TrafficManagementPanel::commit() {
 		}))
 		return;
 	emit changed();
+}
+
+std::array<QAbstractSpinBox*, 4> TrafficManagementPanel::numberFields() const {
+	return {m_dwellControlMinEdit, m_dwellControlMaxHoldEdit, m_dwellControlHeadwayFractionEdit, m_dwellControlLateThresholdEdit};
 }

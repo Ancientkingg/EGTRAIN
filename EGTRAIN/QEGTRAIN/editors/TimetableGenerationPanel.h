@@ -3,8 +3,10 @@
 
 #include "editors/SceneEditorPanel.h"
 
+#include <array>
 #include <optional>
 
+class QAbstractSpinBox;
 class QDoubleSpinBox;
 class QLabel;
 
@@ -41,6 +43,10 @@ public:
 	QLabel* overrideNotice() const { return m_overrideNotice; }
 
 private:
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, 2> numberFields() const;
+
 	QLabel* m_overrideNotice = nullptr;
 	QDoubleSpinBox* m_bufferSecondsEdit = nullptr;
 	QDoubleSpinBox* m_recoveryPercentEdit = nullptr;

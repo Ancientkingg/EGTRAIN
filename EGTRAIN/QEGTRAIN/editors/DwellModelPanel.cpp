@@ -24,9 +24,9 @@ std::array<double, kPassengerDwellCoefficientCount> dwellCoefficients(const Scen
 	return coefficients;
 }
 
-// The text with the Greek letter in place of each "beta", as the labels and tooltips of the coefficients show it.
+// The text with the Greek letter in place of each "beta", as the tooltips show it.
 QString withGreekBeta(const char* text) {
-	return QString::fromLatin1(text).replace(QLatin1String("beta"), QStringLiteral("β"));
+	return QString::fromLatin1(text).replace(QLatin1String("beta"), QStringLiteral("\u03B2"));
 }
 } // namespace
 
@@ -50,48 +50,41 @@ DwellModelPanel::DwellModelPanel(QWidget* parent) : SceneEditorPanel(parent) {
 		const char* toolTip;
 	};
 	const std::array<CoefficientField, kPassengerDwellCoefficientCount> coefficientFields{{
-		{"dwellBeta0Edit", "Min dwell time to open and close doors (beta0)", 1.0,
+		{"dwellBeta0Edit", "Min dwell time to open and close doors", 1.0,
 			"beta0: the least dwell of a stop in seconds, to open and close the doors, whatever the passengers"},
-		{"dwellBeta1Edit", "Extra time on a crowded platform (beta1)", 1.0,
+		{"dwellBeta1Edit", "Extra time on a crowded platform", 1.0,
 			"beta1: the seconds added to the dwell when the platform is crowded"},
-		{"dwellBeta2Edit", "Time per boarding passenger (beta2)", 0.1,
+		{"dwellBeta2Edit", "Time per boarding passenger", 0.1,
 			"beta2: the seconds per passenger who boards at a door; the slowest door decides the dwell"},
-		{"dwellBeta3Edit", "Extra time per boarding passenger, crowded platform (beta3)", 0.1,
+		{"dwellBeta3Edit", "Extra time per boarding passenger, crowded platform", 0.1,
 			"beta3: the seconds added per passenger who boards at a door when the platform is crowded"},
-		{"dwellBeta4Edit", "Extra time per boarding passenger, crowded car (beta4)", 0.01,
+		{"dwellBeta4Edit", "Extra time per boarding passenger, crowded car", 0.01,
 			"beta4: the seconds added per passenger who boards at a door when the car is crowded"},
-		{"dwellBeta5Edit", "Time per alighting passenger (beta5)", 0.1,
+		{"dwellBeta5Edit", "Time per alighting passenger", 0.1,
 			"beta5: the seconds per passenger who alights at a door, before the speed-up"},
-		{"dwellBeta6Edit", "Alighting speed-up per passenger at a door (beta6)", 0.01,
+		{"dwellBeta6Edit", "Alighting speed-up per passenger at a door", 0.01,
 			"beta6: the time per alighting passenger is beta5 times exp(-beta6 times min(alighting at the door, 1 / beta6)) "
 			"when beta6 is positive, so it stays at least beta5 / e"},
-		{"dwellBeta7Edit", "Extra time per alighting passenger, crowded train (beta7)", 0.1,
+		{"dwellBeta7Edit", "Extra time per alighting passenger, crowded train", 0.1,
 			"beta7: the seconds added per passenger who alights at a door when the train is crowded on board"},
 	}};
-	const auto number = [group](const char* objectName, double maximum, double step, const QString& toolTip) {
-		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, group);
-		edit->setRange(0.0, maximum);
-		edit->setSingleStep(step);
-		edit->setToolTip(toolTip);
-		return edit;
-	};
 	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
 		const CoefficientField& field = coefficientFields[beta];
-		m_coefficientEdits[beta] = number(field.objectName, kMaxPassengerDwellCoefficient, field.step, withGreekBeta(field.toolTip));
-		form->addRow(withGreekBeta(field.label), m_coefficientEdits[beta]);
+		m_coefficientEdits[beta] =
+			rangedNumberEdit(field.objectName, 0.0, kMaxPassengerDwellCoefficient, field.step, withGreekBeta(field.toolTip), group);
+		// The name of the field, then its beta in brackets with the Greek letter, such as "Time per boarding passenger (beta2)".
+		form->addRow(QStringLiteral("%1 (\u03B2%2)").arg(QLatin1String(field.label)).arg(beta), m_coefficientEdits[beta]);
 	}
-	m_platformCrowdingEdit = number("dwellPlatformCrowdingEdit", 1.0, 0.05,
-		withGreekBeta("A platform is crowded, for beta1 and beta3, when its passengers are above this share of its capacity"));
+	m_platformCrowdingEdit = rangedNumberEdit("dwellPlatformCrowdingEdit", 0.0, 1.0, 0.05,
+		withGreekBeta("A platform is crowded, for beta1 and beta3, when its passengers are above this share of its capacity"), group);
 	form->addRow("Platform crowded above (share of capacity)", m_platformCrowdingEdit);
-	m_onboardCrowdingEdit = number("dwellOnboardCrowdingEdit", 1.0, 0.05,
+	m_onboardCrowdingEdit = rangedNumberEdit("dwellOnboardCrowdingEdit", 0.0, 1.0, 0.05,
 		withGreekBeta("A train is crowded, for beta7 and the on-board crowding weight of the route choice, when its passengers on "
-					  "board are above this share of its capacity"));
+					  "board are above this share of its capacity"),
+		group);
 	form->addRow("Max allowed onboard occupancy rate (for passenger comfort)", m_onboardCrowdingEdit);
-	m_carBoardingEdit = new QSpinBox(group);
-	m_carBoardingEdit->setObjectName("dwellCarBoardingEdit");
-	m_carBoardingEdit->setRange(0, std::numeric_limits<int>::max());
-	m_carBoardingEdit->setKeyboardTracking(false);
-	m_carBoardingEdit->setToolTip(withGreekBeta("A car is crowded, for beta4, when more passengers than this board it at a stop"));
+	m_carBoardingEdit = wholeNumberEdit("dwellCarBoardingEdit", 0, std::numeric_limits<int>::max(),
+		withGreekBeta("A car is crowded, for beta4, when more passengers than this board it at a stop"), group);
 	form->addRow("Threshold no. boarding passengers per car triggering a crowded car boarding", m_carBoardingEdit);
 	m_restoreButton = new QPushButton("Restore defaults", group);
 	m_restoreButton->setObjectName("dwellModelRestoreButton");
@@ -100,11 +93,8 @@ DwellModelPanel::DwellModelPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	layout->addWidget(group);
 	layout->addStretch();
 
-	for (QDoubleSpinBox* edit : m_coefficientEdits)
-		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
-	for (QDoubleSpinBox* edit : {m_platformCrowdingEdit, m_onboardCrowdingEdit})
-		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
-	connect(m_carBoardingEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	for (QAbstractSpinBox* field : numberFields())
+		connectValueChanged(field, this, [this] { commit(); });
 	connect(m_restoreButton, &QPushButton::clicked, this, &DwellModelPanel::restoreDefaults);
 	DwellModelPanel::refresh();
 }
@@ -112,11 +102,9 @@ DwellModelPanel::DwellModelPanel(QWidget* parent) : SceneEditorPanel(parent) {
 DwellModelPanel::~DwellModelPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	for (QObject* field : m_coefficientEdits)
+	for (QAbstractSpinBox* field : numberFields())
 		field->disconnect(this);
-	QObject* const fields[] = {m_platformCrowdingEdit, m_onboardCrowdingEdit, m_carBoardingEdit, m_restoreButton};
-	for (QObject* field : fields)
-		field->disconnect(this);
+	m_restoreButton->disconnect(this);
 }
 
 void DwellModelPanel::refresh() {
@@ -134,16 +122,10 @@ void DwellModelPanel::refresh() {
 
 void DwellModelPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QDoubleSpinBox* edit : m_coefficientEdits) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
+	for (QAbstractSpinBox* field : numberFields()) {
+		if (hasEditorFocus(field))
+			field->interpretText();
 	}
-	for (QDoubleSpinBox* edit : {m_platformCrowdingEdit, m_onboardCrowdingEdit}) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
-	}
-	if (hasEditorFocus(m_carBoardingEdit))
-		m_carBoardingEdit->interpretText();
 	commit();
 }
 
@@ -206,4 +188,13 @@ void DwellModelPanel::restoreDefaults() {
 		return;
 	refresh();
 	emit changed();
+}
+
+std::array<QAbstractSpinBox*, kPassengerDwellCoefficientCount + 3> DwellModelPanel::numberFields() const {
+	std::array<QAbstractSpinBox*, kPassengerDwellCoefficientCount + 3> fields{};
+	std::copy(m_coefficientEdits.begin(), m_coefficientEdits.end(), fields.begin());
+	fields[kPassengerDwellCoefficientCount] = m_platformCrowdingEdit;
+	fields[kPassengerDwellCoefficientCount + 1] = m_onboardCrowdingEdit;
+	fields[kPassengerDwellCoefficientCount + 2] = m_carBoardingEdit;
+	return fields;
 }

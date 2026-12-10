@@ -6,8 +6,10 @@
 #include "widgets/CompactDoubleSpinBox.h"
 #include "widgets/DisplayPath.h"
 
+#include <QAbstractSpinBox>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QObject>
 #include <QSignalBlocker>
 #include <QSpinBox>
 #include <QString>
@@ -77,6 +79,37 @@ inline CompactDoubleSpinBox* exactNumberEdit(const char* objectName, QWidget* pa
 	edit->setDecimals(std::numeric_limits<double>::max_digits10);
 	edit->setKeyboardTracking(false);
 	return edit;
+}
+
+/// A field of a number from `minimum` to `maximum`, as exactNumberEdit(), with the step of its arrows and its tooltip.
+inline CompactDoubleSpinBox* rangedNumberEdit(
+	const char* objectName, double minimum, double maximum, double step, const QString& toolTip, QWidget* parent) {
+	CompactDoubleSpinBox* edit = exactNumberEdit(objectName, parent);
+	edit->setRange(minimum, maximum);
+	edit->setSingleStep(step);
+	edit->setToolTip(toolTip);
+	return edit;
+}
+
+/// A field of a whole number from `minimum` to `maximum`, with its tooltip. Its value changes when editing finishes, not for
+/// each key.
+inline QSpinBox* wholeNumberEdit(const char* objectName, int minimum, int maximum, const QString& toolTip, QWidget* parent) {
+	auto* edit = new QSpinBox(parent);
+	edit->setObjectName(objectName);
+	edit->setRange(minimum, maximum);
+	edit->setKeyboardTracking(false);
+	edit->setToolTip(toolTip);
+	return edit;
+}
+
+/// Calls `edited` in the context of `receiver` each time the value of a whole number field or a number field changes: when
+/// editing finishes, and for each step of its arrows.
+template <typename Function>
+void connectValueChanged(QAbstractSpinBox* field, QObject* receiver, Function edited) {
+	if (auto* whole = qobject_cast<QSpinBox*>(field))
+		QObject::connect(whole, QOverload<int>::of(&QSpinBox::valueChanged), receiver, [edited](int) { edited(); });
+	else if (auto* number = qobject_cast<QDoubleSpinBox*>(field))
+		QObject::connect(number, QOverload<double>::of(&QDoubleSpinBox::valueChanged), receiver, [edited](double) { edited(); });
 }
 
 /// The first error among the diagnostics, else the first diagnostic, else null.

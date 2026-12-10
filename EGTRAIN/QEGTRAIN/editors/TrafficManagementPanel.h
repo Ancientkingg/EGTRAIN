@@ -3,6 +3,9 @@
 
 #include "editors/SceneEditorPanel.h"
 
+#include <array>
+
+class QAbstractSpinBox;
 class QCheckBox;
 class QDoubleSpinBox;
 
@@ -42,6 +45,10 @@ public:
 	QDoubleSpinBox* dwellControlLateThresholdEdit() const { return m_dwellControlLateThresholdEdit; }
 
 private:
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, 4> numberFields() const;
+
 	QCheckBox* m_dwellControlCheck = nullptr;
 	QDoubleSpinBox* m_dwellControlMinEdit = nullptr;
 	QDoubleSpinBox* m_dwellControlMaxHoldEdit = nullptr;

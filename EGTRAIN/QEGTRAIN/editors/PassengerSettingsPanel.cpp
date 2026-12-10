@@ -13,6 +13,7 @@
 #include <QSpinBox>
 #include <QVBoxLayout>
 
+#include <initializer_list>
 #include <string>
 
 namespace {
@@ -55,25 +56,20 @@ PassengerSettingsPanel::PassengerSettingsPanel(QWidget* parent) : SceneEditorPan
 	QLabel* preferences = EditorLayout::sectionHeading("Passenger preference settings", group);
 	preferences->setObjectName("passengerPreferenceHeading");
 	form->addRow(preferences);
-	const auto secondsEdit = [group](const char* objectName, int maximum, const char* toolTip) {
-		auto* edit = new QSpinBox(group);
-		edit->setObjectName(objectName);
-		edit->setRange(0, maximum);
-		edit->setKeyboardTracking(false);
-		edit->setToolTip(toolTip);
-		return edit;
-	};
-	m_walkingSecondsEdit = secondsEdit("passengerWalkingSecondsEdit", kMaxPassengerWalkingSeconds,
+	m_walkingSecondsEdit = wholeNumberEdit("passengerWalkingSecondsEdit", 0, kMaxPassengerWalkingSeconds,
 		"The walking time of a passenger at a transfer, in seconds per platform number of difference between the two platforms; "
-		"none on the same platform or when a platform number is unknown");
+		"none on the same platform or when a platform number is unknown",
+		group);
 	form->addRow("Walking time across platforms (s per platform)", m_walkingSecondsEdit);
-	m_lateThresholdEdit = secondsEdit("passengerLateThresholdEdit", kMaxPassengerLateThresholdSeconds,
+	m_lateThresholdEdit = wholeNumberEdit("passengerLateThresholdEdit", 0, kMaxPassengerLateThresholdSeconds,
 		"Up to this delay in seconds a passenger keeps waiting for the planned train. A later train, or one that runs under a "
-		"speed limit, is planned on predicted times, so the passenger may take another train");
+		"speed limit, is planned on predicted times, so the passenger may take another train",
+		group);
 	form->addRow("Max waiting time for a late service (s)", m_lateThresholdEdit);
-	m_noRouteWaitEdit = secondsEdit("passengerNoRouteWaitEdit", kMaxPassengerNoRouteWaitSeconds,
+	m_noRouteWaitEdit = wholeNumberEdit("passengerNoRouteWaitEdit", 0, kMaxPassengerNoRouteWaitSeconds,
 		"How long in seconds a passenger with no train to its destination waits on the platform; after this time it leaves the "
-		"network. It plans again whenever the network changes, and 0 leaves at once");
+		"network. It plans again whenever the network changes, and 0 leaves at once",
+		group);
 	form->addRow("Max waiting time with no journey option (s)", m_noRouteWaitEdit);
 	m_demandArrivalsCombo = new QComboBox(group);
 	m_demandArrivalsCombo->setObjectName("passengerDemandArrivalsCombo");
@@ -97,8 +93,8 @@ PassengerSettingsPanel::PassengerSettingsPanel(QWidget* parent) : SceneEditorPan
 	layout->addWidget(group);
 	layout->addStretch();
 
-	for (QSpinBox* edit : {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit})
-		connect(edit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	for (QAbstractSpinBox* field : numberFields())
+		connectValueChanged(field, this, [this] { commit(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	// Yes toggles with every choice: it is checked or the other choice has taken its place.
 	for (QRadioButton* yes : {m_fullPlatformQueueYes, m_journeyDetailsYes})
@@ -109,10 +105,10 @@ PassengerSettingsPanel::PassengerSettingsPanel(QWidget* parent) : SceneEditorPan
 PassengerSettingsPanel::~PassengerSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	QObject* const fields[] = {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit, m_demandArrivalsCombo,
-		m_fullPlatformQueueYes, m_journeyDetailsYes};
-	for (QObject* field : fields)
+	for (QAbstractSpinBox* field : numberFields())
 		field->disconnect(this);
+	for (QObject* choice : std::initializer_list<QObject*>{m_demandArrivalsCombo, m_fullPlatformQueueYes, m_journeyDetailsYes})
+		choice->disconnect(this);
 }
 
 void PassengerSettingsPanel::refresh() {
@@ -133,9 +129,9 @@ void PassengerSettingsPanel::refresh() {
 
 void PassengerSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QSpinBox* edit : {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit}) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
+	for (QAbstractSpinBox* field : numberFields()) {
+		if (hasEditorFocus(field))
+			field->interpretText();
 	}
 	commit();
 }
@@ -178,4 +174,8 @@ void PassengerSettingsPanel::commit() {
 		}))
 		return;
 	emit changed();
+}
+
+std::array<QAbstractSpinBox*, 3> PassengerSettingsPanel::numberFields() const {
+	return {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit};
 }

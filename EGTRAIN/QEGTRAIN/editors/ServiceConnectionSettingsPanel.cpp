@@ -15,38 +15,33 @@ ServiceConnectionSettingsPanel::ServiceConnectionSettingsPanel(QWidget* parent) 
 	auto* group = new QGroupBox("General rolling stock connection settings", this);
 	group->setObjectName("connectionSettingsGroup");
 	auto* form = new QFormLayout(group);
-	const auto secondsEdit = [group](const char* objectName, const char* toolTip) {
-		auto* edit = new QSpinBox(group);
-		edit->setObjectName(objectName);
-		edit->setRange(0, kMaxTurnaroundSeconds);
-		edit->setKeyboardTracking(false);
-		edit->setToolTip(toolTip);
-		return edit;
-	};
-	m_turnaroundSecondsEdit = secondsEdit("connectionTurnaroundSecondsEdit",
+	m_turnaroundSecondsEdit = wholeNumberEdit("connectionTurnaroundSecondsEdit", 0, kMaxTurnaroundSeconds,
 		"The least time from the arrival of a train to its departure as the next service, for the rolling stock connections "
-		"without a minimum time of their own");
+		"without a minimum time of their own",
+		group);
 	form->addRow("Minimum turnaround time (s)", m_turnaroundSecondsEdit);
-	m_couplingSecondsEdit = secondsEdit("connectionCouplingSecondsEdit",
+	m_couplingSecondsEdit = wholeNumberEdit("connectionCouplingSecondsEdit", 0, kMaxTurnaroundSeconds,
 		"The least time from the last arrival to the departure of the coupled train, for the rolling stock connections without a "
-		"minimum time of their own");
+		"minimum time of their own",
+		group);
 	form->addRow("Minimum coupling time (s)", m_couplingSecondsEdit);
-	m_decouplingSecondsEdit = secondsEdit("connectionDecouplingSecondsEdit",
+	m_decouplingSecondsEdit = wholeNumberEdit("connectionDecouplingSecondsEdit", 0, kMaxTurnaroundSeconds,
 		"The least time from the arrival of the train to the departure of any of its parts, for the rolling stock connections "
-		"without a minimum time of their own");
+		"without a minimum time of their own",
+		group);
 	form->addRow("Minimum decoupling time (s)", m_decouplingSecondsEdit);
 	layout->addWidget(group);
 
-	for (QSpinBox* edit : {m_turnaroundSecondsEdit, m_couplingSecondsEdit, m_decouplingSecondsEdit})
-		connect(edit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
+	for (QAbstractSpinBox* field : numberFields())
+		connectValueChanged(field, this, [this] { commit(); });
 	ServiceConnectionSettingsPanel::refresh();
 }
 
 ServiceConnectionSettingsPanel::~ServiceConnectionSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	for (QSpinBox* edit : {m_turnaroundSecondsEdit, m_couplingSecondsEdit, m_decouplingSecondsEdit})
-		edit->disconnect(this);
+	for (QAbstractSpinBox* field : numberFields())
+		field->disconnect(this);
 }
 
 void ServiceConnectionSettingsPanel::refresh() {
@@ -60,9 +55,9 @@ void ServiceConnectionSettingsPanel::refresh() {
 
 void ServiceConnectionSettingsPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QSpinBox* edit : {m_turnaroundSecondsEdit, m_couplingSecondsEdit, m_decouplingSecondsEdit}) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
+	for (QAbstractSpinBox* field : numberFields()) {
+		if (hasEditorFocus(field))
+			field->interpretText();
 	}
 	commit();
 }
@@ -91,4 +86,8 @@ void ServiceConnectionSettingsPanel::commit() {
 		}))
 		return;
 	emit changed();
+}
+
+std::array<QAbstractSpinBox*, 3> ServiceConnectionSettingsPanel::numberFields() const {
+	return {m_turnaroundSecondsEdit, m_couplingSecondsEdit, m_decouplingSecondsEdit};
 }

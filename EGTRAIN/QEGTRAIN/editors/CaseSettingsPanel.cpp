@@ -80,23 +80,19 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
 	QFormLayout* couplingLayout = new QFormLayout(coupling);
-	const auto couplingNumber = [coupling](const char* objectName, double minimum, double maximum, double step, const char* toolTip) {
-		CompactDoubleSpinBox* edit = exactNumberEdit(objectName, coupling);
-		edit->setRange(minimum, maximum);
-		edit->setSingleStep(step);
-		edit->setToolTip(toolTip);
-		return edit;
-	};
-	m_couplingDistanceEdit = couplingNumber("caseCouplingDistanceEdit", kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM, 1.0,
+	m_couplingDistanceEdit = rangedNumberEdit("caseCouplingDistanceEdit", kMinVirtualCouplingDistanceM, kMaxVirtualCouplingDistanceM, 1.0,
 		"A train couples to the train ahead within this distance of the end of authority that the train ahead reports, and a coupled "
-		"train leaves the following mode when it falls further behind it");
+		"train leaves the following mode when it falls further behind it",
+		coupling);
 	couplingLayout->addRow("Coupling distance (m)", m_couplingDistanceEdit);
-	m_couplingSpeedToleranceEdit = couplingNumber("caseCouplingSpeedToleranceEdit", kMinVirtualCouplingSpeedToleranceMs,
-		kMaxVirtualCouplingSpeedToleranceMs, 0.1, "A train couples to the train ahead when their speeds differ by less than this");
+	m_couplingSpeedToleranceEdit = rangedNumberEdit("caseCouplingSpeedToleranceEdit", kMinVirtualCouplingSpeedToleranceMs,
+		kMaxVirtualCouplingSpeedToleranceMs, 0.1, "A train couples to the train ahead when their speeds differ by less than this",
+		coupling);
 	couplingLayout->addRow("Speed tolerance (m/s)", m_couplingSpeedToleranceEdit);
-	m_authorityMarginEdit = couplingNumber("caseAuthorityMarginEdit", kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM, 1.0,
+	m_authorityMarginEdit = rangedNumberEdit("caseAuthorityMarginEdit", kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM, 1.0,
 		"At levels 3 and 4 every train reports an end of authority this far behind its tail and one this far ahead of its head; "
-		"it is the smallest safety margin of every kind");
+		"it is the smallest safety margin of every kind",
+		coupling);
 	couplingLayout->addRow("Authority margin, levels 3 and 4 (m)", m_authorityMarginEdit);
 	m_safetyMarginKindCombo = new ChoiceComboBox(coupling);
 	m_safetyMarginKindCombo->setObjectName("caseSafetyMarginKindCombo");
@@ -108,12 +104,14 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 										"the authority margin plus the braking distance that it needs beyond that of the train ahead "
 										"plus its speed times the delay");
 	couplingLayout->addRow("Safety margin", m_safetyMarginKindCombo);
-	m_safetyMarginTimeGapEdit = couplingNumber("caseSafetyMarginTimeGapEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
-		"The time gap of the kind Time gap: a train keeps its speed times this behind the authority margin of the train ahead");
+	m_safetyMarginTimeGapEdit = rangedNumberEdit("caseSafetyMarginTimeGapEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+		"The time gap of the kind Time gap: a train keeps its speed times this behind the authority margin of the train ahead",
+		coupling);
 	couplingLayout->addRow("Time gap (s)", m_safetyMarginTimeGapEdit);
-	m_safetyMarginDelayEdit = couplingNumber("caseSafetyMarginDelayEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
+	m_safetyMarginDelayEdit = rangedNumberEdit("caseSafetyMarginDelayEdit", 0.0, kMaxSafetyMarginSeconds, 0.1,
 		"The delay of the kind Relative braking, for the reaction and the communication between the trains: a train keeps its "
-		"speed times this on top of the braking distances");
+		"speed times this on top of the braking distances",
+		coupling);
 	couplingLayout->addRow("Delay (s)", m_safetyMarginDelayEdit);
 	m_couplingServiceList = new QListWidget(coupling);
 	m_couplingServiceList->setObjectName("caseCouplingServiceList");

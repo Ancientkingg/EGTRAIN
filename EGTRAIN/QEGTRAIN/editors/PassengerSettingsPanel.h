@@ -3,6 +3,9 @@
 
 #include "editors/SceneEditorPanel.h"
 
+#include <array>
+
+class QAbstractSpinBox;
 class QComboBox;
 class QRadioButton;
 class QSpinBox;
@@ -50,6 +53,10 @@ public:
 	QRadioButton* journeyDetailsRadio(bool yes) const { return yes ? m_journeyDetailsYes : m_journeyDetailsNo; }
 
 private:
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, 3> numberFields() const;
+
 	QSpinBox* m_walkingSecondsEdit = nullptr;
 	QSpinBox* m_lateThresholdEdit = nullptr;
 	QSpinBox* m_noRouteWaitEdit = nullptr;

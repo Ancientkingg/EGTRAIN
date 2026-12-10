@@ -3,6 +3,9 @@
 
 #include "editors/SceneEditorPanel.h"
 
+#include <array>
+
+class QAbstractSpinBox;
 class QSpinBox;
 
 /// The group "General rolling stock connection settings" at the top of the Rolling stock connections tab: the least times of
@@ -34,6 +37,10 @@ public:
 	QSpinBox* decouplingSecondsEdit() const { return m_decouplingSecondsEdit; }
 
 private:
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, 3> numberFields() const;
+
 	QSpinBox* m_turnaroundSecondsEdit = nullptr;
 	QSpinBox* m_couplingSecondsEdit = nullptr;
 	QSpinBox* m_decouplingSecondsEdit = nullptr;

@@ -6,6 +6,7 @@
 #include <array>
 #include <utility>
 
+class QAbstractSpinBox;
 class QDoubleSpinBox;
 class QSpinBox;
 
@@ -44,6 +45,9 @@ public:
 	QDoubleSpinBox* crowdingWeightEdit() const { return m_crowdingWeightEdit; }
 
 private:
+	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
+	/// first.
+	std::array<QAbstractSpinBox*, 6> numberFields() const;
 	/// The weight fields, each with the setting of the case that it shows.
 	std::array<std::pair<QDoubleSpinBox*, double SceneSimulationSettings::*>, 5> weightFields() const;
 

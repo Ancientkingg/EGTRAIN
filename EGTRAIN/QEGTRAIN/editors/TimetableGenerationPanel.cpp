@@ -28,16 +28,16 @@ TimetableGenerationPanel::TimetableGenerationPanel(QWidget* parent) : SceneEdito
 									  "that it writes after the run");
 	layout->addRow("Recovery time (%)", m_recoveryPercentEdit);
 
-	for (QDoubleSpinBox* edit : {m_bufferSecondsEdit, m_recoveryPercentEdit})
-		connect(edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this, [this](double) { commit(); });
+	for (QAbstractSpinBox* field : numberFields())
+		connectValueChanged(field, this, [this] { commit(); });
 	TimetableGenerationPanel::refresh();
 }
 
 TimetableGenerationPanel::~TimetableGenerationPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	m_bufferSecondsEdit->disconnect(this);
-	m_recoveryPercentEdit->disconnect(this);
+	for (QAbstractSpinBox* field : numberFields())
+		field->disconnect(this);
 }
 
 void TimetableGenerationPanel::setCommandLineOverrides(std::optional<double> bufferSeconds, std::optional<double> recoveryPercent) {
@@ -56,9 +56,9 @@ void TimetableGenerationPanel::refresh() {
 
 void TimetableGenerationPanel::commitPendingEditors() {
 	// A number field commits only the text that is being typed in it, so that a value the user did not edit is kept.
-	for (QDoubleSpinBox* edit : {m_bufferSecondsEdit, m_recoveryPercentEdit}) {
-		if (hasEditorFocus(edit))
-			edit->interpretText();
+	for (QAbstractSpinBox* field : numberFields()) {
+		if (hasEditorFocus(field))
+			field->interpretText();
 	}
 	commit();
 }
@@ -87,4 +87,8 @@ void TimetableGenerationPanel::commit() {
 		}))
 		return;
 	emit changed();
+}
+
+std::array<QAbstractSpinBox*, 2> TimetableGenerationPanel::numberFields() const {
+	return {m_bufferSecondsEdit, m_recoveryPercentEdit};
 }

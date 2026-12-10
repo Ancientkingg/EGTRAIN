@@ -302,13 +302,13 @@ void TestPassengerSettingsPanels::namesDwellModelFields() {
 								  "dwell of trains at stations.");
 	const QStringList labels = rowLabels(group);
 	QCOMPARE(labels.size(), 11);
-	QCOMPARE(labels[0], QStringLiteral("Min dwell time to open and close doors (β0)"));
-	QCOMPARE(labels[2], QStringLiteral("Time per boarding passenger (β2)"));
-	QCOMPARE(labels[3], QStringLiteral("Extra time per boarding passenger, crowded platform (β3)"));
+	QCOMPARE(labels[0], QStringLiteral("Min dwell time to open and close doors (\u03B20)"));
+	QCOMPARE(labels[2], QStringLiteral("Time per boarding passenger (\u03B22)"));
+	QCOMPARE(labels[3], QStringLiteral("Extra time per boarding passenger, crowded platform (\u03B23)"));
 	QCOMPARE(labels[9], "Max allowed onboard occupancy rate (for passenger comfort)");
 	QCOMPARE(labels[10], "Threshold no. boarding passengers per car triggering a crowded car boarding");
 	for (std::size_t beta = 0; beta < kPassengerDwellCoefficientCount; ++beta) {
-		const QString greek = QStringLiteral("β%1").arg(beta);
+		const QString greek = QStringLiteral("\u03B2%1").arg(beta);
 		QVERIFY2(labels[static_cast<int>(beta)].endsWith(QStringLiteral("(%1)").arg(greek)), qPrintable(labels[static_cast<int>(beta)]));
 		QVERIFY(panel.coefficientEdit(beta)->toolTip().startsWith(greek + ':'));
 		QVERIFY(!labels[static_cast<int>(beta)].startsWith("Extra per"));
