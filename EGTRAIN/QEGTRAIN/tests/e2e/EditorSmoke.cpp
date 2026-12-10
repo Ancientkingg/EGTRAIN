@@ -25,6 +25,7 @@
 #include "editors/ServicePanel.h"
 #include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
 #include "editors/ValidationPanel.h"
 #include "graphics/items/HighlightEffect.h"
@@ -4639,9 +4640,12 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 
 	if (ok) {
 		auto* servicePages = w.findChild<QTabWidget*>("serviceEditorPages");
-		const bool serviceStructure = servicePages && servicePages->count() == 4 && servicePages->tabText(0) == "Service"
+		// The Services dock has the services, then the timetable variants of the case, in tabs of their own.
+		auto* serviceTabs = w.findChild<QTabWidget*>("serviceEditorTabs");
+		const bool serviceStructure = servicePages && servicePages->count() == 3 && servicePages->tabText(0) == "Service"
 			&& servicePages->tabText(1) == "Timetable" && servicePages->tabText(2) == "Run occurrences"
-			&& servicePages->tabText(3) == "Variants"
+			&& serviceTabs && serviceTabs->count() == 3 && serviceTabs->widget(0) == servicePanel(w)
+			&& serviceTabs->tabText(1) == "Timetable variants" && serviceTabs->widget(1) == w.m_editorDocks.timetableVariantPanel()
 			&& servicePanel(w)->occurrenceTable() && servicePanel(w)->occurrenceTable()->parentWidget()
 			&& timetableStopsPanel(w)->table() && timetableStopsPanel(w)->timeBaseLabel() && timetableStopsPanel(w)->timeBaseLabel()->wordWrap()
 			&& servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->table()) && servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->timeModeCombo())
@@ -5603,7 +5607,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					facetFailure(ok, "presentation", QString("the Editors menu lists %1").arg(menuOrder.join(", ")));
 				if (groupOrder != editorOrder)
 					facetFailure(ok, "presentation", QString("the group of editor tabs lists %1").arg(groupOrder.join(", ")));
-				if (serviceTabs != QStringList{"Services", "Rolling stock connections"})
+				if (serviceTabs != QStringList{"Services", "Timetable variants", "Rolling stock connections"})
 					facetFailure(ok, "presentation", QString("the Services dock has the tabs %1").arg(serviceTabs.join(", ")));
 				if (passengerTabs != QStringList{"General", "Passengers", "Demand", "Dwell Time Model", "Route Choice Model"})
 					facetFailure(ok, "presentation", QString("the Passengers dock has the tabs %1").arg(passengerTabs.join(", ")));

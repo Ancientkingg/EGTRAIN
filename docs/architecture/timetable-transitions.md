@@ -341,7 +341,7 @@ details.
    field; the builder leaves variant services out of every run. Done (#1620):
    `timetables` and the service key `timetable` raise the schema to 4. The
    Services dock has a Timetable field, a timetable filter above the list and a
-   Variants tab. Rolling stock connections, measures, breakdowns and entrance
+   Timetable variants tab. Rolling stock connections, measures, breakdowns and entrance
    delays may name a variant service; while no run builds it, the builder drops
    the whole turnaround, split or join that it takes part in, so each regular
    train of it runs on its own, and the other records apply to no train.
