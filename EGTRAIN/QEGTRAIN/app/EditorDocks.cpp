@@ -599,7 +599,8 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_transferConnectionPanel, &TransferConnectionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_serviceDock->widget()->setEnabled(false);
 	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
-		m_networkSignallingPanel, m_signallingAreasPanel, m_virtualCouplingPanel, m_routesPanel, m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
+		m_networkSignallingPanel, m_signallingAreasPanel, m_virtualCouplingPanel, m_routesPanel, m_passengerSettingsPanel,
+		m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
 		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel,
 		m_transferConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel, m_timetableSwitchPanel};
 	for (SceneEditorPanel* panel : m_panels)
