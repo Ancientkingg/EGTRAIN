@@ -260,6 +260,7 @@ private slots:
 	void singleTrackServiceStops();
 	void singleTrackWaysOut();
 	void singleTrackRoomOrder();
+	void singleTrackRoomWithinRun();
 	void signallingFindsSectionsById();
 	void signallingRejectsUnnumberedRoutes();
 	void rollingStockMessages();
@@ -7147,6 +7148,47 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 	QCOMPARE(defaultRun().infra.singleTrackKeptOut[0], char(1));
 	QVERIFY(!reservesZone(0));
 	QVERIFY(reservesZone(1));
+}
+
+// The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
+// ends before the next zone does not wait for it, and a stretch is on a way out only for a train whose run leaves the next zone.
+void TestOperationsBuilder::singleTrackRoomWithinRun() {
+	const auto restore = keepSingleTrackState();
+	// Zones A (a.1), B (b.3) and C (c.5), with the stretch p.2 between A and B and the stretch s.4, with room for one train, between
+	// B and C. Route 1 runs the other way and leaves A onto w.1, where it crosses route 0, but it uses p.2 after B, so that p.2 is on
+	// its way out of B.
+	setLockRoutes({{{"u.0", "a.1", "p.2", "b.3", "s.4", "c.5", "e.6"}, false},
+					  {{"e.6", "c.5", "s.4", "b.3", "p.2", "a.1", "w.1"}, true}},
+		3);
+	defaultRun().infra.singleTrackLimits = {{"a.1", "a.1", "a.1", "a.1"}, {"b.3", "b.3", "b.3", "b.3"}, {"c.5", "c.5", "c.5", "c.5"}};
+	resetSingleTrackLocks(defaultRun());
+	QCOMPARE(singleTrackZone(defaultRun(), 1, 0).waitBefore[1], 1);
+	// Whether train 0, on its way to A, gets a new reservation of it.
+	auto getsA = [] {
+		resetSingleTrackLocks(defaultRun());
+		updateSingleTrackLocks(defaultRun(), 1);
+		return reservesZone(0);
+	};
+	// Train 1 has crossed train 0 and runs on to the end of its route, and train 2 stands on s.4, bound for C.
+	placeLockTrain(0, 0, 1950.0, true);
+	placeLockTrain(1, 1, 13000.0, true);
+	placeLockTrain(2, 0, 9500.0, true);
+	defaultRun().trains[2].instant_train_speed = {0.0, 0.0};
+	// Train 0 would wait on p.2 for B, on the way out of route 1, and has no room after B.
+	QVERIFY(!getsA());
+	// The run of train 1 starts on p.2, so it never leaves B, although its route does.
+	defaultRun().trains[1].Start_Node_X = 9.0;
+	QVERIFY(getsA());
+	// The run of train 0 ends at the end of p.2, so it does not wait for B, although its route runs on.
+	defaultRun().trains[1].Start_Node_X = 0.0;
+	Regional& ending = defaultRun().trains[0];
+	ending.Stations.assign(1, Node());
+	ending.numStations = 1;
+	ending.stationBlockSection[0] = 2;
+	ending.stationArc[0] = 0;
+	ending.runEndStop = 0;
+	QCOMPARE(ending.runEndRouteMetres(), 6000.0);
+	QVERIFY(getsA());
 }
 
 // True when every route section has the number of its ID and different IDs have different numbers.

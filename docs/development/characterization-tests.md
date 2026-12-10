@@ -126,6 +126,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `running-through-level-0` to `-5` | the original full-route F1 and R1 on the line without a passing loop; each waits on the track where the other would leave the zone, so neither enters it and neither finishes |
 | `stop-before-zone-level-0` | F1 stands at B until 1050 s, just before a single-track restriction from `5-B0` to `6-B0`, protected by `4-B0` and `7-B0`, and a copy of R1 runs from C to B on blocks 7 to 4 from 650 s; F1 does not ask for the zone during its dwell, so R1 reaches B at 921 s, and F1 leaves at its planned departure |
 | `closure-lift-level-0` to `-2` | the line in blocks of 1 km, with stations M (9 km), N (10 km) and E (12 km) and a restriction from `2-B0` to `9-B0`; `Lead` runs from A to N and stands at M inside the restriction, `Oppose` runs from C to A and brakes for E, just before the track on which `Follow` leaves the restriction, which closes the way of `Follow` at `0-B0`; the closure lifts when `Oppose` dwells, and `Follow` (A to E) enters behind `Lead`; all three reach their last stop |
+| `loop-cross-beyond-runs-level-0` | the line in blocks of 1 km with a passing loop at station L (4 km), the track `B1` from 2.5 km to 5.5 km, and three restrictions, from `5-B0` to `8-B0`, over `11-B0`, and from `13-B0` to `15-B0`, with station P (10 km) and S (13 km) on the stretches between them; `East` runs from A toward C, but a measure ends its run at P, `West` starts at P on a route from C over the loop to A and stands on the loop until 900 s, and `Wait` stands at S, in front of the third restriction, until 1500 s; `East` leaves L at 360 s, enters the first restriction after `West` has cleared it onto the loop, and reaches P at 592 s. The test checks that `East` reaches P before `West` leaves L and that the two are never in the first restriction together. Before #1637 `East` stood at the entry of the first restriction, at 5 km, until `West` had left the network, and reached P at 1255 s |
 | `border-0-2-fwd`, `border-0-2-rev` | level 0 from A to 8 km and level 2 from 8 km to C; `F1` and `F2` run from A to C, `R1` and `R2` from C to A, so a `rev` case enters on the C side and `border-0-2-rev` mirrors `border-2-0-fwd` |
 | `border-2-0-fwd`, `border-2-0-rev` | the same trains with level 2 from A to 8 km and level 0 from 8 km to C |
 | `border-0-3-fwd`, `border-0-3-rev` | the same trains with level 0 from A to 8 km and level 3 from 8 km to C |
@@ -580,7 +581,9 @@ B before `F1` leaves it. In an `sf-passed-station-*` case and in
 `sf-other-platform-level-none` both trains reach their last stop. In a
 `closure-lift-*` case all three trains reach their last stop, no two of them
 overlap anywhere on the shared track, and stops count as on a block boundary at
-every kilometre. A case
+every kilometre. In `loop-cross-beyond-runs-level-0` `East` reaches P before
+`West` leaves L, the two are never inside the first restriction together, and
+stops count as on a block boundary at every kilometre. A case
 without a signalling area is not checked for overlap or for the single-track
 section: a scene without a signalling level does not separate trains, and
 validation warns about it (`scene.signalling.level.missing`,

@@ -397,6 +397,19 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	infra.singleTrackWayOutTrains.assign(limits * routeCount, {});
 	auto sectionStart = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].start_node.X * 1000; };
 	auto sectionEnd = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].end_node.X * 1000; };
+	// By limit * route count + route: whether a train of the route runs out of the zone of the limit, so that the end of the zone
+	// lies after the place where its run starts (Train::Start_Node_X) and before the place where it ends (Train::runEndRouteMetres).
+	// A train whose route starts before its run, or ends after it, does not leave a zone outside its run.
+	std::vector<char> leavesZone(limits * routeCount, 0);
+	for (const LockTrain& train : active) {
+		const Train& running = run.trains[train.index];
+		for (std::size_t l = 0; l < limits; ++l) {
+			const int last = singleTrackZone(run, l, train.route).last;
+			if (last >= 0 && running.Start_Node_X * 1000 < sectionEnd(train.route, last)
+				&& sectionEnd(train.route, last) < running.runEndRouteMetres())
+				leavesZone[l * routeCount + train.route] = 1;
+		}
+	}
 	// Where a holder of zone l on route holder closes the way of each route of the other direction: in front of the way out
 	// of the holder toward that route. SingleTrackZone::waitBefore names only routes of the other direction.
 	auto closeForHolder = [&](std::size_t l, int holder, auto&& close) {
@@ -472,8 +485,9 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	};
 
 	// Whether requester, which asks for zone l, has room at each stretch between two zones on its route up to the first one
-	// where it waits on no way out of the other direction (or up to the end of its route): behind the trains of its direction
-	// that are bound to wait there. A train is bound to wait at such a stretch when its route passes the stretch, it does not
+	// where it waits on no way out of the other direction (or up to the last zone that its run enters): behind the trains of its
+	// direction that are bound to wait there. A stretch is on a way out when a train of the other direction runs out of the next
+	// zone onto it (leavesZone). A train is bound to wait at such a stretch when its route passes the stretch, it does not
 	// hold the zone after it, and it holds l or is between the entry of l (or of the stretch, on a route without l) and the end
 	// of the stretch. given lists further trains that count as holding l. The trains are queued from the entry of the next zone,
 	// each in front of the section under the tail of the one ahead, as fixed blocks hold them. A stretch that no train is bound
@@ -485,6 +499,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 		const int entry = singleTrackZone(run, l, r).first;
 		if (requester.head > sectionStart(r, entry))
 			return true;
+		const double runEnd = run.trains[requester.index].runEndRouteMetres();
 		for (std::size_t from = l;;) {
 			const SingleTrackZone& zone = singleTrackZone(run, from, r);
 			if (!closedSections.empty()) {
@@ -545,6 +560,9 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				return true;
 			const std::size_t next = static_cast<std::size_t>(zone.next);
 			const SingleTrackZone& after = singleTrackZone(run, next, r);
+			// A run that ends before the next zone, as the requests do (Train::runEndRouteMetres), does not wait for it.
+			if (sectionStart(r, after.first) >= runEnd)
+				return true;
 			auto bound = [&](const LockTrain& other, bool holdsZone) {
 				if (other.index == requester.index || (other.waiting && !holdsZone) || other.holds[next] != 0
 					|| infra.routes[other.route].reversed_direction != route.reversed_direction)
@@ -580,10 +598,10 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				}
 			if (waiting && !(room && queue(requester)))
 				return false;
-			// The stretch is on a way out when a route of the other direction uses part of it after the next zone.
+			// The stretch is on a way out when a train of the other direction runs out of the next zone onto part of it.
 			bool onWayOut = false;
 			for (int q = 0; q < routeCount && q < static_cast<int>(after.waitBefore.size()); ++q)
-				onWayOut = onWayOut || (routeInUse[q] && after.waitBefore[q] >= 0 && after.waitBefore[q] < after.first);
+				onWayOut = onWayOut || (leavesZone[next * routeCount + q] && after.waitBefore[q] >= 0 && after.waitBefore[q] < after.first);
 			if (!onWayOut)
 				return true;
 			from = next;

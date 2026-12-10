@@ -252,10 +252,23 @@ the zone. A stretch that no train is bound for has room: a train alone may still
 wait inside the zone for the next one, which the ways out keep free of the other
 direction.
 
-When a route of the other direction uses part of the stretch after the next
-zone, waiting there would block that route, so the check goes on to the stretch
-after the next zone, and so on. It stops at the first stretch that no such route
-uses, or at the last zone of the route.
+When a train of the other direction runs out of the next zone onto part of the
+stretch after it, waiting there would block that train, so the check goes on to
+the stretch after the next zone, and so on. It stops at the first stretch that no
+such train runs onto, or at the last zone that the run of the requesting train
+enters.
+
+Both ends count by the run of a train, not by its route, because a route may
+run on beyond the run on either side. A train runs out of a zone when the end of
+the zone lies after the place where its run starts (`Train::Start_Node_X`) and
+before the place where its run ends (`Train::runEndRouteMetres`). A train whose
+route starts before its run, such as a service whose first stop lies in the
+middle of its route, does not run out of a zone that it starts after. A train
+whose run ends before the next zone, as it ends for its requests, does not wait
+for that zone, even when its route goes on through it. Otherwise a train at a
+loop would wait for room after a zone beyond the end of its run, or beyond a
+zone that the opposing train never leaves, and two trains whose routes run
+beyond their runs could not cross there (#1637).
 
 ### The rule
 
@@ -347,6 +360,12 @@ released again.
   has still to reach the zone, also when it starts at the entry of the second
   zone of its route (`singleTrackRoomOrder` in
   `tests/test_operationsbuilder.cpp`).
+- A train whose run ends before the next zone, and a train of the other
+  direction whose run starts after the zone that its route leaves: neither
+  blocks the room after a zone (`singleTrackRoomWithinRun`). Two trains whose
+  routes run beyond their runs cross at a loop while a third train stands in
+  front of a later zone (characterization case
+  `loop-cross-beyond-runs-level-0`).
 
 ## Limits
 

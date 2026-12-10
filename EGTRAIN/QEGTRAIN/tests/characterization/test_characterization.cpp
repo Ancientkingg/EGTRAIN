@@ -295,6 +295,9 @@ struct CaseSpec {
 	// Lead runs from A to N and stands at M; Oppose runs from C to A and brakes for E, just before the track on which Follow
 	// leaves the restriction; Follow runs from A to E behind Lead once Oppose dwells at E.
 	bool closureLift = false;
+	// The line of addLoopLine, with a passing loop at L and three restrictions: East and West, whose routes run beyond their runs,
+	// cross at L while Wait stands at S.
+	bool loopCross = false;
 	// Adds station P at 4 km, where no train of the case calls, and a signal failure on 2-B0 from 150 s to 500 s.
 	bool passedStation = false;
 	// Adds Platform_4 of B at 6 km, before B.platform.1 where the trains call at B, and a signal failure on 3-B0 from 150 s to
@@ -518,6 +521,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		lift.closureLift = true;
 		cases.push_back(lift);
 	}
+	// East, whose run ends at P, and West, whose run starts at P, cross at the loop of L, although the route of East runs on to C
+	// and that of West starts at C (addLoopLine). West does not run out of the restriction beyond P, and East does not wait for the
+	// one beyond P, so Wait, which stands in front of the third restriction, does not keep East in front of the first one until West
+	// has left the network.
+	CaseSpec loopCross{"loop-cross-beyond-runs-level-0", "baseline", {"East", "West", "Wait"}, 0, "", true};
+	loopCross.loopCross = true;
+	cases.push_back(loopCross);
 	// Two following services over a border between two levels, at station B (8 km) unless the entry gives another
 	// position. The names give the level on the A side and on the C side; fwd runs from A to C, rev from C to A.
 	const struct {
@@ -1864,8 +1874,9 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		if (waived)
 			continue;
 		for (const Stop& stop : findStops(track)) {
-			// The shorter blocks of the closure lift, and station T of the shared turnaround at 9 km, put stops on whole kilometres.
-			const double blockLength = spec.closureLift || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
+			// The shorter blocks of the closure lift and the loop line, and station T of the shared turnaround at 9 km, put stops on
+			// whole kilometres.
+			const double blockLength = spec.closureLift || spec.loopCross || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
 			const double offset = std::fmod(stop.position, blockLength);
 			const bool onBoundary = offset < kStopTolerance || blockLength - offset < kStopTolerance;
 			bool behindTrain = false;
@@ -2055,6 +2066,34 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				fail("F2 enters at t=" + std::to_string(continuing->first) + ", before the closure that it cannot pass has ended");
 		}
 	}
+	if (spec.loopCross && !waived) {
+		// East and West cross at L: East reaches P, where its run ends, while West still stands on the loop.
+		double eastEnds = -1.0, westLeaves = -1.0;
+		for (const TimetableResultRow& row : rows) {
+			if (row.trainId == "East-1" && row.stationId == "P" && row.simulatedArrivalSeconds.available)
+				eastEnds = row.simulatedArrivalSeconds.value;
+			if (row.trainId == "West-1" && row.stationId == "L" && row.simulatedDepartureSeconds.available)
+				westLeaves = row.simulatedDepartureSeconds.value;
+		}
+		if (eastEnds < 0.0 || westLeaves < 0.0 || eastEnds >= westLeaves)
+			fail("East does not cross West at L: it reaches P at t=" + formatReal(eastEnds) + ", after West has left L at t="
+				+ formatReal(westLeaves) + ", as if it waited for the restriction beyond P");
+		// East and West are never in the first restriction, from 5 km to 9 km, together. West runs from 16 km.
+		const auto trackOf = [&tracks](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&name](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto east = trackOf("East-1");
+		const auto west = trackOf("West-1");
+		if (east != tracks.end() && west != tracks.end())
+			for (int t = std::max(east->first, west->first); t <= std::min(east->last, west->last); ++t) {
+				const double e = (*east->position)[t];
+				const double w = kFixtureLengthKm * 1000 - (*west->position)[t];
+				if (e > 5000.0 && e - east->length < 9000.0 && w < 9000.0 && w + west->length > 5000.0) {
+					fail("East and West are inside the first restriction together at t=" + std::to_string(t));
+					break;
+				}
+			}
+	}
 	if (spec.stub && !waived) {
 		// Each route lies completely inside the stub, so opposing trains are never active together.
 		for (size_t i = 0; i < tracks.size(); ++i)
@@ -2082,35 +2121,24 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 
 constexpr int kPassengerBaseTime = 7 * 60 * 60;
 
-// Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
-// routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
-// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
-// station E lies at kBranchStationKm.
-void addBranch(SceneModel& scene, bool shortBlock = false) {
-	const std::string switchNode = "B0.node.switch";
-	scene.nodes.push_back({switchNode, "B0", kSwitchKm, 0.0});
+// Adds the node id on B0 at km, where a switch leaves the line, and splits there the arc of B0 that starts at node from.
+void addSwitchNode(SceneModel& scene, const std::string& id, const std::string& from, double km) {
+	scene.nodes.push_back({id, "B0", km, 0.0});
 	for (SceneArc& arc : scene.arcs)
-		if (arc.fromNodeId == "B0.node.5" && arc.toNodeId == "B0.node.6") {
+		if (arc.trackId == "B0" && arc.fromNodeId == from) {
 			SceneArc rest = arc;
 			rest.id = arc.id + ".switch";
-			rest.fromNodeId = switchNode;
-			arc.toNodeId = switchNode;
+			rest.fromNodeId = id;
+			arc.toNodeId = id;
 			scene.arcs.push_back(rest);
 			break;
 		}
+}
+
+// Adds the track B1 next to B0, with the nodes B1.node.1, B1.node.2 and so on at positions (km) and an arc at the line speed between
+// each two of them.
+void addTrackB1(SceneModel& scene, const std::vector<double>& positions) {
 	scene.tracks.push_back({"B1"});
-	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
-	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
-	if (shortBlock) {
-		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
-		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
-		SceneStation e;
-		e.id = e.name = "E";
-		e.hasPosition = true;
-		e.positionKm = kBranchStationKm;
-		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
-		scene.stations.push_back(e);
-	}
 	for (std::size_t index = 0; index < positions.size(); ++index) {
 		scene.nodes.push_back({"B1.node." + std::to_string(index + 1), "B1", positions[index], 1.0});
 		if (index == 0)
@@ -2124,6 +2152,28 @@ void addBranch(SceneModel& scene, bool shortBlock = false) {
 		arc.speedLimitMs = 36.111111111111;
 		scene.arcs.push_back(arc);
 	}
+}
+
+// Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
+// routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
+// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
+// station E lies at kBranchStationKm.
+void addBranch(SceneModel& scene, bool shortBlock = false) {
+	const std::string switchNode = "B0.node.switch";
+	addSwitchNode(scene, switchNode, "B0.node.5", kSwitchKm);
+	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
+	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
+	if (shortBlock) {
+		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
+		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
+		SceneStation e;
+		e.id = e.name = "E";
+		e.hasPosition = true;
+		e.positionKm = kBranchStationKm;
+		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+		scene.stations.push_back(e);
+	}
+	addTrackB1(scene, positions);
 	SceneRoute split;
 	split.id = "routeSplit";
 	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection};
@@ -2156,6 +2206,129 @@ void addStationP(SceneModel& scene) {
 	station.positionKm = 4.0;
 	station.platforms = {{"P.platform.1", {"B0.node.3"}}};
 	scene.stations.push_back(station);
+}
+
+// The node of the track of useKilometreBlocks at km.
+std::string kilometreNode(int km) {
+	return "B0.km." + std::to_string(km);
+}
+
+// Replaces the track of the fixture by the same track in blocks of 1 km, k-B0 from k km to k + 1 km between kilometreNode(k) and
+// kilometreNode(k + 1), and puts the platform of each station on the node at its position. The routes and services of the
+// fixture do not fit the shorter blocks, so it drops them and keeps only the baseline scenario, which names none of them.
+void useKilometreBlocks(SceneModel& scene) {
+	const SceneArc arc = scene.arcs.front();
+	scene.nodes.clear();
+	scene.arcs.clear();
+	scene.blocks.clear();
+	scene.routes.clear();
+	scene.services.clear();
+	scene.scenarios.erase(std::remove_if(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+		return scenario.id != "baseline";
+	}),
+		scene.scenarios.end());
+	for (int km = 0; km <= static_cast<int>(kFixtureLengthKm); ++km) {
+		scene.nodes.push_back({kilometreNode(km), "B0", static_cast<double>(km), 0.0});
+		if (km == 0)
+			continue;
+		SceneArc piece = arc;
+		piece.id = "B0.arc." + std::to_string(km);
+		piece.fromNodeId = kilometreNode(km - 1);
+		piece.toNodeId = kilometreNode(km);
+		scene.arcs.push_back(piece);
+		scene.blocks.push_back({std::to_string(km - 1) + "-B0", "B0", 1.0});
+	}
+	for (SceneStation& station : scene.stations)
+		station.platforms.front().nodeIds = {kilometreNode(static_cast<int>(station.positionKm))};
+}
+
+// Adds station id at km on the track of useKilometreBlocks, with its platform id.platform.1 on the node there.
+void addKilometreStation(SceneModel& scene, const std::string& id, int km) {
+	SceneStation station;
+	station.id = station.name = id;
+	station.hasPosition = true;
+	station.positionKm = km;
+	ScenePlatform platform;
+	platform.id = id + ".platform.1";
+	platform.nodeIds = {kilometreNode(km)};
+	station.platforms = {platform};
+	scene.stations.push_back(station);
+}
+
+// Adds the route id over the blocks of useKilometreBlocks from the node at from (km) to the node at to, in either direction.
+void addKilometreRoute(SceneModel& scene, const std::string& id, int from, int to) {
+	SceneRoute made;
+	made.id = id;
+	for (int b = from; b != to; b += from < to ? 1 : -1)
+		made.blocks.push_back(std::to_string(from < to ? b : b - 1) + "-B0");
+	scene.routes.push_back(made);
+}
+
+// Adds the service id with the composition SLT_Sprinter on route. Without an entry time (entry below 0) the train starts at its
+// first stop. A stop is {station, planned arrival, planned departure} at the platform station.platform.1; a negative time is not
+// given.
+void addPlainService(SceneModel& scene, const std::string& id, const std::string& route, double entry,
+	const std::vector<std::tuple<std::string, double, double>>& stops) {
+	SceneService made;
+	made.id = made.operatingCode = id;
+	made.composition = "SLT_Sprinter";
+	made.route = route;
+	made.hasEntryTime = entry >= 0.0;
+	made.entryTimeSeconds = std::max(entry, 0.0);
+	for (const auto& [station, arrival, departure] : stops) {
+		SceneStop stop;
+		stop.stationId = station;
+		stop.platformId = station + ".platform.1";
+		stop.hasPlannedArrival = arrival >= 0.0;
+		stop.plannedArrivalSeconds = std::max(arrival, 0.0);
+		stop.hasPlannedDeparture = departure >= 0.0;
+		stop.plannedDepartureSeconds = std::max(departure, 0.0);
+		made.stops.push_back(stop);
+	}
+	scene.services.push_back(made);
+}
+
+// The line of the loop-cross case (CaseSpec::loopCross): the track of useKilometreBlocks with a passing loop at station L (4 km),
+// the track B1 from 2.5 km to 5.5 km in the blocks 0-B1 to 3-B1, which leaves B0 at a switch in 2-B0 and joins it again at a switch
+// in 5-B0. L has L.platform.1 on B0 and L.platform.2 on the loop. Three restrictions, 5-B0 to 8-B0 with the switch section of the
+// loop over 5-B0, 11-B0, and 13-B0 to 15-B0, leave the stretches 9-B0 to 10-B0 with station P (10 km) and 12-B0 with station S
+// (13 km) between them. routeEast runs from A on B0 to C, and routeWest from C over the loop to A.
+// - East runs on routeEast from A over L, where it crosses West, to C, but a measure ends its run at P.
+// - West starts at P on routeWest, which starts at C: its route starts before its run. It crosses the first restriction to the loop,
+//   stands at L until 900 s and runs to A.
+// - Wait runs on routeWait from 12 km to S, where it stands in front of the third restriction until 1500 s, and then to C.
+void addLoopLine(SceneModel& scene) {
+	useKilometreBlocks(scene);
+	addSwitchNode(scene, "B0.loop.west", kilometreNode(2), 2.5);
+	addSwitchNode(scene, "B0.loop.east", kilometreNode(5), 5.5);
+	addTrackB1(scene, {2.5, 2.55, 3.0, 4.0, 5.0, 5.45, 5.5});
+	scene.blocks.push_back({"0-B1", "B1", 0.5});
+	scene.blocks.push_back({"1-B1", "B1", 1.0});
+	scene.blocks.push_back({"2-B1", "B1", 1.0});
+	scene.blocks.push_back({"3-B1", "B1", 0.5});
+	scene.connections.push_back({"connection.loop.west", "B0.loop.west", "B1.node.2", true, 36.111111111111});
+	scene.connections.push_back({"connection.loop.east", "B1.node.6", "B0.loop.east", true, 36.111111111111});
+	SceneStation loop;
+	loop.id = loop.name = "L";
+	loop.hasPosition = true;
+	loop.positionKm = 4.0;
+	loop.platforms = {{"L.platform.1", {kilometreNode(4)}}, {"L.platform.2", {"B1.node.4"}}};
+	scene.stations.push_back(loop);
+	addKilometreStation(scene, "P", 10);
+	addKilometreStation(scene, "S", 13);
+	addKilometreRoute(scene, "routeEast", 0, 16);
+	addKilometreRoute(scene, "routeWest", 16, 6);
+	SceneRoute& west = scene.routes.back();
+	for (const char* const block : {"@3-B1@-5.450000/@5-B0@-5.500000", "2-B1", "1-B1", "@2-B0@-2.500000/@0-B1@-2.550000", "1-B0", "0-B0"})
+		west.blocks.emplace_back(block);
+	addKilometreRoute(scene, "routeWait", 12, 16);
+	addPlainService(scene, "East", "routeEast", 60.0, {{"A", -1.0, 120.0}, {"L", 300.0, 360.0}, {"P", 700.0, 730.0}, {"C", 1000.0, -1.0}});
+	addPlainService(scene, "West", "routeWest", -1.0, {{"P", -1.0, 200.0}, {"L", 500.0, 900.0}, {"A", 1200.0, -1.0}});
+	scene.services.back().stops[1].platformId = "L.platform.2";
+	addPlainService(scene, "Wait", "routeWait", 100.0, {{"S", 200.0, 1500.0}, {"C", 1700.0, -1.0}});
+	scene.scenarios[0].measures.push_back({"end-east", MeasureType::CancelService, "East", false, 1, 30.0, "P"});
+	scene.singleTrackRestrictions = {{"5-B0", "8-B0", "5-B0", "8-B0"}, {"11-B0", "11-B0", "11-B0", "11-B0"}, {"13-B0", "15-B0", "13-B0", "15-B0"}};
+	scene.settings.durationSeconds = 1800.0;
 }
 
 // The scene of the vc-hold-connection, vc-dwell-control and vc-hold-follower cases, after the stops of the case are set. F1 runs at
@@ -3292,81 +3465,21 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.closureLift) {
 		SceneModel& scene = loaded.scene;
-		const SceneArc arc = scene.arcs.front();
-		// The routes and services of the fixture do not fit the shorter blocks, so the case replaces them and keeps only the
-		// baseline scenario, which names none of them.
-		scene.nodes.clear();
-		scene.arcs.clear();
-		scene.blocks.clear();
-		scene.routes.clear();
-		scene.services.clear();
-		scene.scenarios.erase(std::remove_if(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
-			return scenario.id != "baseline";
-		}),
-			scene.scenarios.end());
-		const auto node = [](int km) { return "B0.km." + std::to_string(km); };
-		for (int km = 0; km <= static_cast<int>(kFixtureLengthKm); ++km) {
-			scene.nodes.push_back({node(km), "B0", static_cast<double>(km), 0.0});
-			if (km == 0)
-				continue;
-			SceneArc piece = arc;
-			piece.id = "B0.arc." + std::to_string(km);
-			piece.fromNodeId = node(km - 1);
-			piece.toNodeId = node(km);
-			scene.arcs.push_back(piece);
-			scene.blocks.push_back({std::to_string(km - 1) + "-B0", "B0", 1.0});
-		}
-		for (SceneStation& station : scene.stations)
-			station.platforms.front().nodeIds = {node(static_cast<int>(station.positionKm))};
-		for (const auto& [id, km] : {std::pair<std::string, int>{"M", 9}, {"N", 10}, {"E", 12}}) {
-			SceneStation station;
-			station.id = station.name = id;
-			station.hasPosition = true;
-			station.positionKm = km;
-			ScenePlatform platform;
-			platform.id = id + ".platform.1";
-			platform.nodeIds = {node(km)};
-			station.platforms = {platform};
-			scene.stations.push_back(station);
-		}
-		auto addRoute = [&scene](const std::string& id, int from, int to) {
-			SceneRoute made;
-			made.id = id;
-			for (int b = from; b != to; b += from < to ? 1 : -1)
-				made.blocks.push_back(std::to_string(from < to ? b : b - 1) + "-B0");
-			scene.routes.push_back(made);
-		};
-		addRoute("routeLead", 0, 10);
-		addRoute("routeFollow", 0, 12);
-		addRoute("routeOppose", 16, 0);
-		// A stop is {station, planned arrival, planned departure}; a negative time is not given.
-		auto addService = [&scene](const std::string& id, const std::string& route, double entry,
-							  const std::vector<std::tuple<std::string, double, double>>& stops) {
-			SceneService made;
-			made.id = made.operatingCode = id;
-			made.composition = "SLT_Sprinter";
-			made.route = route;
-			made.hasEntryTime = true;
-			made.entryTimeSeconds = entry;
-			for (const auto& [station, arrival, departure] : stops) {
-				SceneStop stop;
-				stop.stationId = station;
-				stop.platformId = station + ".platform.1";
-				stop.hasPlannedArrival = arrival >= 0.0;
-				stop.plannedArrivalSeconds = std::max(arrival, 0.0);
-				stop.hasPlannedDeparture = departure >= 0.0;
-				stop.plannedDepartureSeconds = std::max(departure, 0.0);
-				made.stops.push_back(stop);
-			}
-			scene.services.push_back(made);
-		};
+		useKilometreBlocks(scene);
+		for (const auto& [id, km] : {std::pair<std::string, int>{"M", 9}, {"N", 10}, {"E", 12}})
+			addKilometreStation(scene, id, km);
+		addKilometreRoute(scene, "routeLead", 0, 10);
+		addKilometreRoute(scene, "routeFollow", 0, 12);
+		addKilometreRoute(scene, "routeOppose", 16, 0);
 		// When Oppose dwells, Lead stands at M with its rear six sections into the restriction, so the sections that its own
 		// signalling releases do not reach the entry.
-		addService("Lead", "routeLead", 60.0, {{"A", -1.0, 120.0}, {"M", 360.0, 700.0}, {"N", 760.0, -1.0}});
-		addService("Follow", "routeFollow", 500.0, {{"A", -1.0, 510.0}, {"E", 1000.0, -1.0}});
-		addService("Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
+		addPlainService(scene, "Lead", "routeLead", 60.0, {{"A", -1.0, 120.0}, {"M", 360.0, 700.0}, {"N", 760.0, -1.0}});
+		addPlainService(scene, "Follow", "routeFollow", 500.0, {{"A", -1.0, 510.0}, {"E", 1000.0, -1.0}});
+		addPlainService(scene, "Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
 		scene.settings.durationSeconds = 2000.0;
 	}
+	if (spec.loopCross)
+		addLoopLine(loaded.scene);
 	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-feeder-only"
 		|| spec.passengers == "hold-late-threshold" || spec.passengers == "hold-weighted")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 738.0});
@@ -3604,7 +3717,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-d1", IncidentType::TrainBreakdown, "D1", 230.0, 370.0});
-	if (spec.singleTrack)
+	if (spec.singleTrack && !spec.loopCross)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
 		addPassengerSet(loaded.scene, spec.passengers);
