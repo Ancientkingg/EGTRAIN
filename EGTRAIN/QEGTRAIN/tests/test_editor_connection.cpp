@@ -281,9 +281,9 @@ void TestServiceConnectionPanel::showsSplitAndJoinSummaries() {
 	f.panel.ownTurnaroundCheck()->setChecked(true);
 	QCOMPARE(f.connections()[0].minTurnaroundSeconds, seconds);
 	f.services.listWidget()->setCurrentRow(0);
-	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joins with down as late at B (480 s)") : QStringLiteral("Splits into late, down at B (480 s)"));
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Couples with down into late at B (480 s)") : QStringLiteral("Decouples into late, down at B (480 s)"));
 	f.services.listWidget()->setCurrentRow(2);
-	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joined from down, up at B (480 s)") : QStringLiteral("Split from up at B (480 s)"));
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Coupled from down, up at B (480 s)") : QStringLiteral("Decoupled from up at B (480 s)"));
 	f.document.edit(SceneDocument::CaseSettings, "Change split and join defaults", [](SceneModel& edited) {
 		edited.settings.defaultSplitSeconds = 600;
 		edited.settings.defaultJoinSeconds = 660;

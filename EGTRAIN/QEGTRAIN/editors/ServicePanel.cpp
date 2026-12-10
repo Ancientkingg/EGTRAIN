@@ -122,15 +122,15 @@ QString rollingStockText(const SceneModel& model, const SceneService& service) {
 		using Kind = SceneRollingStockComponent::Kind;
 		if (includes(component.arriving)) {
 			if (component.kind == Kind::Split)
-				lines << "Splits into " + componentServices(component.leaving) + where;
+				lines << "Decouples into " + componentServices(component.leaving) + where;
 			else if (component.kind == Kind::Join)
-				lines << "Joins with " + componentServices(component.arriving, service.id) + " as " + componentServices(component.leaving) + where;
+				lines << "Couples with " + componentServices(component.arriving, service.id) + " into " + componentServices(component.leaving) + where;
 			else
 				lines << "Continues as " + componentServices(component.leaving) + where;
 		}
 		if (includes(component.leaving)) {
-			const QString action = component.kind == Kind::Split ? QStringLiteral("Split from ")
-				: component.kind == Kind::Join					 ? QStringLiteral("Joined from ")
+			const QString action = component.kind == Kind::Split ? QStringLiteral("Decoupled from ")
+				: component.kind == Kind::Join					 ? QStringLiteral("Coupled from ")
 																 : QStringLiteral("Formed from ");
 			lines << action + componentServices(component.arriving) + where;
 		}
