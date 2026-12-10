@@ -25,6 +25,7 @@
 #include "editors/ServicePanel.h"
 #include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
 #include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TransferConnectionPanel.h"
@@ -3899,7 +3900,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						QString::fromStdString(entranceDelayStationId)));
 		if (!reviewOk)
 			facetFailure(facetOk, "incident", "run review omitted complete incident or entrance-delay configuration");
-		// The dock names the selected scenario above three tabs, and a check box stands in front of the field it switches on.
+		// The dock names the selected scenario above its tabs, and a check box stands in front of the field it switches on.
 		const auto selectedScenarioName = [&w]() {
 			for (const SceneScenario& scenario : w.m_document->model().scenarios)
 				if (scenario.id == w.m_runSelection.scenarioId())
@@ -3908,12 +3909,13 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		};
 		auto* scenarioTabs = w.findChild<QTabWidget*>("scenarioEditorTabs");
 		auto* scenarioHeader = w.findChild<QLabel*>("scenarioHeaderLabel");
-		if (!scenarioTabs || !scenarioHeader || scenarioTabs->count() != 4 || scenarioTabs->tabText(0) != "Scenario"
+		if (!scenarioTabs || !scenarioHeader || scenarioTabs->count() != 5 || scenarioTabs->tabText(0) != "Scenario"
 			|| scenarioTabs->tabText(1) != "Incidents" || scenarioTabs->tabText(2) != "Entrance delays"
-			|| scenarioTabs->tabText(3) != "Measures" || scenarioTabs->widget(0) != scenarioPanel(w)
-			|| scenarioTabs->widget(1) != incidentPanel(w) || scenarioTabs->widget(2) != entranceDelayPanel(w)
-			|| scenarioTabs->widget(3) != measurePanel(w))
-			facetFailure(facetOk, "incident", "the dock lacks the Scenario, Incidents, Entrance delays and Measures tabs");
+			|| scenarioTabs->tabText(3) != "Measures" || scenarioTabs->tabText(4) != "Timetable switches"
+			|| scenarioTabs->widget(0) != scenarioPanel(w) || scenarioTabs->widget(1) != incidentPanel(w)
+			|| scenarioTabs->widget(2) != entranceDelayPanel(w) || scenarioTabs->widget(3) != measurePanel(w)
+			|| scenarioTabs->widget(4) != timetableSwitchPanel(w))
+			facetFailure(facetOk, "incident", "the dock lacks the Scenario, Incidents, Entrance delays, Measures and Timetable switches tabs");
 		else if (scenarioHeader->parentWidget() != scenarioTabs->parentWidget()
 			|| scenarioHeader->text() != scenarioPanel(w)->headerText()
 			|| scenarioPanel(w)->headerText() != "Scenario: " + selectedScenarioName())

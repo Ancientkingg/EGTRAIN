@@ -324,6 +324,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/StopEditorDialog.cpp
     ${SRC_DIR}/editors/TimetableGenerationPanel.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp
+    ${SRC_DIR}/editors/TimetableSwitchPanel.cpp
     ${SRC_DIR}/editors/TimetableVariantPanel.cpp
     ${SRC_DIR}/editors/TrafficManagementPanel.cpp
     ${SRC_DIR}/editors/TrainUnitPanel.cpp

@@ -127,6 +127,8 @@ public:
 	static EntranceDelayPanel* entranceDelayPanel(MainWindow& w) { return w.m_editorDocks.entranceDelayPanel(); }
 	/// The Measures tab of the Scenarios dock.
 	static MeasurePanel* measurePanel(MainWindow& w) { return w.m_editorDocks.measurePanel(); }
+	/// The Timetable switches tab of the Scenarios dock.
+	static TimetableSwitchPanel* timetableSwitchPanel(MainWindow& w) { return w.m_editorDocks.timetableSwitchPanel(); }
 	/// The Scenarios dock.
 	static QDockWidget* incidentDock(MainWindow& w) { return w.m_editorDocks.incidentDock(); }
 	/// The Passengers panel.

@@ -163,6 +163,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-signal-failure-change
 	pax-cancel-from-b
 	pax-cancel-complete
+	pax-switch-suspended
 	pax-platform-limit
 	pax-hold-connection
 	pax-hold-late-feeder
@@ -182,6 +183,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	cancel-from-b-level-0
 	cancel-from-b-level-4
 	cancel-before-entry-level-0
+	timetable-switch-level-0
 	vc-breakdown-hold-level-3
 	vc-breakdown-hold-level-4
 	vc-breakdown-slow-level-3
@@ -253,6 +255,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	turnaround-level-4
 	turnaround-shared-level-0
 	turnaround-shared-level-4
+	turnaround-switch-level-0
 	split-level-0
 	split-level-4
 	split-late-level-0

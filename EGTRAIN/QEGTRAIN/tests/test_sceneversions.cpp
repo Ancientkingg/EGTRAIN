@@ -356,6 +356,8 @@ private slots:
 	void timetableVariantsRaiseTheSchema();
 	/// A case with transfer connections is written as schema 4, which release 1.3 refuses.
 	void transferConnectionsRaiseTheSchema();
+	/// A case with a timetable switch is written as schema 4, and reads back with the switch.
+	void timetableSwitchesRaiseTheSchema();
 
 private:
 	TempDir m_temp;
@@ -615,6 +617,33 @@ void TestSceneVersions::transferConnectionsRaiseTheSchema() {
 	const SceneLoadResult reloaded = loadScenePath(connected.u8string());
 	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
 	QCOMPARE(reloaded.scene.transferConnections.size(), std::size_t(1));
+}
+
+// A timetable switch alone raises the schema to 4, which release 1.3 refuses, so that it cannot drop the switch when it saves.
+void TestSceneVersions::timetableSwitchesRaiseTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(!loaded.scene.scenarios.empty(), "the fixture has a scenario");
+	SceneModel switchOnly = loaded.scene;
+	switchOnly.scenarios.front().timetableSwitches.push_back({"switch", "closure", 600.0, 1800.0});
+	QCOMPARE(sceneSchemaVersionToWrite(switchOnly), kCurrentSceneSchemaVersion);
+
+	loaded.scene.timetables.push_back({"closure", "Closure", {}});
+	loaded.scene.scenarios.front().timetableSwitches.push_back({"switch", "closure", 600.0, 1800.0});
+	const fs::path switched = m_temp.path / "timetable-switch";
+	QVERIFY2(saveScene(loaded.scene, switched.u8string()).success(), "the case with a timetable switch saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(switched.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease13, "release 1.3 refuses the case as a newer case");
+	const SceneLoadResult reloaded = loadScenePath(switched.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	const std::vector<SceneTimetableSwitch>& switches = reloaded.scene.scenarios.front().timetableSwitches;
+	QCOMPARE(switches.size(), std::size_t(1));
+	QCOMPARE(switches[0].id, std::string("switch"));
+	QCOMPARE(switches[0].timetable, std::string("closure"));
+	QCOMPARE(switches[0].startSeconds, 600.0);
+	QCOMPARE(switches[0].endSeconds, 1800.0);
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

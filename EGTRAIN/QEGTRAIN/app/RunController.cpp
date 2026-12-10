@@ -265,18 +265,21 @@ QString RunController::runReviewText(bool advanced) const {
 	const double duration = m_host.serviceOccurrenceDuration();
 	const int total = m_host.totalServiceOccurrences();
 	const std::vector<SceneIncident>& incidents = m_host.selectedScenarioIncidents();
+	const SceneScenario* runScenario = m_selection.selectedScenario(model);
 	QStringList lines{QStringLiteral("Case: %1").arg(QString::fromStdString(model.name)),
 		QStringLiteral("Scenario: %1").arg(m_host.scenarioContext()),
-		// The run leaves out the services of timetable variants.
+		// The run leaves out the services of timetable variants that no timetable switch of the scenario names.
 		QStringLiteral("Services: %1")
 			.arg(static_cast<int>(std::count_if(model.services.begin(), model.services.end(),
-				[](const SceneService& service) { return !sceneServiceIsVariant(service); }))),
+				[runScenario](const SceneService& service) { return sceneServiceInRun(runScenario, service); }))),
 		QStringLiteral("Run occurrences: ")
 			+ ServicePanel::occurrenceSummaryText(total, m_selection.selectedCount(model, duration),
 				m_selection.selectedInPeriodCount(model, duration), total),
 		QStringLiteral("Compositions: %1").arg(static_cast<int>(model.compositions.size()))};
 	if (!incidents.empty())
 		lines << QStringLiteral("Incidents: %1").arg(static_cast<int>(incidents.size()));
+	if (runScenario && !runScenario->timetableSwitches.empty())
+		lines << QStringLiteral("Timetable switches: %1").arg(static_cast<int>(runScenario->timetableSwitches.size()));
 	if (!advanced)
 		return lines.join('\n');
 	const QString validation = ValidationPanel::statusText(countDiagnostics(m_session->diagnostics()), true);

@@ -207,6 +207,121 @@ int sceneServiceOccurrenceCount(const SceneService& service, double durationSeco
 	return std::max(1, static_cast<int>(rawCount));
 }
 
+double sceneServiceFirstDeparture(const SceneService& service, int occurrence) {
+	const auto first = std::find_if(service.stops.begin(), service.stops.end(),
+		[](const SceneStop& stop) { return stop.hasPlannedDeparture && std::isfinite(stop.plannedDepartureSeconds); });
+	if (first == service.stops.end())
+		return sceneServiceScheduledEntry(service, occurrence);
+	return first->plannedDepartureSeconds + (service.hasRepeat ? (occurrence - 1.0) * service.headwaySeconds : 0.0);
+}
+
+bool sceneSwitchReplacesService(const SceneModel& scene, const SceneTimetableSwitch& timetableSwitch, const SceneService& service) {
+	if (sceneServiceIsVariant(service))
+		return false;
+	const auto variant = std::find_if(scene.timetables.begin(), scene.timetables.end(),
+		[&timetableSwitch](const SceneTimetableVariant& candidate) { return candidate.id == timetableSwitch.timetable; });
+	return variant != scene.timetables.end()
+		&& (variant->replaces.empty() || std::find(variant->replaces.begin(), variant->replaces.end(), service.id) != variant->replaces.end());
+}
+
+namespace {
+// True when a switch to timetableSwitch changes the occurrences of the service: it is a service of the variant that the switch
+// names, or a regular service that the variant replaces.
+bool switchTakesService(const SceneModel& scene, const SceneTimetableSwitch& timetableSwitch, const SceneService& service) {
+	return sceneServiceIsVariant(service) ? service.timetable == timetableSwitch.timetable
+										  : sceneSwitchReplacesService(scene, timetableSwitch, service);
+}
+
+// The occurrences of the service, from 1 up to count, whose first planned departure lies in [start, end): the half-open range
+// [first, last). The first departures of a service grow with the occurrence, so the range is found by bisection.
+std::pair<int, int> occurrencesDepartingIn(const SceneService& service, int count, double start, double end) {
+	if (count <= 0 || !(start < end))
+		return {1, 1};
+	if (!service.hasRepeat || count == 1) {
+		const double departure = sceneServiceFirstDeparture(service, 1);
+		return departure >= start && departure < end ? std::pair<int, int>{1, 2} : std::pair<int, int>{1, 1};
+	}
+	if (!std::isfinite(service.headwaySeconds) || service.headwaySeconds < 0.0 || !std::isfinite(sceneServiceFirstDeparture(service, 1)))
+		return {1, 1};
+	// The number of occurrences, from the first, whose first departure is before boundary.
+	const auto before = [&](double boundary) {
+		int low = 0;
+		int high = count;
+		while (low < high) {
+			const int middle = low + (high - low) / 2;
+			if (sceneServiceFirstDeparture(service, middle + 1) < boundary)
+				low = middle + 1;
+			else
+				high = middle;
+		}
+		return low;
+	};
+	return {before(start) + 1, before(end) + 1};
+}
+} // namespace
+
+const SceneTimetableSwitch* sceneOccurrenceSwitch(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service,
+	int occurrence) {
+	if (scenario == nullptr || scenario->timetableSwitches.empty())
+		return nullptr;
+	const double departure = sceneServiceFirstDeparture(service, occurrence);
+	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
+		if (departure >= timetableSwitch.startSeconds && departure < timetableSwitch.endSeconds
+			&& switchTakesService(scene, timetableSwitch, service))
+			return &timetableSwitch;
+	return nullptr;
+}
+
+bool sceneServiceInRun(const SceneScenario* scenario, const SceneService& service) {
+	if (!sceneServiceIsVariant(service))
+		return true;
+	return scenario != nullptr
+		&& std::any_of(scenario->timetableSwitches.begin(), scenario->timetableSwitches.end(),
+			[&service](const SceneTimetableSwitch& timetableSwitch) { return timetableSwitch.timetable == service.timetable; });
+}
+
+bool sceneOccurrenceBuilt(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service, int occurrence) {
+	if (!sceneServiceIsVariant(service))
+		return true;
+	return sceneServiceInRun(scenario, service) && sceneOccurrenceSwitch(scene, scenario, service, occurrence) != nullptr;
+}
+
+std::vector<int> sceneBuiltOccurrences(const SceneScenario* scenario, const SceneService& service, int count, int limit) {
+	std::vector<int> occurrences;
+	if (!sceneServiceIsVariant(service)) {
+		for (int occurrence = 1; occurrence <= count && static_cast<int>(occurrences.size()) < limit; ++occurrence)
+			occurrences.push_back(occurrence);
+		return occurrences;
+	}
+	if (!sceneServiceInRun(scenario, service))
+		return occurrences;
+	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches) {
+		if (timetableSwitch.timetable != service.timetable)
+			continue;
+		const std::pair<int, int> range = occurrencesDepartingIn(service, count, timetableSwitch.startSeconds, timetableSwitch.endSeconds);
+		for (int occurrence = range.first; occurrence < range.second && static_cast<int>(occurrences.size()) < limit; ++occurrence)
+			occurrences.push_back(occurrence);
+	}
+	// Overlapping switches, which the validator rejects, could name an occurrence twice.
+	std::sort(occurrences.begin(), occurrences.end());
+	occurrences.erase(std::unique(occurrences.begin(), occurrences.end()), occurrences.end());
+	return occurrences;
+}
+
+int sceneBuiltOccurrenceCount(const SceneScenario* scenario, const SceneService& service, int count) {
+	if (!sceneServiceIsVariant(service))
+		return std::max(0, count);
+	if (!sceneServiceInRun(scenario, service))
+		return 0;
+	long long total = 0;
+	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
+		if (timetableSwitch.timetable == service.timetable) {
+			const std::pair<int, int> range = occurrencesDepartingIn(service, count, timetableSwitch.startSeconds, timetableSwitch.endSeconds);
+			total += range.second - range.first;
+		}
+	return static_cast<int>(std::min<long long>(total, std::max(0, count)));
+}
+
 std::string sceneServiceOccurrenceOperatingCode(const SceneService& service, int occurrence) {
 	if (occurrence <= 0)
 		return {};
@@ -517,7 +632,9 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
-		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
+		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
+			[](const SceneScenario& scenario) { return !scenario.timetableSwitches.empty(); }))
 		return kCurrentSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })

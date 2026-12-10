@@ -85,8 +85,10 @@ struct SceneBytes {
 	}
 	static std::size_t heap(const SceneEntranceDelay& value) { return texts(value.serviceId, value.stationId); }
 	static std::size_t heap(const SceneMeasure& value) { return texts(value.id, value.serviceId, value.fromStationId); }
+	static std::size_t heap(const SceneTimetableSwitch& value) { return texts(value.id, value.timetable); }
 	static std::size_t heap(const SceneScenario& value) {
-		return texts(value.id, value.name, value.description) + block(value.incidents) + block(value.entranceDelays) + block(value.measures);
+		return texts(value.id, value.name, value.description) + block(value.incidents) + block(value.entranceDelays) + block(value.measures)
+			+ block(value.timetableSwitches);
 	}
 	static std::size_t heap(const ScenePassengerLeg& value) {
 		return texts(value.id, value.originStationId, value.destinationStationId, value.serviceId);
@@ -148,6 +150,7 @@ enum Section : std::size_t {
 	IncidentSection,
 	EntranceDelaySection,
 	MeasureSection,
+	TimetableSwitchSection,
 	PassengerSection,
 	JourneySection,
 	LegSection,
@@ -191,6 +194,7 @@ const SectionInfo kSections[SectionCount] = {
 	{"incident", ScenarioSection},
 	{"entrance delay", ScenarioSection},
 	{"measure", ScenarioSection},
+	{"timetable switch", ScenarioSection},
 	{"passenger", SectionCount},
 	{"journey", PassengerSection},
 	{"passenger leg", JourneySection},
@@ -238,6 +242,7 @@ SectionCounts countSections(const SceneModel& scene) {
 		counts[IncidentSection] += scenario.incidents.size();
 		counts[EntranceDelaySection] += scenario.entranceDelays.size();
 		counts[MeasureSection] += scenario.measures.size();
+		counts[TimetableSwitchSection] += scenario.timetableSwitches.size();
 	}
 	counts[DemandSliceSection] = scene.passengerDemand.size();
 	for (const ScenePassengerDemandSlice& slice : scene.passengerDemand)

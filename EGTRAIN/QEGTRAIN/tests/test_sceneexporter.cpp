@@ -114,7 +114,8 @@ class TestSceneExporter : public QObject {
 private slots:
 	/// Standby trains are omitted with a warning instead of becoming ordinary legacy services.
 	void leavesOutStandbyServices();
-	/// The services of a timetable variant and the variant itself are omitted with a warning, so the legacy run is the regular one.
+	/// The services of a timetable variant, the variant itself and the timetable switches are omitted with a warning, so the legacy
+	/// run is the regular one.
 	void leavesOutTimetableVariants();
 	void minimalFixtureExportFails();
 	void keepsSlashBlockReference();
@@ -1637,6 +1638,18 @@ void TestSceneExporter::leavesOutTimetableVariants() {
 	const std::string incidents = readText(fs::path(outDir.dir) / "Incidents.txt");
 	QVERIFY2(incidents.find("train_breakdown\treplacement\t25\t35") != std::string::npos, incidents.c_str());
 	QVERIFY2(incidents.find("train_breakdown\tsvc\t") == std::string::npos, incidents.c_str());
+
+	// A timetable switch of the scenario is left out too, and the legacy run keeps the regular timetable all day.
+	std::ofstream(scene / "scenarios.json")
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[],"timetable_switches":[{"id":"switch","timetable":"closure","start_seconds":10,"end_seconds":20}]}]})";
+	const auto withSwitch = exportLegacyScene(sceneDir.dir, outDir.dir);
+	QVERIFY(withSwitch.success());
+	QVERIFY2(std::any_of(withSwitch.diagnostics.begin(), withSwitch.diagnostics.end(),
+				 [](const SceneDiagnostic& diagnostic) {
+					 return diagnostic.code == "scene.export.compatibility" && diagnostic.file == "switch"
+						 && diagnostic.message.find("Timetable switch switch was skipped") != std::string::npos;
+				 }),
+		"the switch is named");
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

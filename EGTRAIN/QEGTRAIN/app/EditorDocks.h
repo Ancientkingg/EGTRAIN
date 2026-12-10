@@ -29,6 +29,7 @@ class ServiceConnectionSettingsPanel;
 class ServicePanel;
 class TimetableGenerationPanel;
 class TimetableStopsPanel;
+class TimetableSwitchPanel;
 class TimetableVariantPanel;
 class TrafficManagementPanel;
 class TrainUnitPanel;
@@ -156,6 +157,8 @@ public:
 	EntranceDelayPanel* entranceDelayPanel() const { return m_entranceDelayPanel; }
 	/// The Measures tab of the Scenarios dock: the dispatching measures of the selected scenario.
 	MeasurePanel* measurePanel() const { return m_measurePanel; }
+	/// The Timetable switches tab of the Scenarios dock: the timetable switches of the selected scenario.
+	TimetableSwitchPanel* timetableSwitchPanel() const { return m_timetableSwitchPanel; }
 	/// The Scenarios dock.
 	QDockWidget* incidentDock() const { return m_incidentDock; }
 	/// The General tab of the Passengers dock: the passenger preference settings of the case.
@@ -204,6 +207,7 @@ private:
 	QShortcut* m_endTargetPickShortcut = nullptr;
 	EntranceDelayPanel* m_entranceDelayPanel = nullptr;
 	MeasurePanel* m_measurePanel = nullptr;
+	TimetableSwitchPanel* m_timetableSwitchPanel = nullptr; ///< The panel of timetableSwitchPanel().
 	QDockWidget* m_passengerDock = nullptr;
 	PassengerSettingsPanel* m_passengerSettingsPanel = nullptr;
 	PassengerPanel* m_passengerPanel = nullptr;

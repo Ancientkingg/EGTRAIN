@@ -3,8 +3,9 @@
 This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
-agreed with the supervisor. Phase 1, the variants in the case, is implemented;
-the proposed timetable switch is not. Paths are relative to
+agreed with the supervisor. Phase 1, the variants in the case, and phase 2, the
+switch in a scenario with the default transition, are implemented; explicit
+transition rules, the announcement time and the transient analysis are not. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -347,7 +348,29 @@ details.
    train of it runs on its own, and the other records apply to no train.
 2. The switch in a scenario: window, suspended occurrences, variant services
    built in the window and ending at their last stop, the default transition
-   rule, `MeasureSource::TimetableSwitch`, Scenarios dock tab.
+   rule, `MeasureSource::TimetableSwitch`, Scenarios dock tab. Done (#1621):
+   `timetable_switches` in a scenario raises the schema to 4. One helper,
+   `sceneOccurrenceBuilt` (`scene/SceneModel.h`), decides which occurrences a
+   run of a scenario builds; the builder, the run selection and the occurrence
+   preview use it. The builder records each switch in
+   `SimulationRun::timetableSwitches` (`RunTimetableSwitch`) with its suspended,
+   variant and old-plan trains. `applyTimetableSwitches`, after the due measures
+   in each step, cancels a suspended occurrence before it enters, at S or when it
+   is due to enter if that is earlier, since the issue asks for a cancellation
+   before entry; with an announcement time (phase 4) that becomes the earlier of
+   A and the entry. At the first step at or after S it applies the default
+   transition once: an old-plan train that is on the network or due to enter and
+   whose remaining route crosses a section that a track closure closes in that
+   step ends at the last stop where it can end before the first closed section;
+   a train with no such stop finishes and gets no record. A run that ends at the
+   end of its route also counts a closed section into which another route leads
+   on from its last section, since the train would stand before it and block the
+   line. Rolling stock connections, transfer connections and entrance delays of
+   a variant service apply to the occurrences that a switch builds. A
+   turnaround, split or join with a suspended occurrence is dropped, so the
+   train that would have formed it ends its run as planned and frees its
+   platform. The Scenarios dock has a Timetable switches tab with a button that
+   copies the times of a track closure.
 3. Explicit transition rules and handovers into the variant (after #1551), and
    the return through #1549 connections.
 4. The announcement time for passengers.

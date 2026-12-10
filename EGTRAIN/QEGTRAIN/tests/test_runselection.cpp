@@ -76,6 +76,8 @@ private slots:
 	void keepsExclusionsOutOfOversizedScene();
 	/// The services of a timetable variant have no occurrences, as no run builds them.
 	void leavesOutVariantServices();
+	/// A scenario with a timetable switch counts and selects the variant occurrences that the switch builds.
+	void selectsSwitchedVariantOccurrences();
 };
 
 void TestRunSelection::startsEmpty() {
@@ -153,8 +155,8 @@ void TestRunSelection::findsSelectedScenario() {
 void TestRunSelection::leavesOutVariantServices() {
 	SceneModel scene = runScene();
 	scene.services[1].timetable = "closure";
-	QCOMPARE(sceneTotalOccurrences(scene, kPeriod), 2);
-	QCOMPARE(sceneInPeriodOccurrences(scene, kPeriod), 2);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, kPeriod), 2);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, kPeriod), 2);
 	RunSelection selection;
 	selection.setExcluded(occurrence("S1", 1), true);
 	selection.setExcluded(occurrence("S2", 1), true);
@@ -173,17 +175,53 @@ void TestRunSelection::leavesOutVariantServices() {
 	QVERIFY(selection.excluded() == SceneRunSelection({occurrence("S1", 1), occurrence("S3", 1)}));
 }
 
+// V, a copy of S2 in the variant "closure" that replaces S2, enters at 0, 600 and 1200 s. The scenario "switch" switches to the
+// variant from 500 s to 1300 s, which builds V-2 and V-3; S2-2 and S2-3 are suspended but still built, so that they keep their rows.
+// V-3, like S2-3, enters after the period.
+void TestRunSelection::selectsSwitchedVariantOccurrences() {
+	SceneModel scene = sceneWithScenarios({"base", "switch"});
+	SceneService variant = scene.services[1];
+	variant.id = "V";
+	variant.timetable = "closure";
+	scene.services.push_back(variant);
+	scene.timetables.push_back({"closure", "Closure", {"S2"}});
+	scene.scenarios[1].timetableSwitches.push_back({"switch-closure", "closure", 500.0, 1300.0});
+	QCOMPARE(sceneTotalOccurrences(scene, &scene.scenarios[0], kPeriod), 5);
+	QCOMPARE(sceneTotalOccurrences(scene, &scene.scenarios[1], kPeriod), 7);
+	QCOMPARE(sceneInPeriodOccurrences(scene, &scene.scenarios[1], kPeriod), 5);
+	RunSelection selection;
+	selection.selectScenario("base");
+	QCOMPARE(selection.selectedCount(scene, kPeriod), 5);
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), 4);
+	selection.selectScenario("switch");
+	QCOMPARE(selection.selectedCount(scene, kPeriod), 7);
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), 5);
+	selection.setExcluded(occurrence("V", 2), true);
+	QCOMPARE(selection.selectedCount(scene, kPeriod), 6);
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), 4);
+	QVERIFY2(selection.selectedOccurrences(scene, kPeriod)
+			== SceneRunSelection({occurrence("S1", 1), occurrence("S2", 1), occurrence("S2", 2), occurrence("S2", 3), occurrence("S3", 1),
+				occurrence("V", 3)}),
+		"the run takes the variant occurrence that the switch builds and is not left out");
+	selection.excludeAll(scene, kPeriod);
+	QVERIFY2(selection.excluded()
+			== SceneRunSelection({occurrence("S1", 1), occurrence("S2", 1), occurrence("S2", 2), occurrence("S2", 3), occurrence("S3", 1),
+				occurrence("V", 2), occurrence("V", 3)}),
+		"leaving out all leaves out the variant occurrences that the switch builds, and only those");
+	QCOMPARE(selection.selectedCount(scene, kPeriod), 0);
+}
+
 void TestRunSelection::countsOccurrences() {
 	const SceneModel scene = runScene();
 	// the scene has 5 occurrences over the period and 4 of them enter inside it
-	QCOMPARE(sceneTotalOccurrences(scene, kPeriod), 5);
-	QCOMPARE(sceneInPeriodOccurrences(scene, kPeriod), 4);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, kPeriod), 5);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, kPeriod), 4);
 	// a longer period adds the second run of S3
-	QCOMPARE(sceneTotalOccurrences(scene, 3600.0), 6);
-	QCOMPARE(sceneInPeriodOccurrences(scene, 3600.0), 6);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, 3600.0), 6);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, 3600.0), 6);
 	// an empty scene has no occurrence
-	QCOMPARE(sceneTotalOccurrences(SceneModel(), kPeriod), 0);
-	QCOMPARE(sceneInPeriodOccurrences(SceneModel(), kPeriod), 0);
+	QCOMPARE(sceneTotalOccurrences(SceneModel(), nullptr, kPeriod), 0);
+	QCOMPARE(sceneInPeriodOccurrences(SceneModel(), nullptr, kPeriod), 0);
 }
 
 void TestRunSelection::excludesOccurrences() {
@@ -305,9 +343,9 @@ void TestRunSelection::keepsExclusionsOutOfOversizedScene() {
 	RunSelection selection;
 	selection.setExcluded(occurrence("S1", 1), true);
 	// a scene with more occurrences than a run can expand keeps the exclusions out of the selection
-	QCOMPARE_GT(sceneTotalOccurrences(scene, kPeriod), RuntimeLimits::kMaxExpandedTrains);
+	QCOMPARE_GT(sceneTotalOccurrences(scene, nullptr, kPeriod), RuntimeLimits::kMaxExpandedTrains);
 	QVERIFY(selection.selectedOccurrences(scene, kPeriod).empty());
-	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), sceneInPeriodOccurrences(scene, kPeriod));
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), sceneInPeriodOccurrences(scene, nullptr, kPeriod));
 }
 
 QTEST_APPLESS_MAIN(TestRunSelection)

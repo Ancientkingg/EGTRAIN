@@ -110,3 +110,10 @@ std::string sceneUniqueMeasureId(const SceneModel& model, const std::string& bas
 			[&id](const SceneScenario& scenario) { return hasItemWithId(scenario.measures, id); });
 	});
 }
+
+std::string sceneUniqueTimetableSwitchId(const SceneModel& model, const std::string& baseId) {
+	return firstFreeId(baseId, [&model](const std::string& id) {
+		return std::any_of(model.scenarios.begin(), model.scenarios.end(),
+			[&id](const SceneScenario& scenario) { return hasItemWithId(scenario.timetableSwitches, id); });
+	});
+}

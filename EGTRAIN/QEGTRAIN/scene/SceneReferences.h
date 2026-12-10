@@ -52,7 +52,7 @@ void sceneRewriteCompositionReferences(SceneModel& model, const std::string& old
 /// couple virtually, the minimum dwell exceptions of stations, the services of rolling stock and transfer connections and the
 /// services that timetable variants replace.
 void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
-/// Rewrites the timetable variant id in the timetable of services.
+/// Rewrites the timetable variant id in the timetable of services and in the timetable switches of scenarios.
 void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the scenario id in defaultScenarioId.
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId);

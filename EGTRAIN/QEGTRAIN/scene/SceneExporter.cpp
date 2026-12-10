@@ -1458,7 +1458,8 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
 			continue;
 		}
-		// The legacy files would run it with the regular timetable.
+		// The legacy files would run it with the regular timetable all day, also when a timetable switch of the scenario builds it
+		// in a window.
 		if (sceneServiceIsVariant(svc)) {
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Service " + svc.id + " was skipped: services of a timetable variant have no legacy form", svc.id);
@@ -1615,11 +1616,16 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 	}
 
-	// The legacy files have no dispatching measures, so the run of an export does without them.
-	if (const SceneScenario* scenario = defaultScenario(scene))
+	// The legacy files have no dispatching measures, so the run of an export does without them. Nor do they switch timetables: the
+	// export runs the regular timetable all day.
+	if (const SceneScenario* scenario = defaultScenario(scene)) {
 		for (const SceneMeasure& measure : scenario->measures)
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
+		for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Timetable switch " + timetableSwitch.id + " was skipped: the legacy files have one timetable", timetableSwitch.id);
+	}
 
 	// Nor do they link services, so each train of an export runs alone and holds for no other.
 	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections)

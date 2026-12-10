@@ -226,6 +226,10 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		for (const auto& service : model.services)
 			if (service.timetable == id)
 				add("service " + quoted(service.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& timetableSwitch : scenario.timetableSwitches)
+				if (timetableSwitch.timetable == id)
+					add("timetable switch " + quoted(timetableSwitch.id) + " in scenario " + quoted(scenario.id));
 	}
 	return consumers;
 }
@@ -409,6 +413,9 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {
 	for (auto& service : model.services)
 		replaceId(service.timetable, oldId, newId);
+	for (auto& scenario : model.scenarios)
+		for (auto& timetableSwitch : scenario.timetableSwitches)
+			replaceId(timetableSwitch.timetable, oldId, newId);
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

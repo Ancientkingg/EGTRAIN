@@ -770,6 +770,8 @@ private slots:
 	void standbyServicesValidate();
 	/// Services name a listed variant, variants replace regular services, and no passenger leg rides a variant service.
 	void timetableVariantsValidate();
+	/// A timetable switch names a variant of the case, ends after it starts and does not overlap another switch of its scenario.
+	void timetableSwitchesValidate();
 	/// Provides split/join error mutations with their diagnostic paths.
 	void splitJoinErrors_data();
 	/// Rejects invalid parts, shapes, compositions and branching cycles.
@@ -4487,6 +4489,49 @@ void TestSceneValidator::timetableVariantsValidate() {
 	many.services[1].timetable.clear();
 	many.timetables.clear();
 	QVERIFY2(tooMany(validateRunnableScene(many)), "the trains of a regular service count");
+}
+
+// A switch names a variant that the case lists, its window ends after it starts and lies after 0, and the windows of the switches
+// of a scenario may meet but not overlap. Switch ids are unique across the scenarios.
+void TestSceneValidator::timetableSwitchesValidate() {
+	SceneModel scene = connectedScene();
+	scene.services[1].timetable = "closure";
+	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
+	scene.scenarios[0].timetableSwitches = {{"morning", "closure", 0.0, 600.0}, {"noon", "closure", 600.0, 1200.0}};
+	QVERIFY2(!hasErrors(validateRunnableScene(scene)), "windows that meet do not overlap");
+
+	SceneModel unknown = scene;
+	unknown.scenarios[0].timetableSwitches[1].timetable = "closures";
+	const auto unresolved = validateScene(unknown);
+	QVERIFY(hasCodeAndPath(unresolved, "scene.ref.unresolved", "scenarios[0].timetable_switches[1].timetable"));
+
+	SceneModel window = scene;
+	window.scenarios[0].timetableSwitches[0].endSeconds = 0.0;
+	window.scenarios[0].timetableSwitches[1].startSeconds = -1.0;
+	const auto windows = validateScene(window);
+	QVERIFY2(hasCodeAndPath(windows, "scene.timetable.window", "scenarios[0].timetable_switches[0].end_seconds"), "an empty window is refused");
+	QVERIFY2(hasCodeAndPath(windows, "scene.timetable.window", "scenarios[0].timetable_switches[1].start_seconds"), "a negative start is refused");
+	QVERIFY2(!hasCode(windows, "scene.timetable.overlap"), "a refused window overlaps nothing");
+
+	SceneModel overlap = scene;
+	overlap.scenarios[0].timetableSwitches[0].endSeconds = 601.0;
+	const auto overlaps = validateScene(overlap);
+	QVERIFY(hasCodeAndPath(overlaps, "scene.timetable.overlap", "scenarios[0].timetable_switches[1].start_seconds"));
+	QCOMPARE(findCode(overlaps, "scene.timetable.overlap")->relatedId, std::string("morning"));
+	// A switch listed later but starting earlier overlaps too.
+	std::swap(overlap.scenarios[0].timetableSwitches[0], overlap.scenarios[0].timetableSwitches[1]);
+	QVERIFY(hasCodeAndPath(validateScene(overlap), "scene.timetable.overlap", "scenarios[0].timetable_switches[0].start_seconds"));
+	// The switches of other scenarios do not overlap those of this one.
+	SceneModel scenarios = scene;
+	SceneScenario other = scenarios.scenarios[0];
+	other.id = "other";
+	other.timetableSwitches = {{"other-switch", "closure", 300.0, 900.0}};
+	scenarios.scenarios.push_back(other);
+	QVERIFY(!hasCode(validateScene(scenarios), "scene.timetable.overlap"));
+
+	SceneModel ids = scenarios;
+	ids.scenarios[1].timetableSwitches[0].id = "morning";
+	QVERIFY(hasCodeAndPath(validateScene(ids), "scene.id.duplicate", "scenarios[1].timetable_switches[0].id"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

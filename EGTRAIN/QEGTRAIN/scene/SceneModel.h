@@ -493,8 +493,8 @@ struct SceneService {
 	std::string category;		  ///< Category label for display; empty means none. It does not change the simulation.
 	/// Display colour as "#RRGGBB"; empty means the default colour. It does not change the simulation.
 	std::string visualizationColor;
-	/// Id of the timetable variant that the service belongs to; empty for a service of the regular timetable. No run builds a
-	/// variant service yet.
+	/// Id of the timetable variant that the service belongs to; empty for a service of the regular timetable. Only a run whose
+	/// scenario switches to the variant builds the service (sceneOccurrenceBuilt).
 	std::string timetable;
 };
 
@@ -681,7 +681,17 @@ struct SceneEntranceDelay {
 	double delaySeconds = 0.0; ///< Delay in seconds.
 };
 
-/// A named set of incidents, entrance delays and dispatching measures.
+/// A switch of a scenario to a timetable variant from startSeconds up to endSeconds. The occurrences whose first planned departure
+/// (sceneServiceFirstDeparture) lies in [startSeconds, endSeconds) run the timetable of the variant: those of its services run, and
+/// those of the regular services that it replaces are cancelled before they enter. Times are seconds after the base time.
+struct SceneTimetableSwitch {
+	std::string id;			   ///< Unique id among the timetable switches.
+	std::string timetable;	   ///< The id of the timetable variant that the scenario switches to.
+	double startSeconds = 0.0; ///< The start of the window, S.
+	double endSeconds = 0.0;   ///< The end of the window, E, after its start.
+};
+
+/// A named set of incidents, entrance delays, dispatching measures and timetable switches.
 struct SceneScenario {
 	std::string id;									///< Unique id of the scenario.
 	std::string name;								///< Display name.
@@ -689,7 +699,11 @@ struct SceneScenario {
 	std::vector<SceneIncident> incidents;			///< The incidents.
 	std::vector<SceneEntranceDelay> entranceDelays; ///< The entrance delays.
 	std::vector<SceneMeasure> measures;				///< The dispatching measures, which the writer leaves out while there are none.
+	/// The switches to timetable variants (timetable_switches), which the writer leaves out while there are none. They may follow
+	/// each other but not overlap.
+	std::vector<SceneTimetableSwitch> timetableSwitches = {};
 };
+
 
 /// One leg of a passenger journey: a ride on one occurrence of a service.
 struct ScenePassengerLeg {
@@ -842,6 +856,31 @@ int sceneServiceInWindowCount(const SceneService& service, double durationSecond
 /// Number of occurrences in a run of this many seconds: 1 without repeat, the repeat count when given,
 /// otherwise the duration divided by the headway, rounded up, and at least 1.
 int sceneServiceOccurrenceCount(const SceneService& service, double durationSeconds);
+/// The first planned departure of an occurrence of the service in seconds after the base time: the planned departure of the first
+/// stop that has one, plus (occurrence - 1) headways when the service repeats. Without such a stop, its scheduled entry
+/// (sceneServiceScheduledEntry). A timetable switch takes an occurrence by this time, not by its entry.
+double sceneServiceFirstDeparture(const SceneService& service, int occurrence = 1);
+/// The timetable switch of scenario (null for none) that covers the occurrence of service: one whose window holds the first planned
+/// departure of the occurrence and that switches to the variant of the service, or, for a regular service, to a variant that
+/// replaces it, whose occurrence is then suspended. Null when no switch does.
+const SceneTimetableSwitch* sceneOccurrenceSwitch(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service,
+	int occurrence);
+/// True when the timetable variant of the switch replaces the service: a service of the regular timetable that the variant names in
+/// its replaces list, or any when the list is empty. False for a service of a timetable variant and for a switch to an unknown variant.
+bool sceneSwitchReplacesService(const SceneModel& scene, const SceneTimetableSwitch& timetableSwitch, const SceneService& service);
+/// True when a run of scenario (null for none) can build occurrences of the service: a service of the regular timetable, or of a
+/// timetable variant that a switch of the scenario names.
+bool sceneServiceInRun(const SceneScenario* scenario, const SceneService& service);
+/// True when a run of scenario (null for none) builds the occurrence of the service: every occurrence of a regular service,
+/// including those that a switch suspends, which the run cancels before they enter, and only the occurrences of a service of a
+/// timetable variant that a switch of the scenario covers (sceneOccurrenceSwitch). Every decision of what a run builds goes
+/// through here.
+bool sceneOccurrenceBuilt(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service, int occurrence);
+/// The occurrences from 1 up to count of the service for which sceneOccurrenceBuilt holds, in order, and at most limit of them:
+/// every one of a regular service, and of a timetable variant service those that a switch of scenario covers.
+std::vector<int> sceneBuiltOccurrences(const SceneScenario* scenario, const SceneService& service, int count, int limit);
+/// How many of the occurrences from 1 up to count of the service sceneBuiltOccurrences lists without a limit.
+int sceneBuiltOccurrenceCount(const SceneScenario* scenario, const SceneService& service, int count);
 /// Operating code of an occurrence: the code plus the step per occurrence when a step is set,
 /// "code-occurrence" for another repeated service, the code itself otherwise. Empty when it cannot be made.
 std::string sceneServiceOccurrenceOperatingCode(const SceneService& service, int occurrence);

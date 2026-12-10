@@ -9,6 +9,7 @@
 #include "simulation/PassengerFlow.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
@@ -156,6 +157,12 @@ private slots:
 	void pairsTransferConnections();
 	/// A transfer connection with a service of a timetable variant pairs no trains.
 	void leavesOutTransferConnectionsOfVariants();
+	/// A timetable switch builds the variant occurrences whose first planned departure lies in its window and lists the trains that
+	/// it suspends, builds and may end.
+	void buildsTimetableSwitchOccurrences();
+	/// A turnaround from a variant occurrence that a switch builds into a regular occurrence after the window is kept, and dropped
+	/// when the run does not build the variant occurrence; one into a regular occurrence that the switch suspends is dropped.
+	void linksSwitchedOccurrences();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
 	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
@@ -891,6 +898,97 @@ void TestOperationsBuilder::leavesOutTransferConnectionsOfVariants() {
 	QVERIFY(!connections.empty());
 	for (const RunTransferConnection& connection : connections)
 		QCOMPARE(connection.id, std::string("same"));
+}
+
+// service.native leaves station.0 at 110 s and then every 30 s, and service.closure, in the variant closure that replaces it, at
+// the same times. The switch of scenario.base from 140 s to 170 s holds the first departure of occurrence 2 only: the run builds
+// service.closure-2, and service.native-2 too, to be cancelled before it enters. service.native-1, which leaves before the
+// switch, is an old-plan train. Scenario.selected has no switch and builds no variant train.
+void TestOperationsBuilder::buildsTimetableSwitchOccurrences() {
+	SceneModel scene = completeScene();
+	SceneService closure = scene.services[0];
+	closure.id = "service.closure";
+	closure.timetable = "closure";
+	scene.services.push_back(closure);
+	scene.timetables.push_back({"closure", "Closure", {"service.native"}});
+	scene.scenarios[0].timetableSwitches.push_back({"switch", "closure", 140.0, 170.0});
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const SimulationRun& run = defaultRun();
+	const auto index = [&run](const std::string& name) {
+		for (std::size_t train = 0; train < run.trains.size(); ++train)
+			if (run.trains[train].trainDescription == name)
+				return static_cast<int>(train);
+		return -1;
+	};
+	QVERIFY(index("service.native-2") >= 0);
+	QVERIFY(index("service.closure-2") >= 0);
+	QCOMPARE(index("service.closure-1"), -1);
+	QCOMPARE(index("service.closure-3"), -1);
+	QCOMPARE(run.timetableSwitches.size(), std::size_t(1));
+	const RunTimetableSwitch& runtime = run.timetableSwitches[0];
+	QCOMPARE(runtime.id, std::string("switch"));
+	QCOMPARE(runtime.startSeconds, 140.0);
+	QCOMPARE(runtime.endSeconds, 170.0);
+	QCOMPARE(runtime.suspendedTrains, std::vector<int>({index("service.native-2")}));
+	QCOMPARE(runtime.pendingSuspended, runtime.suspendedTrains);
+	QCOMPARE(runtime.variantTrains, std::vector<int>({index("service.closure-2")}));
+	QCOMPARE(runtime.oldPlanTrains, std::vector<int>({index("service.native-1")}));
+	// The variant train ends its run at its last stop.
+	const Train& variant = run.trains[static_cast<std::size_t>(index("service.closure-2"))];
+	QCOMPARE(variant.runEndStop, variant.numStations - 1);
+	QCOMPARE(run.trains[static_cast<std::size_t>(index("service.native-1"))].runEndStop, -1);
+
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(defaultRun().timetableSwitches.empty());
+	QCOMPARE(index("service.closure-2"), -1);
+}
+
+// service.shuttle, in the variant "closure", runs from Zero to Two, and its train turns there into service.back, a regular service
+// that runs back to Zero on its own reversed route and leaves Two at 200 s. The switch from 100 s to 120 s builds the shuttle,
+// first due at 110 s, and keeps service.back, due after the window, so the run hands the train over. The scenario without the switch
+// does not build the shuttle and drops the turnaround; service.back enters on its own. With a window up to 300 s the switch suspends
+// service.back too, so the turnaround is dropped although both occurrences are built.
+void TestOperationsBuilder::linksSwitchedOccurrences() {
+	SceneModel scene = completeScene();
+	scene.routes.push_back({"route.back", {"block.2", "block.1", "block.0"}, false, {}, true});
+	SceneService shuttle = scene.services[0];
+	shuttle.id = "service.shuttle";
+	shuttle.hasRepeat = false;
+	shuttle.timetable = "closure";
+	scene.services.push_back(shuttle);
+	SceneService back = scene.services[0];
+	back.id = "service.back";
+	back.hasRepeat = false;
+	back.route = "route.back";
+	back.stops = {{"station.2", "platform.2", false, true, -1.0, 200.0, 2.0},
+		{"station.1", "platform.1", true, true, 210.0, 215.0, 3.0},
+		{"station.0", "platform.0", true, false, 220.0, -1.0, 2.0}};
+	scene.services.push_back(back);
+	scene.rollingStockConnections = {{"turn", "service.shuttle", "service.back", "station.2"}};
+	scene.timetables.push_back({"closure", "Closure", {"service.native"}});
+	scene.scenarios[0].timetableSwitches.push_back({"switch", "closure", 100.0, 120.0});
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	const auto handoverServices = [] {
+		std::vector<std::string> services;
+		for (const RollingStockHandover& handover : defaultRun().handovers)
+			services.push_back(defaultRun().trains[static_cast<std::size_t>(handover.predecessors.front())].serviceId + ">"
+				+ defaultRun().trains[static_cast<std::size_t>(handover.successors.front())].serviceId);
+		return services;
+	};
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QCOMPARE(handoverServices(), std::vector<std::string>({"service.shuttle>service.back"}));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(handoverServices().empty());
+	QVERIFY(defaultRun().trainNamed("service.back-1") != nullptr);
+	scene.timetables.back().replaces.push_back("service.back");
+	scene.scenarios[0].timetableSwitches.back().endSeconds = 300.0;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(handoverServices().empty());
+	QVERIFY(defaultRun().trainNamed("service.shuttle-1") != nullptr);
+	const std::vector<int>& suspended = defaultRun().timetableSwitches.front().suspendedTrains;
+	QVERIFY(std::any_of(suspended.begin(), suspended.end(),
+		[](int train) { return defaultRun().trains[static_cast<std::size_t>(train)].serviceId == "service.back"; }));
 }
 
 void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {

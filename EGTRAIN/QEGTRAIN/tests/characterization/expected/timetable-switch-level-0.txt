@@ -1,0 +1,179 @@
+# egtrain-characterization 1
+# case: timetable-switch-level-0
+# run: scenario=baseline services=F1,F2,S1,F3,F4,V0,V1,V2 level=0 horizon=1500
+# known-wrong: none
+run steps=1500 trains=6
+train F1-1 active start=60 end=399
+train F1-1 sample t=60 x=0.615074 v=1.230149
+train F1-1 sample t=120 x=1278.266026 v=31.292706
+train F1-1 sample t=180 x=3394.638283 v=36.111111
+train F1-1 sample t=240 x=5561.304949 v=36.111111
+train F1-1 sample t=300 x=7645.187238 v=24.562141
+train F1-1 sample t=360 x=7999.999900 v=0.000000
+train F1-1 sample t=399 x=7999.999900 v=0.000000
+train F1-1 stop t_first=331 t_last=399 x=7999.998000 dwell=68
+train F1-1 braking t=286 x=7222.416060 v=36.111111 stop_t=331
+train F2-1 active start=356 end=872
+train F2-1 sample t=356 x=0.615074 v=1.230149
+train F2-1 sample t=416 x=1278.266026 v=31.292706
+train F2-1 sample t=476 x=2402.913007 v=21.176678
+train F2-1 sample t=536 x=3939.475113 v=14.380401
+train F2-1 sample t=596 x=5390.095558 v=32.689034
+train F2-1 sample t=656 x=6355.550000 v=11.111000
+train F2-1 sample t=716 x=7022.210000 v=11.111000
+train F2-1 sample t=776 x=7688.870000 v=11.111000
+train F2-1 sample t=836 x=7999.998000 v=0.000000
+train F2-1 sample t=872 x=7999.998000 v=0.000000
+train F2-1 stop t_first=812 t_last=872 x=7999.998000 dwell=60
+train F2-1 braking t=797 x=7922.201000 v=11.111000 stop_t=812
+train S1-1 active start=200 end=538
+train S1-1 sample t=200 x=0.615074 v=1.230149
+train S1-1 sample t=260 x=1278.266026 v=31.292706
+train S1-1 sample t=320 x=3391.442064 v=34.145633
+train S1-1 sample t=380 x=4355.550000 v=11.111000
+train S1-1 sample t=440 x=5452.245454 v=28.559733
+train S1-1 sample t=500 x=7472.695052 v=30.089160
+train S1-1 sample t=538 x=7999.998000 v=0.000000
+train F3-1 active never
+train F4-1 active never
+train V1-1 active start=547 end=1115
+train V1-1 sample t=547 x=0.615074 v=1.230149
+train V1-1 sample t=607 x=1278.266026 v=31.292706
+train V1-1 sample t=667 x=2758.368875 v=29.274045
+train V1-1 sample t=727 x=4133.330000 v=11.111000
+train V1-1 sample t=787 x=4799.990000 v=11.111000
+train V1-1 sample t=847 x=5466.650000 v=11.111000
+train V1-1 sample t=907 x=6177.689982 v=11.111000
+train V1-1 sample t=967 x=6844.349982 v=11.111000
+train V1-1 sample t=1027 x=7717.614354 v=21.883332
+train V1-1 sample t=1087 x=7999.999900 v=0.000000
+train V1-1 sample t=1115 x=7999.999900 v=0.000000
+train V1-1 stop t_first=1055 t_last=1115 x=7999.998000 dwell=60
+train V1-1 braking t=1024 x=7649.440656 v=23.793947 stop_t=1055
+separation F1-1>F2-1 min_gap_t=399 min_gap=7150.009820
+separation F2-1>F4-1 never_together
+separation F4-1>F3-1 never_together
+separation F3-1>V1-1 never_together
+aspect route0 @0-B0@ 0:270 60:0 144:75 199:180 200:0 284:75 355:180 356:0 455:75 546:180 547:0 641:75 722:180 898:270
+aspect route0 @1-B0@ 0:270 142:0 199:75 255:180 282:0 355:75 449:0 546:75 631:180 637:0 722:75 898:180 1116:270
+aspect route0 @2-B0@ 0:270 197:0 255:75 349:0 460:75 539:180 541:0 631:75 716:0 898:75 1116:270
+aspect route0 @3-B0@ 0:270 253:0 400:75 458:0 539:75 625:0 873:75 892:0 1116:270
+aspect route0 @4-B0@ 0:270 400:0 1001:270
+aspect route0 @5-B0@ 0:270 400:0 1001:270
+aspect route0 @6-B0@ 0:270
+aspect route0 @7-B0@ 0:270
+aspect routeAB @0-B0@ 0:270 60:0 144:75 199:180 200:0 284:75 355:180 356:0 455:75 546:180 547:0 641:75 722:180 898:270
+aspect routeAB @1-B0@ 0:270 142:0 199:75 255:180 282:0 355:75 449:0 546:75 631:180 637:0 722:75 898:180 1116:270
+aspect routeAB @2-B0@ 0:270 197:0 255:75 349:0 460:75 539:270 541:0 631:75 716:0 898:75 1116:270
+aspect routeAB @3-B0@ 0:270 253:0 400:270 458:0 539:270 625:0 873:270 892:0 1116:270
+result F1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F1-1 B planned_arr=600.000000 planned_dep=660.000000 sim_arr=331.000000 sim_dep=n/a arr_delay=-269.000000 dep_delay=n/a
+result F1-1 C planned_arr=1100.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F2-1 A planned_arr=n/a planned_dep=180.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F2-1 B planned_arr=660.000000 planned_dep=720.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F2-1 C planned_arr=1160.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result S1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result S1-1 B planned_arr=600.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F3-1 A planned_arr=n/a planned_dep=520.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F3-1 B planned_arr=1000.000000 planned_dep=1060.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F3-1 C planned_arr=1500.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F4-1 A planned_arr=n/a planned_dep=450.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F4-1 B planned_arr=930.000000 planned_dep=990.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F4-1 C planned_arr=1430.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V1-1 A planned_arr=n/a planned_dep=600.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V1-1 B planned_arr=1080.000000 planned_dep=n/a sim_arr=1055.000000 sim_dep=n/a arr_delay=-25.000000 dep_delay=n/a
+run_result F1-1 start=60.000000 end=399.000000 travel=339.000000
+run_result F2-1 start=356.000000 end=872.000000 travel=516.000000
+run_result S1-1 start=200.000000 end=538.000000 travel=338.000000
+run_result F3-1 start=n/a end=n/a travel=n/a
+run_result F4-1 start=n/a end=n/a travel=n/a
+run_result V1-1 start=547.000000 end=1115.000000 travel=568.000000
+network start=60.000000 end=1115.000000 travel=1055.000000
+train F1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime F1-1 n=8 complete=5
+blocktime F1-1 @0-B0@ level=-99999999 complete=1 start_occ=59.000000 end_occ=146.000000 start_run=59.000000 end_run=141.000000 end_clear=143.000000
+blocktime F1-1 @1-B0@ level=-99999999 complete=1 start_occ=53.500000 end_occ=201.000000 start_run=141.000000 end_run=196.000000 end_clear=198.000000
+blocktime F1-1 @2-B0@ level=-99999999 complete=1 start_occ=135.500000 end_occ=257.000000 start_run=196.000000 end_run=252.000000 end_clear=254.000000
+blocktime F1-1 @3-B0@ level=-99999999 complete=1 start_occ=190.500000 end_occ=402.000000 start_run=252.000000 end_run=399.000000 end_clear=399.000000
+blocktime F1-1 @4-B0@ level=-99999999 complete=1 start_occ=246.500000 end_occ=402.000000 start_run=399.000000 end_run=399.000000 end_clear=399.000000
+blocktime F1-1 @5-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F1-1 @6-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F1-1 @7-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+train F2-1 direct_incident count=1 ids=close-mid first_time=813.000000 first_location=8000.000000
+blocktime F2-1 n=8 complete=5
+blocktime F2-1 @0-B0@ level=-99999999 complete=1 start_occ=355.000000 end_occ=457.000000 start_run=355.000000 end_run=448.000000 end_clear=454.000000
+blocktime F2-1 @1-B0@ level=-99999999 complete=1 start_occ=349.500000 end_occ=548.000000 start_run=448.000000 end_run=540.000000 end_clear=545.000000
+blocktime F2-1 @2-B0@ level=-99999999 complete=1 start_occ=442.500000 end_occ=633.000000 start_run=540.000000 end_run=624.000000 end_clear=630.000000
+blocktime F2-1 @3-B0@ level=-99999999 complete=1 start_occ=534.500000 end_occ=875.000000 start_run=624.000000 end_run=872.000000 end_clear=872.000000
+blocktime F2-1 @4-B0@ level=-99999999 complete=1 start_occ=618.500000 end_occ=875.000000 start_run=872.000000 end_run=872.000000 end_clear=872.000000
+blocktime F2-1 @5-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F2-1 @6-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F2-1 @7-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+train S1-1 direct_incident count=1 ids=close-mid first_time=538.000000 first_location=8000.000000
+blocktime S1-1 n=4 complete=4
+blocktime S1-1 @0-B0@ level=-99999999 complete=1 start_occ=199.000000 end_occ=286.000000 start_run=199.000000 end_run=281.000000 end_clear=283.000000
+blocktime S1-1 @1-B0@ level=-99999999 complete=1 start_occ=193.500000 end_occ=357.000000 start_run=281.000000 end_run=348.000000 end_clear=354.000000
+blocktime S1-1 @2-B0@ level=-99999999 complete=1 start_occ=275.500000 end_occ=462.000000 start_run=348.000000 end_run=457.000000 end_clear=459.000000
+blocktime S1-1 @3-B0@ level=-99999999 complete=1 start_occ=342.500000 end_occ=541.000000 start_run=457.000000 end_run=538.000000 end_clear=538.000000
+train F3-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime F3-1 n=8 complete=0
+blocktime F3-1 @0-B0@ level=-99999999 complete=0 start_occ=-1.000000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @1-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @2-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @3-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @4-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @5-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @6-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F3-1 @7-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+train F4-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime F4-1 n=8 complete=0
+blocktime F4-1 @0-B0@ level=-99999999 complete=0 start_occ=-1.000000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @1-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @2-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @3-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @4-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @5-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @6-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime F4-1 @7-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+train V1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime V1-1 n=8 complete=5
+blocktime V1-1 @0-B0@ level=-99999999 complete=1 start_occ=546.000000 end_occ=643.000000 start_run=546.000000 end_run=636.000000 end_clear=640.000000
+blocktime V1-1 @1-B0@ level=-99999999 complete=1 start_occ=540.500000 end_occ=724.000000 start_run=636.000000 end_run=715.000000 end_clear=721.000000
+blocktime V1-1 @2-B0@ level=-99999999 complete=1 start_occ=630.500000 end_occ=900.000000 start_run=715.000000 end_run=891.000000 end_clear=897.000000
+blocktime V1-1 @3-B0@ level=-99999999 complete=1 start_occ=709.500000 end_occ=1118.000000 start_run=891.000000 end_run=1115.000000 end_clear=1115.000000
+blocktime V1-1 @4-B0@ level=-99999999 complete=1 start_occ=885.500000 end_occ=1118.000000 start_run=1115.000000 end_run=1115.000000 end_clear=1115.000000
+blocktime V1-1 @5-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime V1-1 @6-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+blocktime V1-1 @7-B0@ level=-99999999 complete=0 start_occ=-6.500000 end_occ=2.000000 start_run=-1.000000 end_run=-1.000000 end_clear=-1.000000
+incident close-mid type=track_closure target=- start=400.000000 has_end=1 end=1000.000000 sections=@4-B0@,@5-B0@
+measure switch-closure F4-1 t=390 effect=does_not_enter source=timetable_switch
+measure switch-closure F3-1 t=400 effect=does_not_enter source=timetable_switch
+measure switch-closure F1-1 t=400 effect=ends_at_B source=timetable_switch
+measure switch-closure F2-1 t=400 effect=ends_at_B source=timetable_switch
+measure switch-closure S1-1 t=400 effect=ends_at_B source=timetable_switch
+boundary t=399 authorities=0 blocked=-
+boundary t=400 authorities=4 blocked=@4-B0@,@5-B0@
+authority t=400 part=Front section=@3-B0@ pos=8000.000000 reversed=0
+authority t=400 part=Front section=@5-B0@ pos=10000.000000 reversed=1
+authority t=400 part=Front section=@4-B0@ pos=10000.000000 reversed=0
+authority t=400 part=Front section=@6-B0@ pos=12000.000000 reversed=1
+boundary t=1000 authorities=4 blocked=@4-B0@,@5-B0@
+authority t=1000 part=Front section=@3-B0@ pos=8000.000000 reversed=0
+authority t=1000 part=Front section=@5-B0@ pos=10000.000000 reversed=1
+authority t=1000 part=Front section=@4-B0@ pos=10000.000000 reversed=0
+authority t=1000 part=Front section=@6-B0@ pos=12000.000000 reversed=1
+boundary t=1001 authorities=0 blocked=-
+stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+stats B Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+stats TOTALS Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
+signed_stats B Av_Delay=-147.000000 Std_Delay=172.534000 Total_Delay=-294.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-294.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+signed_stats TOTALS Av_Delay=-147.000000 Std_Delay=172.534000 Total_Delay=-294.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-294.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=-25.000000 Std_Delay=0.000000 Total_Delay=-25.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-25.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000

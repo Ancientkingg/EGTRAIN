@@ -754,6 +754,8 @@ private slots:
 	void writesRollingStockConnectionsWithSchemaThree();
 	/// Transfer connections are written as schema 4 with only the keys that differ from their defaults, and read back.
 	void writesTransferConnectionsWithSchemaFour();
+	/// Timetable switches are written as schema 4 only when a scenario has one, and read back; a wrong value is reported.
+	void timetableSwitchesRoundTrip();
 	/// Round-trips optional parts and split/join settings; the settings alone do not raise the schema version.
 	void writesSplitJoinFields();
 	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
@@ -3725,6 +3727,53 @@ void TestSceneWriter::timetableVariantsRoundTrip() {
 	std::ofstream(first / "services.json") << broken.dump();
 	const SceneLoadResult invalid = loadScene(first.string());
 	for (const char* const path : {"services[1].timetable", "timetables[0].replaces[1]", "timetables[1]"})
+		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
+					 [path](const SceneDiagnostic& diagnostic) {
+						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;
+					 }),
+			path);
+}
+
+// A scenario lists its timetable switches under timetable_switches, which raise the schema to 4. The switches read back and save
+// to the same bytes. A scenario without them has no key, so that the case is written as before. A wrong value is reported.
+void TestSceneWriter::timetableSwitchesRoundTrip() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	const fs::path plain = temp.path / "plain";
+	QVERIFY2(saveScene(source, plain.string()).success(), "the case without switches saves");
+	QVERIFY2(!readJsonFile(plain / "scenarios.json")["scenarios"][0].contains("timetable_switches"), "a scenario without switches has no key");
+
+	source.timetables = {{"closure", "Closure", {"service-1"}}};
+	SceneModel switched = source;
+	switched.scenarios[0].timetableSwitches = {{"morning", "closure", 600.0, 1800.0}, {"evening", "closure", 3600.0, 5400.5}};
+	const fs::path first = temp.path / "first";
+	QVERIFY2(saveScene(switched, first.string()).success(), "the case with switches saves");
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	const json scenarios = readJsonFile(first / "scenarios.json");
+	const json morning = {{"id", "morning"}, {"timetable", "closure"}, {"start_seconds", 600.0}, {"end_seconds", 1800.0}};
+	const json evening = {{"id", "evening"}, {"timetable", "closure"}, {"start_seconds", 3600.0}, {"end_seconds", 5400.5}};
+	QVERIFY2(scenarios["scenarios"][0]["timetable_switches"] == json::array({morning, evening}),
+		scenarios["scenarios"][0]["timetable_switches"].dump().c_str());
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first, loaded));
+	const std::vector<SceneTimetableSwitch>& read = loaded.scenarios[0].timetableSwitches;
+	QCOMPARE(read.size(), std::size_t(2));
+	QCOMPARE(read[0].id, std::string("morning"));
+	QCOMPARE(read[0].timetable, std::string("closure"));
+	QCOMPARE(read[0].startSeconds, 600.0);
+	QCOMPARE(read[0].endSeconds, 1800.0);
+	QCOMPARE(read[1].endSeconds, 5400.5);
+	const fs::path second = temp.path / "second";
+	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
+	QVERIFY2(sameDirectoryBytes(first, second, "timetable switches"), "the second save equals the first byte for byte");
+
+	json broken = scenarios;
+	broken["scenarios"][0]["timetable_switches"][0]["start_seconds"] = "soon";
+	broken["scenarios"][0]["timetable_switches"][1] = "evening";
+	std::ofstream(first / "scenarios.json") << broken.dump();
+	const SceneLoadResult invalid = loadScene(first.string());
+	for (const char* const path : {"scenarios[0].timetable_switches[0].start_seconds", "scenarios[0].timetable_switches[1]"})
 		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
 					 [path](const SceneDiagnostic& diagnostic) {
 						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;

@@ -385,6 +385,9 @@ void ServicePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	// The Timetable variants tab edits the variants as services.
 	if (kinds.testFlag(SceneDocument::Services))
 		followTimetableVariants();
+	// The timetable switches of the scenarios decide which occurrences of a timetable variant a run builds.
+	if (kinds.testFlag(SceneDocument::Scenarios) && !m_document->model().timetables.empty())
+		refreshOccurrencePreview();
 	// The Rolling stock connections tab edits the connections as services, and the case settings hold their default turnaround.
 	if (kinds & (SceneDocument::CaseSettings | SceneDocument::Services))
 		refreshRollingStock();
@@ -703,18 +706,19 @@ void ServicePanel::refreshOccurrencePreview() {
 	m_updatingOccurrencePreview = true;
 	m_occurrenceTable->clearContents();
 
-	const int totalOccurrences = sceneTotalOccurrences(model, durationSeconds);
+	// The occurrences that a run of the selected scenario builds: of a service of a timetable variant, only those that a timetable
+	// switch of the scenario covers.
+	const SceneScenario* scenario = m_runSelection->selectedScenario(model);
+	const int totalOccurrences = sceneTotalOccurrences(model, scenario, durationSeconds);
 	const int displayedOccurrences = std::min(totalOccurrences, kMaxOccurrences);
 	if (totalOccurrences > kMaxOccurrences)
 		m_runSelection->includeAll();
 	m_occurrenceTable->setRowCount(displayedOccurrences);
 	int row = 0;
 	for (const SceneService& service : model.services) {
-		// A run does not build the services of a timetable variant.
-		if (sceneServiceIsVariant(service))
-			continue;
-		const int count = std::min(std::max(0, sceneServiceOccurrenceCount(service, durationSeconds)), displayedOccurrences - row);
-		for (int occurrence = 1; occurrence <= count; ++occurrence, ++row) {
+		const std::vector<int> occurrences = sceneBuiltOccurrences(scenario, service,
+			std::max(0, sceneServiceOccurrenceCount(service, durationSeconds)), displayedOccurrences - row);
+		for (const int occurrence : occurrences) {
 			SceneServiceOccurrence value;
 			value.serviceId = service.id;
 			value.occurrence = occurrence;
@@ -741,6 +745,7 @@ void ServicePanel::refreshOccurrencePreview() {
 				m_occurrenceTable->item(row, column)
 					->setToolTip(generatedServiceLabel(service, occurrence)
 						+ QString("\nService %1, run %2").arg(QString::fromStdString(service.id)).arg(occurrence));
+			++row;
 		}
 		if (row >= displayedOccurrences)
 			break;
@@ -777,7 +782,9 @@ void ServicePanel::selectAllOccurrences() {
 }
 
 void ServicePanel::selectNoneOccurrences() {
-	if (!m_document || !m_document->isEditable() || sceneTotalOccurrences(m_document->model(), occurrenceDuration()) > kMaxOccurrences)
+	if (!m_document || !m_document->isEditable()
+		|| sceneTotalOccurrences(m_document->model(), m_runSelection->selectedScenario(m_document->model()), occurrenceDuration())
+			> kMaxOccurrences)
 		return;
 	m_runSelection->excludeAll(m_document->model(), occurrenceDuration());
 	refreshOccurrencePreview();

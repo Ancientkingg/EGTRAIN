@@ -138,6 +138,7 @@
 #include "editors/ServicePanel.h"
 #include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
 #include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TransferConnectionPanel.h"
@@ -2548,7 +2549,7 @@ double MainWindow::serviceOccurrenceDuration() const {
 }
 
 int MainWindow::totalServiceOccurrences() const {
-	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), serviceOccurrenceDuration()) : 0;
+	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), selectedScenario(), serviceOccurrenceDuration()) : 0;
 }
 
 const SceneScenario* MainWindow::selectedScenario() const {
@@ -2573,6 +2574,7 @@ void MainWindow::refreshIncidentPanel() {
 	m_editorDocks.incidentPanel()->refresh();
 	m_editorDocks.entranceDelayPanel()->refresh();
 	m_editorDocks.measurePanel()->refresh();
+	m_editorDocks.timetableSwitchPanel()->refresh();
 }
 
 namespace {

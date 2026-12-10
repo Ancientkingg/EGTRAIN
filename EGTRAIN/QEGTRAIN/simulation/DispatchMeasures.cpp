@@ -13,7 +13,11 @@
 #include <limits>
 #include <cmath>
 #include <cstdio>
+#include <set>
+#include <string>
 #include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
 namespace {
 std::string formatDwellSeconds(double value) {
@@ -479,6 +483,16 @@ void endDwellControlHold(SimulationRun& run, Train& train, int t) {
 	EG_LOG(SimEvents, Info) << "At time instant " << t << " dwell control stops holding train " << train.trainDescription << " at "
 							<< node.stationName << ", where its run ends, after " << formatDwellSeconds(held) << " s\n";
 }
+
+// Writes the effect of measure on a train at step t to the run log.
+void logMeasureEffect(const DispatchMeasure& measure, const MeasureEffect& effect, int t) {
+	EG_LOG(SimEvents, Info) << "At time instant " << t
+							<< (measure.source == MeasureSource::TimetableSwitch ? " timetable switch " : " measure ") << measure.id
+							<< (measure.type == MeasureType::HoldConnection		? " holds train "
+									   : measure.type == MeasureType::ShortTurn ? " turns train "
+																				: " cancels train ")
+							<< effect.trainDescription << ": it " << measureEffectText(effect) << "\n";
+}
 } // namespace
 
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t) {
@@ -502,13 +516,7 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 				applied.effects.push_back(holdTrain(run, train, measure, static_cast<int>(run.appliedMeasures.size()), t));
 				break;
 		}
-		const MeasureEffect& effect = applied.effects.back();
-		EG_LOG(SimEvents, Info) << "At time instant " << t << " measure " << measure.id
-								<< (measure.type == MeasureType::HoldConnection		? " holds train "
-										   : measure.type == MeasureType::ShortTurn ? " turns train "
-																					: " cancels train ")
-								<< effect.trainDescription
-								<< ": it " << measureEffectText(effect) << "\n";
+		logMeasureEffect(measure, applied.effects.back(), t);
 	}
 	run.appliedMeasures.push_back(std::move(applied));
 	return run.appliedMeasures.back();
@@ -569,6 +577,113 @@ std::string connectionHoldText(const AppliedMeasure& applied) {
 void applyDueMeasures(SimulationRun& run, int t) {
 	while (run.nextMeasure < run.measures.size() && run.measures[run.nextMeasure].timeSeconds <= t)
 		applyMeasure(run, run.measures[run.nextMeasure++], t);
+}
+
+namespace {
+// Ends the run of the train for timetableSwitch at step t: completely for stop -1, else at its call `stop`, which is given by its index
+// so that a train that calls at a station twice ends at the call that was meant. Records it as a measure of the switch in
+// SimulationRun::appliedMeasures, with the source MeasureSource::TimetableSwitch, as applyMeasure records a cancellation.
+void endRunForSwitch(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, Train& train, int stop, int t) {
+	AppliedMeasure applied;
+	applied.measure.id = timetableSwitch.id;
+	applied.measure.type = MeasureType::CancelService;
+	applied.measure.serviceId = train.serviceId;
+	applied.measure.occurrence = train.serviceOccurrence;
+	applied.measure.fromStation = stop < 0 ? std::string() : train.Stations[static_cast<std::size_t>(stop)].stationName;
+	applied.measure.timeSeconds = t;
+	applied.measure.source = MeasureSource::TimetableSwitch;
+	applied.step = t;
+	applied.effects.push_back(endTrainRunFrom(train, stop, stop < 0));
+	endDwellControlHold(run, train, t);
+	logMeasureEffect(applied.measure, applied.effects.back(), t);
+	run.appliedMeasures.push_back(std::move(applied));
+}
+
+// The ids of the sections that a track closure of the run closes in step t. Like a signal failure, a closure still closes its sections
+// in the step of its end.
+std::unordered_set<std::string> closedSectionsAt(const SimulationRun& run, int t) {
+	std::unordered_set<std::string> closed;
+	for (const SimulationIncident& incident : run.incidents) {
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		if (incident.type == IncidentType::TrackClosure && t >= incident.startSeconds && (!hasEnd || t <= incident.endSeconds))
+			closed.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+	}
+	return closed;
+}
+
+// The sections, each by its id and the direction in which a route runs over it (Route::reversed_direction), that some route leads
+// on from into a closed section: the sections before which a closure stops a train going that way.
+std::set<std::pair<std::string, bool>> sectionsBeforeClosure(const SimulationRun& run, const std::unordered_set<std::string>& closed) {
+	std::set<std::pair<std::string, bool>> before;
+	for (const Route& route : run.infra.routes)
+		for (int h = 1; h < route.N_Block_Sections; ++h)
+			if (closed.count(route.sequence_of_block_sections[static_cast<std::size_t>(h)].ID) > 0)
+				before.emplace(route.sequence_of_block_sections[static_cast<std::size_t>(h - 1)].ID, route.reversed_direction);
+	return before;
+}
+
+// The last stop that the train has not left where it can end its run (endableStop) and that lies before the first section of its
+// remaining route, from its head up to where its run ends, that is closed; -1 when its remaining route crosses no closed section or
+// no such stop lies before it. Before the train enters, its head is where it enters. A train whose run ends at the end of its route
+// leaves the network there, so when another route leads on from its last section into a closed section (closedAfter, from
+// sectionsBeforeClosure), the closure stops it at the end of its route: that counts as a closed section there.
+int stopBeforeClosure(const SimulationRun& run, const Train& train, const std::unordered_set<std::string>& closed,
+	const std::set<std::pair<std::string, bool>>& closedAfter, int t) {
+	constexpr double kToleranceM = 1e-6;
+	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const bool moved = train.CanEnter && t > 0 && static_cast<std::size_t>(t - 1) < train.instant_spatial_position.size();
+	const double head = moved ? train.instant_spatial_position[static_cast<std::size_t>(t - 1)] : train.Start_Node_X * 1000;
+	const double runEnd = train.runEndRouteMetres();
+	double closedStart = -1.0;
+	for (int h = 0; h < route.N_Block_Sections && closedStart < 0.0; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		if (section.end_node.X * 1000 > head + kToleranceM && section.start_node.X * 1000 < runEnd - kToleranceM && closed.count(section.ID) > 0)
+			closedStart = section.start_node.X * 1000;
+	}
+	if (closedStart < 0.0 && train.runEndStop < 0 && route.N_Block_Sections > 0) {
+		const Section& last = route.sequence_of_block_sections[static_cast<std::size_t>(route.N_Block_Sections - 1)];
+		if (closedAfter.count({last.ID, route.reversed_direction}) > 0)
+			closedStart = last.end_node.X * 1000;
+	}
+	if (closedStart < 0.0)
+		return -1;
+	int last = -1;
+	for (int stop = advanceFirstStop(train, 0); stop < stopCount(train) && (train.runEndStop < 0 || stop <= train.runEndStop); ++stop)
+		if (endableStop(train, stop) && train.stopRouteMetres(stop) <= closedStart + kToleranceM)
+			last = stop;
+	return last;
+}
+} // namespace
+
+void applyTimetableSwitches(SimulationRun& run, int t) {
+	for (RunTimetableSwitch& timetableSwitch : run.timetableSwitches) {
+		const bool started = t >= timetableSwitch.startSeconds;
+		std::vector<int>& pending = timetableSwitch.pendingSuspended;
+		for (auto index = pending.begin(); index != pending.end();) {
+			Train& train = run.trains[static_cast<std::size_t>(*index)];
+			if (!started && t < train.departure_time) {
+				++index;
+				continue;
+			}
+			endRunForSwitch(run, timetableSwitch, train, -1, t);
+			index = pending.erase(index);
+		}
+		if (!started || timetableSwitch.transitionApplied)
+			continue;
+		timetableSwitch.transitionApplied = true;
+		const std::unordered_set<std::string> closed = closedSectionsAt(run, t);
+		if (closed.empty())
+			continue;
+		const std::set<std::pair<std::string, bool>> closedAfter = sectionsBeforeClosure(run, closed);
+		for (const int index : timetableSwitch.oldPlanTrains) {
+			Train& train = run.trains[static_cast<std::size_t>(index)];
+			if (train.OutOfSimulation || train.dormant())
+				continue;
+			const int stop = stopBeforeClosure(run, train, closed, closedAfter, t);
+			if (stop >= 0)
+				endRunForSwitch(run, timetableSwitch, train, stop, t);
+		}
+	}
 }
 
 void applyBreakdownRunEnds(SimulationRun& run, int t) {
@@ -805,6 +920,8 @@ std::string appliedMeasureText(const AppliedMeasure& applied, long long startOff
 		source = " (automatic): ";
 	else if (measure.source == MeasureSource::DwellControl)
 		source = " (dwell control): ";
+	else if (measure.source == MeasureSource::TimetableSwitch)
+		source = " (timetable switch): ";
 	std::string text = formatSimTime(applied.step, startOffsetSeconds) + " " + measure.id + source;
 	if (applied.effects.empty())
 		return text + "no train of service " + measure.serviceId + " in the run";
