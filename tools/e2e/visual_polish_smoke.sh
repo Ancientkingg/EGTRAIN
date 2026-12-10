@@ -8,7 +8,7 @@
 #   completion         the Assignment run to its end: the replay row and the Follow checks of the replay
 #   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and
 #                      Netherlands
-#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other five scenes together
+#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other six scenes together
 #   signals            the signal heads
 #   discard            the preview legend after a discarded run
 #   stations           the station overlays

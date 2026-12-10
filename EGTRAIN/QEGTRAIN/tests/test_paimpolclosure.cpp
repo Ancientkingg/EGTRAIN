@@ -75,6 +75,7 @@ ScenarioRun runScenario(const SceneModel& scene, const std::string& scenarioId) 
 	const auto scenario = std::find_if(scene.scenarios.begin(), scene.scenarios.end(),
 		[&scenarioId](const SceneScenario& candidate) { return candidate.id == scenarioId; });
 	snapshot.hasIncidents = scenario != scene.scenarios.end() && !scenario->incidents.empty();
+	snapshot.hasEntranceDelays = scenario != scene.scenarios.end() && !scenario->entranceDelays.empty();
 	snapshot.hasMeasures = run.measuresChangedATrain;
 	snapshot.provenance = run.provenance;
 	snapshot.run = run.results;
@@ -186,6 +187,10 @@ void TestPaimpolClosure::initTestCase() {
 void TestPaimpolClosure::regularRunsOnTime() {
 	QVERIFY2(handoverDiagnostics(m_regular.diagnostics).empty(), handoverDiagnostics(m_regular.diagnostics).c_str());
 	const DelayRunSnapshot& regular = m_regular.snapshot;
+	// Set delay baseline accepts the run: no incident, entrance delay or measure.
+	QVERIFY(!regular.hasIncidents);
+	QVERIFY(!regular.hasEntranceDelays);
+	QVERIFY(!regular.hasMeasures);
 	QVERIFY(regular.timetableSwitches.empty());
 	QVERIFY(regular.run.lockups.empty());
 	// Six trains each way and no shuttle.

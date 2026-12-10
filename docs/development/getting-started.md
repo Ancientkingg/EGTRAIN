@@ -192,7 +192,7 @@ The two Python smokes read the application that `QEGTRAIN_APP` names, and otherw
 `build/` for the system: `build/QEGTRAIN.app/Contents/MacOS/QEGTRAIN` on macOS, `build/QEGTRAIN` on
 Linux and `build/QEGTRAIN.exe` or `build/Release/QEGTRAIN.exe` on Windows. They stop and name the paths
 they tried when none exists. `visual_polish_smoke.sh` reads the macOS path, so on Linux run it as
-`QEGTRAIN_APP=$PWD/build/QEGTRAIN tools/e2e/visual_polish_smoke.sh`. `headless_smoke.py` runs the six committed cases one after the other; name case
+`QEGTRAIN_APP=$PWD/build/QEGTRAIN tools/e2e/visual_polish_smoke.sh`. `headless_smoke.py` runs the six committed cases other than Paimpol_closure one after the other; name case
 numbers to run fewer, for example `python3 tools/e2e/headless_smoke.py 2`, because Copenhagen alone
 takes minutes. On Linux and Windows CTest registers the tests that run there
 ([Platform coverage](testing.md#platform-coverage)).

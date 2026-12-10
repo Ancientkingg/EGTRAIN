@@ -137,8 +137,8 @@ tools/e2e/roundtrip_smoke.py
 ```
 
 The roundtrip smoke validates, exports, reimports, and compares high-value
-entity counts for all six canonical scenes, then runs the small Assignment
-reimport. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
+entity counts for the six committed scenes other than Paimpol_closure, then runs
+the small Assignment reimport. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
 and requires the ordered signalling areas, with their exported track scopes,
 to survive through `TrackLines/EGTRAINSignallingAreas.json`. The import report
 must account for every area. The importer warns about historical area files
@@ -439,7 +439,7 @@ tests that can run side by side, and `ctest --test-dir build -R test_visual_poli
 | `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end: the replay row, the playback (speeds, glide over a step, seek during Play) and the Follow checks of the replay |
 | | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and Netherlands |
 | | `discard` | The preview legend after a discarded run |
-| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other five scenes together |
+| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other six scenes together |
 | `test_visual_polish_smoke_signals` | `signals` | The signal head checks |
 | `test_visual_polish_smoke_stations` | `stations` | The station overlays of the five scenes, and of Copenhagen at a device pixel ratio of 2 |
 | none | `scripts` | `scene_render_smoke.sh` and `legacy_import_smoke.sh`, which are tests of their own |

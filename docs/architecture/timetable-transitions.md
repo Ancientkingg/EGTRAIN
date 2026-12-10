@@ -441,9 +441,18 @@ details.
 
 The committed case `Scenes/Paimpol_closure` runs this example. Its scenario
 `regular` is the delay baseline, and its scenario `closure` closes the line and
-switches the timetable. `test_paimpolclosure` runs both, checks the facts below
-and prints the figures. The section was first written on paper; where the run
-showed otherwise, the paper statement is corrected and marked **Corrected**.
+switches the timetable. `test_paimpolclosure` runs both. It checks the trains
+that the switch suspends and cuts short, the trains that the transitions and
+connections form, that the regular trains and the shuttles arrive at most 90 s
+late, S, E, the range of T_in, that R is not found, and relations between the
+passenger figures. It prints S, T_in, E and R, the figures of the phase table
+below and the passenger totals of both runs. The times of single trains and the
+passengers left behind come from the output files of headless runs of the two
+scenarios (`Events.csv`, `RollingStockHandovers.txt`, `StationStops.txt`).
+Figures marked *modified copy* come from such a run of a copy of the case with
+the change that the text names. The section was first written on paper; where
+the run showed otherwise, the paper statement is corrected and marked
+**Corrected**.
 
 **The case.** A copy of Paimpol with base time 07:00:00, a run to 13:00 and an
 hourly timetable of six trains each way: R-GP leaves Guingamp at hh:03 and R-PG
@@ -457,13 +466,14 @@ to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
 - **Corrected: running times.** The planned times are about 85 s too short for
   R-PG between Pontrieaux and Guingamp, and R-GP loses about 30 s between
   Guingamp and Tregonneau_Squiffiec. With the minimum dwells of the old
-  services, which equal the planned dwells, nothing absorbed this: R-PG 07:05
-  reached Guingamp at 08:02:18, R-GP 08:03 waited for it on the single track and
-  left 83 s late, and the delay grew by about 30 s an hour, to 196 s for R-GP
-  12:03. The case therefore sets the minimum dwell at Tregonneau_Squiffiec to
-  30 s, so that the planned stops of 120 and 150 s there hold recovery time. R-PG
-  then reaches Guingamp at hh:01:29, R-GP 08:03 and later leave 24 to 34 s late,
-  and no arrival of the regular run is more than 63 s late.
+  services, which equal the planned dwells, nothing absorbed this (*modified
+  copy*): R-PG 07:05 reached Guingamp at 08:02:18, R-GP 08:03 waited for it on
+  the single track and left 83 s late, and the delay grew by about 30 s an hour,
+  to 196 s for R-GP 12:03. The case therefore sets the minimum dwell at
+  Tregonneau_Squiffiec to 30 s, so that the planned stops of 120 and 150 s there
+  hold recovery time. R-PG then reaches Guingamp at hh:01:29, R-GP 08:03 and
+  later leave 24 to 34 s late, and no arrival of the regular run is more than
+  63 s late.
 - **Corrected: platforms.** A train formed by a turn stands on the other side
   of the stop from the train that formed it, so the footprint check of a
   connection passes only where one section reaches 46 m past the stop on both
@@ -484,17 +494,20 @@ to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
     because of the footprint check above. With E-LP on route0 the check warns at
     E-PL-to-E-LP.
   - route15, from Guingamp platform 1 through Tregonneau_Squiffiec platform 1 to
-    Pontrieaux platform 2, for W-GP. With W-GP on route0 as well, W-GP 08:45
-    waits at Tregonneau_Squiffiec from 08:59 until W-PG 08:42, on route13, has
-    ended its run at Guingamp at 09:11, and reaches Pontrieaux 709 s late;
-    W-GP 09:45 does the same. This happens with or without the track closure,
-    only when both routes run on beyond the ends of the runs (#1637).
+    Pontrieaux platform 2, for W-GP. With W-GP on route0 as well (*modified
+    copy*), W-GP 08:45 waits at Tregonneau_Squiffiec from 08:59 until W-PG
+    08:42, on route13, has ended its run at Guingamp at 09:11, and reaches
+    Pontrieaux 709 s late; W-GP 09:45 does the same. This happens with or
+    without the track closure, and only when one route starts before the first
+    stop of its train (route13, from Paimpol, for W-PG) and the other runs on
+    past the last stop of its train (route0 for W-GP) (#1637).
 
   **Corrected:** the first run of the case also held shuttles on whole routes
   until the closure ended, because the check of the single-track zones looked
   for closed sections up to the end of the route, not up to the stop where the
-  run ends. W-GP 08:45 reached Pontrieaux at 11:29 and E-PL 08:45 reached
-  Lancerf at 11:06. #1635 fixed that.
+  run ends. With the shuttles on whole routes (*modified copy*), W-GP 08:45
+  reached Pontrieaux at 11:29 and E-PL 08:45 reached Lancerf at 11:06. #1635
+  fixed that.
 
 **Disruption.** `track-closure` closes the sections 75-B0 to 102-B0, between
 the switches east of Pontrieaux and west of Lancerf, with the halts Frynaudour
@@ -582,14 +595,14 @@ it.
   trains after 11:00, and 487 journeys are still under way when the run ends.
 - Recovery (from 11:00): as expected, the timetable does not recover before
   13:00. W-PG 10:42 reaches Guingamp at 11:10:33, and R-GP 11:03 leaves at
-  11:13:33, 633 s late. **Corrected:** the paper expected about 7 minutes,
-  with R-GP leaving when W-PG arrives. R-PG 11:05 waits for it at Pontrieaux and reaches
-  Guingamp 703 s late, so R-GP 12:03 leaves 688 s late. R-GP 11:03 and R-PG
-  11:05 also fill up and leave passengers behind at seven stations, 923 refused
-  boardings in all. The arrivals of recovery are 523 s late on average and 561 s
-  later than in the regular run.
-- **Corrected:** without the 10:42 shuttle R does not equal E. In a run of the
-  case with two W-PG trips, R-GP 11:03 leaves 41 s late, but it is the first
+  11:13:33, 633 s late. **Corrected:** the paper expected about 7 minutes, with
+  R-GP leaving when W-PG arrives. R-PG 11:05 waits for it at Pontrieaux and
+  reaches Guingamp 703 s late, so R-GP 12:03 leaves 688 s late. R-GP 11:03 and
+  R-PG 11:05 also fill up and leave passengers behind at seven stations, 923
+  refused boardings in all. The arrivals of recovery are 523 s late on average
+  and 561 s later than in the regular run.
+- **Corrected:** without the 10:42 shuttle R does not equal E. In a *modified
+  copy* with two W-PG trips, R-GP 11:03 leaves 41 s late, but it is the first
   train through Frynaudour and Traou_Nez since 08:10. It takes on 183 and 101
   passengers there, its stops grow by 131 and 68 s, and it reaches Lancerf 268 s
   later than in the regular run. R-PG 11:05 is full at the two halts and leaves
