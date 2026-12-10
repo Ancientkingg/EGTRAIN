@@ -284,6 +284,10 @@ private slots:
 	void reportsEveryIncompatibility();
 	/// Scenario-only standby trains are listed without a baseline difference or incompatibility.
 	void comparesStandbyTrainOnlyInScenario();
+	/// A run with a timetable switch compares with a run of the old plan: the trains of the variant were not run in the baseline and
+	/// the suspended ones are listed as suspended, out of the totals. Another train only in the scenario still makes the runs
+	/// incompatible.
+	void comparesTimetableSwitchRun();
 	void countsLaterSameAndEarlier();
 	void comparesEmptyRuns();
 	void identifiesOccurrenceWithoutServiceId();
@@ -1070,6 +1074,55 @@ void TestDelayAnalysis::comparesStandbyTrainOnlyInScenario() {
 	QVERIFY(both.compatible);
 	QCOMPARE(both.occurrences[1].finalArrival.change, DelayChange::Same);
 	QCOMPARE(both.totals.notInBaseline, 0);
+}
+
+void TestDelayAnalysis::comparesTimetableSwitchRun() {
+	const DelayRunSnapshot baseline = snapshot("baseline",
+		{row("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone}), row("TS", 1, "B", 1, 1, {300.0, kNone, 300.0, kNone})},
+		{trainResult("TA", 1), trainResult("TS", 1)});
+	DelayRunSnapshot scenario = snapshot("switch",
+		{row("TA", 1, "B", 1, 1, {100.0, kNone, 130.0, kNone}), row("TS", 1, "B", 1, 1, {300.0, kNone, kNone, kNone}),
+			row("TV", 1, "B", 1, 1, {320.0, kNone, 330.0, kNone})},
+		{trainResult("TA", 1), trainResult("TS", 1), trainResult("TV", 1)});
+	scenario.timetableSwitches = {{"switch", "closure", 200.0, 400.0, {"TV"}, {"TS-1"}, {}}};
+	const auto result = compareAgainstBaseline(baseline, scenario);
+	QVERIFY(result.compatible);
+	QVERIFY(result.diagnostics.empty());
+	QCOMPARE(result.occurrences.size(), std::size_t(3));
+	const BaselineOccurrence& suspended = result.occurrences[1];
+	QCOMPARE(suspended.trainId, "TS-1");
+	QCOMPARE(suspended.finalArrival.change, DelayChange::Suspended);
+	QVERIFY(isValue(suspended.finalArrival.baselineSeconds, 300.0));
+	QVERIFY(!suspended.finalArrival.scenarioSeconds.available);
+	QCOMPARE(result.calls[1].arrival.change, DelayChange::Suspended);
+	QCOMPARE(result.calls[1].departure.change, DelayChange::Suspended);
+	const BaselineOccurrence& variant = result.occurrences[2];
+	QCOMPARE(variant.trainId, "TV-1");
+	QCOMPARE(variant.finalArrival.change, DelayChange::NotInBaseline);
+	QVERIFY(isValue(variant.finalArrival.scenarioSeconds, 330.0));
+	// The totals hold TA only, 30 s later.
+	QCOMPARE(result.totals.occurrences, 3);
+	QCOMPARE(result.totals.later, 1);
+	QCOMPARE(result.totals.notAvailable, 0);
+	QCOMPARE(result.totals.notInBaseline, 1);
+	QCOMPARE(result.totals.suspended, 1);
+	QVERIFY(isValue(result.totals.positiveSeconds, 30.0));
+	QVERIFY(isValue(result.totals.netSeconds, 30.0));
+	QVERIFY(result.totals.complete);
+	const BaselineTotals onlySuspended = baselineTotals({suspended});
+	QCOMPARE(onlySuspended.suspended, 1);
+	QVERIFY(!onlySuspended.positiveSeconds.available);
+	QVERIFY(!onlySuspended.complete);
+
+	// A train only in the scenario that runs no service of the variant is still an incompatibility.
+	DelayRunSnapshot extra = scenario;
+	extra.timetable.push_back(row("TX", 1, "B", 1, 1, {500.0, kNone, 500.0, kNone}));
+	extra.run.trains.push_back(trainResult("TX", 1));
+	QVERIFY(onlyDiagnostics(compareAgainstBaseline(baseline, extra), {DelayDiagnosticKind::OccurrenceOnlyInScenario}));
+	// So is a variant train without the switch that activates it.
+	DelayRunSnapshot noSwitch = scenario;
+	noSwitch.timetableSwitches.clear();
+	QVERIFY(onlyDiagnostics(compareAgainstBaseline(baseline, noSwitch), {DelayDiagnosticKind::OccurrenceOnlyInScenario}));
 }
 
 // Same, earlier and later in one comparison. The final arrivals at R are baseline 1000 for every train; scenario X 1050

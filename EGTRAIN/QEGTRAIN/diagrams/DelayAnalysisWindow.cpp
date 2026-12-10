@@ -27,10 +27,14 @@
 #include <QtCharts/QBarSet>
 #include <QtCharts/QChart>
 #include <QtCharts/QChartView>
+#include <QtCharts/QLegend>
+#include <QtCharts/QLegendMarker>
+#include <QtCharts/QLineSeries>
 #include <QtCharts/QValueAxis>
 
 #include <algorithm>
 #include <cmath>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <utility>
@@ -41,6 +45,10 @@ constexpr int kCallsTab = 0;
 constexpr int kSummaryTab = 1;
 constexpr int kPunctualityTab = 2;
 constexpr int kBaselineTab = 3;
+// Shown only for a run with a timetable switch.
+constexpr int kTransitionTab = 4;
+// The first view of the Transition tab; the second is Over time.
+constexpr int kPhasesView = 0;
 // The header of the column of the rolling stock connections in the Calls and baseline tables, hidden when no connection formed a
 // train.
 constexpr const char* kTurnaroundHeader = "Formed from / turnaround delay (s)";
@@ -198,7 +206,7 @@ QString totalsText(const BaselineTotals& totals) {
 	QStringList counts;
 	const std::pair<int, const char*> parts[] = {
 		{totals.later, "later"}, {totals.same, "same"}, {totals.earlier, "earlier"}, {totals.notAvailable, "not available"},
-		{totals.notInBaseline, "not run in baseline"}};
+		{totals.notInBaseline, "not run in baseline"}, {totals.suspended, "suspended"}};
 	for (const auto& part : parts)
 		if (part.first > 0)
 			counts << QString("%1 %2").arg(part.first).arg(part.second);
@@ -233,6 +241,170 @@ QString histogramCountsText(const DelayHistogram& histogram, int trains, DelayEv
 		line += QString("; %1 not reached or without a plan").arg(unavailable);
 	return line
 		+ QString(". No more than 3 min late: %1; no more than 5 min late: %2.").arg(noMoreThanText(histogram, 180.0), noMoreThanText(histogram, 300.0));
+}
+
+// A share in percent with one decimal, such as "87.5%", or "-".
+QString percentText(const RunResultValue& value) {
+	return value.available ? QString::number(value.value, 'f', 1) + "%" : QStringLiteral("-");
+}
+
+// The cells of the figures of a phase or a bin, in the order of figureColumns.
+QStringList figureCells(const TransitionFigures& figures) {
+	QStringList cells = {QString::number(figures.trains), QString::number(figures.trainsRun), QString::number(figures.suspended),
+		QString::number(figures.cutShort), QString::number(figures.formed), QString::number(figures.arrivals),
+		signedDecimalText(figures.meanDelaySeconds), signedDecimalText(figures.maximumDelaySeconds)};
+	for (const RunResultValue& share : figures.atMostPercent)
+		cells << percentText(share);
+	cells << signedDecimalText(figures.meanAdditionalSeconds) << QString::number(figures.journeys) << QString::number(figures.completedJourneys)
+		  << QString::number(figures.noRouteJourneys) << QString::number(figures.replannedJourneys) << signedDecimalText(figures.meanJourneyDelaySeconds)
+		  << decimalText(figures.passengerHoursLost);
+	return cells;
+}
+
+// The columns of the figures of a phase or a bin in the window.
+QVector<ResultColumn> figureColumns() {
+	QVector<ResultColumn> columns;
+	for (const char* header : {"Trains", "Run", "Suspended", "Cut short", "Formed", "Arrivals", "Mean delay (s)", "Maximum delay (s)"})
+		columns.append({header, kNumberColumn});
+	for (const double threshold : defaultDelayThresholdsSeconds())
+		columns.append({"At most " + decimalText(threshold) + " s late", kNumberColumn});
+	for (const char* header : {"Additional delay (s)", "Journeys", "Completed", "No route", "Replanned", "Journey delay (s)", "Passenger hours lost"})
+		columns.append({header, kNumberColumn});
+	return columns;
+}
+
+// The header of the figures of a phase or a bin in the CSV files.
+std::vector<std::string> figureCsvHeader() {
+	std::vector<std::string> header = {"Trains", "Trains run", "Suspended", "Cut short", "Formed", "Arrivals", "Mean delay[s]", "Maximum delay[s]"};
+	for (const double threshold : defaultDelayThresholdsSeconds())
+		header.push_back("At most " + csv::formatDouble(threshold) + " s late[%]");
+	for (const char* name : {"Mean additional delay[s]", "Journeys", "Completed journeys", "No route journeys", "Replanned journeys",
+			 "Mean journey delay[s]", "Passenger hours lost"})
+		header.emplace_back(name);
+	return header;
+}
+
+// The fields of the figures of a phase or a bin in the CSV files, in the order of figureCsvHeader.
+std::vector<std::string> figureCsvFields(const TransitionFigures& figures) {
+	std::vector<std::string> fields = {std::to_string(figures.trains), std::to_string(figures.trainsRun), std::to_string(figures.suspended),
+		std::to_string(figures.cutShort), std::to_string(figures.formed), std::to_string(figures.arrivals), csvValue(figures.meanDelaySeconds),
+		csvValue(figures.maximumDelaySeconds)};
+	for (const RunResultValue& share : figures.atMostPercent)
+		fields.push_back(csvValue(share));
+	for (const std::string& field : {csvValue(figures.meanAdditionalSeconds), std::to_string(figures.journeys),
+			 std::to_string(figures.completedJourneys), std::to_string(figures.noRouteJourneys), std::to_string(figures.replannedJourneys),
+			 csvValue(figures.meanJourneyDelaySeconds), csv::formatDouble(figures.passengerHoursLost)})
+		fields.push_back(field);
+	return fields;
+}
+
+// The line of a switch above the phases: "Switch switch-closure to closure from 400 s to 1000 s. Transition in ends at 1168 s.
+// Recovery ends at 1290 s.", or why recovery has no end.
+QString transitionLine(const TransitionAnalysis& analysis) {
+	QString line = QString("Switch %1 to %2 from %3 s to %4 s. Transition in ends at %5 s. ")
+					   .arg(fromStd(analysis.switchId), fromStd(analysis.timetable), decimalText(analysis.startSeconds),
+						   decimalText(analysis.endSeconds), decimalText(analysis.transitionEndSeconds));
+	switch (analysis.recovery) {
+		case TransitionRecovery::Found: return line + "Recovery ends at " + decimalText(analysis.recoveryEndSeconds) + " s.";
+		case TransitionRecovery::NotFound:
+			return line
+				+ (analysis.nextStartSeconds.available ? "The timetable did not recover before the next switch."
+													   : "The timetable did not recover before the run ended.");
+		case TransitionRecovery::NoBaseline: break;
+	}
+	return line + "The end of recovery needs a delay baseline that this run can be compared with.";
+}
+
+// The chart of the Over time view: the mean arrival delay, the mean additional delay with a baseline and the mean journey delay with
+// passengers against the left axis, the rolling punctuality against the right one, at the middle of each bin, and a dashed line at
+// each S, T_in, E and R of the switches that lies within the run.
+QChart* overTimeChart(const std::vector<DelayOverTimeBin>& bins, const std::vector<TransitionAnalysis>& analyses, const QPalette& palette) {
+	auto* chart = new QChart;
+	auto* timeAxis = new QValueAxis(chart);
+	timeAxis->setTitleText(QStringLiteral("Planned time (s)"));
+	timeAxis->setLabelFormat(QStringLiteral("%.0f"));
+	auto* delayAxis = new QValueAxis(chart);
+	delayAxis->setTitleText(QStringLiteral("Delay (s)"));
+	auto* shareAxis = new QValueAxis(chart);
+	shareAxis->setTitleText(QStringLiteral("Arrivals (%)"));
+	shareAxis->setRange(0.0, 100.0);
+	shareAxis->setLabelFormat(QStringLiteral("%.0f"));
+	chart->addAxis(timeAxis, Qt::AlignBottom);
+	chart->addAxis(delayAxis, Qt::AlignLeft);
+	chart->addAxis(shareAxis, Qt::AlignRight);
+	double low = 0.0;
+	double high = 0.0;
+	const auto addLine = [&](const QString& name, const QColor& color, const std::function<RunResultValue(const DelayOverTimeBin&)>& value,
+							 QValueAxis* axis) {
+		auto* series = new QLineSeries(chart);
+		series->setName(name);
+		series->setPen(QPen(color, 2.0));
+		series->setPointsVisible(true);
+		for (const DelayOverTimeBin& bin : bins) {
+			const RunResultValue point = value(bin);
+			if (!point.available)
+				continue;
+			series->append((bin.fromSeconds + bin.toSeconds) / 2.0, point.value);
+			if (axis == delayAxis) {
+				low = std::min(low, point.value);
+				high = std::max(high, point.value);
+			}
+		}
+		if (series->count() == 0) {
+			delete series;
+			return;
+		}
+		chart->addSeries(series);
+		series->attachAxis(timeAxis);
+		series->attachAxis(axis);
+	};
+	// The first colours of the train palette (TrainColors.h).
+	addLine("Arrival delay", QColor(0x2a, 0x78, 0xd6), [](const DelayOverTimeBin& bin) { return bin.figures.meanDelaySeconds; }, delayAxis);
+	addLine("Additional delay", QColor(0xd9, 0x5f, 0x02), [](const DelayOverTimeBin& bin) { return bin.figures.meanAdditionalSeconds; }, delayAxis);
+	addLine("Journey delay", QColor(0x1b, 0x9e, 0x77), [](const DelayOverTimeBin& bin) { return bin.figures.meanJourneyDelaySeconds; }, delayAxis);
+	addLine("Within 3 min, last hour", QColor(0x75, 0x70, 0xb3), [](const DelayOverTimeBin& bin) { return bin.rollingAtMostPercent; }, shareAxis);
+	const std::pair<double, double> delayRange = widenedTickRange(low, std::max(high, low + 60.0)).value_or(std::make_pair(low, low + 60.0));
+	delayAxis->setRange(delayRange.first, delayRange.second);
+	delayAxis->setLabelFormat(QStringLiteral("%.0f"));
+	if (const std::optional<RoundTickPlan> ticks = roundTickPlan(delayRange.first, delayRange.second)) {
+		delayAxis->setTickType(QValueAxis::TicksDynamic);
+		delayAxis->setTickAnchor(ticks->anchor);
+		delayAxis->setTickInterval(ticks->interval);
+	}
+	const double runEnd = bins.empty() ? 0.0 : bins.back().toSeconds;
+	timeAxis->setRange(0.0, runEnd);
+	if (const std::optional<RoundTickPlan> ticks = roundTickPlan(0.0, runEnd)) {
+		timeAxis->setTickType(QValueAxis::TicksDynamic);
+		timeAxis->setTickAnchor(ticks->anchor);
+		timeAxis->setTickInterval(ticks->interval);
+	}
+	// The boundaries have no legend entry, which would leave too little room for the names of the lines; the note above the chart
+	// names them.
+	QColor boundaryColor = palette.color(QPalette::WindowText);
+	boundaryColor.setAlpha(150);
+	const std::pair<const char*, Qt::PenStyle> kinds[] = {{"S", Qt::DashLine}, {"T in", Qt::DotLine}, {"E", Qt::DashDotLine}, {"R", Qt::DashDotDotLine}};
+	for (std::size_t kind = 0; kind < std::size(kinds); ++kind) {
+		for (const TransitionAnalysis& analysis : analyses) {
+			const RunResultValue times[] = {{true, analysis.startSeconds}, {true, analysis.transitionEndSeconds}, {true, analysis.endSeconds},
+				analysis.recoveryEndSeconds};
+			if (!times[kind].available || times[kind].value < 0.0 || times[kind].value > runEnd)
+				continue;
+			auto* line = new QLineSeries(chart);
+			line->setName(QString::fromUtf8(kinds[kind].first));
+			line->setPen(QPen(boundaryColor, 1.5, kinds[kind].second));
+			line->append(times[kind].value, delayRange.first);
+			line->append(times[kind].value, delayRange.second);
+			chart->addSeries(line);
+			line->attachAxis(timeAxis);
+			line->attachAxis(delayAxis);
+			for (QLegendMarker* marker : chart->legend()->markers(line))
+				marker->setVisible(false);
+		}
+	}
+	chart->legend()->setAlignment(Qt::AlignBottom);
+	styleResultChart(chart, palette);
+	chart->legend()->setLabelColor(palette.color(QPalette::WindowText));
+	return chart;
 }
 
 // Whole-number ticks from 0 in steps of 1, 2 or 5 times a power of ten, at most eight steps, with a step of room above the
@@ -272,6 +444,7 @@ QString delayChangeText(DelayChange change) {
 	switch (change) {
 		case DelayChange::NotAvailable: return QStringLiteral("Not available");
 		case DelayChange::NotInBaseline: return QStringLiteral("Not run in baseline");
+		case DelayChange::Suspended: return QStringLiteral("Suspended");
 		case DelayChange::Earlier: return QStringLiteral("Earlier");
 		case DelayChange::Same: return QStringLiteral("Same");
 		case DelayChange::Later: return QStringLiteral("Later");
@@ -305,6 +478,17 @@ QString delayDiagnosticText(const DelayDiagnostic& diagnostic) {
 		case DelayDiagnosticKind::CallsDiffer:
 			return QString("Train %1 has other calls in the two runs: other stations, another journey order or another call number.")
 				.arg(occurrence);
+	}
+	return QString();
+}
+
+QString transitionPhaseText(TransitionPhase phase) {
+	switch (phase) {
+		case TransitionPhase::Before: return QStringLiteral("Before");
+		case TransitionPhase::TransitionIn: return QStringLiteral("Transition in");
+		case TransitionPhase::Disruption: return QStringLiteral("Disruption");
+		case TransitionPhase::Recovery: return QStringLiteral("Recovery");
+		case TransitionPhase::After: return QStringLiteral("After");
 	}
 	return QString();
 }
@@ -466,13 +650,16 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 			rows[index].push_back(occurrence.formedFromTrainId.empty() ? std::string() : csv::formatDouble(occurrence.turnaroundDelaySeconds));
 		}
 	}
-	// The count of the standby trains that only the scenario ran is a column of the total row, after those, and only when there is one.
-	const bool includeNotInBaseline = comparison.totals.notInBaseline > 0;
-	if (includeNotInBaseline) {
-		header.emplace_back("Not run in baseline");
-		for (auto& row : rows)
-			row.resize(header.size());
-	}
+	// The counts of the trains that only the scenario ran and of the occurrences that a timetable switch suspended are columns of the
+	// total row, after those, each only when it is not 0.
+	std::vector<std::pair<std::size_t, int>> totalCounts;
+	for (const auto& count : {std::make_pair("Not run in baseline", comparison.totals.notInBaseline), std::make_pair("Suspended", comparison.totals.suspended)})
+		if (count.second > 0) {
+			totalCounts.emplace_back(header.size(), count.second);
+			header.emplace_back(count.first);
+		}
+	for (auto& row : rows)
+		row.resize(header.size());
 	for (const BaselineCall& call : comparison.calls) {
 		std::vector<std::string> row = newRow("call");
 		row[kService] = call.serviceId;
@@ -500,9 +687,51 @@ std::string delayBaselineCsv(const DelayBaselineComparison& comparison) {
 	total[kPositive] = csvValue(comparison.totals.positiveSeconds);
 	total[kNet] = csvValue(comparison.totals.netSeconds);
 	total[kComplete] = comparison.totals.complete ? "yes" : "no";
-	if (includeNotInBaseline)
-		total.back() = std::to_string(comparison.totals.notInBaseline);
+	for (const auto& count : totalCounts)
+		total[count.first] = std::to_string(count.second);
 	rows.push_back(std::move(total));
+	return csv::makeDocument(header, rows);
+}
+
+std::string transitionPhasesCsv(const std::vector<TransitionAnalysis>& analyses) {
+	if (analyses.empty())
+		return std::string();
+	std::vector<std::string> header = {"Switch", "Timetable", "Phase", "From[s]", "To[s]", "Duration[s]", "Recovered"};
+	const std::vector<std::string> figures = figureCsvHeader();
+	header.insert(header.end(), figures.begin(), figures.end());
+	std::vector<std::vector<std::string>> rows;
+	for (const TransitionAnalysis& analysis : analyses) {
+		const char* recovered = analysis.recovery == TransitionRecovery::Found ? "yes" : analysis.recovery == TransitionRecovery::NotFound ? "no"
+																																		   : "";
+		for (const TransitionPhaseResult& phase : analysis.phases) {
+			RunResultValue duration;
+			if (phase.fromSeconds.available && phase.toSeconds.available)
+				duration = {true, phase.toSeconds.value - phase.fromSeconds.value};
+			std::vector<std::string> row = {analysis.switchId, analysis.timetable, transitionPhaseText(phase.phase).toStdString(),
+				csvValue(phase.fromSeconds), csvValue(phase.toSeconds), csvValue(duration), recovered};
+			const std::vector<std::string> fields = figureCsvFields(phase.figures);
+			row.insert(row.end(), fields.begin(), fields.end());
+			rows.push_back(std::move(row));
+		}
+	}
+	return csv::makeDocument(header, rows);
+}
+
+std::string delayOverTimeCsv(const std::vector<DelayOverTimeBin>& bins) {
+	if (bins.empty())
+		return std::string();
+	std::vector<std::string> header = {"From[s]", "To[s]"};
+	const std::vector<std::string> figures = figureCsvHeader();
+	header.insert(header.end(), figures.begin(), figures.end());
+	header.push_back("At most " + csv::formatDouble(kRecoveryThresholdSeconds) + " s late in the last hour[%]");
+	std::vector<std::vector<std::string>> rows;
+	for (const DelayOverTimeBin& bin : bins) {
+		std::vector<std::string> row = {csv::formatDouble(bin.fromSeconds), csv::formatDouble(bin.toSeconds)};
+		const std::vector<std::string> fields = figureCsvFields(bin.figures);
+		row.insert(row.end(), fields.begin(), fields.end());
+		row.push_back(csvValue(bin.rollingAtMostPercent));
+		rows.push_back(std::move(row));
+	}
 	return csv::makeDocument(header, rows);
 }
 
@@ -661,6 +890,8 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 	}
 	baselineLayout->addWidget(m_baselineResults, 1);
 	m_tabs->addTab(baselinePage, "Against baseline");
+	if (!m_scenario.timetableSwitches.empty())
+		addTransitionTab();
 
 	// The tabs at the left, with the runs in the header. The panel holds the key figures of the selection, the filters and
 	// the export.
@@ -725,10 +956,15 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 		else
 			QToolTip::showText(QCursor::pos(), histogramToolTip(m_hoveredBar), m_histogramView);
 	});
+	// The Transition tab covers the whole run, so no choice of the panel applies to it.
 	connect(m_tabs, &QTabWidget::currentChanged, this, [this](int tab) {
-		m_kind->setEnabled(tab != kBaselineTab);
+		m_kind->setEnabled(tab != kBaselineTab && tab != kTransitionTab);
+		m_occurrences->setEnabled(tab != kTransitionTab);
+		m_stations->setEnabled(tab != kTransitionTab);
 		updateExport();
 	});
+	if (m_transitionViews)
+		connect(m_transitionViews, &QTabWidget::currentChanged, this, [this](int) { updateExport(); });
 
 	// The window title is the name of the view; the context names the run and the baseline.
 	frame->setContext(runContextText(m_scenario.provenance) + QStringLiteral(" \u00b7 ")
@@ -736,6 +972,79 @@ DelayAnalysisWindow::DelayAnalysisWindow(DelayRunSnapshot scenario, std::optiona
 	frame->installInDialog(*this, QStringLiteral("Delay analysis"), closeButtons);
 	resize(qMin(maximumWidth(), 960), qMin(maximumHeight(), 640));
 	refresh();
+}
+
+// The Transition tab of a run with a timetable switch: a line for each switch, and the views Phases, with a row for each phase of each
+// switch, and Over time, with the chart of the bins. It covers the whole run, whatever the choices of the panel.
+void DelayAnalysisWindow::addTransitionTab() {
+	m_transitions = analyseTransitions(m_scenario, m_comparison);
+	m_overTime = delayOverTime(m_scenario, m_comparison);
+	auto* page = new QWidget(m_tabs);
+	auto* layout = new QVBoxLayout(page);
+	auto* note = new QLabel(page);
+	note->setObjectName("delayTransitionNote");
+	note->setTextFormat(Qt::PlainText);
+	note->setWordWrap(true);
+	QStringList lines;
+	for (const TransitionAnalysis& analysis : m_transitions)
+		lines << transitionLine(analysis);
+	note->setText(lines.join('\n'));
+	layout->addWidget(note);
+	m_transitionViews = new QTabWidget(page);
+	m_transitionViews->setObjectName("delayTransitionViews");
+
+	auto* phasesPage = new QWidget(m_transitionViews);
+	auto* phasesLayout = new QVBoxLayout(phasesPage);
+	QVector<ResultColumn> columns = {"Switch", "Phase", {"From (s)", kNumberColumn}, {"To (s)", kNumberColumn}, {"Duration (s)", kNumberColumn}};
+	columns += figureColumns();
+	auto* phases = makeResultTable(phasesPage, "delayTransitionPhases", columns);
+	setHeaderTip(phases, "From (s)", "Planned time at which the phase starts");
+	setHeaderTip(phases, "Additional delay (s)", "Mean of this run minus the baseline at the arrivals in the phase");
+	setHeaderTip(phases, "Journey delay (s)", "Mean arrival delay of the completed journeys against their first plan");
+	std::vector<QStringList> rows;
+	for (const TransitionAnalysis& analysis : m_transitions)
+		for (const TransitionPhaseResult& phase : analysis.phases) {
+			RunResultValue duration;
+			if (phase.fromSeconds.available && phase.toSeconds.available)
+				duration = {true, phase.toSeconds.value - phase.fromSeconds.value};
+			QStringList row = {fromStd(analysis.switchId), transitionPhaseText(phase.phase), decimalText(phase.fromSeconds),
+				decimalText(phase.toSeconds), decimalText(duration)};
+			rows.push_back(row + figureCells(phase.figures));
+		}
+	fillResultTable(phases, rows);
+	// The switch is named only when there are several, the formed trains only in a run where a train was formed and the
+	// journeys, the last columns, only in a run with passengers. The file has every column.
+	phases->setColumnHidden(0, m_transitions.size() < 2);
+	const bool formed = std::any_of(m_scenario.run.trains.begin(), m_scenario.run.trains.end(),
+		[](const TrainRunResult& train) { return !train.formedFromTrainId.empty(); });
+	const auto firstColumn = [&columns](const char* header) {
+		return static_cast<int>(std::find_if(columns.begin(), columns.end(), [header](const ResultColumn& column) {
+			return column.header == QLatin1String(header);
+		}) - columns.begin());
+	};
+	phases->setColumnHidden(firstColumn("Formed"), !formed);
+	for (int column = firstColumn("Journeys"); column < static_cast<int>(columns.size()); ++column)
+		phases->setColumnHidden(column, m_scenario.passengerJourneys.empty());
+	phasesLayout->addWidget(phases, 1);
+	m_transitionViews->addTab(phasesPage, "Phases");
+
+	auto* overTimePage = new QWidget(m_transitionViews);
+	auto* overTimeLayout = new QVBoxLayout(overTimePage);
+	auto* overTimeNote = new QLabel(QStringLiteral("Means of each 15 minutes of planned time. Dashed lines: S, the switch starts; "
+												   "T in, transition in ends; E, the switch ends; R, recovery ends."),
+		overTimePage);
+	overTimeNote->setObjectName("delayOverTimeNote");
+	overTimeNote->setWordWrap(true);
+	overTimeLayout->addWidget(overTimeNote);
+	auto* view = new QChartView(overTimeChart(m_overTime, m_transitions, palette()), overTimePage);
+	view->setObjectName("delayOverTime");
+	view->setRenderHint(QPainter::Antialiasing);
+	view->setFrameShape(QFrame::NoFrame);
+	view->setFocusPolicy(Qt::NoFocus);
+	overTimeLayout->addWidget(view, 1);
+	m_transitionViews->addTab(overTimePage, "Over time");
+	layout->addWidget(m_transitionViews, 1);
+	m_tabs->addTab(page, "Transition");
 }
 
 QString DelayAnalysisWindow::histogramToolTip(int index) const {
@@ -884,6 +1193,8 @@ std::string DelayAnalysisWindow::currentCsv() const {
 		case kSummaryTab: return delaySummaryCsv(m_shownSummary, m_shownKind);
 		case kPunctualityTab: return delayHistogramCsv(m_shownHistogram, m_shownKind);
 		case kBaselineTab: return delayBaselineCsv(m_shownBaseline);
+		case kTransitionTab:
+			return m_transitionViews->currentIndex() == kPhasesView ? transitionPhasesCsv(m_transitions) : delayOverTimeCsv(m_overTime);
 		default: break;
 	}
 	return std::string();
@@ -897,6 +1208,8 @@ QString DelayAnalysisWindow::suggestedFileName() const {
 	switch (m_tabs->currentIndex()) {
 		case kPunctualityTab: return QStringLiteral("delay_histogram.csv");
 		case kBaselineTab: return QStringLiteral("delay_comparison.csv");
+		case kTransitionTab:
+			return m_transitionViews->currentIndex() == kPhasesView ? QStringLiteral("transition_phases.csv") : QStringLiteral("delay_over_time.csv");
 		default: break;
 	}
 	return QStringLiteral("delay_analysis.csv");
@@ -906,12 +1219,12 @@ bool DelayAnalysisWindow::exportCsvTo(const QString& path) const {
 	return writeCsv(path, currentCsv()).isEmpty();
 }
 
-// The Against baseline tab writes the provenance of both runs, the other tabs that of the run. Returns why nothing was
-// written, or an empty string.
+// The Against baseline tab, and the Transition tab with a baseline that the run can be compared with, write the provenance of both
+// runs, the other tabs that of the run. Returns why nothing was written, or an empty string.
 QString DelayAnalysisWindow::writeCsv(const QString& path, const std::string& content) const {
 	if (content.empty())
 		return QStringLiteral("There is no data to export.");
-	if (m_tabs->currentIndex() == kBaselineTab && m_baseline)
+	if (m_baseline && (m_tabs->currentIndex() == kBaselineTab || (m_tabs->currentIndex() == kTransitionTab && m_comparison.compatible)))
 		return QString::fromStdString(
 			writeDelayArtifactWithProvenance(path.toStdString(), "csv", content, m_baseline->provenance, m_scenario.provenance));
 	return QString::fromStdString(writeRunArtifactWithProvenance(path.toStdString(), "csv", content, m_scenario.provenance));

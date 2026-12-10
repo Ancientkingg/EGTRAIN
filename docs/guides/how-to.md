@@ -430,7 +430,7 @@ You need a run that reached its end ([Run a case](#run-a-case)). Each view opens
 | **Timetable** | The planned and simulated times of each train at its stops, in a table | Nothing |
 | **Timetable graph** | The planned and simulated stops of the trains on one route, with distance across and time downward | A reference route |
 | **Delays** | The arrival delay of each train at its stops, in minutes, along one route | A reference route |
-| **Delay analysis** | The delay of every call, a summary, the punctuality and the comparison with a delay baseline | Nothing |
+| **Delay analysis** | The delay of every call, a summary, the punctuality, the comparison with a delay baseline and, for a run with a timetable switch, its phases and the delays over time | Nothing |
 | **Speed / distance** | The speed of each train against the distance it has covered | Nothing |
 | **Speed / time** | The speed of each train against the time | Nothing |
 | **Time / distance** | The distance each train has covered against the time | Nothing |
@@ -455,7 +455,7 @@ A scenario is a named set of incidents, entrance delays and measures. **Set dela
 5. Click **Compare delays**. The window **Delay analysis** opens on the tab **Against baseline**.
 6. When both runs have passengers, click **Compare passengers**. The window **Passenger comparison** shows the passenger figures of the baseline and of this run with their difference, and under **Origin-destination pairs that changed most** up to 20 pairs that changed, ranked by the change in passenger-hours lost and then by the change in journeys not reached. When no pair changed, the table says so. **CSV...** saves `passenger_comparison.csv`.
 
-The tooltip of a disabled button says why it is disabled. **Set delay baseline** needs a completed run whose scenario has no incident and no entrance delay, and in which no measure changed a train. **Compare delays** needs a baseline and a completed run with at least one incident, entrance delay or measure. **Compare passengers** needs a baseline and a completed run that both have passengers, whether or not the run has incidents. The tab lists every reason when the baseline does not fit the run: the runs need different scenarios and the same case revision, base time, duration, timestep and occurrences. [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline) has the rules. [Scenario library and student loop](scenarios.md) describes the library. **Import...** and **Export...** in the dock move a single scenario between cases.
+The tooltip of a disabled button says why it is disabled. **Set delay baseline** needs a completed run whose scenario has no incident and no entrance delay, and in which no measure changed a train. **Compare delays** needs a baseline and a completed run with at least one incident, entrance delay, measure or timetable switch. **Compare passengers** needs a baseline and a completed run that both have passengers, whether or not the run has incidents. The tab lists every reason when the baseline does not fit the run: the runs need different scenarios and the same case revision, base time, duration, timestep and occurrences. [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline) has the rules. [Scenario library and student loop](scenarios.md) describes the library. **Import...** and **Export...** in the dock move a single scenario between cases.
 
 ## Change the application settings
 

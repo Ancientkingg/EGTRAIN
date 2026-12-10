@@ -400,6 +400,11 @@ egtrain_add_test(test_delayanalysis
 	LIBS egtrain_diagrams
 	LABELS unit)
 
+egtrain_add_test(test_transitionphases
+	SOURCES ${SRC_DIR}/tests/test_transitionphases.cpp
+	LIBS egtrain_diagrams
+	LABELS unit)
+
 egtrain_add_test(test_delayanalysiswindow
 	SOURCES ${SRC_DIR}/tests/test_delayanalysiswindow.cpp
 	LIBS egtrain_diagrams egtrain_telemetry egtrain_scene egtrain_util Qt::Network Qt::Core Qt::Gui Qt::Widgets

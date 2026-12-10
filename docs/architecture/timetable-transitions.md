@@ -3,9 +3,10 @@
 This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
-agreed with the supervisor. Phase 1, the variants in the case, and phase 2, the
-switch in a scenario with the default transition, are implemented; explicit
-transition rules, the announcement time and the transient analysis are not. Paths are relative to
+agreed with the supervisor. Phase 1, the variants in the case, phase 2, the
+switch in a scenario with the default transition, and phase 5, the transient
+analysis, are implemented; explicit transition rules and the announcement time
+are not. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -375,7 +376,31 @@ details.
    the return through #1549 connections.
 4. The announcement time for passengers.
 5. The transient analysis: phases, recovery, baseline comparison, lines over
-   time, the Transition tab and its CSV files.
+   time, the Transition tab and its CSV files. Done (#1624): the pure module
+   `diagrams/TransitionPhases.h` computes the phases of each switch
+   (`analyseTransitions`) and the 15-minute bins (`delayOverTime`) from a
+   `DelayRunSnapshot` and its `compareAgainstBaseline` result, with the
+   recovery threshold `kRecoveryThresholdSeconds` (180 s). `captureCompletedRun`
+   keeps each switch as a `TimetableSwitchResult` (window, variant service ids,
+   suspended trains, and the cut-short trains: the effects of the switch's
+   measures with a station) and one 12-byte `PassengerJourneyRecord` per journey
+   (planned departure, the `Delay` of `PassengerJourneys.txt`, completed, no
+   route, replanned); a run without a window does not capture them. The
+   comparison accepts the trains of the variant services of a switch as "Not
+   run in baseline" and marks its suspended occurrences `DelayChange::Suspended`,
+   both out of the sums. The Delay analysis window adds the Transition tab for
+   a run with a switch ([How delays are calculated](../guides/delay-analysis.md#transition)).
+   It departs from section 5 as follows. T_in is the latest end of the runs
+   that the switch cut short, since no transition hands a train over yet.
+   Recovery and the search for R start at the later of E and T_in. A regular
+   arrival is one of an occurrence that is neither a variant train nor
+   suspended nor cut short, and only arrivals that the baseline reaches are
+   judged, so a train that the switch ended, or an arrival after the end of the
+   baseline run, cannot keep R from being found. The phases of a switch end
+   with the run or where the next switch starts, and before of a later switch
+   starts at R of the previous one. Variant trains reuse "Not run
+   in baseline" instead of a new "added" change, and the journey record keeps
+   the delay instead of the planned and simulated arrival.
 6. A Paimpol closure case as a test fixture or demo, if the supervisor wants one.
 
 ## Paimpol example, on paper

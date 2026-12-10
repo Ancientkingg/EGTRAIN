@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <map>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <utility>
@@ -187,10 +188,12 @@ double inputDelayBeforeFinalCall(const TrainRunResult& train, const CallList& ca
 	return 0.0;
 }
 
-// The comparison of the occurrence of train, whose calls it appends to calls. With notInBaseline the baseline did not run it, so
-// every difference has only the scenario time and DelayChange::NotInBaseline.
+// The comparison of the occurrence of train, whose calls it appends to calls. With `fixed` every difference has that change instead
+// of its own: DelayChange::NotInBaseline when the baseline did not run the occurrence, so every difference has only the scenario
+// time, or DelayChange::Suspended when a timetable switch of the scenario run suspended it.
 BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& baselineCalls, const CallList& scenarioCalls,
-	std::vector<BaselineCall>& calls, bool notInBaseline) {
+	std::vector<BaselineCall>& calls, std::optional<DelayChange> fixed) {
+	const bool notInBaseline = fixed == DelayChange::NotInBaseline;
 	BaselineOccurrence occurrence;
 	occurrence.trainId = train.trainId;
 	occurrence.operatingCode = train.operatingCode;
@@ -203,8 +206,8 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 	occurrence.formedFromTrainId = train.formedFromTrainId;
 	occurrence.turnaroundDelaySeconds = train.turnaroundDelaySeconds;
 	occurrence.readyAfterTrainId = train.readyAfterTrainId;
-	if (notInBaseline)
-		occurrence.finalArrival.change = DelayChange::NotInBaseline;
+	if (fixed)
+		occurrence.finalArrival.change = *fixed;
 
 	for (std::size_t index = 0; index < scenarioCalls.size(); ++index) {
 		const TimetableResultRow* baselineRow = notInBaseline ? nullptr : baselineCalls[index];
@@ -219,9 +222,9 @@ BaselineOccurrence occurrenceOf(const TrainRunResult& train, const CallList& bas
 		call.finalCall = index + 1 == scenarioCalls.size();
 		call.arrival = difference(baselineRow ? baselineRow->simulatedArrivalSeconds : RunResultValue(), scenarioRow.simulatedArrivalSeconds);
 		call.departure = difference(baselineRow ? baselineRow->simulatedDepartureSeconds : RunResultValue(), scenarioRow.simulatedDepartureSeconds);
-		if (notInBaseline) {
-			call.arrival.change = DelayChange::NotInBaseline;
-			call.departure.change = DelayChange::NotInBaseline;
+		if (fixed) {
+			call.arrival.change = *fixed;
+			call.departure.change = *fixed;
 		}
 		calls.push_back(call);
 	}
@@ -359,6 +362,9 @@ BaselineTotals baselineTotals(const std::vector<BaselineOccurrence>& occurrences
 			case DelayChange::NotInBaseline:
 				++totals.notInBaseline;
 				continue;
+			case DelayChange::Suspended:
+				++totals.suspended;
+				continue;
 			case DelayChange::NotAvailable:
 				++totals.notAvailable;
 				continue;
@@ -375,11 +381,11 @@ BaselineTotals baselineTotals(const std::vector<BaselineOccurrence>& occurrences
 		}
 		net += finalArrival.additionalSeconds.value;
 	}
-	if (totals.occurrences > totals.notAvailable + totals.notInBaseline) {
+	if (totals.occurrences > totals.notAvailable + totals.notInBaseline + totals.suspended) {
 		totals.positiveSeconds = {true, positive};
 		totals.netSeconds = {true, net};
 	}
-	totals.complete = totals.occurrences > totals.notInBaseline && totals.notAvailable == 0;
+	totals.complete = totals.occurrences > totals.notInBaseline + totals.suspended && totals.notAvailable == 0;
 	return totals;
 }
 
@@ -405,6 +411,13 @@ DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline,
 	if (baseline.hasEntranceDelays)
 		report(DelayDiagnosticKind::BaselineHasEntranceDelays);
 
+	// The services of the variants of the timetable switches of the scenario run, and the occurrences that they suspended.
+	std::set<std::string> variantServices;
+	std::set<std::string> suspendedTrains;
+	for (const TimetableSwitchResult& timetableSwitch : scenario.timetableSwitches) {
+		variantServices.insert(timetableSwitch.variantServiceIds.begin(), timetableSwitch.variantServiceIds.end());
+		suspendedTrains.insert(timetableSwitch.suspendedTrainIds.begin(), timetableSwitch.suspendedTrainIds.end());
+	}
 	const std::set<OccurrenceKey> baselineKeys = occurrenceKeys(baseline.run);
 	const std::set<OccurrenceKey> scenarioKeys = occurrenceKeys(scenario.run);
 	const CallsByOccurrence baselineCalls = callsByOccurrence(baseline.timetable);
@@ -415,9 +428,10 @@ DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline,
 	}
 	for (const TrainRunResult& train : scenario.run.trains) {
 		const OccurrenceKey key = occurrenceKey(train);
-		// A standby train that only the scenario ran is one that its short turn started: it is listed as not run in the baseline.
+		// A standby train that only the scenario ran is one that its short turn started, and a train of a variant service one that a
+		// timetable switch built: it is listed as not run in the baseline.
 		if (baselineKeys.count(key) == 0) {
-			if (!train.standby)
+			if (!train.standby && variantServices.count(train.serviceId) == 0)
 				report(DelayDiagnosticKind::OccurrenceOnlyInScenario, key);
 		} else if (!sameCalls(callsOf(baselineCalls, key), callsOf(scenarioCalls, key)))
 			report(DelayDiagnosticKind::CallsDiffer, key);
@@ -428,7 +442,12 @@ DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline,
 
 	for (const TrainRunResult& train : scenario.run.trains) {
 		const OccurrenceKey key = occurrenceKey(train);
-		result.occurrences.push_back(occurrenceOf(train, callsOf(baselineCalls, key), callsOf(scenarioCalls, key), result.calls, baselineKeys.count(key) == 0));
+		std::optional<DelayChange> fixed;
+		if (baselineKeys.count(key) == 0)
+			fixed = DelayChange::NotInBaseline;
+		else if (suspendedTrains.count(train.trainId) > 0)
+			fixed = DelayChange::Suspended;
+		result.occurrences.push_back(occurrenceOf(train, callsOf(baselineCalls, key), callsOf(scenarioCalls, key), result.calls, fixed));
 	}
 
 	result.totals = baselineTotals(result.occurrences);

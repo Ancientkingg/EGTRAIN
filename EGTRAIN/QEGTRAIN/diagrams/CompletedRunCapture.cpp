@@ -255,6 +255,36 @@ void noteStationMinimumDwells(const SceneModel& scene, std::vector<TimetableResu
 	}
 }
 
+// The timetable switches of the run with the trains that each changed: the services of its variant trains, its suspended trains, and
+// the old-plan trains that a measure of the switch from a station ended (applyTimetableSwitches).
+std::vector<TimetableSwitchResult> timetableSwitchResults(const SimulationRun& run) {
+	std::vector<TimetableSwitchResult> results;
+	for (const RunTimetableSwitch& timetableSwitch : run.timetableSwitches) {
+		TimetableSwitchResult result;
+		result.id = timetableSwitch.id;
+		result.timetable = timetableSwitch.timetable;
+		result.startSeconds = timetableSwitch.startSeconds;
+		result.endSeconds = timetableSwitch.endSeconds;
+		for (const int index : timetableSwitch.variantTrains) {
+			const std::string& service = run.trains[static_cast<std::size_t>(index)].serviceId;
+			if (std::find(result.variantServiceIds.begin(), result.variantServiceIds.end(), service) == result.variantServiceIds.end())
+				result.variantServiceIds.push_back(service);
+		}
+		for (const int index : timetableSwitch.suspendedTrains)
+			result.suspendedTrainIds.push_back(run.trains[static_cast<std::size_t>(index)].trainDescription);
+		for (const AppliedMeasure& applied : run.appliedMeasures) {
+			if (applied.measure.source != MeasureSource::TimetableSwitch || applied.measure.id != timetableSwitch.id
+				|| applied.measure.fromStation.empty())
+				continue;
+			for (const MeasureEffect& effect : applied.effects)
+				if (measureChangedTrain(effect))
+					result.cutShortTrainIds.push_back(effect.trainDescription);
+		}
+		results.push_back(std::move(result));
+	}
+	return results;
+}
+
 } // namespace
 
 CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel* scene, long long startOffsetSeconds,
@@ -271,6 +301,9 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
 		data.originDestinations = summariseOriginDestinations(run.passengers);
+		// Only the analysis of a timetable switch reads the journeys.
+		if (!run.timetableSwitches.empty())
+			data.passengerJourneys = passengerJourneyRecords(run.passengers, startOffsetSeconds);
 		if (run.passengerHistory.enabled()) {
 			data.passengerHistory.history = run.passengerHistory;
 			CompletedPassengerHistory& kept = data.passengerHistory;
@@ -313,6 +346,7 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 		data.measuresChangedATrain = data.measuresChangedATrain
 			|| std::any_of(applied.effects.begin(), applied.effects.end(), measureChangedTrain);
 	}
+	data.timetableSwitches = timetableSwitchResults(run);
 	const ConnectionHoldCount holds = countConnectionHolds(run.appliedMeasures);
 	data.connectionsHeld = holds.held;
 	data.connectionHoldPassengers = holds.passengers;

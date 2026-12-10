@@ -62,6 +62,10 @@ std::vector<OriginDestinationSummary> summariseOriginDestinations(const std::lis
 /// passenger step counted (Journey::MissedConnections). The delays count the completed journeys only (PassengerRunSummary).
 PassengerRunSummary summarisePassengerRun(const SimulationRun& run);
 
+/// One record for each journey of each passenger, in the order of PassengerJourneys.txt. startOffsetSeconds is the clock time of
+/// the start of the run in seconds since midnight, which the planned departures are taken back by.
+std::vector<PassengerJourneyRecord> passengerJourneyRecords(const std::list<Passenger>& passengers, long long startOffsetSeconds);
+
 /// The text of PassengerJourneys.txt: a header row and a tab-separated row for every journey of every passenger. When includeHeld
 /// is true, a Held column gives the time held at a station entrance in seconds. The last column is the name of the passenger
 /// from names.
