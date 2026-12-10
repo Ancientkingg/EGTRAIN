@@ -164,6 +164,15 @@ void TestTimetableSwitchPanel::editsFields() {
 	const quint64 revision = f.document.revision();
 	f.panel.commitEnd();
 	QCOMPARE(f.document.revision(), revision);
+	// The announcement shows the start until it has a value of its own, and the start itself takes that away again.
+	QCOMPARE_EQ(f.panel.announceEdit()->value(), 450.0);
+	f.panel.announceEdit()->setValue(200.0);
+	f.panel.commitAnnounce();
+	QCOMPARE(f.switches()[0].announceSeconds, std::optional<double>(200.0));
+	QCOMPARE(f.document.lastChangeLabel(), "Change timetable switch announcement");
+	f.panel.announceEdit()->setValue(450.0);
+	f.panel.commitAnnounce();
+	QVERIFY(!f.switches()[0].announceSeconds);
 }
 
 void TestTimetableSwitchPanel::copiesIncidentTimes() {

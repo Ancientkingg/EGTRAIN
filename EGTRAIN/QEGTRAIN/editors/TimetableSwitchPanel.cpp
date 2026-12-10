@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 
@@ -146,6 +147,15 @@ TimetableSwitchPanel::TimetableSwitchPanel(QWidget* parent) : SceneEditorPanel(p
 	m_endEdit->setKeyboardTracking(false);
 	m_endEdit->setToolTip("The occurrences whose first planned departure is at or after this time run the regular timetable again");
 	detailLayout->addRow("End (s)", m_endEdit);
+	m_announceEdit = new CompactDoubleSpinBox(this);
+	m_announceEdit->setObjectName("timetableSwitchAnnounceEdit");
+	m_announceEdit->setRange(0.0, std::numeric_limits<double>::max());
+	m_announceEdit->setDecimals(std::numeric_limits<double>::max_digits10);
+	m_announceEdit->setKeyboardTracking(false);
+	m_announceEdit->setToolTip("From this time, at or before the start, passengers know the switch: they plan on the trains of the "
+							   "variant, and the replaced trains of the window are cancelled. Trains on the network still change at "
+							   "the start");
+	detailLayout->addRow("Announce (s)", m_announceEdit);
 	QHBoxLayout* incidentLayout = new QHBoxLayout();
 	m_incidentCombo = new ChoiceComboBox(this);
 	m_incidentCombo->setObjectName("timetableSwitchIncidentCombo");
@@ -202,6 +212,7 @@ TimetableSwitchPanel::TimetableSwitchPanel(QWidget* parent) : SceneEditorPanel(p
 	connect(m_timetableCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &TimetableSwitchPanel::commitTimetable);
 	connect(m_startEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitStart);
 	connect(m_endEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitEnd);
+	connect(m_announceEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitAnnounce);
 	connect(m_copyButton, &QPushButton::clicked, this, &TimetableSwitchPanel::copyIncidentTimes);
 	connect(m_transitionList, &QListWidget::currentRowChanged, this, [this](int) { updateTransitionDetail(); });
 	connect(m_transitionAddButton, &QPushButton::clicked, this, &TimetableSwitchPanel::addTransition);
@@ -346,6 +357,11 @@ void TimetableSwitchPanel::updateDetail() {
 		const QSignalBlocker blocker(m_endEdit);
 		m_endEdit->setValue(timetableSwitch ? timetableSwitch->endSeconds : 0.0);
 		m_endEdit->setEnabled(enabled);
+	}
+	{
+		const QSignalBlocker blocker(m_announceEdit);
+		m_announceEdit->setValue(timetableSwitch ? timetableSwitch->announceSeconds.value_or(timetableSwitch->startSeconds) : 0.0);
+		m_announceEdit->setEnabled(enabled);
 	}
 	const bool canCopy = enabled && m_incidentCombo->count() > 0;
 	m_incidentCombo->setEnabled(canCopy);
@@ -511,6 +527,19 @@ void TimetableSwitchPanel::commitEnd() {
 		showEdited(m_listWidget->currentRow());
 }
 
+void TimetableSwitchPanel::commitAnnounce() {
+	const SceneTimetableSwitch* timetableSwitch = selectedSwitch();
+	if (!timetableSwitch)
+		return;
+	const double seconds = m_announceEdit->value();
+	// An announcement at the start is the default, which the switch keeps unset so that it follows the start.
+	const std::optional<double> announce = seconds == timetableSwitch->startSeconds ? std::nullopt : std::optional<double>(seconds);
+	if (announce != timetableSwitch->announceSeconds
+		&& editSelected("Change timetable switch announcement",
+			[announce](SceneTimetableSwitch& edited) { edited.announceSeconds = announce; }))
+		showEdited(m_listWidget->currentRow());
+}
+
 void TimetableSwitchPanel::copyIncidentTimes() {
 	const SceneTimetableSwitch* timetableSwitch = selectedSwitch();
 	const SceneScenario* selected = scenario();
@@ -653,5 +682,9 @@ void TimetableSwitchPanel::commitPendingEditors() {
 	if (hasEditorFocus(m_endEdit)) {
 		m_endEdit->interpretText();
 		commitEnd();
+	}
+	if (hasEditorFocus(m_announceEdit)) {
+		m_announceEdit->interpretText();
+		commitAnnounce();
 	}
 }

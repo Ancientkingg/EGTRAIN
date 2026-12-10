@@ -47,6 +47,8 @@ public:
 	void commitStart();
 	/// Takes the end in seconds from its field.
 	void commitEnd();
+	/// Takes the announcement in seconds from its field; the start itself leaves the switch without an announcement of its own.
+	void commitAnnounce();
 	/// Copies the start and the end of the incident chosen in the incident combo into the selected switch in one edit. An incident
 	/// without an end lasts to the end of the run, which becomes the end of the switch.
 	void copyIncidentTimes();
@@ -81,6 +83,8 @@ public:
 	QDoubleSpinBox* startEdit() const { return m_startEdit; }
 	/// The end of the switch, in seconds of the run.
 	QDoubleSpinBox* endEdit() const { return m_endEdit; }
+	/// The announcement of the switch, in seconds of the run: its start unless it has one of its own.
+	QDoubleSpinBox* announceEdit() const { return m_announceEdit; }
 	/// The track closures of the selected scenario, each with its id as the data, whose times copyButton copies.
 	QComboBox* incidentCombo() const { return m_incidentCombo; }
 	/// The button of copyIncidentTimes().
@@ -147,6 +151,7 @@ private:
 	QComboBox* m_timetableCombo = nullptr;			 ///< See timetableCombo.
 	QDoubleSpinBox* m_startEdit = nullptr;			 ///< See startEdit.
 	QDoubleSpinBox* m_endEdit = nullptr;			 ///< See endEdit.
+	QDoubleSpinBox* m_announceEdit = nullptr;		 ///< See announceEdit.
 	QComboBox* m_incidentCombo = nullptr;			 ///< See incidentCombo.
 	QPushButton* m_copyButton = nullptr;			 ///< See copyButton.
 	QLabel* m_emptyStateLabel = nullptr;			 ///< See emptyStateLabel.

@@ -176,7 +176,9 @@ A timetable switch makes the scenario run a
 window of the run, such as the timetable that runs while a line is closed. The
 tab **Timetable switches** lists the switches of the selected scenario. **Add**
 adds one to the first variant from 0 s to the end of the run. Choose the
-**Timetable variant** and enter **Start (s)** and **End (s)**. To use the times of
+**Timetable variant** and enter **Start (s)** and **End (s)**. **Announce (s)** is
+the time at which passengers learn of the switch; it shows the start until you
+enter an earlier time. To use the times of
 a track closure of the scenario, choose it in **Track closure** and click
 **Copy times**; the switch keeps the times, not a link to the closure, so a later
 change of the closure does not move the switch. A closure without an end gives
@@ -189,8 +191,13 @@ before the start. In the window:
 - the services of the variant run. Each ends its run at its last stop, also
   when its route goes on.
 - the occurrences of the regular services that the variant replaces do not
-  enter. Passengers who planned on them plan again. A train that would have
-  turned into one of them ends its run as planned.
+  enter: they are cancelled at the announcement, or when they are due to enter
+  if that is earlier. Passengers who planned on them plan again. A train that
+  would have turned into one of them ends its run as planned.
+
+Passengers plan on the trains of the variant only from the announcement; before
+it they do not know them. Trains already on the network change at the start,
+whatever the announcement.
 
 At the start, a train of a replaced service that is on the network, or due to
 enter, and would run into a section that a track closure of the scenario closes

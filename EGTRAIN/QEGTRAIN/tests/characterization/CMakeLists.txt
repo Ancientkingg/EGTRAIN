@@ -165,6 +165,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-cancel-from-b
 	pax-cancel-complete
 	pax-switch-suspended
+	pax-switch-announce
+	pax-switch-announce-start
+	pax-switch-announce-default
 	pax-platform-limit
 	pax-hold-connection
 	pax-hold-late-feeder

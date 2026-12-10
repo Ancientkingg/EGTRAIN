@@ -5,8 +5,8 @@ disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
 agreed with the supervisor. Phase 1, the variants in the case, phase 2, the
 switch in a scenario with the default transition, phase 3, the explicit
-transition rules, and phase 5, the transient analysis, are implemented; the
-announcement time is not. Paths are relative to
+transition rules, phase 4, the announcement time, and phase 5, the transient
+analysis, are implemented. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -319,8 +319,9 @@ version does not change.
 Other consequences:
 
 - Validation: unknown references (`scene.ref.unresolved`); a switch whose end is
-  not after its start, or whose announcement is after its start until the
-  supervisor decides otherwise (`scene.timetable.window`); overlapping switches (`scene.timetable.overlap`);
+  not after its start (`scene.timetable.window`); an announcement after the
+  start, until the supervisor decides otherwise (`scene.timetable.announce`);
+  overlapping switches (`scene.timetable.overlap`);
   `replaces` naming a variant service (`scene.timetable.replaces`); a passenger
   leg on a variant service (`scene.timetable.passenger_leg`); a transition of a
   train that the variant does not replace or that does not leave before S, a
@@ -392,7 +393,14 @@ details.
    #1549 connection from a variant service to a regular one links only when the
    switch builds the variant occurrence, so a run without the switch drops it.
    The Timetable switches tab lists the rules of the selected switch.
-4. The announcement time for passengers.
+4. The announcement time for passengers. Done (#1623): `announce_seconds`,
+   at or before S, which the writer leaves out when it equals S. The builder
+   records it in `RunTimetableSwitch::announceSeconds`, S without the key.
+   `applyTimetableSwitches` cancels a suspended occurrence at the earlier of A
+   and its entry. The passenger router builds each variant train without a
+   boardable stop and opens its stops at A, before the passengers who waited for
+   a cancelled suspended train plan again in that step, so they can take the
+   variant trains. A run without the key behaves as one announced at S.
 5. The transient analysis: phases, recovery, baseline comparison, lines over
    time, the Transition tab and its CSV files. Done (#1624): the pure module
    `diagrams/TransitionPhases.h` computes the phases of each switch

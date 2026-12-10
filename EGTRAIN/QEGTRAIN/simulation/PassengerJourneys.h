@@ -235,9 +235,15 @@ private:
 		bool ended = false;
 		int runEndStop = -1;  ///< Train::runEndStop when the passengers who wait for the train were last checked against it.
 		bool dormant = false; ///< Train::dormant() when the passengers who wait for the train were last checked against it.
+		/// The announcement of the timetable switch that runs the train (RunTimetableSwitch::announceSeconds), before which it has
+		/// no boardable stop; -1 for any other train and once announceTrains has opened its stops.
+		double announcement = -1.0;
 	};
 	void ensureBuilt(const SimulationRun& run);
 	void ensureStates(const SimulationRun& run, int t);
+	/// Opens to boarding the stops of each variant train whose announcement has come by step t, from the stop where it starts to its
+	/// last but one, as a short turn opens those of a standby train.
+	void announceTrains(const SimulationRun& run, int t);
 	int stationIndex(const std::string& name) const;
 	int trainIndex(const std::string& description) const;
 	bool callsAt(const SimulationRun& run, int train, const std::string& station, const std::string& platformId) const;

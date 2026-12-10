@@ -1720,6 +1720,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			runtime.timetable = timetableSwitch.timetable;
 			runtime.startSeconds = timetableSwitch.startSeconds;
 			runtime.endSeconds = timetableSwitch.endSeconds;
+			runtime.announceSeconds = timetableSwitch.announceSeconds.value_or(timetableSwitch.startSeconds);
 			stagedSwitches.push_back(std::move(runtime));
 		}
 		for (std::size_t index = 0; index < trains.size(); ++index) {

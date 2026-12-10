@@ -1,0 +1,133 @@
+# egtrain-characterization 1
+# case: pax-switch-announce
+# run: scenario=baseline services=Q1,Q2,QV level=none passengers=switch-announce pax_gui=0 capacity=built horizon=1500
+# known-wrong: none
+run steps=1500 trains=3
+train Q1-1 active never
+train Q2-1 active start=20 end=1334
+train Q2-1 sample t=20 x=0.615074 v=1.230149
+train Q2-1 sample t=80 x=1278.266026 v=31.292706
+train Q2-1 sample t=140 x=3394.638283 v=36.111111
+train Q2-1 sample t=200 x=5561.304949 v=36.111111
+train Q2-1 sample t=260 x=7645.187238 v=24.562141
+train Q2-1 sample t=320 x=7999.999900 v=0.000000
+train Q2-1 sample t=380 x=7999.999900 v=0.000000
+train Q2-1 sample t=440 x=7999.999900 v=0.000000
+train Q2-1 sample t=500 x=7999.999900 v=0.000000
+train Q2-1 sample t=560 x=7999.999900 v=0.000000
+train Q2-1 sample t=620 x=7999.999900 v=0.000000
+train Q2-1 sample t=680 x=7999.999900 v=0.000000
+train Q2-1 sample t=740 x=7999.999900 v=0.000000
+train Q2-1 sample t=800 x=7999.999900 v=0.000000
+train Q2-1 sample t=860 x=7999.999900 v=0.000000
+train Q2-1 sample t=920 x=7999.999900 v=0.000000
+train Q2-1 sample t=980 x=7999.999900 v=0.000000
+train Q2-1 sample t=1040 x=8647.187669 v=25.869722
+train Q2-1 sample t=1100 x=10600.197152 v=36.111111
+train Q2-1 sample t=1160 x=12766.863819 v=36.111111
+train Q2-1 sample t=1220 x=14933.530485 v=36.111111
+train Q2-1 sample t=1280 x=15999.999900 v=0.000000
+train Q2-1 sample t=1334 x=16000.000100 v=0.000100
+train Q2-1 stop t_first=291 t_last=1001 x=7999.998000 dwell=710
+train Q2-1 braking t=246 x=7222.416060 v=36.111111 stop_t=291
+train Q2-1 stop t_first=1273 t_last=1334 x=15999.998000 dwell=61
+train Q2-1 braking t=1228 x=15222.419374 v=36.111111 stop_t=1273
+train QV-1 active start=40 end=1133
+train QV-1 sample t=40 x=0.615074 v=1.230149
+train QV-1 sample t=100 x=1278.266026 v=31.292706
+train QV-1 sample t=160 x=3385.817167 v=32.566466
+train QV-1 sample t=220 x=3999.999900 v=0.000000
+train QV-1 sample t=280 x=3999.999900 v=0.000000
+train QV-1 sample t=340 x=3999.999900 v=0.000000
+train QV-1 sample t=400 x=3999.999900 v=0.000000
+train QV-1 sample t=460 x=3999.999900 v=0.000000
+train QV-1 sample t=520 x=5216.137764 v=30.838151
+train QV-1 sample t=580 x=7319.797742 v=34.350534
+train QV-1 sample t=640 x=7999.999900 v=0.000000
+train QV-1 sample t=700 x=7999.999900 v=0.000000
+train QV-1 sample t=760 x=7999.999900 v=0.000000
+train QV-1 sample t=820 x=8198.366581 v=18.180139
+train QV-1 sample t=880 x=9878.747817 v=35.497638
+train QV-1 sample t=940 x=12044.641596 v=36.111111
+train QV-1 sample t=1000 x=14211.308263 v=36.111111
+train QV-1 sample t=1060 x=15945.285149 v=9.742786
+train QV-1 sample t=1120 x=15999.999900 v=0.000000
+train QV-1 sample t=1133 x=15999.999900 v=0.000000
+train QV-1 stop t_first=200 t_last=461 x=3999.998000 dwell=261
+train QV-1 braking t=156 x=3250.193838 v=36.111111 stop_t=200
+train QV-1 stop t_first=622 t_last=801 x=7999.998000 dwell=179
+train QV-1 braking t=578 x=7250.197152 v=36.111111 stop_t=622
+train QV-1 stop t_first=1073 t_last=1133 x=15999.998000 dwell=60
+train QV-1 braking t=1028 x=15222.419374 v=36.111111 stop_t=1073
+separation Q2-1>QV-1 min_gap_t=1040 min_gap=-7018.026649
+separation QV-1>Q1-1 never_together
+aspect route0 @0-B0@ 0:270
+aspect route0 @1-B0@ 0:270
+aspect route0 @2-B0@ 0:270
+aspect route0 @3-B0@ 0:270
+aspect route0 @4-B0@ 0:270
+aspect route0 @5-B0@ 0:270
+aspect route0 @6-B0@ 0:270
+aspect route0 @7-B0@ 0:270
+result Q1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result Q1-1 P planned_arr=400.000000 planned_dep=460.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result Q1-1 B planned_arr=760.000000 planned_dep=820.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result Q1-1 C planned_arr=1250.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result Q2-1 A planned_arr=n/a planned_dep=80.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result Q2-1 B planned_arr=n/a planned_dep=1000.000000 sim_arr=291.000000 sim_dep=1000.000000 arr_delay=n/a dep_delay=0.000000
+result Q2-1 C planned_arr=1400.000000 planned_dep=n/a sim_arr=1273.000000 sim_dep=1333.000000 arr_delay=-127.000000 dep_delay=n/a
+result QV-1 A planned_arr=n/a planned_dep=100.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result QV-1 P planned_arr=400.000000 planned_dep=460.000000 sim_arr=200.000000 sim_dep=460.000000 arr_delay=-200.000000 dep_delay=0.000000
+result QV-1 B planned_arr=740.000000 planned_dep=800.000000 sim_arr=622.000000 sim_dep=800.000000 arr_delay=-118.000000 dep_delay=0.000000
+result QV-1 C planned_arr=1230.000000 planned_dep=n/a sim_arr=1073.000000 sim_dep=n/a arr_delay=-157.000000 dep_delay=n/a
+run_result Q1-1 start=n/a end=n/a travel=n/a
+run_result Q2-1 start=20.000000 end=1334.000000 travel=1314.000000
+run_result QV-1 start=40.000000 end=1133.000000 travel=1093.000000
+network start=20.000000 end=1334.000000 travel=1314.000000
+train Q1-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime Q1-1 n=0 complete=0
+train Q2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime Q2-1 n=0 complete=0
+train QV-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime QV-1 n=0 complete=0
+measure switch-q1 Q1-1 t=40 effect=does_not_enter source=timetable_switch
+stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+stats B Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+stats C Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats P Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+stats TOTALS Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=3.000000 N_DelTrains=0.000000
+signed_stats B Av_Delay=-118.000000 Std_Delay=0.000000 Total_Delay=-118.000000 Max_Tot_Delay=-118.000000 Cum_Cons_Delay=-118.000000 Max_Cons_Delay=-118.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+signed_stats C Av_Delay=-142.000000 Std_Delay=21.213200 Total_Delay=-284.000000 Max_Tot_Delay=-127.000000 Cum_Cons_Delay=-284.000000 Max_Cons_Delay=-127.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats P Av_Delay=-200.000000 Std_Delay=0.000000 Total_Delay=-200.000000 Max_Tot_Delay=-200.000000 Cum_Cons_Delay=-200.000000 Max_Cons_Delay=-200.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+signed_stats TOTALS Av_Delay=-153.333000 Std_Delay=7.071070 Total_Delay=-602.000000 Max_Tot_Delay=-118.000000 Cum_Cons_Delay=-602.000000 Max_Cons_Delay=-118.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=-142.000000 Std_Delay=21.213200 Total_Delay=-284.000000 Max_Tot_Delay=-127.000000 Cum_Cons_Delay=-284.000000 Max_Cons_Delay=-127.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+pax s1 state t=30 in=1 status=OnPlatform journey=s1.1 trip=s1.1.live1 waiting=B/B.platform.1 to_wait=Q1-1 boarded=None arrival=C
+gui_platform B B.platform.1 t=30 ids=- count=1
+pax s1 state t=40 in=1 status=OnPlatform journey=s1.1 trip=s1.1.live2 waiting=B/B.platform.1 to_wait=QV-1 boarded=None arrival=C
+gui_platform B B.platform.1 t=40 ids=- count=1 new_route=1
+pax s1 state t=623 in=1 status=OnBoard journey=s1.1 trip=s1.1.live2 waiting=None/None to_wait=None boarded=QV-1 arrival=C
+gui_platform B B.platform.1 t=623 ids=-
+onboard QV-1 t=623 n=1 max=300
+pax s1 state t=1074 in=0 status=None journey=None trip=None waiting=None/None to_wait=None boarded=None arrival=None
+onboard QV-1 t=1074 n=0 max=300
+journey s1 s1.1 started=1 completed=1 dep=25230.000000 arr=26274.000000 walking=0.000000 waiting=593.000000 delay=-176 replanned=1
+trip s1 s1.1.live2 started=1 completed=1 dep=25240 arr=26274 delay=-156
+file PassengerStatus.txt Time PaxID IsInNetwork JourneyID TripID CurrentStatus CurrentWaitingStationID CurrentWaitingPlatformID CurrentWaitingTrain CurrentBoardedTrain CurrentArrivalStation
+file JourneyDelays.txt PaxID JourneyID TotalArrivalDelay[s]
+file JourneyDelays.txt s1 s1.1 -176
+file PassengerJourneys.txt PaxID JourneyID Mode Origin Destination Appeared Trains Wait Walk InVehicle Arrival Delay Replanned Outcome Name
+file PassengerJourneys.txt s1 s1.1 live B C 25230 QV-1 593 0 451 26274 -176 1 completed Valeria Andre
+file StationStops.txt Train Station Platform Arrival Departure Boarded Alighted LeftBehind LoadAfterDeparture Capacity LoadFactor
+file StationStops.txt Q2-1 B B.platform.1 25492 26201 0 0 0 0 300 0.000
+file StationStops.txt Q2-1 C C.platform.1 26474 26534 0 0 0 0 300 0.000
+file StationStops.txt QV-1 P P.platform.1 25401 25661 0 0 0 0 300 0.000
+file StationStops.txt QV-1 B B.platform.1 25823 26001 1 0 0 1 300 0.003
+file StationStops.txt QV-1 C C.platform.1 26274 -1 0 1 0 0 300 0.000
+file ODSummary.txt Origin Destination Journeys Completed NoRoute MeanWait P95Wait MeanTravel MeanDelay NoRouteWait MeanNoRouteWait
+file ODSummary.txt B C 1 1 0 593.000 593 1044.000 -176.000 0 -

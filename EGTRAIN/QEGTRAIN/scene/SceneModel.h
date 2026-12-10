@@ -704,6 +704,9 @@ struct SceneTimetableSwitch {
 	std::string timetable;	   ///< The id of the timetable variant that the scenario switches to.
 	double startSeconds = 0.0; ///< The start of the window, S.
 	double endSeconds = 0.0;   ///< The end of the window, E, after its start.
+	/// The announcement A, not after S, from which passengers see the trains of the variant and the run cancels the suspended
+	/// occurrences (announce_seconds); unset for an announcement at S, which the writer also leaves out.
+	std::optional<double> announceSeconds = {};
 	/// The transition rules (transitions), at most one for each train, which the writer leaves out while there are none.
 	std::vector<SceneTimetableTransition> transitions = {};
 };

@@ -508,8 +508,14 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 		return;
 	vector<passenger_routing::TrainTimetable> timetables;
 	const double start = run.settings.startingSimulationTime;
+	// A train of a timetable variant is unknown to passengers until the switch that runs it is announced (announceTrains).
+	vector<double> announcements(static_cast<size_t>(run.numTrains), -1.0);
+	for (const RunTimetableSwitch& timetableSwitch : run.timetableSwitches)
+		for (const int train : timetableSwitch.variantTrains)
+			announcements[static_cast<size_t>(train)] = timetableSwitch.announceSeconds;
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& train = run.trains[static_cast<size_t>(n)];
+		const bool announced = announcements[static_cast<size_t>(n)] < 0.0;
 		trainIndices_.emplace(train.trainDescription, n);
 		passenger_routing::TrainTimetable timetable;
 		for (int s = 0; s < stopCount(train); ++s) {
@@ -520,8 +526,11 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 				station = stationIndices_.try_emplace(name, static_cast<int>(stationIndices_.size())).first->second;
 			timetable.stops.push_back({station, train.stationPlatformNumber[at],
 				train.ScheduledArrivals[at] >= 0 ? train.ScheduledArrivals[at] + start : -1.0,
-				// A train cannot be boarded at a stop where it does not halt, nor a standby train before a short turn forms it.
-				train.ScheduledDepartures[at] >= 0 && !train.dormant() && haltsAtStop(train, s) ? train.ScheduledDepartures[at] + start : -1.0});
+				// A train cannot be boarded at a stop where it does not halt, nor a standby train before a short turn forms it, nor a
+				// variant train before its switch is announced.
+				train.ScheduledDepartures[at] >= 0 && !train.dormant() && announced && haltsAtStop(train, s)
+					? train.ScheduledDepartures[at] + start
+					: -1.0});
 		}
 		timetables.push_back(std::move(timetable));
 	}
@@ -534,13 +543,35 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 	router_ = make_unique<passenger_routing::Router>(std::move(timetables), stationIndices_.size(), run.settings.passengerWalkingSecondsPerPlatform,
 		weights);
 	watches_.assign(static_cast<size_t>(run.numTrains), Watch());
-	for (int n = 0; n < run.numTrains; ++n)
+	for (int n = 0; n < run.numTrains; ++n) {
 		watches_[static_cast<size_t>(n)].dormant = run.trains[static_cast<size_t>(n)].dormant();
+		watches_[static_cast<size_t>(n)].announcement = announcements[static_cast<size_t>(n)];
+	}
+}
+
+void PassengerJourneys::announceTrains(const SimulationRun& run, int t) {
+	for (int n = 0; n < run.numTrains; ++n) {
+		Watch& watch = watches_[static_cast<size_t>(n)];
+		if (watch.announcement < 0.0 || t < watch.announcement)
+			continue;
+		watch.announcement = -1.0;
+		const Train& train = run.trains[static_cast<size_t>(n)];
+		// A dormant standby train opens its stops when a short turn forms it (ensureStates). The last stop has no departure.
+		const int lastOpened = stopCount(train) - 2;
+		for (int stop = train.runStartStop; !train.dormant() && stop >= 0 && stop <= lastOpened && stop < stopCount(train); ++stop) {
+			const size_t at = static_cast<size_t>(stop);
+			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
+				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
+				boardingOpened_ = true;
+			}
+		}
+	}
 }
 
 void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 	if (statesFresh_ && statesTime_ == t)
 		return;
+	announceTrains(run, t);
 	states_.resize(static_cast<size_t>(run.numTrains));
 	for (int n = 0; n < run.numTrains; ++n) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
@@ -550,7 +581,8 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		// had every stop closed while it was dormant (ensureBuilt), so once formed it opens them all from there on.
 		const int runStart = train.runStartStop;
 		const int lastOpened = train.standby ? stopCount(train) - 2 : runStart;
-		for (int stop = runStart; !train.dormant() && stop >= 0 && stop <= lastOpened && stop < stopCount(train); ++stop) {
+		for (int stop = runStart; !train.dormant() && watch.announcement < 0.0 && stop >= 0 && stop <= lastOpened && stop < stopCount(train);
+			++stop) {
 			const size_t at = static_cast<size_t>(stop);
 			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
 				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
@@ -1425,6 +1457,8 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 	if (run.passengers.empty())
 		return;
 	ensureBuilt(run);
+	// The passengers who wait for a suspended train that the announcement cancels plan again below with the variant trains.
+	announceTrains(run, t);
 	// Every train is brought up to date before the first passenger plans, so that the plans see all of them as they are.
 	for (int n = 0; n < run.numTrains; ++n) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
@@ -1483,8 +1517,9 @@ string PassengerJourneys::noServicePlatform(const SimulationRun& run, const Jour
 	double lastTime = -passenger_routing::kUnreached;
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& T = run.trains[static_cast<size_t>(n)];
-		// A standby train that no short turn has formed does not run, though the router knows its arrivals.
-		if (T.dormant())
+		// A standby train that no short turn has formed does not run, though the router knows its arrivals, and passengers do not
+		// know a variant train before its switch is announced.
+		if (T.dormant() || watches_[static_cast<size_t>(n)].announcement >= 0.0)
 			continue;
 		const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(n)];
 		// A train whose run a dispatching measure ends early does not call at the stops after that end.

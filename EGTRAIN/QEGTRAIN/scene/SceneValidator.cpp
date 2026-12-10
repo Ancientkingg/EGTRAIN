@@ -2762,6 +2762,12 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					"Timetable switch refers to unknown timetable variant", "scenarios.json", "timetable_switch", timetableSwitch.id,
 					path + ".timetable", "Choose a timetable variant of the case");
 			validateTimetableTransitions(scene, timetableSwitch, path, services, serviceOccurrences, stationIds, diagnostics);
+			// Passengers learn of a switch at its start or earlier, not later.
+			if (const std::optional<double>& announce = timetableSwitch.announceSeconds;
+				announce && (!std::isfinite(*announce) || *announce < 0.0 || *announce > timetableSwitch.startSeconds))
+				diagnostics.error("scene.timetable.announce", "Timetable switch must be announced at 0 or more and not after it starts",
+					"scenarios.json", "timetable_switch", timetableSwitch.id, path + ".announce_seconds", "",
+					"Announce the switch at or before its start");
 			if (!std::isfinite(timetableSwitch.startSeconds) || !std::isfinite(timetableSwitch.endSeconds)
 				|| timetableSwitch.startSeconds < 0.0)
 				diagnostics.error("scene.timetable.window", "Timetable switch times must be 0 or more", "scenarios.json", "timetable_switch",

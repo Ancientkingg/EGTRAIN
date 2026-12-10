@@ -582,6 +582,9 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"cancel-from-b", {"Q1", "Q2"}, 0},
 		{"cancel-complete", {"Q1", "Q2"}, 0},
 		{"switch-suspended", {"Q1", "Q2"}, 0},
+		{"switch-announce", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-start", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-default", {"Q1", "Q2", "QV"}, 0},
 		{"platform-limit", {"Q1"}, 0},
 		{"hold-connection", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
@@ -2538,9 +2541,15 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "switch-suspended" || set == "breakdown-end-at-b"
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "switch-suspended"
+		|| set.rfind("switch-announce", 0) == 0 || set == "breakdown-end-at-b"
 		|| set == "noroute-opens" || set == "live-transfer-penalty" || set == "live-crowded")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
+	// The switch-announce sets add QV, the train of the timetable variant q1-early in place of Q1, 20 s earlier than Q1 throughout.
+	if (set.rfind("switch-announce", 0) == 0) {
+		scene.services.push_back(service("QV", 40, 800, 1230, true, platformB1, 740, false));
+		scene.services.back().timetable = "q1-early";
+	}
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
 	if (set == "live-late")
@@ -2680,9 +2689,11 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// for Q1 to C and plans Q2 when Q1 has left the network.
 		scene.passengers.push_back({"z1", {journey("z1.1", 150, 760, "P", "B", {})}});
 		scene.passengers.push_back({"z2", {journey("z2.1", 200, 1400, "B", "C", {})}});
-	} else if (set == "switch-suspended") {
+	} else if (set == "switch-suspended" || set.rfind("switch-announce", 0) == 0) {
 		// The timetable switch switch-q1 suspends Q1, whose first departure lies in its window, and cancels it at 60 s, when it is
 		// due to enter (see the switch of the case). s1 appears at B at 30 s, plans Q1 to C, and plans Q2 when Q1 is cancelled.
+		// The switch-announce sets run the variant train QV in place of Q1 and announce the switch at 40 s, at its start (100 s), or
+		// without announce_seconds: s1 sees QV only from the announcement.
 		scene.passengers.push_back({"s1", {journey("s1.1", 30, 1400, "B", "C", {})}});
 	} else if (set == "signal-failure-change") {
 		// As t1 of live-transfer, but without Q2: c1 rides Q1 from P to B and changes there to Q3 on Platform_4. A signal failure
@@ -3432,6 +3443,18 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	if (spec.passengers == "switch-suspended") {
 		loaded.scene.timetables.push_back({"q1-off", "Without Q1", {"Q1"}});
 		loaded.scene.scenarios[0].timetableSwitches.push_back({"switch-q1", "q1-off", 100.0, 200.0});
+	}
+	// The timetable variant q1-early replaces Q1 by QV (addPassengerSet), which leaves A at 100 s, at the start of the window of
+	// switch-q1 from 100 s to 200 s. "switch-announce" announces the switch at 40 s, before Q1 is
+	// due to enter, "switch-announce-start" at its start and "switch-announce-default" leaves announce_seconds out.
+	if (spec.passengers.rfind("switch-announce", 0) == 0) {
+		loaded.scene.timetables.push_back({"q1-early", "Q1 earlier", {"Q1"}});
+		SceneTimetableSwitch timetableSwitch{"switch-q1", "q1-early", 100.0, 200.0};
+		if (spec.passengers == "switch-announce")
+			timetableSwitch.announceSeconds = 40.0;
+		else if (spec.passengers == "switch-announce-start")
+			timetableSwitch.announceSeconds = 100.0;
+		loaded.scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
 	}
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
@@ -5064,6 +5087,43 @@ int runPassengerEventsMode(const std::string& fixture) {
 			}},
 		// A timetable switch suspends the planned train before it enters: the passenger plans again as for a cancelled train.
 		{"pax-switch-suspended", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:04:52 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The switch is announced at 40 s, before Q1 is due to enter: Q1 is cancelled then, and the passenger plans again with QV, the
+		// train of the variant, which the router shows from the announcement.
+		{"pax-switch-announce", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:00:40 missed train_cancelled B Q1-1 -",
+				"07:00:40 replanned train_cancelled B - QV-1:B>C 07:13:20-07:20:30",
+				"07:00:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
+			}},
+		// Announced at its start, 100 s, the switch cancels Q1 when it is due to enter at 60 s. QV, though earlier than Q2, is not
+		// known yet, so the passenger plans again with Q2 as in pax-switch-suspended. Without announce_seconds the events are the same.
+		{"pax-switch-announce-start", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:04:52 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		{"pax-switch-announce-default", "s1",
 			{
 				"07:00:30 entered - B - -",
 				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",

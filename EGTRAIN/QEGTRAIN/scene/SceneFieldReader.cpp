@@ -150,6 +150,9 @@ void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root
 		reader.stringField(item, "timetable", itemPath, timetableSwitch.timetable, true, kUnchosen);
 		reader.numberField(item, "start_seconds", itemPath, timetableSwitch.startSeconds);
 		reader.numberField(item, "end_seconds", itemPath, timetableSwitch.endSeconds);
+		double announce = 0.0;
+		if (reader.numberField(item, "announce_seconds", itemPath, announce, false))
+			timetableSwitch.announceSeconds = announce;
 		decodeTimetableTransitions(reader, item, itemPath, timetableSwitch.transitions);
 		output.push_back(std::move(timetableSwitch));
 	}

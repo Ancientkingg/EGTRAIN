@@ -179,6 +179,9 @@ struct RunTimetableSwitch {
 	std::vector<int> oldPlanTrains = {};
 	/// The trains of the services of the variant that the switch builds. Each ends its run at its last stop (Train::runEndStop).
 	std::vector<int> variantTrains = {};
+	/// The announcement A, at or before S (SceneTimetableSwitch::announceSeconds): from it passengers see the variant trains
+	/// (PassengerJourneys), and the run cancels the suspended occurrences that have not entered.
+	double announceSeconds = 0.0;
 	/// The transition rules of the switch, each for an old-plan train, in the order of the scene.
 	std::vector<RunTimetableTransition> transitions = {};
 	/// The suspended occurrences that the run has not cancelled yet.
@@ -189,8 +192,8 @@ struct RunTimetableSwitch {
 
 /// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t. Each change ends the run of a train as a
 /// cancellation does and is recorded in SimulationRun::appliedMeasures with MeasureSource::TimetableSwitch. A suspended occurrence is
-/// cancelled completely in the first step at or after S, or in the step in which it is due to enter when that comes first, so it does
-/// not enter. Once, in the first step at or after S, the transition rules (RunTimetableSwitch::transitions) apply first: each ends
+/// cancelled completely in the first step at or after the announcement A (RunTimetableSwitch::announceSeconds), or in the step in
+/// which it is due to enter when that comes first, so it does not enter. Once, in the first step at or after S, the transition rules (RunTimetableSwitch::transitions) apply first: each ends
 /// the run of its train as a cancellation from its station does (endTrainRun), and one with a variant train ends it there through a
 /// short turn (applyMeasure), so that the train continues as the variant train after the turnaround of the case. A short turn that
 /// is refused leaves the cancellation from the station. Then an old-plan train without a rule that has not left the network, and whose

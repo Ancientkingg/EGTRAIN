@@ -771,7 +771,8 @@ private slots:
 	void standbyServicesValidate();
 	/// Services name a listed variant, variants replace regular services, and no passenger leg rides a variant service.
 	void timetableVariantsValidate();
-	/// A timetable switch names a variant of the case, ends after it starts and does not overlap another switch of its scenario.
+	/// A timetable switch names a variant of the case, ends after it starts, is announced no later than it starts and does not overlap
+	/// another switch of its scenario.
 	void timetableSwitchesValidate();
 	/// A transition rule names a train of a replaced service that leaves before the switch, once, a later stop of it or next, and
 	/// optionally a train of the variant that starts at that station in the window, which no other rule continues as.
@@ -4536,6 +4537,16 @@ void TestSceneValidator::timetableSwitchesValidate() {
 	SceneModel ids = scenarios;
 	ids.scenarios[1].timetableSwitches[0].id = "morning";
 	QVERIFY(hasCodeAndPath(validateScene(ids), "scene.id.duplicate", "scenarios[1].timetable_switches[0].id"));
+
+	// An announcement may come before the start or at it, not after it, and not before the run.
+	SceneModel announced = scene;
+	announced.scenarios[0].timetableSwitches[1].announceSeconds = 300.0;
+	announced.scenarios[0].timetableSwitches[0].announceSeconds = 0.0;
+	QVERIFY(!hasErrors(validateRunnableScene(announced)));
+	for (const double seconds : {601.0, -1.0, std::numeric_limits<double>::infinity()}) {
+		announced.scenarios[0].timetableSwitches[1].announceSeconds = seconds;
+		QVERIFY(hasCodeAndPath(validateScene(announced), "scene.timetable.announce", "scenarios[0].timetable_switches[1].announce_seconds"));
+	}
 }
 
 void TestSceneValidator::timetableTransitionsValidate() {

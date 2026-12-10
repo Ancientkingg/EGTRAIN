@@ -757,7 +757,8 @@ private slots:
 	/// Timetable switches are written as schema 4 only when a scenario has one, and read back; a wrong value is reported.
 	void timetableSwitchesRoundTrip();
 	/// The transition rules of a switch are written under transitions, with continue_as only when the train continues as another one,
-	/// and read back to the same bytes. A switch without rules has no transitions key.
+	/// and read back to the same bytes, as is an announcement before the start. A switch without rules has no transitions key, and one
+	/// announced at its start no announce_seconds.
 	void timetableTransitionsRoundTrip();
 	/// Round-trips optional parts and split/join settings; the settings alone do not raise the schema version.
 	void writesSplitJoinFields();
@@ -3789,8 +3790,12 @@ void TestSceneWriter::timetableTransitionsRoundTrip() {
 	SceneModel source = authoredScene();
 	source.timetables = {{"closure", "Closure", {"service-1"}}};
 	SceneTimetableSwitch timetableSwitch{"morning", "closure", 600.0, 1800.0};
+	timetableSwitch.announceSeconds = 300.5;
 	timetableSwitch.transitions = {{"service-1", 1, "next", "", 1}, {"service-1", 2, "station-2", "variant-1", 3}};
-	source.scenarios[0].timetableSwitches = {timetableSwitch, {"evening", "closure", 3600.0, 5400.0}};
+	SceneTimetableSwitch evening{"evening", "closure", 3600.0, 5400.0};
+	// An announcement at the start is the default, which the writer leaves out.
+	evening.announceSeconds = 3600.0;
+	source.scenarios[0].timetableSwitches = {timetableSwitch, evening};
 	const fs::path first = temp.path / "first";
 	QVERIFY2(saveScene(source, first.string()).success(), "the case with transitions saves");
 	const json switches = readJsonFile(first / "scenarios.json")["scenarios"][0]["timetable_switches"];
@@ -3799,6 +3804,8 @@ void TestSceneWriter::timetableTransitionsRoundTrip() {
 			{"continue_as", {{"service", "variant-1"}, {"occurrence", 3}}}}});
 	QVERIFY2(switches[0]["transitions"] == expected, switches.dump().c_str());
 	QVERIFY2(!switches[1].contains("transitions"), "a switch without transition rules has no key");
+	QCOMPARE(switches[0]["announce_seconds"].get<double>(), 300.5);
+	QVERIFY2(!switches[1].contains("announce_seconds"), "an announcement at the start is left out");
 
 	SceneModel loaded;
 	QVERIFY(loadHasNoErrors(first, loaded));
@@ -3811,6 +3818,8 @@ void TestSceneWriter::timetableTransitionsRoundTrip() {
 	QCOMPARE(read[1].continueAsServiceId, std::string("variant-1"));
 	QCOMPARE(read[1].continueAsOccurrence, 3);
 	QVERIFY(loaded.scenarios[0].timetableSwitches[1].transitions.empty());
+	QCOMPARE(loaded.scenarios[0].timetableSwitches[0].announceSeconds, std::optional<double>(300.5));
+	QVERIFY(!loaded.scenarios[0].timetableSwitches[1].announceSeconds);
 	const fs::path second = temp.path / "second";
 	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
 	QVERIFY2(sameDirectoryBytes(first, second, "timetable transitions"), "the second save equals the first byte for byte");

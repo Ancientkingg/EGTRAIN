@@ -689,7 +689,7 @@ void applyTimetableSwitches(SimulationRun& run, int t) {
 		std::vector<int>& pending = timetableSwitch.pendingSuspended;
 		for (auto index = pending.begin(); index != pending.end();) {
 			Train& train = run.trains[static_cast<std::size_t>(*index)];
-			if (!started && t < train.departure_time) {
+			if (t < timetableSwitch.announceSeconds && t < train.departure_time) {
 				++index;
 				continue;
 			}

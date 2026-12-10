@@ -751,9 +751,14 @@ the variant trains that it builds, which end their run at their last stop
 service whose first planned departure lies in the window, which are built and
 cancelled before they enter so that they keep their result rows and the
 passengers who planned them plan again; and the old-plan trains, occurrences of
-a replaced service that leave before S. `applyTimetableSwitches` runs after
-`applyDueMeasures` in each step. It cancels each suspended train completely at
-S or in the step when it is due to enter, whichever comes first. In the first
+a replaced service that leave before S. It also records the announcement A
+(`SceneTimetableSwitch::announceSeconds`, S when unset). `applyTimetableSwitches`
+runs after `applyDueMeasures` in each step. It cancels each suspended train
+completely at A or in the step when it is due to enter, whichever comes first.
+The passenger router (`PassengerJourneys`) builds the timetable of each variant
+train without a boardable stop and opens its stops in the first step at or
+after A (`announceTrains`), before the passengers who waited for a suspended
+train plan again in that step. In the first
 step at or after S it ends the run of each old-plan train that has not left the
 network and whose remaining route crosses a section that a track closure of the
 run closes in that step, at the last stop before that section where it can end

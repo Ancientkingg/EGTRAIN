@@ -566,6 +566,8 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 				{"start_seconds", timetableSwitch.startSeconds},
 				{"end_seconds", timetableSwitch.endSeconds},
 			};
+			if (timetableSwitch.announceSeconds && *timetableSwitch.announceSeconds != timetableSwitch.startSeconds)
+				switchValue["announce_seconds"] = *timetableSwitch.announceSeconds;
 			if (!timetableSwitch.transitions.empty()) {
 				json transitions = json::array();
 				for (const SceneTimetableTransition& transition : timetableSwitch.transitions) {

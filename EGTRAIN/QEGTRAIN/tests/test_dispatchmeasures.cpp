@@ -259,6 +259,8 @@ private slots:
 	/// A transition rule with a variant train short turns its train into it with the turnaround of the case, and a refused short
 	/// turn leaves the train ending at the station.
 	void switchTransitionRuleContinuesAsAVariantTrain();
+	/// A suspended train is cancelled at the announcement of its switch, before the start, or when it is due to enter if earlier.
+	void switchCancelsSuspendedTrainsAtTheAnnouncement();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -1543,6 +1545,29 @@ void TestDispatchMeasures::switchTransitionRuleContinuesAsAVariantTrain() {
 	QVERIFY(refused.appliedMeasures[1].effects.front().outcome == MeasureOutcome::EndsAtStop);
 	QCOMPARE(refused.trains[0].runEndStop, 1);
 	QVERIFY(refused.handovers.empty());
+}
+
+// The train of prepareSwitch is suspended instead and due to enter at 150 s, after the start at 100 s. Announced at 60 s, it is cancelled
+// then; announced at the start, at the start; and announced at 60 s but due to enter at 40 s, at 40 s.
+void TestDispatchMeasures::switchCancelsSuspendedTrainsAtTheAnnouncement() {
+	const auto cancelledAt = [](double announce, double entry) {
+		SimulationRun run;
+		prepareSwitch(run, 4, "s2", 250.0);
+		RunTimetableSwitch& timetableSwitch = run.timetableSwitches.front();
+		timetableSwitch.oldPlanTrains.clear();
+		timetableSwitch.suspendedTrains = timetableSwitch.pendingSuspended = {0};
+		timetableSwitch.announceSeconds = announce;
+		run.trains[0].departure_time = entry;
+		for (int t = 0; t < 200; ++t) {
+			applyTimetableSwitches(run, t);
+			if (!run.appliedMeasures.empty())
+				return run.appliedMeasures.front().effects.front().outcome == MeasureOutcome::NotEntered ? t : -t;
+		}
+		return -1;
+	};
+	QCOMPARE(cancelledAt(60.0, 150.0), 60);
+	QCOMPARE(cancelledAt(100.0, 150.0), 100);
+	QCOMPARE(cancelledAt(60.0, 40.0), 40);
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)
