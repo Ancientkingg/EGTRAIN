@@ -80,6 +80,7 @@ Expected case-study assets:
 - `Milano_Brescia.egscene`
 - `Assignment_Gvc_Gdg_Ut.egscene`
 - `Amsterdam_Hilversum_Student.egscene`
+- `Paimpol_closure.egscene`
 
 A published release also has `update-manifest.json`. Confirm the workflow
 validates all the bundles and publishes exactly the application assets and the

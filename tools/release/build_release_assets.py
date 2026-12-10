@@ -70,6 +70,7 @@ SCENES = (
     "Milano_Brescia",
     "Assignment_Gvc_Gdg_Ut",
     "Amsterdam_Hilversum_Student",
+    "Paimpol_closure",
 )
 SCENE_SUFFIX = ".egscene"
 MANIFEST_NAME = "update-manifest.json"

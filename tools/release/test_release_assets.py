@@ -19,7 +19,7 @@ import make_dmg
 
 SCRIPT = Path(__file__).resolve().with_name("build_release_assets.py")
 SCENES = ("Netherlands", "Paimpol", "Copenhagen", "Milano_Brescia", "Assignment_Gvc_Gdg_Ut",
-          "Amsterdam_Hilversum_Student")
+          "Amsterdam_Hilversum_Student", "Paimpol_closure")
 MACOS, LINUX = "EGTRAIN-1.2.3-macOS-arm64.dmg", "QEGTRAIN-linux-x86_64.AppImage"
 PORTABLE, INSTALLER = "EGTRAIN-Portable-1.2.3-x64.zip", "EGTRAIN-Setup-1.2.3-x64.exe"
 MANIFEST = "update-manifest.json"
@@ -299,7 +299,7 @@ class ReleaseAssetsTests(unittest.TestCase):
             cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, universal_newlines=True, timeout=120)
         self.assertEqual(result.returncode, 0, result.stdout)
         lines = result.stdout.splitlines()
-        self.assertTrue(lines[-1].startswith("OK: 11 release assets"), lines[-1])
+        self.assertTrue(lines[-1].startswith("OK: 12 release assets"), lines[-1])
         self.assertEqual(len(lines), len(EXPECTED_NAMES) + 1)
         self.assertIsNone(re.search(r"[0-9a-f]{64}", result.stdout))
 
