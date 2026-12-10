@@ -264,7 +264,7 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_rollingStockLabel->setTextFormat(Qt::PlainText);
 	m_rollingStockLabel->setWordWrap(true);
 	m_rollingStockLabel->setToolTip("The trains of the services that this train continues as or is formed from. Edit them on the "
-									"Connections tab");
+									"Rolling stock connections tab");
 	form->addRow("Rolling stock", m_rollingStockLabel);
 
 	// the fields are tall, so let them scroll instead of overflowing the dock and overlapping the tab bar
@@ -365,7 +365,7 @@ void ServicePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	}
 	if (kinds.testFlag(SceneDocument::CaseSettings))
 		refreshOccurrencePreview();
-	// The Connections tab edits the connections as services, and the case settings hold their default turnaround.
+	// The Rolling stock connections tab edits the connections as services, and the case settings hold their default turnaround.
 	if (kinds & (SceneDocument::CaseSettings | SceneDocument::Services))
 		refreshRollingStock();
 }

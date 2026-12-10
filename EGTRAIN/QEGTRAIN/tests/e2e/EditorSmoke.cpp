@@ -847,8 +847,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			auto* descriptionEdit = w.findChild<QLineEdit*>("caseDescriptionEdit");
 			auto* baseTimeEdit = w.findChild<QLineEdit*>("caseBaseTimeEdit");
 			auto* durationEdit = w.findChild<QDoubleSpinBox*>("caseDurationSecondsEdit");
-			auto* bufferEdit = w.findChild<QDoubleSpinBox*>("caseBufferSecondsEdit");
-			auto* recoveryEdit = w.findChild<QDoubleSpinBox*>("caseRecoveryPercentEdit");
+			auto* bufferEdit = w.findChild<QDoubleSpinBox*>("timetableBufferSecondsEdit");
+			auto* recoveryEdit = w.findChild<QDoubleSpinBox*>("timetableRecoveryPercentEdit");
 			if (!nameEdit || !descriptionEdit || !baseTimeEdit || !durationEdit || !bufferEdit || !recoveryEdit || !caseSettingsDock(w) || !caseSettingsDock(w)->isVisible()) {
 				facetFailure(facetOk, "new case", "case settings controls or dock are unavailable");
 			} else {
@@ -4855,8 +4855,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			panel->tabs()->setCurrentIndex(0);
 			return failure;
 		};
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w),
-				 compositionDock(w), serviceDock(w), incidentDock(w), passengerDock(w)}) {
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), serviceDock(w),
+				 timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)}) {
 			const QFont normalFont = dock->font();
 			for (const double scale : {1.0, 1.5}) {
 				QFont font = normalFont;
@@ -5555,6 +5555,53 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			for (QDockWidget* dock : editorDocks)
 				dock->hide();
 
+			// The Editors menu and the group of editor tabs list the editors in the order of the work on a case, and the tabs of
+			// the Services and Passengers docks follow the order of what their editors hold.
+			{
+				const QStringList editorOrder{"Case Settings", "Infrastructure", "Rolling Stock Units", "Compositions", "Services",
+					"Timetable Generation", "Traffic Management", "Scenarios", "Passengers"};
+				const QList<QDockWidget*> allEditors{caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w),
+					serviceDock(w), timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)};
+				QStringList menuOrder;
+				for (const QAction* entry : w.m_editorsMenu->actions())
+					menuOrder << entry->text();
+				QList<QDockWidget*> shownBefore;
+				// Choosing an editor that is open and in front closes it, so only the closed ones are chosen.
+				for (QDockWidget* dock : allEditors) {
+					if (!dock->isHidden())
+						shownBefore << dock;
+					else
+						w.m_editorActions.value(dock)->trigger();
+				}
+				QApplication::processEvents();
+				QStringList groupOrder;
+				for (const QTabBar* bar : w.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+					QStringList names;
+					for (int index = 0; index < bar->count(); ++index)
+						names << bar->tabText(index);
+					if (bar->isVisible() && names.contains(caseSettingsDock(w)->windowTitle()))
+						groupOrder = names;
+				}
+				const auto tabNames = [](const QTabWidget* tabs) {
+					QStringList names;
+					for (int index = 0; tabs && index < tabs->count(); ++index)
+						names << tabs->tabText(index);
+					return names;
+				};
+				const QStringList serviceTabs = tabNames(serviceDock(w)->findChild<QTabWidget*>("serviceEditorTabs"));
+				const QStringList passengerTabs = tabNames(passengerDock(w)->findChild<QTabWidget*>("passengerDockTabs"));
+				for (QDockWidget* dock : allEditors)
+					dock->setVisible(shownBefore.contains(dock));
+				if (menuOrder != editorOrder)
+					facetFailure(ok, "presentation", QString("the Editors menu lists %1").arg(menuOrder.join(", ")));
+				if (groupOrder != editorOrder)
+					facetFailure(ok, "presentation", QString("the group of editor tabs lists %1").arg(groupOrder.join(", ")));
+				if (serviceTabs != QStringList{"Services", "Rolling stock connections"})
+					facetFailure(ok, "presentation", QString("the Services dock has the tabs %1").arg(serviceTabs.join(", ")));
+				if (passengerTabs != QStringList{"General", "Passengers", "Demand", "Dwell Time Model", "Route Choice Model"})
+					facetFailure(ok, "presentation", QString("the Passengers dock has the tabs %1").arg(passengerTabs.join(", ")));
+			}
+
 			// The button Cancel service... of the inspector reaches the window, which says that it needs a run that goes on.
 			if (auto* cancelButton = w.findChild<QPushButton*>("inspectorCancelServiceButton")) {
 				w.statusBar()->clearMessage();
@@ -5633,8 +5680,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			dirtyBefore = w.m_document->isDirty();
 			revisionBefore = w.m_document->revision();
 		};
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w),
-				 compositionDock(w), serviceDock(w), incidentDock(w), passengerDock(w)}) {
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), serviceDock(w),
+				 timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)}) {
 			dock->show();
 			dock->raise();
 			w.activateWindow();
@@ -5909,8 +5956,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 				&& w.m_undoAction->shortcutContext() == Qt::WindowShortcut
 				&& w.m_redoAction->shortcutContext() == Qt::WindowShortcut,
 			"Undo and Redo do not use the standard keys of the platform");
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w),
-				 serviceDock(w), incidentDock(w), passengerDock(w)})
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), serviceDock(w),
+				 timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)})
 			expect(dock->actions().contains(w.m_undoAction) && dock->actions().contains(w.m_redoAction),
 				dock->objectName() + " does not carry Undo and Redo");
 	}
@@ -6127,12 +6174,13 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 		w.redoScene();
 		expect(!w.m_undoAction->isEnabled() && !w.m_redoAction->isEnabled() && w.m_document->revision() == revision,
 			"Undo or Redo worked while a run used the scene");
-		expect(!serviceDock(w)->widget()->isEnabled() && !passengerDock(w)->widget()->isEnabled()
+		expect(!serviceDock(w)->widget()->isEnabled() && !timetableGenerationDock(w)->widget()->isEnabled()
+				&& !trafficManagementDock(w)->widget()->isEnabled() && !passengerDock(w)->widget()->isEnabled()
 				&& !infrastructureDock(w)->widget()->isEnabled() && !incidentDock(w)->widget()->isEnabled(),
 			"an editor that cannot edit during a run stayed enabled");
 		// The title bar keeps its Close and Float buttons: only the contents are disabled.
-		expect(serviceDock(w)->isEnabled() && passengerDock(w)->isEnabled() && infrastructureDock(w)->isEnabled()
-				&& incidentDock(w)->isEnabled(),
+		expect(serviceDock(w)->isEnabled() && timetableGenerationDock(w)->isEnabled() && trafficManagementDock(w)->isEnabled()
+				&& passengerDock(w)->isEnabled() && infrastructureDock(w)->isEnabled() && incidentDock(w)->isEnabled(),
 			"a run disabled the title bar of an editor dock");
 		expect(caseSettingsDock(w)->isEnabled() && trainUnitDock(w)->isEnabled() && compositionDock(w)->isEnabled(),
 			"an editor that stays open during a run was disabled");

@@ -103,7 +103,7 @@ def assert_counts(mode, counts):
     if mode != "diagnostics":
         expected.update({("usage", "session.started", ()): 1,
                          ("usage", "scene.opened", (("scene_kind", "local"),)): 3,
-                         ("usage", "editor.opened", ()): 7,
+                         ("usage", "editor.opened", ()): 9,
                          ("usage", "simulation.started", ()): 1,
                          ("usage", "export.completed", (("export_kind", "csv"),)): 4,
                          ("usage", "export.completed", (("export_kind", "png"),)): 3,

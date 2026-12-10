@@ -40,6 +40,8 @@ QString pageOf(const QString& section) {
 		{QStringLiteral("timetable-editor"), QStringLiteral("guides/editing-a-case.html#timetable-stops")},
 		{QStringLiteral("infrastructure-editor"), QStringLiteral("guides/how-to.html#change-the-infrastructure-of-a-case")},
 		{QStringLiteral("services-editor"), QStringLiteral("guides/how-to.html#add-a-service")},
+		{QStringLiteral("timetable-generation"), QStringLiteral("guides/glossary.html#blocking-time")},
+		{QStringLiteral("traffic-management"), QStringLiteral("guides/dwell-model.html#dwell-control-and-the-platform-capacity-limit")},
 		{QStringLiteral("scenarios-editor"), QStringLiteral("guides/how-to.html#add-an-incident-or-an-entrance-delay")},
 		{QStringLiteral("run-results"), QStringLiteral("guides/getting-started.html#read-the-results")},
 		{QStringLiteral("passenger-monitor"), QStringLiteral("guides/how-to.html#follow-a-passenger")},

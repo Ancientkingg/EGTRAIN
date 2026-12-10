@@ -18,8 +18,9 @@ class QSpinBox;
 
 /// The rolling stock connections of the scene: a list to pick one, and the fields of the selected connection. A connection lets
 /// the train of a service continue as another service at the last stop of the first, which is the first stop of the second, no
-/// earlier than a minimum turnaround after its arrival: its own, or the default of the case settings. It links each occurrence of
-/// the first service to the occurrence of the second that the offset gives, or only the occurrences that it names.
+/// earlier than a minimum turnaround after its arrival: its own, or the default of the case that the general rolling stock
+/// connection settings above the list show. It links each occurrence of the first service to the occurrence of the second that
+/// the offset gives, or only the occurrences that it names.
 class ServiceConnectionPanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -27,6 +28,8 @@ public:
 	/// Makes the widgets, empty until a loaded document is set.
 	explicit ServiceConnectionPanel(QWidget* parent = nullptr);
 
+	/// Puts the widget of the general rolling stock connection settings at the top of the panel, above the list.
+	void setSettingsWidget(QWidget* widget);
 	/// Lists the connections again and keeps the selected row where it still exists.
 	void refresh() override;
 	/// Takes the minimum time, the part, the occurrences and the offset that are being edited into the document.
@@ -69,7 +72,7 @@ public:
 	QComboBox* stationCombo() const { return m_stationCombo; }
 	/// Checked when the connection has its own minimum turnaround.
 	QCheckBox* ownTurnaroundCheck() const { return m_ownTurnaroundCheck; }
-	/// The minimum turnaround in seconds; it shows the default of the case settings while the check box is unchecked.
+	/// The minimum turnaround in seconds; it shows the default of the case while the check box is unchecked.
 	QSpinBox* turnaroundEdit() const { return m_turnaroundEdit; }
 	/// The occurrences of the arriving service that the connection links, separated by commas; empty for every occurrence.
 	QLineEdit* occurrencesEdit() const { return m_occurrencesEdit; }
@@ -106,7 +109,7 @@ private:
 	QCheckBox* m_ownTurnaroundCheck = nullptr;
 	QSpinBox* m_turnaroundEdit = nullptr;
 	QLineEdit* m_occurrencesEdit = nullptr;
-	/// The optional position of this connection in a split or join.
+	/// The optional position of this connection in a coupling or decoupling.
 	QSpinBox* m_partEdit = nullptr;
 	QSpinBox* m_offsetEdit = nullptr;
 	QLabel* m_emptyStateLabel = nullptr;

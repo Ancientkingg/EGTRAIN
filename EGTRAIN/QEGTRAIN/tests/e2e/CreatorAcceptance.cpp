@@ -21,6 +21,7 @@
 #include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/ValidationPanel.h"
@@ -598,8 +599,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			return;
 		}
 		caseSettingsPanel(w)->durationSecondsEdit()->setValue(900.0);
-		caseSettingsPanel(w)->bufferSecondsEdit()->setValue(30.0);
-		caseSettingsPanel(w)->recoveryPercentEdit()->setValue(5.0);
+		timetableGenerationPanel(w)->bufferSecondsEdit()->setValue(30.0);
+		timetableGenerationPanel(w)->recoveryPercentEdit()->setValue(5.0);
 		process();
 
 		if (!addRow("tracks")) {

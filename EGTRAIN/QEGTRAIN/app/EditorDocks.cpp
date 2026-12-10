@@ -1,17 +1,23 @@
 #include "app/EditorDocks.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/EntranceDelayPanel.h"
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
 #include "editors/PassengerDemandPanel.h"
 #include "editors/PassengerPanel.h"
+#include "editors/PassengerSettingsPanel.h"
+#include "editors/RouteChoicePanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/SceneDocument.h"
 #include "editors/ServiceConnectionPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TrafficManagementPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/infrastructure/BlockRouteFacets.h"
@@ -101,9 +107,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_host.registerEditorDock(m_caseSettingsDock);
 	m_caseSettingsPanel->setDocument(m_document);
 	const auto overridden = [](bool given, double value) { return given ? std::optional<double>(value) : std::nullopt; };
-	m_caseSettingsPanel->setCommandLineOverrides(overridden(initial_variables.durationOverride, initial_variables.times),
-		overridden(initial_variables.bufferTimeOverride, initial_variables.bufferTime),
-		overridden(initial_variables.recoveryTimeOverride, initial_variables.recoveryTimePercentage));
+	m_caseSettingsPanel->setCommandLineOverrides(overridden(initial_variables.durationOverride, initial_variables.times));
 	m_caseSettingsDock->setEnabled(false);
 	QObject::connect(m_document, &SceneDocument::replaced, m_caseSettingsDock, [this] { m_caseSettingsDock->setEnabled(true); });
 	QObject::connect(m_caseSettingsPanel, &CaseSettingsPanel::baseTimeChanged, m_window,
@@ -228,7 +232,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 
 	// service editor: dockable panel for the service-level fields, with the timetable (stops)
 	// of the selected service below them, and a tab with the rolling stock connections between
-	// the services. Tabbed alongside Compositions.
+	// the services under the least connection times of the case. Tabbed alongside Compositions.
 	m_serviceDock = new QDockWidget("Services", m_window);
 	m_serviceDock->setObjectName("serviceDock");
 	m_serviceDock->setProperty("manualSection", QStringLiteral("services-editor"));
@@ -241,7 +245,9 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_servicePanel->setTimetableWidget(m_timetableStopsPanel);
 	serviceEditorTabs->addTab(m_servicePanel, "Services");
 	m_serviceConnectionPanel = new ServiceConnectionPanel(serviceEditorTabs);
-	serviceEditorTabs->addTab(m_serviceConnectionPanel, "Connections");
+	m_serviceConnectionSettingsPanel = new ServiceConnectionSettingsPanel(m_serviceConnectionPanel);
+	m_serviceConnectionPanel->setSettingsWidget(m_serviceConnectionSettingsPanel);
+	serviceEditorTabs->addTab(m_serviceConnectionPanel, "Rolling stock connections");
 	serviceEditorTabs->setMinimumSize(0, 0);
 
 	m_serviceDock->setWidget(serviceEditorTabs);
@@ -249,6 +255,33 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceDock->hide();
 	m_window->tabifyDockWidget(m_compositionDock, m_serviceDock);
 	m_host.registerEditorDock(m_serviceDock);
+
+	// The case values that the planning of a timetable and the control of the traffic use, each in a dock of its own.
+	m_timetableGenerationDock = new QDockWidget("Timetable Generation", m_window);
+	m_timetableGenerationDock->setObjectName("timetableGenerationDock");
+	m_timetableGenerationDock->setProperty("manualSection", QStringLiteral("timetable-generation"));
+	m_timetableGenerationPanel = new TimetableGenerationPanel(m_timetableGenerationDock);
+	m_timetableGenerationDock->setWidget(m_timetableGenerationPanel);
+	m_window->addDockWidget(Qt::RightDockWidgetArea, m_timetableGenerationDock);
+	m_timetableGenerationDock->hide();
+	m_window->tabifyDockWidget(m_serviceDock, m_timetableGenerationDock);
+	m_host.registerEditorDock(m_timetableGenerationDock);
+	m_timetableGenerationPanel->setCommandLineOverrides(overridden(initial_variables.bufferTimeOverride, initial_variables.bufferTime),
+		overridden(initial_variables.recoveryTimeOverride, initial_variables.recoveryTimePercentage));
+	m_timetableGenerationPanel->setDocument(m_document);
+	QObject::connect(m_timetableGenerationPanel, &TimetableGenerationPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+
+	m_trafficManagementDock = new QDockWidget("Traffic Management", m_window);
+	m_trafficManagementDock->setObjectName("trafficManagementDock");
+	m_trafficManagementDock->setProperty("manualSection", QStringLiteral("traffic-management"));
+	m_trafficManagementPanel = new TrafficManagementPanel(m_trafficManagementDock);
+	m_trafficManagementDock->setWidget(m_trafficManagementPanel);
+	m_window->addDockWidget(Qt::RightDockWidgetArea, m_trafficManagementDock);
+	m_trafficManagementDock->hide();
+	m_window->tabifyDockWidget(m_timetableGenerationDock, m_trafficManagementDock);
+	m_host.registerEditorDock(m_trafficManagementDock);
+	m_trafficManagementPanel->setDocument(m_document);
+	QObject::connect(m_trafficManagementPanel, &TrafficManagementPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 
 	// scenario library and incident editor. each
 	// incident has a type (signal_failure or train_breakdown) and a target whose
@@ -292,7 +325,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_window->addDockWidget(Qt::RightDockWidgetArea, m_incidentDock);
 	m_incidentDock->hide();
 	m_trainUnitDock->hide();
-	m_window->tabifyDockWidget(m_serviceDock, m_incidentDock);
+	m_window->tabifyDockWidget(m_trafficManagementDock, m_incidentDock);
 	m_host.registerEditorDock(m_incidentDock);
 
 	m_scenarioPanel->setPrompts(prompts);
@@ -353,19 +386,26 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	// passenger; no second tree model or transient copy is needed.
 	m_passengerDock = new QDockWidget("Passengers", m_window);
 	m_passengerDock->setObjectName("passengerDock");
+	m_passengerSettingsPanel = new PassengerSettingsPanel(m_passengerDock);
 	m_passengerPanel = new PassengerPanel(m_passengerDock);
-	// The origin-destination demand belongs to the case, not to a passenger, so it is a second panel beside the passenger
-	// editor. A tab widget holds both, and the scroll area below wraps the tab widget like any other dock content.
+	// The origin-destination demand and the passenger models belong to the case, not to a passenger, so they are panels
+	// beside the passenger editor. A tab widget holds them, and the scroll area below wraps the tab widget like any other dock
+	// content.
 	m_demandPanel = new PassengerDemandPanel(m_passengerDock);
+	m_dwellModelPanel = new DwellModelPanel(m_passengerDock);
+	m_routeChoicePanel = new RouteChoicePanel(m_passengerDock);
 	auto* passengerTabs = new QTabWidget(m_passengerDock);
 	passengerTabs->setObjectName("passengerDockTabs");
+	passengerTabs->addTab(m_passengerSettingsPanel, "General");
 	passengerTabs->addTab(m_passengerPanel, "Passengers");
 	passengerTabs->addTab(m_demandPanel, "Demand");
+	passengerTabs->addTab(m_dwellModelPanel, "Dwell Time Model");
+	passengerTabs->addTab(m_routeChoicePanel, "Route Choice Model");
 	m_passengerDock->setWidget(passengerTabs);
 	// A dock's viewport, rather than its form, limits the main window size.
 	// Keep wide tables and enlarged-font controls reachable when space is tight.
-	for (QDockWidget* dock : {m_caseSettingsDock, m_infrastructureDock, m_trainUnitDock,
-			 m_compositionDock, m_serviceDock, m_incidentDock, m_passengerDock}) {
+	for (QDockWidget* dock : {m_caseSettingsDock, m_infrastructureDock, m_trainUnitDock, m_compositionDock, m_serviceDock,
+			 m_timetableGenerationDock, m_trafficManagementDock, m_incidentDock, m_passengerDock}) {
 		auto* content = dock->widget();
 		auto* scroll = new EditorLayout::DockScrollArea(dock);
 		scroll->setObjectName("editorContentScroll");
@@ -390,6 +430,8 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	}
 	// A run disables the widget of a dock, which is its scroll area only after the loop above, so these two wait for it.
 	m_host.refreshInfrastructurePanel(false);
+	m_timetableGenerationDock->widget()->setEnabled(false);
+	m_trafficManagementDock->widget()->setEnabled(false);
 	m_incidentDock->widget()->setEnabled(false);
 	m_window->addDockWidget(Qt::RightDockWidgetArea, m_passengerDock);
 	m_passengerDock->hide();
@@ -423,6 +465,10 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 					: QFileDialog::getOpenFileName(m_window, "Import Demand CSV", startDir, filter);
 	});
 	m_demandPanel->setDocument(m_document);
+	for (SceneEditorPanel* panel : std::initializer_list<SceneEditorPanel*>{m_passengerSettingsPanel, m_dwellModelPanel, m_routeChoicePanel}) {
+		panel->setDocument(m_document);
+		QObject::connect(panel, &SceneEditorPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	}
 	m_passengerDock->widget()->setEnabled(false);
 	QObject::connect(m_passengerPanel, &PassengerPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	QObject::connect(m_demandPanel, &PassengerDemandPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
@@ -448,9 +494,14 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceConnectionPanel->setPrompts(prompts);
 	m_serviceConnectionPanel->setDocument(m_document);
 	QObject::connect(m_serviceConnectionPanel, &ServiceConnectionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	m_serviceConnectionSettingsPanel->setDocument(m_document);
+	QObject::connect(m_serviceConnectionSettingsPanel, &ServiceConnectionSettingsPanel::changed, m_window,
+		[this] { m_host.refreshValidationPanel(); });
 	m_serviceDock->widget()->setEnabled(false);
-	m_panels = {m_caseSettingsPanel, m_trainUnitPanel, m_infrastructurePanel, m_passengerPanel, m_demandPanel, m_compositionPanel,
-		m_servicePanel, m_timetableStopsPanel, m_serviceConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
+	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
+		m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
+		m_servicePanel, m_timetableStopsPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel, m_scenarioPanel,
+		m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,
 			[this](const QString& text, int timeoutMs) { m_window->statusBar()->showMessage(text, timeoutMs); });
