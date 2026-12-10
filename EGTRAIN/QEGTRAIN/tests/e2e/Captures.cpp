@@ -3,6 +3,7 @@
 #include "simulation/GuiSimulationSnapshot.h"
 #include "app/MainWindowTestHooks.h"
 #include "app/PassengerMonitorDock.h"
+#include "diagrams/DelayAnalysisWindow.h"
 #include "diagrams/DiagramWindow.h"
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
@@ -14,7 +15,10 @@
 #include "editors/ServiceConnectionPanel.h"
 #include "editors/ServicePanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
+#include "editors/TimetableVariantPanel.h"
 #include "editors/TrainUnitPanel.h"
+#include "editors/TransferConnectionPanel.h"
 #include "graphics/NetworkPresenter.h"
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
@@ -50,6 +54,7 @@
 #include <QLineEdit>
 #include <QList>
 #include <QListWidget>
+#include <QMainWindow>
 #include <QMenu>
 #include <QMetaObject>
 #include <QPainter>
@@ -62,9 +67,11 @@
 #include <QRectF>
 #include <QRgb>
 #include <QScrollArea>
+#include <QScrollBar>
 #include <QSize>
 #include <QSplitter>
 #include <QString>
+#include <QTabBar>
 #include <QTabWidget>
 #include <QTableWidget>
 #include <QTimer>
@@ -98,9 +105,9 @@ constexpr double kArcZoom = 20.0;
 constexpr int kPassengerReplaySecond = 1560;
 constexpr double kPassengerZoom = 50.0;
 constexpr double kPassengerBarsMargin = 12.0;
-// The second of the replay of Paimpol whose context menu of a train the how-to shows, 08:10:20, while
-// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux.
-constexpr int kReplayMenuSecond = 3580;
+// The second of the replay of Paimpol whose context menu of a train the how-to shows, 08:11:20, while
+// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux (it arrives at 3597 s and leaves at 3717 s).
+constexpr int kReplayMenuSecond = 3640;
 // The second of the replay of Paimpol that the picture of the Passenger Monitor shows, 08:20:40, the width of the dock, and
 // the zoom of the view at which the passengers of a platform show as figures in the narrower view.
 constexpr int kMonitorReplaySecond = 4200;
@@ -108,12 +115,13 @@ constexpr int kMonitorDockWidth = 430;
 constexpr double kMonitorZoom = 100.0;
 // The track works of the pictures of scenarios.md: three sections of B0 next to Guingamp, closed or restricted to
 // kRestrictionKmh from 08:30:00 to 09:30:00 (4760 s to 8360 s of the run, which starts at 07:10:40). The pictures show the
-// replay at kTrackWorksSecond, 08:45:40, zoomed in on the stretch, where a train then runs at 40 km/h under the restriction.
+// replay at kTrackWorksSecond, 08:48:50, zoomed in on the stretch, where Guin-Paim-ALL-STOPS-3-1, which leaves Guingamp at
+// 5855 s, then runs at 40 km/h under the restriction. With the closure that train does not run.
 const std::array<const char*, 3> kTrackWorksSections = {"B0 0.230 to 0.310 km", "B0 0.310 to 0.610 km", "B0 0.610 to 0.910 km"};
 constexpr double kTrackWorksStart = 4760.0;
 constexpr double kTrackWorksEnd = 8360.0;
 constexpr double kRestrictionKmh = 40.0;
-constexpr int kTrackWorksSecond = 5700;
+constexpr int kTrackWorksSecond = 5890;
 constexpr double kTrackWorksZoom = 30.0;
 // The pause between two steps, and between two looks at a step that waits.
 constexpr int kStepPauseMs = 300;
@@ -338,6 +346,24 @@ void scrollIntoView(QWidget* widget) {
 	settle();
 }
 
+// Scrolls an editor dock back to its top, so that the picture of a dock taller than the window shows the header and the tab
+// bar of the dock.
+void scrollDockToTop(QDockWidget* dock) {
+	if (auto* area = qobject_cast<QScrollArea*>(dock->widget()))
+		area->verticalScrollBar()->setValue(0);
+	settle();
+}
+
+// Widens a dock, as a drag of its edge does, until its content fits without a horizontal scroll bar.
+void widenToContent(QMainWindow& window, QDockWidget* dock) {
+	settle();
+	const auto* area = qobject_cast<QScrollArea*>(dock->widget());
+	const int missing = area ? area->horizontalScrollBar()->maximum() : 0;
+	if (missing > 0)
+		window.resizeDocks({dock}, {dock->width() + missing}, Qt::Horizontal);
+	settle();
+}
+
 int rowWithText(const QTableWidget* table, int column, const QString& text) {
 	for (int row = 0; row < table->rowCount(); ++row)
 		if (table->item(row, column) && table->item(row, column)->text() == text)
@@ -351,9 +377,10 @@ int rowWithText(const QTableWidget* table, int column, const QString& text) {
 // each its case, its state, its size and the version of the program. The run starts with Netherlands loaded, opens
 // Paimpol from Open a Case, runs it, edits it as the tutorial on modifying a case does, then opens and runs Milano_Brescia,
 // builds the case of the tutorial on the smallest scene, opens, runs and edits Paimpol again as the recipes of the how-to
-// page do, and opens it a third time to run the track works of the scenarios page. Nothing is saved to a case. With
-// QEGTRAIN_E2E_CAPTURE_COMPARE it compares the pictures with the ones of that folder afterwards. The run prints
-// E2E_CAPTURES_OK and exits with 0, or prints E2E_CAPTURE_FAIL with the reason and exits with 2.
+// page do, and opens it a third time to run the track works of the scenarios page. Last it opens Paimpol_closure and runs its
+// regular timetable and its timetable switch. Nothing is saved to a case. With QEGTRAIN_E2E_CAPTURE_COMPARE it compares the
+// pictures with the ones of that folder afterwards. The run prints E2E_CAPTURES_OK and exits with 0, or prints
+// E2E_CAPTURE_FAIL with the reason and exits with 2.
 void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	captureRun.folder = qEnvironmentVariable("QEGTRAIN_E2E_CAPTURES");
 	if (!QDir().mkpath(captureRun.folder)) {
@@ -383,6 +410,15 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return w.m_document->isLoaded() && w.m_document->model().name == name;
 	};
 	const auto runEnded = [&w]() { return !w.m_runController->running() && w.m_runController->resultsAvailable(); };
+	// Widens the Scenarios dock, as a drag of its edge does, until its tab bar shows every tab.
+	const auto showScenarioTabs = [&w] {
+		settle();
+		const auto* tabs = incidentDock(w)->findChild<QTabWidget*>(QStringLiteral("scenarioEditorTabs"));
+		const int missing = tabs ? tabs->tabBar()->sizeHint().width() - tabs->tabBar()->width() : 0;
+		if (missing > 0)
+			w.resizeDocks({incidentDock(w)}, {incidentDock(w)->width() + missing}, Qt::Horizontal);
+		settle();
+	};
 	// Follows the first train in the list of Follow whose name holds this text, and zooms in on it.
 	const auto followTrain = [&w](const QString& text) {
 		const int item = w.m_followTrainCombo->findText(text, Qt::MatchContains);
@@ -396,11 +432,11 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		settle();
 		return w.m_followAction->isChecked();
 	};
-	// Selects a row of the table of Infrastructure as a click does, so that Delete is enabled and the row has the colour of
-	// a focused table, with no editor open on one of its cells. Clearing the current cell first closes an editor that an
-	// earlier edit left open.
-	const auto selectRow = [&w](int row) {
-		QTableWidget* table = infrastructurePanel(w)->table();
+	// Selects a row of the table of an infrastructure panel as a click does, so that Delete is enabled and the row has the
+	// colour of a focused table, with no editor open on one of its cells. Clearing the current cell first closes an editor
+	// that an earlier edit left open.
+	const auto selectRow = [](InfrastructurePanel* panel, int row) {
+		QTableWidget* table = panel->table();
 		const QAbstractItemView::EditTriggers triggers = table->editTriggers();
 		table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 		table->setCurrentIndex(QModelIndex());
@@ -409,7 +445,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		table->setFocus(Qt::MouseFocusReason);
 		table->setEditTriggers(triggers);
 		settle();
-		return infrastructurePanel(w)->deleteButton()->isEnabled();
+		return panel->deleteButton()->isEnabled();
 	};
 	const auto facet = [&w](const char* name) {
 		const int index = infrastructurePanel(w)->facetCombo()->findData(QString::fromLatin1(name));
@@ -733,11 +769,13 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return true;
 	});
 	steps.push_back(runEnded);
-	steps.push_back([&w, showOnly, windowShot] {
+	steps.push_back([&w, showOnly, showScenarioTabs, windowShot] {
 		w.m_runController->setDelayBaseline();
 		scenarioPanel(w)->listWidget()->setCurrentRow(1);
 		showOnly({incidentDock(w), w.m_runResultsPanel->dock()});
 		showTab(incidentDock(w), QStringLiteral("Scenario"));
+		showScenarioTabs();
+		scrollDockToTop(incidentDock(w));
 		return saveCapture(windowShot(), QStringLiteral("tutorial-modify-incident-baseline.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("Express breakdown selected after a run of baseline set the delay baseline"));
 	});
@@ -786,7 +824,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back([&w, showOnly, windowShot, addRows, selectRow] {
 		const bool built = editLine(caseSettingsPanel(w)->nameEdit(), QStringLiteral("Minimal line")) && addRows("tracks", 1) && addRows("nodes", 3);
 		showOnly({infrastructureDock(w)});
-		return built && selectRow(2)
+		return built && selectRow(infrastructurePanel(w), 2)
 			? saveCapture(windowShot(), QStringLiteral("tutorial-minimal-nodes.png"), QStringLiteral("Minimal line"),
 				  QStringLiteral("new case with one track and three nodes, Infrastructure on Nodes"))
 			: failCaptures(QStringLiteral("the track and nodes of Minimal line could not be added and selected"));
@@ -797,7 +835,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		infrastructurePanel(w)->blockTrackFilterCombo()->setCurrentIndex(track);
 		built = built && track >= 0 && addRows("blocks", 2) && addRows("stations", 2) && addRows("platforms", 2)
 			&& setCell(1, 0, QStringLiteral("station_2")) && setCell(0, 3, QStringLiteral("node")) && setCell(1, 3, QStringLiteral("node_3"));
-		if (!built || !selectRow(1))
+		if (!built || !selectRow(infrastructurePanel(w), 1))
 			return failCaptures(QStringLiteral("the arcs, blocks, stations and platforms of Minimal line could not be added and selected"));
 		// Width (m), the last column, is beyond the width of the dock. The dock is widened, as a drag of its edge does, until
 		// the table shows every column, and gets its width back after the picture.
@@ -980,7 +1018,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		infrastructurePanel(w)->filterEdit()->setText(QStringLiteral("B0.arc.226"));
 		settle();
 		const int row = rowWithText(infrastructurePanel(w)->table(), 0, QStringLiteral("B0.arc.226"));
-		edited = edited && row >= 0 && setCell(row, 6, QStringLiteral("8.333333333")) && selectRow(row);
+		edited = edited && row >= 0 && setCell(row, 6, QStringLiteral("8.333333333")) && selectRow(infrastructurePanel(w), row);
 		showOnly({infrastructureDock(w)});
 		w.resizeDocks({infrastructureDock(w)}, {760}, Qt::Horizontal);
 		w.resize(kWindowSize);
@@ -995,7 +1033,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return saveCapture(windowShot(), QStringLiteral("how-to-change-infrastructure.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("Infrastructure on Arcs filtered to B0.arc.226, its speed limit 8.333333333 m/s, marked on the view"));
 	});
-	steps.push_back([&w, showOnly, windowShot] {
+	steps.push_back([&w, showOnly, showScenarioTabs, windowShot] {
 		// No row of Infrastructure is selected, so the view marks no arc, and the whole line is in view again for the picture
 		// of the incident.
 		infrastructurePanel(w)->table()->setCurrentCell(-1, -1);
@@ -1015,9 +1053,8 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		ok = ok && editNumber(incidentPanel(w)->endSecondsEdit(), 1200);
 		showOnly({incidentDock(w)});
 		w.resizeDocks({incidentDock(w)}, {480}, Qt::Horizontal);
-		settle();
-		// The form scrolls when it is taller than the dock. It is scrolled to show Terminate at destination.
-		scrollIntoView(incidentPanel(w)->terminateAtDestinationCheck());
+		showScenarioTabs();
+		scrollDockToTop(incidentDock(w));
 		if (w.m_presenter->selectionMark())
 			return failCaptures(QStringLiteral("the view still marks a row of Infrastructure"));
 		return ok ? saveCapture(windowShot(), QStringLiteral("how-to-add-an-incident.png"), QStringLiteral("Paimpol"),
@@ -1054,6 +1091,52 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return connected ? saveCapture(windowShot(), QStringLiteral("editing-a-case-connections.png"), QStringLiteral("Paimpol"),
 							   QStringLiteral("Services on Rolling stock connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol"))
 						 : failCaptures(QStringLiteral("the rolling stock connection of the express could not be added"));
+	});
+	// A transfer connection on the tab Transfer connections of Services, by which the stopping train Guin-Paim-ALL-STOPS-1 waits
+	// at Pontrieaux for the express, whose passengers change there for the stations beyond.
+	steps.push_back([&w, showOnly, windowShot] {
+		TransferConnectionPanel* transfers = transferConnectionPanel(w);
+		showTab(serviceDock(w), QStringLiteral("Transfer connections"));
+		transfers->addButton()->click();
+		settle();
+		const bool connected = chooseText(transfers->fromServiceCombo(), QStringLiteral("Guin-Paim-EXPRESS-1"))
+			&& chooseText(transfers->toServiceCombo(), QStringLiteral("Guin-Paim-ALL-STOPS-1"))
+			&& chooseText(transfers->stationCombo(), QStringLiteral("Pontrieaux")) && transfers->listWidget()->count() == 1;
+		showOnly({serviceDock(w)});
+		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
+		return connected ? saveCapture(windowShot(), QStringLiteral("editing-a-case-transfer-connections.png"), QStringLiteral("Paimpol"),
+							   QStringLiteral("Services on Transfer connections, Guin-Paim-ALL-STOPS-1 waiting for Guin-Paim-EXPRESS-1 at Pontrieaux"))
+						 : failCaptures(QStringLiteral("the transfer connection at Pontrieaux could not be added"));
+	});
+	// The Signalling dock on its tab Signalling System, and on its tab Routes with route14, from the loop at Tregonneau_Squiffiec
+	// back to Guingamp, selected and marked on the view. The dock is narrower there, so that the view shows more of the line.
+	steps.push_back([&w, showOnly, windowShot] {
+		w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(signallingAreasPanel(w)));
+		showOnly({signallingDock(w)});
+		w.resizeDocks({signallingDock(w)}, {760}, Qt::Horizontal);
+		w.fitView();
+		return saveCapture(windowShot(), QStringLiteral("editing-a-case-signalling.png"), QStringLiteral("Paimpol"),
+			QStringLiteral("Signalling on Signalling System, one area for the whole network at 0 ATB fixed block"));
+	});
+	steps.push_back([&w, showOnly, windowShot, selectRow] {
+		w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(routesPanel(w)));
+		showOnly({signallingDock(w)});
+		w.resizeDocks({signallingDock(w)}, {560}, Qt::Horizontal);
+		widenToContent(w, signallingDock(w));
+		const int row = rowWithText(routesPanel(w)->table(), 0, QStringLiteral("route14"));
+		const NetworkMarkItem* mark = row >= 0 && selectRow(routesPanel(w), row) ? w.m_presenter->selectionMark() : nullptr;
+		if (!mark)
+			return failCaptures(QStringLiteral("route14 could not be selected and marked"));
+		// The route covers a quarter of the line, so the view zooms in from Fit until the mark fills most of its width.
+		w.fitView();
+		const QRectF marked = mark->sceneBoundingRect();
+		w.networkView->zoomBy(0.8 * w.networkView->viewport()->width() / w.networkView->mapFromScene(marked).boundingRect().width());
+		w.networkView->centerOn(marked.center());
+		const bool saved = saveCapture(windowShot(), QStringLiteral("editing-a-case-routes.png"), QStringLiteral("Paimpol"),
+			QStringLiteral("Signalling on Routes, route14 from Tregonneau_Squiffiec to Guingamp selected and marked on the view"));
+		routesPanel(w)->table()->setCurrentCell(-1, -1);
+		settle();
+		return saved;
 	});
 
 	// Scenarios: Paimpol as it is committed, with a copy of baseline whose incident closes three sections of B0 and then
@@ -1106,7 +1189,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([trackWorksShot] {
 		return trackWorksShot(TrackOverlayStyle::TrackClosure, QStringLiteral("scenarios-track-closure.png"),
-			QStringLiteral("replay of Track works at 08:45:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
+			QStringLiteral("replay of Track works at 08:48:50, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
 	});
 	steps.push_back([&w, showOnly] {
 		showOnly({incidentDock(w)});
@@ -1125,8 +1208,84 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([&w, trackWorksShot] {
 		const bool saved = trackWorksShot(TrackOverlayStyle::SpeedRestriction, QStringLiteral("scenarios-speed-restriction.png"),
-			QStringLiteral("replay of Track works at 08:45:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
+			QStringLiteral("replay of Track works at 08:48:50, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
 						   "map key open"));
+		w.m_document->markSaved();
+		return saved;
+	});
+
+	// Timetable switches: Paimpol_closure, whose scenario closure switches to the variant closure-pontrieaux-lancerf from 08:10
+	// to 11:00. The variant, the switch, and the tab Transition of Delay analysis after a run of regular that is the delay
+	// baseline and a run of closure.
+	steps.push_back([&w, scenes] {
+		return w.openSceneDirectory(QDir(scenes).filePath(QStringLiteral("Paimpol_closure"))) || failCaptures(QStringLiteral("cannot open Paimpol_closure"));
+	});
+	steps.push_back([&w, caseIs] { return caseIs("Paimpol_closure") && scenarioPanel(w)->listWidget()->count() == 2; });
+	steps.push_back([&w, showOnly, windowShot] {
+		QTableWidget* variants = w.m_editorDocks.timetableVariantPanel()->variantTable();
+		w.revealEditorDock(serviceDock(w));
+		showTab(serviceDock(w), QStringLiteral("Timetable variants"));
+		showOnly({serviceDock(w)});
+		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
+		if (variants->rowCount() != 1)
+			return failCaptures(QStringLiteral("Paimpol_closure does not have one timetable variant"));
+		variants->selectRow(0);
+		// The id and the name are wider than their columns, which are widened as a double-click on their edges does.
+		variants->resizeColumnToContents(0);
+		variants->resizeColumnToContents(1);
+		settle();
+		return saveCapture(windowShot(), QStringLiteral("editing-a-case-timetable-variants.png"), QStringLiteral("Paimpol_closure"),
+			QStringLiteral("Services on Timetable variants, closure-pontrieaux-lancerf selected with the services it replaces"));
+	});
+	steps.push_back([&w, showOnly, windowShot] {
+		TimetableSwitchPanel* switches = timetableSwitchPanel(w);
+		w.revealEditorDock(incidentDock(w));
+		scenarioPanel(w)->listWidget()->setCurrentRow(1);
+		showTab(incidentDock(w), QStringLiteral("Timetable switches"));
+		switches->listWidget()->setCurrentRow(0);
+		switches->transitionList()->setCurrentRow(0);
+		showOnly({incidentDock(w)});
+		w.resizeDocks({incidentDock(w)}, {760}, Qt::Horizontal);
+		scrollDockToTop(incidentDock(w));
+		return switches->selectedSwitch() && switches->transitionList()->count() == 2
+			? saveCapture(windowShot(), QStringLiteral("scenarios-timetable-switches.png"), QStringLiteral("Paimpol_closure"),
+				  QStringLiteral("Scenarios on Timetable switches of closure, its switch selected with its first transition"))
+			: failCaptures(QStringLiteral("the timetable switch of closure is not shown with its two transitions"));
+	});
+	steps.push_back([&w, showOnly] {
+		showOnly({});
+		scenarioPanel(w)->listWidget()->setCurrentRow(0);
+		settle();
+		w.m_runController->runCurrent();
+		return true;
+	});
+	steps.push_back(runEnded);
+	steps.push_back([&w] {
+		w.m_runController->setDelayBaseline();
+		scenarioPanel(w)->listWidget()->setCurrentRow(1);
+		settle();
+		w.m_runController->runCurrent();
+		return true;
+	});
+	steps.push_back(runEnded);
+	steps.push_back([&w] {
+		w.m_resultViews->showDelayComparison();
+		DelayAnalysisWindow* analysis = nullptr;
+		for (QDialog* dialog : w.findChildren<QDialog*>())
+			if (auto* window = dynamic_cast<DelayAnalysisWindow*>(dialog); window && window->isVisible())
+				analysis = window;
+		if (!analysis)
+			return failCaptures(QStringLiteral("Delay analysis did not open"));
+		// The window would keep to the offscreen screen, which is 800 by 600 pixels.
+		analysis->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+		analysis->resize(kWindowSize);
+		showTab(analysis, QStringLiteral("Transition"));
+		const auto* views = analysis->findChild<QTabWidget*>(QStringLiteral("delayTransitionViews"));
+		const bool shown = views && views->isVisible() && views->tabText(views->currentIndex()) == QStringLiteral("Phases");
+		const bool saved = shown ? saveCapture(analysis->grab(), QStringLiteral("delay-analysis-transition.png"), QStringLiteral("Paimpol_closure"),
+									   QStringLiteral("Delay analysis of a run of closure against the baseline regular, on Transition, view Phases"))
+								 : failCaptures(QStringLiteral("Delay analysis has no tab Transition with the view Phases"));
+		analysis->close();
 		w.m_document->markSaved();
 		return saved;
 	});
