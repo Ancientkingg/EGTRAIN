@@ -254,6 +254,11 @@ private slots:
 	void switchTransitionEndsAtTheCallBeforeTheClosure();
 	/// A train whose route ends where another route leads on into a closed section the same way ends at its last stop.
 	void switchTransitionCountsAClosureBeyondTheRouteEnd();
+	/// A transition rule ends its train at its station or next stop in place of the default transition.
+	void switchTransitionRuleReplacesTheDefault();
+	/// A transition rule with a variant train short turns its train into it with the turnaround of the case, and a refused short
+	/// turn leaves the train ending at the station.
+	void switchTransitionRuleContinuesAsAVariantTrain();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -1476,6 +1481,68 @@ void TestDispatchMeasures::switchTransitionCountsAClosureBeyondTheRouteEnd() {
 	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
 	QCOMPARE(run.appliedMeasures.front().measure.fromStation, std::string("C"));
 	QCOMPARE(run.trains[0].runEndStop, 2);
+}
+
+// The closure of s2 would end the train at B; its rule ends it at C instead, or with next at its next stop, which for a train that has
+// not entered is its first one, so that it does not enter.
+void TestDispatchMeasures::switchTransitionRuleReplacesTheDefault() {
+	SimulationRun run;
+	prepareSwitch(run, 4, "s2", 50.0);
+	run.timetableSwitches.front().transitions = {{0, "C", -1}};
+	applyTimetableSwitches(run, 100);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	QCOMPARE(run.appliedMeasures.front().measure.fromStation, std::string("C"));
+	QVERIFY(run.appliedMeasures.front().measure.source == MeasureSource::TimetableSwitch);
+	QVERIFY(run.appliedMeasures.front().effects.front().outcome == MeasureOutcome::EndsAtStop);
+	QCOMPARE(run.trains[0].runEndStop, 2);
+
+	SimulationRun next;
+	prepareSwitch(next, 4, "s2", 50.0);
+	next.timetableSwitches.front().transitions = {{0, "", -1}};
+	applyTimetableSwitches(next, 100);
+	QCOMPARE(next.appliedMeasures.size(), std::size_t{1});
+	QVERIFY(next.appliedMeasures.front().effects.front().outcome == MeasureOutcome::NotEntered);
+	QVERIFY(next.trains[0].OutOfSimulation);
+}
+
+// Train s-1 of prepareShortTurn ends at B, where its rule lets it continue as the variant train r-1 after the turnaround of the case.
+// When r-1 has entered already, the short turn is refused and the rule still ends s-1 at B.
+void TestDispatchMeasures::switchTransitionRuleContinuesAsAVariantTrain() {
+	const auto prepare = [](SimulationRun& run) {
+		prepareShortTurn(run);
+		run.settings.defaultTurnaroundSeconds = 73;
+		RunTimetableSwitch timetableSwitch;
+		timetableSwitch.id = "switch";
+		timetableSwitch.startSeconds = 100;
+		timetableSwitch.endSeconds = 200;
+		timetableSwitch.oldPlanTrains = {0};
+		timetableSwitch.variantTrains = {1};
+		timetableSwitch.transitions = {{0, "B", 1}};
+		run.timetableSwitches = {timetableSwitch};
+	};
+	SimulationRun run;
+	prepare(run);
+	applyTimetableSwitches(run, 100);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	const AppliedMeasure& turned = run.appliedMeasures.front();
+	QVERIFY(turned.measure.type == MeasureType::ShortTurn);
+	QVERIFY(turned.measure.source == MeasureSource::TimetableSwitch);
+	QVERIFY(turned.effects.front().outcome == MeasureOutcome::ShortTurned);
+	QCOMPARE(run.trains[0].runEndStop, 1);
+	QCOMPARE(run.trains[1].runStartStop, 1);
+	QCOMPARE(run.handovers.size(), std::size_t{1});
+	QCOMPARE(run.handovers.front().minTurnaroundSeconds, 73);
+
+	SimulationRun refused;
+	prepare(refused);
+	refused.trains[1].CanEnter = true;
+	applyTimetableSwitches(refused, 100);
+	QCOMPARE(refused.appliedMeasures.size(), std::size_t{2});
+	QCOMPARE(refused.appliedMeasures[0].effects.front().refusal, std::string("scene.measure.short_turn.return_entered"));
+	QVERIFY(refused.appliedMeasures[1].measure.type == MeasureType::CancelService);
+	QVERIFY(refused.appliedMeasures[1].effects.front().outcome == MeasureOutcome::EndsAtStop);
+	QCOMPARE(refused.trains[0].runEndStop, 1);
+	QVERIFY(refused.handovers.empty());
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

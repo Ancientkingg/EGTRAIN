@@ -198,7 +198,26 @@ at that time ends its run at its last stop before the closure; its passengers
 alight there and plan again. This includes a closure just past the end of the
 route of the train, where the line runs on, since the train would stand in front
 of it. Every other train finishes its run. After the end, the regular timetable
-runs again. Run Results lists the trains that a switch cancelled or ended under
+runs again.
+
+The list **Transitions** below the fields of a switch sets the transition of
+single trains, in place of the rule above. **Add transition** adds a rule for
+the first service that the variant replaces. Choose the train with **Service**
+and **Occurrence**; it has to leave its first stop before the start. In
+**End at**, choose **Next stop**, the stop where the train is or the one it runs
+to next, or a later stop of the service. To let the train continue there as a
+train of the variant, choose a variant service that starts at that station in
+**Continue as**, and its occurrence in **Continue occurrence**. The train
+stands at the platform and leaves as the variant train once the turnaround of
+the case has passed, as with a short turn. Validation checks that the train
+runs before the switch and the variant train in it, and the run checks the
+platform and the direction when it starts. To return the rolling stock to the
+regular timetable at the end, add a
+[rolling stock connection](editing-a-case.md#rolling-stock-connections) from the
+last variant service to a regular one; without the switch it does nothing.
+**Delete transition** removes the selected rule.
+
+Run Results lists the trains that a switch cancelled or ended under
 **Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
 **Services** lists only the occurrences of the variant that the switches of the
 selected scenario run. **Compare delays** compares such a run with a baseline of

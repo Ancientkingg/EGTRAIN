@@ -190,6 +190,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.timetable.overlap",
 		"scene.timetable.passenger_leg",
 		"scene.timetable.replaces",
+		"scene.timetable.transition",
 		"scene.timetable.window",
 		"scene.topology.ambiguous",
 		"scene.topology.arcs.missing",

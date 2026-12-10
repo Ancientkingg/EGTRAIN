@@ -185,6 +185,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	cancel-from-b-level-4
 	cancel-before-entry-level-0
 	timetable-switch-level-0
+	timetable-transition-end-level-0
+	timetable-handover-level-0
+	timetable-handover-off-level-0
 	vc-breakdown-hold-level-3
 	vc-breakdown-hold-level-4
 	vc-breakdown-slow-level-3

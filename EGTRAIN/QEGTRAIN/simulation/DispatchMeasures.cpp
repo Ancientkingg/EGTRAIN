@@ -580,23 +580,51 @@ void applyDueMeasures(SimulationRun& run, int t) {
 }
 
 namespace {
-// Ends the run of the train for timetableSwitch at step t: completely for stop -1, else at its call `stop`, which is given by its index
-// so that a train that calls at a station twice ends at the call that was meant. Records it as a measure of the switch in
-// SimulationRun::appliedMeasures, with the source MeasureSource::TimetableSwitch, as applyMeasure records a cancellation.
-void endRunForSwitch(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, Train& train, int stop, int t) {
+// The measure of timetableSwitch at step t for the train: a cancellation from fromStation, recorded with the source
+// MeasureSource::TimetableSwitch and the id of the switch.
+DispatchMeasure switchMeasure(const RunTimetableSwitch& timetableSwitch, const Train& train, const std::string& fromStation, int t) {
+	DispatchMeasure measure;
+	measure.id = timetableSwitch.id;
+	measure.type = MeasureType::CancelService;
+	measure.serviceId = train.serviceId;
+	measure.occurrence = train.serviceOccurrence;
+	measure.fromStation = fromStation;
+	measure.timeSeconds = t;
+	measure.source = MeasureSource::TimetableSwitch;
+	return measure;
+}
+
+// Ends the run of the train for timetableSwitch at step t, as a cancellation from fromStation does: completely for an empty
+// fromStation, else at its call `stop`, which is given by its index so that a train that calls at a station twice ends at the call
+// that was meant, or at its next stop for stop -1, a station behind the train. Records it as a measure of the switch in
+// SimulationRun::appliedMeasures, as applyMeasure records a cancellation.
+void endRunForSwitch(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, Train& train, const std::string& fromStation, int stop,
+	int t) {
 	AppliedMeasure applied;
-	applied.measure.id = timetableSwitch.id;
-	applied.measure.type = MeasureType::CancelService;
-	applied.measure.serviceId = train.serviceId;
-	applied.measure.occurrence = train.serviceOccurrence;
-	applied.measure.fromStation = stop < 0 ? std::string() : train.Stations[static_cast<std::size_t>(stop)].stationName;
-	applied.measure.timeSeconds = t;
-	applied.measure.source = MeasureSource::TimetableSwitch;
+	applied.measure = switchMeasure(timetableSwitch, train, fromStation, t);
 	applied.step = t;
-	applied.effects.push_back(endTrainRunFrom(train, stop, stop < 0));
+	applied.effects.push_back(endTrainRunFrom(train, stop, fromStation.empty()));
 	endDwellControlHold(run, train, t);
 	logMeasureEffect(applied.measure, applied.effects.back(), t);
 	run.appliedMeasures.push_back(std::move(applied));
+}
+
+// Applies the transition rule of timetableSwitch at step t (applyTimetableSwitches): with a variant train, a short turn of the train
+// at the station into it with the turnaround of the case; without one, or when the short turn is refused, a cancellation from the
+// station, at the first call there that the train has not left.
+void applyTransition(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, const RunTimetableTransition& transition, int t) {
+	Train& train = run.trains[static_cast<std::size_t>(transition.train)];
+	if (transition.continueAs >= 0 && !train.OutOfSimulation) {
+		const Train& variant = run.trains[static_cast<std::size_t>(transition.continueAs)];
+		DispatchMeasure measure = switchMeasure(timetableSwitch, train, transition.station, t);
+		measure.type = MeasureType::ShortTurn;
+		measure.returnServiceId = variant.serviceId;
+		measure.returnOccurrence = variant.serviceOccurrence;
+		if (applyMeasure(run, measure, t).effects.front().outcome == MeasureOutcome::ShortTurned)
+			return;
+	}
+	const int stop = transition.station.empty() ? -1 : callAt(train, transition.station, advanceFirstStop(train, 0));
+	endRunForSwitch(run, timetableSwitch, train, transition.station, stop, t);
 }
 
 // The ids of the sections that a track closure of the run closes in step t. Like a signal failure, a closure still closes its sections
@@ -665,23 +693,28 @@ void applyTimetableSwitches(SimulationRun& run, int t) {
 				++index;
 				continue;
 			}
-			endRunForSwitch(run, timetableSwitch, train, -1, t);
+			endRunForSwitch(run, timetableSwitch, train, {}, -1, t);
 			index = pending.erase(index);
 		}
 		if (!started || timetableSwitch.transitionApplied)
 			continue;
 		timetableSwitch.transitionApplied = true;
+		for (const RunTimetableTransition& transition : timetableSwitch.transitions)
+			applyTransition(run, timetableSwitch, transition, t);
 		const std::unordered_set<std::string> closed = closedSectionsAt(run, t);
 		if (closed.empty())
 			continue;
 		const std::set<std::pair<std::string, bool>> closedAfter = sectionsBeforeClosure(run, closed);
+		const std::vector<RunTimetableTransition>& rules = timetableSwitch.transitions;
 		for (const int index : timetableSwitch.oldPlanTrains) {
 			Train& train = run.trains[static_cast<std::size_t>(index)];
-			if (train.OutOfSimulation || train.dormant())
+			// A transition rule replaces the default transition for its train.
+			if (train.OutOfSimulation || train.dormant()
+				|| std::any_of(rules.begin(), rules.end(), [index](const RunTimetableTransition& rule) { return rule.train == index; }))
 				continue;
 			const int stop = stopBeforeClosure(run, train, closed, closedAfter, t);
 			if (stop >= 0)
-				endRunForSwitch(run, timetableSwitch, train, stop, t);
+				endRunForSwitch(run, timetableSwitch, train, train.Stations[static_cast<std::size_t>(stop)].stationName, stop, t);
 		}
 	}
 }

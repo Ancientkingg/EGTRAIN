@@ -168,7 +168,8 @@ void TestUpdateTelemetryController::mapsDiagnosticErrors() {
 	for (const char* const code : {"scene.measure.short_turn.return_start", "scene.connection.standby", "scene.passenger.leg.standby",
 			 "scene.native.standby.start"})
 		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
-	for (const char* const code : {"scene.timetable.replaces", "scene.timetable.passenger_leg", "scene.timetable.window", "scene.timetable.overlap"})
+	for (const char* const code : {"scene.timetable.replaces", "scene.timetable.passenger_leg", "scene.timetable.window", "scene.timetable.overlap",
+			 "scene.timetable.transition"})
 		QVERIFY2(error({errorWithCode(code)}) == telemetry::Error::InvalidInput, code);
 	QVERIFY2(error({errorWithCode("scene.bundle.file.read")}) == telemetry::Error::IoFailure,
 		"a file that cannot be read is an input failure");

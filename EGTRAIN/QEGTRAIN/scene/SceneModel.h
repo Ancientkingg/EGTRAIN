@@ -681,6 +681,21 @@ struct SceneEntranceDelay {
 	double delaySeconds = 0.0; ///< Delay in seconds.
 };
 
+/// A transition rule of a timetable switch: at the start of the window the train of one occurrence of a regular service that the
+/// variant replaces, and whose first planned departure is before the start, ends its run at a station, and with continueAsServiceId
+/// continues there as an occurrence of a service of the variant whose first stop is that station. The rule replaces the default
+/// transition for that train.
+struct SceneTimetableTransition {
+	std::string serviceId; ///< The regular service of the train (service).
+	int occurrence = 1;	   ///< The occurrence of the service, counted from 1 (occurrence).
+	/// The id of the station where the train ends its run, or kEndAtNextStation for its next stop, the one where it stands included
+	/// (end_at_station).
+	std::string endAtStation;
+	/// The service of the variant whose occurrence the train continues as (continue_as.service); empty when it only ends its run.
+	std::string continueAsServiceId = {};
+	int continueAsOccurrence = 1; ///< The occurrence of continueAsServiceId, counted from 1 (continue_as.occurrence).
+};
+
 /// A switch of a scenario to a timetable variant from startSeconds up to endSeconds. The occurrences whose first planned departure
 /// (sceneServiceFirstDeparture) lies in [startSeconds, endSeconds) run the timetable of the variant: those of its services run, and
 /// those of the regular services that it replaces are cancelled before they enter. Times are seconds after the base time.
@@ -689,6 +704,8 @@ struct SceneTimetableSwitch {
 	std::string timetable;	   ///< The id of the timetable variant that the scenario switches to.
 	double startSeconds = 0.0; ///< The start of the window, S.
 	double endSeconds = 0.0;   ///< The end of the window, E, after its start.
+	/// The transition rules (transitions), at most one for each train, which the writer leaves out while there are none.
+	std::vector<SceneTimetableTransition> transitions = {};
 };
 
 /// A named set of incidents, entrance delays, dispatching measures and timetable switches.

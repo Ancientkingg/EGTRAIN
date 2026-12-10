@@ -14,12 +14,14 @@
 #include <QListWidget>
 #include <QPushButton>
 #include <QSignalBlocker>
+#include <QSpinBox>
 #include <QVBoxLayout>
 
 #include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <set>
 #include <string>
 
 namespace {
@@ -48,6 +50,53 @@ QString switchText(const SceneModel& model, const SceneTimetableSwitch& timetabl
 // True when the incident has an end; as the run reads it, an end other than 0 counts as given.
 bool hasEnd(const SceneIncident& incident) {
 	return incident.hasEndSeconds || incident.endSeconds != 0.0;
+}
+
+// The service of the scene with the id, or null.
+const SceneService* findService(const SceneModel& model, const std::string& id) {
+	const auto found =
+		std::find_if(model.services.begin(), model.services.end(), [&id](const SceneService& service) { return service.id == id; });
+	return found != model.services.end() ? &*found : nullptr;
+}
+
+// The row of the transition list, such as "F1-1 ends at B, continues as V1-1" or "F1-1 ends at its next stop".
+QString transitionText(const SceneTimetableTransition& transition) {
+	const QString train = QString("%1-%2").arg(QString::fromStdString(transition.serviceId)).arg(transition.occurrence);
+	QString text = transition.endAtStation == kEndAtNextStation
+		? QString("%1 ends at its next stop").arg(train)
+		: QString("%1 ends at %2").arg(train, QString::fromStdString(transition.endAtStation));
+	if (!transition.continueAsServiceId.empty())
+		text += QString(", continues as %1-%2").arg(QString::fromStdString(transition.continueAsServiceId)).arg(transition.continueAsOccurrence);
+	return text;
+}
+
+// Fills the occurrence field for `current` of the service, or of an unknown one for null, as "2 of 5".
+void showOccurrence(QSpinBox* edit, const SceneService* service, double duration, int current, bool enabled) {
+	const QSignalBlocker blocker(edit);
+	const int count = service ? std::max(1, sceneServiceOccurrenceCount(*service, duration)) : 1;
+	edit->setRange(std::min(1, current), std::max(count, current));
+	edit->setSuffix(QString(" of %1").arg(count));
+	edit->setValue(current);
+	edit->setEnabled(enabled);
+}
+
+// Selects the item of the combo whose data is id, after adding it as `missing` when the combo has none.
+void selectData(QComboBox* combo, const std::string& id, const QString& missing) {
+	int index = combo->findData(QString::fromStdString(id));
+	if (index < 0) {
+		combo->addItem(missing, QString::fromStdString(id));
+		index = combo->count() - 1;
+	}
+	combo->setCurrentIndex(index);
+}
+
+// A spin box for an occurrence, counted from 1, that commits when editing finishes.
+QSpinBox* occurrenceSpin(QWidget* parent, const char* name) {
+	auto* edit = new QSpinBox(parent);
+	edit->setObjectName(name);
+	edit->setRange(1, 1);
+	edit->setKeyboardTracking(false);
+	return edit;
 }
 
 } // namespace
@@ -108,6 +157,42 @@ TimetableSwitchPanel::TimetableSwitchPanel(QWidget* parent) : SceneEditorPanel(p
 	incidentLayout->addWidget(m_copyButton);
 	detailLayout->addRow("Track closure", incidentLayout);
 	layout->addLayout(detailLayout);
+
+	layout->addWidget(new QLabel("Transitions", this));
+	m_transitionList = new QListWidget(this);
+	m_transitionList->setObjectName("timetableTransitionListWidget");
+	m_transitionList->setAccessibleName("Timetable switch transitions");
+	m_transitionList->setFixedHeight(m_transitionList->fontMetrics().lineSpacing() * 3 + 2 * m_transitionList->frameWidth());
+	layout->addWidget(m_transitionList);
+	QHBoxLayout* transitionButtons = new QHBoxLayout();
+	m_transitionAddButton = new QPushButton("Add transition", this);
+	m_transitionAddButton->setObjectName("timetableTransitionAddButton");
+	m_transitionDeleteButton = new QPushButton("Delete transition", this);
+	m_transitionDeleteButton->setObjectName("timetableTransitionDeleteButton");
+	transitionButtons->addWidget(m_transitionAddButton);
+	transitionButtons->addWidget(m_transitionDeleteButton);
+	layout->addLayout(transitionButtons);
+	QFormLayout* transitionLayout = new QFormLayout();
+	m_transitionServiceCombo = new ChoiceComboBox(this);
+	m_transitionServiceCombo->setObjectName("timetableTransitionServiceCombo");
+	m_transitionServiceCombo->setToolTip("A regular service that the variant replaces. Its occurrence must leave before the start of the "
+										 "switch, and the rule takes the place of the default transition for that train");
+	transitionLayout->addRow("Service", m_transitionServiceCombo);
+	m_transitionOccurrenceEdit = occurrenceSpin(this, "timetableTransitionOccurrenceSpin");
+	transitionLayout->addRow("Occurrence", m_transitionOccurrenceEdit);
+	m_transitionEndCombo = new ChoiceComboBox(this);
+	m_transitionEndCombo->setObjectName("timetableTransitionEndCombo");
+	m_transitionEndCombo->setToolTip("Where the train ends its run at the start of the switch: its next stop, the one where it stands "
+									 "included, or a later stop of its service");
+	transitionLayout->addRow("End at", m_transitionEndCombo);
+	m_continueServiceCombo = new ChoiceComboBox(this);
+	m_continueServiceCombo->setObjectName("timetableTransitionContinueCombo");
+	m_continueServiceCombo->setToolTip("A service of the variant whose first stop is the station where the train ends: the train continues "
+									   "as its train there after the turnaround of the case. (none): the train only ends its run");
+	transitionLayout->addRow("Continue as", m_continueServiceCombo);
+	m_continueOccurrenceEdit = occurrenceSpin(this, "timetableTransitionContinueOccurrenceSpin");
+	transitionLayout->addRow("Continue occurrence", m_continueOccurrenceEdit);
+	layout->addLayout(transitionLayout);
 	layout->addStretch();
 
 	connect(m_listWidget, &QListWidget::currentRowChanged, this, [this](int) { updateDetail(); });
@@ -118,6 +203,16 @@ TimetableSwitchPanel::TimetableSwitchPanel(QWidget* parent) : SceneEditorPanel(p
 	connect(m_startEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitStart);
 	connect(m_endEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitEnd);
 	connect(m_copyButton, &QPushButton::clicked, this, &TimetableSwitchPanel::copyIncidentTimes);
+	connect(m_transitionList, &QListWidget::currentRowChanged, this, [this](int) { updateTransitionDetail(); });
+	connect(m_transitionAddButton, &QPushButton::clicked, this, &TimetableSwitchPanel::addTransition);
+	connect(m_transitionDeleteButton, &QPushButton::clicked, this, &TimetableSwitchPanel::deleteTransition);
+	connect(m_transitionServiceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		&TimetableSwitchPanel::commitTransitionService);
+	connect(m_transitionOccurrenceEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitTransitionOccurrence);
+	connect(m_transitionEndCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, &TimetableSwitchPanel::commitTransitionEnd);
+	connect(m_continueServiceCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this,
+		&TimetableSwitchPanel::commitContinueService);
+	connect(m_continueOccurrenceEdit, &QAbstractSpinBox::editingFinished, this, &TimetableSwitchPanel::commitContinueOccurrence);
 	TimetableSwitchPanel::refresh();
 }
 
@@ -148,6 +243,14 @@ const SceneTimetableSwitch* TimetableSwitchPanel::shownSwitch() const {
 
 const SceneTimetableSwitch* TimetableSwitchPanel::selectedSwitch() const {
 	return canEdit() ? shownSwitch() : nullptr;
+}
+
+const SceneTimetableTransition* TimetableSwitchPanel::selectedTransition() const {
+	const SceneTimetableSwitch* timetableSwitch = selectedSwitch();
+	const int row = m_transitionList->currentRow();
+	return timetableSwitch && row >= 0 && row < static_cast<int>(timetableSwitch->transitions.size())
+		? &timetableSwitch->transitions[static_cast<std::size_t>(row)]
+		: nullptr;
 }
 
 double TimetableSwitchPanel::runEndSeconds() const {
@@ -254,6 +357,88 @@ void TimetableSwitchPanel::updateDetail() {
 	DialogLayout::setHelp(m_emptyStateLabel, emptyState);
 	m_duplicateButton->setEnabled(enabled);
 	m_deleteButton->setEnabled(enabled);
+	refreshTransitions();
+}
+
+void TimetableSwitchPanel::refreshTransitions() {
+	const SceneTimetableSwitch* timetableSwitch = shownSwitch();
+	{
+		const int previousRow = m_transitionList->currentRow();
+		const QSignalBlocker blocker(m_transitionList);
+		m_transitionList->clear();
+		if (timetableSwitch)
+			for (const SceneTimetableTransition& transition : timetableSwitch->transitions)
+				m_transitionList->addItem(transitionText(transition));
+		restoreListSelection(m_transitionList, QString(), previousRow);
+		m_transitionList->setEnabled(canEdit() && timetableSwitch != nullptr);
+	}
+	m_transitionAddButton->setEnabled(canEdit() && timetableSwitch != nullptr);
+	updateTransitionDetail();
+}
+
+void TimetableSwitchPanel::updateTransitionDetail() {
+	const SceneTimetableSwitch* timetableSwitch = shownSwitch();
+	const int row = m_transitionList->currentRow();
+	const SceneTimetableTransition* transition = timetableSwitch && row >= 0 && row < static_cast<int>(timetableSwitch->transitions.size())
+		? &timetableSwitch->transitions[static_cast<std::size_t>(row)]
+		: nullptr;
+	const bool enabled = canEdit() && transition != nullptr;
+	const SceneModel noScene;
+	const SceneModel& model = m_document ? m_document->model() : noScene;
+	const SceneService* service = transition ? findService(model, transition->serviceId) : nullptr;
+	// A rule exists only in a document, which counts the occurrences.
+	const double duration = transition ? occurrenceDuration() : 0.0;
+	{
+		const QSignalBlocker blocker(m_transitionServiceCombo);
+		m_transitionServiceCombo->clear();
+		if (timetableSwitch)
+			for (const SceneService& candidate : model.services)
+				if (sceneSwitchReplacesService(model, *timetableSwitch, candidate))
+					m_transitionServiceCombo->addItem(generatedServiceLabel(candidate, 1), QString::fromStdString(candidate.id));
+		if (transition) {
+			const QString id = QString::fromStdString(transition->serviceId);
+			selectData(m_transitionServiceCombo, transition->serviceId,
+				id.isEmpty() ? QStringLiteral("(none)") : service ? id + " (not replaced)"
+																  : id + " (missing)");
+		}
+		m_transitionServiceCombo->setEnabled(enabled);
+	}
+	showOccurrence(m_transitionOccurrenceEdit, service, duration, transition ? transition->occurrence : 1, enabled);
+	const bool next = transition && transition->endAtStation == kEndAtNextStation;
+	{
+		const QSignalBlocker blocker(m_transitionEndCombo);
+		m_transitionEndCombo->clear();
+		m_transitionEndCombo->addItem(QStringLiteral("Next stop"), QString::fromLatin1(kEndAtNextStation));
+		std::set<std::string> listed;
+		if (service)
+			for (std::size_t stop = 1; stop < service->stops.size(); ++stop)
+				if (listed.insert(service->stops[stop].stationId).second)
+					m_transitionEndCombo->addItem(QString::fromStdString(service->stops[stop].stationId),
+						QString::fromStdString(service->stops[stop].stationId));
+		if (transition)
+			selectData(m_transitionEndCombo, transition->endAtStation,
+				QString("%1 (not a later stop)").arg(QString::fromStdString(transition->endAtStation)));
+		m_transitionEndCombo->setEnabled(enabled);
+	}
+	const SceneService* continued = transition ? findService(model, transition->continueAsServiceId) : nullptr;
+	const bool continues = transition && !transition->continueAsServiceId.empty();
+	{
+		const QSignalBlocker blocker(m_continueServiceCombo);
+		m_continueServiceCombo->clear();
+		m_continueServiceCombo->addItem(QStringLiteral("(none)"), QString());
+		if (timetableSwitch)
+			for (const SceneService& candidate : model.services)
+				if (sceneServiceIsVariant(candidate) && candidate.timetable == timetableSwitch->timetable)
+					m_continueServiceCombo->addItem(generatedServiceLabel(candidate, 1), QString::fromStdString(candidate.id));
+		if (transition)
+			selectData(m_continueServiceCombo, transition->continueAsServiceId,
+				QString("%1 (missing)").arg(QString::fromStdString(transition->continueAsServiceId)));
+		// A train that continues as another one ends at a named station, where that train starts.
+		m_continueServiceCombo->setEnabled(enabled && (!next || continues));
+	}
+	showOccurrence(m_continueOccurrenceEdit, continued, duration, transition ? transition->continueAsOccurrence : 1,
+		enabled && continues);
+	m_transitionDeleteButton->setEnabled(enabled);
 }
 
 void TimetableSwitchPanel::addSwitch() {
@@ -347,9 +532,120 @@ void TimetableSwitchPanel::copyIncidentTimes() {
 		showEdited(m_listWidget->currentRow());
 }
 
+void TimetableSwitchPanel::editTransition(const QString& label, const std::function<void(SceneTimetableTransition&)>& mutate) {
+	const int row = m_transitionList->currentRow();
+	const auto index = static_cast<std::size_t>(row);
+	if (editSelected(label, [index, &mutate](SceneTimetableSwitch& edited) { mutate(edited.transitions[index]); }))
+		showEditedTransition(row);
+}
+
+void TimetableSwitchPanel::showEditedTransition(int row) {
+	showEdited(m_listWidget->currentRow());
+	m_transitionList->setCurrentRow(row);
+}
+
+void TimetableSwitchPanel::addTransition() {
+	const SceneTimetableSwitch* timetableSwitch = selectedSwitch();
+	if (!timetableSwitch)
+		return;
+	const SceneModel& model = m_document->model();
+	SceneTimetableTransition transition;
+	transition.endAtStation = kEndAtNextStation;
+	const auto replaced = std::find_if(model.services.begin(), model.services.end(),
+		[&model, timetableSwitch](const SceneService& service) { return sceneSwitchReplacesService(model, *timetableSwitch, service); });
+	if (replaced != model.services.end())
+		transition.serviceId = replaced->id;
+	const int row = static_cast<int>(timetableSwitch->transitions.size());
+	if (editSelected("Add timetable switch transition",
+			[&transition](SceneTimetableSwitch& edited) { edited.transitions.push_back(transition); }))
+		showEditedTransition(row);
+}
+
+void TimetableSwitchPanel::deleteTransition() {
+	const SceneTimetableTransition* transition = selectedTransition();
+	if (!transition)
+		return;
+	const int row = m_transitionList->currentRow();
+	const QString description = transitionText(*transition);
+	if (!editSelected("Delete timetable switch transition", [row](SceneTimetableSwitch& edited) {
+			edited.transitions.erase(edited.transitions.begin() + row);
+		}))
+		return;
+	showEdited(m_listWidget->currentRow());
+	reportDeleted(QString("transition '%1'").arg(description));
+}
+
+void TimetableSwitchPanel::commitTransitionService(int index) {
+	const SceneTimetableTransition* transition = selectedTransition();
+	if (index < 0 || !transition)
+		return;
+	const std::string id = m_transitionServiceCombo->itemData(index).toString().toStdString();
+	if (id == transition->serviceId)
+		return;
+	editTransition("Change transition service", [&id](SceneTimetableTransition& edited) {
+		edited.serviceId = id;
+		edited.occurrence = 1;
+		edited.endAtStation = kEndAtNextStation;
+		edited.continueAsServiceId.clear();
+		edited.continueAsOccurrence = 1;
+	});
+}
+
+void TimetableSwitchPanel::commitTransitionOccurrence() {
+	const SceneTimetableTransition* transition = selectedTransition();
+	const int occurrence = m_transitionOccurrenceEdit->value();
+	if (transition && transition->occurrence != occurrence)
+		editTransition("Change transition occurrence", [occurrence](SceneTimetableTransition& edited) { edited.occurrence = occurrence; });
+}
+
+void TimetableSwitchPanel::commitTransitionEnd(int index) {
+	const SceneTimetableTransition* transition = selectedTransition();
+	if (index < 0 || !transition)
+		return;
+	const std::string id = m_transitionEndCombo->itemData(index).toString().toStdString();
+	if (id == transition->endAtStation)
+		return;
+	editTransition("Change transition end", [&id](SceneTimetableTransition& edited) {
+		edited.endAtStation = id;
+		if (id == kEndAtNextStation) {
+			edited.continueAsServiceId.clear();
+			edited.continueAsOccurrence = 1;
+		}
+	});
+}
+
+void TimetableSwitchPanel::commitContinueService(int index) {
+	const SceneTimetableTransition* transition = selectedTransition();
+	if (index < 0 || !transition)
+		return;
+	const std::string id = m_continueServiceCombo->itemData(index).toString().toStdString();
+	if (id == transition->continueAsServiceId)
+		return;
+	editTransition("Change transition continuation", [&id](SceneTimetableTransition& edited) {
+		edited.continueAsServiceId = id;
+		edited.continueAsOccurrence = 1;
+	});
+}
+
+void TimetableSwitchPanel::commitContinueOccurrence() {
+	const SceneTimetableTransition* transition = selectedTransition();
+	const int occurrence = m_continueOccurrenceEdit->value();
+	if (transition && !transition->continueAsServiceId.empty() && transition->continueAsOccurrence != occurrence)
+		editTransition("Change transition continuation occurrence",
+			[occurrence](SceneTimetableTransition& edited) { edited.continueAsOccurrence = occurrence; });
+}
+
 void TimetableSwitchPanel::commitPendingEditors() {
 	if (!canEdit())
 		return;
+	if (hasEditorFocus(m_transitionOccurrenceEdit)) {
+		m_transitionOccurrenceEdit->interpretText();
+		commitTransitionOccurrence();
+	}
+	if (hasEditorFocus(m_continueOccurrenceEdit)) {
+		m_continueOccurrenceEdit->interpretText();
+		commitContinueOccurrence();
+	}
 	if (hasEditorFocus(m_startEdit)) {
 		m_startEdit->interpretText();
 		commitStart();

@@ -85,7 +85,10 @@ struct SceneBytes {
 	}
 	static std::size_t heap(const SceneEntranceDelay& value) { return texts(value.serviceId, value.stationId); }
 	static std::size_t heap(const SceneMeasure& value) { return texts(value.id, value.serviceId, value.fromStationId); }
-	static std::size_t heap(const SceneTimetableSwitch& value) { return texts(value.id, value.timetable); }
+	static std::size_t heap(const SceneTimetableTransition& value) {
+		return texts(value.serviceId, value.endAtStation, value.continueAsServiceId);
+	}
+	static std::size_t heap(const SceneTimetableSwitch& value) { return texts(value.id, value.timetable) + block(value.transitions); }
 	static std::size_t heap(const SceneScenario& value) {
 		return texts(value.id, value.name, value.description) + block(value.incidents) + block(value.entranceDelays) + block(value.measures)
 			+ block(value.timetableSwitches);

@@ -544,6 +544,21 @@ void TestSceneReferences::renamesAndListsTimetableVariants() {
 	QCOMPARE(scene.scenarios[1].timetableSwitches[0].timetable, std::string("spare-x"));
 	// A switch id is free across all scenarios.
 	QCOMPARE(sceneUniqueTimetableSwitchId(scene, "switch"), std::string("switch_2"));
+
+	// The transition rules of a switch use their services and their station; a rename reaches them, and next stays next.
+	SceneTimetableSwitch& timetableSwitch = scene.scenarios[1].timetableSwitches[0];
+	timetableSwitch.transitions = {{"service-x", 1, "station-2", "service-2", 1}, {"service-x", 2, "next", "", 1}};
+	const std::string used = "timetable switch 'switch' in scenario 'scenario-2'";
+	for (const Names& uses : {consumers(scene, "service", "service-2"), consumers(scene, "stations", "station-2")})
+		QVERIFY(std::find(uses.begin(), uses.end(), used) != uses.end());
+	sceneRewriteServiceReferences(scene, "service-x", "service-y");
+	sceneRewriteServiceReferences(scene, "service-2", "service-z");
+	sceneRewriteStationReferences(scene, "station-2", "station-y");
+	QCOMPARE(timetableSwitch.transitions[0].serviceId, std::string("service-y"));
+	QCOMPARE(timetableSwitch.transitions[0].continueAsServiceId, std::string("service-z"));
+	QCOMPARE(timetableSwitch.transitions[0].endAtStation, std::string("station-y"));
+	sceneRewriteStationReferences(scene, "next", "station-1");
+	QCOMPARE(timetableSwitch.transitions[1].endAtStation, std::string("next"));
 }
 
 void TestSceneReferences::renamesScenario() {

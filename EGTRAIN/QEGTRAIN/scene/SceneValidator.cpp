@@ -1282,6 +1282,82 @@ void validateShortTurn(const SceneMeasure& measure, const std::string& path, con
 			file, "measure", measure.id, path + ".return_service", returning->composition, "Choose a return service with the same composition");
 }
 
+// The transition rules of timetableSwitch, which is at path. Each names a train that is on the network or due at the start of the
+// switch, an occurrence of a regular service that the variant replaces whose first planned departure is before the start, and no
+// train twice. It ends at a stop of the service after its first, or at next. With continue_as it continues as an occurrence that the
+// switch builds of a service of the variant whose first stop is that station, and no other transition continues as it.
+void validateTimetableTransitions(const SceneModel& scene, const SceneTimetableSwitch& timetableSwitch, const std::string& path,
+	const std::unordered_map<std::string, const SceneService*>& services, const std::unordered_map<std::string, int>& occurrenceCounts,
+	const std::unordered_set<std::string>& stationIds, DiagnosticBuilder& diagnostics) {
+	const std::string file = "scenarios.json";
+	const std::string& id = timetableSwitch.id;
+	std::set<std::pair<std::string, int>> trains;
+	std::set<std::pair<std::string, int>> continued;
+	for (std::size_t index = 0; index < timetableSwitch.transitions.size(); ++index) {
+		const SceneTimetableTransition& transition = timetableSwitch.transitions[index];
+		const std::string itemPath = path + ".transitions[" + std::to_string(index) + "]";
+		const std::string entry = "Transition of timetable switch " + id;
+		const auto reject = [&](const std::string& message, const std::string& field, const std::string& related, const std::string& fix) {
+			diagnostics.error("scene.timetable.transition", message, file, "timetable_switch", id, itemPath + field, related, fix);
+		};
+		const auto found = services.find(transition.serviceId);
+		const SceneService* service = found == services.end() ? nullptr : found->second;
+		const std::string train = transition.serviceId + "-" + std::to_string(transition.occurrence);
+		if (service == nullptr)
+			diagnostics.unresolved(transition.serviceId, entry, "service", "Transition refers to unknown service", file, "timetable_switch",
+				id, itemPath + ".service");
+		else if (!sceneSwitchReplacesService(scene, timetableSwitch, *service))
+			reject("Service " + service->id + " is not a regular service that timetable variant " + timetableSwitch.timetable + " replaces",
+				".service", service->id, "Choose a service that the variant replaces");
+		else if (transition.occurrence <= 0 || transition.occurrence > occurrenceCounts.at(service->id))
+			reject("Transition refers to an occurrence that the service does not have", ".occurrence", train, "Choose an occurrence of the service");
+		else if (!(sceneServiceFirstDeparture(*service, transition.occurrence) < timetableSwitch.startSeconds))
+			reject("Train " + train + " does not leave before the switch starts, so the switch suspends it", ".occurrence", train,
+				"Choose a train that leaves before the start of the switch");
+		else if (!trains.emplace(service->id, transition.occurrence).second)
+			reject("Train " + train + " has more than one transition", "", train, "Remove the other transition of the train");
+		const bool next = transition.endAtStation == kEndAtNextStation;
+		if (!next && !hasId(stationIds, transition.endAtStation))
+			diagnostics.unresolved(transition.endAtStation, entry, "station", "Transition refers to unknown station", file, "timetable_switch",
+				id, itemPath + ".end_at_station", "Choose a station or next");
+		else if (!next && service != nullptr
+			&& (service->stops.empty()
+				|| std::none_of(service->stops.begin() + 1, service->stops.end(),
+					[&transition](const SceneStop& stop) { return stop.stationId == transition.endAtStation; })))
+			reject("Station " + transition.endAtStation + " is not a stop of service " + service->id + " after its first", ".end_at_station",
+				transition.endAtStation, "Choose a later stop of the service, or next");
+		if (transition.continueAsServiceId.empty())
+			continue;
+		const auto foundVariant = services.find(transition.continueAsServiceId);
+		const SceneService* variant = foundVariant == services.end() ? nullptr : foundVariant->second;
+		const std::string variantTrain = transition.continueAsServiceId + "-" + std::to_string(transition.continueAsOccurrence);
+		if (variant == nullptr) {
+			diagnostics.unresolved(transition.continueAsServiceId, entry, "service", "Transition continues as unknown service", file,
+				"timetable_switch", id, itemPath + ".continue_as.service");
+			continue;
+		}
+		if (variant->timetable != timetableSwitch.timetable)
+			reject("Service " + variant->id + " is not a service of timetable variant " + timetableSwitch.timetable, ".continue_as.service",
+				variant->id, "Choose a service of the variant");
+		else if (next)
+			reject("A train that continues as another one needs the station where it ends, not next", ".end_at_station", train,
+				"Choose the first stop of the service that it continues as");
+		else if (variant->stops.empty() || variant->stops.front().stationId != transition.endAtStation)
+			reject("Service " + variant->id + " does not start at " + transition.endAtStation, ".continue_as.service", variant->id,
+				"Choose a service whose first stop is the station where the train ends");
+		if (transition.continueAsOccurrence <= 0 || transition.continueAsOccurrence > occurrenceCounts.at(variant->id))
+			reject("Transition continues as an occurrence that the service does not have", ".continue_as.occurrence", variantTrain,
+				"Choose an occurrence of the service");
+		else if (const double departure = sceneServiceFirstDeparture(*variant, transition.continueAsOccurrence);
+			!(departure >= timetableSwitch.startSeconds && departure < timetableSwitch.endSeconds))
+			reject("The switch does not run train " + variantTrain + ": its first planned departure is not in the window",
+				".continue_as.occurrence", variantTrain, "Choose an occurrence that leaves from the start to the end of the switch");
+		else if (!continued.emplace(variant->id, transition.continueAsOccurrence).second)
+			reject("Another train already continues as train " + variantTrain, ".continue_as.occurrence", variantTrain,
+				"Choose another occurrence");
+	}
+}
+
 std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable,
 	const SceneRunSelection& selectedOccurrences = {},
 	std::optional<double> effectiveDurationOverride = std::nullopt) {
@@ -2685,6 +2761,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				diagnostics.unresolved(timetableSwitch.timetable, "Timetable switch " + timetableSwitch.id, "timetable variant",
 					"Timetable switch refers to unknown timetable variant", "scenarios.json", "timetable_switch", timetableSwitch.id,
 					path + ".timetable", "Choose a timetable variant of the case");
+			validateTimetableTransitions(scene, timetableSwitch, path, services, serviceOccurrences, stationIds, diagnostics);
 			if (!std::isfinite(timetableSwitch.startSeconds) || !std::isfinite(timetableSwitch.endSeconds)
 				|| timetableSwitch.startSeconds < 0.0)
 				diagnostics.error("scene.timetable.window", "Timetable switch times must be 0 or more", "scenarios.json", "timetable_switch",

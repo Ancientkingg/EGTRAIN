@@ -337,6 +337,9 @@ struct CaseSpec {
 	bool delayLines = false;
 	/// Adds the timetable variant, the services, the track closure and the timetable switch of addTimetableSwitch.
 	bool timetableSwitch = false;
+	/// Adds the services and the transition rules of addTimetableTransition: "end", "handover", "handover-off" or "handover-plain" (the
+	/// run that "handover-off" is compared with); empty for none.
+	std::string timetableTransition = "";
 	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
 	std::string turnaround = "";
 	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
@@ -668,6 +671,24 @@ std::vector<CaseSpec> buildCaseTable() {
 		CaseSpec timetableSwitch{"timetable-switch-level-0", "baseline", {"F1", "F2", "S1", "F3", "F4", "V0", "V1", "V2"}, 0, ""};
 		timetableSwitch.timetableSwitch = true;
 		cases.push_back(timetableSwitch);
+	}
+	// The switch of timetable-switch with the transition rule by which F5, which has left A before the switch, ends its run at P, before
+	// B, where the default transition would end it in front of the closure (addTimetableTransition).
+	{
+		CaseSpec transitionEnd{"timetable-transition-end-level-0", "baseline", {"F5"}, 0, ""};
+		transitionEnd.timetableSwitch = true;
+		transitionEnd.timetableTransition = "end";
+		cases.push_back(transitionEnd);
+	}
+	// At the start of the switch switch-short, F1 stands at B, where its transition rule ends its run and lets it continue as the variant
+	// train VB after the turnaround of the case, later than VB is planned to leave. Later the variant train VA continues as the regular
+	// train TB through a rolling stock connection (addTimetableTransition). Without the switch, VA and VB do not run and the connection
+	// is dropped, so the run equals that of F1 and TB alone.
+	for (const char* const variant : {"handover", "handover-off"}) {
+		CaseSpec handover{std::string("timetable-") + variant + "-level-0", "baseline", {"F1", "TB", "VA", "VB"}, 0, ""};
+		handover.timetableTransition = variant;
+		handover.delayLines = true;
+		cases.push_back(handover);
 	}
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
 	// and is held, F1 breaks down and runs at no more than 40 km/h, or a signal failure stops both trains in front of 5-B0. Level 3
@@ -2393,6 +2414,69 @@ void addTimetableSwitch(SceneModel& scene) {
 	scene.scenarios[0].timetableSwitches.push_back({"switch-closure", "closure", 400.0, 1000.0});
 }
 
+/// The transition rules of a timetable switch, on the line, with variant that of CaseSpec::timetableTransition:
+/// - "end" (after addTimetableSwitch): F5, a copy of F1 200 s later that also calls at P (addStationP), leaves A at 320 s, before the
+///   switch switch-closure, and its transition rule ends its run at P instead of at B.
+/// - "handover": the timetable variant "short", which replaces F1 and TB, and the switch switch-short to it from 400 s to 1300 s. TB is
+///   a regular service from B, where it is planned to leave at 1800 s, to A on routeBA, which runs from 10 km over B to A. Of the
+///   variant, VB runs from B, where it is planned to leave at 700 s, to A on routeBA, and VA from A, which it leaves at 1100 s, to B on
+///   routeAB. The transition rule of F1, which stands at B from about 331 s, ends its run there at 400 s and lets it continue as VB,
+///   which may leave after the default turnaround of 420 s, at about 751 s. The rolling stock connection back-b lets the train of VA
+///   continue as TB at B. The run lasts 2400 s.
+/// - "handover-off": "handover" without the switch, so that VA and VB do not run and back-b is dropped.
+/// - "handover-plain": TB alone, the run that "handover-off" is compared with.
+void addTimetableTransition(SceneModel& scene, const std::string& variant) {
+	const auto stop = [](const std::string& station, double arrival, double departure, double dwell) {
+		SceneStop call;
+		call.stationId = station;
+		call.platformId = station + ".platform.1";
+		call.hasPlannedArrival = arrival >= 0.0;
+		call.plannedArrivalSeconds = std::max(arrival, 0.0);
+		call.hasPlannedDeparture = departure >= 0.0;
+		call.plannedDepartureSeconds = std::max(departure, 0.0);
+		call.dwellSeconds = dwell;
+		return call;
+	};
+	const auto service = [&scene](const std::string& id, const std::string& route, const std::string& timetable, std::vector<SceneStop> stops) {
+		SceneService added;
+		added.id = added.operatingCode = id;
+		added.composition = "SLT_Sprinter";
+		added.route = route;
+		added.timetable = timetable;
+		added.stops = std::move(stops);
+		scene.services.push_back(std::move(added));
+		return &scene.services.back();
+	};
+	if (variant == "end") {
+		addStationP(scene);
+		SceneService* f5 = service("F5", "route0", "", {stop("A", -1.0, 320.0, 0.0), stop("P", 480.0, 510.0, 30.0), stop("B", 800.0, 860.0, 60.0), stop("C", 1300.0, -1.0, 0.0)});
+		f5->hasEntryTime = true;
+		f5->entryTimeSeconds = 260.0;
+		SceneTimetableSwitch& timetableSwitch = scene.scenarios[0].timetableSwitches.back();
+		timetableSwitch.transitions.push_back({"F5", 1, "P", "", 1});
+		return;
+	}
+	scene.settings.durationSeconds = 2400.0;
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	service("TB", back.id, "", {stop("B", -1.0, 1800.0, 30.0), stop("A", 2100.0, -1.0, 0.0)});
+	if (variant == "handover-plain")
+		return;
+	scene.timetables.push_back({"short", "Short", {"F1", "TB"}});
+	service("VB", back.id, "short", {stop("B", -1.0, 700.0, 30.0), stop("A", 1000.0, -1.0, 0.0)});
+	SceneService* va = service("VA", "routeAB", "short", {stop("A", -1.0, 1100.0, 0.0), stop("B", 1380.0, -1.0, 30.0)});
+	va->hasEntryTime = true;
+	va->entryTimeSeconds = 1040.0;
+	scene.rollingStockConnections.push_back({"back-b", "VA", "TB", "B"});
+	if (variant == "handover") {
+		SceneTimetableSwitch timetableSwitch{"switch-short", "short", 400.0, 1300.0};
+		timetableSwitch.transitions.push_back({"F1", 1, "B", "VB", 1});
+		scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
+	}
+}
+
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
 	// The hold sets run the trains and the passenger of live-missed with transfer connection q1-q3.
@@ -2988,6 +3072,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addShortTurn(loaded.scene, spec.shortTurn);
 	if (spec.timetableSwitch)
 		addTimetableSwitch(loaded.scene);
+	if (!spec.timetableTransition.empty())
+		addTimetableTransition(loaded.scene, spec.timetableTransition);
 	if (!spec.standbyShortTurn.empty())
 		addStandbyShortTurn(loaded.scene, spec.standbyShortTurn);
 	if (!spec.splitJoin.empty())
@@ -4098,6 +4184,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			continue;
 		outcome.hasIncidents = !scenario.incidents.empty();
 		outcome.hasEntranceDelays = !scenario.entranceDelays.empty();
+	}
+	// Without the switch, the variant services and the connection from VA leave the run of F1 and TB as it is without them.
+	if (checkInvariants && spec.timetableTransition == "handover-off") {
+		CaseSpec plainSpec = spec;
+		plainSpec.timetableTransition = "handover-plain";
+		plainSpec.services = {"F1", "TB"};
+		const RunOutcome plain = runCase(sceneDir, plainSpec, true);
+		if (!plain.error.empty() || !plain.invariantFailures.empty())
+			outcome.error = "the run without the variant failed: " + plain.error + "\n";
+		else if (outcome.observation.size() != plain.observation.size())
+			outcome.error = "the variant without a switch changed the number of lines\n";
+		else
+			for (std::size_t line = 0; line < plain.observation.size(); ++line)
+				if (renderLine(plain.observation[line]) != renderLine(outcome.observation[line])) {
+					outcome.error = "the variant without a switch changed: " + renderLine(outcome.observation[line]) + "\n";
+					break;
+				}
 	}
 	// A short turn that is refused leaves the run as it is without the measure, except for the line of the measure itself.
 	if (checkInvariants && spec.standbyShortTurn == "unused") {

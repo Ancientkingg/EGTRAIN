@@ -13,11 +13,14 @@ class QDoubleSpinBox;
 class QLabel;
 class QListWidget;
 class QPushButton;
+class QSpinBox;
 
 /// The timetable switches of the selected scenario: a list to pick one, and the fields of the selected switch. A switch runs a
 /// timetable variant instead of the regular services that it replaces for the occurrences whose first planned departure lies from
 /// its start up to its end, in seconds of the run. A button copies the times of a track closure of the scenario into the switch.
-/// The scenario whose switches are shown is the one that the run selection names.
+/// Below, a second list holds the transition rules of the selected switch, with the fields of the selected rule: the train of a
+/// replaced service, the station where it ends its run and the variant train that it may continue as there. The scenario whose
+/// switches are shown is the one that the run selection names.
 class TimetableSwitchPanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -48,8 +51,27 @@ public:
 	/// without an end lasts to the end of the run, which becomes the end of the switch.
 	void copyIncidentTimes();
 
+	/// Appends a transition rule to the selected switch for occurrence 1 of the first regular service that its variant replaces,
+	/// ending at the next stop, and selects it.
+	void addTransition();
+	/// Deletes the selected transition rule of the selected switch.
+	void deleteTransition();
+	/// Takes the service at `index` of the service combo of the rule. A new service resets the occurrence to 1 and the end to the
+	/// next stop, without a train to continue as.
+	void commitTransitionService(int index);
+	/// Takes the occurrence of the rule from its field.
+	void commitTransitionOccurrence();
+	/// Takes the station at `index` of the end combo of the rule. The next stop clears the train that the rule continues as.
+	void commitTransitionEnd(int index);
+	/// Takes the variant service at `index` of the continue-as combo of the rule, with occurrence 1; (none) only ends the run.
+	void commitContinueService(int index);
+	/// Takes the occurrence that the rule continues as from its field.
+	void commitContinueOccurrence();
+
 	/// The selected switch, or null when none is selected or the scene cannot be edited.
 	const SceneTimetableSwitch* selectedSwitch() const;
+	/// The selected transition rule of the selected switch, or null.
+	const SceneTimetableTransition* selectedTransition() const;
 
 	/// The switches of the selected scenario, one row each.
 	QListWidget* listWidget() const { return m_listWidget; }
@@ -71,6 +93,22 @@ public:
 	QPushButton* duplicateButton() const { return m_duplicateButton; }
 	/// The button of deleteSwitch().
 	QPushButton* deleteButton() const { return m_deleteButton; }
+	/// The transition rules of the selected switch, one row each.
+	QListWidget* transitionList() const { return m_transitionList; }
+	/// The button of addTransition().
+	QPushButton* transitionAddButton() const { return m_transitionAddButton; }
+	/// The button of deleteTransition().
+	QPushButton* transitionDeleteButton() const { return m_transitionDeleteButton; }
+	/// The regular services that the variant of the switch replaces, each with its id as the data.
+	QComboBox* transitionServiceCombo() const { return m_transitionServiceCombo; }
+	/// The occurrence of the service whose train the rule ends.
+	QSpinBox* transitionOccurrenceEdit() const { return m_transitionOccurrenceEdit; }
+	/// Next stop, with kEndAtNextStation as the data, and the stops of the service after its first, each with its station id.
+	QComboBox* transitionEndCombo() const { return m_transitionEndCombo; }
+	/// (none), with an empty id as the data, and the services of the variant of the switch, each with its id.
+	QComboBox* continueServiceCombo() const { return m_continueServiceCombo; }
+	/// The occurrence of the variant service that the train continues as.
+	QSpinBox* continueOccurrenceEdit() const { return m_continueOccurrenceEdit; }
 
 protected:
 	/// Refreshes when the case settings or the services, which hold the timetable variants, change, and lists the incidents again
@@ -93,17 +131,33 @@ private:
 	bool editSelected(const QString& label, const std::function<void(SceneTimetableSwitch&)>& mutate);
 	// Refreshes, says that the panel changed and selects `row`.
 	void showEdited(int row);
+	// Lists the transition rules of the shown switch again, keeping the selected row where it still exists.
+	void refreshTransitions();
+	// Shows the fields of the selected transition rule again.
+	void updateTransitionDetail();
+	// As editSelected(), for the selected transition rule of the selected switch, which there must be; then shows it again.
+	void editTransition(const QString& label, const std::function<void(SceneTimetableTransition&)>& mutate);
+	// As showEdited() for the selected switch, and then selects transition rule `row`.
+	void showEditedTransition(int row);
 
-	QListWidget* m_listWidget = nullptr;	  ///< See listWidget.
-	QPushButton* m_addButton = nullptr;		  ///< See addButton.
-	QPushButton* m_duplicateButton = nullptr; ///< See duplicateButton.
-	QPushButton* m_deleteButton = nullptr;	  ///< See deleteButton.
-	QComboBox* m_timetableCombo = nullptr;	  ///< See timetableCombo.
-	QDoubleSpinBox* m_startEdit = nullptr;	  ///< See startEdit.
-	QDoubleSpinBox* m_endEdit = nullptr;	  ///< See endEdit.
-	QComboBox* m_incidentCombo = nullptr;	  ///< See incidentCombo.
-	QPushButton* m_copyButton = nullptr;	  ///< See copyButton.
-	QLabel* m_emptyStateLabel = nullptr;	  ///< See emptyStateLabel.
+	QListWidget* m_listWidget = nullptr;			 ///< See listWidget.
+	QPushButton* m_addButton = nullptr;				 ///< See addButton.
+	QPushButton* m_duplicateButton = nullptr;		 ///< See duplicateButton.
+	QPushButton* m_deleteButton = nullptr;			 ///< See deleteButton.
+	QComboBox* m_timetableCombo = nullptr;			 ///< See timetableCombo.
+	QDoubleSpinBox* m_startEdit = nullptr;			 ///< See startEdit.
+	QDoubleSpinBox* m_endEdit = nullptr;			 ///< See endEdit.
+	QComboBox* m_incidentCombo = nullptr;			 ///< See incidentCombo.
+	QPushButton* m_copyButton = nullptr;			 ///< See copyButton.
+	QLabel* m_emptyStateLabel = nullptr;			 ///< See emptyStateLabel.
+	QListWidget* m_transitionList = nullptr;		 ///< See transitionList.
+	QPushButton* m_transitionAddButton = nullptr;	 ///< See transitionAddButton.
+	QPushButton* m_transitionDeleteButton = nullptr; ///< See transitionDeleteButton.
+	QComboBox* m_transitionServiceCombo = nullptr;	 ///< See transitionServiceCombo.
+	QSpinBox* m_transitionOccurrenceEdit = nullptr;	 ///< See transitionOccurrenceEdit.
+	QComboBox* m_transitionEndCombo = nullptr;		 ///< See transitionEndCombo.
+	QComboBox* m_continueServiceCombo = nullptr;	 ///< See continueServiceCombo.
+	QSpinBox* m_continueOccurrenceEdit = nullptr;	 ///< See continueOccurrenceEdit.
 };
 
 #endif // TIMETABLESWITCHPANEL_H

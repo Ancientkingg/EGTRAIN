@@ -763,8 +763,23 @@ leads on from its last section in the same direction, since the closure stops
 it there before it leaves the network. Both end the run as a cancellation does,
 by stop index, and are recorded in `SimulationRun::appliedMeasures` with
 `MeasureSource::TimetableSwitch` and the switch id as the measure id, so the
-measure log and the Run Results dock list them as "(timetable switch)". See
-[Timetable transitions](timetable-transitions.md).
+measure log and the Run Results dock list them as "(timetable switch)".
+
+A switch may carry transition rules (`SceneTimetableTransition`,
+`SceneTimetableSwitch::transitions`), each for one old-plan train: the station
+where it ends, or `kEndAtNextStation`, and optionally a variant train of the
+switch that it continues as there. The builder stages the rules of the trains
+that it builds in `RunTimetableSwitch::transitions` (`RunTimetableTransition`),
+without the variant train when that is not built, and checks the layout of each
+continuation with `shortTurnLayoutRefusal`, as for a `short_turn` measure. It
+lets such a variant train enter no earlier than S. In the first step at or after
+S, `applyTimetableSwitches` applies the rules before the closure rule, which
+then skips their trains: a rule with a variant train runs a short turn through
+`applyMeasure` (the #1551 handover path, with the turnaround of the case), and
+a rule without one, or whose short turn is refused, ends the run as a
+cancellation from the station does. The switch editor lists the rules under its
+fields, and `SceneReferences` counts and renames their services and stations.
+See [Timetable transitions](timetable-transitions.md).
 
 A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.

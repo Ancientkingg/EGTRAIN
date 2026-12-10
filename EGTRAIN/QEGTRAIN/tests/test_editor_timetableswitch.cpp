@@ -7,6 +7,7 @@
 #include <QLabel>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QString>
 #include <QStringList>
 #include <QTest>
@@ -106,6 +107,8 @@ private slots:
 	void showsOtherScenario();
 	/// While a run uses the scene the panel edits nothing.
 	void ignoresActionsWhileRunUsesScene();
+	/// The transition rules of the selected switch are listed, added, edited and deleted, each change one edit of the scenario.
+	void editsTransitions();
 };
 
 void TestTimetableSwitchPanel::showsNothingWithoutScene() {
@@ -240,8 +243,76 @@ void TestTimetableSwitchPanel::ignoresActionsWhileRunUsesScene() {
 	f.panel.addSwitch();
 	f.panel.duplicateSwitch();
 	f.panel.deleteSwitch();
+	QVERIFY(!f.panel.transitionAddButton()->isEnabled());
+	f.panel.addTransition();
+	f.panel.deleteTransition();
 	QVERIFY(!f.document.isDirty());
 	QCOMPARE(f.switches().size(), std::size_t{1});
+	QVERIFY(f.switches()[0].transitions.empty());
+}
+
+void TestTimetableSwitchPanel::editsTransitions() {
+	SwitchFixture f;
+	// s1 calls at A, B and C; v1 of closure runs from B and v2 of spare from C.
+	SceneModel scene = switchScene();
+	const auto stop = [](const char* station) {
+		SceneStop call;
+		call.stationId = station;
+		return call;
+	};
+	scene.services[0].stops = {stop("A"), stop("B"), stop("C")};
+	SceneService v1;
+	v1.id = "v1";
+	v1.timetable = "closure";
+	v1.stops = {stop("B"), stop("A")};
+	SceneService v2 = v1;
+	v2.id = "v2";
+	v2.timetable = "spare";
+	scene.services.push_back(v1);
+	scene.services.push_back(v2);
+	f.document.replace(scene, false);
+	f.panel.refresh();
+	QCOMPARE(f.panel.transitionList()->count(), 0);
+	QVERIFY(f.panel.transitionAddButton()->isEnabled());
+	QVERIFY(!f.panel.transitionDeleteButton()->isEnabled());
+	QVERIFY(!f.panel.transitionEndCombo()->isEnabled());
+
+	f.panel.transitionAddButton()->click();
+	QCOMPARE(f.document.lastChangeLabel(), "Add timetable switch transition");
+	QVERIFY(f.selection.isScenarioModified("base"));
+	QCOMPARE(f.switches()[0].transitions.size(), std::size_t{1});
+	QCOMPARE(f.switches()[0].transitions[0].serviceId, "s1");
+	QCOMPARE(items(f.panel.transitionList()), QStringList({"s1-1 ends at its next stop"}));
+	QCOMPARE(f.panel.transitionServiceCombo()->count(), 1);
+	QCOMPARE(f.panel.transitionServiceCombo()->currentData().toString(), "s1");
+	// The end is the next stop or a stop after the first, and only a named station lets the train continue as a train of the variant.
+	QCOMPARE(choices(f.panel.transitionEndCombo()), QStringList({"Next stop", "B", "C"}));
+	QCOMPARE(f.panel.continueServiceCombo()->count(), 2);
+	QCOMPARE(f.panel.continueServiceCombo()->itemData(1).toString(), "v1");
+	QVERIFY(!f.panel.continueServiceCombo()->isEnabled());
+
+	f.panel.transitionEndCombo()->setCurrentIndex(1);
+	QCOMPARE(f.switches()[0].transitions[0].endAtStation, "B");
+	QCOMPARE(f.document.lastChangeLabel(), "Change transition end");
+	QVERIFY(f.panel.continueServiceCombo()->isEnabled());
+	f.panel.continueServiceCombo()->setCurrentIndex(1);
+	QCOMPARE(f.switches()[0].transitions[0].continueAsServiceId, "v1");
+	QCOMPARE(f.document.lastChangeLabel(), "Change transition continuation");
+	QCOMPARE(items(f.panel.transitionList()), QStringList({"s1-1 ends at B, continues as v1-1"}));
+	QVERIFY(f.panel.continueOccurrenceEdit()->isEnabled());
+	f.panel.transitionOccurrenceEdit()->setValue(1);
+	const quint64 revision = f.document.revision();
+	f.panel.commitTransitionOccurrence();
+	QCOMPARE(f.document.revision(), revision);
+	// The next stop takes the continuation away.
+	f.panel.transitionEndCombo()->setCurrentIndex(0);
+	QVERIFY(f.switches()[0].transitions[0].continueAsServiceId.empty());
+	QCOMPARE(items(f.panel.transitionList()), QStringList({"s1-1 ends at its next stop"}));
+
+	f.panel.transitionDeleteButton()->click();
+	QVERIFY(f.switches()[0].transitions.empty());
+	QCOMPARE(f.status, QStringList({"Deleted transition 's1-1 ends at its next stop'. Undo restores it."}));
+	QVERIFY(!f.panel.transitionDeleteButton()->isEnabled());
 }
 
 QTEST_MAIN(TestTimetableSwitchPanel)

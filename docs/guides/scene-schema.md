@@ -997,12 +997,53 @@ ride a train that ends early plan again.
 {"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600}
 ```
 
+A switch may also list `transitions`, rules for single trains that take the
+place of the rule above for their train; without rules the writer leaves the
+key out. Each rule has:
+
+- `service` and `occurrence`: a train of a regular service that the variant
+  replaces and whose first planned departure is before S. One rule per train.
+- `end_at_station`: the id of a stop of the service after its first, or `next`
+  for the next stop of the train, the stop where it stands included.
+- `continue_as`: optional, the `service` and `occurrence` of a train of the
+  variant whose first stop is that station and whose first planned departure
+  lies in the window. A rule with `next` cannot continue, and two rules cannot
+  continue as the same train.
+
+At S the rule ends the run of its train at the station, as a `cancel_service`
+from that station does: a train that has passed it ends at its next stop. With
+`continue_as` the train turns there into the variant train, as a `short_turn`
+measure does with the turnaround of the case: it stands at its platform until
+the variant train leaves, no earlier than the turnaround after its arrival. A
+variant train that a rule continues as enters no earlier than S, so that it
+waits for the rule. When the run is prepared, the layout checks of a short
+turn apply (`scene.measure.short_turn.station`, `.composition`, `.platform`,
+`.turn` and the others). When the short turn is refused at S, the train still
+ends its run at the station, the variant train runs on its own, and the measure
+log gives the reason.
+
+To bring the rolling stock back into the regular timetable at E, connect the
+last train of the variant to a regular train with a
+[rolling stock connection](#rolling-stock-connections). A connection with a
+train that does not run is dropped, so in a scenario without the switch the
+regular train runs on its own.
+
+```json
+{"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600,
+ "transitions": [
+   {"service": "outbound", "occurrence": 3, "end_at_station": "station-2",
+    "continue_as": {"service": "shuttle", "occurrence": 1}},
+   {"service": "outbound", "occurrence": 4, "end_at_station": "next"}
+ ]}
+```
+
 | Code | Severity | Meaning |
 | --- | --- | --- |
-| `scene.ref.unresolved` | error | `timetable` names no variant of the case |
+| `scene.ref.unresolved` | error | `timetable` names no variant of the case, or a rule names an unknown service or station |
 | `scene.id.duplicate` | error | two switches have the same `id` |
 | `scene.timetable.window` | error | a time is negative or not finite, or `end_seconds` is not after `start_seconds` |
 | `scene.timetable.overlap` | error | the window of a switch starts before the window of an earlier switch of the scenario ends |
+| `scene.timetable.transition` | error | a rule names a service that the variant does not replace, an occurrence that the service lacks or that leaves at S or later, a train that another rule names, or a station that is not a later stop of the service; or its `continue_as` train is not of the variant, does not start at the station, does not exist or leave in the window, follows `next`, or is named by another rule |
 
 Windows of one scenario may follow each other without a gap. Legacy export
 skips switches with the warning `scene.export.compatibility`: the legacy run

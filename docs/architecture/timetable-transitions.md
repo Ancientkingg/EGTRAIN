@@ -4,9 +4,9 @@ This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
 agreed with the supervisor. Phase 1, the variants in the case, phase 2, the
-switch in a scenario with the default transition, and phase 5, the transient
-analysis, are implemented; explicit transition rules and the announcement time
-are not. Paths are relative to
+switch in a scenario with the default transition, phase 3, the explicit
+transition rules, and phase 5, the transient analysis, are implemented; the
+announcement time is not. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -322,10 +322,12 @@ Other consequences:
   not after its start, or whose announcement is after its start until the
   supervisor decides otherwise (`scene.timetable.window`); overlapping switches (`scene.timetable.overlap`);
   `replaces` naming a variant service (`scene.timetable.replaces`); a passenger
-  leg on a variant service (`scene.timetable.passenger_leg`); a transition station
-  that is not a stop of the service, or a `continue_as` service that does not
-  start there (`scene.timetable.transition`). The handover checks of #1549 and
-  #1551 (platform, start) apply at run start.
+  leg on a variant service (`scene.timetable.passenger_leg`); a transition of a
+  train that the variant does not replace or that does not leave before S, a
+  station that is not a later stop of the service, or a `continue_as` train that
+  is not of the variant, does not start there or does not leave in the window
+  (`scene.timetable.transition`). The handover checks of #1549 and #1551
+  (platform, start) apply at run start.
 - Reference rewrites and delete checks (`SceneReferences.cpp`) cover the new
   references to services, variants and stations.
 - Legacy export leaves variants and switches out with the warning
@@ -373,7 +375,23 @@ details.
    platform. The Scenarios dock has a Timetable switches tab with a button that
    copies the times of a track closure.
 3. Explicit transition rules and handovers into the variant (after #1551), and
-   the return through #1549 connections.
+   the return through #1549 connections. Done (#1622): a switch lists
+   `transitions`, each for one old-plan train with `end_at_station` (a later stop
+   of its service or `next`) and an optional `continue_as`, a variant train of
+   the switch that starts at that station in the window; `next` cannot continue.
+   The builder stages them in `RunTimetableSwitch::transitions`, checks each
+   continuation with `shortTurnLayoutRefusal` at run start and lets its variant
+   train enter no earlier than S. At the first step at or after S,
+   `applyTimetableSwitches` applies the rules before the default rule, which
+   skips their trains. A continuation is a short turn through `applyMeasure`
+   with the turnaround of the case. When it is refused at S, for example
+   because the train has passed the station, the rule still ends the train there
+   and the variant train runs on its own, as the return of a refused short turn
+   would; the variant train is therefore not built as a train of its own only
+   while the handover holds. The return at E needs nothing new: an ordinary
+   #1549 connection from a variant service to a regular one links only when the
+   switch builds the variant occurrence, so a run without the switch drops it.
+   The Timetable switches tab lists the rules of the selected switch.
 4. The announcement time for passengers.
 5. The transient analysis: phases, recovery, baseline comparison, lines over
    time, the Transition tab and its CSV files. Done (#1624): the pure module
