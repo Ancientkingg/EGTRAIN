@@ -37,7 +37,7 @@ const SceneTimetableVariant* findVariant(const SceneModel& model, const std::str
 // The row of the list: the variant and the window, such as "closure: Closure timetable from 400 s to 1000 s".
 QString switchText(const SceneModel& model, const SceneTimetableSwitch& timetableSwitch) {
 	const SceneTimetableVariant* variant = findVariant(model, timetableSwitch.timetable);
-	const QString name = variant ? timetableVariantLabel(*variant)
+	const QString name = variant			? timetableVariantLabel(*variant)
 		: timetableSwitch.timetable.empty() ? QStringLiteral("(none)")
 											: QString("%1 (missing)").arg(QString::fromStdString(timetableSwitch.timetable));
 	return QString("%1: %2 from %3 s to %4 s")

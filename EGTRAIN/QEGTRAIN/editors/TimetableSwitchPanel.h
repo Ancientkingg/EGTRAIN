@@ -94,16 +94,16 @@ private:
 	// Refreshes, says that the panel changed and selects `row`.
 	void showEdited(int row);
 
-	QListWidget* m_listWidget = nullptr;	 ///< See listWidget.
-	QPushButton* m_addButton = nullptr;		 ///< See addButton.
+	QListWidget* m_listWidget = nullptr;	  ///< See listWidget.
+	QPushButton* m_addButton = nullptr;		  ///< See addButton.
 	QPushButton* m_duplicateButton = nullptr; ///< See duplicateButton.
-	QPushButton* m_deleteButton = nullptr;	 ///< See deleteButton.
-	QComboBox* m_timetableCombo = nullptr;	 ///< See timetableCombo.
-	QDoubleSpinBox* m_startEdit = nullptr;	 ///< See startEdit.
-	QDoubleSpinBox* m_endEdit = nullptr;	 ///< See endEdit.
-	QComboBox* m_incidentCombo = nullptr;	 ///< See incidentCombo.
-	QPushButton* m_copyButton = nullptr;	 ///< See copyButton.
-	QLabel* m_emptyStateLabel = nullptr;	 ///< See emptyStateLabel.
+	QPushButton* m_deleteButton = nullptr;	  ///< See deleteButton.
+	QComboBox* m_timetableCombo = nullptr;	  ///< See timetableCombo.
+	QDoubleSpinBox* m_startEdit = nullptr;	  ///< See startEdit.
+	QDoubleSpinBox* m_endEdit = nullptr;	  ///< See endEdit.
+	QComboBox* m_incidentCombo = nullptr;	  ///< See incidentCombo.
+	QPushButton* m_copyButton = nullptr;	  ///< See copyButton.
+	QLabel* m_emptyStateLabel = nullptr;	  ///< See emptyStateLabel.
 };
 
 #endif // TIMETABLESWITCHPANEL_H
