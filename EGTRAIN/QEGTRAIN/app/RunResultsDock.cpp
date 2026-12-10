@@ -435,7 +435,7 @@ void RunResultsDock::refreshSummary() {
 	}
 
 	QStringList measures;
-	if (completed.settings.connectionHolding)
+	if (completed.settings.transferConnections)
 		measures << QStringLiteral("Connections held: %1, made by %2 transferring %3")
 						.arg(completed.connectionsHeld)
 						.arg(completed.connectionHoldPassengers)

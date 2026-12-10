@@ -566,16 +566,21 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 	searches_.clear();
 }
 
-double PassengerJourneys::predictedArrival(const SimulationRun& run, int train, const string& station, int elapsed) {
+double PassengerJourneys::predictedArrival(const SimulationRun& run, int train, const string& station, int elapsed, int* call) {
 	ensureBuilt(run);
+	if (call != nullptr)
+		*call = -1;
 	const Train& feeder = run.trains[static_cast<size_t>(train)];
 	const int first = advanceFirstStop(feeder, watches_[static_cast<size_t>(train)].firstStop);
 	const auto& timetable = router_->trains()[static_cast<size_t>(train)];
 	const int served = min(servedStopCount(feeder), Train::kMaxTimetableStations);
 	for (int stop = max(0, first); stop < served; ++stop) {
 		const size_t at = static_cast<size_t>(stop);
-		if (feeder.Stations[at].stationName == station && feeder.stationBlockSection[at] >= 0 && haltsAtStop(feeder, stop))
+		if (feeder.Stations[at].stationName == station && feeder.stationBlockSection[at] >= 0 && haltsAtStop(feeder, stop)) {
+			if (call != nullptr)
+				*call = stop;
 			return passenger_routing::predictTrainState(timetable, liveTrainProgress(run, feeder, first, elapsed), 0.0).arrival(timetable, at);
+		}
 	}
 	return -1.0;
 }
@@ -1212,8 +1217,11 @@ Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journ
 		const size_t boardable = min(count, static_cast<size_t>(boardableStopCount(T)));
 		const size_t served = min(count, static_cast<size_t>(servedStopCount(T)));
 		// A train that holds the connection for the passenger waits for the passenger until the hold ends. With possibleHolds, a
-		// train that the passenger changes to may still hold for the passenger, up to the longest hold.
-		const double holdSlack = possibleHolds && run.settings.connectionHolding && trip != journey.Trips.begin() ? run.settings.connectionHoldMaxSeconds : 0.0;
+		// train that a transfer connection makes wait for the train of the trip before may still hold for the passenger, up to the
+		// max wait of the connection.
+		const double holdSlack = possibleHolds && trip != journey.Trips.begin()
+			? max(0, transferConnectionMaxWait(run, trainIndex(prev(trip)->TrainServiceDescription), train, trip->Dep_Station_ID))
+			: 0;
 		const auto deadlineAt = [&](size_t stop) {
 			const double timetabled = state.boardingDeadline(timetable, stop);
 			return max(timetabled < 0 ? timetabled : timetabled + holdSlack, connectionHoldBoardingDeadline(run, T, static_cast<int>(stop), passenger));

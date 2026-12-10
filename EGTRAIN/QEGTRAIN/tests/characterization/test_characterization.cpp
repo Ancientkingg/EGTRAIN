@@ -578,6 +578,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"platform-limit", {"Q1"}, 0},
 		{"hold-connection", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
+		{"hold-feeder-only", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-threshold", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-train", {"Q1", "Q3", "Q4"}, 0},
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
@@ -848,8 +849,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.serviceLifecycle = std::string(name) == "vc-breakdown-end-at-b-level-4";
 		cases.push_back(spec);
 	}
-	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): connection holding keeps F1
-	// there for a transfer from Q1, dwell control keeps F1 there behind H1, or connection holding keeps F2 there while F1 passes.
+	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): a transfer connection keeps F1
+	// there for Q1, dwell control keeps F1 there behind H1, or a transfer connection keeps F2 there for Q1 while F1 passes.
 	const struct {
 		const char* name;
 		const char* hold;
@@ -2066,10 +2067,10 @@ void addStationP(SceneModel& scene) {
 // 72 km/h and F2 couples to it before B, as in vc-service-dwell-level-4. The train that the measure holds, F1 ("leader",
 // "dwell-control") or F2 ("follower"), calls at B without a dwell and arrives there after its planned departure of 440 s, so that the
 // measure is taken in the step in which it comes to a stand; the other one does not call at B. Only F1 and F2 may couple.
-// - "leader" and "follower": connection holding is on for one passenger and up to 300 s. The branch of addBranch carries station E
-//   at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over E, where t1 (E to C) boards
-//   it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at B to the held train;
-//   neither platform has a number, so the change needs no walk.
+// - "leader" and "follower": the held train waits at B for Q1 up to 300 s (transfer connection q1-F1 or q1-F2). The branch of
+//   addBranch carries station E at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over
+//   E, where t1 (E to C) boards it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at
+//   B to the held train; neither platform has a number, so the change needs no walk.
 // - "dwell-control": dwell control is on. H1 runs ahead of the pair at line speed and calls at B, where a breakdown holds it until
 //   400 s, so that it leaves B shortly before F1 arrives there.
 void addCoupledHold(SceneModel& scene, const std::string& variant) {
@@ -2121,9 +2122,8 @@ void addCoupledHold(SceneModel& scene, const std::string& variant) {
 	in.id = "routeBranchIn";
 	in.blocks = {"2-B1", "1-B1"};
 	scene.routes.push_back(in);
-	scene.settings.connectionHolding = true;
+	scene.transferConnections = {{"q1-" + held, "Q1", held, "B"}};
 	scene.settings.connectionHoldMaxSeconds = 300;
-	scene.settings.connectionHoldMinPassengers = 1;
 	addService("Q1", in.id, 190.0,
 		{{"D", "D.platform.1", false, true, 0.0, 200.0, 0.0}, {"E", "E.platform.1", true, true, 280.0, 300.0, 20.0},
 			{"B", "B.platform.2", true, false, 380.0, 0.0, 20.0}});
@@ -2311,9 +2311,9 @@ void addStandbyShortTurn(SceneModel& scene, const std::string& variant) {
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
-	// The hold sets run the trains and the passenger of live-missed with the connection holding on.
-	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-late-threshold" || set == "hold-late-train"
-		|| set == "hold-weighted";
+	// The hold sets run the trains and the passenger of live-missed with transfer connection q1-q3.
+	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-feeder-only" || set == "hold-late-threshold"
+		|| set == "hold-late-train" || set == "hold-weighted";
 	const bool liveMissed = set == "live-missed" || holdSet;
 	const bool transfer = set == "transfer" || set == "live-transfer" || set == "live-full" || set == "fixed-missed" || liveMissed
 		|| set == "signal-failure-change";
@@ -2429,14 +2429,13 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// that the walk of 90 s ends after Q3 has left: the change is missed and t1 plans Q4, behind Q3 on the same platform.
 		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
 	} else if (holdSet) {
-		// As live-missed, with the connection holding on for one transferring passenger and up to 300 s. In hold-connection Q1
+		// As live-missed, with Q3 waiting at B for Q1 up to 300 s (transfer connection q1-q3). In hold-connection Q1
 		// reaches B at 954 s, before Q3 is due to leave at 961 s, and t1 still walks to Platform_4 until 1045 s: Q3 holds the
 		// connection from 961 s, t1 boards it at 1045 s and Q3 leaves at 1046 s. In hold-late-feeder Q1 is held at P until 800 s
 		// (see the incident of the case) and is still on its way when Q3 is due to leave: Q3 holds for it, t1 alights at B and
 		// boards Q3 after the walk, and Q3 leaves with the delay of the hold.
-		scene.settings.connectionHolding = true;
+		scene.transferConnections = {{"q1-q3", "Q1", "Q3", "B"}};
 		scene.settings.connectionHoldMaxSeconds = 300;
-		scene.settings.connectionHoldMinPassengers = 1;
 		// hold-weighted is hold-late-threshold with a transfer penalty of 60 s, so that passengers compare plans by their cost.
 		// hold-late-threshold is hold-connection with a late threshold of 60 s, which Q3 passes while it holds and t1 still walks.
 		// In hold-late-train the threshold is 30 s and Q1 is held at P until 784 s: Q3 holds from 961 s and is late from 991 s,
@@ -2445,7 +2444,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			scene.settings.passengerLateThresholdSeconds = 60;
 		if (set == "hold-late-train")
 			scene.settings.passengerLateThresholdSeconds = 30;
-		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
+		// hold-feeder-only is hold-connection without t1: Q3 holds as long as passengers from Q1 would need to walk to it.
+		if (set != "hold-feeder-only")
+			scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
 	} else if (set == "live-slowed") {
 		// Q1 runs at 40 km/h from 130 s (see the incident of the case), so it is predicted at C long after Q2. s1 rides Q1 to B and
 		// leaves it there for Q2. s2 rides Q1 to B, where it still arrives first. s3 appears at B while Q1 stands there, and waits
@@ -3144,8 +3145,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addService("Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
 		scene.settings.durationSeconds = 2000.0;
 	}
-	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-late-threshold"
-		|| spec.passengers == "hold-weighted")
+	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-feeder-only"
+		|| spec.passengers == "hold-late-threshold" || spec.passengers == "hold-weighted")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 738.0});
 	if (spec.passengers == "hold-late-feeder")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 800.0});

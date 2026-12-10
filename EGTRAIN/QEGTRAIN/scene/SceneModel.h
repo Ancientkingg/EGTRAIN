@@ -13,7 +13,8 @@
 #include <vector>
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 4 is schema 3 with the timetable
-/// variants of services.json, which releases that read only schema 1 to 3 would run as regular services.
+/// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
+/// connections, which they would drop without a message.
 inline constexpr int kCurrentSceneSchemaVersion = 4;
 /// The schema_version of a case with the keys of schema 3 and without those of schema 4. Schema 3 is schema 2 with the minimum
 /// dwell of stations, the rolling stock connections and standby services of services.json, the kinds of safety margin other than
@@ -21,7 +22,7 @@ inline constexpr int kCurrentSceneSchemaVersion = 4;
 /// refuse.
 inline constexpr int kMinimumDwellSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
-/// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+/// schema 3 or 4: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
 inline constexpr int kMeasuresSceneSchemaVersion = 2;
 /// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
 /// newer versions, so that older releases still open every case that they can keep whole.
@@ -90,14 +91,10 @@ inline constexpr double kDefaultEndOfAuthorityMarginM = 50.0;
 inline constexpr double kMinEndOfAuthorityMarginM = 1.0;
 /// The largest value of simulation_settings.end_of_authority_margin_m.
 inline constexpr double kMaxEndOfAuthorityMarginM = 500.0;
-/// The longest wait in seconds of a train that holds a connection when the scene gives no value.
+/// The longest wait in seconds of a train that holds a transfer connection when neither the connection nor the scene gives one.
 inline constexpr int kDefaultConnectionHoldMaxSeconds = 180;
-/// The largest value of simulation_settings.connection_hold_max_s.
+/// The largest value of simulation_settings.connection_hold_max_s and of the max_wait_seconds of a transfer connection.
 inline constexpr int kMaxConnectionHoldMaxSeconds = 3600;
-/// The fewest transferring passengers for whom a train holds a connection when the scene gives no value.
-inline constexpr int kDefaultConnectionHoldMinPassengers = 5;
-/// The largest value of simulation_settings.connection_hold_min_passengers.
-inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
 /// The arrival pattern of demand passengers when the scene gives no value ("even").
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
@@ -150,16 +147,12 @@ struct SceneSimulationSettings {
 	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
-	/// Whether a train that is due to leave a stop waits for a late feeder train that brings passengers who change to it there
-	/// (connection_holding). Off by default; the scene file holds it only when on.
-	bool connectionHolding = false;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
 	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
 	bool dwellControl = false;
-	/// Maximum wait in seconds (connection_hold_max_s, 0 to 3600). Written when connection holding is on.
+	/// The longest wait in seconds of a train that holds a transfer connection without a max wait of its own
+	/// (connection_hold_max_s, 0 to 3600). The scene file holds it only when it differs from the default.
 	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
-	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
-	int connectionHoldMinPassengers = kDefaultConnectionHoldMinPassengers;
 	/// The seconds that a passenger with no train to its destination waits on the platform for one before it leaves the network
 	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
 	/// differs from the default.
@@ -540,6 +533,24 @@ struct SceneRollingStockConnection {
 	int part = 0;
 };
 
+/// A transfer connection: the train of the connecting service waits at a station for the train of the feeder service, so that
+/// passengers can change from one to the other. Occurrence filters and an offset pair the runs of the two services.
+struct SceneTransferConnection {
+	std::string id;			   ///< Unique id among the transfer connections.
+	std::string fromServiceId; ///< The feeder service, whose train passengers leave.
+	std::string toServiceId;   ///< The connecting service, whose train waits.
+	std::string stationId;	   ///< The station where both services call and the connecting train waits.
+	bool hasMaxWait = false;   ///< True when max_wait_seconds is given.
+	/// The longest wait in seconds from the first possible departure of the connecting train; without it the case value
+	/// SceneSimulationSettings::connectionHoldMaxSeconds applies.
+	int maxWaitSeconds = 0;
+	/// The occurrences of the connecting service that wait, counted from 1; empty for every occurrence.
+	std::vector<int> occurrences = {};
+	/// Occurrence n of the connecting service waits for occurrence n + occurrenceOffset of the feeder (occurrence_offset, 0 by
+	/// default).
+	int occurrenceOffset = 0;
+};
+
 /// One run of a service: the service id with a 1-based occurrence number.
 struct SceneServiceOccurrence {
 	std::string serviceId; ///< The service.
@@ -789,6 +800,8 @@ struct SceneModel {
 	std::vector<SceneRollingStockConnection> rollingStockConnections;
 	/// services.json timetables: the timetable variants, which the writer leaves out while there are none.
 	std::vector<SceneTimetableVariant> timetables;
+	/// services.json transfer_connections, which the writer leaves out while there are none.
+	std::vector<SceneTransferConnection> transferConnections;
 	std::string defaultScenarioId;							///< Id of the scenario a run uses.
 	std::vector<SceneScenario> scenarios;					///< scenarios.json scenarios.
 	std::vector<ScenePassenger> passengers;					///< passengers.json passengers.
@@ -937,10 +950,10 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants or a service
-/// names one, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell, the scene has rolling stock
-/// connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
-/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants, a service
+/// names one or the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell,
+/// the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short
+/// turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

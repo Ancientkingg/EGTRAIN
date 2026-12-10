@@ -487,10 +487,11 @@ public:
 	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
 	/// (holdConnections), or -1 while none does. The train does not leave the stop while it is set.
 	int connectionHold = -1;
-	/// The stop (an index of Stations) at which the train was last held for a connection, or -1: a train holds a connection once
-	/// at most at each stop.
+	/// The stop (an index of Stations) at which a connection hold (connectionHold) keeps the train, or last kept it; -1 before
+	/// the first hold.
 	int connectionHeldStop = -1;
-	/// First step at which dwell and timetable allow departure at this call, or -1 before then.
+	/// First step at which dwell and timetable allow departure at this call, or -1 before then. The wait of a transfer connection
+	/// counts from it (holdConnections).
 	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
 	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop (startAtStop).

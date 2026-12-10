@@ -140,6 +140,7 @@
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
+#include "editors/TransferConnectionPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/ValidationPanel.h"
@@ -2327,6 +2328,7 @@ void MainWindow::refreshAllEditorPanels() {
 	m_editorDocks.timetableVariantPanel()->refresh();
 	m_editorDocks.serviceConnectionSettingsPanel()->refresh();
 	m_editorDocks.serviceConnectionPanel()->refresh();
+	m_editorDocks.transferConnectionPanel()->refresh();
 	refreshIncidentPanel();
 	refreshInfrastructurePanel();
 	refreshValidationPanel();

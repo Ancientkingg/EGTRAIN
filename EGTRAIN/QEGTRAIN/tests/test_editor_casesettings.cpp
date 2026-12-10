@@ -127,7 +127,6 @@ private slots:
 	void editsVirtualCouplingServices();
 	void keepsRenamedCouplingService_data();
 	void keepsRenamedCouplingService();
-	void editsConnectionHolding();
 	/// Runs unsaved checkbox edits and Undo through the first coupling, checking both participants.
 	void runUsesEditedCouplingServices();
 };
@@ -413,27 +412,6 @@ void TestCaseSettingsPanel::keepsRenamedCouplingService() {
 	window = nullptr;
 }
 
-// The connection holding check box and its two numbers edit one Undo step each and keep their defaults until edited.
-void TestCaseSettingsPanel::editsConnectionHolding() {
-	SceneModel scene = caseScene("Case H", "08:00:00");
-	CaseFixture f(scene);
-	QVERIFY(!f.panel.connectionHoldingCheck()->isChecked());
-	QCOMPARE(f.panel.connectionHoldMaxEdit()->value(), kDefaultConnectionHoldMaxSeconds);
-	QCOMPARE(f.panel.connectionHoldMinPassengersEdit()->value(), kDefaultConnectionHoldMinPassengers);
-	const quint64 revision = f.document.revision();
-	f.panel.connectionHoldingCheck()->setChecked(true);
-	QVERIFY(f.document.model().settings.connectionHolding);
-	QCOMPARE(f.document.revision(), revision + 1);
-	f.panel.connectionHoldMaxEdit()->setValue(240);
-	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
-	f.panel.connectionHoldMinPassengersEdit()->setValue(12);
-	QCOMPARE(f.document.model().settings.connectionHoldMinPassengers, 12);
-	QCOMPARE(f.document.revision(), revision + 3);
-	typeAndLeave(f.panel.nameEdit(), "Renamed");
-	QVERIFY(f.document.model().settings.connectionHolding);
-	QCOMPARE(f.document.model().settings.connectionHoldMaxSeconds, 240);
-}
-
 void TestCaseSettingsPanel::runUsesEditedCouplingServices() {
 	SceneLoadResult loaded = loadScene(std::string(EGTRAIN_SCENES_DIR) + "/Assignment_Gvc_Gdg_Ut");
 	QVERIFY(!hasErrors(loaded.diagnostics));
@@ -539,8 +517,6 @@ void TestCaseSettingsPanel::showsNothingWithoutScene() {
 	QVERIFY(!panel.nameEdit()->isEnabled());
 	QVERIFY(!panel.baseTimeEdit()->isEnabled());
 	QVERIFY(!panel.durationSecondsEdit()->isEnabled());
-	QVERIFY(!panel.connectionHoldingCheck()->isEnabled());
-	QVERIFY(!panel.connectionHoldMaxEdit()->isEnabled());
 	QVERIFY(!panel.safetyMarginKindCombo()->isEnabled());
 	QVERIFY(!panel.safetyMarginTimeGapEdit()->isEnabled());
 	QVERIFY(!panel.safetyMarginDelayEdit()->isEnabled());

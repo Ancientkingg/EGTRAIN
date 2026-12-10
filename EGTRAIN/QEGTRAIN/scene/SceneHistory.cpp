@@ -77,6 +77,9 @@ struct SceneBytes {
 		return texts(value.id, value.fromServiceId, value.toServiceId, value.stationId) + block(value.occurrences);
 	}
 	static std::size_t heap(const SceneTimetableVariant& value) { return texts(value.id, value.name) + block(value.replaces); }
+	static std::size_t heap(const SceneTransferConnection& value) {
+		return texts(value.id, value.fromServiceId, value.toServiceId, value.stationId) + block(value.occurrences);
+	}
 	static std::size_t heap(const SceneIncident& value) {
 		return texts(value.id, value.target, value.fromNodeId, value.toNodeId, value.endAtStation) + block(value.sections);
 	}
@@ -107,7 +110,8 @@ struct SceneBytes {
 			+ block(model.connections) + block(model.stations) + block(model.stationViews) + block(model.signals)
 			+ block(model.signallingAreas) + block(model.routes) + block(model.blockDependencies)
 			+ block(model.singleTrackRestrictions) + block(model.stationBoundaries) + block(model.trainUnits)
-			+ block(model.compositions) + block(model.services) + block(model.rollingStockConnections) + block(model.timetables) + block(model.scenarios) + block(model.passengers)
+			+ block(model.compositions) + block(model.services) + block(model.rollingStockConnections) + block(model.timetables)
+			+ block(model.transferConnections) + block(model.scenarios) + block(model.passengers)
 			+ block(model.passengerDemand);
 	}
 };
@@ -139,6 +143,7 @@ enum Section : std::size_t {
 	StopSection,
 	RollingStockConnectionSection,
 	TimetableVariantSection,
+	TransferConnectionSection,
 	ScenarioSection,
 	IncidentSection,
 	EntranceDelaySection,
@@ -181,6 +186,7 @@ const SectionInfo kSections[SectionCount] = {
 	{"stop", ServiceSection},
 	{"rolling stock connection", SectionCount},
 	{"timetable variant", SectionCount},
+	{"transfer connection", SectionCount},
 	{"scenario", SectionCount},
 	{"incident", ScenarioSection},
 	{"entrance delay", ScenarioSection},
@@ -215,6 +221,7 @@ SectionCounts countSections(const SceneModel& scene) {
 	counts[ServiceSection] = scene.services.size();
 	counts[RollingStockConnectionSection] = scene.rollingStockConnections.size();
 	counts[TimetableVariantSection] = scene.timetables.size();
+	counts[TransferConnectionSection] = scene.transferConnections.size();
 	counts[ScenarioSection] = scene.scenarios.size();
 	counts[PassengerSection] = scene.passengers.size();
 	for (const SceneStation& station : scene.stations)

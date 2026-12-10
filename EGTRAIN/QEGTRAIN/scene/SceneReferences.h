@@ -31,8 +31,8 @@ void sceneRewriteNodeReferences(SceneModel& model, const std::string& oldId, con
 /// Rewrites the block id in routes, block dependencies, single-track restrictions, station boundaries,
 /// signal-failure incident targets and protected sections of signals.
 void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
-/// Rewrites the station id in stops, entrance delays, the stations of measures and rolling stock connections, and passenger journeys
-/// and legs.
+/// Rewrites the station id in stops, entrance delays, the stations of measures, rolling stock connections and transfer connections,
+/// and passenger journeys and legs.
 void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the platform id in the stops at the platform of that station.
 void sceneRewritePlatformReferences(SceneModel& model, const std::string& stationId, const std::string& oldId,
@@ -49,8 +49,8 @@ void sceneRewriteTrainUnitReferences(SceneModel& model, const std::string& oldId
 /// Rewrites the composition id in the composition of services.
 void sceneRewriteCompositionReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the service id in entrance delays, train-breakdown incident targets, measures, passenger legs, the services that
-/// couple virtually, the minimum dwell exceptions of stations, the services of rolling stock connections and the services that
-/// timetable variants replace.
+/// couple virtually, the minimum dwell exceptions of stations, the services of rolling stock and transfer connections and the
+/// services that timetable variants replace.
 void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the timetable variant id in the timetable of services.
 void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId);

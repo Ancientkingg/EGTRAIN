@@ -150,6 +150,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		for (const auto& connection : model.rollingStockConnections)
 			if (connection.stationId == id)
 				add("rolling stock connection " + quoted(connection.id));
+		for (const auto& connection : model.transferConnections)
+			if (connection.stationId == id)
+				add("transfer connection " + quoted(connection.id));
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys) {
 				if (journey.originStationId == id || journey.destinationStationId == id)
@@ -205,6 +208,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		for (const auto& connection : model.rollingStockConnections)
 			if (connection.fromServiceId == id || connection.toServiceId == id)
 				add("rolling stock connection " + quoted(connection.id));
+		for (const auto& connection : model.transferConnections)
+			if (connection.fromServiceId == id || connection.toServiceId == id)
+				add("transfer connection " + quoted(connection.id));
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
 			add("the services that couple in Case Settings");
@@ -309,6 +315,8 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 	}
 	for (auto& connection : model.rollingStockConnections)
 		replaceId(connection.stationId, oldId, newId);
+	for (auto& connection : model.transferConnections)
+		replaceId(connection.stationId, oldId, newId);
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys) {
 			replaceId(journey.originStationId, oldId, newId);
@@ -386,6 +394,10 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 		for (auto& service : station.minimumDwellExceptServices)
 			replaceId(service, oldId, newId);
 	for (auto& connection : model.rollingStockConnections) {
+		replaceId(connection.fromServiceId, oldId, newId);
+		replaceId(connection.toServiceId, oldId, newId);
+	}
+	for (auto& connection : model.transferConnections) {
 		replaceId(connection.fromServiceId, oldId, newId);
 		replaceId(connection.toServiceId, oldId, newId);
 	}

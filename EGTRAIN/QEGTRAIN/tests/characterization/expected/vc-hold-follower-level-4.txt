@@ -88,8 +88,8 @@ vc_notice t=469 train=F2-1 text=Unintentional_decoupling
 vc_notice t=824 train=F2-1 text=Virtually_coupled
 vc_notice t=883 train=F2-1 text=Decoupled
 incident hold-q1 type=train_breakdown target=Q1 start=290.000000 has_end=1 end=460.000000 sections=-
-measure hold-1 F2-1 t=491 effect=waited_at_B_for_76_s,_1_boarded
-measure_follower hold-1 t=490 before=unintentional:F1-1 after=unintentional:F1-1
+measure q1-F2 F2-1 t=491 effect=waited_at_B_for_76_s,_1_boarded
+measure_follower q1-F2 t=490 before=unintentional:F1-1 after=unintentional:F1-1
 connection_holds held=1 passengers=1
 boundary t=289 authorities=0 blocked=-
 boundary t=290 authorities=0 blocked=-

@@ -21,6 +21,7 @@
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
+#include "editors/TransferConnectionPanel.h"
 #include "editors/infrastructure/BlockRouteFacets.h"
 #include "editors/infrastructure/SignalFacets.h"
 #include "editors/infrastructure/StationFacets.h"
@@ -252,6 +253,8 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceConnectionSettingsPanel = new ServiceConnectionSettingsPanel(m_serviceConnectionPanel);
 	m_serviceConnectionPanel->setSettingsWidget(m_serviceConnectionSettingsPanel);
 	serviceEditorTabs->addTab(m_serviceConnectionPanel, "Rolling stock connections");
+	m_transferConnectionPanel = new TransferConnectionPanel(serviceEditorTabs);
+	serviceEditorTabs->addTab(m_transferConnectionPanel, "Transfer connections");
 	serviceEditorTabs->setMinimumSize(0, 0);
 
 	m_serviceDock->setWidget(serviceEditorTabs);
@@ -505,11 +508,14 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceConnectionSettingsPanel->setDocument(m_document);
 	QObject::connect(m_serviceConnectionSettingsPanel, &ServiceConnectionSettingsPanel::changed, m_window,
 		[this] { m_host.refreshValidationPanel(); });
+	m_transferConnectionPanel->setPrompts(prompts);
+	m_transferConnectionPanel->setDocument(m_document);
+	QObject::connect(m_transferConnectionPanel, &TransferConnectionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_serviceDock->widget()->setEnabled(false);
 	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
 		m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
-		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel, m_scenarioPanel,
-		m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
+		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel,
+		m_transferConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,
 			[this](const QString& text, int timeoutMs) { m_window->statusBar()->showMessage(text, timeoutMs); });

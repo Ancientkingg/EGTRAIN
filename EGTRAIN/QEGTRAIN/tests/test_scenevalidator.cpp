@@ -698,6 +698,59 @@ static const ConnectionFailure kConnectionFailures[] = {
 	{"default turnaround above a day", [](SceneModel& scene) { scene.settings.defaultTurnaroundSeconds = kMaxTurnaroundSeconds + 1; }, "scene.turnaround.invalid", "simulation_settings.default_turnaround_seconds"},
 };
 
+// connectedScene() without its rolling stock connection, and with transfer connection t1 in which service-2 waits at station-2,
+// where it leaves at 800 s, for service-1, which arrives there at 200 s.
+static SceneModel transferScene() {
+	SceneModel scene = connectedScene();
+	scene.rollingStockConnections.clear();
+	scene.transferConnections.push_back({"t1", "service-1", "service-2", "station-2"});
+	return scene;
+}
+
+// A change to transferScene() and the error that it gives.
+static const ConnectionFailure kTransferFailures[] = {
+	{"duplicate id", [](SceneModel& scene) { scene.transferConnections.push_back(scene.transferConnections[0]); }, "scene.id.duplicate",
+		"transfer_connections[1].id"},
+	{"unknown feeder", [](SceneModel& scene) { scene.transferConnections[0].fromServiceId = "service-x"; }, "scene.ref.unresolved",
+		"transfer_connections[0].from_service"},
+	{"no connecting service", [](SceneModel& scene) { scene.transferConnections[0].toServiceId.clear(); }, "scene.ref.unresolved",
+		"transfer_connections[0].to_service"},
+	{"unknown station", [](SceneModel& scene) { scene.transferConnections[0].stationId = "station-x"; }, "scene.ref.unresolved",
+		"transfer_connections[0].station"},
+	{"no service calls at the station",
+		[](SceneModel& scene) {
+			SceneStation other;
+			other.id = "station-3";
+			scene.stations.push_back(other);
+			scene.transferConnections[0].stationId = "station-3";
+		},
+		"scene.transfer.station", "transfer_connections[0].station"},
+	{"connecting service ends there",
+		[](SceneModel& scene) {
+			scene.transferConnections[0].fromServiceId = "service-2";
+			scene.transferConnections[0].toServiceId = "service-1";
+		},
+		"scene.transfer.station", "transfer_connections[0].station"},
+	{"standby service", [](SceneModel& scene) { scene.services[1].standby = true; }, "scene.transfer.standby",
+		"transfer_connections[0].to_service"},
+	{"max wait above an hour",
+		[](SceneModel& scene) {
+			scene.transferConnections[0].hasMaxWait = true;
+			scene.transferConnections[0].maxWaitSeconds = kMaxConnectionHoldMaxSeconds + 1;
+		},
+		"scene.transfer.max_wait", "transfer_connections[0].max_wait_seconds"},
+	{"occurrence 0", [](SceneModel& scene) { scene.transferConnections[0].occurrences = {0}; }, "scene.occurrence.invalid",
+		"transfer_connections[0].occurrences[0]"},
+	{"occurrence that the connecting service does not have", [](SceneModel& scene) { scene.transferConnections[0].occurrences = {2}; },
+		"scene.occurrence.invalid", "transfer_connections[0].occurrences[0]"},
+	{"offset beyond the feeder",
+		[](SceneModel& scene) {
+			scene.transferConnections[0].occurrences = {1};
+			scene.transferConnections[0].occurrenceOffset = 1;
+		},
+		"scene.occurrence.invalid", "transfer_connections[0].occurrences[0]"},
+};
+
 class TestSceneValidator : public QObject {
 	Q_OBJECT
 
@@ -721,6 +774,13 @@ private slots:
 	void rollingStockConnectionErrors_data();
 	void rollingStockConnectionErrors();
 	void rollingStockConnectionWarnings();
+	/// A transfer connection between two services that call at its station is valid, and so is its own max wait.
+	void transferConnectionsValidate();
+	void transferConnectionErrors_data();
+	/// Each error of kTransferFailures.
+	void transferConnectionErrors();
+	/// A feeder planned at the station at or after the departure of the connecting train is a warning.
+	void transferConnectionOrderWarning();
 	void runnableValidationNeedsTrains();
 	void acceptsValidServiceColour_data();
 	void acceptsValidServiceColour();
@@ -1266,6 +1326,44 @@ void TestSceneValidator::rollingStockConnectionWarnings() {
 	QVERIFY(!hasErrors(diagnostics));
 }
 
+void TestSceneValidator::transferConnectionsValidate() {
+	SceneModel scene = transferScene();
+	scene.transferConnections[0].hasMaxWait = true;
+	scene.transferConnections[0].maxWaitSeconds = kMaxConnectionHoldMaxSeconds;
+	scene.transferConnections[0].occurrences = {1};
+	for (const SceneDiagnostic& diagnostic : validateRunnableScene(scene))
+		QVERIFY2(diagnostic.itemType != "transfer_connection", (diagnostic.code + " " + diagnostic.message).c_str());
+}
+
+void TestSceneValidator::transferConnectionErrors_data() {
+	QTest::addColumn<int>("index");
+	for (int index = 0; index < static_cast<int>(std::size(kTransferFailures)); ++index)
+		QTest::newRow(kTransferFailures[index].name) << index;
+}
+
+void TestSceneValidator::transferConnectionErrors() {
+	QFETCH(int, index);
+	const ConnectionFailure& failure = kTransferFailures[index];
+	SceneModel scene = transferScene();
+	failure.change(scene);
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	std::string found;
+	for (const SceneDiagnostic& diagnostic : diagnostics)
+		found += "\n" + diagnostic.code + " at " + diagnostic.path;
+	QVERIFY2(hasCodeAndPath(diagnostics, failure.code, failure.path), (std::string("expected ") + failure.code + " at " + failure.path + found).c_str());
+}
+
+void TestSceneValidator::transferConnectionOrderWarning() {
+	SceneModel scene = transferScene();
+	scene.services[0].stops[1].plannedArrivalSeconds = 799.0;
+	QVERIFY(!hasCode(validateScene(scene), "scene.transfer.order"));
+	scene.services[0].stops[1].plannedArrivalSeconds = 800.0;
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	const SceneDiagnostic* const warning = findCode(diagnostics, "scene.transfer.order");
+	QVERIFY(warning != nullptr && warning->severity == SceneSeverity::Warning);
+	QCOMPARE(warning->path, std::string("transfer_connections[0].station"));
+}
+
 void TestSceneValidator::runnableValidationNeedsTrains() {
 	const SceneModel clean = completeScene();
 	SceneModel withoutTrains = clean;
@@ -1755,16 +1853,6 @@ void TestSceneValidator::limitsConnectionHoldSettings() {
 		SceneModel scene = completeScene();
 		scene.settings.connectionHoldMaxSeconds = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_max_s"), "other holds are rejected");
-	}
-	for (const int allowed : {1, 5, 100000}) {
-		SceneModel scene = completeScene();
-		scene.settings.connectionHoldMinPassengers = allowed;
-		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "1 to 100000 are allowed");
-	}
-	for (const int refused : {0, 100001}) {
-		SceneModel scene = completeScene();
-		scene.settings.connectionHoldMinPassengers = refused;
-		QVERIFY2(hasCodeAndPath(validateScene(scene), code, "simulation_settings.connection_hold_min_passengers"), "other counts are rejected");
 	}
 }
 
@@ -4316,14 +4404,17 @@ void TestSceneValidator::standbyServicesValidate() {
 }
 
 // A service names a timetable variant that the case lists, a variant replaces services of the regular timetable, and no passenger
-// leg rides a variant service. Variant ids are unique and not empty. A rolling stock connection may name a variant service. A run
-// builds no variant service, so a case needs a regular service to run, and the trains of variant services do not count towards
-// the most that a run expands.
+// leg rides a variant service. Variant ids are unique and not empty. A rolling stock connection or a transfer connection may name
+// a variant service. A run builds no variant service, so a case needs a regular service to run, and the trains of variant services
+// do not count towards the most that a run expands.
 void TestSceneValidator::timetableVariantsValidate() {
 	SceneModel scene = connectedScene();
 	scene.services[1].timetable = "closure";
 	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
 	QVERIFY(!hasErrors(validateRunnableScene(scene)));
+	SceneModel transfer = scene;
+	transfer.transferConnections.push_back({"wait", "service-1", "service-2", "station-2"});
+	QVERIFY(!hasErrors(validateRunnableScene(transfer)));
 
 	SceneModel unknown = scene;
 	unknown.services[1].timetable = "closures";

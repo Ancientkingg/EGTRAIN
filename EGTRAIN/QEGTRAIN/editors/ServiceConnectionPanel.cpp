@@ -34,27 +34,6 @@ const SceneService* findService(const SceneModel& model, const std::string& id) 
 	return found != model.services.end() ? &*found : nullptr;
 }
 
-// The occurrences as the field shows them, such as "1, 3".
-QString occurrencesText(const std::vector<int>& occurrences) {
-	QStringList parts;
-	for (const int occurrence : occurrences)
-		parts << QString::number(occurrence);
-	return parts.join(QStringLiteral(", "));
-}
-
-// The occurrences of the text of the field, or nothing when a part is not a whole number. An empty text gives none.
-std::optional<std::vector<int>> parseOccurrences(const QString& text) {
-	std::vector<int> occurrences;
-	for (const QString& part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-		bool ok = false;
-		const int occurrence = part.trimmed().toInt(&ok);
-		if (!ok)
-			return std::nullopt;
-		occurrences.push_back(occurrence);
-	}
-	return occurrences;
-}
-
 /// Whether this component contains a link of the connection at index.
 bool containsConnection(const SceneRollingStockComponent& component, const std::vector<SceneRollingStockLink>& links,
 	std::size_t index) {

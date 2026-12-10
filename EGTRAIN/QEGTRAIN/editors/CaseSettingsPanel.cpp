@@ -3,7 +3,6 @@
 #include "editors/EditorHelpers.h"
 #include "widgets/ChoiceComboBox.h"
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDoubleSpinBox>
 #include <QFormLayout>
@@ -12,7 +11,6 @@
 #include <QLineEdit>
 #include <QListWidget>
 #include <QSignalBlocker>
-#include <QSpinBox>
 
 #include <algorithm>
 #include <string>
@@ -59,23 +57,6 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 	layout->addRow("Base time", m_baseTimeEdit);
 	m_durationSecondsEdit = exactNumberEdit("caseDurationSecondsEdit", this);
 	layout->addRow("Duration (s)", m_durationSecondsEdit);
-	m_connectionHoldingCheck = new QCheckBox("Hold a train for transferring passengers", this);
-	m_connectionHoldingCheck->setObjectName("caseConnectionHoldingCheck");
-	m_connectionHoldingCheck->setToolTip("When on, a train that is due to leave a stop waits for a late train that brings enough "
-										 "passengers who change to it there, up to the longest hold");
-	layout->addRow("Connection holding", m_connectionHoldingCheck);
-	m_connectionHoldMaxEdit = new QSpinBox(this);
-	m_connectionHoldMaxEdit->setObjectName("caseConnectionHoldMaxEdit");
-	m_connectionHoldMaxEdit->setRange(0, kMaxConnectionHoldMaxSeconds);
-	m_connectionHoldMaxEdit->setKeyboardTracking(false);
-	m_connectionHoldMaxEdit->setToolTip("The longest that a train waits for transferring passengers, in seconds");
-	layout->addRow("Longest connection hold (s)", m_connectionHoldMaxEdit);
-	m_connectionHoldMinPassengersEdit = new QSpinBox(this);
-	m_connectionHoldMinPassengersEdit->setObjectName("caseConnectionHoldMinPassengersEdit");
-	m_connectionHoldMinPassengersEdit->setRange(1, kMaxConnectionHoldMinPassengers);
-	m_connectionHoldMinPassengersEdit->setKeyboardTracking(false);
-	m_connectionHoldMinPassengersEdit->setToolTip("Minimum number of passengers changing from the feeder to the waiting train");
-	layout->addRow("Fewest transferring passengers", m_connectionHoldMinPassengersEdit);
 
 	QGroupBox* coupling = new QGroupBox("Virtual coupling", this);
 	coupling->setObjectName("caseVirtualCouplingGroup");
@@ -135,18 +116,15 @@ CaseSettingsPanel::CaseSettingsPanel(QWidget* parent) : SceneEditorPanel(parent)
 		commit();
 		enableSafetyMarginFields();
 	});
-	connect(m_connectionHoldingCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
-	connect(m_connectionHoldMaxEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
-	connect(m_connectionHoldMinPassengersEdit, QOverload<int>::of(&QSpinBox::valueChanged), this, [this](int) { commit(); });
 	CaseSettingsPanel::refresh();
 }
 
 CaseSettingsPanel::~CaseSettingsPanel() {
 	// A panel that is a shown window closes in the QWidget destructor, after this one, and the field with the focus then
 	// reports that editing finished.
-	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_connectionHoldingCheck,
-		m_connectionHoldMaxEdit, m_connectionHoldMinPassengersEdit, m_couplingDistanceEdit, m_couplingSpeedToleranceEdit,
-		m_authorityMarginEdit, m_safetyMarginKindCombo, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit, m_couplingServiceList};
+	QObject* const fields[] = {m_nameEdit, m_descriptionEdit, m_baseTimeEdit, m_durationSecondsEdit, m_couplingDistanceEdit,
+		m_couplingSpeedToleranceEdit, m_authorityMarginEdit, m_safetyMarginKindCombo, m_safetyMarginTimeGapEdit, m_safetyMarginDelayEdit,
+		m_couplingServiceList};
 	for (QObject* field : fields)
 		field->disconnect(this);
 }
@@ -183,21 +161,6 @@ void CaseSettingsPanel::refresh() {
 		const QSignalBlocker blocker(m_durationSecondsEdit);
 		m_durationSecondsEdit->setValue(model.settings.durationSeconds);
 		m_durationSecondsEdit->setEnabled(loaded);
-	}
-	{
-		const QSignalBlocker blocker(m_connectionHoldingCheck);
-		m_connectionHoldingCheck->setChecked(model.settings.connectionHolding);
-		m_connectionHoldingCheck->setEnabled(loaded);
-	}
-	{
-		const QSignalBlocker blocker(m_connectionHoldMaxEdit);
-		m_connectionHoldMaxEdit->setValue(model.settings.connectionHoldMaxSeconds);
-		m_connectionHoldMaxEdit->setEnabled(loaded && model.settings.connectionHolding);
-	}
-	{
-		const QSignalBlocker blocker(m_connectionHoldMinPassengersEdit);
-		m_connectionHoldMinPassengersEdit->setValue(model.settings.connectionHoldMinPassengers);
-		m_connectionHoldMinPassengersEdit->setEnabled(loaded && model.settings.connectionHolding);
 	}
 	{
 		const QSignalBlocker blocker(m_couplingDistanceEdit);
@@ -279,13 +242,6 @@ void CaseSettingsPanel::commit() {
 	const bool baseTimeEdited = model.baseTime != baseTime;
 	// A number field shows a stored value outside its range at the nearest limit, which is not an edit.
 	const bool durationEdited = shownValue(m_durationSecondsEdit, model.settings.durationSeconds) != durationSeconds;
-	const bool connectionHolding = m_connectionHoldingCheck->isChecked();
-	const int holdMax = m_connectionHoldMaxEdit->value();
-	const int holdMinPassengers = m_connectionHoldMinPassengersEdit->value();
-	const bool connectionHoldingEdited = model.settings.connectionHolding != connectionHolding;
-	const bool holdMaxEdited = std::clamp(model.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds) != holdMax;
-	const bool holdMinPassengersEdited = std::clamp(model.settings.connectionHoldMinPassengers, 1, kMaxConnectionHoldMinPassengers) != holdMinPassengers;
-	const bool holdEdited = connectionHoldingEdited || holdMaxEdited || holdMinPassengersEdited;
 	const double couplingDistance = m_couplingDistanceEdit->value();
 	const bool couplingDistanceEdited = shownValue(m_couplingDistanceEdit, model.settings.virtualCouplingDistanceM) != couplingDistance;
 	const double speedTolerance = m_couplingSpeedToleranceEdit->value();
@@ -300,7 +256,7 @@ void CaseSettingsPanel::commit() {
 	const bool marginDelayEdited = shownValue(m_safetyMarginDelayEdit, model.settings.safetyMarginDelaySeconds) != marginDelay;
 	const bool couplingEdited = couplingDistanceEdited || speedToleranceEdited || authorityMarginEdited || marginKindEdited
 		|| timeGapEdited || marginDelayEdited;
-	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited && !holdEdited && !couplingEdited)
+	if (model.name == name && model.description == description && !baseTimeEdited && !durationEdited && !couplingEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -323,12 +279,6 @@ void CaseSettingsPanel::commit() {
 				edited.settings.safetyMarginTimeGapSeconds = timeGap;
 			if (marginDelayEdited)
 				edited.settings.safetyMarginDelaySeconds = marginDelay;
-			if (connectionHoldingEdited)
-				edited.settings.connectionHolding = connectionHolding;
-			if (holdMaxEdited)
-				edited.settings.connectionHoldMaxSeconds = holdMax;
-			if (holdMinPassengersEdited)
-				edited.settings.connectionHoldMinPassengers = holdMinPassengers;
 			if (baseTimeEdited)
 				emit baseTimeChanged(m_baseTimeEdit->text());
 		}))

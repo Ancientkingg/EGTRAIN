@@ -154,6 +154,9 @@ struct SimulationRun {
 	/// The rolling stock handovers of the run, one for each linked pair of trains of the scene rolling stock connections, in the
 	/// order of the connections and their occurrences. Train::continuesIn and Train::formedIn index it.
 	std::vector<RollingStockHandover> handovers;
+	/// The transfer connections of the scene, one for each pair of trains that they pair, in the order of the trains that wait
+	/// (RunTransferConnection::connecting). holdConnections holds those trains for their feeders.
+	std::vector<RunTransferConnection> transferConnections;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;

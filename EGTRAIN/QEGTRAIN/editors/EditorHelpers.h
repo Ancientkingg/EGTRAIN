@@ -175,3 +175,24 @@ inline QString generatedServiceLabel(const SceneService& service, int occurrence
 inline QString timetableVariantLabel(const SceneTimetableVariant& variant) {
 	return QString::fromStdString(variant.name.empty() ? variant.id : variant.name);
 }
+
+/// Occurrences as a field of a connection shows them, such as "1, 3".
+inline QString occurrencesText(const std::vector<int>& occurrences) {
+	QStringList parts;
+	for (const int occurrence : occurrences)
+		parts << QString::number(occurrence);
+	return parts.join(QStringLiteral(", "));
+}
+
+/// The occurrences of the text of such a field, or nothing when a part is not a whole number. An empty text gives none.
+inline std::optional<std::vector<int>> parseOccurrences(const QString& text) {
+	std::vector<int> occurrences;
+	for (const QString& part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
+		bool ok = false;
+		const int occurrence = part.trimmed().toInt(&ok);
+		if (!ok)
+			return std::nullopt;
+		occurrences.push_back(occurrence);
+	}
+	return occurrences;
+}

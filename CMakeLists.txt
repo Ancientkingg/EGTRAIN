@@ -328,6 +328,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/TrafficManagementPanel.cpp
     ${SRC_DIR}/editors/TrainUnitPanel.cpp
     ${SRC_DIR}/editors/TrainUnitSourceLinker.cpp
+    ${SRC_DIR}/editors/TransferConnectionPanel.cpp
     ${SRC_DIR}/editors/ValidationPanel.cpp)
 target_link_libraries(egtrain_editors
     PUBLIC Qt::Core Qt::Gui Qt::Widgets egtrain_scene egtrain_diagrams egtrain_widgets egtrain_runselection egtrain_util)

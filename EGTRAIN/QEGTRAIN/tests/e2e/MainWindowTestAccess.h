@@ -107,6 +107,8 @@ public:
 	static ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel(MainWindow& w) {
 		return w.m_editorDocks.serviceConnectionSettingsPanel();
 	}
+	/// The Transfer connections tab of the Services dock.
+	static TransferConnectionPanel* transferConnectionPanel(MainWindow& w) { return w.m_editorDocks.transferConnectionPanel(); }
 	/// The Timetable Generation panel.
 	static TimetableGenerationPanel* timetableGenerationPanel(MainWindow& w) { return w.m_editorDocks.timetableGenerationPanel(); }
 	/// The Timetable Generation dock.

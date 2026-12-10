@@ -404,8 +404,8 @@ The cases `vc-service-dwell-level-4`, `vc-end-at-b-level-4`,
 `vc-breakdown-end-at-b-level-4`, `vc-follower-ends-at-b-level-4` and
 `vc-border-4-3` check this.
 
-A dispatching measure that holds the leader at its stop, connection holding or
-dwell control, only makes that dwell longer: the follower is decoupled in the
+A dispatching measure that holds the leader at its stop, the hold of a transfer
+connection or dwell control, only makes that dwell longer: the follower is decoupled in the
 step in which the leader's stop begins, stands the margin behind it and couples
 again when the leader leaves (`vc-hold-connection-level-4`,
 `vc-dwell-control-level-4`). As after a breakdown, it then falls behind while

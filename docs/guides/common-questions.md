@@ -56,7 +56,7 @@ Run the case to its end and choose **Diagrams > Train paths...**. In the dialog 
 
 **Compare delays** compares a run with a delay baseline, so it needs both:
 
-1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which connection holding or dwell control acted counts as a run with measures.
+1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which a train waited for a transfer connection, or dwell control acted, counts as a run with measures.
 2. A completed run of a scenario that has at least one incident, entrance delay or measure.
 
 **Compare passengers** uses the same baseline. It needs only that the baseline and the run both have passengers.
