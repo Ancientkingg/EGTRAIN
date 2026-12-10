@@ -34,7 +34,7 @@ If EGTRAIN closes before you save, the next start offers your edits in **Recover
 
 ## Why can I not edit while a run is active?
 
-While a run uses the case, the contents of the editors **Infrastructure**, **Signalling**, **Services**, **Timetable Generation**, **Traffic Management**, **Scenarios** and **Passengers** are disabled, and so are **Edit > Undo** and **Edit > Redo**. The menu **Editors** still opens the docks. Click **Stop**, or wait until the run ends, and they are enabled again. **Case Settings**, **Rolling Stock Units** and **Compositions** stay usable during a run, but an edit there discards the results of that run ([Why a command is disabled](how-to.md#why-a-command-is-disabled)).
+While a run uses the case, the contents of the editors **Infrastructure**, **Services**, **Timetable Generation**, **Traffic Management**, **Scenarios** and **Passengers** are disabled, and so are the signalling system, the signalling areas and the routes in **Signalling**, **Edit > Undo** and **Edit > Redo**. The menu **Editors** still opens the docks. Click **Stop**, or wait until the run ends, and they are enabled again. **Case Settings**, **Rolling Stock Units**, **Compositions** and the group **Virtual coupling** of **Signalling** stay usable during a run, but an edit there discards the results of that run ([Why a command is disabled](how-to.md#why-a-command-is-disabled)).
 
 ## Why does the network view show no passengers?
 
