@@ -242,6 +242,39 @@ of a switch has to be after its start; validation reports both. A case with a
 timetable switch is saved as schema version 4, which releases up to 1.3.1 refuse
 to open.
 
+## Run the Paimpol closure case
+
+The bundled case `Paimpol_closure` shows a timetable switch on a whole line. It
+runs an hourly train each way between Guingamp and Paimpol from 07:00 to 13:00.
+Its scenario `Closure Pontrieaux to Lancerf` closes the single track between
+those two stations from 08:10 to 11:00 and switches to the timetable variant
+`Closure Pontrieaux to Lancerf` for that window: a shuttle between Guingamp and
+Pontrieaux and one between Lancerf and Paimpol. The two trains on the line at
+08:10 turn at the closure and become the first shuttles, and rolling stock
+connections take each unit from one shuttle trip to the next. The scenario
+`Regular` runs the hourly timetable without the closure.
+
+1. Click **Open Case** in the toolbar, select `Paimpol_closure` under
+   **Bundled cases** and click **Open**.
+2. Choose **Editors > Scenarios** and select `Regular`. Click **Run**, and
+   **Run simulation**. When the run has ended, click **Set delay baseline** in
+   the dock **Run Results**.
+3. Select `Closure Pontrieaux to Lancerf` and run it in the same way.
+4. Click **Compare delays**. The window **Delay analysis** opens on the tab
+   **Against baseline**, where the shuttles are "Not run in baseline" and the
+   four hourly trains of the window "Suspended". Open the tab **Transition**.
+
+The line at the top of **Transition** names the switch and gives its times in
+seconds of the run: from 4200 s (08:10) to 14400 s (11:00), with transition in
+ending at about 5660 s (08:34), when the train from Guingamp has turned at
+Pontrieaux. It ends with "The timetable did not recover before the run ended.":
+the train from Guingamp at 11:03 waits for the last shuttle and leaves about
+10 minutes late, and the hourly trains pass the delay on until 13:00. In the
+view **Phases**, the disruption has punctual trains but many replanned journeys,
+and recovery has arrivals several minutes late, with their additional delay
+against the regular run. The view **Over time** shows the same in 15-minute
+bins. [Transition](delay-analysis.md#transition) explains each figure.
+
 ## Follow in detail
 
 The list names the state of each train. A train that has not entered the network

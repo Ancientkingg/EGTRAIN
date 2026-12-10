@@ -695,7 +695,7 @@ timetable. Without variants the writer leaves the key out. Each variant has:
     {"id": "W-PG", "timetable": "closure", "composition": "Draisy", "route": "route5", "stops": []}
   ],
   "timetables": [
-    {"id": "closure", "name": "Closure Pontrieux to Lancerf", "replaces": ["R-GP", "R-PG"]}
+    {"id": "closure", "name": "Closure Pontrieaux to Lancerf", "replaces": ["R-GP", "R-PG"]}
   ]
 }
 ```
