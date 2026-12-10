@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -519,6 +519,9 @@ Optional runtime controls are:
   A service that no short turn names gives the warning
   `scene.service.standby.unused`. Legacy export skips it with
   `scene.export.compatibility`, because standby services have no legacy form.
+- `timetable`: id of the [timetable variant](#timetable-variants) that the
+  service belongs to, in schema 4. Without it the service is part of the
+  regular timetable. The writer omits it for regular services.
 - `repeat`: an object with positive finite `headway_seconds` in seconds. Its
   optional positive integer `count` is the total number of occurrences,
   including the base occurrence, and overrides the duration/headway horizon.
@@ -674,6 +677,53 @@ holds the arriving train at `station` delays the handover until it ends.
 | `scene.native.connection.footprint` | warning when a run starts | the leaving trains stand on other sections than the arriving ones, and the sections that they do not cover are freed at the handover |
 
 Legacy export skips connections with the warning `scene.export.compatibility`.
+
+### Timetable variants
+
+The optional root array `timetables` lists the timetable variants of the case,
+such as the timetable that runs while a line is closed. A service belongs to a
+variant through its `timetable` key; every other service is part of the regular
+timetable. Without variants the writer leaves the key out. Each variant has:
+
+- `id`: required string, unique among the variants.
+- `name`: required string, which may be empty; the editor then shows the id.
+- `replaces`: optional array of ids of regular services that the variant
+  replaces. Without it the variant replaces every regular service. The writer
+  omits an empty list.
+
+```json
+{
+  "services": [
+    {"id": "W-PG", "timetable": "closure", "composition": "Draisy", "route": "route5", "stops": []}
+  ],
+  "timetables": [
+    {"id": "closure", "name": "Closure Pontrieux to Lancerf", "replaces": ["R-GP", "R-PG"]}
+  ]
+}
+```
+
+No run builds a variant service yet: every run leaves the services of every
+variant out, so a case with variants gives the same results as the same case
+without them. A switch to a variant in a scenario is planned for a later
+release. Variant
+services have no occurrences to select or leave out before a run. A rolling
+stock connection, a measure, a breakdown or an entrance delay may name a variant
+service. While no run builds it, a connection to or from it is dropped, so the
+regular train of the connection runs on its own, and the other records apply to
+no train, as for an occurrence that a run leaves out. The occurrences of a
+variant service do not count toward the train limit of a run
+(`scene.capacity.runtime`).
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | a service names a `timetable` that no variant has |
+| `scene.id.duplicate`, `scene.id.empty` | error | two variants have the same `id`, or a variant has an empty `id` |
+| `scene.timetable.replaces` | error | `replaces` names an unknown service or a service of a variant |
+| `scene.timetable.passenger_leg` | error | a passenger leg names a variant service |
+| `scene.services.none` | error | every service belongs to a variant, so the case has nothing to run |
+
+Legacy export skips variant services and the variants with the warning
+`scene.export.compatibility`, because the legacy files have one timetable.
 
 ## `scenarios.json`
 
@@ -1184,6 +1234,8 @@ stop.station        -> stations[].id
 stop.platform       -> platform on that station
 connection services -> services[].id (from_service, to_service)
 connection.station  -> stations[].id
+service.timetable   -> timetables[].id
+timetable.replaces  -> services[].id (regular services)
 scenario incident   -> signal/block or service target as appropriate
 ```
 
@@ -1254,6 +1306,12 @@ also written as schema version 3, for the same reason: an older release would
 run it with the fixed margin and drop the kind on save. The keys
 `safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
 version of the case, because with the kind `"fixed"` they change nothing.
+
+A case with `timetables` or a service with `timetable` is written as schema
+version 4. Release 1.3 reads `services.json` without complaint about these keys,
+so it would run the services of every variant with the regular ones and drop the
+keys when it saves. Releases that read up to version 3 refuse the case as a newer
+one instead. A case without variants keeps the version it had.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

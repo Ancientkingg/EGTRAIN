@@ -3,7 +3,8 @@
 This note proposes how a run switches to a disruption timetable when a
 disruption starts, back to the regular timetable when it ends, and how the
 transient phases between them are measured (#1553). It is a proposal to be
-agreed with the supervisor; the proposed timetable switch is not implemented. Paths are relative to
+agreed with the supervisor. Phase 1, the variants in the case, is implemented;
+the proposed timetable switch is not. Paths are relative to
 `EGTRAIN/QEGTRAIN/` and line numbers are those of main at `2791fbd21`.
 Rolling stock connections (#1549) were in review when it was written; their
 behaviour is taken from that branch's additions to
@@ -308,7 +309,7 @@ unknown keys, would run every variant service in every scenario, ignore the
 switch and drop all of it on save. That changes what a run does, so a case with
 a variant or a switch raises the schema version. Release 1.3.0 already uses
 schema 3 for station minimum dwells and rolling stock connections, so these
-keys take the next unreleased number. A case
+keys take the next unreleased number, 4. A case
 without these keys keeps its current number and its results stay byte-identical.
 No migration is needed, since older cases simply have no variant. The bundle
 version does not change.
@@ -337,7 +338,13 @@ Each phase can be built and tested on its own. The follow-up issues hold the
 details.
 
 1. Variants in the case: model, reader, writer, validator, schema, Services dock
-   field; the builder leaves variant services out of every run.
+   field; the builder leaves variant services out of every run. Done (#1620):
+   `timetables` and the service key `timetable` raise the schema to 4. The
+   Services dock has a Timetable field, a timetable filter above the list and a
+   Variants tab. Rolling stock connections, measures, breakdowns and entrance
+   delays may name a variant service; while no run builds it, the builder drops
+   its connections, so their regular trains run on their own, and the other
+   records apply to no train.
 2. The switch in a scenario: window, suspended occurrences, variant services
    built in the window and ending at their last stop, the default transition
    rule, `MeasureSource::TimetableSwitch`, Scenarios dock tab.
