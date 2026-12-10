@@ -213,6 +213,13 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			if (std::find(excepted.begin(), excepted.end(), id) != excepted.end())
 				add("the minimum dwell exceptions of station " + quoted(station.id));
 		}
+		for (const auto& variant : model.timetables)
+			if (std::find(variant.replaces.begin(), variant.replaces.end(), id) != variant.replaces.end())
+				add("timetable variant " + quoted(variant.id));
+	} else if (facet == "timetable") {
+		for (const auto& service : model.services)
+			if (service.timetable == id)
+				add("service " + quoted(service.id));
 	}
 	return consumers;
 }
@@ -382,6 +389,14 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 		replaceId(connection.fromServiceId, oldId, newId);
 		replaceId(connection.toServiceId, oldId, newId);
 	}
+	for (auto& variant : model.timetables)
+		for (auto& service : variant.replaces)
+			replaceId(service, oldId, newId);
+}
+
+void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {
+	for (auto& service : model.services)
+		replaceId(service.timetable, oldId, newId);
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

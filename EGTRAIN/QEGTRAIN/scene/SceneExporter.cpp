@@ -1458,6 +1458,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
 			continue;
 		}
+		// The legacy files would run it with the regular timetable.
+		if (sceneServiceIsVariant(svc)) {
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " was skipped: services of a timetable variant have no legacy form", svc.id);
+			continue;
+		}
 		std::string sId = svc.id;
 		std::string sFile = sanitizeFilename(sId);
 		if (sFile.empty()) {
@@ -1620,6 +1626,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
 			connection.id);
+
+	// Nor do they hold timetable variants, whose services are left out above.
+	for (const SceneTimetableVariant& variant : scene.timetables)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Timetable variant " + variant.id + " was skipped: the legacy files have one timetable", variant.id);
 
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {

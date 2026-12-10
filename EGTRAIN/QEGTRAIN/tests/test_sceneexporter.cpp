@@ -114,6 +114,8 @@ class TestSceneExporter : public QObject {
 private slots:
 	/// Standby trains are omitted with a warning instead of becoming ordinary legacy services.
 	void leavesOutStandbyServices();
+	/// The services of a timetable variant and the variant itself are omitted with a warning, so the legacy run is the regular one.
+	void leavesOutTimetableVariants();
 	void minimalFixtureExportFails();
 	void keepsSlashBlockReference();
 	void warnsAboutUnitPassengerCapacity();
@@ -1580,6 +1582,44 @@ void TestSceneExporter::leavesOutStandbyServices() {
 		return diagnostic.code == "scene.export.compatibility" && diagnostic.severity == SceneSeverity::Warning
 			&& diagnostic.file == "return" && diagnostic.message.find("standby services have no legacy form") != std::string::npos;
 	}));
+}
+
+void TestSceneExporter::leavesOutTimetableVariants() {
+	TempDir sceneDir, outDir;
+	fs::path scene(sceneDir.dir);
+	std::ofstream(scene / "scene.json") << R"({"schema_version":4,"name":"Variants"})" << "\n";
+	std::ofstream(scene / "infrastructure.json") << R"({"nodes":[],"arcs":[]})" << "\n";
+	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+	std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["Depot/1"]}]})" << "\n";
+	std::ofstream(scene / "rolling_stock.json")
+		<< R"({"train_units":[{"id":"unit","physical":{"mass_of_traction_unit_kg":1,"mass_of_a_wagon_kg":1,"number_of_wagons":0,"max_speed_ms":1,"max_deceleration_ms2":1,"frontal_area_m2":1,"resistance_coefficient":1,"jerk_ms3":1,"length_m":1},"traction_curve":[[0,1,1,0,0]]}],"compositions":[{"id":"comp","units":["unit"]}]})"
+		<< "\n";
+	std::ofstream(scene / "services.json")
+		<< R"({"services":[{"id":"svc","composition":"comp","route":"route0","entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
+		<< "\n";
+
+	QVERIFY(exportLegacyScene(sceneDir.dir, outDir.dir).success());
+	const auto original = snapshot(outDir.dir);
+	auto services = nlohmann::json::parse(readText(scene / "services.json"));
+	auto replacement = services["services"][0];
+	replacement["id"] = "replacement";
+	replacement["timetable"] = "closure";
+	services["services"].push_back(replacement);
+	services["timetables"] = nlohmann::json::array({{{"id", "closure"}, {"name", "Closure"}, {"replaces", {"svc"}}}});
+	std::ofstream(scene / "services.json") << services.dump();
+	const auto result = exportLegacyScene(sceneDir.dir, outDir.dir);
+	QVERIFY(result.success());
+	QVERIFY2(snapshot(outDir.dir) == original, "the legacy files are those of the case without the variant");
+	QVERIFY(!fs::exists(fs::path(outDir.dir) / "Trains" / "replacement.txt"));
+	QVERIFY(!fs::exists(fs::path(outDir.dir) / "TimeTable" / "replacement.txt"));
+	const auto warned = [&result](const std::string& item, const std::string& text) {
+		return std::any_of(result.diagnostics.begin(), result.diagnostics.end(), [&item, &text](const SceneDiagnostic& diagnostic) {
+			return diagnostic.code == "scene.export.compatibility" && diagnostic.severity == SceneSeverity::Warning
+				&& diagnostic.file == item && diagnostic.message.find(text) != std::string::npos;
+		});
+	};
+	QVERIFY2(warned("replacement", "services of a timetable variant have no legacy form"), "the variant service is named");
+	QVERIFY2(warned("closure", "the legacy files have one timetable"), "the variant is named");
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)

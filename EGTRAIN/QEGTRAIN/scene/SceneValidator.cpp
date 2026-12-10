@@ -650,11 +650,12 @@ void reportUnconnectedDemand(const SceneModel& scene, DiagnosticBuilder& diagnos
 			addPair(cell.originStationId, cell.destinationStationId);
 	if (pairs.empty())
 		return;
-	// The calls of each station: the service and the index of the stop.
+	// The calls of each station: the service and the index of the stop. A run does not build the services of a timetable variant.
 	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> calls;
 	for (std::size_t service = 0; service < scene.services.size(); ++service)
-		for (std::size_t stop = 0; stop < scene.services[service].stops.size(); ++stop)
-			calls[scene.services[service].stops[stop].stationId].emplace_back(service, stop);
+		if (!sceneServiceIsVariant(scene.services[service]))
+			for (std::size_t stop = 0; stop < scene.services[service].stops.size(); ++stop)
+				calls[scene.services[service].stops[stop].stationId].emplace_back(service, stop);
 	const int rides = std::clamp(scene.settings.passengerMaxTransfers, 0, kMaxPassengerMaxTransfers) + 1;
 	// The stations that each origin reaches, found once per origin, ride by ride.
 	std::unordered_map<std::string_view, std::unordered_set<std::string_view>> reachedFrom;
@@ -2014,6 +2015,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	std::unordered_map<std::string, const SceneService*> services;
 	std::unordered_map<std::string, int> serviceOccurrences;
 	collectIds(scene.services, "services.json", "service", "services", diagnostics, serviceIds);
+	std::unordered_set<std::string> timetableIds;
+	collectIds(scene.timetables, "services.json", "timetable_variant", "timetables", diagnostics, timetableIds, "timetable variant");
 	// A misspelt service would leave its trains, and every train that follows them, uncoupled without a word.
 	for (std::size_t index = 0; index < scene.settings.virtualCouplingServices.size(); ++index) {
 		const std::string& id = scene.settings.virtualCouplingServices[index];
@@ -2045,6 +2048,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			}))
 			diagnostics.warning("scene.service.standby.unused", "Standby service " + service.id + " never runs: no short turn continues as it",
 				"services.json", "service", service.id, path + ".standby");
+		if (sceneServiceIsVariant(service) && !hasId(timetableIds, service.timetable))
+			diagnostics.unresolved(service.timetable, "Service " + service.id, "timetable variant",
+				"Service refers to unknown timetable variant", "services.json", "service", service.id, path + ".timetable",
+				"Add timetable variant " + service.timetable + " or put the service in another timetable");
 		if (!hasId(compositionIds, service.composition))
 			diagnostics.unresolved(service.composition, "Service " + service.id, "composition",
 				"Service refers to unknown composition", "services.json", "service", service.id, path + ".composition");
@@ -2227,6 +2234,24 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						+ std::to_string(stationMinimum) + " s), so the train leaves late there",
 					"services.json", "service", service.id, stopPath + ".planned_departure_seconds", stop.stationId,
 					"Plan the stop for at least the minimum dwell of the station");
+		}
+	}
+
+	// A variant replaces services of the regular timetable. Replacing a service of a variant would chain variants, and a misspelt
+	// service would keep running beside the variant.
+	for (std::size_t index = 0; index < scene.timetables.size(); ++index) {
+		const SceneTimetableVariant& variant = scene.timetables[index];
+		for (std::size_t item = 0; item < variant.replaces.size(); ++item) {
+			const std::string& id = variant.replaces[item];
+			const std::string path = "timetables[" + std::to_string(index) + "].replaces[" + std::to_string(item) + "]";
+			const auto replaced = services.find(id);
+			if (replaced == services.end())
+				diagnostics.error("scene.timetable.replaces", "Timetable variant " + variant.id + " replaces unknown service " + id,
+					"services.json", "timetable_variant", variant.id, path, id, "Add service " + id + " or remove it from the services that the variant replaces");
+			else if (sceneServiceIsVariant(*replaced->second))
+				diagnostics.error("scene.timetable.replaces",
+					"Timetable variant " + variant.id + " cannot replace service " + id + " of timetable variant " + replaced->second->timetable,
+					"services.json", "timetable_variant", variant.id, path, id, "Name only services of the regular timetable");
 		}
 	}
 
@@ -2628,6 +2653,12 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 						diagnostics.error("scene.passenger.leg.standby",
 							"A passenger leg cannot ride standby service " + leg.serviceId + ": it runs only when a short turn starts it",
 							"passengers.json", "leg", leg.id, legPath + ".service", leg.serviceId);
+					if (sceneServiceIsVariant(*service->second))
+						diagnostics.error("scene.timetable.passenger_leg",
+							"A passenger leg cannot ride service " + leg.serviceId + " of timetable variant " + service->second->timetable
+								+ ": it runs only while the variant replaces the regular timetable",
+							"passengers.json", "leg", leg.id, legPath + ".service", leg.serviceId,
+							"Choose a service of the regular timetable");
 					const bool hasOriginStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),
 						[&leg](const SceneStop& stop) { return stop.stationId == leg.originStationId; });
 					const bool hasDestinationStop = std::any_of(service->second->stops.begin(), service->second->stops.end(),
@@ -2754,8 +2785,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (scene.trainUnits.empty() || scene.compositions.empty())
 			diagnostics.error("scene.trains.none", "Add a rolling stock unit and a composition to run this case",
 				"rolling_stock.json");
-		if (scene.services.empty())
-			diagnostics.error("scene.services.none", "Add a service to run this case", "services.json");
+		if (std::all_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
+			diagnostics.error("scene.services.none",
+				scene.services.empty() ? "Add a service to run this case" : "Add a service of the regular timetable to run this case",
+				"services.json");
 		if (scene.scenarios.empty())
 			diagnostics.error("scene.scenarios.none", "Add a scenario to run this case", "scenarios.json",
 				"scenario", "", "scenarios");
@@ -2779,6 +2812,9 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					servicePath + ".stops", std::to_string(service.stops.size()),
 					"Reduce this service to " + std::to_string(RuntimeLimits::kMaxTimetableStops)
 						+ " or fewer stops");
+			// A run does not build the services of a timetable variant.
+			if (sceneServiceIsVariant(service))
+				continue;
 			const int occurrences = sceneServiceOccurrenceCount(service, effectiveDurationSeconds);
 			const std::size_t occurrenceCount = selectedOccurrences.empty()
 				? static_cast<std::size_t>(occurrences)

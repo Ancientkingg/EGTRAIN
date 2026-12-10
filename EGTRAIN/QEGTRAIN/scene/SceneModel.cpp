@@ -516,6 +516,8 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	if (!scene.timetables.empty() || std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
+		return kCurrentSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
@@ -526,7 +528,7 @@ int sceneSchemaVersionToWrite(const SceneModel& scene) {
 		|| std::any_of(scene.stations.begin(), scene.stations.end(), [](const SceneStation& station) {
 			   return station.hasMinimumDwell && station.minimumDwellSeconds > 0;
 		   }))
-		return kCurrentSceneSchemaVersion;
+		return kMinimumDwellSceneSchemaVersion;
 	const bool needsSchema2 = std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
 		return !scenario.measures.empty() || std::any_of(scenario.incidents.begin(), scenario.incidents.end(), [](const SceneIncident& incident) {
 			return !incident.endAtStation.empty();

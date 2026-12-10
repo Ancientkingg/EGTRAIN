@@ -12,10 +12,14 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
-/// of stations, the rolling stock connections of services.json, the kinds of safety margin other than "fixed" and the short turns
-/// of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or refuse.
-inline constexpr int kCurrentSceneSchemaVersion = 3;
+/// The newest schema_version of scene.json that this application reads and writes. Schema 4 is schema 3 with the timetable
+/// variants of services.json, which releases that read only schema 1 to 3 would run as regular services.
+inline constexpr int kCurrentSceneSchemaVersion = 4;
+/// The schema_version of a case with the keys of schema 3 and without those of schema 4. Schema 3 is schema 2 with the minimum
+/// dwell of stations, the rolling stock connections and standby services of services.json, the kinds of safety margin other than
+/// "fixed" and the short turns of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or
+/// refuse.
+inline constexpr int kMinimumDwellSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
 /// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
 inline constexpr int kMeasuresSceneSchemaVersion = 2;
@@ -496,6 +500,23 @@ struct SceneService {
 	std::string category;		  ///< Category label for display; empty means none. It does not change the simulation.
 	/// Display colour as "#RRGGBB"; empty means the default colour. It does not change the simulation.
 	std::string visualizationColor;
+	/// Id of the timetable variant that the service belongs to; empty for a service of the regular timetable. No run builds a
+	/// variant service yet.
+	std::string timetable;
+};
+
+/// True when the service belongs to a timetable variant rather than to the regular timetable.
+inline bool sceneServiceIsVariant(const SceneService& service) {
+	return !service.timetable.empty();
+}
+
+/// A timetable variant: the services that run instead of some regular services, for example during a closure. Services name it
+/// in their timetable key.
+struct SceneTimetableVariant {
+	std::string id;	  ///< Unique id of the variant.
+	std::string name; ///< Name shown for the variant; empty shows the id.
+	/// The regular services that the variant replaces; empty for every regular service.
+	std::vector<std::string> replaces;
 };
 
 /// A rolling stock connection from the last stop of service A to the first stop of service B at station X. A part position
@@ -766,6 +787,8 @@ struct SceneModel {
 	/// services.json rolling_stock_connections, which the writer leaves out while there are none. They are not the infrastructure
 	/// connections of `connections`.
 	std::vector<SceneRollingStockConnection> rollingStockConnections;
+	/// services.json timetables: the timetable variants, which the writer leaves out while there are none.
+	std::vector<SceneTimetableVariant> timetables;
 	std::string defaultScenarioId;							///< Id of the scenario a run uses.
 	std::vector<SceneScenario> scenarios;					///< scenarios.json scenarios.
 	std::vector<ScenePassenger> passengers;					///< passengers.json passengers.
@@ -914,8 +937,9 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell, the scene has
-/// rolling stock connections, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants or a service
+/// names one, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell, the scene has rolling stock
+/// connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
 /// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);

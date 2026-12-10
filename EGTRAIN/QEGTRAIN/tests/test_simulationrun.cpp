@@ -495,6 +495,8 @@ private slots:
 	void resetReturnsNewRun();
 	void laterRunsWriteFilesOfFirstRun();
 	void runKeepsCopyOfSettings();
+	/// The services of a timetable variant, and what names them, change no file of a run.
+	void variantServicesChangeNoRun();
 	void byHandMeasureTakesEffectAtTheNextStep();
 	void readsSignallingLevelOverride_data();
 	void readsSignallingLevelOverride();
@@ -673,6 +675,42 @@ void TestSimulationRun::laterRunsWriteFilesOfFirstRun() {
 	QVERIFY2(hasErrors(rejected), "a scene with an unknown scenario is rejected");
 	QVERIFY2(isNewRun(defaultRun()), "a rejected preparation leaves a new run");
 	checkSameFiles("a scene after a failed preparation", firstLine, runScene(lineRun));
+}
+
+// The line with T1, R1 and its baseline scenario, run with every occurrence, and the same case with the timetable variant
+// "closure": W1, a copy of R1 in the variant that forms T1 at A through a rolling stock connection and has an entrance delay. No
+// run builds a variant service, so the run with the variant writes the files of the run without it, byte for byte. If W1 ran,
+// or its connection counted, the run would differ.
+void TestSimulationRun::variantServicesChangeNoRun() {
+	SceneModel regular = m_line;
+	regular.services.erase(std::remove_if(regular.services.begin(), regular.services.end(),
+							   [](const SceneService& service) { return service.id != "T1" && service.id != "R1"; }),
+		regular.services.end());
+	QCOMPARE(regular.services.size(), std::size_t(2));
+	// The other scenarios name the services that are left out.
+	QCOMPARE(regular.scenarios.front().id, std::string("baseline"));
+	regular.scenarios.resize(1);
+	SceneModel withVariant = regular;
+	SceneService replacement = withVariant.services[1];
+	QCOMPARE(replacement.id, std::string("R1"));
+	replacement.id = replacement.operatingCode = "W1";
+	replacement.timetable = "closure";
+	withVariant.services.insert(withVariant.services.begin(), replacement);
+	withVariant.timetables.push_back({"closure", "Closure", {"R1"}});
+	withVariant.rollingStockConnections.push_back({"w1-t1", "W1", "T1", replacement.stops.back().stationId});
+	withVariant.scenarios[0].entranceDelays.push_back({"W1", 1, replacement.stops.front().stationId, 30.0});
+
+	RunSetup plainRun;
+	plainRun.scene = &regular;
+	plainRun.horizonSeconds = 1500;
+	const Outcome plain = runScene(plainRun);
+	QVERIFY(plain.prepared);
+	QVERIFY(plain.completed);
+	QCOMPARE(simulation.run().numTrains, 2);
+	RunSetup variantRun = plainRun;
+	variantRun.scene = &withVariant;
+	checkSameFiles("a case with a timetable variant", plain, runScene(variantRun));
+	QCOMPARE(simulation.run().numTrains, 2);
 }
 
 // prepareScene copies the settings of the application into the run, and the controller goes on with the copy when the application

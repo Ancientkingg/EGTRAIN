@@ -1494,8 +1494,10 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	const auto serviceById = nativeIndexById(scene.services, diagnostics, "services.json", "service");
 	const bool hasLegacyImport = std::any_of(scene.importReport.begin(), scene.importReport.end(),
 		[](const SceneImportReportRow& row) { return row.category == "legacy_root"; });
-	if (scene.services.empty())
-		addNativeDiagnostic(diagnostics, "scene.native.services.none", "A case needs at least one service to run",
+	if (std::all_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant))
+		addNativeDiagnostic(diagnostics, "scene.native.services.none",
+			scene.services.empty() ? "A case needs at least one service to run"
+								   : "A case needs at least one service of the regular timetable to run",
 			"services.json", "service", "", "services");
 
 	int baseTime = 0;
@@ -1516,9 +1518,20 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 	std::vector<NativeTrainPlan> trains;
 	std::map<SceneServiceOccurrence, std::size_t> occurrenceIndex;
+	// No run builds the services of a timetable variant yet, so the run is that of the case without them.
+	const auto isVariantService = [&serviceById](const std::string& id) {
+		const auto found = serviceById.find(id);
+		return found != serviceById.end() && sceneServiceIsVariant(*found->second);
+	};
 	// The trains that a rolling stock connection forms from another one that runs start at their first stop, where the other one
-	// stands.
-	const std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
+	// stands. A link exists only when the run builds both of its trains.
+	std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
+	rollingStockLinks.erase(std::remove_if(rollingStockLinks.begin(), rollingStockLinks.end(),
+								[&scene, &isVariantService](const SceneRollingStockLink& link) {
+									const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
+									return isVariantService(connection.fromServiceId) || isVariantService(connection.toServiceId);
+								}),
+		rollingStockLinks.end());
 	std::set<SceneServiceOccurrence> formedTrains;
 	for (const SceneRollingStockLink& link : rollingStockLinks) {
 		const SceneRollingStockConnection& connection = scene.rollingStockConnections[link.connection];
@@ -1528,7 +1541,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	nativeCheckSelection(selectedOccurrences, serviceById, repeatCounts, diagnostics);
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	for (const SceneService& service : scene.services) {
-		if (service.id.empty())
+		if (service.id.empty() || sceneServiceIsVariant(service))
 			continue;
 		nativeCheckServiceFields(service, diagnostics);
 		const auto routeIt = routeById.find(service.route);
@@ -1704,8 +1717,8 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 				continue;
 			const SceneServiceOccurrence key{delay.serviceId, delay.occurrence};
 			occurrenceDelay[key] = delay.delaySeconds;
-			if (!selectedOccurrences.empty()
-				&& !nativeOccurrenceSelected(selectedOccurrences, delay.serviceId, delay.occurrence))
+			if (isVariantService(delay.serviceId)
+				|| (!selectedOccurrences.empty() && !nativeOccurrenceSelected(selectedOccurrences, delay.serviceId, delay.occurrence)))
 				continue;
 			if (!appliedDelayStations.insert({key, delay.stationId}).second)
 				continue;
