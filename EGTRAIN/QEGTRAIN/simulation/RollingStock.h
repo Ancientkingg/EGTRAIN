@@ -1129,8 +1129,9 @@ public:
 
 	/// Step time_seconds of a train that stands at the stop at the end of arc As with its head at head (m). It records the arrival
 	/// and counts the dwell, and it leaves once the dwell time and the planned departure have passed and no restrictive aspect or
-	/// red signal holds it there. authorityHold, an end of authority that holds the train, keeps it at head. BsIndex is the index
-	/// of Bs on the route when known, or -1 to search the route by Bs.ID.
+	/// red signal holds it there. It stands kStopHoldbackM before the node, also when authorityHold, an end of authority, holds it
+	/// there; only one short of that place keeps it at head. BsIndex is the index of Bs on the route when known, or -1 to search the
+	/// route by Bs.ID.
 	void serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold, int BsIndex = -1);
 
 	/// Finds the steps in which the head reaches and leaves the route position LocationPosition (m) and writes them to PassingPoint as
