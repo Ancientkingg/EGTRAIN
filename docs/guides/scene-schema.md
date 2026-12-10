@@ -1016,8 +1016,10 @@ key out. Each rule has:
   for the next stop of the train, the stop where it stands included.
 - `continue_as`: optional, the `service` and `occurrence` of a train of the
   variant whose first stop is that station and whose first planned departure
-  lies in the window. A rule with `next` cannot continue, and two rules cannot
-  continue as the same train.
+  lies in the window. Its route has to start before that stop, so that the
+  train can stand there; a route that starts at the station gives
+  `scene.measure.short_turn.turn`. A rule with `next` cannot continue, and two
+  rules cannot continue as the same train.
 
 At S the rule ends the run of its train at the station, as a `cancel_service`
 from that station does: a train that has passed it ends at its next stop. With

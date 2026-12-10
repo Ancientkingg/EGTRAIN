@@ -216,7 +216,9 @@ and **Occurrence**; it has to leave its first stop before the start. In
 **End at**, choose **Next stop**, the stop where the train is or the one it runs
 to next, or a later stop of the service. To let the train continue there as a
 train of the variant, choose a variant service that starts at that station in
-**Continue as**, and its occurrence in **Continue occurrence**. The train
+**Continue as**, and its occurrence in **Continue occurrence**. The route of
+that service has to start before the station, so that the train can stand
+there. The train
 stands at the platform and leaves as the variant train once the turnaround of
 the case has passed, as with a short turn. Validation checks that the train
 runs before the switch and the variant train in it, and the run checks the

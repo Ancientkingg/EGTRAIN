@@ -2009,12 +2009,14 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			variant.departure_time = std::max(variant.departure_time, runtime.startSeconds);
 			const std::string refusal =
 				shortTurnLayoutRefusal(run.infra.routes, stagedPlatforms, train, shortTurnStop(train, transition.station), variant);
+			// The variant train stands at the station before it leaves, which needs its route to start before its first stop.
 			if (!refusal.empty())
 				addNativeDiagnostic(diagnostics, refusal,
 					"Train " + train.trainDescription + " cannot turn at " + transition.station + " to continue as train "
 						+ variant.trainDescription + ": " + shortTurnRefusalText(refusal),
-					"scenarios.json", "timetable_switch", runtime.id,
-					"timetable_switches[" + runtime.id + "].transitions", transition.station);
+					"scenarios.json", "timetable_switch", runtime.id, "timetable_switches[" + runtime.id + "].transitions",
+					transition.station,
+					refusal == "scene.measure.short_turn.turn" ? "Start the route of the service before its first stop" : std::string());
 		}
 	if (hasErrors(diagnostics))
 		return diagnostics;
