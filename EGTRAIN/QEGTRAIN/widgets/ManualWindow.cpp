@@ -39,7 +39,7 @@ QString pageOf(const QString& section) {
 		{QStringLiteral("case-settings"), QStringLiteral("guides/glossary.html#case-settings")},
 		{QStringLiteral("timetable-editor"), QStringLiteral("guides/editing-a-case.html#timetable-stops")},
 		{QStringLiteral("infrastructure-editor"), QStringLiteral("guides/how-to.html#change-the-infrastructure-of-a-case")},
-		{QStringLiteral("signalling-editor"), QStringLiteral("guides/editing-a-case.html#infrastructure")},
+		{QStringLiteral("signalling-editor"), QStringLiteral("guides/editing-a-case.html#signalling")},
 		{QStringLiteral("services-editor"), QStringLiteral("guides/how-to.html#add-a-service")},
 		{QStringLiteral("timetable-generation"), QStringLiteral("guides/editing-a-case.html#timetable-generation")},
 		{QStringLiteral("traffic-management"), QStringLiteral("guides/editing-a-case.html#traffic-management")},

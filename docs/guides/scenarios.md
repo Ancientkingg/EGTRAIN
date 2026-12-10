@@ -53,9 +53,9 @@ a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
 in the replay too.
 
-![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:45:40 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle, a train stands at 0 km/h at the signal beyond its right end, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:48:50 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
 
-![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:45:40 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:48:50 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
 
 During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
@@ -172,17 +172,21 @@ service is saved as schema version 3 ([the keys](scene-schema.md#servicesjson)).
 ## Timetable switches
 
 A timetable switch makes the scenario run a
-[timetable variant](editing-a-case.md#services) of the case for a
+[timetable variant](editing-a-case.md#timetable-variants) of the case for a
 window of the run, such as the timetable that runs while a line is closed. The
-tab **Timetable switches** lists the switches of the selected scenario. **Add**
-adds one to the first variant from 0 s to the end of the run. Choose the
+tab **Timetable switches** lists the switches of the selected scenario, each with
+its variant and window, such as `closure: Closure timetable from 400 s to 1000 s`.
+**Add** adds one to the first variant from 0 s to the end of the run,
+**Duplicate** copies the selected switch and **Delete** removes it. Choose the
 **Timetable variant** and enter **Start (s)** and **End (s)**. **Announce (s)** is
 the time at which passengers learn of the switch; it shows the start until you
 enter an earlier time. To use the times of
 a track closure of the scenario, choose it in **Track closure** and click
 **Copy times**; the switch keeps the times, not a link to the closure, so a later
 change of the closure does not move the switch. A closure without an end gives
-the end of the run.
+the end of the run. [Switch to a disruption timetable during a
+closure](how-to.md#switch-to-a-disruption-timetable-during-a-closure) goes
+through the steps from the variant to the analysis of the run.
 
 An occurrence belongs to the window when its first planned departure is at or
 after the start and before the end, also when the train is due to enter just
@@ -215,8 +219,11 @@ the first service that the variant replaces. Choose the train with **Service**
 and **Occurrence**; it has to leave its first stop before the start. In
 **End at**, choose **Next stop**, the stop where the train is or the one it runs
 to next, or a later stop of the service. To let the train continue there as a
-train of the variant, choose a variant service that starts at that station in
-**Continue as**, and its occurrence in **Continue occurrence**. The route of
+train of the variant, choose a station in **End at**, a variant service that
+starts at that station in **Continue as**, and its occurrence in **Continue
+occurrence**; **Continue as** is off while **End at** is **Next stop**. The list
+shows each rule, such as `F1-1 ends at B, continues as V1-1` or `F1-1 ends at its
+next stop`. The route of
 that service has to start before the station, so that the train can stand
 there. The train
 stands at the platform and leaves as the variant train once the turnaround of
@@ -227,6 +234,8 @@ regular timetable at the end, add a
 [rolling stock connection](editing-a-case.md#rolling-stock-connections) from the
 last variant service to a regular one; without the switch it does nothing.
 **Delete transition** removes the selected rule.
+
+![The dock Scenarios of Paimpol_closure, headed Scenario: Closure Pontrieaux to Lancerf, on its tab Timetable switches. The list Timetable switches holds one row, switch-closure: Closure Pontrieaux to Lancerf from 4200 s to 14400 s, with Add, Duplicate and Delete below it. Its fields read Timetable variant Closure Pontrieaux to Lancerf, Start (s) 4200, End (s) 14400, Announce (s) 3000 and Track closure track-closure (4200 s to 14400 s), beside the button Copy times. The list Transitions holds R-GP-2 ends at Pontrieaux, continues as W-PG-1, which is selected, and R-PG-2 ends at Lancerf, continues as E-LP-1, with Add transition and Delete transition below it. The fields of the selected transition read Service R-GP-1 (route route4, +85 s), Occurrence 2 of 6 and End at Pontrieaux. The tab has a scroll bar of its own, and Continue as and Continue occurrence are below its edge. The view draws the closed track past Pontrieaux as a hatched amber band, and the map key has the row Closed track.](../images/scenarios-timetable-switches.png)
 
 Run Results lists the trains that a switch cancelled or ended under
 **Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
@@ -240,7 +249,7 @@ window shows the phases of each switch and the delays over time
 Two switches of one scenario may follow each other but not overlap, and the end
 of a switch has to be after its start; validation reports both. A case with a
 timetable switch is saved as schema version 4, which releases up to 1.3.1 refuse
-to open.
+to open. The next section walks through a switch on a whole line.
 
 ## Run the Paimpol closure case
 

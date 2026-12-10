@@ -9,6 +9,14 @@
       "width": 1200
     },
     {
+      "case": "Paimpol_closure",
+      "file": "delay-analysis-transition.png",
+      "height": 750,
+      "state": "Delay analysis of a run of closure against the baseline regular, on Transition, view Phases",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
       "case": "Paimpol",
       "file": "diagram-train-paths-passenger-load.png",
       "height": 750,
@@ -20,7 +28,7 @@
       "case": "Paimpol",
       "file": "editing-a-case-connections.png",
       "height": 750,
-      "state": "Services on Connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol",
+      "state": "Services on Rolling stock connections, Guin-Paim-EXPRESS-1 continuing as Paim-Guin-EXPRESS-4 at Paimpol",
       "version": "1.0.0",
       "width": 1200
     },
@@ -28,7 +36,39 @@
       "case": "Paimpol",
       "file": "editing-a-case-dwell-model.png",
       "height": 750,
-      "state": "Case Settings scrolled to the group Dwell model, with the default coefficients and thresholds",
+      "state": "Passengers on Dwell Time Model, with the default coefficients and thresholds",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "editing-a-case-routes.png",
+      "height": 750,
+      "state": "Signalling on Routes, route14 from Tregonneau_Squiffiec to Guingamp selected and marked on the view",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "editing-a-case-signalling.png",
+      "height": 750,
+      "state": "Signalling on Signalling System, one area for the whole network at 0 ATB fixed block",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol_closure",
+      "file": "editing-a-case-timetable-variants.png",
+      "height": 750,
+      "state": "Services on Timetable variants, closure-pontrieaux-lancerf selected with the services it replaces",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol",
+      "file": "editing-a-case-transfer-connections.png",
+      "height": 750,
+      "state": "Services on Transfer connections, Guin-Paim-ALL-STOPS-1 waiting for Guin-Paim-EXPRESS-1 at Pontrieaux",
       "version": "1.0.0",
       "width": 1200
     },
@@ -124,7 +164,7 @@
       "case": "Paimpol",
       "file": "how-to-replay-menu.png",
       "height": 750,
-      "state": "replay at 3580 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux, its context menu open",
+      "state": "replay at 3640 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux, its context menu open",
       "version": "1.0.0",
       "width": 1200
     },
@@ -157,7 +197,15 @@
       "case": "Paimpol",
       "file": "scenarios-speed-restriction.png",
       "height": 750,
-      "state": "replay of Track works at 08:45:40, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, map key open",
+      "state": "replay of Track works at 08:48:50, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, map key open",
+      "version": "1.0.0",
+      "width": 1200
+    },
+    {
+      "case": "Paimpol_closure",
+      "file": "scenarios-timetable-switches.png",
+      "height": 750,
+      "state": "Scenarios on Timetable switches of closure, its switch selected with its first transition",
       "version": "1.0.0",
       "width": 1200
     },
@@ -165,7 +213,7 @@
       "case": "Paimpol",
       "file": "scenarios-track-closure.png",
       "height": 750,
-      "state": "replay of Track works at 08:45:40, three sections of B0 closed from 08:30:00 to 09:30:00, map key open",
+      "state": "replay of Track works at 08:48:50, three sections of B0 closed from 08:30:00 to 09:30:00, map key open",
       "version": "1.0.0",
       "width": 1200
     },

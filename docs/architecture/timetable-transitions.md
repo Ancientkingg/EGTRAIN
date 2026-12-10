@@ -500,7 +500,10 @@ to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
     Pontrieaux 709 s late; W-GP 09:45 does the same. This happens with or
     without the track closure, and only when one route starts before the first
     stop of its train (route13, from Paimpol, for W-PG) and the other runs on
-    past the last stop of its train (route0 for W-GP) (#1637).
+    past the last stop of its train (route0 for W-GP) (#1637). Since the fix of
+    #1637 the shuttles also cross on time with W-GP on route0: W-GP 08:45
+    reaches Pontrieaux at 09:14:22, 16 s late, as on route15. The case keeps
+    route15.
 
   **Corrected:** the first run of the case also held shuttles on whole routes
   until the closure ended, because the check of the single-track zones looked

@@ -43,8 +43,8 @@ TimetableVariantPanel::TimetableVariantPanel(QWidget* parent) : SceneEditorPanel
 	QVBoxLayout* variantLayout = new QVBoxLayout(this);
 	variantLayout->addWidget(EditorLayout::wrappedLabel(
 		"A timetable variant holds services that run instead of the regular services it replaces, for example during a closure. "
-		"Put a service in a variant with its Timetable field on the Services tab. A run builds only the services of the regular "
-		"timetable.",
+		"Put a service in a variant with its Timetable field on the Services tab. A run builds the services of a variant only "
+		"while a timetable switch of its scenario is active.",
 		this));
 	m_variantTable = new QTableWidget(this);
 	m_variantTable->setObjectName("timetableVariantTable");

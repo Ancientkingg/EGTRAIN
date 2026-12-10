@@ -99,6 +99,7 @@ releases/1.1.2
 releases/1.2.0
 releases/1.3.0
 releases/1.3.1
+releases/1.4.0
 ```
 
 Each of these pages records one conversion, comparison, rehearsal, check or study. They are not guides for the current release.

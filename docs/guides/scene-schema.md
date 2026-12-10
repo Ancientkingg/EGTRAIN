@@ -1854,7 +1854,7 @@ flat incident file is read into that baseline.
 
 The current results UI can freeze a run without incidents, entrance delays or
 measures with **Set delay baseline**. A comparison run may have incidents,
-entrance delays, measures, or any of them together. The delay analysis window reports the difference from the baseline and
+entrance delays, measures, a timetable switch, or any of them together. The delay analysis window reports the difference from the baseline and
 the recorded direct incident evidence, and never states a cause. The matching
 rules and the figures are in
 [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline).
