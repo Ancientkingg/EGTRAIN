@@ -7152,9 +7152,13 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 
 // The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
 // ends before the next zone does not wait for it, but needs room on the stretch where it ends, and a stretch is on a way out only
-// for a train whose run leaves the next zone, also when it starts with its tail in that zone.
+// for a train whose run, or the run of the train that it continues as, leaves the next zone, also when it starts with its tail in
+// that zone.
 void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	const auto restore = keepSingleTrackState();
+	std::vector<RollingStockHandover> handovers;
+	handovers.swap(defaultRun().handovers);
+	const auto restoreHandovers = qScopeGuard([&handovers] { defaultRun().handovers.swap(handovers); });
 	// Zones A (a.1), B (b.3) and C (c.5), with the stretch p.2 between A and B and the stretch s.4, with room for one train, between
 	// B and C. Route 1 runs the other way and leaves A onto w.1, where it crosses route 0, but it uses p.2 after B, so that p.2 is on
 	// its way out of B.
@@ -7203,6 +7207,35 @@ void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	defaultRun().trains[1].departure_time = 100.0;
 	defaultRun().trains[1].Start_Node_X = 8.05;
 	QVERIFY(!getsA());
+	// Train 1 waits to enter at the start of its route and ends its run at the end of B, but continues there as train 3, which
+	// waits to be formed and runs on out of B onto p.2.
+	placeLockTrain(1, 1, 1000.0, true);
+	Regional& predecessor = defaultRun().trains[1];
+	predecessor.CanEnter = false;
+	predecessor.Start_Node_X = 1.0;
+	predecessor.Stations.assign(1, Node());
+	predecessor.numStations = 1;
+	predecessor.stationBlockSection[0] = 3;
+	predecessor.stationArc[0] = 0;
+	predecessor.runEndStop = 0;
+	predecessor.continuesIn = 0;
+	QCOMPARE(predecessor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(3, 1, 8000.0, true);
+	Regional& successor = defaultRun().trains[3];
+	successor.CanEnter = false;
+	successor.formedIn = 0;
+	successor.Start_Node_X = 8.0;
+	RollingStockHandover handover;
+	handover.predecessors = {1};
+	handover.successors = {3};
+	handover.predecessorStops = {0};
+	defaultRun().handovers = {handover};
+	QVERIFY(!getsA());
+	// Without the handover train 1 does not leave B.
+	predecessor.continuesIn = -1;
+	defaultRun().handovers.clear();
+	placeLockTrain(3, 0, 0.0, false);
+	QVERIFY(getsA());
 }
 
 // True when every route section has the number of its ID and different IDs have different numbers.

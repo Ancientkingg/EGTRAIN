@@ -399,16 +399,26 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	auto sectionEnd = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].end_node.X * 1000; };
 	// By limit * route count + route: whether a train of the route runs out of the zone of the limit, so that the end of the zone
 	// lies after the tail of the train where its run starts (Train::Start_Node_X, the head) and before the place where its run ends
-	// (Train::runEndRouteMetres). A train whose route starts before its run, or ends after it, does not leave a zone outside its run.
+	// (Train::runEndRouteMetres). A train whose route starts before its run, or ends after it, does not leave a zone outside its run,
+	// but a train that continues as another one in a pending handover runs on as that one, which is not in active until then.
 	std::vector<char> leavesZone(limits * routeCount, 0);
+	auto markLeaves = [&](const Train& running) {
+		const int r = running.indexOfRoute;
+		if (r < 0 || r >= routeCount)
+			return;
+		for (std::size_t l = 0; l < limits; ++l) {
+			const int last = singleTrackZone(run, l, r).last;
+			if (last >= 0 && running.Start_Node_X * 1000 - running.train_length < sectionEnd(r, last)
+				&& sectionEnd(r, last) < running.runEndRouteMetres())
+				leavesZone[l * routeCount + r] = 1;
+		}
+	};
 	for (const LockTrain& train : active) {
 		const Train& running = run.trains[train.index];
-		for (std::size_t l = 0; l < limits; ++l) {
-			const int last = singleTrackZone(run, l, train.route).last;
-			if (last >= 0 && running.Start_Node_X * 1000 - running.train_length < sectionEnd(train.route, last)
-				&& sectionEnd(train.route, last) < running.runEndRouteMetres())
-				leavesZone[l * routeCount + train.route] = 1;
-		}
+		markLeaves(running);
+		if (isPendingHandover(run, running.continuesIn))
+			for (const int successor : run.handovers[static_cast<std::size_t>(running.continuesIn)].successors)
+				markLeaves(run.trains[static_cast<std::size_t>(successor)]);
 	}
 	// Where a holder of zone l on route holder closes the way of each route of the other direction: in front of the way out
 	// of the holder toward that route. SingleTrackZone::waitBefore names only routes of the other direction.
