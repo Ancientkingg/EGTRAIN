@@ -398,14 +398,14 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	auto sectionStart = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].start_node.X * 1000; };
 	auto sectionEnd = [&infra](int route, int b) { return infra.routes[route].sequence_of_block_sections[b].end_node.X * 1000; };
 	// By limit * route count + route: whether a train of the route runs out of the zone of the limit, so that the end of the zone
-	// lies after the place where its run starts (Train::Start_Node_X) and before the place where it ends (Train::runEndRouteMetres).
-	// A train whose route starts before its run, or ends after it, does not leave a zone outside its run.
+	// lies after the tail of the train where its run starts (Train::Start_Node_X, the head) and before the place where its run ends
+	// (Train::runEndRouteMetres). A train whose route starts before its run, or ends after it, does not leave a zone outside its run.
 	std::vector<char> leavesZone(limits * routeCount, 0);
 	for (const LockTrain& train : active) {
 		const Train& running = run.trains[train.index];
 		for (std::size_t l = 0; l < limits; ++l) {
 			const int last = singleTrackZone(run, l, train.route).last;
-			if (last >= 0 && running.Start_Node_X * 1000 < sectionEnd(train.route, last)
+			if (last >= 0 && running.Start_Node_X * 1000 - running.train_length < sectionEnd(train.route, last)
 				&& sectionEnd(train.route, last) < running.runEndRouteMetres())
 				leavesZone[l * routeCount + train.route] = 1;
 		}

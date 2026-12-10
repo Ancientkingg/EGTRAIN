@@ -260,8 +260,10 @@ ends.
 
 Both ends count by the run of a train, not by its route, because a route may
 run on beyond the run on either side. A train runs out of a zone when the end of
-the zone lies after the place where its run starts (`Train::Start_Node_X`) and
-before the place where its run ends (`Train::runEndRouteMetres`). A train whose
+the zone lies after its tail where its run starts (`Train::Start_Node_X`, which
+gives the head, less the train length) and before the place where its run ends
+(`Train::runEndRouteMetres`). A train that starts at a platform less than its
+length past a zone has its tail in the zone and runs out of it. A train whose
 route starts before its run, such as a service whose first stop lies in the
 middle of its route, does not run out of a zone that it starts after. A train
 whose run ends before the next zone, as it ends for its requests, does not wait
@@ -365,7 +367,8 @@ released again.
 - A train whose run ends before the next zone, and a train of the other
   direction whose run starts after the zone that its route leaves: neither
   blocks the room after a zone, but the first still needs room on the stretch
-  where its run ends (`singleTrackRoomWithinRun`). Two trains whose
+  where its run ends, and the second leaves the zone when it starts with its
+  tail in it (`singleTrackRoomWithinRun`). Two trains whose
   routes run beyond their runs cross at a loop while a third train stands in
   front of a later zone (characterization case
   `loop-cross-beyond-runs-level-0`).

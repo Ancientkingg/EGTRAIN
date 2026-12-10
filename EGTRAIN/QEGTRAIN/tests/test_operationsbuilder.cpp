@@ -7152,7 +7152,7 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 
 // The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
 // ends before the next zone does not wait for it, but needs room on the stretch where it ends, and a stretch is on a way out only
-// for a train whose run leaves the next zone.
+// for a train whose run leaves the next zone, also when it starts with its tail in that zone.
 void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	const auto restore = keepSingleTrackState();
 	// Zones A (a.1), B (b.3) and C (c.5), with the stretch p.2 between A and B and the stretch s.4, with room for one train, between
@@ -7193,6 +7193,15 @@ void TestOperationsBuilder::singleTrackRoomWithinRun() {
 	// It still needs room on p.2, where its run ends: train 3 stands there, bound for B, which it cannot get while train 2 fills s.4.
 	placeLockTrain(3, 0, 5990.0, true);
 	defaultRun().trains[3].instant_train_speed = {0.0, 0.0};
+	QVERIFY(!getsA());
+	// Train 1, due later, waits to enter with its head 50 m past B, so its tail is in B and its run leaves B onto p.2, while
+	// train 3 holds B and would wait on s.4 behind train 2.
+	ending.runEndStop = -1;
+	placeLockTrain(3, 0, 6500.0, true);
+	placeLockTrain(1, 1, 8050.0, true);
+	defaultRun().trains[1].CanEnter = false;
+	defaultRun().trains[1].departure_time = 100.0;
+	defaultRun().trains[1].Start_Node_X = 8.05;
 	QVERIFY(!getsA());
 }
 
