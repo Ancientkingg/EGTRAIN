@@ -71,7 +71,8 @@ public:
 	void includeAll() { m_excluded.clear(); }
 	/// Leaves out every occurrence of the scene over `durationSeconds`.
 	void excludeAll(const SceneModel& model, double durationSeconds);
-	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service.
+	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service. A service in a
+	/// timetable variant keeps its exclusions, although they count for nothing while it is there.
 	void pruneExcluded(const SceneModel& model, double durationSeconds);
 	/// The exclusions of a service follow it to its new id.
 	void serviceRenamed(const std::string& oldId, const std::string& newId);

@@ -96,7 +96,9 @@ void RunSelection::pruneExcluded(const SceneModel& model, double durationSeconds
 	for (auto it = m_excluded.begin(); it != m_excluded.end();) {
 		const auto service = std::find_if(model.services.begin(), model.services.end(),
 			[&](const SceneService& candidate) { return candidate.id == it->serviceId; });
-		if (service == model.services.end() || it->occurrence < 1 || it->occurrence > occurrenceCount(*service, durationSeconds))
+		// The exclusions of a service in a timetable variant stay, so that they apply again when it returns to the regular timetable.
+		if (service == model.services.end() || it->occurrence < 1
+			|| it->occurrence > std::max(0, sceneServiceOccurrenceCount(*service, durationSeconds)))
 			it = m_excluded.erase(it);
 		else
 			++it;

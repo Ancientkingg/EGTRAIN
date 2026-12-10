@@ -1260,10 +1260,27 @@ void TestServicePanel::editsTimetableOfService() {
 	QCOMPARE(panel.timetableCombo()->currentIndex(), 0);
 	QCOMPARE(panel.occurrenceTable()->rowCount(), 4);
 
+	// An occurrence left out of the run stays left out while its service is in a variant, after Undo and after Redo.
+	const SceneServiceOccurrence second{"s2", 2};
+	f.selection.setExcluded(second, true);
+	panel.listWidget()->setCurrentRow(1);
+	panel.timetableCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().services[1].timetable, std::string("closure"));
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.undo());
+	QVERIFY(f.document.model().services[1].timetable.empty());
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.redo());
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.undo());
+	QVERIFY(f.selection.isExcluded(second));
+	QCOMPARE(f.selection.selectedCount(f.document.model(), 3600.0), 3);
+
 	// A variant that the case does not list is shown as missing.
 	SceneModel missing = variantScene();
 	missing.services[0].timetable = "gone";
 	f.document.replace(missing, false);
+	panel.listWidget()->setCurrentRow(0);
 	QCOMPARE(panel.timetableCombo()->currentText(), "gone (missing)");
 
 	f.document.setEditable(false);
@@ -1392,6 +1409,29 @@ void TestServicePanel::editsTimetableVariants() {
 	panel.deleteService();
 	QCOMPARE(f.prompts.errorTitle, "Cannot Delete Service");
 	QVERIFY(f.prompts.errorMessage.contains("timetable variant 'closure'"));
+	// A rename of the service shows in the services that the variant replaces.
+	panel.idEdit()->setText("s1b");
+	panel.commitIdEdit();
+	QCOMPARE(f.document.model().timetables[0].replaces, std::vector<std::string>({"s1b"}));
+	QCOMPARE(table->item(0, 2)->text(), "s1b");
+	QVERIFY(history.undo());
+	QCOMPARE(table->item(0, 2)->text(), "s1");
+
+	// The filter goes on showing a variant that is renamed. Undo of the rename puts back the old id, which the filter does not
+	// know, so it shows every timetable again, and the list shows every service.
+	panel.timetableFilterCombo()->setCurrentIndex(2);
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s3"}));
+	table->item(0, 0)->setText("works");
+	QCOMPARE(f.document.model().services[2].timetable, std::string("works"));
+	QCOMPARE(panel.timetableFilterCombo()->currentIndex(), 2);
+	QCOMPARE(panel.timetableFilterCombo()->currentData().toString(), "works");
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s3"}));
+	QVERIFY(history.undo());
+	QCOMPARE(f.document.model().timetables[0].id, std::string("closure"));
+	QCOMPARE(table->item(0, 0)->text(), "closure");
+	QCOMPARE(panel.timetableFilterCombo()->currentIndex(), 0);
+	QCOMPARE(entries(panel.timetableFilterCombo()), QStringList({"All timetables", "Regular timetable", "Closure", "New variant"}));
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s1", "s2", "s3"}));
 
 	f.document.setEditable(false);
 	panel.refresh();

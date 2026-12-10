@@ -949,6 +949,17 @@ void ServicePanel::commitIdEdit() {
 		}))
 		return;
 
+	// The variants that replace the service name it by its new id. The cells change in place, as the list row does.
+	{
+		const std::vector<SceneTimetableVariant>& variants = m_document->model().timetables;
+		m_updatingVariantTable = true;
+		for (int variantRow = 0; variantRow < m_variantTable->rowCount() && variantRow < static_cast<int>(variants.size()); ++variantRow)
+			if (QTableWidgetItem* replaces = m_variantTable->item(variantRow, kVariantReplacesColumn)) {
+				replaces->setText(replacesText(variants[static_cast<std::size_t>(variantRow)]));
+				replaces->setToolTip(replaces->text());
+			}
+		m_updatingVariantTable = false;
+	}
 	refreshOccurrencePreview();
 	emit selectedServiceChanged(QString::fromStdString(newId));
 	emit serviceRenamed(QString::fromStdString(oldId), QString::fromStdString(newId));

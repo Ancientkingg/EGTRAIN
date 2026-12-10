@@ -1286,6 +1286,14 @@ void TestPassengerPanel::legsLeaveOutVariantServices() {
 	QCOMPARE(panel.legServiceCombo()->itemData(panel.legServiceCombo()->currentIndex(), Qt::ToolTipRole).toString(),
 		"Service S1 belongs to timetable variant closure, which a passenger leg cannot ride.");
 	QCOMPARE(document.model().passengers[0].journeys[0].legs[0].serviceId, "S1");
+
+	// S1 and S2 are in the variant, so a new leg runs on S3, between its first two stops.
+	panel.addLegButton()->click();
+	const std::vector<ScenePassengerLeg>& legs = document.model().passengers[0].journeys[0].legs;
+	QCOMPARE(legs.size(), std::size_t(3));
+	QCOMPARE(legs.back().serviceId, "S3");
+	QCOMPARE(legs.back().originStationId, "A");
+	QCOMPARE(legs.back().destinationStationId, "B");
 }
 
 // An imported passenger whose id, or the id of one of its journeys or legs, the scene already has is rejected, and the
