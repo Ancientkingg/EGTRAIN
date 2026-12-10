@@ -346,14 +346,6 @@ void scrollIntoView(QWidget* widget) {
 	settle();
 }
 
-// Scrolls an editor dock back to its top, so that the picture of a dock taller than the window shows the header and the tab
-// bar of the dock.
-void scrollDockToTop(QDockWidget* dock) {
-	if (auto* area = qobject_cast<QScrollArea*>(dock->widget()))
-		area->verticalScrollBar()->setValue(0);
-	settle();
-}
-
 // Widens a dock, as a drag of its edge does, until its content fits without a horizontal scroll bar.
 void widenToContent(QMainWindow& window, QDockWidget* dock) {
 	settle();
@@ -775,7 +767,6 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		showOnly({incidentDock(w), w.m_runResultsPanel->dock()});
 		showTab(incidentDock(w), QStringLiteral("Scenario"));
 		showScenarioTabs();
-		scrollDockToTop(incidentDock(w));
 		return saveCapture(windowShot(), QStringLiteral("tutorial-modify-incident-baseline.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("Express breakdown selected after a run of baseline set the delay baseline"));
 	});
@@ -1054,7 +1045,8 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		showOnly({incidentDock(w)});
 		w.resizeDocks({incidentDock(w)}, {480}, Qt::Horizontal);
 		showScenarioTabs();
-		scrollDockToTop(incidentDock(w));
+		// The form scrolls when it is taller than the dock. It is scrolled to show Terminate at destination.
+		scrollIntoView(incidentPanel(w)->terminateAtDestinationCheck());
 		if (w.m_presenter->selectionMark())
 			return failCaptures(QStringLiteral("the view still marks a row of Infrastructure"));
 		return ok ? saveCapture(windowShot(), QStringLiteral("how-to-add-an-incident.png"), QStringLiteral("Paimpol"),
@@ -1246,7 +1238,8 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		switches->transitionList()->setCurrentRow(0);
 		showOnly({incidentDock(w)});
 		w.resizeDocks({incidentDock(w)}, {760}, Qt::Horizontal);
-		scrollDockToTop(incidentDock(w));
+		// The tab scrolls on its own. It is scrolled to its top, so that the picture starts with the list of switches.
+		scrollIntoView(switches->listWidget());
 		return switches->selectedSwitch() && switches->transitionList()->count() == 2
 			? saveCapture(windowShot(), QStringLiteral("scenarios-timetable-switches.png"), QStringLiteral("Paimpol_closure"),
 				  QStringLiteral("Scenarios on Timetable switches of closure, its switch selected with its first transition"))
