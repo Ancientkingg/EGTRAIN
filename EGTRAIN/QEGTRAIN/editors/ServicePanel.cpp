@@ -222,7 +222,7 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_timetableCombo = new ChoiceComboBox(detailPane);
 	m_timetableCombo->setObjectName("serviceTimetableCombo");
 	m_timetableCombo->setToolTip("The regular timetable, or a timetable variant, whose services run instead of the regular services "
-								 "it replaces. A run builds only the services of the regular timetable.");
+								 "it replaces. A run builds the services of a variant only while a timetable switch of its scenario is active.");
 	form->addRow("Timetable", m_timetableCombo);
 
 	m_standbyCheck = new QCheckBox("Standby: runs only as the return of a short turn", detailPane);

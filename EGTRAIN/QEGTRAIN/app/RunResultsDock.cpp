@@ -491,7 +491,7 @@ void RunResultsDock::updateAvailability(bool resultsAvailable) {
 			: QStringLiteral("Needs the results of a completed run"));
 	m_compareDelayButton->setToolTip(delay.canCompare
 			? QStringLiteral("Compare this run with the delay baseline")
-			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays or measures"));
+			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays, measures or a timetable switch"));
 	const bool currentHasPassengers = resultsAvailable && m_runController->completedRun()
 		&& m_runController->completedRun()->settings.hasPassengers;
 	const bool baselineSet = m_runController->delayBaseline().has_value();
