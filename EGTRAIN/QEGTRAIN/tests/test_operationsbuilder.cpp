@@ -260,6 +260,7 @@ private slots:
 	void singleTrackServiceStops();
 	void singleTrackWaysOut();
 	void singleTrackRoomOrder();
+	void singleTrackRoomWithinRun();
 	void signallingFindsSectionsById();
 	void signallingRejectsUnnumberedRoutes();
 	void rollingStockMessages();
@@ -7147,6 +7148,121 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 	QCOMPARE(defaultRun().infra.singleTrackKeptOut[0], char(1));
 	QVERIFY(!reservesZone(0));
 	QVERIFY(reservesZone(1));
+}
+
+// The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
+// ends before the next zone does not wait for it, but needs room on the stretch where it ends, and a stretch is on a way out only
+// for a train whose run, or the run of a train that it continues as through pending handovers, leaves the next zone, also when it
+// starts with its tail in that zone.
+void TestOperationsBuilder::singleTrackRoomWithinRun() {
+	const auto restore = keepSingleTrackState();
+	std::vector<RollingStockHandover> handovers;
+	handovers.swap(defaultRun().handovers);
+	const auto restoreHandovers = qScopeGuard([&handovers] { defaultRun().handovers.swap(handovers); });
+	// Zones A (a.1), B (b.3) and C (c.5), with the stretch p.2 between A and B and the stretch s.4, with room for one train, between
+	// B and C. Route 1 runs the other way and leaves A onto w.1, where it crosses route 0, but it uses p.2 after B, so that p.2 is on
+	// its way out of B.
+	setLockRoutes({{{"u.0", "a.1", "p.2", "b.3", "s.4", "c.5", "e.6"}, false},
+					  {{"e.6", "c.5", "s.4", "b.3", "p.2", "a.1", "w.1"}, true}},
+		5);
+	defaultRun().infra.singleTrackLimits = {{"a.1", "a.1", "a.1", "a.1"}, {"b.3", "b.3", "b.3", "b.3"}, {"c.5", "c.5", "c.5", "c.5"}};
+	resetSingleTrackLocks(defaultRun());
+	QCOMPARE(singleTrackZone(defaultRun(), 1, 0).waitBefore[1], 1);
+	// Whether train 0, on its way to A, gets a new reservation of it.
+	auto getsA = [] {
+		resetSingleTrackLocks(defaultRun());
+		updateSingleTrackLocks(defaultRun(), 1);
+		return reservesZone(0);
+	};
+	// Train 1 has crossed train 0 and runs on to the end of its route, and train 2 stands on s.4, bound for C.
+	placeLockTrain(0, 0, 1950.0, true);
+	placeLockTrain(1, 1, 13000.0, true);
+	placeLockTrain(2, 0, 9500.0, true);
+	defaultRun().trains[2].instant_train_speed = {0.0, 0.0};
+	// Train 0 would wait on p.2 for B, on the way out of route 1, and has no room after B.
+	QVERIFY(!getsA());
+	// The run of train 1 starts on p.2, so it never leaves B, although its route does.
+	defaultRun().trains[1].Start_Node_X = 9.0;
+	QVERIFY(getsA());
+	// The run of train 0 ends at the end of p.2, so it does not wait for B, although its route runs on.
+	defaultRun().trains[1].Start_Node_X = 0.0;
+	Regional& ending = defaultRun().trains[0];
+	ending.Stations.assign(1, Node());
+	ending.numStations = 1;
+	ending.stationBlockSection[0] = 2;
+	ending.stationArc[0] = 0;
+	ending.runEndStop = 0;
+	QCOMPARE(ending.runEndRouteMetres(), 6000.0);
+	QVERIFY(getsA());
+	// It still needs room on p.2, where its run ends: train 3 stands there, bound for B, which it cannot get while train 2 fills s.4.
+	placeLockTrain(3, 0, 5990.0, true);
+	defaultRun().trains[3].instant_train_speed = {0.0, 0.0};
+	QVERIFY(!getsA());
+	// Train 1, due later, waits to enter with its head 50 m past B, so its tail is in B and its run leaves B onto p.2, while
+	// train 3 holds B and would wait on s.4 behind train 2.
+	ending.runEndStop = -1;
+	placeLockTrain(3, 0, 6500.0, true);
+	placeLockTrain(1, 1, 8050.0, true);
+	defaultRun().trains[1].CanEnter = false;
+	defaultRun().trains[1].departure_time = 100.0;
+	defaultRun().trains[1].Start_Node_X = 8.05;
+	QVERIFY(!getsA());
+	// Train 1 waits to enter at the start of its route and ends its run at the end of B, but continues there as train 3, which
+	// waits to be formed and runs on out of B onto p.2.
+	placeLockTrain(1, 1, 1000.0, true);
+	Regional& predecessor = defaultRun().trains[1];
+	predecessor.CanEnter = false;
+	predecessor.Start_Node_X = 1.0;
+	predecessor.Stations.assign(1, Node());
+	predecessor.numStations = 1;
+	predecessor.stationBlockSection[0] = 3;
+	predecessor.stationArc[0] = 0;
+	predecessor.runEndStop = 0;
+	predecessor.continuesIn = 0;
+	QCOMPARE(predecessor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(3, 1, 8000.0, true);
+	Regional& successor = defaultRun().trains[3];
+	successor.CanEnter = false;
+	successor.formedIn = 0;
+	successor.Start_Node_X = 8.0;
+	RollingStockHandover handover;
+	handover.predecessors = {1};
+	handover.successors = {3};
+	handover.predecessorStops = {0};
+	defaultRun().handovers = {handover};
+	QVERIFY(!getsA());
+	// Train 1 ends its run at the end of C instead and continues there as train 3, which ends its run at the end of B and
+	// continues there as train 4, which runs on out of B onto p.2.
+	predecessor.stationBlockSection[0] = 1;
+	QCOMPARE(predecessor.runEndRouteMetres(), 4000.0);
+	successor.Start_Node_X = 4.0;
+	successor.Stations.assign(1, Node());
+	successor.numStations = 1;
+	successor.stationBlockSection[0] = 3;
+	successor.stationArc[0] = 0;
+	successor.runEndStop = 0;
+	successor.continuesIn = 1;
+	QCOMPARE(successor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(4, 1, 8000.0, true);
+	Regional& onward = defaultRun().trains[4];
+	onward.CanEnter = false;
+	onward.formedIn = 1;
+	onward.Start_Node_X = 8.0;
+	RollingStockHandover second;
+	second.predecessors = {3};
+	second.successors = {4};
+	second.predecessorStops = {0};
+	defaultRun().handovers.push_back(second);
+	QVERIFY(!getsA());
+	// A handover that the chain reaches again ends the walk.
+	onward.continuesIn = 1;
+	QVERIFY(!getsA());
+	// Without the handovers train 1 does not leave B.
+	predecessor.continuesIn = -1;
+	defaultRun().handovers.clear();
+	placeLockTrain(3, 0, 0.0, false);
+	placeLockTrain(4, 0, 0.0, false);
+	QVERIFY(getsA());
 }
 
 // True when every route section has the number of its ID and different IDs have different numbers.
