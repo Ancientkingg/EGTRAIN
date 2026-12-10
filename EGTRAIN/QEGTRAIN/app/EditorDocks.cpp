@@ -17,6 +17,7 @@
 #include "editors/ServicePanel.h"
 #include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
 #include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TrainUnitPanel.h"
@@ -325,6 +326,9 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 
 	m_measurePanel = new MeasurePanel(scenarioEditorTabs);
 	scenarioEditorTabs->addTab(m_measurePanel, "Measures");
+
+	m_timetableSwitchPanel = new TimetableSwitchPanel(scenarioEditorTabs);
+	scenarioEditorTabs->addTab(m_timetableSwitchPanel, "Timetable switches");
 	scenarioEditorTabs->setMinimumSize(0, 0);
 	incidentLayout->addWidget(scenarioEditorTabs, 1);
 
@@ -355,6 +359,8 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_scenarioPanel, &ScenarioPanel::scenarioSelected, m_window, [this] {
 		m_host.invalidateRunResults();
 		m_host.refreshIncidentPanel();
+		// The timetable switches of the scenario decide which occurrences of a timetable variant the run builds.
+		m_servicePanel->refreshOccurrencePreview();
 	});
 	QObject::connect(m_scenarioPanel, &ScenarioPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_incidentPanel->setPrompts(prompts);
@@ -387,6 +393,11 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_measurePanel->setOccurrenceDuration([this] { return m_host.serviceOccurrenceDuration(); });
 	m_measurePanel->setDocument(m_document);
 	QObject::connect(m_measurePanel, &MeasurePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	m_timetableSwitchPanel->setPrompts(prompts);
+	m_timetableSwitchPanel->setRunSelection(&runSelection);
+	m_timetableSwitchPanel->setOccurrenceDuration([this] { return m_host.serviceOccurrenceDuration(); });
+	m_timetableSwitchPanel->setDocument(m_document);
+	QObject::connect(m_timetableSwitchPanel, &TimetableSwitchPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 
 	// Passenger authoring: a deliberately direct list/detail editor over the
 	// canonical SceneModel.  Journeys and legs remain nested under the selected
@@ -515,7 +526,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
 		m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
 		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel,
-		m_transferConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
+		m_transferConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel, m_timetableSwitchPanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,
 			[this](const QString& text, int timeoutMs) { m_window->statusBar()->showMessage(text, timeoutMs); });

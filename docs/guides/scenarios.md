@@ -5,12 +5,12 @@ This page describes the scenario library, the student loop of a case, and what t
 ## Scenarios
 
 Open the **Scenarios** dock to choose the default or another named scenario.
-The dock has the tabs **Scenario**, **Incidents**, **Entrance delays** and
-**Measures**, and a
+The dock has the tabs **Scenario**, **Incidents**, **Entrance delays**,
+**Measures** and **Timetable switches**, and a
 line above them names the selected scenario. Each row of the library on the
 **Scenario** tab shows the name of a scenario, marked "default" for the default
 scenario and "modified" for one with unsaved edits. A second line gives the
-number of incidents, entrance delays and measures when it is not zero, and "has errors"
+number of incidents, entrance delays, measures and timetable switches when it is not zero, and "has errors"
 when the scenario has validation errors. Advanced mode also shows "has
 warnings". The tooltip shows the ID and the description. When two scenarios
 have the same name, the row and the line above the tabs add the ID.
@@ -168,6 +168,42 @@ not run, and the [delay comparison](delay-analysis.md#against-baseline) shows on
 that ran as "Not run in baseline" without refusing the comparison. Export to the
 legacy format leaves standby services out, with a warning. A case with a standby
 service is saved as schema version 3 ([the keys](scene-schema.md#servicesjson)).
+
+## Timetable switches
+
+A timetable switch makes the scenario run a
+[timetable variant](editing-a-case.md#services) of the case for a
+window of the run, such as the timetable that runs while a line is closed. The
+tab **Timetable switches** lists the switches of the selected scenario. **Add**
+adds one to the first variant from 0 s to the end of the run. Choose the
+**Timetable variant** and enter **Start (s)** and **End (s)**. To use the times of
+a track closure of the scenario, choose it in **Track closure** and click
+**Copy times**; the switch keeps the times, not a link to the closure, so a later
+change of the closure does not move the switch. A closure without an end gives
+the end of the run.
+
+An occurrence belongs to the window when its first planned departure is at or
+after the start and before the end, also when the train is due to enter just
+before the start. In the window:
+
+- the services of the variant run. Each ends its run at its last stop, also
+  when its route goes on.
+- the occurrences of the regular services that the variant replaces do not
+  enter. Passengers who planned on them plan again.
+
+At the start, a train of a replaced service that is on the network and would
+run into a section that a track closure of the scenario closes at that time ends
+its run at its last stop before the closure; its passengers alight there and plan
+again. Every other train finishes its run. After the end, the regular timetable
+runs again. Run Results lists the trains that a switch cancelled or ended under
+**Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
+**Services** lists only the occurrences of the variant that the switches of the
+selected scenario run.
+
+Two switches of one scenario may follow each other but not overlap, and the end
+of a switch has to be after its start; validation reports both. A case with a
+timetable switch is saved as schema version 4, which releases up to 1.3.1 refuse
+to open.
 
 ## Follow in detail
 
