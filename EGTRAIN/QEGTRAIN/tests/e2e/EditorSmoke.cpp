@@ -10,6 +10,7 @@
 #include "diagrams/TractionCurve.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/EntranceDelayPanel.h"
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
@@ -17,9 +18,14 @@
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/PassengerPanel.h"
+#include "editors/PassengerSettingsPanel.h"
+#include "editors/RouteChoicePanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TrafficManagementPanel.h"
 #include "editors/ValidationPanel.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PlatformItem.h"
@@ -6154,6 +6160,33 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			w.commitPendingCaseSettings();
 		}))
 		return finish();
+	// A field of each settings panel outside Case Settings shows the value again that Undo restores, so that committing the
+	// editors then makes no edit. A restored scene reports no change, so the window refreshes these panels itself.
+	{
+		const auto undoneField = [&](const char* name, QAbstractSpinBox* field) {
+			const QString shown = field->text();
+			if (!step(name, "Edit", [&] {
+					field->stepBy(1);
+					if (field->text() == shown)
+						field->stepBy(-1);
+				}))
+				return false;
+			undo();
+			expect(field->text() == shown, QStringLiteral("Undo left the edited value in %1").arg(QLatin1String(name)));
+			const quint64 revision = w.m_document->revision();
+			w.commitPendingEditorValues();
+			process();
+			expect(w.m_document->revision() == revision, QStringLiteral("the editors edited %1 again after Undo").arg(QLatin1String(name)));
+			return true;
+		};
+		if (!undoneField("a general passenger setting", passengerSettingsPanel(w)->walkingSecondsEdit())
+			|| !undoneField("a dwell time model coefficient", dwellModelPanel(w)->coefficientEdit(0))
+			|| !undoneField("a route choice setting", routeChoicePanel(w)->maxTransfersEdit())
+			|| !undoneField("a general rolling stock connection time", serviceConnectionSettingsPanel(w)->turnaroundSecondsEdit())
+			|| !undoneField("a timetable generation setting", timetableGenerationPanel(w)->bufferSecondsEdit())
+			|| !undoneField("a traffic management setting", trafficManagementPanel(w)->dwellControlMinEdit()))
+			return finish();
+	}
 	if (!step("an infrastructure cell", "Edit", [&] {
 			const int arcs = infrastructurePanel(w)->facetCombo()->findData("arcs");
 			if (arcs < 0)
