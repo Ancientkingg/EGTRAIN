@@ -252,6 +252,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
 	breakdown-end-before-zone-level-0
+	closure-past-run-end-level-0
+	closure-past-run-end-queue-level-0
 	turnaround-level-0
 	turnaround-late-level-0
 	turnaround-occurrences-level-0

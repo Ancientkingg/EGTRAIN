@@ -308,6 +308,14 @@ train ahead counts toward that room when any closed section lies ahead of its
 head on its own route, such as the switch section over a closed block where its
 route leaves the main line, because it stops at the same place.
 
+Only the closed sections before the end of a train's run count
+(`Train::runEndRouteMetres`); a section that starts where the run ends, or
+after it, lies past the run. So a train whose run ends before the closure, such
+as a service of a timetable variant that ends at its last stop, or a train that
+a timetable switch or a measure ends there, is not held at the zone for the
+closure and does not count as queued before it. A train whose run ends inside
+the closed section or past it is held.
+
 At levels 3 and 4 no red aspect stands at a platform on a section boundary, so
 when the end of authority before a closed section lies on the node of a stop,
 the end of authority wins the tie with the stop target at the same braking

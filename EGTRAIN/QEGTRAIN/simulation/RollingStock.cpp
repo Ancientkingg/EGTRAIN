@@ -446,11 +446,14 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 			continue;
 		closedSections.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
 	}
-	auto firstClosedFrom = [&infra, &closedSections](int r, int startIndex) {
+	// The index of the first closed section on the route of train from startIndex, or -1. A section that starts where the run of the
+	// train ends (Train::runEndRouteMetres), or after it, does not count: the train does not run into it.
+	auto firstClosedFrom = [&](const LockTrain& train, int startIndex) {
 		if (closedSections.empty() || startIndex < 0)
 			return -1;
-		const Route& route = infra.routes[r];
-		for (int b = startIndex; b < route.N_Block_Sections; ++b)
+		const Route& route = infra.routes[train.route];
+		const double runEnd = run.trains[train.index].runEndRouteMetres();
+		for (int b = startIndex; b < route.N_Block_Sections && sectionStart(train.route, b) < runEnd; ++b)
 			if (closedSections.count(route.sequence_of_block_sections[b].ID) > 0)
 				return b;
 		return -1;
@@ -485,7 +488,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 		for (std::size_t from = l;;) {
 			const SingleTrackZone& zone = singleTrackZone(run, from, r);
 			if (!closedSections.empty()) {
-				const int closedIdx = firstClosedFrom(r, zone.first);
+				const int closedIdx = firstClosedFrom(requester, zone.first);
 				if (closedIdx >= 0) {
 					if (closedIdx <= zone.last)
 						return false;
@@ -509,10 +512,10 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 							|| infra.routes[other.route].reversed_direction != route.reversed_direction)
 							return false;
 						// Count a train only when a closed section, not necessarily the one of the requester (a switch
-						// section over a closed block, say), lies on its own route after its head.
+						// section over a closed block, say), lies on its own route after its head and before the end of its run.
 						const Route& otherRoute = infra.routes[other.route];
 						bool closedAhead = false;
-						for (int b = firstClosedFrom(other.route, 0); b >= 0 && !closedAhead; b = firstClosedFrom(other.route, b + 1))
+						for (int b = firstClosedFrom(other, 0); b >= 0 && !closedAhead; b = firstClosedFrom(other, b + 1))
 							closedAhead = other.head <= sectionStart(other.route, b);
 						if (!closedAhead)
 							return false;
@@ -713,7 +716,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				const bool canStayOut = train.waiting || train.speed <= 0.001
 					|| !run.trains[train.index].needsSingleTrackReservation(train.head, train.speed,
 						sectionStart(train.route, entry), route.sequence_of_block_sections.data(), route.N_Block_Sections);
-				if (canStayOut && firstClosedFrom(train.route, entry) >= 0 && !roomAfter(l, train, {})) {
+				if (canStayOut && firstClosedFrom(train, entry) >= 0 && !roomAfter(l, train, {})) {
 					retainedRequest[l][q] = 0;
 					train.holds[l] = 0;
 				}
