@@ -997,6 +997,13 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	double stoptime = 0;
 	double dep_time = 0;
 	counter = 0;
+	// The train is held kStopHoldbackM before the node, as at every stop, also by an end of authority at the node or beyond it, such
+	// as the one in front of a closure that starts at the stop: there the timetable point finds its arrival
+	// (computeArrivalAndDepartureAtLocation). Only an end of authority short of that place keeps the train where it stands. It is the
+	// one that the train stopped at or, in the step in which it comes to a stand for it, the one that it brakes for.
+	const double holdback = As.endNode.X * 1000 - kStopHoldbackM;
+	const double standAt =
+		authorityHold && isPastStopHoldback(holdback, IsTrainStoppedForEoA ? Last_MA_StoppedAt.RelativePosEoA : Xobmin) ? head : holdback;
 	const int s = serviceStopOf(As.endNode.stationName);
 	if (s >= 0) {
 		this->CurrentServiceStop = Stations[s].stationName; // Setting the name of the station the train is currently stopping at
@@ -1025,7 +1032,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 			return;
 		}
 		instant_train_speed[time_seconds] = 0;
-		instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+		instant_spatial_position[time_seconds] = standAt;
 		instant_train_power_consumption[time_seconds] = 0;
 		instant_train_tractive_effort[time_seconds] = 0;
 		train_energy_consumption(time_seconds);
@@ -1052,7 +1059,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		// Otherwise the train has to remain stopped at the station
 		else {
 			instant_train_speed[time_seconds] = 0;
-			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+			instant_spatial_position[time_seconds] = standAt;
 		}
 	}
 	// If the station Node does not have to respect a specific train order, the train has to be stopped at the station for the dwell time and can depart only after that ensuring that it does not have to respect any ETCS 3 EoA at that station
@@ -1065,7 +1072,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || closedBorder
 			|| connectionHold >= 0 || behindPartAhead) {
 			instant_train_speed[time_seconds] = 0;
-			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+			instant_spatial_position[time_seconds] = standAt;
 		} else {
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;

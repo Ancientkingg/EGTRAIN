@@ -561,6 +561,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		const char* missedConnections = "";
 	} livePassengers[] = {
 		{"live-direct", {"Q1"}, 0},
+		{"closure-at-b", {"Q1"}, 0},
 		{"live-transfer", {"Q1", "Q2", "Q3"}, 0},
 		{"live-full", {"Q1", "Q2", "Q3"}, 3},
 		{"fixed-missed", {"Q1", "Q2", "Q3"}, 0},
@@ -643,6 +644,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		CaseSpec trackClosure{"track-closure-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
 		trackClosure.delayLines = true;
 		cases.push_back(trackClosure);
+	}
+	// The same closure from 200 s to 800 s, before F1 brakes for B, where 4-B0 starts: F1 stops at the end of authority of the
+	// closure, which lies at its stop. It calls at B as at any stop, with its arrival, and leaves when the closure ends.
+	for (int level : {0, 4}) {
+		CaseSpec closureAtStop{"track-closure-at-b-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		closureAtStop.delayLines = true;
+		cases.push_back(closureAtStop);
 	}
 	// A speed restriction of 40 km/h on 4-B0..5-B0, just past B, for the whole run: F1 and F2 keep to it until their tails have
 	// left 5-B0 and reach C later, with the restriction recorded on F1 and F2 delayed behind it.
@@ -2493,8 +2501,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			const std::string id = "f" + std::to_string(i + 6);
 			scene.passengers.push_back({id, {journey(id + ".1", entriesB[i], 1250, "B", "C", {"Q1"})}});
 		}
-	} else if (set == "live-direct") {
-		// Journeys without legs: the passengers plan Q1 when they appear. d1 and d2 wait at P and d3 at B for Q1.
+	} else if (set == "live-direct" || set == "closure-at-b") {
+		// Journeys without legs: the passengers plan Q1 when they appear. d1 and d2 wait at P and d3 at B for Q1. In closure-at-b
+		// a track closure holds Q1 at B (see the incident of the case), where d1 alights and d3 boards.
 		for (const auto& d : {std::make_tuple("d1", 150, "P", "B"), std::make_tuple("d2", 90, "P", "C"),
 				 std::make_tuple("d3", 600, "B", "C")}) {
 			const std::string id = std::get<0>(d);
@@ -3298,13 +3307,20 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 420.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
-	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
+	// The closure of track-closure-at-b and closure-at-b starts before F1 or Q1 brakes for B, where its first section starts.
+	if (spec.name.find("track-closure-") == 0 || spec.passengers == "closure-at-b") {
 		SceneIncident closure;
 		closure.id = "close-mid";
 		closure.type = IncidentType::TrackClosure;
 		closure.sections = {"4-B0", "5-B0"};
 		closure.startSeconds = 400.0;
 		closure.endSeconds = 1000.0;
+		if (spec.name.find("track-closure-at-b-") == 0) {
+			closure.startSeconds = 200.0;
+			closure.endSeconds = 800.0;
+		} else if (spec.passengers == "closure-at-b") {
+			closure.startSeconds = 500.0;
+		}
 		closure.hasEndSeconds = true;
 		loaded.scene.scenarios[0].incidents.push_back(closure);
 	}

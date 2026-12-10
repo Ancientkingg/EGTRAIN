@@ -22,8 +22,8 @@ train F2-1 sample t=596 x=5390.095558 v=32.689034
 train F2-1 sample t=656 x=6355.550000 v=11.111000
 train F2-1 sample t=716 x=7022.210000 v=11.111000
 train F2-1 sample t=776 x=7688.870000 v=11.111000
-train F2-1 sample t=836 x=7999.998000 v=0.000000
-train F2-1 sample t=872 x=7999.998000 v=0.000000
+train F2-1 sample t=836 x=7999.999900 v=0.000000
+train F2-1 sample t=872 x=7999.999900 v=0.000000
 train F2-1 stop t_first=812 t_last=872 x=7999.998000 dwell=60
 train F2-1 braking t=797 x=7922.201000 v=11.111000 stop_t=812
 train S1-1 active start=200 end=538
@@ -33,7 +33,7 @@ train S1-1 sample t=320 x=3391.442064 v=34.145633
 train S1-1 sample t=380 x=4355.550000 v=11.111000
 train S1-1 sample t=440 x=5452.245454 v=28.559733
 train S1-1 sample t=500 x=7472.695052 v=30.089160
-train S1-1 sample t=538 x=7999.998000 v=0.000000
+train S1-1 sample t=538 x=7999.999900 v=0.000000
 train F3-1 active never
 train F4-1 active never
 train V1-1 active start=547 end=1115
@@ -70,10 +70,10 @@ result F1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr
 result F1-1 B planned_arr=600.000000 planned_dep=660.000000 sim_arr=331.000000 sim_dep=n/a arr_delay=-269.000000 dep_delay=n/a
 result F1-1 C planned_arr=1100.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result F2-1 A planned_arr=n/a planned_dep=180.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
-result F2-1 B planned_arr=660.000000 planned_dep=720.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result F2-1 B planned_arr=660.000000 planned_dep=720.000000 sim_arr=812.000000 sim_dep=n/a arr_delay=152.000000 dep_delay=n/a
 result F2-1 C planned_arr=1160.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result S1-1 A planned_arr=n/a planned_dep=120.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
-result S1-1 B planned_arr=600.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result S1-1 B planned_arr=600.000000 planned_dep=n/a sim_arr=537.000000 sim_dep=n/a arr_delay=-63.000000 dep_delay=n/a
 result F3-1 A planned_arr=n/a planned_dep=520.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result F3-1 B planned_arr=1000.000000 planned_dep=1060.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result F3-1 C planned_arr=1500.000000 planned_dep=n/a sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
@@ -166,14 +166,14 @@ boundary t=1001 authorities=0 blocked=-
 stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
 stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
 stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
-stats B Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+stats B Av_Delay=152.000000 Std_Delay=0.000000 Total_Delay=152.000000 Max_Tot_Delay=152.000000 Cum_Cons_Delay=152.000000 Max_Cons_Delay=152.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=1.000000
 stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
-stats TOTALS Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
-stats Final_Station Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+stats TOTALS Av_Delay=152.000000 Std_Delay=0.000000 Total_Delay=152.000000 Max_Tot_Delay=152.000000 Cum_Cons_Delay=152.000000 Max_Cons_Delay=152.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
 signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
 signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
 signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=6.000000 N_DelTrains=0.000000
-signed_stats B Av_Delay=-147.000000 Std_Delay=172.534000 Total_Delay=-294.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-294.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000
+signed_stats B Av_Delay=-51.250000 Std_Delay=172.774000 Total_Delay=-205.000000 Max_Tot_Delay=152.000000 Cum_Cons_Delay=-205.000000 Max_Cons_Delay=152.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=1.000000
 signed_stats C Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
-signed_stats TOTALS Av_Delay=-147.000000 Std_Delay=172.534000 Total_Delay=-294.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-294.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
-signed_stats Final_Station Av_Delay=-25.000000 Std_Delay=0.000000 Total_Delay=-25.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-25.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=1.000000 N_DelTrains=0.000000
+signed_stats TOTALS Av_Delay=-51.250000 Std_Delay=172.774000 Total_Delay=-205.000000 Max_Tot_Delay=152.000000 Cum_Cons_Delay=-205.000000 Max_Cons_Delay=152.000000 Perc_Delayed=25.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=-44.000000 Std_Delay=26.870100 Total_Delay=-88.000000 Max_Tot_Delay=-25.000000 Cum_Cons_Delay=-88.000000 Max_Cons_Delay=-25.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=2.000000 N_DelTrains=0.000000

@@ -145,6 +145,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-transfer-gui0
 	pax-transfer-gui1
 	pax-live-direct
+	pax-closure-at-b
 	pax-live-transfer
 	pax-live-full
 	pax-fixed-missed
@@ -245,6 +246,8 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-hold-follower-level-4
 	track-closure-level-0
 	track-closure-level-4
+	track-closure-at-b-level-0
+	track-closure-at-b-level-4
 	speed-restriction-level-0
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
