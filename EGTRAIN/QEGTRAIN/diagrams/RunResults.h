@@ -190,6 +190,21 @@ struct RunResults {
 	std::vector<TrainLockup> lockups;	   ///< Mutual wait cycles detected during the run, in detection order
 };
 
+/// A timetable switch of a run (RunTimetableSwitch in simulation/DispatchMeasures.h) as the delay analysis reads it: its window, the
+/// services of the variant and the trains that it changed. Trains are named by TrainRunResult::trainId.
+struct TimetableSwitchResult {
+	std::string id;			   ///< The id of the switch in the scene
+	std::string timetable;	   ///< The id of the timetable variant that the run switched to
+	double startSeconds = 0.0; ///< The start of the window, S, in seconds of the run
+	double endSeconds = 0.0;   ///< The end of the window, E, in seconds of the run
+	/// The services of the variant of which the switch built an occurrence, in the order of their first train in the run.
+	std::vector<std::string> variantServiceIds = {};
+	/// The trains of the suspended occurrences, which the switch cancelled before they entered.
+	std::vector<std::string> suspendedTrainIds = {};
+	/// The old-plan trains whose run the switch ended at a stop before a closed section, at S.
+	std::vector<std::string> cutShortTrainIds = {};
+};
+
 /// One completed run as values for the delay analysis. It holds no pointer into the simulation, so it outlives the run.
 struct DelayRunSnapshot {
 	std::string caseRevision;								  ///< Revision of the scene document at the run, as text
@@ -206,6 +221,10 @@ struct DelayRunSnapshot {
 	bool hasPassengers = false;								  ///< True when the run simulated passengers
 	PassengerRunSummary passengerSummary;					  ///< Aggregate passenger figures of the run
 	std::vector<OriginDestinationSummary> originDestinations; ///< Per-OD passenger statistics of the run
+	/// The timetable switches of the run, in the order of the scenario; empty for a run without one.
+	std::vector<TimetableSwitchResult> timetableSwitches = {};
+	/// One record for each passenger journey of the run, in the order of PassengerJourneys.txt; empty without passengers.
+	std::vector<PassengerJourneyRecord> passengerJourneys = {};
 };
 
 /// Factor from MJ to kWh that the text outputs and the run results use: 1 / 3.6 rounded to five decimals.

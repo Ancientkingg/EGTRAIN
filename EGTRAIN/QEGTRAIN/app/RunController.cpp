@@ -498,6 +498,8 @@ DelayRunSnapshot RunController::completedDelaySnapshot() const {
 	snapshot.hasPassengers = run.settings.hasPassengers;
 	snapshot.passengerSummary = run.passengerSummary;
 	snapshot.originDestinations = run.originDestinations;
+	snapshot.timetableSwitches = run.timetableSwitches;
+	snapshot.passengerJourneys = run.passengerJourneys;
 	return snapshot;
 }
 
@@ -507,7 +509,7 @@ RunController::DelayBaselineState RunController::delayBaselineState(bool results
 	state.canSet = resultsShown && !current.scenarioId.empty()
 		&& !current.hasIncidents && !current.hasEntranceDelays && !current.hasMeasures;
 	state.canCompare = resultsShown && m_delayBaseline.has_value()
-		&& (current.hasIncidents || current.hasEntranceDelays || current.hasMeasures);
+		&& (current.hasIncidents || current.hasEntranceDelays || current.hasMeasures || !current.timetableSwitches.empty());
 	state.canComparePassengers = resultsShown && m_delayBaseline.has_value()
 		&& m_delayBaseline->hasPassengers && current.hasPassengers;
 

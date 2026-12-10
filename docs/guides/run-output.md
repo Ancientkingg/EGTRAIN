@@ -27,6 +27,8 @@ A file that cannot be written, for example because the folder is read-only or an
 
 A train of a [standby service](scenarios.md#measures) that no short turn started in the run is in these files like a train that never entered. The dock **Run Results** leaves it out.
 
+A run writes no delay analysis file. The Delay analysis window writes `delay_analysis.csv`, `delay_histogram.csv` and `delay_comparison.csv`, and for a run with a [timetable switch](scenarios.md#timetable-switches) `transition_phases.csv` and `delay_over_time.csv`, only where its **CSV...** button saves them ([export](delay-analysis.md#export)). The phases and the bins count the passenger journeys by the planned departure of `PassengerJourneys.txt` and use its `Delay`, `Replanned` and `Outcome`.
+
 `PassengerEvents.txt` can be large: about 9 events for each passenger in a case where most passengers are refused several times, so 1,000,000 such passengers give a file of about 1 GB and keep about 350 MB of events in memory during the run. Set **Visualize real-time journey details** to **No** on the tab **General** of the dock **Passengers**, or start with `--passenger-history off`, to leave it out. A Paimpol run writes about 5 MB.
 
 The name of a passenger in `PassengerJourneys.txt` and `PassengerEvents.txt` is the `name` that [`passengers.json`](scene-schema.md#passengersjson) gives it, or else a name that the run makes from the passenger ID and the [seed](command-line.md#random-seed) of the run, such as `Marco Romano`. The same ID and seed give the same name. Names are not unique; `PaxID` identifies the passenger.

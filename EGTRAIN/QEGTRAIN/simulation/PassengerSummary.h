@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <string>
 
 /// The statistics of the completed journeys between one origin and one destination, in seconds. The means and the percentile
@@ -67,4 +68,18 @@ struct PassengerRunSummary {
 	int notReachedJourneys() const { return noRouteJourneys + inProgressJourneys; }
 	/// Mean of noRouteWaitSeconds over the journeys that found no route; 0 when none did.
 	double meanNoRouteWaitSeconds() const { return noRouteJourneys > 0 ? noRouteWaitSeconds / noRouteJourneys : 0.0; }
+};
+
+/// One journey of a passenger as a completed run keeps it for the analysis of a timetable switch (diagrams/TransitionPhases.h). It
+/// holds the values of the columns Appeared, Delay, Replanned and Outcome of PassengerJourneys.txt in 12 bytes, so that a run with
+/// many passengers keeps it cheaply.
+struct PassengerJourneyRecord {
+	/// When the passenger set out (Journey::Actual_Planned_Departure_Time), in whole seconds from the start of the run, rounded down.
+	std::int32_t plannedDepartureSeconds = 0;
+	/// The arrival delay of a completed journey against the arrival of its first plan (Journey::totalJourneyArrivalDelay); 0 for
+	/// any other journey.
+	std::int32_t delaySeconds = 0;
+	bool completed = false; ///< The passenger reached the destination.
+	bool noRoute = false;	///< No train could take the passenger to the destination, so the passenger left the network.
+	bool replanned = false; ///< The legs were planned again after the first plan (Journey::IsReplanned).
 };

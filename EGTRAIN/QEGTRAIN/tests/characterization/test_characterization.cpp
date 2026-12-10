@@ -2843,6 +2843,8 @@ const char* delayChangeName(DelayChange change) {
 			return "later";
 		case DelayChange::NotInBaseline:
 			return "not_in_baseline";
+		case DelayChange::Suspended:
+			return "suspended";
 		case DelayChange::NotAvailable:
 			break;
 	}

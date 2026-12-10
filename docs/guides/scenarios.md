@@ -201,7 +201,11 @@ of it. Every other train finishes its run. After the end, the regular timetable
 runs again. Run Results lists the trains that a switch cancelled or ended under
 **Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
 **Services** lists only the occurrences of the variant that the switches of the
-selected scenario run.
+selected scenario run. **Compare delays** compares such a run with a baseline of
+the regular timetable: the trains of the variant are "Not run in baseline" and
+the suspended occurrences "Suspended". The tab Transition of the Delay analysis
+window shows the phases of each switch and the delays over time
+([Transition](delay-analysis.md#transition)).
 
 Two switches of one scenario may follow each other but not overlap, and the end
 of a switch has to be after its start; validation reports both. A case with a

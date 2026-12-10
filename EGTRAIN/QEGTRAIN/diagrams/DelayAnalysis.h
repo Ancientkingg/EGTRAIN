@@ -184,7 +184,8 @@ DelayHistogram delayHistogram(const std::vector<DelayEvent>& events);
 /// The sign of an additional delay.
 enum class DelayChange {
 	NotAvailable,  ///< One of the two times is missing
-	NotInBaseline, ///< The standby train ran only in the scenario run.
+	NotInBaseline, ///< The occurrence ran only in the scenario run: a standby train, or a train of the variant of a timetable switch.
+	Suspended,	   ///< A timetable switch of the scenario run suspended the occurrence, so it did not run there.
 	Earlier,	   ///< Additional delay below 0
 	Same,		   ///< Additional delay exactly 0
 	Later		   ///< Additional delay above 0
@@ -254,6 +255,7 @@ struct BaselineTotals {
 	int earlier = 0;	   ///< Occurrences with DelayChange::Earlier
 	int notAvailable = 0;  ///< Occurrences with DelayChange::NotAvailable
 	int notInBaseline = 0; ///< Occurrences with DelayChange::NotInBaseline, excluded from sums and completeness.
+	int suspended = 0;	   ///< Occurrences with DelayChange::Suspended, excluded from sums and completeness.
 	/// Sum of the positive additional delays in seconds. It and netSeconds are unavailable when no occurrence has a
 	/// difference, and they leave out the occurrences that have none.
 	RunResultValue positiveSeconds;
@@ -304,7 +306,9 @@ struct DelayBaselineComparison {
 };
 
 /// Compares two completed runs of the same case. The baseline has no incident and no entrance delay.
-/// The scenario may have either.
+/// The scenario may have either. An occurrence that only the scenario run has is compared, as DelayChange::NotInBaseline, when it is
+/// a standby train or belongs to the variant of a timetable switch of the scenario run (DelayRunSnapshot::timetableSwitches); a
+/// suspended occurrence of a switch has DelayChange::Suspended.
 DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline, const DelayRunSnapshot& scenario);
 
 /// A fixed identifier of the kind, such as "scene_revision_differs".

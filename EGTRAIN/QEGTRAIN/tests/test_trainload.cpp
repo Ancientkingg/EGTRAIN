@@ -177,7 +177,71 @@ private slots:
 	void rendersOffscreenWindowHoversAndExportsPng();
 	void switchingModesKeepsZoomAndHiddenTrains();
 	void rendersPaimpolPassengerLoad();
+	/// The completed run keeps a record of each passenger journey and the trains that each timetable switch changed.
+	void keepsJourneysAndTimetableSwitches();
 };
+
+// The run has one train, IC 100, which the switch lists as variant train and as suspended train so that each list is read. Of the
+// measures, only the one of the switch from a station ends an old-plan train: the suspension of the switch has no station and the
+// cancellation of the scenario is no part of the switch.
+void TestTrainLoad::keepsJourneysAndTimetableSwitches() {
+	const std::unique_ptr<SimulationRun> run = buildSmallPassengerRun();
+	Journey completed;
+	completed.Actual_Planned_Departure_Time = 28800.0 + 125.7;
+	completed.IsJourneyCompleted = true;
+	completed.Outcome = JourneyOutcome::Completed;
+	completed.totalJourneyArrivalDelay = 42;
+	completed.IsReplanned = true;
+	Journey noRoute;
+	noRoute.Actual_Planned_Departure_Time = 28800.0 + 300.0;
+	noRoute.Outcome = JourneyOutcome::NoRoute;
+	run->passengers.front().Journeys = {completed, noRoute};
+	RunTimetableSwitch timetableSwitch;
+	timetableSwitch.id = "switch";
+	timetableSwitch.timetable = "closure";
+	timetableSwitch.startSeconds = 20.0;
+	timetableSwitch.endSeconds = 60.0;
+	timetableSwitch.variantTrains = {0};
+	timetableSwitch.suspendedTrains = {0};
+	run->timetableSwitches = {timetableSwitch};
+	const auto applied = [](const char* id, MeasureSource source, const char* fromStation, const char* train) {
+		AppliedMeasure measure;
+		measure.measure.id = id;
+		measure.measure.source = source;
+		measure.measure.fromStation = fromStation;
+		MeasureEffect effect;
+		effect.trainDescription = train;
+		effect.outcome = MeasureOutcome::EndsAtStop;
+		measure.effects = {effect};
+		return measure;
+	};
+	run->appliedMeasures = {applied("switch", MeasureSource::TimetableSwitch, "Schiedam", "IC 100"),
+		applied("switch", MeasureSource::TimetableSwitch, "", "IC 300"), applied("switch", MeasureSource::Scenario, "Schiedam", "IC 400")};
+
+	const CompletedRunData captured = captureCompletedRun(*run, nullptr, 28800, RunProvenance());
+	QCOMPARE(captured.passengerJourneys.size(), std::size_t(2));
+	const PassengerJourneyRecord& first = captured.passengerJourneys[0];
+	QCOMPARE(first.plannedDepartureSeconds, 125);
+	QCOMPARE(first.delaySeconds, 42);
+	QVERIFY(first.completed && first.replanned && !first.noRoute);
+	const PassengerJourneyRecord& second = captured.passengerJourneys[1];
+	QCOMPARE(second.plannedDepartureSeconds, 300);
+	QCOMPARE(second.delaySeconds, 0);
+	QVERIFY(!second.completed && second.noRoute && !second.replanned);
+	QCOMPARE(captured.timetableSwitches.size(), std::size_t(1));
+	const TimetableSwitchResult& result = captured.timetableSwitches[0];
+	QCOMPARE(result.id, std::string("switch"));
+	QCOMPARE(result.timetable, std::string("closure"));
+	QCOMPARE(result.startSeconds, 20.0);
+	QCOMPARE(result.endSeconds, 60.0);
+	QCOMPARE(result.variantServiceIds, std::vector<std::string>({"IC"}));
+	QCOMPARE(result.suspendedTrainIds, std::vector<std::string>({"IC 100"}));
+	QCOMPARE(result.cutShortTrainIds, std::vector<std::string>({"IC 100"}));
+
+	// A run without a switch keeps none.
+	run->timetableSwitches.clear();
+	QVERIFY(captureCompletedRun(*run, nullptr, 28800, RunProvenance()).timetableSwitches.empty());
+}
 
 void TestTrainLoad::buildsSegmentsFromStopCallLog() {
 	const std::unique_ptr<SimulationRun> run = buildSmallPassengerRun();
