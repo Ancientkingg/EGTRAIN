@@ -11,6 +11,7 @@ class EntranceDelayPanel;
 class MeasurePanel;
 class IncidentPanel;
 class InfrastructurePanel;
+class NetworkSignallingPanel;
 class PassengerDemandPanel;
 class PassengerPanel;
 class PassengerSettingsPanel;
@@ -18,6 +19,7 @@ class QDockWidget;
 class QMainWindow;
 class QShortcut;
 class QString;
+class QTabWidget;
 class RouteChoicePanel;
 class RunSelection;
 class ScenarioPanel;
@@ -36,16 +38,22 @@ class TrainUnitPanel;
 class TrainUnitSourceLinker;
 class TransferConnectionPanel;
 class UserPrompts;
+class VirtualCouplingPanel;
 struct SceneTrainUnit;
 namespace telemetry {
 class OperationObservation;
 } // namespace telemetry
 
 /// The editor docks at the right of the main window, in one group of tabs: Case Settings, Infrastructure, Rolling Stock
-/// Units, Compositions, Services with the stops of the selected service and a Rolling stock connections tab, Timetable
-/// Generation, Traffic Management, Scenarios with its Incidents, Entrance delays and Measures tabs, and Passengers, whose dock
-/// has the tabs General, Passengers, Demand, Dwell Time Model and Route Choice Model. It builds the panels and their docks,
-/// which the window owns, and connects the panels to each other, to the scene document and, through the Host, to the window.
+/// Units, Compositions, Signalling with the tabs Signalling System and Routes, Services with the stops of the selected
+/// service and a Rolling stock connections tab, Timetable Generation, Traffic Management, Scenarios with its Incidents,
+/// Entrance delays and Measures tabs, and Passengers, whose dock has the tabs General, Passengers, Demand, Dwell Time Model
+/// and Route Choice Model. It builds the panels and their docks, which the window owns, and connects the panels to each
+/// other, to the scene document and, through the Host, to the window.
+///
+/// Three infrastructure panels list the kinds of the infrastructure: the one of the Infrastructure dock, and in the
+/// Signalling dock one for the signalling areas and one for the routes. The track preview marks the selected row of one
+/// of them, the marking panel: the one that came into view last.
 class EditorDocks {
 public:
 	/// What the editor docks ask of the window.
@@ -65,13 +73,17 @@ public:
 		virtual void commitScenarioAndPassengerEditsAndValidate() = 0;
 		/// The base time of the case changed: the clock of a run starts this many seconds after midnight.
 		virtual void setStartOffset(long long seconds) = 0;
-		/// Enables the Infrastructure dock as far as the scene and the run allow, and shows the panel again.
+		/// Enables the Infrastructure and Signalling docks as far as the scene and the run allow, and shows their panels again.
 		virtual void refreshInfrastructurePanel(bool resetSelection) = 0;
-		/// The selection of the Infrastructure panel changed, which the track preview marks.
+		/// The selection of the marking panel changed, which the track preview marks.
 		virtual void infrastructureSelectionChanged() = 0;
-		/// The Infrastructure dock came into view or went out of it: it was shown or hidden, or its tab came to the front
-		/// of its group or went behind another one. The track preview marks the selected row only while the dock is in view.
-		virtual void infrastructureDockShown(bool shown) = 0;
+		/// Another panel has become the marking panel, so the track preview marks its selected row in place of the row of
+		/// the panel before.
+		virtual void infrastructureMarkingPanelChanged() = 0;
+		/// The marking panel came into view or went out of it: its dock was shown or hidden, the tab of its dock came to the
+		/// front of its group or went behind another one, or its tab in the dock did. The track preview shows the mark of its
+		/// selected row only while it is in view.
+		virtual void infrastructurePanelShown(bool shown) = 0;
 		/// Shows the scenarios, the incidents and the entrance delays again.
 		virtual void refreshIncidentPanel() = 0;
 		/// The selected track closure changed, so the canvas preview of the closure updates.
@@ -124,6 +136,26 @@ public:
 	CompositionPanel* compositionPanel() const { return m_compositionPanel; }
 	/// The Compositions dock.
 	QDockWidget* compositionDock() const { return m_compositionDock; }
+	/// The signalling system of the whole network, at the top of the tab Signalling System.
+	NetworkSignallingPanel* networkSignallingPanel() const { return m_networkSignallingPanel; }
+	/// The signalling areas, under the system of the network on the tab Signalling System: an infrastructure panel that
+	/// offers that kind only.
+	InfrastructurePanel* signallingAreasPanel() const { return m_signallingAreasPanel; }
+	/// The settings of levels 3 and 4, at the bottom of the tab Signalling System.
+	VirtualCouplingPanel* virtualCouplingPanel() const { return m_virtualCouplingPanel; }
+	/// The tab Routes: an infrastructure panel that offers the routes only.
+	InfrastructurePanel* routesPanel() const { return m_routesPanel; }
+	/// The Signalling dock.
+	QDockWidget* signallingDock() const { return m_signallingDock; }
+	/// The three infrastructure panels: the one of the Infrastructure dock, the signalling areas and the routes.
+	std::vector<InfrastructurePanel*> infrastructurePanels() const {
+		return {m_infrastructurePanel, m_signallingAreasPanel, m_routesPanel};
+	}
+	/// The infrastructure panel whose selected row the track preview marks: the one that came into view last, at first the
+	/// one of the Infrastructure dock.
+	InfrastructurePanel* markingInfrastructurePanel() const { return m_markingInfrastructurePanel; }
+	/// Brings the tab of an infrastructure panel to the front of its dock and returns the dock, which the caller shows.
+	QDockWidget* frontInfrastructurePanel(InfrastructurePanel* panel);
 	/// The Services panel: the fields of a service, with its stops below them.
 	ServicePanel* servicePanel() const { return m_servicePanel; }
 	/// The ordered stops of the selected service, inside the Services panel.
@@ -177,6 +209,12 @@ public:
 	const std::vector<SceneEditorPanel*>& panels() const { return m_panels; }
 
 private:
+	/// The infrastructure panel came into view or went out of it: the panel that comes into view becomes the marking panel,
+	/// and the Host hears what the marking panel does.
+	void infrastructurePanelShown(InfrastructurePanel* panel, bool shown);
+	/// The panel of the tab of the Signalling dock that is in front: the signalling areas or the routes.
+	InfrastructurePanel* currentSignallingPanel() const;
+
 	QMainWindow* const m_window;
 	Host& m_host;
 	SceneDocument* m_document = nullptr;
@@ -190,6 +228,16 @@ private:
 	TrainUnitSourceLinker* m_trainUnitSourceLinker = nullptr;
 	QDockWidget* m_compositionDock = nullptr;
 	CompositionPanel* m_compositionPanel = nullptr;
+	QDockWidget* m_signallingDock = nullptr;
+	/// The tabs Signalling System and Routes.
+	QTabWidget* m_signallingTabs = nullptr;
+	NetworkSignallingPanel* m_networkSignallingPanel = nullptr;
+	InfrastructurePanel* m_signallingAreasPanel = nullptr;
+	VirtualCouplingPanel* m_virtualCouplingPanel = nullptr;
+	InfrastructurePanel* m_routesPanel = nullptr;
+	/// The Signalling dock is in view: shown, and in front of its group of tabs.
+	bool m_signallingDockShown = false;
+	InfrastructurePanel* m_markingInfrastructurePanel = nullptr;
 	QDockWidget* m_serviceDock = nullptr;
 	ServicePanel* m_servicePanel = nullptr;
 	TimetableStopsPanel* m_timetableStopsPanel = nullptr;

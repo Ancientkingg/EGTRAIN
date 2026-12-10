@@ -310,6 +310,7 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/infrastructure/StationFacets.cpp
     ${SRC_DIR}/editors/infrastructure/TopologyFacets.cpp
     ${SRC_DIR}/editors/MeasurePanel.cpp
+    ${SRC_DIR}/editors/NetworkSignallingPanel.cpp
     ${SRC_DIR}/editors/PassengerDemandPanel.cpp
     ${SRC_DIR}/editors/PassengerPanel.cpp
     ${SRC_DIR}/editors/PassengerSettingsPanel.cpp
@@ -330,7 +331,8 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/TrainUnitPanel.cpp
     ${SRC_DIR}/editors/TrainUnitSourceLinker.cpp
     ${SRC_DIR}/editors/TransferConnectionPanel.cpp
-    ${SRC_DIR}/editors/ValidationPanel.cpp)
+    ${SRC_DIR}/editors/ValidationPanel.cpp
+    ${SRC_DIR}/editors/VirtualCouplingPanel.cpp)
 target_link_libraries(egtrain_editors
     PUBLIC Qt::Core Qt::Gui Qt::Widgets egtrain_scene egtrain_diagrams egtrain_widgets egtrain_runselection egtrain_util)
 # The rolling stock units of the bundled cases, which tools/rolling_stock_library.py writes. A target that links the
