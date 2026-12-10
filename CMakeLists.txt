@@ -299,6 +299,7 @@ target_link_libraries(egtrain_widgets
 add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/CaseSettingsPanel.cpp
     ${SRC_DIR}/editors/CompositionPanel.cpp
+    ${SRC_DIR}/editors/DwellModelPanel.cpp
     ${SRC_DIR}/editors/EditorRules.cpp
     ${SRC_DIR}/editors/EntranceDelayPanel.cpp
     ${SRC_DIR}/editors/IncidentPanel.cpp
@@ -311,14 +312,19 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/MeasurePanel.cpp
     ${SRC_DIR}/editors/PassengerDemandPanel.cpp
     ${SRC_DIR}/editors/PassengerPanel.cpp
+    ${SRC_DIR}/editors/PassengerSettingsPanel.cpp
     ${SRC_DIR}/editors/RollingStockLibraryDialog.cpp
+    ${SRC_DIR}/editors/RouteChoicePanel.cpp
     ${SRC_DIR}/editors/SceneDocument.cpp
     ${SRC_DIR}/editors/SceneEditorPanel.h
     ${SRC_DIR}/editors/ScenarioPanel.cpp
     ${SRC_DIR}/editors/ServiceConnectionPanel.cpp
+    ${SRC_DIR}/editors/ServiceConnectionSettingsPanel.cpp
     ${SRC_DIR}/editors/ServicePanel.cpp
     ${SRC_DIR}/editors/StopEditorDialog.cpp
+    ${SRC_DIR}/editors/TimetableGenerationPanel.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp
+    ${SRC_DIR}/editors/TrafficManagementPanel.cpp
     ${SRC_DIR}/editors/TrainUnitPanel.cpp
     ${SRC_DIR}/editors/TrainUnitSourceLinker.cpp
     ${SRC_DIR}/editors/ValidationPanel.cpp)
