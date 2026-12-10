@@ -362,11 +362,15 @@ details.
    transition once: an old-plan train that is on the network or due to enter and
    whose remaining route crosses a section that a track closure closes in that
    step ends at the last stop where it can end before the first closed section;
-   a train with no such stop finishes and gets no record. Rolling stock
-   connections, transfer connections and entrance delays of a variant service
-   apply to the occurrences that a switch builds. The Scenarios dock has a
-   Timetable switches tab with a button that copies the times of a track
-   closure.
+   a train with no such stop finishes and gets no record. A run that ends at the
+   end of its route also counts a closed section into which another route leads
+   on from its last section, since the train would stand before it and block the
+   line. Rolling stock connections, transfer connections and entrance delays of
+   a variant service apply to the occurrences that a switch builds. A
+   turnaround, split or join with a suspended occurrence is dropped, so the
+   train that would have formed it ends its run as planned and frees its
+   platform. The Scenarios dock has a Timetable switches tab with a button that
+   copies the times of a track closure.
 3. Explicit transition rules and handovers into the variant (after #1551), and
    the return through #1549 connections.
 4. The announcement time for passengers.

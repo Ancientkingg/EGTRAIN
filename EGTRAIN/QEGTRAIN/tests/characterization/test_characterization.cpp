@@ -652,9 +652,10 @@ std::vector<CaseSpec> buildCaseTable() {
 	// A measure cancels F1 completely at 30 s, before it is due to enter at 60 s: it never enters, and F2 runs alone.
 	cases.push_back({"cancel-before-entry-level-0", "baseline", {"F1", "F2"}, 0, ""});
 	// The scenario switches to the timetable variant "closure" from 400 s to 1000 s, while the track closure close-mid closes 4-B0
-	// and 5-B0 (addTimetableSwitch). F1 and F2, which would run into the closure, end at B; S1, whose route ends at B, finishes. F3
-	// and F4, whose first departures lie in the window, do not enter, F4 although it is due to enter before the switch. Of the
-	// variant services only V1 runs, and it ends at B, its last stop, short of the end of its route.
+	// and 5-B0 (addTimetableSwitch). F1 and F2, which would run into the closure, end at B, and so does S1, whose route ends at B,
+	// where route0 runs on into the closure: it leaves at once instead of standing in front of the closure, so F2 and V1 do not
+	// wait behind it. F3 and F4, whose first departures lie in the window, do not enter, F4 although it is due to enter before the
+	// switch. Of the variant services only V1 runs, and it ends at B, its last stop, short of the end of its route.
 	{
 		CaseSpec timetableSwitch{"timetable-switch-level-0", "baseline", {"F1", "F2", "S1", "F3", "F4", "V0", "V1", "V2"}, 0, ""};
 		timetableSwitch.timetableSwitch = true;
@@ -897,7 +898,8 @@ std::vector<CaseSpec> buildCaseTable() {
 	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
 	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
 	// own. At level 4 the train takes over the authorities of TA. Shared, the two stand on the same section, 4-B0, which stays
-	// occupied through the handover.
+	// occupied through the handover. With the switch, a timetable switch suspends TB, so the run drops the turnaround: TA leaves the
+	// network at B and frees the platform, and TB does not enter.
 	const struct {
 		const char* name;
 		const char* variant;
@@ -909,6 +911,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"turnaround-level-4", "plain", 4},
 		{"turnaround-shared-level-0", "shared", 0},
 		{"turnaround-shared-level-4", "shared", 4},
+		{"turnaround-switch-level-0", "switch", 0},
 	};
 	for (const auto& turnaround : turnarounds) {
 		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
@@ -1605,6 +1608,22 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 // What is wrong in step with the train that a rolling stock handover hands over at its station: from the stop of the
 // predecessor there to the departure of the successor exactly one of them stands there, and at a fixed-block level every section under
 // it has the code of an occupied section, 0, on its route. Empty when nothing is wrong.
+// With the switch of addTurnaround "switch", which suspends TB-1 after TA-1 has arrived at B, the run has no handover: TB-1 does
+// not enter, and TA-1 leaves the network at B before the switch starts, so that the platform is free. Empty when that holds.
+std::string suspendedTurnaroundProblem(const SimulationRun& run) {
+	const Train* arriving = run.trainNamed("TA-1");
+	const Train* returning = run.trainNamed("TB-1");
+	if (arriving == nullptr || returning == nullptr)
+		return "TA-1 or TB-1 is missing";
+	if (!run.handovers.empty())
+		return "the run has a handover";
+	if (returning->CanEnter || !returning->OutOfSimulation)
+		return "TB-1 entered";
+	if (!arriving->OutOfSimulation || arriving->StationArrivals[arriving->numStations - 1] < 0.0 || arriving->End_Time >= 600.0)
+		return "TA-1 did not leave the network at B before 600 s";
+	return {};
+}
+
 // What the run of a short-turn-* case (addShortTurn, variant) did wrong, or empty: in "plain" TA ends at B, where TB, formed from
 // it, starts and leaves no earlier than 120 s after the arrival and runs to A; in "entered" the measure is refused and TA runs to
 // C; in "breakdown" the handover is dissolved, TA ends before B and TB enters at B on its own and runs to A.
@@ -2156,7 +2175,9 @@ void addCoupledHold(SceneModel& scene, const std::string& variant) {
 // connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
 // "late" lets TA run at no more than 60 km/h, so that it arrives late. "occurrences" runs TA and TB twice, 1100 s apart in a run of 2400 s, and
 // connects only the second occurrence of TA, which leaves A after TB-1 has arrived there. "shared" moves the turn to station T at
-// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0.
+// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0. "switch" adds
+// the timetable variant tb-off, which replaces TB and has no services of its own, and the switch switch-tb to it from 600 s to
+// 1000 s, which suspends TB, due to leave B at 800 s, after TA has arrived there.
 void addTurnaround(SceneModel& scene, const std::string& variant) {
 	SceneRoute back;
 	back.id = "routeBA";
@@ -2199,6 +2220,10 @@ void addTurnaround(SceneModel& scene, const std::string& variant) {
 	if (variant == "late") {
 		arriving.hasMaximumSpeed = true;
 		arriving.maximumSpeedKmh = 60.0;
+	}
+	if (variant == "switch") {
+		scene.timetables.push_back({"tb-off", "Without TB", {"TB"}});
+		scene.scenarios[0].timetableSwitches.push_back({"switch-tb", "tb-off", 600.0, 1000.0});
 	}
 	if (variant == "shared") {
 		constexpr double kTurnKm = 9.0;
@@ -3645,6 +3670,12 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	if (checkInvariants && !spec.shortTurn.empty()) {
 		if (const std::string problem = shortTurnProblem(simulation.run(), spec.shortTurn); !problem.empty()) {
 			outcome.error = "short turn: " + problem + "\n";
+			return outcome;
+		}
+	}
+	if (checkInvariants && spec.turnaround == "switch") {
+		if (const std::string problem = suspendedTurnaroundProblem(simulation.run()); !problem.empty()) {
+			outcome.error = "suspended turnaround: " + problem + "\n";
 			return outcome;
 		}
 	}

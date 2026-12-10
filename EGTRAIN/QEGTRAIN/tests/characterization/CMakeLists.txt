@@ -255,6 +255,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	turnaround-level-4
 	turnaround-shared-level-0
 	turnaround-shared-level-4
+	turnaround-switch-level-0
 	split-level-0
 	split-level-4
 	split-late-level-0

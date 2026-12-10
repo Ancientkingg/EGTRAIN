@@ -709,10 +709,11 @@ connection may name a variant service. They apply to the occurrences that a
 switch builds. For an occurrence that the run does not build, the whole
 turnaround, split or join that it takes part in is dropped, so each other train
 of it runs on its own, a transfer connection holds no train, and the other
-records apply to no train, as for an occurrence that a run leaves out. The
-validator does not count the occurrences of a variant service toward the train
-limit of a run (`scene.capacity.runtime`); the run checks the trains that it
-builds.
+records apply to no train, as for an occurrence that a run leaves out. A
+turnaround, split or join with a regular occurrence that a switch suspends is
+dropped the same way. The validator does not count the occurrences of a variant
+service toward the train limit of a run (`scene.capacity.runtime`); the run
+checks the trains that it builds.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
@@ -977,14 +978,17 @@ For each occurrence whose first planned departure lies in a window:
   stop, also when its route goes on.
 - an occurrence of a regular service that the variant replaces is suspended. It
   is cancelled before it enters, at S or when it is due to enter if that is
-  earlier, and never enters.
+  earlier, and never enters. A turnaround, split or join that it takes part in
+  is dropped, so the train that would have formed it ends its run as planned.
 
 The other occurrences run as in the regular timetable. At S, a train of a
 replaced service that is on the network, or due to enter, and whose remaining
 route crosses a section closed at S by a `track_closure` of the scenario ends
-its run at its last stop before the first closed section. Its passengers alight
-there and plan again. A train that has no stop left before the closure, and
-every other train, finishes its run. The cancellations and the ends of runs are
+its run at its last stop before the first closed section. A train whose route
+ends where another route runs on the same way into a closed section counts that
+section too, since it would stand in front of it. Its passengers alight there
+and plan again. A train that has no stop left before the closure, and every
+other train, finishes its run. The cancellations and the ends of runs are
 measures of the run: the measure log and Run Results list them under the switch
 id, marked as a timetable switch. Passengers who planned a suspended train or
 ride a train that ends early plan again.

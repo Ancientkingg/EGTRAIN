@@ -189,12 +189,15 @@ before the start. In the window:
 - the services of the variant run. Each ends its run at its last stop, also
   when its route goes on.
 - the occurrences of the regular services that the variant replaces do not
-  enter. Passengers who planned on them plan again.
+  enter. Passengers who planned on them plan again. A train that would have
+  turned into one of them ends its run as planned.
 
-At the start, a train of a replaced service that is on the network and would
-run into a section that a track closure of the scenario closes at that time ends
-its run at its last stop before the closure; its passengers alight there and plan
-again. Every other train finishes its run. After the end, the regular timetable
+At the start, a train of a replaced service that is on the network, or due to
+enter, and would run into a section that a track closure of the scenario closes
+at that time ends its run at its last stop before the closure; its passengers
+alight there and plan again. This includes a closure just past the end of the
+route of the train, where the line runs on, since the train would stand in front
+of it. Every other train finishes its run. After the end, the regular timetable
 runs again. Run Results lists the trains that a switch cancelled or ended under
 **Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
 **Services** lists only the occurrences of the variant that the switches of the

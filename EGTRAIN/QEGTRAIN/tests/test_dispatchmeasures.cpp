@@ -246,6 +246,14 @@ private slots:
 	void breakdownEndsTheRunInItsFirstStep();
 	void breakdownEndsOnlyTheRunsInTheNetworkWhileItLasts();
 	void cancellationAndBreakdownEndAtTheEarlierStop();
+	/// The transition of a timetable switch ends an old-plan train before a closed section once, in the first step at or after S.
+	void switchTransitionAppliesOnce();
+	/// A closure that starts after S does not end the run of an old-plan train.
+	void switchTransitionIgnoresALaterClosure();
+	/// The transition ends a train that calls at a station twice at the call before the closure.
+	void switchTransitionEndsAtTheCallBeforeTheClosure();
+	/// A train whose route ends where another route leads on into a closed section the same way ends at its last stop.
+	void switchTransitionCountsAClosureBeyondTheRouteEnd();
 };
 
 void TestDispatchMeasures::completeCancellationKeepsATrainOut() {
@@ -1359,6 +1367,115 @@ void TestDispatchMeasures::shortTurnEndsAtTheCheckedCallOfALoop() {
 	applyRollingStockHandovers(run, 101);
 	QVERIFY(isPendingHandover(run, 0));
 	QCOMPARE(returning.formedFrom, std::string("s-1"));
+}
+
+namespace {
+// Fills run with route 0 of `sections` sections s0, s1 and so on, each 1 km long, and train s-1, which calls at A, B and C at the
+// ends of s0, s1 and s2, at 1, 2 and 3 km, and has not entered. The train is the old-plan train of the timetable switch "switch"
+// from 100 s to 200 s, and a track closure closes `closedSection` from closureStart to 300 s.
+void prepareSwitch(SimulationRun& run, int sections, const std::string& closedSection, double closureStart) {
+	run.trains = {train(1)};
+	run.numTrains = 1;
+	Train& oldPlan = run.trains.front();
+	oldPlan.run_ = &run;
+	oldPlan.indexOfRoute = 0;
+	run.infra.routes.resize(1);
+	Route& route = run.infra.routes.front();
+	route.N_Block_Sections = sections;
+	route.sequence_of_block_sections.resize(static_cast<std::size_t>(sections));
+	for (int index = 0; index < sections; ++index) {
+		Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(index)];
+		section.ID = "s" + std::to_string(index);
+		section.start_node.X = index;
+		section.end_node.X = index + 1.0;
+		section.arcs_in_signalling_block_section.resize(1);
+		section.arcs_in_signalling_block_section.front().endNode.X = index + 1.0;
+	}
+	SimulationIncident closure;
+	closure.type = IncidentType::TrackClosure;
+	closure.startSeconds = closureStart;
+	closure.endSeconds = 300.0;
+	closure.hasEndSeconds = true;
+	closure.resolvedSectionIDs = {closedSection};
+	run.incidents = {closure};
+	RunTimetableSwitch timetableSwitch;
+	timetableSwitch.id = "switch";
+	timetableSwitch.timetable = "variant";
+	timetableSwitch.startSeconds = 100;
+	timetableSwitch.endSeconds = 200;
+	timetableSwitch.oldPlanTrains = {0};
+	run.timetableSwitches = {timetableSwitch};
+}
+} // namespace
+
+// The closure of s2, from 2 to 3 km, ends the train at B in step 100 and is recorded once, under the switch. Later steps leave the
+// train as it is, also once its run end has changed again.
+void TestDispatchMeasures::switchTransitionAppliesOnce() {
+	SimulationRun run;
+	prepareSwitch(run, 4, "s2", 50.0);
+	applyTimetableSwitches(run, 99);
+	QVERIFY(run.appliedMeasures.empty());
+	applyTimetableSwitches(run, 100);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	const AppliedMeasure& applied = run.appliedMeasures.front();
+	QCOMPARE(applied.measure.id, std::string("switch"));
+	QVERIFY(applied.measure.source == MeasureSource::TimetableSwitch);
+	QCOMPARE(applied.measure.fromStation, std::string("B"));
+	QCOMPARE(applied.step, 100);
+	QVERIFY(applied.effects.front().outcome == MeasureOutcome::EndsAtStop);
+	QCOMPARE(run.trains[0].runEndStop, 1);
+	QVERIFY(run.timetableSwitches.front().transitionApplied);
+	run.trains[0].runEndStop = -1;
+	applyTimetableSwitches(run, 101);
+	applyTimetableSwitches(run, 150);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	QCOMPARE(run.trains[0].runEndStop, -1);
+}
+
+void TestDispatchMeasures::switchTransitionIgnoresALaterClosure() {
+	SimulationRun run;
+	prepareSwitch(run, 4, "s2", 150.0);
+	applyTimetableSwitches(run, 100);
+	QVERIFY(run.timetableSwitches.front().transitionApplied);
+	applyTimetableSwitches(run, 150);
+	QVERIFY(run.appliedMeasures.empty());
+	QCOMPARE(run.trains[0].runEndStop, -1);
+}
+
+// The train calls at B at 1 km, at C and at B again at 3 km; the closure of s3 ends it at the second call at B. By the name of the
+// station it would end at the first, where it enters, and not enter at all.
+void TestDispatchMeasures::switchTransitionEndsAtTheCallBeforeTheClosure() {
+	SimulationRun run;
+	prepareSwitch(run, 4, "s3", 50.0);
+	run.trains[0].Stations[0].stationName = "B";
+	applyTimetableSwitches(run, 100);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	QVERIFY(run.appliedMeasures.front().effects.front().outcome == MeasureOutcome::EndsAtStop);
+	QCOMPARE(run.trains[0].runEndStop, 2);
+	QVERIFY(!run.trains[0].OutOfSimulation);
+}
+
+// Route 0 ends with s2 at C, at 3 km, and route 1 leads on from s2 into s3, which is closed: the train ends at C, where it would
+// stand in front of the closure. A route that runs over the two the other way does not count.
+void TestDispatchMeasures::switchTransitionCountsAClosureBeyondTheRouteEnd() {
+	const auto prepare = [](SimulationRun& run, bool sameWay) {
+		prepareSwitch(run, 4, "s3", 50.0);
+		Route onward = run.infra.routes.front();
+		onward.reversed_direction = !sameWay;
+		run.infra.routes.front().N_Block_Sections = 3;
+		run.infra.routes.front().sequence_of_block_sections.pop_back();
+		run.infra.routes.push_back(onward);
+	};
+	SimulationRun againstTheRoute;
+	prepare(againstTheRoute, false);
+	applyTimetableSwitches(againstTheRoute, 100);
+	QVERIFY(againstTheRoute.appliedMeasures.empty());
+	SimulationRun run;
+	prepare(run, true);
+	applyTimetableSwitches(run, 100);
+	QCOMPARE(run.appliedMeasures.size(), std::size_t{1});
+	QCOMPARE(run.appliedMeasures.front().measure.fromStation, std::string("C"));
+	QCOMPARE(run.trains[0].runEndStop, 2);
 }
 
 QTEST_APPLESS_MAIN(TestDispatchMeasures)

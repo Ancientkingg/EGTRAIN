@@ -175,13 +175,15 @@ struct RunTimetableSwitch {
 	bool transitionApplied = false;
 };
 
-/// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t, each change through applyMeasure with
-/// MeasureSource::TimetableSwitch. A suspended occurrence is cancelled completely in the first step at or after S, or in the step in
-/// which it is due to enter when that comes first, so it does not enter. In the first step at or after S, an old-plan train that has
-/// not left the network, and whose remaining route crosses a section that a track closure of the scenario closes in that step, ends
-/// its run at the last stop before the first such section where it can end its run; without such a stop it runs on, as the other
-/// old-plan trains, which finish their service. The run calls it at the start of every step, after applyDueMeasures. A run without
-/// timetable switches does nothing here.
+/// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t. Each change ends the run of a train as a
+/// cancellation does and is recorded in SimulationRun::appliedMeasures with MeasureSource::TimetableSwitch. A suspended occurrence is
+/// cancelled completely in the first step at or after S, or in the step in which it is due to enter when that comes first, so it does
+/// not enter. Once, in the first step at or after S, an old-plan train that has not left the network, and whose remaining route
+/// crosses a section that a track closure of the scenario closes in that step, ends its run at the last stop before the first such
+/// section where it can end its run. A run that ends at the end of the route also counts a closed section into which another route
+/// leads on from the last section of the route in the same direction, since the closure stops the train there. Without such a stop
+/// the train runs on, as the other old-plan trains, which finish their service. The run calls it at the start of every step, after
+/// applyDueMeasures. A run without timetable switches does nothing here.
 void applyTimetableSwitches(SimulationRun& run, int t);
 
 /// After boarding at step t, holds each train that is due to leave a stop (it stands there, its dwell is over, its planned

@@ -1552,17 +1552,27 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 		const auto found = serviceById.find(occurrence.serviceId);
 		return found == serviceById.end() || sceneOccurrenceBuilt(scene, scenario, *found->second, occurrence.occurrence);
 	};
+	// An occurrence that a rolling stock connection can link: one that the run builds and that a timetable switch does not suspend
+	// (sceneOccurrenceSwitch). A suspended occurrence is built, so that it keeps its rows, but cancelled before it enters.
+	const auto occurrenceLinkable = [&scene, scenario, &serviceById](const SceneServiceOccurrence& occurrence) {
+		const auto found = serviceById.find(occurrence.serviceId);
+		if (found == serviceById.end())
+			return true;
+		const SceneService& service = *found->second;
+		return sceneServiceIsVariant(service) ? sceneOccurrenceBuilt(scene, scenario, service, occurrence.occurrence)
+											  : sceneOccurrenceSwitch(scene, scenario, service, occurrence.occurrence) == nullptr;
+	};
 	// The trains that a rolling stock connection forms from another one that runs start at their first stop, where the other one
-	// stands. A turnaround, split or join with an occurrence that the run does not build is left out whole, so that each of its other
+	// stands. A turnaround, split or join with an occurrence that cannot be linked is left out whole, so that each of its other
 	// trains runs on its own: without one of its parts a split or join would become a handover that the validator never checked.
 	std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
 	{
 		std::vector<bool> dropped(rollingStockLinks.size(), false);
-		const auto hasUnbuilt = [&occurrenceBuilt](const std::vector<SceneServiceOccurrence>& occurrences) {
-			return !std::all_of(occurrences.begin(), occurrences.end(), occurrenceBuilt);
+		const auto hasUnlinkable = [&occurrenceLinkable](const std::vector<SceneServiceOccurrence>& occurrences) {
+			return !std::all_of(occurrences.begin(), occurrences.end(), occurrenceLinkable);
 		};
 		for (const SceneRollingStockComponent& component : sceneRollingStockComponents(scene, rollingStockLinks))
-			if (hasUnbuilt(component.arriving) || hasUnbuilt(component.leaving))
+			if (hasUnlinkable(component.arriving) || hasUnlinkable(component.leaving))
 				for (const std::size_t index : component.links)
 					dropped[index] = true;
 		std::vector<SceneRollingStockLink> kept;

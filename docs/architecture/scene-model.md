@@ -737,9 +737,12 @@ transfer connections that name it and every rolling stock component (below)
 that it takes part in: a split or join with one part not built is dropped whole,
 so that each of its other trains runs on its own and no handover is built that
 the validator did not check. Measures and breakdowns that name it find no train,
-as for an occurrence that the run selection leaves out. The validator leaves
-variant services out of the train limit; the builder checks the trains it
-builds.
+as for an occurrence that the run selection leaves out. A regular occurrence
+that a switch suspends (`sceneOccurrenceSwitch`) is built but cannot be linked
+either, so its components are dropped the same way: the train that would have
+formed it ends its run as planned, and the suspended train is cancelled before
+it enters. The validator leaves variant services out of the train limit; the
+builder checks the trains it builds.
 
 The builder records each switch of the scenario in `SimulationRun::timetableSwitches`
 (`RunTimetableSwitch`, `simulation/DispatchMeasures.h`) with three train lists:
@@ -754,10 +757,14 @@ S or in the step when it is due to enter, whichever comes first. In the first
 step at or after S it ends the run of each old-plan train that has not left the
 network and whose remaining route crosses a section that a track closure of the
 run closes in that step, at the last stop before that section where it can end
-(`endableStop`); a train without such a stop finishes. Both go through
-`applyMeasure` with `MeasureSource::TimetableSwitch` and the switch id as the
-measure id, so the measure log and the Run Results dock list them as
-"(timetable switch)". See [Timetable transitions](timetable-transitions.md).
+(`endableStop`); a train without such a stop finishes. A train whose run ends
+at the end of its route also counts a closed section into which another route
+leads on from its last section in the same direction, since the closure stops
+it there before it leaves the network. Both end the run as a cancellation does,
+by stop index, and are recorded in `SimulationRun::appliedMeasures` with
+`MeasureSource::TimetableSwitch` and the switch id as the measure id, so the
+measure log and the Run Results dock list them as "(timetable switch)". See
+[Timetable transitions](timetable-transitions.md).
 
 A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.

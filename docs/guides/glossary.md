@@ -90,7 +90,7 @@ A measure is a dispatching measure, not an incident: an answer to a disruption, 
 
 ### Timetable switch
 
-A timetable switch makes a scenario run a timetable variant of the case, such as the timetable during a line closure, for a window of the run. Occurrences whose first planned departure lies in the window run the variant: its services run and end at their last stop, and the regular services that it replaces do not enter. At the start of the window, a train of a replaced service that would run into a closed track ends its run at its last stop before the closure. You meet it on the tab **Timetable switches** of the dock **Scenarios**, with **Timetable variant**, **Start (s)**, **End (s)** and **Copy times** ([timetable switches](scenarios.md#timetable-switches), [scenarios.json](scene-schema.md#timetable-switches)).
+A timetable switch makes a scenario run a timetable variant of the case, such as the timetable during a line closure, for a window of the run. Occurrences whose first planned departure lies in the window run the variant: its services run and end at their last stop, and the regular services that it replaces do not enter. At the start of the window, a train of a replaced service, on the network or due to enter, that would run into a closed track ends its run at its last stop before the closure. You meet it on the tab **Timetable switches** of the dock **Scenarios**, with **Timetable variant**, **Start (s)**, **End (s)** and **Copy times** ([timetable switches](scenarios.md#timetable-switches), [scenarios.json](scene-schema.md#timetable-switches)).
 
 ### Entrance delay
 
