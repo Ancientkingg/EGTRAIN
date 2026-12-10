@@ -214,6 +214,8 @@ private slots:
 	void renamesComposition();
 	void renamesService();
 	void renamesScenario();
+	/// A variant rename reaches the services in it; a service rename reaches the variants that replace it; both block a delete.
+	void renamesAndListsTimetableVariants();
 	void incidentHasNoConsumers();
 	void listsDeleteConsumers();
 	void listsBlockConsumers();
@@ -490,6 +492,35 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
 	// A service rename reaches the minimum dwell exceptions of a station and keeps the others.
 	QVERIFY(dwell.stations[1].minimumDwellExceptServices == std::vector<std::string>({"service-2", "service-x"}));
+}
+
+// A service names its timetable variant and a variant names the services that it replaces. A rename rewrites both, and while
+// one of them refers to the other, the other cannot be deleted.
+void TestSceneReferences::renamesAndListsTimetableVariants() {
+	SceneModel scene = referenceScene();
+	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
+	scene.timetables.push_back({"spare", "Spare", {}});
+	scene.services[1].timetable = "closure";
+	// A variant is used by its services, and one that no service names has no consumers.
+	QCOMPARE(consumers(scene, "timetable", "closure"), Names({"service 'service-2'"}));
+	QVERIFY2(consumers(scene, "timetable", "spare").empty(), "a variant without services has no consumers");
+	// A service is used by the variants that replace it.
+	QVERIFY(consumers(scene, "service", "service-1").back() == "timetable variant 'closure'");
+
+	sceneRewriteTimetableReferences(scene, "closure", "closure-x");
+	// A variant rename reaches the services in it and leaves the regular services alone.
+	QCOMPARE(scene.services[1].timetable, std::string("closure-x"));
+	QVERIFY(scene.services[0].timetable.empty());
+	// A reference rewrite leaves the variant itself to the caller.
+	QCOMPARE(scene.timetables[0].id, std::string("closure"));
+
+	sceneRewriteServiceReferences(scene, "service-1", "service-x");
+	// A service rename reaches the services that a variant replaces.
+	QCOMPARE(scene.timetables[0].replaces, std::vector<std::string>({"service-x"}));
+	QVERIFY(scene.timetables[1].replaces.empty());
+	// A free variant id is kept, and a taken one gets a suffix.
+	QCOMPARE(sceneUniqueTimetableVariantId(scene, "new_variant"), std::string("new_variant"));
+	QCOMPARE(sceneUniqueTimetableVariantId(scene, "spare"), std::string("spare_2"));
 }
 
 void TestSceneReferences::renamesScenario() {

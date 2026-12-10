@@ -22,9 +22,10 @@ class QVBoxLayout;
 
 /// The services of the scene: a list to pick one and three tabs. The first holds the fields of the selected service,
 /// the second the place for its timetable, and the third lists the occurrences the services generate and lets the
-/// user leave some out of the next run. Renaming a service rewrites the entities that refer to it, and deleting one
-/// that is referred to is refused. The entry time and the headway are whole seconds, the entry time counted from the
-/// base time; the performance is in percent and the maximum speed in km/h.
+/// user leave some out of the next run. Once the case has a timetable variant, a filter above the list shows the
+/// services of one timetable. Renaming a service rewrites the entities that refer to it, and deleting one that is
+/// referred to is refused. The entry time and the headway are whole seconds, the entry time counted from the base time;
+/// the performance is in percent and the maximum speed in km/h.
 class ServicePanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -45,7 +46,8 @@ public:
 	/// Shows again what the train of the selected service continues as or is formed from.
 	void refreshRollingStock();
 
-	/// Appends a service with a new unique id and default values, and selects it.
+	/// Appends a service with a new unique id and default values, in the timetable variant that the filter shows, and
+	/// selects it.
 	void addService();
 	/// Inserts a copy of the selected service, with a new unique id, after it.
 	void duplicateService();
@@ -63,6 +65,8 @@ public:
 	void commitComposition(const QString& text);
 	/// Takes the route at `index` of the route combo.
 	void commitRoute(int index);
+	/// Takes the timetable at `index` of its combo: the regular timetable or a timetable variant.
+	void commitTimetable(int index);
 	/// Sets whether the service waits for a short turn to form its trains.
 	void commitStandby(bool checked);
 	/// Sets whether the service has an entry time.
@@ -97,8 +101,11 @@ public:
 	/// occurrences, a second line says so.
 	static QString occurrenceSummaryText(int total, int selected, int selectedInPeriod, int shown);
 
-	/// The services, by id.
+	/// The services, by id. Row n is service n of the scene; the filter hides the rows of other timetables.
 	QListWidget* listWidget() const { return m_listWidget; }
+	/// Which services the list shows: every timetable (no data), the regular timetable (an empty id) or one timetable
+	/// variant (its id). Hidden while the case has no variant.
+	QComboBox* timetableFilterCombo() const { return m_timetableFilterCombo; }
 	/// The field of the id of the selected service.
 	QLineEdit* idEdit() const { return m_idEdit; }
 	/// The field of the service code (the operating code).
@@ -111,6 +118,8 @@ public:
 	QComboBox* compositionCombo() const { return m_compositionCombo; }
 	/// The routes of the scene, with the route id as the data.
 	QComboBox* routeCombo() const { return m_routeCombo; }
+	/// The timetable of the service: "Regular" with an empty id as the data, then the timetable variants, with their ids.
+	QComboBox* timetableCombo() const { return m_timetableCombo; }
 	/// Whether the service runs only as the return of a short turn.
 	QCheckBox* standbyCheck() const { return m_standbyCheck; }
 	/// Whether the service has an entry time.
@@ -168,8 +177,8 @@ Q_SIGNALS:
 	void selectedServiceChanged(const QString& serviceId);
 
 protected:
-	/// Shows the choices of the fields again when the infrastructure or the compositions change, and the occurrences when the
-	/// case settings change.
+	/// Shows the choices of the fields again when the infrastructure or the compositions change, the occurrences when the
+	/// case settings change, and the timetable variants when the services change.
 	void documentChanged(SceneDocument::ChangeKinds kinds) override;
 
 private:
@@ -183,9 +192,18 @@ private:
 	// As editService(), and shows the occurrences again and emits changed().
 	void editSelectedService(const QString& label, const std::function<void(SceneService&)>& mutate);
 	void updateOccurrenceSelection(QTableWidgetItem* item);
+	/// Writes the names of the timetable variants in the filter again, keeps the timetable it shows, and applies it.
+	void refreshTimetableFilter();
+	/// Lists the timetable variants again in the filter and in the Timetable field when another panel has added, renamed
+	/// or deleted one. The edits of this panel leave the variants as they are, and the filter with them.
+	void followTimetableVariants();
+	/// Hides the services of the list that the filter leaves out. A selected service that is hidden gives its place to
+	/// the first one shown.
+	void applyTimetableFilter();
 
 	bool m_updatingOccurrencePreview = false;
 
+	QComboBox* m_timetableFilterCombo = nullptr; ///< The filter above the list of services.
 	QListWidget* m_listWidget = nullptr;
 	QPushButton* m_addButton = nullptr;
 	QPushButton* m_duplicateButton = nullptr;
@@ -196,7 +214,8 @@ private:
 	ColorChoiceButton* m_colorButton = nullptr;
 	QComboBox* m_compositionCombo = nullptr;
 	QComboBox* m_routeCombo = nullptr;
-	QCheckBox* m_standbyCheck = nullptr; ///< The standby service check box.
+	QComboBox* m_timetableCombo = nullptr; ///< The timetable of the selected service.
+	QCheckBox* m_standbyCheck = nullptr;   ///< The standby service check box.
 	QCheckBox* m_hasEntryTimeCheck = nullptr;
 	QDoubleSpinBox* m_entryTimeSecondsEdit = nullptr;
 	QCheckBox* m_hasRepeatCheck = nullptr;

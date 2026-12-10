@@ -722,6 +722,8 @@ class TestSceneWriter : public QObject {
 private slots:
 	/// Standby is opt-in, requires schema 3 and survives saving without changing ordinary case bytes.
 	void standbyServicesRoundTrip();
+	/// The timetable of services and the timetable variants read back, save to the same bytes and are left out while unused.
+	void timetableVariantsRoundTrip();
 	void initTestCase();
 	void savesCompleteScene();
 	void failedSaveKeepsGeneration();
@@ -1663,7 +1665,7 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 	station.minimumDwellExceptServices = {"service-1"};
 	const fs::path first = temp.path / "first";
 	QVERIFY2(saveScene(source, first.string()).success(), "a case with a station minimum dwell saves");
-	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kMinimumDwellSceneSchemaVersion);
 	const json stations = readJsonFile(first / "stations.json")["stations"];
 	QVERIFY(stations[1]["minimum_dwell_seconds"] == 300);
 	QVERIFY(stations[1]["minimum_dwell_reason"] == "crew change");
@@ -1674,7 +1676,7 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 
 	SceneModel loaded;
 	QVERIFY(loadHasNoErrors(first, loaded));
-	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(loaded.schemaVersion, kMinimumDwellSceneSchemaVersion);
 	const SceneStation& read = loaded.stations[1];
 	QVERIFY(read.hasMinimumDwell);
 	QCOMPARE(read.minimumDwellSeconds, 300);
@@ -1736,7 +1738,7 @@ void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
 	const fs::path kindOnly = temp.path / "kind-only";
 	QVERIFY2(saveScene(defaults, kindOnly.string()).success(), "the case saves with the time gap kind");
 	const json kindOnlyScene = readJsonFile(kindOnly / "scene.json");
-	QVERIFY(kindOnlyScene["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(kindOnlyScene["schema_version"] == kMinimumDwellSceneSchemaVersion);
 	QVERIFY(kindOnlyScene["simulation_settings"]["safety_margin_kind"] == "time_gap");
 	for (const char* const key : {"safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
 		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(key), key);
@@ -1746,11 +1748,11 @@ void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
 		const fs::path first = temp.path / (std::string(kind) + "-first");
 		QVERIFY2(saveScene(source, first.string()).success(), kind);
 		const json written = readJsonFile(first / "scene.json");
-		QVERIFY2(written["schema_version"] == kCurrentSceneSchemaVersion, kind);
+		QVERIFY2(written["schema_version"] == kMinimumDwellSceneSchemaVersion, kind);
 		QVERIFY(written["simulation_settings"]["safety_margin_kind"] == kind);
 		SceneModel loaded;
 		QVERIFY(loadHasNoErrors(first, loaded));
-		QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+		QCOMPARE(loaded.schemaVersion, kMinimumDwellSceneSchemaVersion);
 		QCOMPARE(loaded.settings.safetyMarginKind, std::string(kind));
 		QCOMPARE_EQ(loaded.settings.safetyMarginTimeGapSeconds, 2.5);
 		QCOMPARE_EQ(loaded.settings.safetyMarginDelaySeconds, 0.75);
@@ -3589,6 +3591,84 @@ void TestSceneWriter::standbyServicesRoundTrip() {
 	QVERIFY(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
 		return diagnostic.code == "scene.field.missing" && diagnostic.path == "services[0].standby";
 	}));
+}
+
+// A service names its timetable variant and services.json lists the variants. Both read back and save to the same bytes, and
+// they raise the schema. A case without them writes neither key, so that its files are those of the same case before. A name
+// may be empty, and a variant without replaces is written without the key. A value of the wrong type is reported.
+void TestSceneWriter::timetableVariantsRoundTrip() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	const fs::path plain = temp.path / "plain";
+	QVERIFY2(saveScene(source, plain.string()).success(), "the case without variants saves");
+	const json plainServices = readJsonFile(plain / "services.json");
+	QVERIFY2(!plainServices.contains("timetables"), "a case without variants has no timetables key");
+	QVERIFY2(!plainServices["services"][0].contains("timetable"), "a regular service has no timetable key");
+
+	SceneService closureService = source.services[0];
+	closureService.id = "service-1-closure";
+	closureService.timetable = "closure";
+	source.services.push_back(closureService);
+	source.timetables = {{"closure", "Closure of station 2", {"service-1"}}, {"all", "", {}}};
+	const fs::path first = temp.path / "first";
+	QVERIFY2(saveScene(source, first.string()).success(), "the case with variants saves");
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	const json services = readJsonFile(first / "services.json");
+	QVERIFY2(!services["services"][0].contains("timetable"), "a regular service has no timetable key");
+	QVERIFY(services["services"][1]["timetable"] == "closure");
+	const json closure = {{"id", "closure"}, {"name", "Closure of station 2"}, {"replaces", json::array({"service-1"})}};
+	const json all = {{"id", "all"}, {"name", ""}};
+	QVERIFY2(services["timetables"] == json::array({closure, all}), services["timetables"].dump().c_str());
+
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first, loaded));
+	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY(loaded.services[0].timetable.empty());
+	QCOMPARE(loaded.services[1].timetable, std::string("closure"));
+	QCOMPARE(loaded.timetables.size(), std::size_t(2));
+	QCOMPARE(loaded.timetables[0].id, std::string("closure"));
+	QCOMPARE(loaded.timetables[0].name, std::string("Closure of station 2"));
+	QCOMPARE(loaded.timetables[0].replaces, std::vector<std::string>({"service-1"}));
+	QCOMPARE(loaded.timetables[1].id, std::string("all"));
+	QVERIFY(loaded.timetables[1].name.empty());
+	QVERIFY(loaded.timetables[1].replaces.empty());
+	// The loaded data counts the variants under the timetable.
+	const auto timetableRows = [](const SceneModel& scene) {
+		const std::vector<SceneLoadedData> summary = buildLoadedDataSummary(scene, scene.sourceFiles, {});
+		const auto timetable = std::find_if(summary.begin(), summary.end(), [](const SceneLoadedData& row) { return row.category == "timetable"; });
+		std::vector<std::pair<std::string, int>> rows;
+		if (timetable != summary.end())
+			for (const SceneLoadedData& row : timetable->children)
+				rows.emplace_back(row.category, row.parsedCount);
+		return rows;
+	};
+	const std::vector<std::pair<std::string, int>> withVariants = timetableRows(loaded);
+	QVERIFY(std::find(withVariants.begin(), withVariants.end(), std::make_pair(std::string("timetables"), 2)) != withVariants.end());
+	const fs::path second = temp.path / "second";
+	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
+	QVERIFY2(sameDirectoryBytes(first, second, "timetable variants"), "the second save equals the first byte for byte");
+
+	loaded.services.pop_back();
+	loaded.timetables.clear();
+	const fs::path without = temp.path / "without";
+	QVERIFY2(saveScene(loaded, without.string()).success(), "the case saves without the variants");
+	QVERIFY2(readDirectoryBytes(without) == readDirectoryBytes(plain), "without the variants the case is written as before");
+	const std::vector<std::pair<std::string, int>> withoutVariants = timetableRows(loaded);
+	QVERIFY2(std::none_of(withoutVariants.begin(), withoutVariants.end(), [](const auto& row) { return row.first == "timetables"; }),
+		"a case without variants has no row for them");
+
+	json broken = services;
+	broken["services"][1]["timetable"] = 3;
+	broken["timetables"][0]["replaces"] = json::array({"service-1", 2});
+	broken["timetables"][1] = "all";
+	std::ofstream(first / "services.json") << broken.dump();
+	const SceneLoadResult invalid = loadScene(first.string());
+	for (const char* const path : {"services[1].timetable", "timetables[0].replaces[1]", "timetables[1]"})
+		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
+					 [path](const SceneDiagnostic& diagnostic) {
+						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;
+					 }),
+			path);
 }
 
 QTEST_APPLESS_MAIN(TestSceneWriter)

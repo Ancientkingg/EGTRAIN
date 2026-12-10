@@ -139,6 +139,31 @@ void decodeRollingStockConnections(const SceneFieldReader& reader, const json& r
 	}
 }
 
+// Reads the optional timetables section of services.json: the timetable variants.
+void decodeTimetableVariants(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "timetables", "", false))
+		return;
+	for (std::size_t index = 0; index < root["timetables"].size(); ++index) {
+		const std::string path = "timetables[" + std::to_string(index) + "]";
+		const json& value = root["timetables"][index];
+		if (!reader.objectItem(value, path, "Timetable variant must be an object"))
+			continue;
+		SceneTimetableVariant variant;
+		reader.stringField(value, "id", path, variant.id);
+		reader.stringField(value, "name", path, variant.name, true, SceneFieldReader::Empty::Allowed);
+		if (reader.arraySection(value, "replaces", path, false)) {
+			const json& replaced = value["replaces"];
+			for (std::size_t item = 0; item < replaced.size(); ++item) {
+				if (replaced[item].is_string())
+					variant.replaces.push_back(replaced[item].get<std::string>());
+				else
+					reader.reportInvalidField("Service reference must be a string", path + ".replaces[" + std::to_string(item) + "]");
+			}
+		}
+		scene.timetables.push_back(std::move(variant));
+	}
+}
+
 // Reads the optional passenger dwell keys of simulation_settings. A key that is absent stays empty. The validator checks the values.
 void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, SceneSimulationSettings& output) {
 	const char* const coefficientsKey = "passenger_dwell_coefficients";
@@ -1017,6 +1042,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		reader.stringField(value, "operating_code", path, service.operatingCode, false);
 		reader.stringField(value, "category", path, service.category, false);
 		reader.stringField(value, "visualization_color", path, service.visualizationColor, false);
+		reader.stringField(value, "timetable", path, service.timetable, false);
 		reader.stringField(value, "composition", path, service.composition, true, kUnchosen);
 		reader.stringField(value, "route", path, service.route, true, kUnchosen);
 		reader.numberField(value, "performance_percent", path,
@@ -1084,6 +1110,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		scene.services.push_back(service);
 	}
 	decodeRollingStockConnections(reader, root, scene);
+	decodeTimetableVariants(reader, root, scene);
 }
 
 void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneModel& scene) {

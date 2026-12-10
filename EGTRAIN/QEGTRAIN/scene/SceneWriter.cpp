@@ -412,6 +412,8 @@ json encodeServices(const SceneModel& scene) {
 			value["through"] = true;
 		if (service.standby)
 			value["standby"] = true;
+		if (sceneServiceIsVariant(service))
+			value["timetable"] = service.timetable;
 		if (service.hasEntryTime)
 			value["entry_time_seconds"] = service.entryTimeSeconds;
 		if (service.hasRepeat) {
@@ -445,6 +447,17 @@ json encodeServices(const SceneModel& scene) {
 			connections.push_back(std::move(value));
 		}
 		file["rolling_stock_connections"] = std::move(connections);
+	}
+	// Likewise a case without timetable variants.
+	if (!scene.timetables.empty()) {
+		json timetables = json::array();
+		for (const SceneTimetableVariant& variant : scene.timetables) {
+			json value = {{"id", variant.id}, {"name", variant.name}};
+			if (!variant.replaces.empty())
+				value["replaces"] = variant.replaces;
+			timetables.push_back(std::move(value));
+		}
+		file["timetables"] = std::move(timetables);
 	}
 	return file;
 }

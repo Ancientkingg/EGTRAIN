@@ -10,6 +10,7 @@
 // The scenes are the line fixture of tests/fixtures/scenes and Scenes/Paimpol.
 
 #include "app/DispatchController.h"
+#include "characterization/SplitJoinScene.h"
 #include "scene/SceneModel.h"
 #include "simulation/DispatchMeasures.h"
 #include "scene/SignallingLevel.h"
@@ -495,6 +496,10 @@ private slots:
 	void resetReturnsNewRun();
 	void laterRunsWriteFilesOfFirstRun();
 	void runKeepsCopyOfSettings();
+	/// The services of a timetable variant, and what names them, change no file of a run.
+	void variantServicesChangeNoRun();
+	/// A split or join with a part of a timetable variant is left out whole, and its other trains run on their own.
+	void variantPartsDropTheirSplitOrJoin();
 	void byHandMeasureTakesEffectAtTheNextStep();
 	void readsSignallingLevelOverride_data();
 	void readsSignallingLevelOverride();
@@ -673,6 +678,79 @@ void TestSimulationRun::laterRunsWriteFilesOfFirstRun() {
 	QVERIFY2(hasErrors(rejected), "a scene with an unknown scenario is rejected");
 	QVERIFY2(isNewRun(defaultRun()), "a rejected preparation leaves a new run");
 	checkSameFiles("a scene after a failed preparation", firstLine, runScene(lineRun));
+}
+
+// The line with T1, R1 and its baseline scenario, run with every occurrence, and the same case with the timetable variant
+// "closure": W1, a copy of R1 in the variant that forms T1 at A through a rolling stock connection and has an entrance delay. No
+// run builds a variant service, so the run with the variant writes the files of the run without it, byte for byte. If W1 ran,
+// or its connection counted, the run would differ.
+void TestSimulationRun::variantServicesChangeNoRun() {
+	SceneModel regular = m_line;
+	regular.services.erase(std::remove_if(regular.services.begin(), regular.services.end(),
+							   [](const SceneService& service) { return service.id != "T1" && service.id != "R1"; }),
+		regular.services.end());
+	QCOMPARE(regular.services.size(), std::size_t(2));
+	// The other scenarios name the services that are left out.
+	QCOMPARE(regular.scenarios.front().id, std::string("baseline"));
+	regular.scenarios.resize(1);
+	SceneModel withVariant = regular;
+	SceneService replacement = withVariant.services[1];
+	QCOMPARE(replacement.id, std::string("R1"));
+	replacement.id = replacement.operatingCode = "W1";
+	replacement.timetable = "closure";
+	withVariant.services.insert(withVariant.services.begin(), replacement);
+	withVariant.timetables.push_back({"closure", "Closure", {"R1"}});
+	withVariant.rollingStockConnections.push_back({"w1-t1", "W1", "T1", replacement.stops.back().stationId});
+	withVariant.scenarios[0].entranceDelays.push_back({"W1", 1, replacement.stops.front().stationId, 30.0});
+
+	RunSetup plainRun;
+	plainRun.scene = &regular;
+	plainRun.horizonSeconds = 1500;
+	const Outcome plain = runScene(plainRun);
+	QVERIFY(plain.prepared);
+	QVERIFY(plain.completed);
+	QCOMPARE(simulation.run().numTrains, 2);
+	RunSetup variantRun = plainRun;
+	variantRun.scene = &withVariant;
+	checkSameFiles("a case with a timetable variant", plain, runScene(variantRun));
+	QCOMPARE(simulation.run().numTrains, 2);
+}
+
+// The split of SA into SB and SC at B, and the join of JB and JC into JD (splitjoin::addSplitJoin), with the second part, SC or
+// JC, in the timetable variant "closure". The run builds neither the split nor the join, so it writes the files of the same case
+// without the variant service and its connections, in which every train runs on its own. Before the whole split or join was left
+// out, SA continued as SB alone, and JB as JD alone, although their compositions differ.
+void TestSimulationRun::variantPartsDropTheirSplitOrJoin() {
+	const std::pair<const char*, const char*> cases[] = {{"split", "SC"}, {"join", "JC"}};
+	for (const std::pair<const char*, const char*>& testCase : cases) {
+		const std::string variant = testCase.first;
+		const std::string part = testCase.second;
+		SceneModel withVariant = m_line;
+		withVariant.services.clear();
+		withVariant.scenarios.resize(1);
+		splitjoin::addSplitJoin(withVariant, variant);
+		SceneModel regular = withVariant;
+		regular.rollingStockConnections.clear();
+		regular.services.erase(std::remove_if(regular.services.begin(), regular.services.end(),
+								   [&part](const SceneService& service) { return service.id == part; }),
+			regular.services.end());
+		QCOMPARE(regular.services.size(), std::size_t(2));
+		for (SceneService& service : withVariant.services)
+			if (service.id == part)
+				service.timetable = "closure";
+		withVariant.timetables.push_back({"closure", "Closure", {}});
+
+		RunSetup plainRun;
+		plainRun.scene = &regular;
+		plainRun.horizonSeconds = 2400;
+		const Outcome plain = runScene(plainRun);
+		QVERIFY2(plain.prepared && plain.completed, variant.c_str());
+		RunSetup variantRun = plainRun;
+		variantRun.scene = &withVariant;
+		checkSameFiles("the " + variant + " with a variant part", plain, runScene(variantRun));
+		QVERIFY2(simulation.run().handovers.empty(), variant.c_str());
+		QCOMPARE(simulation.run().numTrains, 2);
+	}
 }
 
 // prepareScene copies the settings of the application into the run, and the controller goes on with the copy when the application

@@ -17,6 +17,7 @@
 #include "editors/ServicePanel.h"
 #include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableVariantPanel.h"
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
@@ -244,6 +245,9 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_timetableStopsPanel->setProperty("manualSection", QStringLiteral("timetable-editor"));
 	m_servicePanel->setTimetableWidget(m_timetableStopsPanel);
 	serviceEditorTabs->addTab(m_servicePanel, "Services");
+	// The timetable variants of the case, in a tab of their own after the services.
+	m_timetableVariantPanel = new TimetableVariantPanel(serviceEditorTabs);
+	serviceEditorTabs->addTab(m_timetableVariantPanel, "Timetable variants");
 	m_serviceConnectionPanel = new ServiceConnectionPanel(serviceEditorTabs);
 	m_serviceConnectionSettingsPanel = new ServiceConnectionSettingsPanel(m_serviceConnectionPanel);
 	m_serviceConnectionPanel->setSettingsWidget(m_serviceConnectionSettingsPanel);
@@ -491,6 +495,9 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	});
 	QObject::connect(m_servicePanel, &ServicePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_servicePanel->setDocument(m_document);
+	m_timetableVariantPanel->setPrompts(prompts);
+	m_timetableVariantPanel->setDocument(m_document);
+	QObject::connect(m_timetableVariantPanel, &TimetableVariantPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_timetableStopsPanel->setDocument(m_document);
 	m_serviceConnectionPanel->setPrompts(prompts);
 	m_serviceConnectionPanel->setDocument(m_document);
@@ -501,7 +508,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceDock->widget()->setEnabled(false);
 	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
 		m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
-		m_servicePanel, m_timetableStopsPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel, m_scenarioPanel,
+		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel, m_scenarioPanel,
 		m_incidentPanel, m_entranceDelayPanel, m_measurePanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,

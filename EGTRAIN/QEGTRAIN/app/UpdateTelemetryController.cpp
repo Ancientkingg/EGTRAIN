@@ -187,6 +187,8 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.time.entry.invalid",
 		"scene.time.invalid",
 		"scene.time.order",
+		"scene.timetable.passenger_leg",
+		"scene.timetable.replaces",
 		"scene.topology.ambiguous",
 		"scene.topology.arcs.missing",
 		"scene.topology.arcs.none",

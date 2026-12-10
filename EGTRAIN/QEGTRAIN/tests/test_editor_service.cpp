@@ -193,6 +193,10 @@ class TestServicePanel : public QObject {
 private slots:
 	/// The standby check box updates the document, supports undo and closes during a run.
 	void editsStandbyAndUndoes();
+	/// The Timetable field puts a service in a variant, which leaves its occurrences out of the run, and supports undo.
+	void editsTimetableOfService();
+	/// The filter above the list shows the services of one timetable and is hidden while the case has no variant.
+	void filtersServicesByTimetable();
 	void keepsUntouchedNumbers();
 	void showsNothingWithoutScene();
 	void emptyStateSaysWhyNoServiceIsShown();
@@ -1206,6 +1210,126 @@ void TestServicePanel::editsStandbyAndUndoes() {
 	QVERIFY(!f.panel.standbyCheck()->isEnabled());
 	f.panel.commitStandby(false);
 	QVERIFY(f.document.model().services[0].standby);
+}
+
+// serviceScene() with the timetable variant "closure", which replaces s1, and s3 in it.
+static SceneModel variantScene() {
+	SceneModel scene = serviceScene();
+	scene.timetables.push_back({"closure", "Closure", {"s1"}});
+	scene.services[2].timetable = "closure";
+	return scene;
+}
+
+// The texts of the entries of a combo.
+static QStringList entries(const QComboBox* combo) {
+	QStringList result;
+	for (int index = 0; index < combo->count(); ++index)
+		result << combo->itemText(index);
+	return result;
+}
+
+// The services of the list that the filter shows.
+static QStringList shownItems(const QListWidget* list) {
+	QStringList result;
+	for (int row = 0; row < list->count(); ++row)
+		if (!list->item(row)->isHidden())
+			result << list->item(row)->text();
+	return result;
+}
+
+void TestServicePanel::editsTimetableOfService() {
+	ServiceFixture f(variantScene());
+	EditHistory history(f.document, f.selection, f.panel);
+	ServicePanel& panel = f.panel;
+	QComboBox* timetable = panel.timetableCombo();
+	// The field offers the regular timetable and each variant, by name.
+	QCOMPARE(entries(timetable), QStringList({"Regular", "Closure"}));
+	QCOMPARE(timetable->currentIndex(), 0);
+	// s1 runs once, s2 three times and s3, in the variant, never: four occurrences.
+	QCOMPARE(panel.occurrenceTable()->rowCount(), 4);
+
+	timetable->setCurrentIndex(1);
+	QCOMPARE(f.document.model().services[0].timetable, std::string("closure"));
+	QCOMPARE(panel.occurrenceTable()->rowCount(), 3);
+	QVERIFY(history.undo());
+	QVERIFY(f.document.model().services[0].timetable.empty());
+	QCOMPARE(panel.timetableCombo()->currentIndex(), 0);
+	QCOMPARE(panel.occurrenceTable()->rowCount(), 4);
+
+	// An occurrence left out of the run stays left out while its service is in a variant, after Undo and after Redo.
+	const SceneServiceOccurrence second{"s2", 2};
+	f.selection.setExcluded(second, true);
+	panel.listWidget()->setCurrentRow(1);
+	panel.timetableCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().services[1].timetable, std::string("closure"));
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.undo());
+	QVERIFY(f.document.model().services[1].timetable.empty());
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.redo());
+	QVERIFY(f.selection.isExcluded(second));
+	QVERIFY(history.undo());
+	QVERIFY(f.selection.isExcluded(second));
+	QCOMPARE(f.selection.selectedCount(f.document.model(), 3600.0), 3);
+
+	// A variant that the case does not list is shown as missing.
+	SceneModel missing = variantScene();
+	missing.services[0].timetable = "gone";
+	f.document.replace(missing, false);
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(panel.timetableCombo()->currentText(), "gone (missing)");
+
+	f.document.setEditable(false);
+	panel.refresh();
+	QVERIFY(!panel.timetableCombo()->isEnabled());
+	panel.commitTimetable(0);
+	QCOMPARE(f.document.model().services[0].timetable, std::string("gone"));
+}
+
+void TestServicePanel::filtersServicesByTimetable() {
+	{
+		ServiceFixture plain;
+		// Without a variant there is nothing to filter.
+		QVERIFY(plain.panel.timetableFilterCombo()->isHidden());
+		QCOMPARE(shownItems(plain.panel.listWidget()), QStringList({"s1", "s2", "s3"}));
+	}
+	ServiceFixture f(variantScene());
+	ServicePanel& panel = f.panel;
+	QComboBox* filter = panel.timetableFilterCombo();
+	QVERIFY(!filter->isHidden());
+	QCOMPARE(entries(filter), QStringList({"All timetables", "Regular timetable", "Closure"}));
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s1", "s2", "s3"}));
+
+	panel.listWidget()->setCurrentRow(0);
+	filter->setCurrentIndex(2);
+	// The variant shows its own service, which takes the place of the selected one that is hidden.
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s3"}));
+	QCOMPARE(panel.listWidget()->currentRow(), 2);
+	QCOMPARE(panel.idEdit()->text(), "s3");
+	// A service added while the variant is shown is in the variant.
+	panel.addService();
+	QCOMPARE(f.document.model().services.back().timetable, std::string("closure"));
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s3", "new_service"}));
+
+	filter->setCurrentIndex(1);
+	QCOMPARE(shownItems(panel.listWidget()), QStringList({"s1", "s2"}));
+	QCOMPARE(panel.listWidget()->currentRow(), 0);
+	panel.addService();
+	QVERIFY(f.document.model().services.back().timetable.empty());
+	// A service that leaves the timetable shown stays in the list: the filter shows every timetable again.
+	panel.listWidget()->setCurrentRow(1);
+	panel.timetableCombo()->setCurrentIndex(1);
+	QCOMPARE(f.document.model().services[1].timetable, std::string("closure"));
+	QCOMPARE(filter->currentIndex(), 0);
+	QCOMPARE(panel.listWidget()->currentRow(), 1);
+
+	// A hidden service that is selected from elsewhere, such as a validation message, is shown with every timetable.
+	filter->setCurrentIndex(1);
+	QVERIFY(panel.listWidget()->item(2)->isHidden());
+	panel.listWidget()->setCurrentRow(2);
+	QCOMPARE(filter->currentIndex(), 0);
+	QVERIFY(!panel.listWidget()->item(2)->isHidden());
+	QCOMPARE(panel.idEdit()->text(), "s3");
 }
 
 QTEST_MAIN(TestServicePanel)

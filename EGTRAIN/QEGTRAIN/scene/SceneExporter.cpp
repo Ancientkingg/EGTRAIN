@@ -1458,6 +1458,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
 			continue;
 		}
+		// The legacy files would run it with the regular timetable.
+		if (sceneServiceIsVariant(svc)) {
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " was skipped: services of a timetable variant have no legacy form", svc.id);
+			continue;
+		}
 		std::string sId = svc.id;
 		std::string sFile = sanitizeFilename(sId);
 		if (sFile.empty()) {
@@ -1621,6 +1627,11 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
 			connection.id);
 
+	// Nor do they hold timetable variants, whose services are left out above.
+	for (const SceneTimetableVariant& variant : scene.timetables)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Timetable variant " + variant.id + " was skipped: the legacy files have one timetable", variant.id);
+
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {
 		std::unordered_set<std::string> routeBlockTokens;
@@ -1629,9 +1640,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				routeBlockTokens.insert(b);
 			}
 		}
+		// The services of a timetable variant are not exported, so a breakdown of one matches no service, also when a regular
+		// service has its operating code.
 		std::unordered_map<std::string, std::string> serviceOperatingCodes;
 		for (const auto& svc : scene.services) {
-			serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
+			if (!sceneServiceIsVariant(svc))
+				serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
 		}
 
 		std::ofstream inf(writeDir / "Incidents.txt");

@@ -267,7 +267,10 @@ QString RunController::runReviewText(bool advanced) const {
 	const std::vector<SceneIncident>& incidents = m_host.selectedScenarioIncidents();
 	QStringList lines{QStringLiteral("Case: %1").arg(QString::fromStdString(model.name)),
 		QStringLiteral("Scenario: %1").arg(m_host.scenarioContext()),
-		QStringLiteral("Services: %1").arg(static_cast<int>(model.services.size())),
+		// The run leaves out the services of timetable variants.
+		QStringLiteral("Services: %1")
+			.arg(static_cast<int>(std::count_if(model.services.begin(), model.services.end(),
+				[](const SceneService& service) { return !sceneServiceIsVariant(service); }))),
 		QStringLiteral("Run occurrences: ")
 			+ ServicePanel::occurrenceSummaryText(total, m_selection.selectedCount(model, duration),
 				m_selection.selectedInPeriodCount(model, duration), total),

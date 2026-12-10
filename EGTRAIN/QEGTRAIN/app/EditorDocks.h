@@ -29,6 +29,7 @@ class ServiceConnectionSettingsPanel;
 class ServicePanel;
 class TimetableGenerationPanel;
 class TimetableStopsPanel;
+class TimetableVariantPanel;
 class TrafficManagementPanel;
 class TrainUnitPanel;
 class TrainUnitSourceLinker;
@@ -125,6 +126,8 @@ public:
 	ServicePanel* servicePanel() const { return m_servicePanel; }
 	/// The ordered stops of the selected service, inside the Services panel.
 	TimetableStopsPanel* timetableStopsPanel() const { return m_timetableStopsPanel; }
+	/// The Timetable variants tab of the Services dock: the timetable variants of the case.
+	TimetableVariantPanel* timetableVariantPanel() const { return m_timetableVariantPanel; }
 	/// The Rolling stock connections tab of the Services dock: the rolling stock connections between the services.
 	ServiceConnectionPanel* serviceConnectionPanel() const { return m_serviceConnectionPanel; }
 	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
@@ -184,6 +187,7 @@ private:
 	QDockWidget* m_serviceDock = nullptr;
 	ServicePanel* m_servicePanel = nullptr;
 	TimetableStopsPanel* m_timetableStopsPanel = nullptr;
+	TimetableVariantPanel* m_timetableVariantPanel = nullptr;
 	ServiceConnectionPanel* m_serviceConnectionPanel = nullptr;
 	ServiceConnectionSettingsPanel* m_serviceConnectionSettingsPanel = nullptr;
 	QDockWidget* m_timetableGenerationDock = nullptr;

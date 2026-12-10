@@ -18,16 +18,17 @@
 struct SceneHistoryEntry;
 
 /// How many generated service occurrences the scene has over `durationSeconds` (seconds from the base time of the
-/// scene). The count stops at the largest int.
+/// scene). The count stops at the largest int. Services of a timetable variant have none, since no run builds them.
 int sceneTotalOccurrences(const SceneModel& model, double durationSeconds);
 /// How many generated service occurrences enter the simulation at or after second 0 and before `durationSeconds`. The
-/// count stops at the largest int.
+/// count stops at the largest int. Services of a timetable variant have none.
 int sceneInPeriodOccurrences(const SceneModel& model, double durationSeconds);
 
 /// What the next run uses of the scene, apart from the scene itself: the scenario that is selected, the service
 /// occurrences that are left out, and the scenarios that have been edited since the scene was saved. It also keeps the
 /// scenario of the run whose results are shown. The editors change it, and run control reads it. Occurrences are
-/// numbered from 1 within their service, and a duration is in seconds from the base time of the scene.
+/// numbered from 1 within their service, and a duration is in seconds from the base time of the scene. The services of a
+/// timetable variant have no occurrences here, since no run builds them.
 class RunSelection {
 public:
 	/// The id of the scenario that the editors show and the next run uses. It may be empty or name no scenario of
@@ -70,7 +71,8 @@ public:
 	void includeAll() { m_excluded.clear(); }
 	/// Leaves out every occurrence of the scene over `durationSeconds`.
 	void excludeAll(const SceneModel& model, double durationSeconds);
-	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service.
+	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service. A service in a
+	/// timetable variant keeps its exclusions, although they count for nothing while it is there.
 	void pruneExcluded(const SceneModel& model, double durationSeconds);
 	/// The exclusions of a service follow it to its new id.
 	void serviceRenamed(const std::string& oldId, const std::string& newId);

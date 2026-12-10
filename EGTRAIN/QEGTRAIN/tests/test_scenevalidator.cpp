@@ -704,6 +704,8 @@ class TestSceneValidator : public QObject {
 private slots:
 	/// Standby starts at the turn, is referenced by a short turn and cannot take fixed connections or passenger legs.
 	void standbyServicesValidate();
+	/// Services name a listed variant, variants replace regular services, and no passenger leg rides a variant service.
+	void timetableVariantsValidate();
 	/// Provides split/join error mutations with their diagnostic paths.
 	void splitJoinErrors_data();
 	/// Rejects invalid parts, shapes, compositions and branching cycles.
@@ -4311,6 +4313,65 @@ void TestSceneValidator::standbyServicesValidate() {
 	SceneModel passengers = completeScene();
 	passengers.services[0].standby = true;
 	QVERIFY(hasCodeAndPath(validateRunnableScene(passengers), "scene.passenger.leg.standby", "passengers[0].journeys[0].legs[0].service"));
+}
+
+// A service names a timetable variant that the case lists, a variant replaces services of the regular timetable, and no passenger
+// leg rides a variant service. Variant ids are unique and not empty. A rolling stock connection may name a variant service. A run
+// builds no variant service, so a case needs a regular service to run, and the trains of variant services do not count towards
+// the most that a run expands.
+void TestSceneValidator::timetableVariantsValidate() {
+	SceneModel scene = connectedScene();
+	scene.services[1].timetable = "closure";
+	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
+	QVERIFY(!hasErrors(validateRunnableScene(scene)));
+
+	SceneModel unknown = scene;
+	unknown.services[1].timetable = "closures";
+	const auto unresolved = validateScene(unknown);
+	QVERIFY(hasCodeAndPath(unresolved, "scene.ref.unresolved", "services[service-2].timetable"));
+	QCOMPARE(findCode(unresolved, "scene.ref.unresolved")->relatedId, std::string("closures"));
+
+	SceneModel replaces = scene;
+	replaces.timetables[0].replaces = {"service-1", "service-9", "service-2"};
+	const auto replaced = validateScene(replaces);
+	QVERIFY(!hasCodeAndPath(replaced, "scene.timetable.replaces", "timetables[0].replaces[0]"));
+	QVERIFY2(hasCodeAndPath(replaced, "scene.timetable.replaces", "timetables[0].replaces[1]"), "an unknown service is refused");
+	QVERIFY2(hasCodeAndPath(replaced, "scene.timetable.replaces", "timetables[0].replaces[2]"), "a variant service is refused");
+
+	SceneModel ids = scene;
+	ids.timetables.push_back({"closure", "Again", {}});
+	ids.timetables.push_back({"", "No id", {}});
+	const auto idDiagnostics = validateScene(ids);
+	QVERIFY(hasCodeAndPath(idDiagnostics, "scene.id.duplicate", "timetables[1].id"));
+	QVERIFY(hasCodeAndPath(idDiagnostics, "scene.id.empty", "timetables[2].id"));
+
+	SceneModel rider = scene;
+	rider.passengers[0].journeys[0].legs[0].serviceId = "service-2";
+	QVERIFY(hasCodeAndPath(validateScene(rider), "scene.timetable.passenger_leg", "passengers[0].journeys[0].legs[0].service"));
+	QVERIFY(!hasCode(validateScene(scene), "scene.timetable.passenger_leg"));
+
+	SceneModel variantsOnly = scene;
+	variantsOnly.services[0].timetable = "closure";
+	variantsOnly.timetables[0].replaces.clear();
+	variantsOnly.passengers.clear();
+	QVERIFY(hasCodeAndSeverity(validateRunnableScene(variantsOnly), "scene.services.none", SceneSeverity::Error));
+	QVERIFY(!hasCode(validateRunnableScene(scene), "scene.services.none"));
+
+	// service-2 repeats for more trains than a run may expand, which matters only while it is a regular service.
+	SceneModel many = scene;
+	many.services[1].hasRepeat = true;
+	many.services[1].headwaySeconds = 3600.0;
+	many.services[1].hasRepeatCount = true;
+	many.services[1].repeatCount = RuntimeLimits::kMaxExpandedTrains + 1;
+	const auto tooMany = [](const std::vector<SceneDiagnostic>& diagnostics) {
+		return std::any_of(diagnostics.begin(), diagnostics.end(), [](const SceneDiagnostic& diagnostic) {
+			return diagnostic.code == "scene.capacity.runtime" && contains(diagnostic.message, "The run has more than");
+		});
+	};
+	QVERIFY2(!tooMany(validateRunnableScene(many)), "the trains of a variant service do not count");
+	many.services[1].timetable.clear();
+	many.timetables.clear();
+	QVERIFY2(tooMany(validateRunnableScene(many)), "the trains of a regular service count");
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

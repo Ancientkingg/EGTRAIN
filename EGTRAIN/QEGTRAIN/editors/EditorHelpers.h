@@ -170,3 +170,8 @@ inline QString generatedServiceLabel(const SceneService& service, int occurrence
 	return QString("%1 (route %2, %3)")
 		.arg(QString::fromStdString(code.empty() ? service.id : code), QString::fromStdString(service.route), entryText);
 }
+
+/// What a timetable variant is called in lists: its name, or its id when it has none.
+inline QString timetableVariantLabel(const SceneTimetableVariant& variant) {
+	return QString::fromStdString(variant.name.empty() ? variant.id : variant.name);
+}

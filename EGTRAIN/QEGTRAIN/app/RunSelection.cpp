@@ -12,8 +12,9 @@ namespace {
 // The most occurrences that a run expands into trains.
 constexpr int kMaxOccurrences = RuntimeLimits::kMaxExpandedTrains;
 
+// The occurrences of the service that a run can build: none for a service of a timetable variant.
 int occurrenceCount(const SceneService& service, double durationSeconds) {
-	return std::max(0, sceneServiceOccurrenceCount(service, durationSeconds));
+	return sceneServiceIsVariant(service) ? 0 : std::max(0, sceneServiceOccurrenceCount(service, durationSeconds));
 }
 
 bool hasScenario(const SceneModel& model, const std::string& id) {
@@ -37,7 +38,8 @@ int sceneTotalOccurrences(const SceneModel& model, double durationSeconds) {
 int sceneInPeriodOccurrences(const SceneModel& model, double durationSeconds) {
 	long long total = 0;
 	for (const SceneService& service : model.services) {
-		total += sceneServiceInWindowCount(service, durationSeconds);
+		if (!sceneServiceIsVariant(service))
+			total += sceneServiceInWindowCount(service, durationSeconds);
 		if (total >= std::numeric_limits<int>::max())
 			return std::numeric_limits<int>::max();
 	}
@@ -94,8 +96,9 @@ void RunSelection::pruneExcluded(const SceneModel& model, double durationSeconds
 	for (auto it = m_excluded.begin(); it != m_excluded.end();) {
 		const auto service = std::find_if(model.services.begin(), model.services.end(),
 			[&](const SceneService& candidate) { return candidate.id == it->serviceId; });
+		// The exclusions of a service in a timetable variant stay, so that they apply again when it returns to the regular timetable.
 		if (service == model.services.end() || it->occurrence < 1
-			|| it->occurrence > sceneServiceOccurrenceCount(*service, durationSeconds))
+			|| it->occurrence > std::max(0, sceneServiceOccurrenceCount(*service, durationSeconds)))
 			it = m_excluded.erase(it);
 		else
 			++it;
@@ -172,8 +175,7 @@ int RunSelection::selectedCount(const SceneModel& model, double durationSeconds)
 	for (const SceneServiceOccurrence& value : m_excluded) {
 		const auto service = std::find_if(model.services.begin(), model.services.end(),
 			[&](const SceneService& candidate) { return candidate.id == value.serviceId; });
-		if (service != model.services.end() && value.occurrence >= 1
-			&& value.occurrence <= sceneServiceOccurrenceCount(*service, durationSeconds))
+		if (service != model.services.end() && value.occurrence >= 1 && value.occurrence <= occurrenceCount(*service, durationSeconds))
 			++excluded;
 	}
 	return std::max(0, sceneTotalOccurrences(model, durationSeconds) - excluded);
