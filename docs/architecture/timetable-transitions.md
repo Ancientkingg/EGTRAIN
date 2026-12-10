@@ -488,8 +488,7 @@ to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
     waits at Tregonneau_Squiffiec from 08:59 until W-PG 08:42, on route13, has
     ended its run at Guingamp at 09:11, and reaches Pontrieaux 709 s late;
     W-GP 09:45 does the same. This happens with or without the track closure,
-    only when both routes run on beyond the ends of the runs, and is not
-    explained yet.
+    only when both routes run on beyond the ends of the runs (#1637).
 
   **Corrected:** the first run of the case also held shuttles on whole routes
   until the closure ended, because the check of the single-track zones looked
