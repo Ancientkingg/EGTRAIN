@@ -121,10 +121,9 @@ rules make A work:
 3. A variant service ends its run at its last stop (the builder sets
    `runEndStop`). A disruption service usually turns short of the end of an
    existing route, and authoring a route for every turn would be infrastructure
-   work in every case. The Paimpol run found a limit: while a track closure is
-   in effect on the rest of the route, a train is still held before the
-   single-track zone in front of its last stop, so the Paimpol case adds routes
-   that end at the closure ([Paimpol example](#paimpol-example)).
+   work in every case. A track closure past the last stop does not hold such a
+   train at a single-track zone; the first Paimpol run found that it did, which
+   #1635 fixed ([Paimpol example](#paimpol-example)).
 4. A passenger leg in `passengers.json` may not name a variant service: in runs
    without the switch the builder would drop the journey with a warning
    (`OperationsBuilder.cpp:1521`). Live passengers use variant trains through
@@ -278,7 +277,7 @@ The proposed keys, all optional:
 ```json
 {
   "services": [
-    {"id": "W-PG", "timetable": "closure-pontrieaux-lancerf", "route": "route15", "composition": "Draisy", "stops": []}
+    {"id": "W-PG", "timetable": "closure-pontrieaux-lancerf", "route": "route13", "composition": "Draisy", "stops": []}
   ],
   "timetables": [
     {"id": "closure-pontrieaux-lancerf", "name": "Closure Pontrieaux to Lancerf", "replaces": ["R-GP", "R-PG"]}
@@ -477,20 +476,27 @@ to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
   and the check passes; with 103-B0 in the route it warns. R-PG uses platform 1
   at Lancerf and Paimpol to match. R-GP runs on route4 (platform 2 everywhere)
   and R-PG on route7 (platform 1 everywhere).
-- **Corrected: routes of the shuttles.** Section 1 assumed that a variant
-  service runs on an existing route and ends at its last stop. With a track
-  closure on the rest of the route it does not get there: the check of the
-  single-track zones (`roomAfter` in `updateSingleTrackLocks`,
-  `simulation/RollingStock.cpp`) looks for closed sections up to the end of the
-  route, not up to the stop where the run ends. With the shuttles on the whole
-  routes route0, route7 and route13, W-GP 08:45 left Guingamp on time but was
-  held before Gourland and reached Pontrieaux at 11:29, W-PG 08:42 was held
-  after Tregonneau_Squiffiec until the closure ended, and E-PL 08:45 reached
-  Lancerf at 11:06. The case runs the shuttles on four routes added for them,
-  each a part of an existing route that ends at the closure: route15 from
-  Pontrieaux platform 2 to Guingamp platform 1 through Tregonneau_Squiffiec
-  platform 2, route16 back through Tregonneau_Squiffiec platform 1, route17 from
-  Lancerf platform 1 to Paimpol platform 1, and route18 back.
+- **Routes of the shuttles.** W-PG runs on route13 (Pontrieaux platform 2,
+  Tregonneau_Squiffiec platform 2, Guingamp platform 1) and E-PL on route7,
+  routes of Paimpol that run on past the closure. Two routes are added, each a
+  part of route0:
+  - route16, from 104-B0 at Lancerf platform 1 to Paimpol platform 1, for E-LP,
+    because of the footprint check above. With E-LP on route0 the check warns at
+    E-PL-to-E-LP.
+  - route15, from Guingamp platform 1 through Tregonneau_Squiffiec platform 1 to
+    Pontrieaux platform 2, for W-GP. With W-GP on route0 as well, W-GP 08:45
+    waits at Tregonneau_Squiffiec from 08:59 until W-PG 08:42, on route13, has
+    ended its run at Guingamp at 09:11, and reaches Pontrieaux 709 s late;
+    W-GP 09:45 does the same. This happens with or without the track closure,
+    only when both routes run on beyond the ends of the runs, and is not
+    explained yet.
+
+  **Corrected:** the first run of the case also held shuttles on whole routes
+  until the closure ended, because the check of the single-track zones looked
+  for closed sections up to the end of the route, not up to the stop where the
+  run ends. W-GP 08:45 reached Pontrieaux at 11:29 and E-PL 08:45 reached
+  Lancerf at 11:06. #1635 fixed that.
+
 **Disruption.** `track-closure` closes the sections 75-B0 to 102-B0, between
 the switches east of Pontrieaux and west of Lancerf, with the halts Frynaudour
 and Traou_Nez, from 08:10 to 11:00. `switch-closure` switches to

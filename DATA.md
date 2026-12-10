@@ -66,7 +66,7 @@ Source: the timetable, the timetable variant and the scenarios were written by t
 
 Terms: the timetable, the variant and the scenarios are released under CC0 1.0 Universal, which asks for no attribution. The rest has the terms of the Paimpol case.
 
-Changes for EGTRAIN: an hourly timetable each way from 07:00 to 13:00 replaces the eight services of Paimpol, and the 188 passenger records of Paimpol are left out. The demand of Paimpol, one hour from 07:10:40, is spread over the five hours from 07:00 to 12:00. Four routes for the shuttles, each a part of a route of Paimpol, are added, and the minimum dwell at Tregonneau_Squiffiec is 30 s. The scenario Closure Pontrieaux to Lancerf closes the track between the two stations from 08:10 to 11:00 and switches to shuttles on both sides. See [Run the Paimpol closure case](docs/guides/scenarios.md#run-the-paimpol-closure-case).
+Changes for EGTRAIN: an hourly timetable each way from 07:00 to 13:00 replaces the eight services of Paimpol, and the 188 passenger records of Paimpol are left out. The demand of Paimpol, one hour from 07:10:40, is spread over the five hours from 07:00 to 12:00. Two routes for the shuttles, each a part of a route of Paimpol, are added, and the minimum dwell at Tregonneau_Squiffiec is 30 s. The scenario Closure Pontrieaux to Lancerf closes the track between the two stations from 08:10 to 11:00 and switches to shuttles on both sides. See [Run the Paimpol closure case](docs/guides/scenarios.md#run-the-paimpol-closure-case).
 
 ## Citation
 

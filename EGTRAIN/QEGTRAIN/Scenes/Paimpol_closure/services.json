@@ -208,7 +208,7 @@
                 "count": 3,
                 "headway_seconds": 3600.0
             },
-            "route": "route15",
+            "route": "route13",
             "stops": [
                 {
                     "dwell_seconds": 90.0,
@@ -254,7 +254,7 @@
                 "count": 2,
                 "headway_seconds": 3600.0
             },
-            "route": "route16",
+            "route": "route15",
             "stops": [
                 {
                     "dwell_seconds": 30.0,
@@ -300,7 +300,7 @@
                 "count": 3,
                 "headway_seconds": 3600.0
             },
-            "route": "route17",
+            "route": "route16",
             "stops": [
                 {
                     "dwell_seconds": 120.0,
@@ -322,7 +322,7 @@
                 "count": 2,
                 "headway_seconds": 3600.0
             },
-            "route": "route18",
+            "route": "route7",
             "stops": [
                 {
                     "dwell_seconds": 30.0,
