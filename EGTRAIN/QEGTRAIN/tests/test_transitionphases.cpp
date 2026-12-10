@@ -66,25 +66,29 @@ TimetableResultRow row(const char* service, const char* station, int journey, do
 	return result;
 }
 
-// A run of the trains: three rows and a result for each, which ends at its last simulated time.
+// Adds three rows and a result for the train to the run; the result ends at its last simulated time.
+void addTrain(DelayRunSnapshot& result, const TrainTimes& times) {
+	result.timetable.push_back(row(times.service, "A", 1, kNone, times.plannedA, kNone, times.simulatedA));
+	result.timetable.push_back(row(times.service, "B", 2, times.plannedB, times.plannedBDeparture, times.simulatedB, times.simulatedBDeparture));
+	result.timetable.push_back(row(times.service, "C", 3, times.plannedC, kNone, times.simulatedC, kNone));
+	TrainRunResult train;
+	train.trainId = std::string(times.service) + "-1";
+	train.serviceId = times.service;
+	train.occurrence = 1;
+	const double end = std::max({times.simulatedA, times.simulatedB, times.simulatedBDeparture, times.simulatedC});
+	train.endSeconds = secondsOrNone(end);
+	result.run.trains.push_back(train);
+}
+
+// A run of the trains.
 DelayRunSnapshot run(const char* scenarioId, const std::vector<TrainTimes>& trains) {
 	DelayRunSnapshot result;
 	result.caseRevision = "rev-1";
 	result.scenarioId = scenarioId;
 	result.durationSeconds = 2000.0;
 	result.timestep = 1.0;
-	for (const TrainTimes& times : trains) {
-		result.timetable.push_back(row(times.service, "A", 1, kNone, times.plannedA, kNone, times.simulatedA));
-		result.timetable.push_back(row(times.service, "B", 2, times.plannedB, times.plannedBDeparture, times.simulatedB, times.simulatedBDeparture));
-		result.timetable.push_back(row(times.service, "C", 3, times.plannedC, kNone, times.simulatedC, kNone));
-		TrainRunResult train;
-		train.trainId = std::string(times.service) + "-1";
-		train.serviceId = times.service;
-		train.occurrence = 1;
-		const double end = std::max({times.simulatedA, times.simulatedB, times.simulatedBDeparture, times.simulatedC});
-		train.endSeconds = secondsOrNone(end);
-		result.run.trains.push_back(train);
-	}
+	for (const TrainTimes& times : trains)
+		addTrain(result, times);
 	return result;
 }
 
@@ -95,10 +99,13 @@ const TrainTimes kR1 = {"R1", 300, 700, 760, 1050, 300, 900, 960, 1300};
 const TrainTimes kR2 = {"R2", 800, 1100, 1160, 1400, 800, 1200, 1250, 1450};
 const TrainTimes kR3 = {"R3", 1200, 1500, 1560, 1800, 1200, 1500, 1560, 1800};
 
-// The baseline: the trains of the old plan on time.
-DelayRunSnapshot baselineRun() {
+// R4 only runs in twoSwitches.
+const TrainTimes kR4 = {"R4", 1250, 1650, 1710, 1950, 1250, 1700, kNone, kNone};
+
+// The baseline: the trains of the old plan on time, or the given trains.
+DelayRunSnapshot baselineRun(const std::vector<TrainTimes>& planned = {kF1, kS1, kR1, kR2, kR3}) {
 	std::vector<TrainTimes> trains;
-	for (TrainTimes times : {kF1, kS1, kR1, kR2, kR3}) {
+	for (TrainTimes times : planned) {
 		times.simulatedA = times.plannedA;
 		times.simulatedB = times.plannedB;
 		times.simulatedBDeparture = times.plannedBDeparture;
@@ -144,6 +151,12 @@ private slots:
 	void endsTransitionInAfterTheSwitch();
 	/// Without a regular arrival from which every later one is on time again, recovery lasts to the end of the run.
 	void reportsRecoveryNotFound();
+	/// An arrival that did not run counts as too late only when the run lasted long enough for it to arrive in time.
+	void judgesUnreachedArrivalByRunEnd();
+	/// The phases end with the run when the switch ends or starts after it.
+	void clampsPhasesToRun();
+	/// The phases of a switch end where the next one starts, and before of the next one starts at R.
+	void boundsPhasesByNextSwitch();
 	/// Without a compatible baseline, R and the additional delays are not computed.
 	void needsBaselineForRecovery();
 	/// A run without a switch has no phases.
@@ -181,11 +194,26 @@ void TestTransitionPhases::findsPhaseBoundaries() {
 	QVERIFY(hasBounds(analysis.phases[3], 1000.0, 1100.0));
 	QVERIFY(hasBounds(analysis.phases[4], 1100.0, 2000.0));
 
-	// A late arrival at the variant, the suspended or the cut-short train does not hold up recovery: with V1 400 s late at C it
-	// still ends at 1100.
+	// The baseline did not run the variant train V1, so its arrivals have nothing to be compared with: with V1 400 s late at C
+	// recovery still ends at 1100.
 	DelayRunSnapshot lateVariant = switchRun();
 	lateVariant.timetable[8].simulatedArrivalSeconds = {true, 1750.0};
 	QVERIFY(isValue(analyse(lateVariant)[0].recoveryEndSeconds, 1100.0));
+	// A baseline that ran V1 too, on time, gives its arrival at C 400 s of additional delay, but a variant train is not regular,
+	// so recovery still ends at 1100 and not at R2 at C, at 1400.
+	const DelayBaselineComparison withVariant = compareAgainstBaseline(baselineRun({kF1, kS1, kR1, kR2, kR3, kV1}), lateVariant);
+	QVERIFY(withVariant.compatible);
+	QVERIFY(isValue(analyseTransitions(lateVariant, withVariant)[0].recoveryEndSeconds, 1100.0));
+	// Nor does an arrival of the cut-short train after E that it no longer reached: with F1 planned at C at 1150, recovery still
+	// ends at 1100 and not at 1400.
+	DelayRunSnapshot unreachedCutShort = switchRun();
+	DelayRunSnapshot cutShortBaseline = baselineRun();
+	unreachedCutShort.timetable[2].plannedArrivalSeconds = {true, 1150.0};
+	cutShortBaseline.timetable[2].plannedArrivalSeconds = {true, 1150.0};
+	cutShortBaseline.timetable[2].simulatedArrivalSeconds = {true, 1150.0};
+	const DelayBaselineComparison cutShort = compareAgainstBaseline(cutShortBaseline, unreachedCutShort);
+	QVERIFY(cutShort.compatible);
+	QVERIFY(isValue(analyseTransitions(unreachedCutShort, cutShort)[0].recoveryEndSeconds, 1100.0));
 	// An arrival exactly 180 s later than the baseline counts as recovered: with R1 at C 180 s late, recovery ends at the first
 	// regular arrival from E on, R1 at C itself.
 	DelayRunSnapshot atThreshold = switchRun();
@@ -309,6 +337,101 @@ void TestTransitionPhases::reportsRecoveryNotFound() {
 	stoppedR3.simulatedC = kNone;
 	analysis = analyse(switchRun(stoppedR3))[0];
 	QCOMPARE(analysis.recovery, TransitionRecovery::NotFound);
+}
+
+void TestTransitionPhases::judgesUnreachedArrivalByRunEnd() {
+	// R3 is planned at C at 1820 and does not reach it. On time it would arrive in the baseline at 1820, and 180 s later at 2000,
+	// the end of the run, so the run cannot tell whether it recovered: the arrival is left out and recovery ends at 1100.
+	TrainTimes stoppedR3 = kR3;
+	stoppedR3.plannedC = 1820.0;
+	stoppedR3.simulatedC = kNone;
+	TrainTimes baselineR3 = kR3;
+	baselineR3.plannedC = 1820.0;
+	const DelayRunSnapshot scenario = switchRun(stoppedR3);
+	const TransitionAnalysis analysis =
+		analyseTransitions(scenario, compareAgainstBaseline(baselineRun({kF1, kS1, kR1, kR2, baselineR3}), scenario))[0];
+	QCOMPARE(analysis.recovery, TransitionRecovery::Found);
+	QVERIFY(isValue(analysis.recoveryEndSeconds, 1100.0));
+}
+
+void TestTransitionPhases::clampsPhasesToRun() {
+	// The switch ends at 2500, after the run: recovery starts and ends with the run, and the timetable did not recover.
+	DelayRunSnapshot longSwitch = switchRun();
+	longSwitch.timetableSwitches[0].endSeconds = 2500.0;
+	TransitionAnalysis analysis = analyse(longSwitch)[0];
+	QCOMPARE(analysis.endSeconds, 2500.0);
+	QCOMPARE(analysis.recovery, TransitionRecovery::NotFound);
+	QVERIFY(!analysis.nextStartSeconds.available);
+	QVERIFY(hasBounds(analysis.phases[2], 520.0, 2000.0));
+	QVERIFY(hasBounds(analysis.phases[3], 2000.0, 2000.0));
+	QVERIFY(!analysis.phases[4].fromSeconds.available);
+
+	// A switch from 2500 to 3000 starts after the run: before covers the whole run and the other phases are empty at its end.
+	DelayRunSnapshot lateSwitch = switchRun();
+	lateSwitch.timetableSwitches[0].startSeconds = 2500.0;
+	lateSwitch.timetableSwitches[0].endSeconds = 3000.0;
+	lateSwitch.timetableSwitches[0].cutShortTrainIds.clear();
+	analysis = analyse(lateSwitch)[0];
+	QCOMPARE(analysis.transitionEndSeconds, 2500.0);
+	QVERIFY(hasBounds(analysis.phases[0], 0.0, 2000.0));
+	for (std::size_t phase = 1; phase < 4; ++phase)
+		QVERIFY(hasBounds(analysis.phases[phase], 2000.0, 2000.0));
+	QCOMPARE(analysis.phases[0].figures.arrivals, 9);
+}
+
+void TestTransitionPhases::boundsPhasesByNextSwitch() {
+	// A second switch from 1300 to 1700, listed first, cuts R4 short: R4 leaves A at 1250 and ends its run at B at 1700. R3
+	// arrives at C 200 s late. Alone, the first switch would not recover (reportsRecoveryNotFound).
+	TrainTimes lateR3 = kR3;
+	lateR3.simulatedC = 2000.0;
+	DelayRunSnapshot scenario = switchRun(lateR3);
+	addTrain(scenario, kR4);
+	const TimetableSwitchResult second = {"second-switch", "closure", 1300.0, 1700.0, {}, {}, {"R4-1"}};
+	scenario.timetableSwitches.insert(scenario.timetableSwitches.begin(), second);
+	const DelayBaselineComparison comparison = compareAgainstBaseline(baselineRun({kF1, kS1, kR1, kR2, kR3, kR4}), scenario);
+	QVERIFY(comparison.compatible);
+	std::vector<TransitionAnalysis> analyses = analyseTransitions(scenario, comparison);
+	QCOMPARE(analyses.size(), std::size_t(2));
+
+	// The first switch: R is searched up to 1300, where its phases end.
+	const TransitionAnalysis& first = analyses[0];
+	QCOMPARE(first.switchId, std::string("closure-switch"));
+	QVERIFY(isValue(first.nextStartSeconds, 1300.0));
+	QCOMPARE(first.recovery, TransitionRecovery::Found);
+	QVERIFY(isValue(first.recoveryEndSeconds, 1100.0));
+	QVERIFY(hasBounds(first.phases[4], 1100.0, 1300.0));
+	// After, 1100 to 1300: R2 at and from B, R3 and R4 from A, and S1 at C. S1 is suspended by this switch; R4 is cut short by
+	// the next one, which this switch does not count.
+	const TransitionFigures& after = first.phases[4].figures;
+	QCOMPARE(after.trains, 4);
+	QCOMPARE(after.trainsRun, 3);
+	QCOMPARE(after.suspended, 1);
+	QCOMPARE(after.cutShort, 0);
+	QCOMPARE(after.arrivals, 1);
+
+	// The second switch: before covers the same time as after of the first, and counts its own trains. Transition in ends with
+	// R4 at 1700, and R3 at C keeps the timetable from recovering before the run ends.
+	const TransitionAnalysis& next = analyses[1];
+	QCOMPARE(next.switchId, std::string("second-switch"));
+	QVERIFY(!next.nextStartSeconds.available);
+	QVERIFY(hasBounds(next.phases[0], 1100.0, 1300.0));
+	QCOMPARE(next.phases[0].figures.trains, 4);
+	QCOMPARE(next.phases[0].figures.suspended, 0);
+	QCOMPARE(next.phases[0].figures.cutShort, 1);
+	QCOMPARE(next.transitionEndSeconds, 1700.0);
+	QVERIFY(hasBounds(next.phases[1], 1300.0, 1700.0));
+	QCOMPARE(next.recovery, TransitionRecovery::NotFound);
+	QVERIFY(hasBounds(next.phases[3], 1700.0, 2000.0));
+
+	// When the second switch starts at 1000, where the first ends, the first has an empty recovery and no R, and before of the
+	// second is empty.
+	scenario.timetableSwitches[0].startSeconds = 1000.0;
+	analyses = analyseTransitions(scenario, compareAgainstBaseline(baselineRun({kF1, kS1, kR1, kR2, kR3, kR4}), scenario));
+	QCOMPARE(analyses[0].recovery, TransitionRecovery::NotFound);
+	QVERIFY(isValue(analyses[0].nextStartSeconds, 1000.0));
+	QVERIFY(hasBounds(analyses[0].phases[3], 1000.0, 1000.0));
+	QVERIFY(hasBounds(analyses[1].phases[0], 1000.0, 1000.0));
+	QCOMPARE(analyses[1].phases[0].figures.trains, 0);
 }
 
 void TestTransitionPhases::needsBaselineForRecovery() {

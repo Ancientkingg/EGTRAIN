@@ -133,7 +133,8 @@ struct CompletedRunData {
 	SceneSectionLabels sectionLabels;						  ///< Labels of the sections of the scene that was run, for the windows
 	PassengerRunSummary passengerSummary;					  ///< Aggregate passenger figures of the run (zero when settings.hasPassengers is false)
 	std::vector<OriginDestinationSummary> originDestinations; ///< Per-OD passenger statistics of the run (empty when settings.hasPassengers is false)
-	/// One record for each passenger journey of the run (passengerJourneyRecords), empty when settings.hasPassengers is false.
+	/// One record for each passenger journey of the run (passengerJourneyRecords), empty when settings.hasPassengers is false or the
+	/// run has no timetable switch.
 	std::vector<PassengerJourneyRecord> passengerJourneys = {};
 	/// The timetable switches of the run (SimulationRun::timetableSwitches) with the trains that each changed; empty for a run without one.
 	std::vector<TimetableSwitchResult> timetableSwitches = {};

@@ -391,11 +391,13 @@ ExportDialog answerExport(QPushButton* button, const QString& path) {
 // runs TA, TS and TB on time. Each train arrives at B only: TA at 130 (planned 100), TV at 330 (planned 320, not in the baseline),
 // TB at 610 (planned 600). The switch cuts no train short, so transition in ends at 200, and recovery ends at TB, the first regular
 // arrival from 400 on.
-DelayAnalysisWindow switchWindow(bool withBaseline) {
+// The switch run, with or without its baseline; `baselineDuration` other than 1500 s makes the baseline incompatible.
+DelayAnalysisWindow switchWindow(bool withBaseline, double baselineDuration = 1500.0) {
 	DelayRunSnapshot baseline = snapshot("baseline",
 		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone}), makeRow("TS", 1, "B", 1, 1, {300.0, kNone, 300.0, kNone}),
 			makeRow("TB", 1, "B", 1, 1, {600.0, kNone, 600.0, kNone})},
 		{trainResult("TA", 1), trainResult("TS", 1), trainResult("TB", 1)});
+	baseline.durationSeconds = baselineDuration;
 	DelayRunSnapshot scenario = snapshot("switch",
 		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 130.0, kNone}), makeRow("TS", 1, "B", 1, 1, {300.0, kNone, kNone, kNone}),
 			makeRow("TV", 1, "B", 1, 1, {320.0, kNone, 330.0, kNone}), makeRow("TB", 1, "B", 1, 1, {600.0, kNone, 610.0, kNone})},
@@ -1451,6 +1453,16 @@ void TestDelayAnalysisWindow::showsTransitionOfSwitchRun() {
 	QCOMPARE(tabs(alone)->count(), 5);
 	QVERIFY(labelText(alone, "delayTransitionNote").endsWith("The end of recovery needs a delay baseline that this run can be compared with."));
 	QCOMPARE(rowTexts(table(alone, "delayTransitionPhases"), 4).mid(0, 4), QStringList({"After", "-", "-", "-"}));
+
+	// Nor with a baseline that the run cannot be compared with, whose provenance the export then leaves out.
+	DelayAnalysisWindow incompatible = switchWindow(true, 1800.0);
+	incompatible.show();
+	QApplication::processEvents();
+	QVERIFY(labelText(incompatible, "delayTransitionNote").endsWith("The end of recovery needs a delay baseline that this run can be compared with."));
+	showTab(incompatible, 4);
+	const QString incompatiblePath = QDir(directory.path()).filePath("incompatible_phases.csv");
+	QVERIFY2(incompatible.exportCsvTo(incompatiblePath), "the phases are written");
+	QVERIFY(!sidecar(incompatiblePath).contains("baseline_run"));
 }
 
 void TestDelayAnalysisWindow::exportsEveryTab() {

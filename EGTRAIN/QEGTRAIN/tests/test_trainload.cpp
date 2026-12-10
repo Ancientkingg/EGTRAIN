@@ -238,9 +238,11 @@ void TestTrainLoad::keepsJourneysAndTimetableSwitches() {
 	QCOMPARE(result.suspendedTrainIds, std::vector<std::string>({"IC 100"}));
 	QCOMPARE(result.cutShortTrainIds, std::vector<std::string>({"IC 100"}));
 
-	// A run without a switch keeps none.
+	// A run without a switch keeps neither.
 	run->timetableSwitches.clear();
-	QVERIFY(captureCompletedRun(*run, nullptr, 28800, RunProvenance()).timetableSwitches.empty());
+	const CompletedRunData plain = captureCompletedRun(*run, nullptr, 28800, RunProvenance());
+	QVERIFY(plain.timetableSwitches.empty());
+	QVERIFY(plain.passengerJourneys.empty());
 }
 
 void TestTrainLoad::buildsSegmentsFromStopCallLog() {

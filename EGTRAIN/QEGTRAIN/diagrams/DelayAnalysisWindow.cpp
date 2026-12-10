@@ -306,7 +306,10 @@ QString transitionLine(const TransitionAnalysis& analysis) {
 						   decimalText(analysis.endSeconds), decimalText(analysis.transitionEndSeconds));
 	switch (analysis.recovery) {
 		case TransitionRecovery::Found: return line + "Recovery ends at " + decimalText(analysis.recoveryEndSeconds) + " s.";
-		case TransitionRecovery::NotFound: return line + "The timetable did not recover before the run ended.";
+		case TransitionRecovery::NotFound:
+			return line
+				+ (analysis.nextStartSeconds.available ? "The timetable did not recover before the next switch."
+													   : "The timetable did not recover before the run ended.");
 		case TransitionRecovery::NoBaseline: break;
 	}
 	return line + "The end of recovery needs a delay baseline that this run can be compared with.";
@@ -314,7 +317,7 @@ QString transitionLine(const TransitionAnalysis& analysis) {
 
 // The chart of the Over time view: the mean arrival delay, the mean additional delay with a baseline and the mean journey delay with
 // passengers against the left axis, the rolling punctuality against the right one, at the middle of each bin, and a dashed line at
-// each S, T_in, E and R of the switches.
+// each S, T_in, E and R of the switches that lies within the run.
 QChart* overTimeChart(const std::vector<DelayOverTimeBin>& bins, const std::vector<TransitionAnalysis>& analyses, const QPalette& palette) {
 	auto* chart = new QChart;
 	auto* timeAxis = new QValueAxis(chart);
@@ -384,7 +387,7 @@ QChart* overTimeChart(const std::vector<DelayOverTimeBin>& bins, const std::vect
 		for (const TransitionAnalysis& analysis : analyses) {
 			const RunResultValue times[] = {{true, analysis.startSeconds}, {true, analysis.transitionEndSeconds}, {true, analysis.endSeconds},
 				analysis.recoveryEndSeconds};
-			if (!times[kind].available)
+			if (!times[kind].available || times[kind].value < 0.0 || times[kind].value > runEnd)
 				continue;
 			auto* line = new QLineSeries(chart);
 			line->setName(QString::fromUtf8(kinds[kind].first));
@@ -1216,12 +1219,12 @@ bool DelayAnalysisWindow::exportCsvTo(const QString& path) const {
 	return writeCsv(path, currentCsv()).isEmpty();
 }
 
-// The Against baseline and Transition tabs write the provenance of both runs, the other tabs that of the run. Returns why nothing
-// was written, or an empty string.
+// The Against baseline tab, and the Transition tab with a baseline that the run can be compared with, write the provenance of both
+// runs, the other tabs that of the run. Returns why nothing was written, or an empty string.
 QString DelayAnalysisWindow::writeCsv(const QString& path, const std::string& content) const {
 	if (content.empty())
 		return QStringLiteral("There is no data to export.");
-	if ((m_tabs->currentIndex() == kBaselineTab || m_tabs->currentIndex() == kTransitionTab) && m_baseline)
+	if (m_baseline && (m_tabs->currentIndex() == kBaselineTab || (m_tabs->currentIndex() == kTransitionTab && m_comparison.compatible)))
 		return QString::fromStdString(
 			writeDelayArtifactWithProvenance(path.toStdString(), "csv", content, m_baseline->provenance, m_scenario.provenance));
 	return QString::fromStdString(writeRunArtifactWithProvenance(path.toStdString(), "csv", content, m_scenario.provenance));

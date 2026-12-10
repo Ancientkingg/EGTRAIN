@@ -396,7 +396,9 @@ details.
    arrival is one of an occurrence that is neither a variant train nor
    suspended nor cut short, and only arrivals that the baseline reaches are
    judged, so a train that the switch ended, or an arrival after the end of the
-   baseline run, cannot keep R from being found. Variant trains reuse "Not run
+   baseline run, cannot keep R from being found. The phases of a switch end
+   with the run or where the next switch starts, and before of a later switch
+   starts at R of the previous one. Variant trains reuse "Not run
    in baseline" instead of a new "added" change, and the journey record keeps
    the delay instead of the planned and simulated arrival.
 6. A Paimpol closure case as a test fixture or demo, if the supervisor wants one.

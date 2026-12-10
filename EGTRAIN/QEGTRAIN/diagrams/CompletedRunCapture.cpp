@@ -301,7 +301,9 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
 		data.originDestinations = summariseOriginDestinations(run.passengers);
-		data.passengerJourneys = passengerJourneyRecords(run.passengers, startOffsetSeconds);
+		// Only the analysis of a timetable switch reads the journeys.
+		if (!run.timetableSwitches.empty())
+			data.passengerJourneys = passengerJourneyRecords(run.passengers, startOffsetSeconds);
 		if (run.passengerHistory.enabled()) {
 			data.passengerHistory.history = run.passengerHistory;
 			CompletedPassengerHistory& kept = data.passengerHistory;

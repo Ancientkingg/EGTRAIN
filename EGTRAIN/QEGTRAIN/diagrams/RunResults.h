@@ -223,7 +223,8 @@ struct DelayRunSnapshot {
 	std::vector<OriginDestinationSummary> originDestinations; ///< Per-OD passenger statistics of the run
 	/// The timetable switches of the run, in the order of the scenario; empty for a run without one.
 	std::vector<TimetableSwitchResult> timetableSwitches = {};
-	/// One record for each passenger journey of the run, in the order of PassengerJourneys.txt; empty without passengers.
+	/// One record for each passenger journey of the run, in the order of PassengerJourneys.txt; empty without passengers or without a
+	/// timetable switch.
 	std::vector<PassengerJourneyRecord> passengerJourneys = {};
 };
 
