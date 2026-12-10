@@ -113,6 +113,8 @@ private slots:
 	void editsGeneralConnectionTimes();
 	/// A stored time outside the range of its field stays stored while the user edits another field.
 	void keepsUntouchedConnectionTimes();
+	/// Tab reaches the general times first, then the list and the fields of the selected connection.
+	void tabsFromGeneralTimesToConnections();
 };
 
 void TestServiceConnectionPanel::showsNothingWithoutScene() {
@@ -426,6 +428,32 @@ void TestServiceConnectionPanel::keepsUntouchedConnectionTimes() {
 	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
 	QCOMPARE(f.document.model().settings.defaultSplitSeconds, -1);
 	QCOMPARE(f.document.model().settings.defaultJoinSeconds, kMaxTurnaroundSeconds + 1);
+}
+
+void TestServiceConnectionPanel::tabsFromGeneralTimesToConnections() {
+	// The panel sits between other widgets, as in the Services dock, so that the order shows where the settings come.
+	QWidget window;
+	auto* before = new QLineEdit(&window);
+	before->setObjectName("before");
+	auto* panel = new ServiceConnectionPanel(&window);
+	auto* settings = new ServiceConnectionSettingsPanel(panel);
+	panel->setSettingsWidget(settings);
+	auto* after = new QLineEdit(&window);
+	after->setObjectName("after");
+	const QStringList fields{"before", "connectionTurnaroundSecondsEdit", "connectionCouplingSecondsEdit",
+		"connectionDecouplingSecondsEdit", "serviceConnectionListWidget", "serviceConnectionAddButton",
+		"serviceConnectionDeleteButton", "serviceConnectionFromCombo", "serviceConnectionToCombo", "serviceConnectionStationCombo",
+		"serviceConnectionOwnTurnaroundCheck", "serviceConnectionTurnaroundSpin", "serviceConnectionPartSpin",
+		"serviceConnectionOccurrencesEdit", "serviceConnectionOffsetSpin", "after"};
+	// The order in which Tab moves through the fields, from the widget before the panel.
+	QStringList order;
+	QWidget* widget = before;
+	do {
+		if (fields.contains(widget->objectName()))
+			order << widget->objectName();
+		widget = widget->nextInFocusChain();
+	} while (widget != before);
+	QCOMPARE(order, fields);
 }
 
 QTEST_MAIN(TestServiceConnectionPanel)

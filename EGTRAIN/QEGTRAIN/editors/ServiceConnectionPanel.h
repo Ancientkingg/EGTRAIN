@@ -15,6 +15,7 @@ class QLineEdit;
 class QListWidget;
 class QPushButton;
 class QSpinBox;
+class ServiceConnectionSettingsPanel;
 
 /// The rolling stock connections of the scene: a list to pick one, and the fields of the selected connection. A connection lets
 /// the train of a service continue as another service at the last stop of the first, which is the first stop of the second, no
@@ -28,8 +29,9 @@ public:
 	/// Makes the widgets, empty until a loaded document is set.
 	explicit ServiceConnectionPanel(QWidget* parent = nullptr);
 
-	/// Puts the widget of the general rolling stock connection settings at the top of the panel, above the list.
-	void setSettingsWidget(QWidget* widget);
+	/// Puts the general rolling stock connection settings at the top of the panel, above the list, and first in the order in
+	/// which Tab moves through the fields.
+	void setSettingsWidget(ServiceConnectionSettingsPanel* settings);
 	/// Lists the connections again and keeps the selected row where it still exists.
 	void refresh() override;
 	/// Takes the minimum time, the part, the occurrences and the offset that are being edited into the document.

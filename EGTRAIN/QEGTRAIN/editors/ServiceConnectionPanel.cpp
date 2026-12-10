@@ -1,6 +1,7 @@
 #include "editors/ServiceConnectionPanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "scene/RollingStockConnections.h"
 #include "scene/SceneIds.h"
 #include "widgets/ChoiceComboBox.h"
@@ -19,6 +20,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <optional>
@@ -183,8 +185,14 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	ServiceConnectionPanel::refresh();
 }
 
-void ServiceConnectionPanel::setSettingsWidget(QWidget* widget) {
-	static_cast<QBoxLayout*>(layout())->insertWidget(0, widget);
+void ServiceConnectionPanel::setSettingsWidget(ServiceConnectionSettingsPanel* settings) {
+	static_cast<QBoxLayout*>(layout())->insertWidget(0, settings);
+	// The settings are made after the fields of this panel, so Tab would reach them last.
+	const std::array<QWidget*, 14> order{settings->turnaroundSecondsEdit(), settings->couplingSecondsEdit(),
+		settings->decouplingSecondsEdit(), m_listWidget, m_addButton, m_deleteButton, m_fromServiceCombo, m_toServiceCombo,
+		m_stationCombo, m_ownTurnaroundCheck, m_turnaroundEdit, m_partEdit, m_occurrencesEdit, m_offsetEdit};
+	for (std::size_t field = 1; field < order.size(); ++field)
+		QWidget::setTabOrder(order[field - 1], order[field]);
 }
 
 void ServiceConnectionPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
