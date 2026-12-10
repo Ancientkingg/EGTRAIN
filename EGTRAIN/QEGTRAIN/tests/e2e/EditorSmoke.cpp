@@ -4639,8 +4639,9 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 
 	if (ok) {
 		auto* servicePages = w.findChild<QTabWidget*>("serviceEditorPages");
-		const bool serviceStructure = servicePages && servicePages->count() == 3 && servicePages->tabText(0) == "Service"
+		const bool serviceStructure = servicePages && servicePages->count() == 4 && servicePages->tabText(0) == "Service"
 			&& servicePages->tabText(1) == "Timetable" && servicePages->tabText(2) == "Run occurrences"
+			&& servicePages->tabText(3) == "Variants"
 			&& servicePanel(w)->occurrenceTable() && servicePanel(w)->occurrenceTable()->parentWidget()
 			&& timetableStopsPanel(w)->table() && timetableStopsPanel(w)->timeBaseLabel() && timetableStopsPanel(w)->timeBaseLabel()->wordWrap()
 			&& servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->table()) && servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->timeModeCombo())

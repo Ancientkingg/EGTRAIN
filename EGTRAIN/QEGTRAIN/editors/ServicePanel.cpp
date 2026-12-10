@@ -11,6 +11,7 @@
 #include "widgets/CompactDoubleSpinBox.h"
 #include "widgets/DialogLayout.h"
 #include "widgets/EditorLayout.h"
+#include "widgets/UserPrompts.h"
 
 #include <QCheckBox>
 #include <QComboBox>
@@ -36,7 +37,9 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <optional>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -152,6 +155,26 @@ QString rollingStockText(const SceneModel& model, const SceneService& service) {
 	return lines.isEmpty() ? QStringLiteral("Runs on its own") : lines.join(QLatin1Char('\n'));
 }
 
+// The columns of the variant table.
+constexpr int kVariantIdColumn = 0;
+constexpr int kVariantNameColumn = 1;
+constexpr int kVariantReplacesColumn = 2;
+
+// A timetable variant as the choices show it: its name, or its id when it has none.
+QString variantLabel(const SceneTimetableVariant& variant) {
+	return QString::fromStdString(variant.name.empty() ? variant.id : variant.name);
+}
+
+// The services that the variant replaces, as its row shows them.
+QString replacesText(const SceneTimetableVariant& variant) {
+	if (variant.replaces.empty())
+		return QStringLiteral("All regular services");
+	QStringList ids;
+	for (const std::string& id : variant.replaces)
+		ids << QString::fromStdString(id);
+	return ids.join(QStringLiteral(", "));
+}
+
 } // namespace
 
 ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
@@ -164,6 +187,11 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	QWidget* listPane = new QWidget(this);
 	QVBoxLayout* listLayout = new QVBoxLayout(listPane);
 	listLayout->setContentsMargins(0, 0, 0, 0);
+	m_timetableFilterCombo = new ChoiceComboBox(listPane);
+	m_timetableFilterCombo->setObjectName("serviceTimetableFilterCombo");
+	m_timetableFilterCombo->setAccessibleName("Timetable filter");
+	m_timetableFilterCombo->setToolTip("The timetable whose services the list shows. Add Service puts a new service in the variant shown.");
+	listLayout->addWidget(m_timetableFilterCombo);
 	m_listWidget = new QListWidget(listPane);
 	m_listWidget->setObjectName("serviceList");
 	m_listWidget->setAccessibleName("Services");
@@ -214,6 +242,11 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	m_routeCombo = new ChoiceComboBox(detailPane);
 	m_routeCombo->setObjectName("serviceRouteCombo");
 	form->addRow("Route", m_routeCombo);
+	m_timetableCombo = new ChoiceComboBox(detailPane);
+	m_timetableCombo->setObjectName("serviceTimetableCombo");
+	m_timetableCombo->setToolTip("The regular timetable, or a timetable variant, whose services run instead of the regular services "
+								 "it replaces. A run builds only the services of the regular timetable.");
+	form->addRow("Timetable", m_timetableCombo);
 
 	m_standbyCheck = new QCheckBox("Standby: runs only as the return of a short turn", detailPane);
 	m_standbyCheck->setObjectName("serviceStandbyCheck");
@@ -310,15 +343,52 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	occurrenceButtonLayout->addWidget(m_selectNoneButton);
 	occurrenceLayout->addLayout(occurrenceButtonLayout);
 	m_pages->addTab(occurrencePane, "Run occurrences");
+
+	QWidget* variantPane = new QWidget(this);
+	QVBoxLayout* variantLayout = new QVBoxLayout(variantPane);
+	variantLayout->addWidget(EditorLayout::wrappedLabel(
+		"A timetable variant holds services that run instead of the regular services it replaces, for example during a closure. "
+		"Put a service in a variant with its Timetable field. A run builds only the services of the regular timetable.",
+		variantPane));
+	m_variantTable = new QTableWidget(variantPane);
+	m_variantTable->setObjectName("timetableVariantTable");
+	m_variantTable->setAccessibleName("Timetable variants");
+	m_variantTable->setColumnCount(3);
+	m_variantTable->setHorizontalHeaderLabels({"ID", "Name", "Replaces"});
+	m_variantTable->setTabKeyNavigation(false);
+	m_variantTable->setSelectionBehavior(QAbstractItemView::SelectRows);
+	m_variantTable->setSelectionMode(QAbstractItemView::SingleSelection);
+	m_variantTable->verticalHeader()->setVisible(false);
+	m_variantTable->horizontalHeader()->setStretchLastSection(true);
+	variantLayout->addWidget(m_variantTable, 1);
+	QHBoxLayout* variantButtonLayout = new QHBoxLayout();
+	m_addVariantButton = new QPushButton("Add Variant", variantPane);
+	m_addVariantButton->setObjectName("addTimetableVariantButton");
+	m_variantReplacesButton = new QPushButton("Replaces...", variantPane);
+	m_variantReplacesButton->setObjectName("timetableVariantReplacesButton");
+	m_deleteVariantButton = new QPushButton("Delete", variantPane);
+	m_deleteVariantButton->setObjectName("deleteTimetableVariantButton");
+	variantButtonLayout->addWidget(m_addVariantButton);
+	variantButtonLayout->addWidget(m_variantReplacesButton);
+	variantButtonLayout->addWidget(m_deleteVariantButton);
+	variantLayout->addLayout(variantButtonLayout);
+	m_pages->addTab(variantPane, "Variants");
 	serviceLayout->addWidget(m_pages, 1);
 
-	connect(m_listWidget, &QListWidget::currentRowChanged, this, [this](int) { updateDetail(); });
+	connect(m_timetableFilterCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::applyTimetableFilter);
+	connect(m_listWidget, &QListWidget::currentRowChanged, this, [this](int row) {
+		// A service that is selected from elsewhere, such as a validation message, is shown with every timetable.
+		if (const QListWidgetItem* item = m_listWidget->item(row); item && item->isHidden())
+			m_timetableFilterCombo->setCurrentIndex(0);
+		updateDetail();
+	});
 	connect(m_idEdit, &QLineEdit::editingFinished, this, &ServicePanel::commitIdEdit);
 	connect(m_operatingCodeEdit, &QLineEdit::editingFinished, this, &ServicePanel::commitOperatingCode);
 	connect(m_categoryCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::commitCategory);
 	connect(m_colorButton, &ColorChoiceButton::colorChanged, this, &ServicePanel::commitVisualizationColor);
 	connect(m_compositionCombo, &QComboBox::currentTextChanged, this, &ServicePanel::commitComposition);
 	connect(m_routeCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::commitRoute);
+	connect(m_timetableCombo, qOverload<int>(&QComboBox::currentIndexChanged), this, &ServicePanel::commitTimetable);
 	connect(m_standbyCheck, &QCheckBox::toggled, this, &ServicePanel::commitStandby);
 	connect(m_hasEntryTimeCheck, &QCheckBox::toggled, this, &ServicePanel::commitHasEntryTime);
 	connect(m_entryTimeSecondsEdit, &QAbstractSpinBox::editingFinished, this, &ServicePanel::commitEntryTimeSeconds);
@@ -337,6 +407,11 @@ ServicePanel::ServicePanel(QWidget* parent) : SceneEditorPanel(parent) {
 	connect(m_occurrenceTable, &QTableWidget::itemChanged, this, &ServicePanel::updateOccurrenceSelection);
 	connect(m_selectAllButton, &QPushButton::clicked, this, &ServicePanel::selectAllOccurrences);
 	connect(m_selectNoneButton, &QPushButton::clicked, this, &ServicePanel::selectNoneOccurrences);
+	connect(m_variantTable, &QTableWidget::itemChanged, this, &ServicePanel::commitVariantCell);
+	connect(m_variantTable, &QTableWidget::currentCellChanged, this, &ServicePanel::updateVariantButtons);
+	connect(m_addVariantButton, &QPushButton::clicked, this, &ServicePanel::addVariant);
+	connect(m_variantReplacesButton, &QPushButton::clicked, this, &ServicePanel::editVariantReplaces);
+	connect(m_deleteVariantButton, &QPushButton::clicked, this, &ServicePanel::deleteVariant);
 	ServicePanel::refresh();
 }
 
@@ -407,8 +482,81 @@ void ServicePanel::refresh() {
 		m_listWidget->setEnabled(editable);
 	}
 	m_addButton->setEnabled(editable);
+	refreshVariants();
 	updateDetail();
 	refreshOccurrencePreview();
+}
+
+void ServicePanel::refreshVariants() {
+	const SceneModel noScene;
+	const SceneModel& model = hasScene() ? m_document->model() : noScene;
+	m_updatingVariantTable = true;
+	const int previousRow = m_variantTable->currentRow();
+	m_variantTable->setRowCount(static_cast<int>(model.timetables.size()));
+	for (int row = 0; row < m_variantTable->rowCount(); ++row) {
+		const SceneTimetableVariant& variant = model.timetables[static_cast<std::size_t>(row)];
+		m_variantTable->setItem(row, kVariantIdColumn, new QTableWidgetItem(QString::fromStdString(variant.id)));
+		m_variantTable->setItem(row, kVariantNameColumn, new QTableWidgetItem(QString::fromStdString(variant.name)));
+		auto* replaces = new QTableWidgetItem(replacesText(variant));
+		replaces->setFlags(replaces->flags() & ~Qt::ItemIsEditable);
+		replaces->setToolTip(replaces->text());
+		m_variantTable->setItem(row, kVariantReplacesColumn, replaces);
+	}
+	if (m_variantTable->rowCount() > 0)
+		m_variantTable->setCurrentCell(std::clamp(previousRow, 0, m_variantTable->rowCount() - 1), kVariantIdColumn);
+	m_updatingVariantTable = false;
+	m_variantTable->setEnabled(canEdit());
+	m_addVariantButton->setEnabled(canEdit());
+	updateVariantButtons();
+	refreshTimetableFilter();
+}
+
+void ServicePanel::refreshTimetableFilter() {
+	const SceneModel noScene;
+	const SceneModel& model = hasScene() ? m_document->model() : noScene;
+	{
+		const QVariant shown = m_timetableFilterCombo->currentData();
+		const QSignalBlocker blocker(m_timetableFilterCombo);
+		m_timetableFilterCombo->clear();
+		m_timetableFilterCombo->addItem("All timetables");
+		m_timetableFilterCombo->addItem("Regular timetable", QString());
+		for (const SceneTimetableVariant& variant : model.timetables)
+			m_timetableFilterCombo->addItem(variantLabel(variant), QString::fromStdString(variant.id));
+		// Without variants there is nothing to filter, and a variant that is gone shows every timetable again.
+		const int index = shown.isValid() && !model.timetables.empty() ? m_timetableFilterCombo->findData(shown) : 0;
+		m_timetableFilterCombo->setCurrentIndex(std::max(0, index));
+		m_timetableFilterCombo->setVisible(!model.timetables.empty());
+		m_timetableFilterCombo->setEnabled(hasScene());
+	}
+	applyTimetableFilter();
+}
+
+void ServicePanel::applyTimetableFilter() {
+	const QVariant shown = m_timetableFilterCombo->currentData();
+	const SceneModel noScene;
+	const std::vector<SceneService>& services = (hasScene() ? m_document->model() : noScene).services;
+	int firstShown = -1;
+	for (int row = 0; row < m_listWidget->count() && row < static_cast<int>(services.size()); ++row) {
+		const bool hidden = shown.isValid() && shown.toString().toStdString() != services[static_cast<std::size_t>(row)].timetable;
+		m_listWidget->item(row)->setHidden(hidden);
+		if (!hidden && firstShown < 0)
+			firstShown = row;
+	}
+	if (const QListWidgetItem* current = m_listWidget->currentItem(); current && current->isHidden())
+		m_listWidget->setCurrentRow(firstShown);
+}
+
+int ServicePanel::selectedVariantRow() const {
+	const int row = m_variantTable->currentRow();
+	if (!hasScene() || row < 0 || row >= static_cast<int>(m_document->model().timetables.size()))
+		return -1;
+	return row;
+}
+
+void ServicePanel::updateVariantButtons() {
+	const bool selected = canEdit() && selectedVariantRow() >= 0;
+	m_variantReplacesButton->setEnabled(selected);
+	m_deleteVariantButton->setEnabled(selected);
 }
 
 void ServicePanel::updateDetail() {
@@ -500,6 +648,21 @@ void ServicePanel::updateDetail() {
 		}
 		m_routeCombo->setToolTip(m_routeCombo->currentData(Qt::ToolTipRole).toString());
 		m_routeCombo->setEnabled(editorAvailable);
+	}
+
+	{
+		const QSignalBlocker blocker(m_timetableCombo);
+		m_timetableCombo->clear();
+		m_timetableCombo->addItem("Regular", QString());
+		for (const SceneTimetableVariant& variant : model.timetables)
+			m_timetableCombo->addItem(variantLabel(variant), QString::fromStdString(variant.id));
+		if (service) {
+			const QString current = QString::fromStdString(service->timetable);
+			if (m_timetableCombo->findData(current) < 0)
+				m_timetableCombo->addItem(QString("%1 (missing)").arg(current), current);
+			m_timetableCombo->setCurrentIndex(m_timetableCombo->findData(current));
+		}
+		m_timetableCombo->setEnabled(editorAvailable);
 	}
 
 	{
@@ -618,6 +781,9 @@ void ServicePanel::refreshOccurrencePreview() {
 	m_occurrenceTable->setRowCount(displayedOccurrences);
 	int row = 0;
 	for (const SceneService& service : model.services) {
+		// A run does not build the services of a timetable variant.
+		if (sceneServiceIsVariant(service))
+			continue;
 		const int count = std::min(std::max(0, sceneServiceOccurrenceCount(service, durationSeconds)), displayedOccurrences - row);
 		for (int occurrence = 1; occurrence <= count; ++occurrence, ++row) {
 			SceneServiceOccurrence value;
@@ -693,6 +859,9 @@ void ServicePanel::addService() {
 		return;
 	SceneService service;
 	service.id = sceneUniqueServiceId(m_document->model(), "new_service");
+	const QVariant shown = m_timetableFilterCombo->currentData();
+	if (shown.isValid())
+		service.timetable = shown.toString().toStdString();
 	if (!m_document->edit(SceneDocument::Services, "Add service", [&service](SceneModel& model) { model.services.push_back(service); }))
 		return;
 
@@ -847,6 +1016,149 @@ void ServicePanel::commitRoute(int index) {
 		return;
 	refreshOccurrencePreview();
 	emit selectedServiceChanged(QString::fromStdString(selected->id));
+	emit changed();
+}
+
+void ServicePanel::commitTimetable(int index) {
+	const SceneService* selected = selectedService();
+	if (!selected || index < 0)
+		return;
+	const std::string value = m_timetableCombo->itemData(index).toString().toStdString();
+	if (value == selected->timetable)
+		return;
+	editSelectedService("Change service timetable", [&value](SceneService& service) { service.timetable = value; });
+	// The filter shows every timetable again, so that the service stays in the list.
+	if (selectedService()->timetable == value && m_timetableFilterCombo->currentData().isValid())
+		m_timetableFilterCombo->setCurrentIndex(0);
+}
+
+void ServicePanel::addVariant() {
+	if (!canEdit())
+		return;
+	SceneTimetableVariant variant;
+	variant.id = sceneUniqueTimetableVariantId(m_document->model(), "new_variant");
+	variant.name = "New variant";
+	if (!m_document->edit(SceneDocument::Services, "Add timetable variant",
+			[&variant](SceneModel& model) { model.timetables.push_back(variant); }))
+		return;
+	refreshVariants();
+	m_variantTable->setCurrentCell(m_variantTable->rowCount() - 1, kVariantNameColumn);
+	updateDetail();
+	emit changed();
+}
+
+void ServicePanel::editVariantReplaces() {
+	const int row = selectedVariantRow();
+	if (row < 0 || !canEdit())
+		return;
+	const SceneModel& model = m_document->model();
+	const SceneTimetableVariant& variant = model.timetables[static_cast<std::size_t>(row)];
+	std::vector<UserPrompts::ListChoice> choices;
+	for (const SceneService& service : model.services)
+		if (!sceneServiceIsVariant(service))
+			choices.push_back({QString::fromStdString(service.id), QString::fromStdString(service.id)});
+	// A service that the variant names but that is no regular service stays in the list, so that it can be unchecked.
+	QStringList checked;
+	for (const std::string& id : variant.replaces) {
+		const QString text = QString::fromStdString(id);
+		checked << text;
+		if (std::none_of(choices.begin(), choices.end(), [&text](const UserPrompts::ListChoice& choice) { return choice.id == text; }))
+			choices.push_back({QString("%1 (not a regular service)").arg(text), text});
+	}
+	const std::optional<QStringList> answer = m_prompts->chooseItems(this, "Replaced Services",
+		QString("The regular services that timetable variant '%1' replaces. With none checked, it replaces every regular service.")
+			.arg(variantLabel(variant)),
+		choices, checked);
+	if (!answer)
+		return;
+	std::vector<std::string> replaces;
+	for (const QString& id : *answer)
+		replaces.push_back(id.toStdString());
+	if (replaces == variant.replaces)
+		return;
+	if (!m_document->edit(SceneDocument::Services, "Change replaced services",
+			[row, &replaces](SceneModel& edited) { edited.timetables[static_cast<std::size_t>(row)].replaces = std::move(replaces); }))
+		return;
+	refreshVariants();
+	emit changed();
+}
+
+void ServicePanel::deleteVariant() {
+	const int row = selectedVariantRow();
+	if (row < 0 || !canEdit())
+		return;
+	const SceneModel& model = m_document->model();
+	const std::string id = model.timetables[static_cast<std::size_t>(row)].id;
+	QStringList consumers;
+	for (const std::string& consumer : sceneDirectDeleteConsumers(model, "timetable", id))
+		consumers << QString::fromStdString(consumer);
+	if (!consumers.isEmpty()) {
+		m_prompts->showError(this, "Cannot Delete Variant",
+			QString("Timetable variant '%1' is used by:\n• %2\nRemove or change these first.")
+				.arg(QString::fromStdString(id), consumers.join("\n• ")),
+			true);
+		return;
+	}
+	if (!m_document->edit(SceneDocument::Services, "Delete timetable variant",
+			[row](SceneModel& edited) { edited.timetables.erase(edited.timetables.begin() + row); }))
+		return;
+	refreshVariants();
+	updateDetail();
+	emit changed();
+	reportDeleted(QString("timetable variant '%1'").arg(QString::fromStdString(id)));
+}
+
+void ServicePanel::commitVariantCell(QTableWidgetItem* item) {
+	if (m_updatingVariantTable || !item || !canEdit())
+		return;
+	const int row = item->row();
+	const SceneModel& model = m_document->model();
+	if (row < 0 || row >= static_cast<int>(model.timetables.size()))
+		return;
+	const SceneTimetableVariant& variant = model.timetables[static_cast<std::size_t>(row)];
+	const std::string value = item->text().trimmed().toStdString();
+	// The cell shows the stored value again when the edit is dropped.
+	const auto restore = [this, item](const std::string& text) {
+		m_updatingVariantTable = true;
+		item->setText(QString::fromStdString(text));
+		m_updatingVariantTable = false;
+	};
+	if (item->column() == kVariantNameColumn) {
+		if (value == variant.name)
+			return;
+		const std::string oldName = variant.name;
+		if (!m_document->edit(SceneDocument::Services, "Rename timetable variant",
+				[row, &value](SceneModel& edited) { edited.timetables[static_cast<std::size_t>(row)].name = value; })) {
+			restore(oldName);
+			return;
+		}
+	} else if (item->column() == kVariantIdColumn) {
+		const std::string oldId = variant.id;
+		if (value == oldId)
+			return;
+		if (value.empty() || sceneUniqueTimetableVariantId(model, value) != value) {
+			restore(oldId);
+			m_prompts->showError(this, value.empty() ? "Invalid Variant ID" : "Duplicate Variant ID",
+				value.empty() ? "Timetable variant IDs must not be empty." : "Choose a unique timetable variant ID.", true);
+			return;
+		}
+		if (!m_document->edit(SceneDocument::Services, "Rename timetable variant", [row, &oldId, &value](SceneModel& edited) {
+				sceneRewriteTimetableReferences(edited, oldId, value);
+				edited.timetables[static_cast<std::size_t>(row)].id = value;
+			})) {
+			restore(oldId);
+			return;
+		}
+		// The filter goes on showing the variant under its new id.
+		const int shown = m_timetableFilterCombo->findData(QString::fromStdString(oldId));
+		if (shown >= 0)
+			m_timetableFilterCombo->setItemData(shown, QString::fromStdString(value));
+	} else {
+		return;
+	}
+	restore(value);
+	refreshTimetableFilter();
+	updateDetail();
 	emit changed();
 }
 
