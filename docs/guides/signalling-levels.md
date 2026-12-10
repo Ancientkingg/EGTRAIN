@@ -763,6 +763,14 @@ uses. The builder repeats it in `buildInfrastructureAndSignallingFromScene`
 (`simulation/builders/InfrastructureBuilder.cpp`); unit tests compare the two on
 small cases.
 
+The editor sets areas on the tab **Signalling System** of the dock **Signalling**
+([Signalling](editing-a-case.md#signalling)). Its list **Signalling system of the
+network** shows a level when every area has that level and every section lies in
+an area, and **Mixed** otherwise. Choosing a level there gives the whole network
+that level: it changes the level of the one network-wide area when that area
+covers every section, and otherwise replaces the areas by one network-wide area
+`network` over every section, after asking when the case has areas.
+
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
   first node of the track. The last block is cut at the last node, or extended

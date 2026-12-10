@@ -11,11 +11,11 @@ A run of Milano_Brescia in the main window, paused with the trains around Trevig
 ## What you can do
 
 - Infrastructure and signalling: view tracks, stations, signals and routes in a graphical scene, and give sections a signalling level with signalling areas, including moving block and virtual coupling with settings per case.
-- Rolling stock, services and timetables: inspect and edit trains, services and timetables.
+- Rolling stock, services and timetables: inspect and edit trains, services and timetables, including timetable variants such as the timetable during a line closure.
 - Simulation: simulate train movement over signalled infrastructure, including delays and passengers who plan their route, change trains and plan again when a train is full, late or cancelled.
-- Disruptions and measures: add signal failures, train breakdowns, track closures and speed restrictions to a scenario, and cancel services, hold connections or control dwell times in answer.
+- Disruptions and measures: add signal failures, train breakdowns, track closures and speed restrictions to a scenario, and answer them by cancelling services, turning trains short, holding trains for planned transfer connections, controlling dwell times or switching to a disruption timetable for a time window.
 - Case editing and validation: edit cases, validate them before a run, and import legacy cases and railML 2 files.
-- Results and exports: review timetable, train-path, passenger load, delay, speed, trajectory and blocking-time results, compare delays and passenger figures with a baseline run, follow single passengers in the Passenger Monitor, and export the results as CSV and PNG files.
+- Results and exports: review timetable, train-path, passenger load, delay, speed, trajectory and blocking-time results, compare delays and passenger figures with a baseline run, analyse the phases of a switch to a disruption timetable, follow single passengers in the Passenger Monitor, and export the results as CSV and PNG files.
 
 ## Credits and research background
 

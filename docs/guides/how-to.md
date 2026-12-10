@@ -28,6 +28,7 @@ Short recipes for the common tasks. Each says what you need, what to do and what
   - [Add an incident or an entrance delay](#add-an-incident-or-an-entrance-delay)
   - [Cancel a service](#cancel-a-service)
   - [Turn a train short](#turn-a-train-short)
+  - [Switch to a disruption timetable during a closure](#switch-to-a-disruption-timetable-during-a-closure)
 - Results
   - [Results and exports](#results-and-exports)
   - [View a graph of a run](#view-a-graph-of-a-run)
@@ -255,7 +256,7 @@ Closing the window, **New Case...**, the open commands and **Import Legacy Case.
 
 You need an open case that you have copied ([Copy and save a case](#copy-and-save-a-case)) and no active run. The contents of the dock **Services** are disabled during a run; the menu entry still opens it.
 
-1. Choose **Editors > Services** and select the service in the list at the top of the dock. The dock has the tabs **Service**, **Timetable** and **Run occurrences**. Open the tab **Timetable**.
+1. Choose **Editors > Services** and select the service in the list at the top of the tab **Services**. Below the list are the tabs **Service**, **Timetable** and **Run occurrences**. Open the tab **Timetable**.
 2. In the table of stops, click the row of the stop. The dialog **Edit Timetable Stop** opens with the station, the platform, **Minimum dwell (s)**, **Planned arrival** and **Planned departure**.
 3. Change the field. **Planned time display** switches the dialog between **Elapsed offsets (s)** (seconds from the base time of the case) and **Clock time**. Blank means the time is absent, and `0` is the start of the simulation.
 4. Click **OK** to apply the fields together, or **Cancel** to leave the stop as it was.
@@ -270,7 +271,7 @@ A train is one run of a service, an [occurrence](glossary.md#occurrence). You ne
 
 To repeat a service:
 
-1. Choose **Editors > Services**, select the service in the list at the top of the dock and open the tab **Service**.
+1. Choose **Editors > Services**, select the service in the list at the top of the tab **Services** and open the tab **Service** below it.
 2. Tick **Repeat every (s)** if it is not ticked yet; a click on a ticked box turns the repeat off. Type the time from one run to the next in its field and press Enter. On Paimpol the box is ticked for all eight services, with 9999 s, which is longer than the 9000 s that the case runs, so each service runs once.
 3. Tick **Repeat count**, type the number of runs and press Enter. Without **Repeat count**, the number of runs is the **Duration (s)** of **Editors > Case Settings** divided by the time between the runs, rounded up.
 4. Open the tab **Run occurrences**. It has a row for each run, ticked, with the run number added to the operating code and the entry time under **Entry**.
@@ -402,6 +403,22 @@ A short turn ends the run of a train at a station and sends the same train back 
 
 The status bar confirms the measure, which takes effect at the next step. The train runs to the station, its passengers alight there and plan again, and after the turnaround it leaves as the return train, which does not call at its stops before the station. **Keep Running** leaves the train as it is. A standby return does not take the place of a train of the timetable: to take that train out, cancel it too with **Cancel service...**. To repeat the short turn in every run, add a measure on the tab **Measures** with **Measure** set to **Short turn**, or click **Save measures to scenario** after the run ([measures](scenarios.md#measures)).
 
+## Switch to a disruption timetable during a closure
+
+While a track closure holds a line, the regular trains cannot run through it, and a disruption timetable, such as a shuttle on each side of the closure, runs instead. You need an open case that you have copied, a scenario with the track closure ([Add an incident or an entrance delay](#add-an-incident-or-an-entrance-delay)) and no active run.
+
+1. **Make the variant.** Choose **Editors > Services** and open the tab **Timetable variants**. Click **Add Variant**, double-click its **Name** cell and type a name, such as `Closure timetable`. Click **Replaces...**, check the regular services that the closure stops and click **OK**. With none checked, the variant replaces every regular service.
+2. **Add its services.** Open the tab **Services** and choose the variant in the list above the services, so that **Add Service** puts new services in it. Add a service for each train of the disruption timetable, with a route, a composition and stops that keep clear of the closed track ([Add a service](#add-a-service)). A switch runs the occurrences whose first planned departure lies in its window, so give the first stops planned departures inside the closure period, and use **Repeat every (s)** for a regular shuttle. The field **Timetable** of an existing service moves it into the variant.
+3. **Add the switch.** Choose **Editors > Scenarios**, select the scenario with the closure on the tab **Scenario** and open the tab **Timetable switches**. Click **Add** and choose the variant in **Timetable variant**. Choose the closure in **Track closure** and click **Copy times**: **Start (s)** and **End (s)** take the period of the closure.
+4. **Set the transitions, if the default does not suit.** At the start, every train of a replaced service that would run into the closure ends its run at its last stop before it, and every other train finishes its run. To end a train elsewhere, click **Add transition**, choose its **Service** and **Occurrence**, and the station in **End at**. To let it run on as a train of the variant there, choose that train in **Continue as** and **Continue occurrence**.
+5. **Announce the switch, if passengers should know earlier.** Enter a time before the start in **Announce (s)**. From then on passengers plan on the trains of the variant, and the replaced trains of the window are cancelled, so their passengers plan again.
+6. **Check the case.** Choose **View > Case Validation** and fix what it lists ([Fix validation errors](#fix-validation-errors)). The rules for the switch and its transitions are in [Timetable switches](scenarios.md#timetable-switches).
+7. **Run a baseline.** To measure the effect against the regular timetable, select a scenario without incidents, such as `baseline`, run it and click **Set delay baseline** in the dock **Run Results** ([Compare a scenario with a baseline](#compare-a-scenario-with-a-baseline)). An edit of the case clears the baseline, so make every edit before this step.
+8. **Run the scenario with the switch.** Select it and run it. Under **Measures**, **Run Results** lists each train that the switch cancelled or ended, marked "(timetable switch)".
+9. **Read the transition.** Click **Compare delays**, or choose **Diagrams > Delay analysis**, and open the tab Transition. The line at the top gives the start of the switch, when the trains it ended stopped running and when the timetable recovered. The view Phases gives the trains, the delays and the passengers of each phase, and the view Over time the delays in steps of 15 minutes ([Transition](delay-analysis.md#transition)). The tab Against baseline compares each train with the baseline: the trains of the variant are "Not run in baseline" and the replaced ones "Suspended".
+
+A case with a timetable variant is saved as schema version 4, which releases up to 1.3.1 refuse to open.
+
 ## Results and exports
 
 You need a run that reached its end. Until then the result commands are disabled.
@@ -413,7 +430,7 @@ You need a run that reached its end. Until then the result commands are disabled
 
 The buttons **Export CSV...** and **Export PNG...** in the dock save the summary table as `run_summary.csv` and `run_summary.png`. With dwell control on (the group **Dwell time control** of the dock **Traffic Management**), the table has two more columns, **Dwell won (s)** and **Dwell added (s)** (`Dwell won[s]` and `Dwell added[s]` in `run_summary.csv`), and a line under the passenger summary gives the totals. When a rolling stock connection or a short turn formed a train, the table ends with **Formed from** and **Turnaround delay (s)** (`Formed from` and `Turnaround delay[s]` in `run_summary.csv`); without one these columns are left out. When the run has passengers, **Export passenger CSV...** saves `passenger_summary.csv`: a `summary` row for each figure of the passenger summary and an `od` row for each origin-destination pair, with its journeys, completed journeys, journeys not reached, and the mean delay and passenger-hours lost of its completed journeys. Each export asks for a path, adds the extension when you leave it off (and asks before that name replaces a file) and writes a second file, `<name>.provenance.json`, that records the run. Exports are not written to the output folder, and they are not part of the case. An export dialog starts in your Documents folder, or in your home folder when there is none. A window keeps the run it was opened for, so a later run does not change it. Creating or opening another case closes the result windows. If the write fails, the message **Export failed** names the path and, on the line below, the reason.
 
-When two or more trains waited for each other for 300 s or more, **Run Results** shows a warning note above the table naming the start time, the trains and the blocked sections (with a hint to add a single-track restriction when a stub is involved), and marks those trains with `(locked up)` in the **Train** column.
+A lock-up is a group of trains that wait for each other for good. When one has lasted 300 s, **Run Results** shows a warning note above the table with a line for each lock-up, such as `Lock-up from 08:12:40 (A-1, B-1): A-1 waits for <section> held by B-1; B-1 waits for <section> held by A-1.` When the trains stand at a stub, the line ends with `A single-track restriction over the stub and the section in front of it may prevent this.` The table marks those trains with `(locked up)` in the column **Train**. The run log has the same line as a warning, and the run writes `Lockups.txt` ([run output](run-output.md)). Such trains stand until the end of the run, with the trains behind them queued; add a [single-track restriction](scene-schema.md#single-track-restrictions) where they meet.
 
 Delay figures are explained in [How delays are calculated](delay-analysis.md), capacity in [How capacity is analysed](capacity-analysis.md) and the text files of a run in [Run output](run-output.md).
 
@@ -446,7 +463,7 @@ The picture shows **Train paths** after a run of `baseline` of Paimpol, on `rout
 
 ## Compare a scenario with a baseline
 
-A scenario is a named set of incidents, entrance delays and measures. **Set delay baseline** freezes a completed run without them, and **Compare delays** shows how much later or earlier each call of a run with them is. **Compare passengers** compares the passengers of a run with those of the baseline. Any edit of the case clears the baseline, so build the scenario before you run the baseline.
+A scenario is a named set of incidents, entrance delays, measures and timetable switches. **Set delay baseline** freezes a completed run without them, and **Compare delays** shows how much later or earlier each call of a run with them is. **Compare passengers** compares the passengers of a run with those of the baseline. Any edit of the case clears the baseline, so build the scenario before you run the baseline.
 
 1. Choose **Editors > Scenarios**. The list **Scenarios** holds each scenario. Click **New**, or select a scenario and click **Duplicate**, to create the scenario to test.
 2. Add the incidents and entrance delays to that scenario ([Add an incident or an entrance delay](#add-an-incident-or-an-entrance-delay)).
@@ -492,7 +509,7 @@ EGTRAIN keeps the 10 newest notes that it has reported.
 | **Reverse Track**, **Set X from Distance**, **Add Station...**, **Choose Nodes...** in **Infrastructure** | No row is selected, or a run uses the case | Select a row of the table, or stop the run or wait |
 | **Diagrams** entries, **Open result view...**, **Export CSV...**, **Export PNG...** in **Run Results** | No run has reached its end since the last edit | Run again. A stopped run, an edit, a new case and another scenario all discard results |
 | **Set delay baseline** | There is no completed run, its scenario has an incident or an entrance delay, or a measure changed a train | [Compare a scenario with a baseline](#compare-a-scenario-with-a-baseline) |
-| **Compare delays** | There is no baseline, or the completed run has no incident, entrance delay or measure | Same |
+| **Compare delays** | There is no baseline, or the completed run has no incident, entrance delay, measure or timetable switch | Same |
 | **Compare passengers** | There is no baseline, or the baseline or the completed run has no passengers | Set the baseline from a run with passengers |
 | **Export passenger CSV...** in **Run Results** | The completed run has no passengers | Run a case with passengers |
 | **Save measures to scenario** | There is no completed run | Run the scenario and cancel a train by hand |

@@ -172,17 +172,21 @@ service is saved as schema version 3 ([the keys](scene-schema.md#servicesjson)).
 ## Timetable switches
 
 A timetable switch makes the scenario run a
-[timetable variant](editing-a-case.md#services) of the case for a
+[timetable variant](editing-a-case.md#timetable-variants) of the case for a
 window of the run, such as the timetable that runs while a line is closed. The
-tab **Timetable switches** lists the switches of the selected scenario. **Add**
-adds one to the first variant from 0 s to the end of the run. Choose the
+tab **Timetable switches** lists the switches of the selected scenario, each with
+its variant and window, such as `closure: Closure timetable from 400 s to 1000 s`.
+**Add** adds one to the first variant from 0 s to the end of the run,
+**Duplicate** copies the selected switch and **Delete** removes it. Choose the
 **Timetable variant** and enter **Start (s)** and **End (s)**. **Announce (s)** is
 the time at which passengers learn of the switch; it shows the start until you
 enter an earlier time. To use the times of
 a track closure of the scenario, choose it in **Track closure** and click
 **Copy times**; the switch keeps the times, not a link to the closure, so a later
 change of the closure does not move the switch. A closure without an end gives
-the end of the run.
+the end of the run. [Switch to a disruption timetable during a
+closure](how-to.md#switch-to-a-disruption-timetable-during-a-closure) goes
+through the steps from the variant to the analysis of the run.
 
 An occurrence belongs to the window when its first planned departure is at or
 after the start and before the end, also when the train is due to enter just
@@ -215,8 +219,11 @@ the first service that the variant replaces. Choose the train with **Service**
 and **Occurrence**; it has to leave its first stop before the start. In
 **End at**, choose **Next stop**, the stop where the train is or the one it runs
 to next, or a later stop of the service. To let the train continue there as a
-train of the variant, choose a variant service that starts at that station in
-**Continue as**, and its occurrence in **Continue occurrence**. The route of
+train of the variant, choose a station in **End at**, a variant service that
+starts at that station in **Continue as**, and its occurrence in **Continue
+occurrence**; **Continue as** is off while **End at** is **Next stop**. The list
+shows each rule, such as `F1-1 ends at B, continues as V1-1` or `F1-1 ends at its
+next stop`. The route of
 that service has to start before the station, so that the train can stand
 there. The train
 stands at the platform and leaves as the variant train once the turnaround of
