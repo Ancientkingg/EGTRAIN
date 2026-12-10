@@ -304,9 +304,10 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	// Within the step the trains reuse the results that their TrainStepCache holds of this step and the step before
 	for (Train& train : run.trains)
 		train.stepCache.beginStep(t);
-	// The dispatching measures that take effect now, the breakdowns that end the run of a train from now and the rolling stock
-	// handovers that are due, before the passengers plan and the trains move
+	// The dispatching measures and the timetable switches that take effect now, the breakdowns that end the run of a train from now
+	// and the rolling stock handovers that are due, before the passengers plan and the trains move
 	applyDueMeasures(run, t);
+	applyTimetableSwitches(run, t);
 	applyBreakdownRunEnds(run, t);
 	applyRollingStockHandovers(run, t);
 	updateJoinApproaches(run, t);

@@ -14,6 +14,7 @@
 #include <cmath>
 #include <cstdio>
 #include <unordered_map>
+#include <unordered_set>
 
 namespace {
 std::string formatDwellSeconds(double value) {
@@ -503,7 +504,8 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 				break;
 		}
 		const MeasureEffect& effect = applied.effects.back();
-		EG_LOG(SimEvents, Info) << "At time instant " << t << " measure " << measure.id
+		EG_LOG(SimEvents, Info) << "At time instant " << t
+								<< (measure.source == MeasureSource::TimetableSwitch ? " timetable switch " : " measure ") << measure.id
 								<< (measure.type == MeasureType::HoldConnection		? " holds train "
 										   : measure.type == MeasureType::ShortTurn ? " turns train "
 																					: " cancels train ")
@@ -569,6 +571,87 @@ std::string connectionHoldText(const AppliedMeasure& applied) {
 void applyDueMeasures(SimulationRun& run, int t) {
 	while (run.nextMeasure < run.measures.size() && run.measures[run.nextMeasure].timeSeconds <= t)
 		applyMeasure(run, run.measures[run.nextMeasure++], t);
+}
+
+namespace {
+// The measure of timetableSwitch that cancels the train at step t: completely when fromStation is empty, else from that station.
+DispatchMeasure timetableSwitchMeasure(const RunTimetableSwitch& timetableSwitch, const Train& train, const std::string& fromStation, int t) {
+	DispatchMeasure measure;
+	measure.id = timetableSwitch.id;
+	measure.type = MeasureType::CancelService;
+	measure.serviceId = train.serviceId;
+	measure.occurrence = train.serviceOccurrence;
+	measure.fromStation = fromStation;
+	measure.timeSeconds = t;
+	measure.source = MeasureSource::TimetableSwitch;
+	return measure;
+}
+
+// The ids of the sections that a track closure of the run closes in step t. Like a signal failure, a closure still closes its sections
+// in the step of its end.
+std::unordered_set<std::string> closedSectionsAt(const SimulationRun& run, int t) {
+	std::unordered_set<std::string> closed;
+	for (const SimulationIncident& incident : run.incidents) {
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		if (incident.type == IncidentType::TrackClosure && t >= incident.startSeconds && (!hasEnd || t <= incident.endSeconds))
+			closed.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+	}
+	return closed;
+}
+
+// The last stop that the train has not left where it can end its run (endableStop) and that lies before the first section of its
+// remaining route, from its head up to where its run ends, that is closed; -1 when its remaining route crosses no closed section or
+// no such stop lies before it. Before the train enters, its head is where it enters.
+int stopBeforeClosure(const SimulationRun& run, const Train& train, const std::unordered_set<std::string>& closed, int t) {
+	constexpr double kToleranceM = 1e-6;
+	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const bool moved = train.CanEnter && t > 0 && static_cast<std::size_t>(t - 1) < train.instant_spatial_position.size();
+	const double head = moved ? train.instant_spatial_position[static_cast<std::size_t>(t - 1)] : train.Start_Node_X * 1000;
+	const double runEnd = train.runEndRouteMetres();
+	double closedStart = -1.0;
+	for (int h = 0; h < route.N_Block_Sections && closedStart < 0.0; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		if (section.end_node.X * 1000 > head + kToleranceM && section.start_node.X * 1000 < runEnd - kToleranceM && closed.count(section.ID) > 0)
+			closedStart = section.start_node.X * 1000;
+	}
+	if (closedStart < 0.0)
+		return -1;
+	int last = -1;
+	for (int stop = advanceFirstStop(train, 0); stop < stopCount(train) && (train.runEndStop < 0 || stop <= train.runEndStop); ++stop)
+		if (endableStop(train, stop) && train.stopRouteMetres(stop) <= closedStart + kToleranceM)
+			last = stop;
+	return last;
+}
+} // namespace
+
+void applyTimetableSwitches(SimulationRun& run, int t) {
+	for (RunTimetableSwitch& timetableSwitch : run.timetableSwitches) {
+		const bool started = t >= timetableSwitch.startSeconds;
+		std::vector<int>& pending = timetableSwitch.pendingSuspended;
+		for (auto index = pending.begin(); index != pending.end();) {
+			const Train& train = run.trains[static_cast<std::size_t>(*index)];
+			if (!started && t < train.departure_time) {
+				++index;
+				continue;
+			}
+			applyMeasure(run, timetableSwitchMeasure(timetableSwitch, train, {}, t), t);
+			index = pending.erase(index);
+		}
+		if (!started || timetableSwitch.transitionApplied)
+			continue;
+		timetableSwitch.transitionApplied = true;
+		const std::unordered_set<std::string> closed = closedSectionsAt(run, t);
+		if (closed.empty())
+			continue;
+		for (const int index : timetableSwitch.oldPlanTrains) {
+			const Train& train = run.trains[static_cast<std::size_t>(index)];
+			if (train.OutOfSimulation || train.dormant())
+				continue;
+			const int stop = stopBeforeClosure(run, train, closed, t);
+			if (stop >= 0)
+				applyMeasure(run, timetableSwitchMeasure(timetableSwitch, train, train.Stations[static_cast<std::size_t>(stop)].stationName, t), t);
+		}
+	}
 }
 
 void applyBreakdownRunEnds(SimulationRun& run, int t) {
@@ -805,6 +888,8 @@ std::string appliedMeasureText(const AppliedMeasure& applied, long long startOff
 		source = " (automatic): ";
 	else if (measure.source == MeasureSource::DwellControl)
 		source = " (dwell control): ";
+	else if (measure.source == MeasureSource::TimetableSwitch)
+		source = " (timetable switch): ";
 	std::string text = formatSimTime(applied.step, startOffsetSeconds) + " " + measure.id + source;
 	if (applied.effects.empty())
 		return text + "no train of service " + measure.serviceId + " in the run";

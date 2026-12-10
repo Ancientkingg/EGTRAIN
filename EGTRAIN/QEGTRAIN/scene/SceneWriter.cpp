@@ -556,6 +556,18 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 		}
 		value["measures"] = std::move(measures);
 	}
+	// As for measures, a scenario without timetable switches keeps the shape that older releases read.
+	if (!scenario.timetableSwitches.empty()) {
+		json switches = json::array();
+		for (const SceneTimetableSwitch& timetableSwitch : scenario.timetableSwitches)
+			switches.push_back({
+				{"id", timetableSwitch.id},
+				{"timetable", timetableSwitch.timetable},
+				{"start_seconds", timetableSwitch.startSeconds},
+				{"end_seconds", timetableSwitch.endSeconds},
+			});
+		value["timetable_switches"] = std::move(switches);
+	}
 	return value;
 }
 

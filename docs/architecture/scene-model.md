@@ -31,7 +31,7 @@ every build.
 | `signalling.json` | signals, routes, signalling areas, dependencies, single-track restrictions, and station boundaries | required |
 | `rolling_stock.json` | train units, physical data, traction curves, and compositions | required |
 | `services.json` | services, explicit route/composition links, stops, planned times, dwell, repetition, and rolling stock connections | required |
-| `scenarios.json` | default scenario, named scenarios, incidents, entrance delays, and dispatching measures | optional on load; always written by `SceneWriter` |
+| `scenarios.json` | default scenario, named scenarios, incidents, entrance delays, dispatching measures and timetable switches | optional on load; always written by `SceneWriter` |
 | `passengers.json` | passenger journeys and legs | optional |
 | `views.json` | optional track levels, double switch drawing and station display geometry; consumed only by preview/runtime layout | optional |
 
@@ -93,7 +93,10 @@ incidents. Incidents, entrance delays and dispatching measures belong to a
 A measure (`SceneMeasure`) is not an incident: it is an answer to a disruption,
 such as the cancellation of a service from a time, completely or from a station
 on, and it has its own `measures` list next to `incidents`. The writer leaves
-the list out of a scenario that has none. `sourceFiles`, the scene files present at
+the list out of a scenario that has none. A timetable switch
+(`SceneTimetableSwitch`) makes the scenario run a timetable variant for a window
+of the run; the scenario keeps them in `timetableSwitches`, which the writer
+leaves out when empty. `sourceFiles`, the scene files present at
 load or save, is derived and not saved. The Loaded Data tree is not part of the
 model: `buildLoadedDataSummary` in `scene/LoadedDataSummary.h` derives its rows
 from the model, its source files and the diagnostics of validation, and
@@ -512,7 +515,7 @@ files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
 number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
 the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
 and `transfer_connections` lists and service `standby` flag of `services.json`, the `timetables` list and
-service `timetable` key of `services.json`, and the `safety_margin_kind` of `simulation_settings`
+service `timetable` key of `services.json`, the `timetable_switches` list of a scenario, and the `safety_margin_kind` of `simulation_settings`
 are the only optional keys that did, together with the `short_turn` measure
 type, for the reason given after the table.
 
@@ -543,7 +546,7 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, or 4 for a case with timetable variants or transfer connections, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 4 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, or 4 for a case with timetable variants, timetable switches or transfer connections, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 4 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
 | Newer | `schema_version` above 4 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
@@ -720,17 +723,41 @@ split or join parts, or in an authored passenger leg. Existing short-turn
 refusals and dissolution rules for split and join parts still apply.
 
 A service of a timetable variant (`SceneService::timetable`, see
-`SceneTimetableVariant` and `sceneServiceIsVariant`) is never built: the
-operations builder skips it, its entrance delays, the transfer connections that
-name it and every rolling stock
-component (below) that it takes part in: a split or join with one part in a
-variant is dropped whole, so that each of its regular trains runs on its own and
-no handover is built that the validator did not check. A case with variants runs
-as the same case without them. Measures and breakdowns that name it find no train, as for an occurrence
-that the run selection leaves out. `RunSelection` gives it no occurrences, so
-the Run occurrences tab of the Services dock and the run review neither list
-nor count it, and the validator leaves it out of the train limit. A later phase of [Timetable transitions](timetable-transitions.md)
-builds the services of the variant that a scenario switches to.
+`SceneTimetableVariant` and `sceneServiceIsVariant`) is built only where a
+timetable switch (`SceneTimetableSwitch`) of the selected scenario covers it.
+`sceneOccurrenceBuilt` (`scene/SceneModel.h`) decides for each occurrence: a
+regular occurrence is always built, and a variant occurrence when the first
+planned departure (`sceneServiceFirstDeparture`) lies in [S, E) of a switch to
+its variant. `sceneBuiltOccurrences` lists them for a service. The operations
+builder, `RunSelection` (the Run occurrences tab and the run review) and the
+occurrence preview of the Services dock all use it, so a run of a scenario
+without switches builds, lists and counts what it did before variants existed.
+For an occurrence that is not built the builder skips its entrance delays, the
+transfer connections that name it and every rolling stock component (below)
+that it takes part in: a split or join with one part not built is dropped whole,
+so that each of its other trains runs on its own and no handover is built that
+the validator did not check. Measures and breakdowns that name it find no train,
+as for an occurrence that the run selection leaves out. The validator leaves
+variant services out of the train limit; the builder checks the trains it
+builds.
+
+The builder records each switch of the scenario in `SimulationRun::timetableSwitches`
+(`RunTimetableSwitch`, `simulation/DispatchMeasures.h`) with three train lists:
+the variant trains that it builds, which end their run at their last stop
+(`Train::runEndStop`); the suspended trains, occurrences of a replaced regular
+service whose first planned departure lies in the window, which are built and
+cancelled before they enter so that they keep their result rows and the
+passengers who planned them plan again; and the old-plan trains, occurrences of
+a replaced service that leave before S. `applyTimetableSwitches` runs after
+`applyDueMeasures` in each step. It cancels each suspended train completely at
+S or in the step when it is due to enter, whichever comes first. In the first
+step at or after S it ends the run of each old-plan train that has not left the
+network and whose remaining route crosses a section that a track closure of the
+run closes in that step, at the last stop before that section where it can end
+(`endableStop`); a train without such a stop finishes. Both go through
+`applyMeasure` with `MeasureSource::TimetableSwitch` and the switch id as the
+measure id, so the measure log and the Run Results dock list them as
+"(timetable switch)". See [Timetable transitions](timetable-transitions.md).
 
 A rolling stock connection lets the train of one service continue as another at
 the last stop of the first, which is the first stop of the second.

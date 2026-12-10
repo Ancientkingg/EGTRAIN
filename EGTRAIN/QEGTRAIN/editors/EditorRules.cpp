@@ -237,6 +237,13 @@ ScenarioImport prepareScenarioImport(const SceneModel& model, SceneScenario scen
 			++prepared.renamedMeasures;
 		}
 	}
+	for (auto& timetableSwitch : scenario.timetableSwitches) {
+		const std::string uniqueSwitch = sceneUniqueTimetableSwitchId(model, timetableSwitch.id);
+		if (uniqueSwitch != timetableSwitch.id) {
+			timetableSwitch.id = uniqueSwitch;
+			++prepared.renamedTimetableSwitches;
+		}
+	}
 	SceneModel candidate = model;
 	candidate.scenarios.push_back(scenario);
 	const std::string prefix = "scenarios[" + std::to_string(candidate.scenarios.size() - 1) + "]";

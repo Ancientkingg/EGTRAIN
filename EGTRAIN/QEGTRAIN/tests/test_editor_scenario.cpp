@@ -821,6 +821,17 @@ void TestScenarioPanel::importGetsFreeIds() {
 	QCOMPARE(prepared.scenario.incidents[0].id, "i1_2");
 	QCOMPARE(prepared.scenario.incidents[1].id, "i6");
 	QVERIFY(prepared.errors.empty());
+
+	// A timetable switch id is unique across the scenarios, so a taken one is renamed too.
+	SceneModel switched = scene;
+	switched.timetables.push_back({"closure", "Closure", {}});
+	switched.scenarios[0].timetableSwitches.push_back({"switch", "closure", 0.0, 60.0});
+	imported.timetableSwitches = {{"switch", "closure", 0.0, 60.0}, {"other", "closure", 60.0, 120.0}};
+	prepared = prepareScenarioImport(switched, imported);
+	QCOMPARE(prepared.renamedTimetableSwitches, 1);
+	QCOMPARE(prepared.scenario.timetableSwitches[0].id, "switch_2");
+	QCOMPARE(prepared.scenario.timetableSwitches[1].id, "other");
+	QVERIFY(prepared.errors.empty());
 }
 
 // Only errors in the imported scenario refuse it. The scenario alt of the scene has an entrance delay at a station that

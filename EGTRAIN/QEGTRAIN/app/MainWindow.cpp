@@ -2548,7 +2548,7 @@ double MainWindow::serviceOccurrenceDuration() const {
 }
 
 int MainWindow::totalServiceOccurrences() const {
-	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), serviceOccurrenceDuration()) : 0;
+	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), selectedScenario(), serviceOccurrenceDuration()) : 0;
 }
 
 const SceneScenario* MainWindow::selectedScenario() const {

@@ -39,5 +39,7 @@ std::string sceneUniqueTimetableVariantId(const SceneModel& model, const std::st
 std::string sceneUniqueTransferConnectionId(const SceneModel& model, const std::string& baseId);
 /// A measure id that is free across all scenarios.
 std::string sceneUniqueMeasureId(const SceneModel& model, const std::string& baseId);
+/// A timetable switch id that is free across all scenarios.
+std::string sceneUniqueTimetableSwitchId(const SceneModel& model, const std::string& baseId);
 
 #endif // SCENE_IDS_H

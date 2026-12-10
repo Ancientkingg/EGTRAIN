@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants or transfer connections ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants, timetable switches or transfer connections ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -699,17 +699,20 @@ timetable. Without variants the writer leaves the key out. Each variant has:
 }
 ```
 
-No run builds a variant service yet: every run leaves the services of every
-variant out, so a case with variants gives the same results as the same case
-without them. A switch to a variant in a scenario is planned for a later
-release. Variant services have no occurrences to select or leave out before a
-run. A rolling stock connection, a measure, a breakdown, an entrance delay or a
-transfer connection may name a variant service. While no run builds it, the
-whole turnaround, split or join that it takes part in is dropped, so each regular
-train of it runs on its own, a transfer connection holds no train, and the other
+A run builds the occurrences of a variant service only when a
+[timetable switch](#timetable-switches) of its scenario covers them. A scenario
+without switches leaves the services of every variant out, so it gives the same
+results as the same case without them. Only the occurrences that the switches of
+the selected scenario build can be selected or left out before a run. A rolling
+stock connection, a measure, a breakdown, an entrance delay or a transfer
+connection may name a variant service. They apply to the occurrences that a
+switch builds. For an occurrence that the run does not build, the whole
+turnaround, split or join that it takes part in is dropped, so each other train
+of it runs on its own, a transfer connection holds no train, and the other
 records apply to no train, as for an occurrence that a run leaves out. The
-occurrences of a variant service do not count toward the train limit of a run
-(`scene.capacity.runtime`).
+validator does not count the occurrences of a variant service toward the train
+limit of a run (`scene.capacity.runtime`); the run checks the trains that it
+builds.
 
 | Code | Severity | Meaning |
 | --- | --- | --- |
@@ -792,7 +795,8 @@ Legacy export skips transfer connections with the warning
 The preferred root keys are `default_scenario_id` and `scenarios`. The default
 ID selects one named scenario. Each scenario has required `id`, `name` (which
 may be empty), and `incidents` array; it may have `description`,
-`entrance_delays` and `measures`.
+`entrance_delays`, `measures` and `timetable_switches`
+([Timetable switches](#timetable-switches)).
 
 Each incident has `id`, `type` (`signal_failure`, `train_breakdown`,
 `track_closure` or `speed_restriction`) and finite non-negative
@@ -953,6 +957,53 @@ is itself to form the train (`scene.measure.short_turn.cycle`); the measure
 log names both trains and the reason. A case with a short turn is written as
 schema 3, so releases that cannot run it refuse the case.
 
+### Timetable switches
+
+A timetable switch makes a scenario run a [timetable variant](#timetable-variants)
+for a window of the run, such as while a track closure lasts. The optional
+scenario array `timetable_switches` holds them; without switches the writer
+leaves the key out. Each switch has:
+
+- `id`: required string, unique among the switches of all scenarios.
+- `timetable`: required id of a variant of the case.
+- `start_seconds` and `end_seconds`: the window S to E, in seconds from the base
+  time.
+
+An occurrence belongs to the window when its first planned departure lies in
+it, at S or later and before E, also when the train is due to enter before S.
+For each occurrence whose first planned departure lies in a window:
+
+- an occurrence of a service of the variant runs. It ends its run at its last
+  stop, also when its route goes on.
+- an occurrence of a regular service that the variant replaces is suspended. It
+  is cancelled before it enters, at S or when it is due to enter if that is
+  earlier, and never enters.
+
+The other occurrences run as in the regular timetable. At S, a train of a
+replaced service that is on the network, or due to enter, and whose remaining
+route crosses a section closed at S by a `track_closure` of the scenario ends
+its run at its last stop before the first closed section. Its passengers alight
+there and plan again. A train that has no stop left before the closure, and
+every other train, finishes its run. The cancellations and the ends of runs are
+measures of the run: the measure log and Run Results list them under the switch
+id, marked as a timetable switch. Passengers who planned a suspended train or
+ride a train that ends early plan again.
+
+```json
+{"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600}
+```
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `timetable` names no variant of the case |
+| `scene.id.duplicate` | error | two switches have the same `id` |
+| `scene.timetable.window` | error | a time is negative or not finite, or `end_seconds` is not after `start_seconds` |
+| `scene.timetable.overlap` | error | the window of a switch starts before the window of an earlier switch of the scenario ends |
+
+Windows of one scenario may follow each other without a gap. Legacy export
+skips switches with the warning `scene.export.compatibility`: the legacy run
+keeps the regular timetable all day.
+
 The four-column legacy `Incidents.txt` exporter cannot represent an enhanced
 breakdown (occurrence, reduced speed, destination termination, an end of the
 run at a station, or an omitted end), so it skips that row with a
@@ -987,8 +1038,8 @@ case file and not the `scenarios.json` wrapper:
 }
 ```
 
-`description`, `entrance_delays` and `measures` are optional; the other fields
-shown are the scenario-only contract. Infrastructure, services, rolling stock, and
+`description`, `entrance_delays`, `measures` and `timetable_switches` are
+optional; the other fields shown are the scenario-only contract. Infrastructure, services, rolling stock, and
 results are deliberately excluded. The same scenario serializer is used for
 the entries inside `scenarios.json`, so incident and entrance-delay values do
 not diverge between the two forms. The editor checks incident types/targets
@@ -1298,6 +1349,7 @@ connection services -> services[].id (from_service, to_service)
 connection.station  -> stations[].id
 service.timetable   -> timetables[].id
 timetable.replaces  -> services[].id (regular services)
+switch.timetable    -> timetables[].id
 transfer services   -> services[].id (from_service, to_service)
 transfer.station    -> stations[].id
 scenario incident   -> signal/block or service target as appropriate
@@ -1376,6 +1428,9 @@ version 4. Release 1.3 reads `services.json` without complaint about these keys,
 so it would run the services of every variant with the regular ones and drop the
 keys when it saves. Releases that read up to version 3 refuse the case as a newer
 one instead. A case without variants keeps the version it had.
+
+A scenario with `timetable_switches` makes the case schema version 4 too, so
+that an older release refuses it instead of dropping the switches when it saves.
 
 A case with `transfer_connections` is written as schema version 4, and every
 other case as before. Releases up to 1.3.1 read versions 1 to 3 and would run

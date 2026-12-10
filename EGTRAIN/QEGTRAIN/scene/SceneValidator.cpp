@@ -650,7 +650,8 @@ void reportUnconnectedDemand(const SceneModel& scene, DiagnosticBuilder& diagnos
 			addPair(cell.originStationId, cell.destinationStationId);
 	if (pairs.empty())
 		return;
-	// The calls of each station: the service and the index of the stop. A run does not build the services of a timetable variant.
+	// The calls of each station: the service and the index of the stop. The services of a timetable variant run only in the window of
+	// a switch, so they do not count.
 	std::unordered_map<std::string_view, std::vector<std::pair<std::size_t, std::size_t>>> calls;
 	for (std::size_t service = 0; service < scene.services.size(); ++service)
 		if (!sceneServiceIsVariant(scene.services[service]))
@@ -2363,6 +2364,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	std::unordered_set<std::string> scenarioIds;
 	std::unordered_set<std::string> incidentIds;
 	std::unordered_set<std::string> measureIds;
+	std::unordered_set<std::string> timetableSwitchIds;
 	for (std::size_t scenarioIndex = 0; scenarioIndex < scene.scenarios.size(); ++scenarioIndex) {
 		const SceneScenario& scenario = scene.scenarios[scenarioIndex];
 		const std::string scenarioPath = "scenarios[" + std::to_string(scenarioIndex) + "]";
@@ -2671,6 +2673,40 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				diagnostics.error("scene.measure.time", "Measure time is not before the end of the run", "scenarios.json", "measure",
 					measure.id, path + ".time_seconds", "", "Use a time before the duration of the run");
 		}
+		// The windows of the switches of a scenario may follow each other but not overlap, so that each occurrence runs one timetable.
+		std::vector<std::size_t> windows;
+		for (std::size_t switchIndex = 0; switchIndex < scenario.timetableSwitches.size(); ++switchIndex) {
+			const SceneTimetableSwitch& timetableSwitch = scenario.timetableSwitches[switchIndex];
+			const std::string path = scenarioPath + ".timetable_switches[" + std::to_string(switchIndex) + "]";
+			if (!timetableSwitchIds.insert(timetableSwitch.id).second)
+				diagnostics.error("scene.id.duplicate", "Duplicate timetable switch ID", "scenarios.json", "timetable_switch",
+					timetableSwitch.id, path + ".id", timetableSwitch.id);
+			if (!hasId(timetableIds, timetableSwitch.timetable))
+				diagnostics.unresolved(timetableSwitch.timetable, "Timetable switch " + timetableSwitch.id, "timetable variant",
+					"Timetable switch refers to unknown timetable variant", "scenarios.json", "timetable_switch", timetableSwitch.id,
+					path + ".timetable", "Choose a timetable variant of the case");
+			if (!std::isfinite(timetableSwitch.startSeconds) || !std::isfinite(timetableSwitch.endSeconds)
+				|| timetableSwitch.startSeconds < 0.0)
+				diagnostics.error("scene.timetable.window", "Timetable switch times must be 0 or more", "scenarios.json", "timetable_switch",
+					timetableSwitch.id, path + ".start_seconds");
+			else if (timetableSwitch.endSeconds <= timetableSwitch.startSeconds)
+				diagnostics.error("scene.timetable.window", "Timetable switch must end after it starts", "scenarios.json", "timetable_switch",
+					timetableSwitch.id, path + ".end_seconds", "", "Use an end after the start");
+			else
+				windows.push_back(switchIndex);
+		}
+		std::stable_sort(windows.begin(), windows.end(), [&scenario](std::size_t first, std::size_t second) {
+			return scenario.timetableSwitches[first].startSeconds < scenario.timetableSwitches[second].startSeconds;
+		});
+		for (std::size_t index = 1; index < windows.size(); ++index) {
+			const SceneTimetableSwitch& earlier = scenario.timetableSwitches[windows[index - 1]];
+			const SceneTimetableSwitch& later = scenario.timetableSwitches[windows[index]];
+			if (later.startSeconds < earlier.endSeconds)
+				diagnostics.error("scene.timetable.overlap",
+					"Timetable switch " + later.id + " starts before timetable switch " + earlier.id + " ends", "scenarios.json",
+					"timetable_switch", later.id, scenarioPath + ".timetable_switches[" + std::to_string(windows[index]) + "].start_seconds",
+					earlier.id, "Start the switch at or after the end of the other one");
+		}
 	}
 	if (!scene.defaultScenarioId.empty() && !hasId(scenarioIds, scene.defaultScenarioId))
 		diagnostics.error("scene.ref.unresolved", "Default scenario refers to unknown scenario",
@@ -2915,7 +2951,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 					servicePath + ".stops", std::to_string(service.stops.size()),
 					"Reduce this service to " + std::to_string(RuntimeLimits::kMaxTimetableStops)
 						+ " or fewer stops");
-			// A run does not build the services of a timetable variant.
+			// The occurrences of a timetable variant that a switch builds depend on the scenario of the run, which the operations
+			// builder checks against the same limit.
 			if (sceneServiceIsVariant(service))
 				continue;
 			const int occurrences = sceneServiceOccurrenceCount(service, effectiveDurationSeconds);

@@ -157,6 +157,9 @@ struct SimulationRun {
 	/// The transfer connections of the scene, one for each pair of trains that they pair, in the order of the trains that wait
 	/// (RunTransferConnection::connecting). holdConnections holds those trains for their feeders.
 	std::vector<RunTransferConnection> transferConnections;
+	/// The timetable switches of the selected scenario, in its order, with the trains that each changes. applyTimetableSwitches
+	/// applies them.
+	std::vector<RunTimetableSwitch> timetableSwitches;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;

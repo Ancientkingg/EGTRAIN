@@ -97,6 +97,7 @@ void SimulationRun::reset() {
 	breakdownRunEnds.clear();
 	handovers.clear();
 	transferConnections.clear();
+	timetableSwitches.clear();
 	lockups.clear();
 	lockupTracker.clear();
 	vcMsgTimestep.clear();

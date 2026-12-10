@@ -450,6 +450,11 @@ void TestDispatchMeasures::appliedMeasureTextNamesTimeSourceAndEffects() {
 	none.measure = cancel("gone", "");
 	none.measure.serviceId = "x";
 	QCOMPARE(appliedMeasureText(none, 0), std::string("00:00:00 gone (scenario): no train of service x in the run"));
+	// A timetable switch names itself as the source of its cancellations.
+	AppliedMeasure switched = applied;
+	switched.measure.id = "closure";
+	switched.measure.source = MeasureSource::TimetableSwitch;
+	QCOMPARE(appliedMeasureText(switched, 8 * 3600), std::string("08:10:00 closure (timetable switch): s-1 ends at B; s-2 ends at B"));
 }
 
 void TestDispatchMeasures::stopThatCannotEndTheRunGivesTheNextStop() {

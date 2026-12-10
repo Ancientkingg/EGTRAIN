@@ -20,6 +20,9 @@ enum class MeasureSource {
 	/// A dispatching strategy of the run took it, such as a hold for a transfer connection (holdConnections).
 	Automatic,
 	DwellControl, ///< Automatic dwell control shortened or extended a dwell.
+	/// A timetable switch of the scenario (applyTimetableSwitches) cancelled a suspended occurrence or ended an old-plan train;
+	/// DispatchMeasure::id is the id of the switch.
+	TimetableSwitch,
 };
 
 /// A dispatching measure as the run applies it. The operations builder makes one of each measure of the scenario; a dispatcher, or
@@ -151,6 +154,35 @@ struct RunTransferConnection {
 	std::string station;	///< The station, by its name in the run (Node::stationName).
 	int maxWaitSeconds = 0; ///< The longest wait, in seconds from the first step at which the connecting train could leave.
 };
+
+/// A timetable switch of the scenario as the run applies it (applyTimetableSwitches). The operations builder makes one of each switch
+/// of the scenario, with its trains as indices in SimulationRun::trains in the order of the trains.
+struct RunTimetableSwitch {
+	std::string id;			   ///< The id of the switch in the scene.
+	std::string timetable;	   ///< The id of the timetable variant that the run switches to.
+	double startSeconds = 0.0; ///< The start of the window, S, in seconds from the start of the run.
+	double endSeconds = 0.0;   ///< The end of the window, E.
+	/// The suspended occurrences: the trains of the regular services that the variant replaces whose first planned departure lies in
+	/// the window. They are built so that they keep their rows in the results, and cancelled before they enter.
+	std::vector<int> suspendedTrains = {};
+	/// The old-plan trains: those of the regular services that the variant replaces whose first planned departure is before S.
+	std::vector<int> oldPlanTrains = {};
+	/// The trains of the services of the variant that the switch builds. Each ends its run at its last stop (Train::runEndStop).
+	std::vector<int> variantTrains = {};
+	/// The suspended occurrences that the run has not cancelled yet.
+	std::vector<int> pendingSuspended = {};
+	/// True once applyTimetableSwitches has applied the transition at S to the old-plan trains.
+	bool transitionApplied = false;
+};
+
+/// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t, each change through applyMeasure with
+/// MeasureSource::TimetableSwitch. A suspended occurrence is cancelled completely in the first step at or after S, or in the step in
+/// which it is due to enter when that comes first, so it does not enter. In the first step at or after S, an old-plan train that has
+/// not left the network, and whose remaining route crosses a section that a track closure of the scenario closes in that step, ends
+/// its run at the last stop before the first such section where it can end its run; without such a stop it runs on, as the other
+/// old-plan trains, which finish their service. The run calls it at the start of every step, after applyDueMeasures. A run without
+/// timetable switches does nothing here.
+void applyTimetableSwitches(SimulationRun& run, int t);
 
 /// After boarding at step t, holds each train that is due to leave a stop (it stands there, its dwell is over, its planned
 /// departure has come and the stop is not its last) for its transfer connections at that station (SimulationRun::transferConnections).

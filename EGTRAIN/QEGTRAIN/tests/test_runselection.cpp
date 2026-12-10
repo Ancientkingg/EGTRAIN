@@ -153,8 +153,8 @@ void TestRunSelection::findsSelectedScenario() {
 void TestRunSelection::leavesOutVariantServices() {
 	SceneModel scene = runScene();
 	scene.services[1].timetable = "closure";
-	QCOMPARE(sceneTotalOccurrences(scene, kPeriod), 2);
-	QCOMPARE(sceneInPeriodOccurrences(scene, kPeriod), 2);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, kPeriod), 2);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, kPeriod), 2);
 	RunSelection selection;
 	selection.setExcluded(occurrence("S1", 1), true);
 	selection.setExcluded(occurrence("S2", 1), true);
@@ -176,14 +176,14 @@ void TestRunSelection::leavesOutVariantServices() {
 void TestRunSelection::countsOccurrences() {
 	const SceneModel scene = runScene();
 	// the scene has 5 occurrences over the period and 4 of them enter inside it
-	QCOMPARE(sceneTotalOccurrences(scene, kPeriod), 5);
-	QCOMPARE(sceneInPeriodOccurrences(scene, kPeriod), 4);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, kPeriod), 5);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, kPeriod), 4);
 	// a longer period adds the second run of S3
-	QCOMPARE(sceneTotalOccurrences(scene, 3600.0), 6);
-	QCOMPARE(sceneInPeriodOccurrences(scene, 3600.0), 6);
+	QCOMPARE(sceneTotalOccurrences(scene, nullptr, 3600.0), 6);
+	QCOMPARE(sceneInPeriodOccurrences(scene, nullptr, 3600.0), 6);
 	// an empty scene has no occurrence
-	QCOMPARE(sceneTotalOccurrences(SceneModel(), kPeriod), 0);
-	QCOMPARE(sceneInPeriodOccurrences(SceneModel(), kPeriod), 0);
+	QCOMPARE(sceneTotalOccurrences(SceneModel(), nullptr, kPeriod), 0);
+	QCOMPARE(sceneInPeriodOccurrences(SceneModel(), nullptr, kPeriod), 0);
 }
 
 void TestRunSelection::excludesOccurrences() {
@@ -305,9 +305,9 @@ void TestRunSelection::keepsExclusionsOutOfOversizedScene() {
 	RunSelection selection;
 	selection.setExcluded(occurrence("S1", 1), true);
 	// a scene with more occurrences than a run can expand keeps the exclusions out of the selection
-	QCOMPARE_GT(sceneTotalOccurrences(scene, kPeriod), RuntimeLimits::kMaxExpandedTrains);
+	QCOMPARE_GT(sceneTotalOccurrences(scene, nullptr, kPeriod), RuntimeLimits::kMaxExpandedTrains);
 	QVERIFY(selection.selectedOccurrences(scene, kPeriod).empty());
-	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), sceneInPeriodOccurrences(scene, kPeriod));
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), sceneInPeriodOccurrences(scene, nullptr, kPeriod));
 }
 
 QTEST_APPLESS_MAIN(TestRunSelection)

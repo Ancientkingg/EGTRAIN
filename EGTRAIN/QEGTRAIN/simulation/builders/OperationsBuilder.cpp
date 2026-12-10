@@ -505,18 +505,18 @@ double nativeServiceHeadway(const SceneService& service, int occurrences, double
 	return headway;
 }
 
-std::vector<int> nativeOccurrencesToBuild(const SceneService& service, int occurrences, const SceneRunSelection& selectedOccurrences) {
+// The occurrences of the service that a run of scenario builds (sceneOccurrenceBuilt), in order: of a selection that is not empty,
+// the selected ones, and without one all of them, but at most one more than a run can hold, so that the capacity check sees too
+// many.
+std::vector<int> nativeOccurrencesToBuild(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service, int occurrences,
+	const SceneRunSelection& selectedOccurrences) {
+	if (selectedOccurrences.empty())
+		return sceneBuiltOccurrences(scenario, service, occurrences, Max_N_Reg + 1);
 	std::vector<int> occurrencesToBuild;
-	if (selectedOccurrences.empty()) {
-		if (occurrences <= Max_N_Reg)
-			for (int occurrence = 1; occurrence <= occurrences; ++occurrence)
-				occurrencesToBuild.push_back(occurrence);
-	} else {
-		for (const SceneServiceOccurrence& selection : selectedOccurrences)
-			if (selection.serviceId == service.id && selection.occurrence >= 1
-				&& selection.occurrence <= occurrences)
-				occurrencesToBuild.push_back(selection.occurrence);
-	}
+	for (const SceneServiceOccurrence& selection : selectedOccurrences)
+		if (selection.serviceId == service.id && selection.occurrence >= 1 && selection.occurrence <= occurrences
+			&& sceneOccurrenceBuilt(scene, scenario, service, selection.occurrence))
+			occurrencesToBuild.push_back(selection.occurrence);
 	return occurrencesToBuild;
 }
 
@@ -1319,20 +1319,14 @@ std::vector<std::string> nativeArcsBefore(const Route& route, double endMetres, 
 
 // The transfer connections of the scene for the pairs of trains that the run builds (occurrenceIndex), with the max wait of each
 // resolved, in the order of the trains that wait and, for each of them, of the connections and their occurrences. A connection
-// with a service of a timetable variant is left out, as no run builds a variant service yet.
+// with a service of a timetable variant pairs the occurrences that a timetable switch builds.
 std::vector<RunTransferConnection> nativeTransferConnections(const SceneModel& scene, const std::unordered_map<std::string, int>& repeatCounts,
-	const std::map<SceneServiceOccurrence, std::size_t>& occurrenceIndex, const NativeIndex<SceneService>& serviceById,
-	const std::unordered_map<std::string, const SceneStation*>& stationById) {
-	const auto isVariantService = [&serviceById](const std::string& id) {
-		const auto found = serviceById.find(id);
-		return found != serviceById.end() && sceneServiceIsVariant(*found->second);
-	};
+	const std::map<SceneServiceOccurrence, std::size_t>& occurrenceIndex, const std::unordered_map<std::string, const SceneStation*>& stationById) {
 	std::vector<RunTransferConnection> result;
 	for (const SceneTransferConnection& connection : scene.transferConnections) {
 		const auto station = stationById.find(connection.stationId);
 		const auto connectingCount = repeatCounts.find(connection.toServiceId);
-		if (station == stationById.end() || connectingCount == repeatCounts.end() || isVariantService(connection.fromServiceId)
-			|| isVariantService(connection.toServiceId))
+		if (station == stationById.end() || connectingCount == repeatCounts.end())
 			continue;
 		const int maxWait =
 			std::clamp(connection.hasMaxWait ? connection.maxWaitSeconds : scene.settings.connectionHoldMaxSeconds, 0, kMaxConnectionHoldMaxSeconds);
@@ -1552,23 +1546,23 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 	std::vector<NativeTrainPlan> trains;
 	std::map<SceneServiceOccurrence, std::size_t> occurrenceIndex;
-	// No run builds the services of a timetable variant yet, so the run is that of the case without them.
-	const auto isVariantService = [&serviceById](const std::string& id) {
-		const auto found = serviceById.find(id);
-		return found != serviceById.end() && sceneServiceIsVariant(*found->second);
+	// A run builds the occurrences of the regular services and those of the services of a timetable variant that a switch of the
+	// scenario covers (sceneOccurrenceBuilt); in a run without a switch, that of the case without the variant services.
+	const auto occurrenceBuilt = [&scene, scenario, &serviceById](const SceneServiceOccurrence& occurrence) {
+		const auto found = serviceById.find(occurrence.serviceId);
+		return found == serviceById.end() || sceneOccurrenceBuilt(scene, scenario, *found->second, occurrence.occurrence);
 	};
 	// The trains that a rolling stock connection forms from another one that runs start at their first stop, where the other one
-	// stands. A turnaround, split or join with a train of a variant service is left out whole, so that each of its other trains runs
-	// on its own: without one of its parts a split or join would become a handover that the validator never checked.
+	// stands. A turnaround, split or join with an occurrence that the run does not build is left out whole, so that each of its other
+	// trains runs on its own: without one of its parts a split or join would become a handover that the validator never checked.
 	std::vector<SceneRollingStockLink> rollingStockLinks = sceneRollingStockLinks(scene, durationSeconds);
 	{
 		std::vector<bool> dropped(rollingStockLinks.size(), false);
-		const auto hasVariant = [&isVariantService](const std::vector<SceneServiceOccurrence>& occurrences) {
-			return std::any_of(occurrences.begin(), occurrences.end(),
-				[&isVariantService](const SceneServiceOccurrence& occurrence) { return isVariantService(occurrence.serviceId); });
+		const auto hasUnbuilt = [&occurrenceBuilt](const std::vector<SceneServiceOccurrence>& occurrences) {
+			return !std::all_of(occurrences.begin(), occurrences.end(), occurrenceBuilt);
 		};
 		for (const SceneRollingStockComponent& component : sceneRollingStockComponents(scene, rollingStockLinks))
-			if (hasVariant(component.arriving) || hasVariant(component.leaving))
+			if (hasUnbuilt(component.arriving) || hasUnbuilt(component.leaving))
 				for (const std::size_t index : component.links)
 					dropped[index] = true;
 		std::vector<SceneRollingStockLink> kept;
@@ -1586,7 +1580,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	nativeCheckSelection(selectedOccurrences, serviceById, repeatCounts, diagnostics);
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	for (const SceneService& service : scene.services) {
-		if (service.id.empty() || sceneServiceIsVariant(service))
+		if (service.id.empty() || !sceneServiceInRun(scenario, service))
 			continue;
 		nativeCheckServiceFields(service, diagnostics);
 		const auto routeIt = routeById.find(service.route);
@@ -1599,10 +1593,8 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 
 		const int occurrences = repeatCounts[service.id];
 		const double headway = nativeServiceHeadway(service, occurrences, durationSeconds, diagnostics);
-		const std::vector<int> occurrencesToBuild = nativeOccurrencesToBuild(service, occurrences, selectedOccurrences);
-		const std::size_t selectedCount = selectedOccurrences.empty()
-			? static_cast<std::size_t>(occurrences)
-			: occurrencesToBuild.size();
+		const std::vector<int> occurrencesToBuild = nativeOccurrencesToBuild(scene, scenario, service, occurrences, selectedOccurrences);
+		const std::size_t selectedCount = occurrencesToBuild.size();
 		if (selectedCount > Max_N_Reg || trains.size() + selectedCount > Max_N_Reg) {
 			addNativeDiagnostic(diagnostics, "scene.native.capacity.trains", "The run has more than " + std::to_string(Max_N_Reg) + " trains",
 				"services.json", "service", service.id, "services[" + service.id + "].headway_seconds", {},
@@ -1708,6 +1700,38 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			"services.json", "scene", scene.name, "services", {},
 			"Lower the repeat counts or select fewer occurrences, to at most " + std::to_string(Max_N_Reg) + " trains");
 
+	// The timetable switches of the scenario with their trains: the variant trains that each builds, the suspended occurrences that
+	// it cancels before they enter, and the old-plan trains, which it may end at S.
+	std::vector<RunTimetableSwitch> stagedSwitches;
+	if (scenario != nullptr && !scenario->timetableSwitches.empty()) {
+		for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches) {
+			RunTimetableSwitch runtime;
+			runtime.id = timetableSwitch.id;
+			runtime.timetable = timetableSwitch.timetable;
+			runtime.startSeconds = timetableSwitch.startSeconds;
+			runtime.endSeconds = timetableSwitch.endSeconds;
+			stagedSwitches.push_back(std::move(runtime));
+		}
+		for (std::size_t index = 0; index < trains.size(); ++index) {
+			const auto service = serviceById.find(trains[index].serviceId);
+			if (service == serviceById.end())
+				continue;
+			const int occurrence = trains[index].occurrence;
+			const SceneTimetableSwitch* covering = sceneOccurrenceSwitch(scene, scenario, *service->second, occurrence);
+			for (std::size_t k = 0; k < stagedSwitches.size(); ++k) {
+				const SceneTimetableSwitch& timetableSwitch = scenario->timetableSwitches[k];
+				RunTimetableSwitch& runtime = stagedSwitches[k];
+				if (covering == &timetableSwitch)
+					(sceneServiceIsVariant(*service->second) ? runtime.variantTrains : runtime.suspendedTrains).push_back(static_cast<int>(index));
+				else if (covering == nullptr && sceneSwitchReplacesService(scene, timetableSwitch, *service->second)
+					&& sceneServiceFirstDeparture(*service->second, occurrence) < timetableSwitch.startSeconds)
+					runtime.oldPlanTrains.push_back(static_cast<int>(index));
+			}
+		}
+		for (RunTimetableSwitch& runtime : stagedSwitches)
+			runtime.pendingSuspended = runtime.suspendedTrains;
+	}
+
 	std::vector<SimulationIncident> stagedIncidents;
 	std::vector<DispatchMeasure> stagedMeasures;
 	std::map<SceneServiceOccurrence, double> occurrenceDelay;
@@ -1762,7 +1786,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 				continue;
 			const SceneServiceOccurrence key{delay.serviceId, delay.occurrence};
 			occurrenceDelay[key] = delay.delaySeconds;
-			if (isVariantService(delay.serviceId)
+			if (!occurrenceBuilt(key)
 				|| (!selectedOccurrences.empty() && !nativeOccurrenceSelected(selectedOccurrences, delay.serviceId, delay.occurrence)))
 				continue;
 			if (!appliedDelayStations.insert({key, delay.stationId}).second)
@@ -1891,6 +1915,15 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 				+ ". Shorten the duration, run fewer trains or close other programs.");
 		return diagnostics;
 	}
+	// A train of a timetable variant ends its run at its last stop, which may lie short of the end of its route. A handover below
+	// ends it there too.
+	for (const RunTimetableSwitch& runtime : stagedSwitches)
+		for (const int index : runtime.variantTrains) {
+			Train& train = storage[static_cast<std::size_t>(index)];
+			const int last = train.numStations - 1;
+			if (last > train.runStartStop && train.stationBlockSection[last] >= 0 && train.stationArc[last] >= 0)
+				train.runEndStop = last;
+		}
 	for (std::size_t index = 0; index < stagedHandovers.size(); ++index) {
 		const RollingStockHandover& handover = stagedHandovers[index];
 		std::string from;
@@ -1968,6 +2001,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	run.nextMeasure = 0;
 	run.appliedMeasures.clear();
 	run.handovers = stagedHandovers;
-	run.transferConnections = nativeTransferConnections(scene, repeatCounts, occurrenceIndex, serviceById, stationById);
+	run.transferConnections = nativeTransferConnections(scene, repeatCounts, occurrenceIndex, stationById);
+	run.timetableSwitches = std::move(stagedSwitches);
 	return diagnostics;
 }

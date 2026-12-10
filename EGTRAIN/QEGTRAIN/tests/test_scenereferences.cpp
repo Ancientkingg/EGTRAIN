@@ -536,6 +536,14 @@ void TestSceneReferences::renamesAndListsTimetableVariants() {
 	// A free variant id is kept, and a taken one gets a suffix.
 	QCOMPARE(sceneUniqueTimetableVariantId(scene, "new_variant"), std::string("new_variant"));
 	QCOMPARE(sceneUniqueTimetableVariantId(scene, "spare"), std::string("spare_2"));
+
+	// A timetable switch uses its variant too, and a rename of the variant reaches it.
+	scene.scenarios[1].timetableSwitches.push_back({"switch", "spare", 600.0, 1200.0});
+	QCOMPARE(consumers(scene, "timetable", "spare"), Names({"timetable switch 'switch' in scenario 'scenario-2'"}));
+	sceneRewriteTimetableReferences(scene, "spare", "spare-x");
+	QCOMPARE(scene.scenarios[1].timetableSwitches[0].timetable, std::string("spare-x"));
+	// A switch id is free across all scenarios.
+	QCOMPARE(sceneUniqueTimetableSwitchId(scene, "switch"), std::string("switch_2"));
 }
 
 void TestSceneReferences::renamesScenario() {

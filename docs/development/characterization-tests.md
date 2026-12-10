@@ -145,6 +145,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 800 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
 | `pax-cancel-from-b` | a measure cancels `Q1` from B at 500 s, while it runs from P to B; `Q1` dwells at B from 622 s and leaves the network there at 683 s. `x2` (B to C) waits for `Q1` and boards `Q2`, which stands at B, when the measure takes effect; `x3` appears at B while `Q1` dwells there and takes `Q2` at once; `x1` (P to C) is set down at B when `Q1` leaves and takes `Q2`; `x4` (P to B) rides `Q1` as planned |
 | `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, so it waits on `P.platform.1` with no train until the end of the run, and `z2` (B to C) takes `Q2` instead of `Q1` |
+| `pax-switch-suspended` | the timetable switch `switch-q1` to the variant `q1-off`, which replaces `Q1` and runs no service, from 100 s to 200 s suspends `Q1`, whose first departure at 120 s lies in the window: it is cancelled at 60 s, when it is due to enter, and never enters. `s1`, who appears at B at 30 s and plans `Q1` to C, plans again with `Q2` |
 | `pax-platform-limit` | station `P` has a small platform of capacity 2 (3 m by 2 m) with `passenger_platform_capacity_limit` on; five passengers (`h1` to `h5`, P to B) appear before `Q1` arrives, so `h1` and `h2` enter the platform while `h3` to `h5` wait at the station entrance in FIFO order and are admitted as room opens while `Q1` boards |
 | `pax-hold-connection` | `pax-live-missed` with the transfer connection `q1-q3`, in which `Q3` waits at B for `Q1` up to 300 s: `Q1` reaches B at 954 s and `t1` walks to `Platform_4` until 1045 s, so `Q3`, due to leave at 961 s, holds the connection, `t1` boards it at 1045 s and `Q3` leaves at 1046 s after a hold of 85 s. `Q3` reaches C 85 s later than in `pax-live-missed`, and `t1` misses no connection |
 | `pax-hold-late-feeder` | as `pax-hold-connection`, with `Q1` held at P until 800 s, so that it is still on its way to B when `Q3` is due to leave: `Q3` holds for it from 961 s on its predicted arrival, `Q1` reaches B at 1016 s, `t1` boards `Q3` at 1107 s and `Q3` leaves at 1108 s after a hold of 147 s |
@@ -160,6 +161,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `breakdown-stop-approach-level-0` | train `F1` alone with a breakdown from 320 s to 700 s, which finds it braking for its stop at B, 46 m before it; `F1` stands at B from 331 s as without the breakdown, and its stop starts then: the arrival at B is 331 s. The breakdown outlasts the dwell and the planned departure, 660 s, so `F1` sets off in the step of its end, 700 s, and B shows the departure 699 s, its last second at the platform |
 | `cancel-from-b-level-0`, `-4` | trains `F1` and `F2` with a measure that cancels `F1` from B at 200 s, while it runs from A to B; `F1` stops at B at 331 s, dwells 60 s and leaves the network at 392 s, which clears `3-B0`, and has no times at C. Its blocking times of `3-B0` and of `4-B0`, which it approached, end when it leaves. `F2` runs through to C; at level 4 it does not couple to `F1`, which stands at its last stop, and waits 50 m behind it at B until `F1` has left |
 | `cancel-before-entry-level-0` | the same trains with a measure that cancels `F1` completely at 30 s, before it is due to enter at 60 s; `F1` is never in the network and `F2` runs alone. The network totals leave the cancelled train out |
+| `timetable-switch-level-0` | `F1`, `F2` and `S1` with copies of `F1` 400 s (`F3`) and 330 s (`F4`) later, and the variant services `V0`, `V1` and `V2` of the variant `closure`, which replaces every regular service; copies of `F1` that leave A at 120 s, 600 s and 1120 s and end at B. The switch `switch-closure` runs `closure` from 400 s to 1000 s while the track closure `close-mid` closes `4-B0` and `5-B0`. At 400 s `F1`, at B, and `F2`, on its way, end at B, before the closure; `S1`, whose route ends at B, finishes. `F3` is cancelled at 400 s and `F4`, whose first departure at 450 s lies in the window although it is due to enter at 390 s, at 390 s; neither enters. Only `V1` is built, and it ends at B, short of the end of its route. The measure lines carry `source=timetable_switch` |
 | `vc-breakdown-hold-level-3`, `-4` | trains `F1` and `F2` with a breakdown of `F1` from 420 s to 540 s; at level 4 `F2` has coupled at 317 s and brakes with `F1`, which stands at 7251 m from 444 s; `F2` stands 50 m behind its tail and stays coupled, decouples unintentionally at 564 s while both start again and couples again at 574 s. At level 3 `F2` brakes from its braking distance and stands at the same point from 458 s |
 | `vc-breakdown-slow-level-3`, `-4` | the same trains with a breakdown of `F1` from 420 s to 600 s that caps its speed at 40 km/h; at level 4 `F2` stays coupled and runs at 40 km/h behind `F1` |
 | `vc-time-gap-level-3`, `-4` | the trains of `vc-breakdown-slow` with the `time_gap` safety margin of 3 s: `F2` runs 33 m further back at 40 km/h and 60 m further back at 72 km/h than with the fixed margin |
@@ -400,7 +402,8 @@ one fact: some key words, then `name=value` fields.
   exist and which sections are blocked.
 - `measure <id> <train>` and `vc_notice <train>`: only in a run with dispatching
   measures. A measure line gives the step at which the measure took effect and its
-  effect on the train, as the results show it; the notices are the virtual coupling
+  effect on the train, as the results show it, and `source=timetable_switch` for
+  the cancellations of a timetable switch; the notices are the virtual coupling
   messages of the run, with their step and text.
 - `vc_notice`: in the `vc-*` cases, each virtual coupling notice of the run
   (**Virtually coupled**, **Unintentional decoupling**, **Decoupled**) with its
@@ -468,7 +471,7 @@ not change the golden files. Every case checks instead that the number of
 event sequence of chosen passengers of the passenger cases, through a refusal,
 a missed train and a missed connection, a change of trains, a switch to an
 earlier plan, a breakdown, a breakdown that ends the run at a station, a
-cancelled service, a wait at the entrance of a full platform, a journey without
+cancelled service, a train that a timetable switch suspends, a wait at the entrance of a full platform, a journey without
 a route that leaves at once, a wait with no train that ends when the passenger
 gives up (`pax-noroute-wait`), one that ends when a route opens
 (`pax-noroute-opens`), a held connection and the plans by cost of

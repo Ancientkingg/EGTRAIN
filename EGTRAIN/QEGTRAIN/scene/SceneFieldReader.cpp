@@ -109,6 +109,25 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional timetable_switches section of root, which is at path; an item that is not an object is reported and left out.
+void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root, const std::string& path,
+	std::vector<SceneTimetableSwitch>& output) {
+	if (!reader.arraySection(root, "timetable_switches", path, false))
+		return;
+	for (std::size_t index = 0; index < root["timetable_switches"].size(); ++index) {
+		const json& item = root["timetable_switches"][index];
+		const std::string itemPath = joinPath(path, "timetable_switches[" + std::to_string(index) + "]");
+		if (!reader.objectItem(item, itemPath, "Timetable switch must be an object"))
+			continue;
+		SceneTimetableSwitch timetableSwitch;
+		reader.stringField(item, "id", itemPath, timetableSwitch.id);
+		reader.stringField(item, "timetable", itemPath, timetableSwitch.timetable, true, kUnchosen);
+		reader.numberField(item, "start_seconds", itemPath, timetableSwitch.startSeconds);
+		reader.numberField(item, "end_seconds", itemPath, timetableSwitch.endSeconds);
+		output.push_back(std::move(timetableSwitch));
+	}
+}
+
 // Reads the optional occurrences list of a rolling stock or transfer connection.
 void decodeOccurrences(const SceneFieldReader& reader, const json& value, const std::string& path, std::vector<int>& occurrences) {
 	if (!reader.arraySection(value, "occurrences", path, false))
@@ -429,7 +448,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 	SceneScenario scenario;
 	const auto allowed = [](const std::string& name) {
 		return name == "id" || name == "name" || name == "description" || name == "incidents" || name == "entrance_delays"
-			|| name == "measures";
+			|| name == "measures" || name == "timetable_switches";
 	};
 	for (const auto& field : root.items()) {
 		if (!allowed(field.key()))
@@ -457,6 +476,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 		}
 	}
 	decodeMeasureArray(reader, root, "", scenario.measures);
+	decodeTimetableSwitchArray(reader, root, "", scenario.timetableSwitches);
 	return scenario;
 }
 
@@ -1165,6 +1185,7 @@ void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneMode
 				}
 			}
 			decodeMeasureArray(reader, value, path, scenario.measures);
+			decodeTimetableSwitchArray(reader, value, path, scenario.timetableSwitches);
 			scene.scenarios.push_back(scenario);
 		}
 	}

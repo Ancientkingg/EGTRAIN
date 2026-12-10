@@ -156,6 +156,9 @@ private slots:
 	void pairsTransferConnections();
 	/// A transfer connection with a service of a timetable variant pairs no trains.
 	void leavesOutTransferConnectionsOfVariants();
+	/// A timetable switch builds the variant occurrences whose first planned departure lies in its window and lists the trains that
+	/// it suspends, builds and may end.
+	void buildsTimetableSwitchOccurrences();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
 	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
@@ -891,6 +894,50 @@ void TestOperationsBuilder::leavesOutTransferConnectionsOfVariants() {
 	QVERIFY(!connections.empty());
 	for (const RunTransferConnection& connection : connections)
 		QCOMPARE(connection.id, std::string("same"));
+}
+
+// service.native leaves station.0 at 110 s and then every 30 s, and service.closure, in the variant closure that replaces it, at
+// the same times. The switch of scenario.base from 140 s to 170 s holds the first departure of occurrence 2 only: the run builds
+// service.closure-2, and service.native-2 too, to be cancelled before it enters. service.native-1, which leaves before the
+// switch, is an old-plan train. Scenario.selected has no switch and builds no variant train.
+void TestOperationsBuilder::buildsTimetableSwitchOccurrences() {
+	SceneModel scene = completeScene();
+	SceneService closure = scene.services[0];
+	closure.id = "service.closure";
+	closure.timetable = "closure";
+	scene.services.push_back(closure);
+	scene.timetables.push_back({"closure", "Closure", {"service.native"}});
+	scene.scenarios[0].timetableSwitches.push_back({"switch", "closure", 140.0, 170.0});
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const SimulationRun& run = defaultRun();
+	const auto index = [&run](const std::string& name) {
+		for (std::size_t train = 0; train < run.trains.size(); ++train)
+			if (run.trains[train].trainDescription == name)
+				return static_cast<int>(train);
+		return -1;
+	};
+	QVERIFY(index("service.native-2") >= 0);
+	QVERIFY(index("service.closure-2") >= 0);
+	QCOMPARE(index("service.closure-1"), -1);
+	QCOMPARE(index("service.closure-3"), -1);
+	QCOMPARE(run.timetableSwitches.size(), std::size_t(1));
+	const RunTimetableSwitch& runtime = run.timetableSwitches[0];
+	QCOMPARE(runtime.id, std::string("switch"));
+	QCOMPARE(runtime.startSeconds, 140.0);
+	QCOMPARE(runtime.endSeconds, 170.0);
+	QCOMPARE(runtime.suspendedTrains, std::vector<int>({index("service.native-2")}));
+	QCOMPARE(runtime.pendingSuspended, runtime.suspendedTrains);
+	QCOMPARE(runtime.variantTrains, std::vector<int>({index("service.closure-2")}));
+	QCOMPARE(runtime.oldPlanTrains, std::vector<int>({index("service.native-1")}));
+	// The variant train ends its run at its last stop.
+	const Train& variant = run.trains[static_cast<std::size_t>(index("service.closure-2"))];
+	QCOMPARE(variant.runEndStop, variant.numStations - 1);
+	QCOMPARE(run.trains[static_cast<std::size_t>(index("service.native-1"))].runEndStop, -1);
+
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(defaultRun().timetableSwitches.empty());
+	QCOMPARE(index("service.closure-2"), -1);
 }
 
 void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {
