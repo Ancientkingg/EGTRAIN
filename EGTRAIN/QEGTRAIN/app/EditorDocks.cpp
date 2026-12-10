@@ -609,8 +609,10 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 
 void EditorDocks::infrastructurePanelShown(InfrastructurePanel* panel, bool shown) {
 	if (shown && panel != m_markingInfrastructurePanel) {
-		// The mark of the panel before is hidden while the panel marks its own row, so that the view stays.
+		// The mark of the panel before, on the canvas and in the line under its table, is hidden while the panel marks its
+		// own row, so that the view stays.
 		m_host.infrastructurePanelShown(false);
+		m_markingInfrastructurePanel->setMarkShown(false);
 		m_markingInfrastructurePanel = panel;
 		m_host.infrastructureMarkingPanelChanged();
 	}
@@ -623,8 +625,14 @@ InfrastructurePanel* EditorDocks::currentSignallingPanel() const {
 }
 
 QDockWidget* EditorDocks::frontInfrastructurePanel(InfrastructurePanel* panel) {
-	if (panel == m_infrastructurePanel)
-		return m_infrastructureDock;
-	m_signallingTabs->setCurrentIndex(panel == m_routesPanel ? 1 : 0);
-	return m_signallingDock;
+	QDockWidget* dock = m_infrastructureDock;
+	if (panel != m_infrastructurePanel) {
+		m_signallingTabs->setCurrentIndex(panel == m_routesPanel ? 1 : 0);
+		dock = m_signallingDock;
+	}
+	// A dock that is in view sends no signal when it is shown again, so its panel takes the mark here. A dock out of view
+	// gives it to the panel when it comes into view.
+	if (dock->isVisible())
+		infrastructurePanelShown(panel, true);
+	return dock;
 }

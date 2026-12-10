@@ -15,6 +15,7 @@
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
+#include "editors/NetworkSignallingPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/PassengerPanel.h"
@@ -30,6 +31,7 @@
 #include "editors/TrafficManagementPanel.h"
 #include "editors/TransferConnectionPanel.h"
 #include "editors/ValidationPanel.h"
+#include "editors/VirtualCouplingPanel.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PlatformItem.h"
 #include "graphics/items/SignalItem.h"
@@ -802,11 +804,16 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		}
 	}
 
+	// A check of the rows of Case Validation that fails.
+	const auto rowFailure = [&ok, &failures](const char* message) {
+		ok = false;
+		failures << QStringLiteral("validation rows: ") + QLatin1String(message);
+	};
 	// Activating a Case Validation row that names an arc selects that arc in Infrastructure; a row without an item does nothing.
 	{
 		const std::string arcId = w.m_document->model().arcs.empty() ? std::string() : w.m_document->model().arcs.back().id;
 		if (arcId.empty()) {
-			failures << "validation rows: the scene has no arc";
+			rowFailure("the scene has no arc");
 		} else {
 			const double savedSpeed = w.m_document->model().arcs.back().speedLimitMs;
 			w.m_document->mutableModel().arcs.back().speedLimitMs = 0.0;
@@ -818,14 +825,14 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					arcRow = row;
 			infrastructurePanel(w)->facetCombo()->setCurrentIndex(infrastructurePanel(w)->facetCombo()->findData("tracks"));
 			if (arcRow < 0) {
-				failures << "validation rows: no row names the arc with a speed limit of 0";
+				rowFailure("no row names the arc with a speed limit of 0");
 			} else {
 				validationTable->setCurrentCell(arcRow, 0);
 				emit validationTable->cellActivated(arcRow, 0);
 				QApplication::processEvents();
 				if (infrastructurePanel(w)->facetCombo()->currentData().toString() != QStringLiteral("arcs")
 					|| infrastructurePanel(w)->selectionId().toStdString() != arcId)
-					failures << "validation rows: activating the row of an arc did not select it in Infrastructure";
+					rowFailure("activating the row of an arc did not select it in Infrastructure");
 			}
 			w.m_document->mutableModel().arcs.back().speedLimitMs = savedSpeed;
 			w.m_validation->refresh();
@@ -837,7 +844,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 	{
 		SceneModel& model = w.m_document->mutableModel();
 		if (model.signallingAreas.empty() || model.routes.empty()) {
-			failures << "validation rows: the scene has no signalling area or no route";
+			rowFailure("the scene has no signalling area or no route");
 		} else {
 			const std::string areaId = model.signallingAreas.front().id;
 			const std::string routeId = model.routes.front().id;
@@ -867,12 +874,30 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			tabs->setCurrentIndex(1);
 			if (!activate(QStringLiteral("signalling_area"), areaId) || signallingDock(w)->isHidden() || tabs->currentIndex() != 0
 				|| signallingAreasPanel(w)->selectionId().toStdString() != areaId)
-				failures << "validation rows: activating the row of a signalling area did not select it on the tab Signalling System";
+				rowFailure("activating the row of a signalling area did not select it on the tab Signalling System");
 			if (!activate(QStringLiteral("route"), routeId) || tabs->currentIndex() != 1
 				|| routesPanel(w)->selectionId().toStdString() != routeId)
-				failures << "validation rows: activating the row of a route did not select it on the tab Routes";
+				rowFailure("activating the row of a route did not select it on the tab Routes");
 			if (infrastructurePanel(w)->facetCombo()->findData(QStringLiteral("routes")) >= 0)
-				failures << "validation rows: Infrastructure offers the routes";
+				rowFailure("Infrastructure offers the routes");
+			// With Signalling floating on Routes and Infrastructure marking its row, the row of a route moves the mark to the
+			// route, and the line under the table of Infrastructure no longer names its row.
+			signallingDock(w)->setFloating(true);
+			infrastructureDock(w)->hide();
+			infrastructureDock(w)->show();
+			infrastructureDock(w)->raise();
+			QApplication::processEvents();
+			const QLabel* infrastructureMark = infrastructurePanel(w)->findChild<QLabel*>("infrastructureMarkLabel");
+			const bool infrastructureMarks = signallingDock(w)->isVisible() && tabs->currentIndex() == 1
+				&& w.m_editorDocks.markingInfrastructurePanel() == infrastructurePanel(w)
+				&& infrastructurePanel(w)->selectEntity(QStringLiteral("node"), QString::fromStdString(model.nodes.front().id))
+				&& !infrastructureMark->isHidden();
+			if (!infrastructureMarks)
+				rowFailure("Infrastructure did not mark a node beside the floating Signalling dock");
+			else if (!activate(QStringLiteral("route"), routeId) || w.m_editorDocks.markingInfrastructurePanel() != routesPanel(w)
+				|| !infrastructureMark->isHidden())
+				rowFailure("the row of a route did not move the mark from Infrastructure to the route");
+			signallingDock(w)->setFloating(false);
 			w.m_document->mutableModel().signallingAreas.front().level = savedLevel;
 			w.m_document->mutableModel().routes.front().blocks = savedBlocks;
 			w.m_validation->refresh();
@@ -6300,9 +6325,13 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			"Undo or Redo worked while a run used the scene");
 		expect(!serviceDock(w)->widget()->isEnabled() && !timetableGenerationDock(w)->widget()->isEnabled()
 				&& !trafficManagementDock(w)->widget()->isEnabled() && !passengerDock(w)->widget()->isEnabled()
-				&& !infrastructureDock(w)->widget()->isEnabled() && !signallingDock(w)->widget()->isEnabled()
-				&& !incidentDock(w)->widget()->isEnabled(),
+				&& !infrastructureDock(w)->widget()->isEnabled() && !incidentDock(w)->widget()->isEnabled(),
 			"an editor that cannot edit during a run stayed enabled");
+		// In Signalling only the infrastructure is off: the settings of virtual coupling stay open, as the case settings do.
+		expect(!networkSignallingPanel(w)->systemCombo()->isEnabled() && !signallingAreasPanel(w)->table()->isEnabled()
+				&& !routesPanel(w)->table()->isEnabled() && virtualCouplingPanel(w)->couplingDistanceEdit()->isEnabled()
+				&& virtualCouplingPanel(w)->couplingServiceList()->isEnabled(),
+			"a run did not disable only the infrastructure of the Signalling dock");
 		// The title bar keeps its Close and Float buttons: only the contents are disabled.
 		expect(serviceDock(w)->isEnabled() && timetableGenerationDock(w)->isEnabled() && trafficManagementDock(w)->isEnabled()
 				&& passengerDock(w)->isEnabled() && infrastructureDock(w)->isEnabled() && signallingDock(w)->isEnabled()

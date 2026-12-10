@@ -2010,7 +2010,7 @@ void MainWindow::updateSceneActions() {
 		ui->actionSimulationStart->setEnabled(sceneRunnable);
 	}
 	// The editors of what a run uses. Case Settings, Rolling Stock Units and Compositions stay open during a run, and
-	// refreshInfrastructurePanel() does the same for Infrastructure and Signalling.
+	// refreshInfrastructurePanel() does the same for Infrastructure and for the infrastructure of Signalling.
 	for (QDockWidget* dock : {m_editorDocks.serviceDock(), m_editorDocks.timetableGenerationDock(),
 			 m_editorDocks.trafficManagementDock(), m_editorDocks.passengerDock(), m_editorDocks.incidentDock()}) {
 		if (dock)
@@ -2390,8 +2390,11 @@ void MainWindow::commitCaseSettings() {
 }
 
 void MainWindow::refreshInfrastructurePanel(bool resetSelection) {
-	for (QDockWidget* dock : {m_editorDocks.infrastructureDock(), m_editorDocks.signallingDock()})
-		dock->widget()->setEnabled(m_document->isLoaded() && !m_runController->running());
+	// The settings of virtual coupling in the Signalling dock stay open during a run, as the case settings do.
+	const bool editable = m_document->isLoaded() && !m_runController->running();
+	for (QWidget* infrastructure : std::initializer_list<QWidget*>{m_editorDocks.infrastructureDock()->widget(),
+			 m_editorDocks.networkSignallingPanel(), m_editorDocks.signallingAreasPanel(), m_editorDocks.routesPanel()})
+		infrastructure->setEnabled(editable);
 	for (InfrastructurePanel* panel : m_editorDocks.infrastructurePanels())
 		panel->refresh(resetSelection);
 	m_editorDocks.networkSignallingPanel()->refresh();

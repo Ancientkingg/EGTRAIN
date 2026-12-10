@@ -73,7 +73,8 @@ public:
 		virtual void commitScenarioAndPassengerEditsAndValidate() = 0;
 		/// The base time of the case changed: the clock of a run starts this many seconds after midnight.
 		virtual void setStartOffset(long long seconds) = 0;
-		/// Enables the Infrastructure and Signalling docks as far as the scene and the run allow, and shows their panels again.
+		/// Enables the Infrastructure dock and the infrastructure of the Signalling dock as far as the scene and the run allow,
+		/// and shows their panels again.
 		virtual void refreshInfrastructurePanel(bool resetSelection) = 0;
 		/// The selection of the marking panel changed, which the track preview marks.
 		virtual void infrastructureSelectionChanged() = 0;
@@ -154,7 +155,8 @@ public:
 	/// The infrastructure panel whose selected row the track preview marks: the one that came into view last, at first the
 	/// one of the Infrastructure dock.
 	InfrastructurePanel* markingInfrastructurePanel() const { return m_markingInfrastructurePanel; }
-	/// Brings the tab of an infrastructure panel to the front of its dock and returns the dock, which the caller shows.
+	/// Brings the tab of an infrastructure panel to the front of its dock and returns the dock, which the caller shows. The
+	/// panel marks its row on the canvas once it is in view.
 	QDockWidget* frontInfrastructurePanel(InfrastructurePanel* panel);
 	/// The Services panel: the fields of a service, with its stops below them.
 	ServicePanel* servicePanel() const { return m_servicePanel; }
