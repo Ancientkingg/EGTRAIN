@@ -1640,9 +1640,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				routeBlockTokens.insert(b);
 			}
 		}
+		// The services of a timetable variant are not exported, so a breakdown of one matches no service, also when a regular
+		// service has its operating code.
 		std::unordered_map<std::string, std::string> serviceOperatingCodes;
 		for (const auto& svc : scene.services) {
-			serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
+			if (!sceneServiceIsVariant(svc))
+				serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
 		}
 
 		std::ofstream inf(writeDir / "Incidents.txt");

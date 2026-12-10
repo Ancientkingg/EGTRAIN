@@ -1620,6 +1620,23 @@ void TestSceneExporter::leavesOutTimetableVariants() {
 	};
 	QVERIFY2(warned("replacement", "services of a timetable variant have no legacy form"), "the variant service is named");
 	QVERIFY2(warned("closure", "the legacy files have one timetable"), "the variant is named");
+
+	// A breakdown of the variant service matches no exported service, so it is not given to the regular service with its code.
+	services["services"][1]["operating_code"] = "svc";
+	std::ofstream(scene / "services.json") << services.dump();
+	std::ofstream(scene / "scenarios.json")
+		<< R"({"default_scenario_id":"baseline","scenarios":[{"id":"baseline","name":"Baseline","incidents":[{"id":"stop-w","type":"train_breakdown","target":"replacement","start_seconds":25,"end_seconds":35}]}]})";
+	const auto withBreakdown = exportLegacyScene(sceneDir.dir, outDir.dir);
+	QVERIFY(withBreakdown.success());
+	QVERIFY2(std::any_of(withBreakdown.diagnostics.begin(), withBreakdown.diagnostics.end(),
+				 [](const SceneDiagnostic& diagnostic) {
+					 return diagnostic.code == "scene.export.adjusted" && diagnostic.file == "stop-w"
+						 && diagnostic.message.find("Service id replacement matches no service") != std::string::npos;
+				 }),
+		"the breakdown is reported");
+	const std::string incidents = readText(fs::path(outDir.dir) / "Incidents.txt");
+	QVERIFY2(incidents.find("train_breakdown\treplacement\t25\t35") != std::string::npos, incidents.c_str());
+	QVERIFY2(incidents.find("train_breakdown\tsvc\t") == std::string::npos, incidents.c_str());
 }
 
 QTEST_APPLESS_MAIN(TestSceneExporter)
