@@ -559,13 +559,31 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 	// As for measures, a scenario without timetable switches keeps the shape that older releases read.
 	if (!scenario.timetableSwitches.empty()) {
 		json switches = json::array();
-		for (const SceneTimetableSwitch& timetableSwitch : scenario.timetableSwitches)
-			switches.push_back({
+		for (const SceneTimetableSwitch& timetableSwitch : scenario.timetableSwitches) {
+			json switchValue = {
 				{"id", timetableSwitch.id},
 				{"timetable", timetableSwitch.timetable},
 				{"start_seconds", timetableSwitch.startSeconds},
 				{"end_seconds", timetableSwitch.endSeconds},
-			});
+			};
+			if (timetableSwitch.announceSeconds && *timetableSwitch.announceSeconds != timetableSwitch.startSeconds)
+				switchValue["announce_seconds"] = *timetableSwitch.announceSeconds;
+			if (!timetableSwitch.transitions.empty()) {
+				json transitions = json::array();
+				for (const SceneTimetableTransition& transition : timetableSwitch.transitions) {
+					json transitionValue = {
+						{"service", transition.serviceId},
+						{"occurrence", transition.occurrence},
+						{"end_at_station", transition.endAtStation},
+					};
+					if (!transition.continueAsServiceId.empty())
+						transitionValue["continue_as"] = {{"service", transition.continueAsServiceId}, {"occurrence", transition.continueAsOccurrence}};
+					transitions.push_back(std::move(transitionValue));
+				}
+				switchValue["transitions"] = std::move(transitions);
+			}
+			switches.push_back(std::move(switchValue));
+		}
 		value["timetable_switches"] = std::move(switches);
 	}
 	return value;

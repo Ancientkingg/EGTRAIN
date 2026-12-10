@@ -339,6 +339,9 @@ struct CaseSpec {
 	bool delayLines = false;
 	/// Adds the timetable variant, the services, the track closure and the timetable switch of addTimetableSwitch.
 	bool timetableSwitch = false;
+	/// Adds the services and the transition rules of addTimetableTransition: "end", "handover", "handover-off" or "handover-plain" (the
+	/// run that "handover-off" is compared with); empty for none.
+	std::string timetableTransition = "";
 	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
 	std::string turnaround = "";
 	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
@@ -581,6 +584,9 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"cancel-from-b", {"Q1", "Q2"}, 0},
 		{"cancel-complete", {"Q1", "Q2"}, 0},
 		{"switch-suspended", {"Q1", "Q2"}, 0},
+		{"switch-announce", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-start", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-default", {"Q1", "Q2", "QV"}, 0},
 		{"platform-limit", {"Q1"}, 0},
 		{"hold-connection", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
@@ -670,6 +676,24 @@ std::vector<CaseSpec> buildCaseTable() {
 		CaseSpec timetableSwitch{"timetable-switch-level-0", "baseline", {"F1", "F2", "S1", "F3", "F4", "V0", "V1", "V2"}, 0, ""};
 		timetableSwitch.timetableSwitch = true;
 		cases.push_back(timetableSwitch);
+	}
+	// The switch of timetable-switch with the transition rule by which F5, which has left A before the switch, ends its run at P, before
+	// B, where the default transition would end it in front of the closure (addTimetableTransition).
+	{
+		CaseSpec transitionEnd{"timetable-transition-end-level-0", "baseline", {"F5"}, 0, ""};
+		transitionEnd.timetableSwitch = true;
+		transitionEnd.timetableTransition = "end";
+		cases.push_back(transitionEnd);
+	}
+	// At the start of the switch switch-short, F1 stands at B, where its transition rule ends its run and lets it continue as the variant
+	// train VB after the turnaround of the case, later than VB is planned to leave. Later the variant train VA continues as the regular
+	// train TB through a rolling stock connection (addTimetableTransition). Without the switch, VA and VB do not run and the connection
+	// is dropped, so the run equals that of F1 and TB alone.
+	for (const char* const variant : {"handover", "handover-off"}) {
+		CaseSpec handover{std::string("timetable-") + variant + "-level-0", "baseline", {"F1", "TB", "VA", "VB"}, 0, ""};
+		handover.timetableTransition = variant;
+		handover.delayLines = true;
+		cases.push_back(handover);
 	}
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
 	// and is held, F1 breaks down and runs at no more than 40 km/h, or a signal failure stops both trains in front of 5-B0. Level 3
@@ -2425,6 +2449,69 @@ void addTimetableSwitch(SceneModel& scene) {
 	scene.scenarios[0].timetableSwitches.push_back({"switch-closure", "closure", 400.0, 1000.0});
 }
 
+/// The transition rules of a timetable switch, on the line, with variant that of CaseSpec::timetableTransition:
+/// - "end" (after addTimetableSwitch): F5, a copy of F1 200 s later that also calls at P (addStationP), leaves A at 320 s, before the
+///   switch switch-closure, and its transition rule ends its run at P instead of at B.
+/// - "handover": the timetable variant "short", which replaces F1 and TB, and the switch switch-short to it from 400 s to 1300 s. TB is
+///   a regular service from B, where it is planned to leave at 1800 s, to A on routeBA, which runs from 10 km over B to A. Of the
+///   variant, VB runs from B, where it is planned to leave at 700 s, to A on routeBA, and VA from A, which it leaves at 1100 s, to B on
+///   routeAB. The transition rule of F1, which stands at B from about 331 s, ends its run there at 400 s and lets it continue as VB,
+///   which may leave after the default turnaround of 420 s, at about 751 s. The rolling stock connection back-b lets the train of VA
+///   continue as TB at B. The run lasts 2400 s.
+/// - "handover-off": "handover" without the switch, so that VA and VB do not run and back-b is dropped.
+/// - "handover-plain": TB alone, the run that "handover-off" is compared with.
+void addTimetableTransition(SceneModel& scene, const std::string& variant) {
+	const auto stop = [](const std::string& station, double arrival, double departure, double dwell) {
+		SceneStop call;
+		call.stationId = station;
+		call.platformId = station + ".platform.1";
+		call.hasPlannedArrival = arrival >= 0.0;
+		call.plannedArrivalSeconds = std::max(arrival, 0.0);
+		call.hasPlannedDeparture = departure >= 0.0;
+		call.plannedDepartureSeconds = std::max(departure, 0.0);
+		call.dwellSeconds = dwell;
+		return call;
+	};
+	const auto service = [&scene](const std::string& id, const std::string& route, const std::string& timetable, std::vector<SceneStop> stops) {
+		SceneService added;
+		added.id = added.operatingCode = id;
+		added.composition = "SLT_Sprinter";
+		added.route = route;
+		added.timetable = timetable;
+		added.stops = std::move(stops);
+		scene.services.push_back(std::move(added));
+		return &scene.services.back();
+	};
+	if (variant == "end") {
+		addStationP(scene);
+		SceneService* f5 = service("F5", "route0", "", {stop("A", -1.0, 320.0, 0.0), stop("P", 480.0, 510.0, 30.0), stop("B", 800.0, 860.0, 60.0), stop("C", 1300.0, -1.0, 0.0)});
+		f5->hasEntryTime = true;
+		f5->entryTimeSeconds = 260.0;
+		SceneTimetableSwitch& timetableSwitch = scene.scenarios[0].timetableSwitches.back();
+		timetableSwitch.transitions.push_back({"F5", 1, "P", "", 1});
+		return;
+	}
+	scene.settings.durationSeconds = 2400.0;
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	service("TB", back.id, "", {stop("B", -1.0, 1800.0, 30.0), stop("A", 2100.0, -1.0, 0.0)});
+	if (variant == "handover-plain")
+		return;
+	scene.timetables.push_back({"short", "Short", {"F1", "TB"}});
+	service("VB", back.id, "short", {stop("B", -1.0, 700.0, 30.0), stop("A", 1000.0, -1.0, 0.0)});
+	SceneService* va = service("VA", "routeAB", "short", {stop("A", -1.0, 1100.0, 0.0), stop("B", 1380.0, -1.0, 30.0)});
+	va->hasEntryTime = true;
+	va->entryTimeSeconds = 1040.0;
+	scene.rollingStockConnections.push_back({"back-b", "VA", "TB", "B"});
+	if (variant == "handover") {
+		SceneTimetableSwitch timetableSwitch{"switch-short", "short", 400.0, 1300.0};
+		timetableSwitch.transitions.push_back({"F1", 1, "B", "VB", 1});
+		scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
+	}
+}
+
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
 	// The hold sets run the trains and the passenger of live-missed with transfer connection q1-q3.
@@ -2486,9 +2573,15 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "switch-suspended" || set == "breakdown-end-at-b"
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "switch-suspended"
+		|| set.rfind("switch-announce", 0) == 0 || set == "breakdown-end-at-b"
 		|| set == "noroute-opens" || set == "live-transfer-penalty" || set == "live-crowded")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
+	// The switch-announce sets add QV, the train of the timetable variant q1-early in place of Q1, 20 s earlier than Q1 throughout.
+	if (set.rfind("switch-announce", 0) == 0) {
+		scene.services.push_back(service("QV", 40, 800, 1230, true, platformB1, 740, false));
+		scene.services.back().timetable = "q1-early";
+	}
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
 	if (set == "live-late")
@@ -2628,9 +2721,11 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// for Q1 to C and plans Q2 when Q1 has left the network.
 		scene.passengers.push_back({"z1", {journey("z1.1", 150, 760, "P", "B", {})}});
 		scene.passengers.push_back({"z2", {journey("z2.1", 200, 1400, "B", "C", {})}});
-	} else if (set == "switch-suspended") {
+	} else if (set == "switch-suspended" || set.rfind("switch-announce", 0) == 0) {
 		// The timetable switch switch-q1 suspends Q1, whose first departure lies in its window, and cancels it at 60 s, when it is
 		// due to enter (see the switch of the case). s1 appears at B at 30 s, plans Q1 to C, and plans Q2 when Q1 is cancelled.
+		// The switch-announce sets run the variant train QV in place of Q1 and announce the switch at 40 s, at its start (100 s), or
+		// without announce_seconds: s1 sees QV only from the announcement.
 		scene.passengers.push_back({"s1", {journey("s1.1", 30, 1400, "B", "C", {})}});
 	} else if (set == "signal-failure-change") {
 		// As t1 of live-transfer, but without Q2: c1 rides Q1 from P to B and changes there to Q3 on Platform_4. A signal failure
@@ -3020,6 +3115,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addShortTurn(loaded.scene, spec.shortTurn);
 	if (spec.timetableSwitch)
 		addTimetableSwitch(loaded.scene);
+	if (!spec.timetableTransition.empty())
+		addTimetableTransition(loaded.scene, spec.timetableTransition);
 	if (!spec.standbyShortTurn.empty())
 		addStandbyShortTurn(loaded.scene, spec.standbyShortTurn);
 	if (!spec.splitJoin.empty())
@@ -3389,6 +3486,18 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	if (spec.passengers == "switch-suspended") {
 		loaded.scene.timetables.push_back({"q1-off", "Without Q1", {"Q1"}});
 		loaded.scene.scenarios[0].timetableSwitches.push_back({"switch-q1", "q1-off", 100.0, 200.0});
+	}
+	// The timetable variant q1-early replaces Q1 by QV (addPassengerSet), which leaves A at 100 s, at the start of the window of
+	// switch-q1 from 100 s to 200 s. "switch-announce" announces the switch at 40 s, before Q1 is
+	// due to enter, "switch-announce-start" at its start and "switch-announce-default" leaves announce_seconds out.
+	if (spec.passengers.rfind("switch-announce", 0) == 0) {
+		loaded.scene.timetables.push_back({"q1-early", "Q1 earlier", {"Q1"}});
+		SceneTimetableSwitch timetableSwitch{"switch-q1", "q1-early", 100.0, 200.0};
+		if (spec.passengers == "switch-announce")
+			timetableSwitch.announceSeconds = 40.0;
+		else if (spec.passengers == "switch-announce-start")
+			timetableSwitch.announceSeconds = 100.0;
+		loaded.scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
 	}
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
@@ -4141,6 +4250,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			continue;
 		outcome.hasIncidents = !scenario.incidents.empty();
 		outcome.hasEntranceDelays = !scenario.entranceDelays.empty();
+	}
+	// Without the switch, the variant services and the connection from VA leave the run of F1 and TB as it is without them.
+	if (checkInvariants && spec.timetableTransition == "handover-off") {
+		CaseSpec plainSpec = spec;
+		plainSpec.timetableTransition = "handover-plain";
+		plainSpec.services = {"F1", "TB"};
+		const RunOutcome plain = runCase(sceneDir, plainSpec, true);
+		if (!plain.error.empty() || !plain.invariantFailures.empty())
+			outcome.error = "the run without the variant failed: " + plain.error + "\n";
+		else if (outcome.observation.size() != plain.observation.size())
+			outcome.error = "the variant without a switch changed the number of lines\n";
+		else
+			for (std::size_t line = 0; line < plain.observation.size(); ++line)
+				if (renderLine(plain.observation[line]) != renderLine(outcome.observation[line])) {
+					outcome.error = "the variant without a switch changed: " + renderLine(outcome.observation[line]) + "\n";
+					break;
+				}
 	}
 	// A short turn that is refused leaves the run as it is without the measure, except for the line of the measure itself.
 	if (checkInvariants && spec.standbyShortTurn == "unused") {
@@ -5013,6 +5139,48 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:01:00 waiting - B Q2-1 -",
 				"07:04:52 boarded - B Q2-1 -",
 				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The switch is announced at 40 s, before Q1 is due to enter: Q1 is cancelled then, and the passenger plans again with QV, the
+		// train of the variant, which the router shows from the announcement.
+		{"pax-switch-announce", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:00:40 missed train_cancelled B Q1-1 -",
+				"07:00:40 replanned train_cancelled B - QV-1:B>C 07:13:20-07:20:30",
+				"07:00:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
+			}},
+		// Announced at its start, 100 s, the switch cancels Q1 when it is due to enter at 60 s. QV is not known yet, so the passenger
+		// plans again with Q2 as in pax-switch-suspended, and switches to QV, which reaches C earlier, at the announcement. Without
+		// announce_seconds the events are the same.
+		{"pax-switch-announce-start", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
+			}},
+		{"pax-switch-announce-default", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
 			}},
 		// A breakdown ends the run of the train at its next station before the destination of the passenger: set down there when the
 		// train arrives, planned again.

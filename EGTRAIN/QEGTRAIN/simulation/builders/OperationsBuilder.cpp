@@ -1720,6 +1720,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			runtime.timetable = timetableSwitch.timetable;
 			runtime.startSeconds = timetableSwitch.startSeconds;
 			runtime.endSeconds = timetableSwitch.endSeconds;
+			runtime.announceSeconds = timetableSwitch.announceSeconds.value_or(timetableSwitch.startSeconds);
 			stagedSwitches.push_back(std::move(runtime));
 		}
 		for (std::size_t index = 0; index < trains.size(); ++index) {
@@ -1740,6 +1741,30 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 		}
 		for (RunTimetableSwitch& runtime : stagedSwitches)
 			runtime.pendingSuspended = runtime.suspendedTrains;
+		// The transition rules of the old-plan trains that the run builds. A rule whose variant train it does not build only ends the
+		// run of its train.
+		for (std::size_t k = 0; k < stagedSwitches.size(); ++k)
+			for (const SceneTimetableTransition& transition : scenario->timetableSwitches[k].transitions) {
+				const auto train = occurrenceIndex.find({transition.serviceId, transition.occurrence});
+				const std::vector<int>& oldPlan = stagedSwitches[k].oldPlanTrains;
+				if (train == occurrenceIndex.end()
+					|| std::find(oldPlan.begin(), oldPlan.end(), static_cast<int>(train->second)) == oldPlan.end())
+					continue;
+				RunTimetableTransition runtime;
+				runtime.train = static_cast<int>(train->second);
+				if (transition.endAtStation != kEndAtNextStation) {
+					const SceneStation* station = nativeStationForId(stationById, transition.endAtStation);
+					if (station == nullptr)
+						continue;
+					runtime.station = sceneStationLabel(*station);
+				}
+				const auto continued = occurrenceIndex.find({transition.continueAsServiceId, transition.continueAsOccurrence});
+				const std::vector<int>& variants = stagedSwitches[k].variantTrains;
+				if (!transition.continueAsServiceId.empty() && continued != occurrenceIndex.end()
+					&& std::find(variants.begin(), variants.end(), static_cast<int>(continued->second)) != variants.end())
+					runtime.continueAs = static_cast<int>(continued->second);
+				stagedSwitches[k].transitions.push_back(std::move(runtime));
+			}
 	}
 
 	std::vector<SimulationIncident> stagedIncidents;
@@ -1973,6 +1998,26 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 					+ returnTrain.trainDescription + ": " + shortTurnRefusalText(refusal),
 				"scenarios.json", "measure", measure.id, "measures[" + measure.id + "].station", measure.fromStation);
 	}
+	// So does the short turn of a transition rule into a variant train, which enters no earlier than S, so that it is still outside
+	// the network when the rule takes effect.
+	for (RunTimetableSwitch& runtime : stagedSwitches)
+		for (const RunTimetableTransition& transition : runtime.transitions) {
+			if (transition.continueAs < 0)
+				continue;
+			const Train& train = storage[static_cast<std::size_t>(transition.train)];
+			Train& variant = storage[static_cast<std::size_t>(transition.continueAs)];
+			variant.departure_time = std::max(variant.departure_time, runtime.startSeconds);
+			const std::string refusal =
+				shortTurnLayoutRefusal(run.infra.routes, stagedPlatforms, train, shortTurnStop(train, transition.station), variant);
+			// The variant train stands at the station before it leaves, which needs its route to start before its first stop.
+			if (!refusal.empty())
+				addNativeDiagnostic(diagnostics, refusal,
+					"Train " + train.trainDescription + " cannot turn at " + transition.station + " to continue as train "
+						+ variant.trainDescription + ": " + shortTurnRefusalText(refusal),
+					"scenarios.json", "timetable_switch", runtime.id, "timetable_switches[" + runtime.id + "].transitions",
+					transition.station,
+					refusal == "scene.measure.short_turn.turn" ? "Start the route of the service before its first stop" : std::string());
+		}
 	if (hasErrors(diagnostics))
 		return diagnostics;
 	initial_variables = stagedParameters;

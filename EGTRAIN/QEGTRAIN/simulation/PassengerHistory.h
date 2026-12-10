@@ -45,7 +45,10 @@ enum class PassengerEventReason : std::uint8_t {
 	TrainCancelled, ///< A measure cancelled the train, or ended its run before the stop where the passenger was to board or leave it.
 	NoLongerCalls,	///< The train no longer calls at the platform where the passenger waits.
 	DirectTrain,	///< A train that stands at the platform goes to the destination directly, no later than the plan (with route choice weights: at no more cost).
-	NoRoute			///< No train can take the passenger to the destination.
+	NoRoute,		///< No train can take the passenger to the destination.
+	/// A timetable switch was announced, and a plan with the trains of its variant reaches the destination earlier (with route
+	/// choice weights: costs less).
+	TimetableSwitch
 };
 
 /// Why a passenger waits on a platform, by the reason of the latest plan of its journey. Each waiting passenger is in one group.

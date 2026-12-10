@@ -434,6 +434,18 @@ std::vector<int> PassengerFlow::waitingAt(int platform) const {
 	return positions;
 }
 
+std::vector<int> PassengerFlow::waitingForTrainsAt(const string& stationId) const {
+	std::vector<int> positions;
+	for (std::size_t i = 0; i < queues_.size(); ++i)
+		if (platformIds_[i].first == stationId) {
+			const std::vector<int> waiting = waitingAt(static_cast<int>(i));
+			positions.insert(positions.end(), waiting.begin(), waiting.end());
+		}
+	std::sort(positions.begin(), positions.end());
+	positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
+	return positions;
+}
+
 std::vector<int> PassengerFlow::onBoard(const string& train) const {
 	std::vector<int> positions;
 	const int trainId = findId(train);

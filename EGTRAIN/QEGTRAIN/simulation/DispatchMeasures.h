@@ -155,6 +155,16 @@ struct RunTransferConnection {
 	int maxWaitSeconds = 0; ///< The longest wait, in seconds from the first step at which the connecting train could leave.
 };
 
+/// A transition rule of a timetable switch as the run applies it (SceneTimetableTransition), with its trains as indices in
+/// SimulationRun::trains.
+struct RunTimetableTransition {
+	int train = -1; ///< The old-plan train whose run the rule ends.
+	/// The station (Node::stationName) where the train ends its run; empty for its next stop, the one where it stands included.
+	std::string station = {};
+	/// The variant train that the train continues as at the station through a short turn, or -1 when it only ends its run there.
+	int continueAs = -1;
+};
+
 /// A timetable switch of the scenario as the run applies it (applyTimetableSwitches). The operations builder makes one of each switch
 /// of the scenario, with its trains as indices in SimulationRun::trains in the order of the trains.
 struct RunTimetableSwitch {
@@ -169,6 +179,11 @@ struct RunTimetableSwitch {
 	std::vector<int> oldPlanTrains = {};
 	/// The trains of the services of the variant that the switch builds. Each ends its run at its last stop (Train::runEndStop).
 	std::vector<int> variantTrains = {};
+	/// The announcement A, at or before S (SceneTimetableSwitch::announceSeconds): from it passengers see the variant trains
+	/// (PassengerJourneys), and the run cancels the suspended occurrences that have not entered.
+	double announceSeconds = 0.0;
+	/// The transition rules of the switch, each for an old-plan train, in the order of the scene.
+	std::vector<RunTimetableTransition> transitions = {};
 	/// The suspended occurrences that the run has not cancelled yet.
 	std::vector<int> pendingSuspended = {};
 	/// True once applyTimetableSwitches has applied the transition at S to the old-plan trains.
@@ -177,13 +192,16 @@ struct RunTimetableSwitch {
 
 /// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t. Each change ends the run of a train as a
 /// cancellation does and is recorded in SimulationRun::appliedMeasures with MeasureSource::TimetableSwitch. A suspended occurrence is
-/// cancelled completely in the first step at or after S, or in the step in which it is due to enter when that comes first, so it does
-/// not enter. Once, in the first step at or after S, an old-plan train that has not left the network, and whose remaining route
-/// crosses a section that a track closure of the scenario closes in that step, ends its run at the last stop before the first such
-/// section where it can end its run. A run that ends at the end of the route also counts a closed section into which another route
-/// leads on from the last section of the route in the same direction, since the closure stops the train there. Without such a stop
-/// the train runs on, as the other old-plan trains, which finish their service. The run calls it at the start of every step, after
-/// applyDueMeasures. A run without timetable switches does nothing here.
+/// cancelled completely in the first step at or after the announcement A (RunTimetableSwitch::announceSeconds), or in the step in
+/// which it is due to enter when that comes first, so it does not enter. Once, in the first step at or after S, the transition rules (RunTimetableSwitch::transitions) apply first: each ends
+/// the run of its train as a cancellation from its station does (endTrainRun), and one with a variant train ends it there through a
+/// short turn (applyMeasure), so that the train continues as the variant train after the turnaround of the case. A short turn that
+/// is refused leaves the cancellation from the station. Then an old-plan train without a rule that has not left the network, and whose
+/// remaining route crosses a section that a track closure of the scenario closes in that step, ends its run at the last stop before
+/// the first such section where it can end its run. A run that ends at the end of the route also counts a closed section into which
+/// another route leads on from the last section of the route in the same direction, since the closure stops the train there.
+/// Without such a stop the train runs on, as the other old-plan trains, which finish their service. The run calls it at the start of
+/// every step, after applyDueMeasures. A run without timetable switches does nothing here.
 void applyTimetableSwitches(SimulationRun& run, int t);
 
 /// After boarding at step t, holds each train that is due to leave a stop (it stands there, its dwell is over, its planned

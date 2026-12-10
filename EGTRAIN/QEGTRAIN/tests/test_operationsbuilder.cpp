@@ -167,6 +167,9 @@ private slots:
 	void buildsDormantStandbyAtFirstStop();
 	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
 	void standbyReturnLayoutIsChecked();
+	/// A transition rule that continues as a variant train lets that train enter no earlier than the start of the switch, and its
+	/// short turn is checked at run start, with the fix of a route that starts at the station.
+	void checksTransitionHandovers();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -1060,6 +1063,43 @@ void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
 	returning.stops.back().stationId = "C";
 	returning.stops.back().platformId = "C.platform.1";
 	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.turn"));
+}
+
+// The variant short replaces F1, which leaves A at 120 s, and runs VB, R1 from B on, which leaves B at 660 s. The switch from 400 s
+// to 1300 s ends F1 at B and continues it as VB, which enters at 60 s like R1 and therefore at 400 s instead; entering at 500 s it
+// keeps its time. On a route that starts at B, VB cannot stand at B, and the run refuses the rule.
+void TestOperationsBuilder::checksTransitionHandovers() {
+	SceneModel scene = std::move(loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/line").scene);
+	SceneService variant = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	variant.id = variant.operatingCode = "VB";
+	variant.timetable = "short";
+	variant.stops.erase(variant.stops.begin());
+	scene.services.push_back(variant);
+	scene.timetables.push_back({"short", "Short", {"F1"}});
+	SceneTimetableSwitch timetableSwitch{"switch-short", "short", 400.0, 1300.0};
+	timetableSwitch.transitions.push_back({"F1", 1, "B", "VB", 1});
+	scene.scenarios[0].timetableSwitches = {timetableSwitch};
+	const SceneRunSelection selection = {{"F1", 1}, {"VB", 1}};
+	const std::string scenario = scene.scenarios[0].id;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	QCOMPARE_EQ(defaultRun().trainNamed("VB-1")->departure_time, 400.0);
+	const RunTimetableSwitch& runtime = defaultRun().timetableSwitches.front();
+	QCOMPARE(runtime.transitions.size(), std::size_t(1));
+	QCOMPARE(defaultRun().trains[static_cast<std::size_t>(runtime.transitions.front().continueAs)].trainDescription, std::string("VB-1"));
+	SceneService& added = scene.services.back();
+	added.entryTimeSeconds = 500.0;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	QCOMPARE_EQ(defaultRun().trainNamed("VB-1")->departure_time, 500.0);
+	scene.routes.push_back({"routeBA", {"3-B0", "2-B0", "1-B0", "0-B0"}, false, {}, false});
+	added.route = "routeBA";
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	const std::vector<SceneDiagnostic> diagnostics = buildOperationsFromScene(defaultRun(), scene, scenario, selection);
+	const auto refusal = std::find_if(diagnostics.begin(), diagnostics.end(),
+		[](const SceneDiagnostic& diagnostic) { return diagnostic.code == "scene.measure.short_turn.turn"; });
+	QVERIFY(refusal != diagnostics.end());
+	QCOMPARE(refusal->path, std::string("timetable_switches[switch-short].transitions"));
+	QCOMPARE(refusal->suggestedFix, std::string("Start the route of the service before its first stop"));
 }
 
 void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {

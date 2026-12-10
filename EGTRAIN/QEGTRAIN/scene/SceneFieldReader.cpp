@@ -109,6 +109,32 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional transitions section of the timetable switch value, which is at path; an item that is not an object is reported
+// and left out.
+void decodeTimetableTransitions(const SceneFieldReader& reader, const json& value, const std::string& path,
+	std::vector<SceneTimetableTransition>& output) {
+	if (!reader.arraySection(value, "transitions", path, false))
+		return;
+	for (std::size_t index = 0; index < value["transitions"].size(); ++index) {
+		const json& item = value["transitions"][index];
+		const std::string itemPath = joinPath(path, "transitions[" + std::to_string(index) + "]");
+		if (!reader.objectItem(item, itemPath, "Transition must be an object"))
+			continue;
+		SceneTimetableTransition transition;
+		reader.stringField(item, "service", itemPath, transition.serviceId, true, kUnchosen);
+		reader.integerField(item, "occurrence", itemPath, transition.occurrence);
+		reader.stringField(item, "end_at_station", itemPath, transition.endAtStation, true, kUnchosen);
+		if (item.contains("continue_as")) {
+			const std::string continuePath = joinPath(itemPath, "continue_as");
+			if (reader.objectItem(item["continue_as"], continuePath, "continue_as must be an object")) {
+				reader.stringField(item["continue_as"], "service", continuePath, transition.continueAsServiceId, true, kUnchosen);
+				reader.integerField(item["continue_as"], "occurrence", continuePath, transition.continueAsOccurrence);
+			}
+		}
+		output.push_back(std::move(transition));
+	}
+}
+
 // Reads the optional timetable_switches section of root, which is at path; an item that is not an object is reported and left out.
 void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root, const std::string& path,
 	std::vector<SceneTimetableSwitch>& output) {
@@ -124,6 +150,10 @@ void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root
 		reader.stringField(item, "timetable", itemPath, timetableSwitch.timetable, true, kUnchosen);
 		reader.numberField(item, "start_seconds", itemPath, timetableSwitch.startSeconds);
 		reader.numberField(item, "end_seconds", itemPath, timetableSwitch.endSeconds);
+		double announce = 0.0;
+		if (reader.numberField(item, "announce_seconds", itemPath, announce, false))
+			timetableSwitch.announceSeconds = announce;
+		decodeTimetableTransitions(reader, item, itemPath, timetableSwitch.transitions);
 		output.push_back(std::move(timetableSwitch));
 	}
 }

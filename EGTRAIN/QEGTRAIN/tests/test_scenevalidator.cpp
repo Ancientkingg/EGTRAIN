@@ -21,6 +21,7 @@
 #include <cmath>
 #include <cstdio>
 #include <filesystem>
+#include <functional>
 #include <initializer_list>
 #include <iterator>
 #include <limits>
@@ -770,8 +771,12 @@ private slots:
 	void standbyServicesValidate();
 	/// Services name a listed variant, variants replace regular services, and no passenger leg rides a variant service.
 	void timetableVariantsValidate();
-	/// A timetable switch names a variant of the case, ends after it starts and does not overlap another switch of its scenario.
+	/// A timetable switch names a variant of the case, ends after it starts, is announced no later than it starts and does not overlap
+	/// another switch of its scenario.
 	void timetableSwitchesValidate();
+	/// A transition rule names a train of a replaced service that leaves before the switch, once, a later stop of it or next, and
+	/// optionally a train of the variant that starts at that station in the window, which no other rule continues as.
+	void timetableTransitionsValidate();
 	/// Provides split/join error mutations with their diagnostic paths.
 	void splitJoinErrors_data();
 	/// Rejects invalid parts, shapes, compositions and branching cycles.
@@ -4532,6 +4537,77 @@ void TestSceneValidator::timetableSwitchesValidate() {
 	SceneModel ids = scenarios;
 	ids.scenarios[1].timetableSwitches[0].id = "morning";
 	QVERIFY(hasCodeAndPath(validateScene(ids), "scene.id.duplicate", "scenarios[1].timetable_switches[0].id"));
+
+	// An announcement may come before the start or at it, not after it, and not before the run.
+	SceneModel announced = scene;
+	announced.scenarios[0].timetableSwitches[1].announceSeconds = 300.0;
+	announced.scenarios[0].timetableSwitches[0].announceSeconds = 0.0;
+	QVERIFY(!hasErrors(validateRunnableScene(announced)));
+	for (const double seconds : {601.0, -1.0, std::numeric_limits<double>::infinity()}) {
+		announced.scenarios[0].timetableSwitches[1].announceSeconds = seconds;
+		QVERIFY(hasCodeAndPath(validateScene(announced), "scene.timetable.announce", "scenarios[0].timetable_switches[1].announce_seconds"));
+	}
+}
+
+void TestSceneValidator::timetableTransitionsValidate() {
+	// service-1 leaves station-1 at 100 s, before the switch, and service-2 of the variant leaves station-2 at 800 s, in it.
+	SceneModel scene = connectedScene();
+	scene.rollingStockConnections.clear();
+	scene.services[1].timetable = "closure";
+	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
+	SceneTimetableSwitch timetableSwitch{"morning", "closure", 150.0, 1200.0};
+	timetableSwitch.transitions = {{"service-1", 1, "station-2", "service-2", 1}};
+	scene.scenarios[0].timetableSwitches = {timetableSwitch};
+	QVERIFY2(!hasErrors(validateRunnableScene(scene)), "a train continues as a variant train that starts where it ends");
+	const std::string path = "scenarios[0].timetable_switches[0].transitions[0]";
+	const auto rejects = [&scene](const std::function<void(SceneModel&, SceneTimetableTransition&)>& change, const char* code,
+							 const std::string& where) {
+		SceneModel changed = scene;
+		change(changed, changed.scenarios[0].timetableSwitches[0].transitions[0]);
+		return hasCodeAndPath(validateScene(changed), code, where);
+	};
+	const char* const transition = "scene.timetable.transition";
+	QVERIFY(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.serviceId = "service-9"; }, "scene.ref.unresolved", path + ".service"));
+	QVERIFY2(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.serviceId = "service-2"; }, transition, path + ".service"),
+		"a variant service is not replaced");
+	QVERIFY(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.occurrence = 2; }, transition, path + ".occurrence"));
+	QVERIFY2(rejects([](SceneModel& model, SceneTimetableTransition&) { model.scenarios[0].timetableSwitches[0].startSeconds = 50.0; },
+				 transition, path + ".occurrence"),
+		"a train that leaves after the start is suspended");
+	QVERIFY(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.endAtStation = "station-9"; }, "scene.ref.unresolved",
+		path + ".end_at_station"));
+	QVERIFY2(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.endAtStation = "station-1"; }, transition, path + ".end_at_station"),
+		"the first stop is not a later stop");
+	QVERIFY2(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.endAtStation = "next"; }, transition, path + ".end_at_station"),
+		"a train that continues needs a named station");
+	QVERIFY(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.continueAsServiceId = "service-1"; }, transition,
+		path + ".continue_as.service"));
+	QVERIFY2(rejects([](SceneModel& model, SceneTimetableTransition&) { model.services[1].stops[0].stationId = "station-1"; }, transition,
+				 path + ".continue_as.service"),
+		"the variant train starts elsewhere");
+	QVERIFY(rejects([](SceneModel&, SceneTimetableTransition& rule) { rule.continueAsOccurrence = 2; }, transition,
+		path + ".continue_as.occurrence"));
+	QVERIFY2(rejects([](SceneModel& model, SceneTimetableTransition&) { model.scenarios[0].timetableSwitches[0].endSeconds = 700.0; },
+				 transition, path + ".continue_as.occurrence"),
+		"the switch does not run a variant train that leaves after its end");
+
+	// A rule without a train to continue as may end at the next stop.
+	SceneModel ends = scene;
+	ends.scenarios[0].timetableSwitches[0].transitions[0] = {"service-1", 1, "next", "", 1};
+	QVERIFY(!hasErrors(validateRunnableScene(ends)));
+
+	// Two rules for one train, and two trains that continue as one variant train.
+	SceneModel twice = scene;
+	twice.services[0].hasRepeat = true;
+	twice.services[0].headwaySeconds = 20.0;
+	twice.services[0].hasRepeatCount = true;
+	twice.services[0].repeatCount = 2;
+	std::vector<SceneTimetableTransition>& rules = twice.scenarios[0].timetableSwitches[0].transitions;
+	rules.push_back({"service-1", 2, "station-2", "service-2", 1});
+	rules.push_back({"service-1", 2, "next", "", 1});
+	const auto twiceDiagnostics = validateScene(twice);
+	QVERIFY(hasCodeAndPath(twiceDiagnostics, transition, "scenarios[0].timetable_switches[0].transitions[1].continue_as.occurrence"));
+	QVERIFY(hasCodeAndPath(twiceDiagnostics, transition, "scenarios[0].timetable_switches[0].transitions[2]"));
 }
 
 QTEST_APPLESS_MAIN(TestSceneValidator)

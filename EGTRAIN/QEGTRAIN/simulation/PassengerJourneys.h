@@ -207,7 +207,8 @@ public:
 	/// stop and plan again from there. The passengers who wait for a train whose run a dispatching measure has just ended early plan
 	/// again when it no longer takes them where their trip goes, and those who wait for a standby train that has become dormant
 	/// again (Train::dormant), as when its short turn was dissolved, plan again as for a train cancelled before it entered. Then the passengers who wait for a train whose prediction changed look for an earlier
-	/// plan (see the rule above). The trains whose prediction changed are kept for offerEarlierPlansOnBoard in the same step. Last,
+	/// plan (see the rule above), and so do those who wait at a station where a train of a timetable switch has just been announced
+	/// (offerAnnouncedTrains). The trains whose prediction changed are kept for offerEarlierPlansOnBoard in the same step. Last,
 	/// the passengers who wait with no train plan again when a prediction changed, an incident began or ended, a dispatching
 	/// measure was applied or a standby train became dormant or was formed again, and those who have waited long enough give up.
 	void settleTrains(SimulationRun& run, PassengerFlow& flow, int t);
@@ -235,9 +236,15 @@ private:
 		bool ended = false;
 		int runEndStop = -1;  ///< Train::runEndStop when the passengers who wait for the train were last checked against it.
 		bool dormant = false; ///< Train::dormant() when the passengers who wait for the train were last checked against it.
+		/// The announcement of the timetable switch that runs the train (RunTimetableSwitch::announceSeconds), before which it has
+		/// no boardable stop; -1 for any other train and once announceTrains has opened its stops.
+		double announcement = -1.0;
 	};
 	void ensureBuilt(const SimulationRun& run);
 	void ensureStates(const SimulationRun& run, int t);
+	/// Opens to boarding the stops of each variant train whose announcement has come by step t, from the stop where it starts to its
+	/// last but one, as a short turn opens those of a standby train.
+	void announceTrains(const SimulationRun& run, int t);
 	int stationIndex(const std::string& name) const;
 	int trainIndex(const std::string& description) const;
 	bool callsAt(const SimulationRun& run, int train, const std::string& station, const std::string& platformId) const;
@@ -307,10 +314,19 @@ private:
 	/// The passengers who wait for one of these trains at a stop that it still makes look for an earlier plan
 	/// (switchToEarlierPlan), in the order of the passenger list.
 	void offerEarlierPlans(SimulationRun& run, PassengerFlow& flow, const std::vector<int>& trains, int t);
+	/// The passengers who wait for a train at a station where a train that announceTrains made known since the last call halts
+	/// look for an earlier plan (switchToEarlierPlan), in the order of the passenger list, so that they can take the trains of a
+	/// timetable switch from its announcement.
+	void offerAnnouncedTrains(SimulationRun& run, PassengerFlow& flow, int t);
+	/// The passengers at these places in the flow look for an earlier plan (switchToEarlierPlan) for the reason, once each, in
+	/// the order of the passenger list.
+	void offerEarlierPlansTo(SimulationRun& run, PassengerFlow& flow, std::vector<int> waiting, int t, PassengerEventReason reason);
 	/// Plans again for a passenger who waits and takes the new plan when it reaches the destination more than kSwitchMarginSeconds
-	/// before the plan the passenger has (see the rule above). True when it took the new plan; the caller then registers the
-	/// passenger with the flow. alightedAtPlatform as for checkWaiting.
-	bool switchToEarlierPlan(SimulationRun& run, Passenger& passenger, int t, std::optional<int> alightedAtPlatform);
+	/// before the plan the passenger has (see the rule above), recorded as switched for the reason: TrainLate, or TimetableSwitch.
+	/// True when it took the new plan; the caller then registers the passenger with the flow. alightedAtPlatform as for
+	/// checkWaiting.
+	bool switchToEarlierPlan(
+		SimulationRun& run, Passenger& passenger, int t, std::optional<int> alightedAtPlatform, PassengerEventReason reason);
 	/// For a passenger on board of the train, which stands at `stop` and is late or slowed, and who did not board at this stop:
 	/// plans again from this station and, when the new plan reaches the destination more than kSwitchMarginSeconds before
 	/// staying on board does, does not ride this train on, and its first train has room (hasRoomToBoard), lets the passenger
@@ -396,6 +412,9 @@ private:
 	/// Whether ensureStates opened a stop of a train to boarding (Router::allowBoarding) since the passengers with no train last
 	/// planned again in settleTrains.
 	bool boardingOpened_ = false;
+	/// The stations where the trains that announceTrains made known halt, until offerAnnouncedTrains offers them to the passengers
+	/// who wait there.
+	std::set<std::string> announcedStations_;
 	/// The earliest time, in seconds since midnight, at which a passenger with no train may give up; giveUpWithoutService looks
 	/// at none of them before it. The smallest int until the first look.
 	int nextGiveUp_ = std::numeric_limits<int>::min();
