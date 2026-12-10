@@ -497,7 +497,8 @@ private:
 	// EditorDocks::Host: what the editor docks ask of the window. The other functions that it names are declared above and
 	// below, marked override.
 	void infrastructureSelectionChanged() override;
-	void infrastructureDockShown(bool shown) override;
+	void infrastructureMarkingPanelChanged() override;
+	void infrastructurePanelShown(bool shown) override;
 	void incidentClosureSelectionChanged() override;
 	void incidentDockShown(bool shown) override;
 	void updateSelectedClosureOverlay();
@@ -520,7 +521,7 @@ private:
 	void commitPendingEditorValues() override;
 	void commitPendingCaseSettings();
 	void commitCaseSettings();
-	// Enables the infrastructure dock and shows the panel again.
+	// Enables the Infrastructure and Signalling docks and shows their panels again.
 	void refreshInfrastructurePanel(bool resetSelection = false) override;
 	void refreshValidationPanel() override;
 	void commitScenarioAndPassengerEditsAndValidate() override;

@@ -6,6 +6,7 @@
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
+#include "editors/NetworkSignallingPanel.h"
 #include "editors/PassengerDemandPanel.h"
 #include "editors/PassengerPanel.h"
 #include "editors/PassengerSettingsPanel.h"
@@ -23,6 +24,7 @@
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/TransferConnectionPanel.h"
+#include "editors/VirtualCouplingPanel.h"
 #include "editors/infrastructure/BlockRouteFacets.h"
 #include "editors/infrastructure/SignalFacets.h"
 #include "editors/infrastructure/StationFacets.h"
@@ -90,6 +92,24 @@ void fitFloatingDock(QDockWidget* dock, bool floating) {
 		std::clamp(outer.top(), available.top(), available.bottom() - outer.height() + 1));
 }
 
+/// The tab Signalling System of the Signalling dock. A tab widget is as high as its highest tab, so while the tab Routes is
+/// in front this tab asks for no height: the routes then keep the height that they need, with their buttons in view.
+class SignallingSystemTab : public QWidget {
+public:
+	using QWidget::QWidget;
+
+	/// The height of the tab at the given width, or none while another tab is in front.
+	int heightForWidth(int width) const override { return isHidden() ? -1 : QWidget::heightForWidth(width); }
+
+	/// The least size of the tab, with no height while another tab is in front.
+	QSize minimumSizeHint() const override {
+		QSize least = QWidget::minimumSizeHint();
+		if (isHidden())
+			least.setHeight(0);
+		return least;
+	}
+};
+
 } // namespace
 
 EditorDocks::EditorDocks(QMainWindow* window, Host& host) : m_window(window), m_host(host) {}
@@ -117,36 +137,43 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 		[this](const QString& baseTime) { m_host.setStartOffset(baseTimeToSeconds(baseTime.toStdString())); });
 	QObject::connect(m_caseSettingsPanel, &CaseSettingsPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 
-	// Infrastructure editor: one small facet selector and a table keep all
-	// canonical infrastructure fields visible without introducing a second model.
+	// An infrastructure panel takes the facets of the kinds that it offers, and the selection of the marking panel is marked
+	// on the track preview.
+	const auto setUpInfrastructurePanel = [this, prompts](InfrastructurePanel* panel) {
+		panel->setPrompts(prompts);
+		for (const auto makeFacets : {makeTopologyFacets, makeBlockRouteFacets, makeStationFacets, makeSignalFacets})
+			for (std::unique_ptr<InfrastructureFacet>& facet : makeFacets())
+				panel->setFacet(std::move(facet));
+		panel->setDocument(m_document);
+		QObject::connect(panel, &InfrastructurePanel::selectionChanged, m_window, [this, panel] {
+			if (panel == m_markingInfrastructurePanel)
+				m_host.infrastructureSelectionChanged();
+		});
+		QObject::connect(panel, &InfrastructurePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	};
+
+	// Infrastructure editor: one small facet selector and a table keep all canonical infrastructure fields visible without
+	// introducing a second model. The signalling areas and the routes have the Signalling dock.
 	m_infrastructureDock = new QDockWidget("Infrastructure", m_window);
 	m_infrastructureDock->setObjectName("infrastructureDock");
 	m_infrastructureDock->setProperty("manualSection", QStringLiteral("infrastructure-editor"));
-	m_infrastructurePanel = new InfrastructurePanel(m_infrastructureDock);
+	QStringList infrastructureKinds = InfrastructurePanel::facetKeys();
+	infrastructureKinds.removeAll(QStringLiteral("signalling_areas"));
+	infrastructureKinds.removeAll(QStringLiteral("routes"));
+	m_infrastructurePanel = new InfrastructurePanel(infrastructureKinds, m_infrastructureDock);
+	m_markingInfrastructurePanel = m_infrastructurePanel;
 	m_infrastructureDock->setWidget(m_infrastructurePanel);
 	m_window->addDockWidget(Qt::RightDockWidgetArea, m_infrastructureDock);
 	m_infrastructureDock->hide();
 	// Qt sends no visibilityChanged for a dock that is hidden before it was ever shown.
-	m_host.infrastructureDockShown(false);
+	infrastructurePanelShown(m_infrastructurePanel, false);
 	// The editor docks share one group of tabs, so each open editor has the full height of the side instead of a share of it.
 	m_window->tabifyDockWidget(m_caseSettingsDock, m_infrastructureDock);
 	m_host.registerEditorDock(m_infrastructureDock);
-	m_infrastructurePanel->setPrompts(prompts);
-	for (std::unique_ptr<InfrastructureFacet>& facet : makeTopologyFacets())
-		m_infrastructurePanel->setFacet(std::move(facet));
-	for (std::unique_ptr<InfrastructureFacet>& facet : makeBlockRouteFacets())
-		m_infrastructurePanel->setFacet(std::move(facet));
-	for (std::unique_ptr<InfrastructureFacet>& facet : makeStationFacets())
-		m_infrastructurePanel->setFacet(std::move(facet));
-	for (std::unique_ptr<InfrastructureFacet>& facet : makeSignalFacets())
-		m_infrastructurePanel->setFacet(std::move(facet));
-	m_infrastructurePanel->setDocument(m_document);
-	QObject::connect(m_infrastructurePanel, &InfrastructurePanel::selectionChanged, m_window,
-		[this]() { m_host.infrastructureSelectionChanged(); });
-	QObject::connect(m_infrastructurePanel, &InfrastructurePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	setUpInfrastructurePanel(m_infrastructurePanel);
 	// The signal also comes when the tab of the dock comes to the front of its group or goes behind another one.
 	QObject::connect(m_infrastructureDock, &QDockWidget::visibilityChanged, m_window,
-		[this](bool visible) { m_host.infrastructureDockShown(visible); });
+		[this](bool visible) { infrastructurePanelShown(m_infrastructurePanel, visible); });
 
 	m_trainUnitDock = new QDockWidget("Rolling Stock Units", m_window);
 	m_trainUnitDock->setObjectName("trainUnitDock");
@@ -233,6 +260,54 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_compositionPanel, &CompositionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	QObject::connect(m_compositionPanel, &CompositionPanel::tractionPlotRequested, m_window, plotUnitTraction);
 
+	// The signalling of the network. The tab Signalling System has the system of the whole network, the signalling areas
+	// and the settings of levels 3 and 4, and the tab Routes the routes. The areas and the routes are kinds of the
+	// infrastructure, each listed by an infrastructure panel that offers that kind only.
+	m_signallingDock = new QDockWidget("Signalling", m_window);
+	m_signallingDock->setObjectName("signallingDock");
+	m_signallingDock->setProperty("manualSection", QStringLiteral("signalling-editor"));
+	m_signallingTabs = new QTabWidget(m_signallingDock);
+	m_signallingTabs->setObjectName("signallingEditorTabs");
+	auto* systemTab = new SignallingSystemTab(m_signallingTabs);
+	systemTab->setObjectName("signallingSystemTab");
+	auto* systemLayout = new QVBoxLayout(systemTab);
+	m_networkSignallingPanel = new NetworkSignallingPanel(systemTab);
+	systemLayout->addWidget(m_networkSignallingPanel);
+	m_signallingAreasPanel = new InfrastructurePanel({QStringLiteral("signalling_areas")}, systemTab);
+	m_signallingAreasPanel->setObjectName("signallingAreasPanel");
+	systemLayout->addWidget(m_signallingAreasPanel, 1);
+	m_virtualCouplingPanel = new VirtualCouplingPanel(systemTab);
+	systemLayout->addWidget(m_virtualCouplingPanel);
+	m_signallingTabs->addTab(systemTab, "Signalling System");
+	m_routesPanel = new InfrastructurePanel({QStringLiteral("routes")}, m_signallingTabs);
+	m_routesPanel->setObjectName("routesPanel");
+	m_signallingTabs->addTab(m_routesPanel, "Routes");
+	m_signallingTabs->setMinimumSize(0, 0);
+	m_signallingDock->setWidget(m_signallingTabs);
+	m_window->addDockWidget(Qt::RightDockWidgetArea, m_signallingDock);
+	m_signallingDock->hide();
+	m_window->tabifyDockWidget(m_compositionDock, m_signallingDock);
+	m_host.registerEditorDock(m_signallingDock);
+	m_networkSignallingPanel->setPrompts(prompts);
+	m_networkSignallingPanel->setDocument(m_document);
+	setUpInfrastructurePanel(m_signallingAreasPanel);
+	setUpInfrastructurePanel(m_routesPanel);
+	m_virtualCouplingPanel->setDocument(m_document);
+	for (SceneEditorPanel* panel : std::initializer_list<SceneEditorPanel*>{m_networkSignallingPanel, m_virtualCouplingPanel})
+		QObject::connect(panel, &SceneEditorPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	// The panel of the tab in front of the dock is in view while the dock is.
+	QObject::connect(m_signallingDock, &QDockWidget::visibilityChanged, m_window, [this](bool visible) {
+		m_signallingDockShown = visible;
+		infrastructurePanelShown(currentSignallingPanel(), visible);
+	});
+	QObject::connect(m_signallingTabs, &QTabWidget::currentChanged, m_window, [this] {
+		if (!m_signallingDockShown)
+			return;
+		InfrastructurePanel* current = currentSignallingPanel();
+		infrastructurePanelShown(current, true);
+		infrastructurePanelShown(current == m_routesPanel ? m_signallingAreasPanel : m_routesPanel, false);
+	});
+
 	// service editor: dockable panel for the service-level fields, with the timetable (stops)
 	// of the selected service below them, and a tab with the rolling stock connections between
 	// the services under the least connection times of the case. Tabbed alongside Compositions.
@@ -261,7 +336,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_serviceDock->setWidget(serviceEditorTabs);
 	m_window->addDockWidget(Qt::RightDockWidgetArea, m_serviceDock);
 	m_serviceDock->hide();
-	m_window->tabifyDockWidget(m_compositionDock, m_serviceDock);
+	m_window->tabifyDockWidget(m_signallingDock, m_serviceDock);
 	m_host.registerEditorDock(m_serviceDock);
 
 	// The case values that the planning of a timetable and the control of the traffic use, each in a dock of its own.
@@ -423,8 +498,8 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_passengerDock->setWidget(passengerTabs);
 	// A dock's viewport, rather than its form, limits the main window size.
 	// Keep wide tables and enlarged-font controls reachable when space is tight.
-	for (QDockWidget* dock : {m_caseSettingsDock, m_infrastructureDock, m_trainUnitDock, m_compositionDock, m_serviceDock,
-			 m_timetableGenerationDock, m_trafficManagementDock, m_incidentDock, m_passengerDock}) {
+	for (QDockWidget* dock : {m_caseSettingsDock, m_infrastructureDock, m_trainUnitDock, m_compositionDock, m_signallingDock,
+			 m_serviceDock, m_timetableGenerationDock, m_trafficManagementDock, m_incidentDock, m_passengerDock}) {
 		auto* content = dock->widget();
 		auto* scroll = new EditorLayout::DockScrollArea(dock);
 		scroll->setObjectName("editorContentScroll");
@@ -447,7 +522,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 		QObject::connect(
 			dock, &QDockWidget::topLevelChanged, m_window, [dock](bool floating) { fitFloatingDock(dock, floating); });
 	}
-	// A run disables the widget of a dock, which is its scroll area only after the loop above, so these four docks wait for it.
+	// A run disables the widget of a dock, which is its scroll area only after the loop above, so these docks wait for it.
 	m_host.refreshInfrastructurePanel(false);
 	m_timetableGenerationDock->widget()->setEnabled(false);
 	m_trafficManagementDock->widget()->setEnabled(false);
@@ -524,10 +599,41 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_transferConnectionPanel, &TransferConnectionPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_serviceDock->widget()->setEnabled(false);
 	m_panels = {m_caseSettingsPanel, m_timetableGenerationPanel, m_trafficManagementPanel, m_trainUnitPanel, m_infrastructurePanel,
-		m_passengerSettingsPanel, m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
+		m_networkSignallingPanel, m_signallingAreasPanel, m_virtualCouplingPanel, m_routesPanel, m_passengerSettingsPanel,
+		m_passengerPanel, m_demandPanel, m_dwellModelPanel, m_routeChoicePanel, m_compositionPanel,
 		m_servicePanel, m_timetableStopsPanel, m_timetableVariantPanel, m_serviceConnectionSettingsPanel, m_serviceConnectionPanel,
 		m_transferConnectionPanel, m_scenarioPanel, m_incidentPanel, m_entranceDelayPanel, m_measurePanel, m_timetableSwitchPanel};
 	for (SceneEditorPanel* panel : m_panels)
 		QObject::connect(panel, &SceneEditorPanel::statusMessage, m_window,
 			[this](const QString& text, int timeoutMs) { m_window->statusBar()->showMessage(text, timeoutMs); });
+}
+
+void EditorDocks::infrastructurePanelShown(InfrastructurePanel* panel, bool shown) {
+	if (shown && panel != m_markingInfrastructurePanel) {
+		// The mark of the panel before, on the canvas and in the line under its table, is hidden while the panel marks its
+		// own row, so that the view stays.
+		m_host.infrastructurePanelShown(false);
+		m_markingInfrastructurePanel->setMarkShown(false);
+		m_markingInfrastructurePanel = panel;
+		m_host.infrastructureMarkingPanelChanged();
+	}
+	if (panel == m_markingInfrastructurePanel)
+		m_host.infrastructurePanelShown(shown);
+}
+
+InfrastructurePanel* EditorDocks::currentSignallingPanel() const {
+	return m_signallingTabs->currentWidget() == m_routesPanel ? m_routesPanel : m_signallingAreasPanel;
+}
+
+QDockWidget* EditorDocks::frontInfrastructurePanel(InfrastructurePanel* panel) {
+	QDockWidget* dock = m_infrastructureDock;
+	if (panel != m_infrastructurePanel) {
+		m_signallingTabs->setCurrentIndex(panel == m_routesPanel ? 1 : 0);
+		dock = m_signallingDock;
+	}
+	// A dock that is in view sends no signal when it is shown again, so its panel takes the mark here. A dock out of view
+	// gives it to the panel when it comes into view.
+	if (dock->isVisible())
+		infrastructurePanelShown(panel, true);
+	return dock;
 }

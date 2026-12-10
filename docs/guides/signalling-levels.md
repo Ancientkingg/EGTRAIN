@@ -460,7 +460,7 @@ differ in the blocking times only.
   just before the end of authority of a single-track restriction ahead of the
   train (`Train::reportedFront`). The margin is the case setting
   `end_of_authority_margin_m` (**Authority margin, levels 3 and 4 (m)** in the
-  group **Virtual coupling** of **Case Settings**), from 1 to 500 m, 50 m by
+  group **Virtual coupling** of the dock **Signalling**), from 1 to 500 m, 50 m by
   default; levels 3 and 4 share it. It is the smallest safety margin; see
   **Safety margin** below. A train looks at the authorities of other
   trains on its own section and the eight after it, where those have level 3 or
@@ -474,7 +474,7 @@ differ in the blocking times only.
   `F2` stops at 7880 m, 50 m behind the tail of `F1`, which stands at 8000 m.
 - **Safety margin.** The distance that a train keeps behind the tail of the
   train ahead in the same direction is set by **Safety margin** in the group
-  **Virtual coupling** of **Case Settings** (`safety_margin_kind`; the formulas
+  **Virtual coupling** of the dock **Signalling** (`safety_margin_kind`; the formulas
   are in [Simulation settings](scene-schema.md#simulation-settings)). With
   **Fixed**, the default, it is the authority margin at every speed. With
   **Time gap** it grows by the speed of the train times **Time gap (s)**, 1 s by
@@ -565,15 +565,15 @@ failures. It adds a following mode.
   with a coupling distance of 60 m it does
   (`characterization_virtual_coupling`).
   When the case lists services that couple (`virtual_coupling_services`,
-  **Services that couple** in the group **Virtual coupling** of **Case
-  Settings**), only a train of a listed service couples, and only to a train of
+  **Services that couple** in the group **Virtual coupling** of the dock
+  **Signalling**), only a train of a listed service couples, and only to a train of
   a listed service. Any other pair in a level 4 area is separated as at level 3:
   the authority of the train ahead is a stop target and the train never enters
   following mode. The blocking times of the section are still those of level 4.
   Without a list every train can couple. The list holds service IDs, not
-  operating codes, and covers every occurrence of a service. A change in
-  **Case Settings** applies to the next run, also when the case has not been
-  saved; a run that is already going keeps its list (`vc-services-*`).
+  operating codes, and covers every occurrence of a service. A change of the
+  list applies to the next run, also when the case has not been saved; a run
+  that is already going keeps its list (`vc-services-*`).
   `follow-level-4`: `F2` stops 50 m behind the tail of `F1`, which stands at
   8000 m.
 - **Following mode.** Coupling requires a currently reported same-direction tail
@@ -931,8 +931,8 @@ Decided, not open:
 - Historical cases without the canonical area sidecar report
   `TrackLines/AreasCaseStudy.txt` in the warning `scene.import.areas.skipped` and
   convert none of its rows. The case has no signalling area until the user adds
-  one in Infrastructure > Signalling area. Canonical exports keep their
-  assignment in the sidecar.
+  one on the tab Signalling System of the dock Signalling. Canonical exports
+  keep their assignment in the sidecar.
 
 Other limits:
 
@@ -982,8 +982,8 @@ source about a real system:
 - whether level 3 matches a real moving block, and whether level 4 matches any
   real concept called virtual coupling; the default coupling distance of 30 m,
   speed tolerance of 0.278 m/s, margin of 50 m, time gap of 1 s and delay of
-  0.5 s are values of the model, which a case can change in **Case Settings**,
-  not values taken from a source;
+  0.5 s are values of the model, which a case can change in the group
+  **Virtual coupling** of the dock **Signalling**, not values taken from a source;
 - whether level 5 matches a real system, and its double red block;
 - whether the level 0 of `Netherlands` and `Assignment_Gvc_Gdg_Ut` matches the
   Dutch signalling. The project assigned it, with no line and no year, and the

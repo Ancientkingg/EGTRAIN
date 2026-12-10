@@ -490,7 +490,9 @@ private:
 	mutable QPointer<QWidget> m_editor;
 };
 
-InfrastructurePanel::InfrastructurePanel(QWidget* parent) : SceneEditorPanel(parent) {
+InfrastructurePanel::InfrastructurePanel(QWidget* parent) : InfrastructurePanel(facetKeys(), parent) {}
+
+InfrastructurePanel::InfrastructurePanel(const QStringList& keys, QWidget* parent) : SceneEditorPanel(parent) {
 	setObjectName("infrastructurePanel");
 	QVBoxLayout* layout = new QVBoxLayout(this);
 	QHBoxLayout* facetRow = new QHBoxLayout();
@@ -498,7 +500,10 @@ InfrastructurePanel::InfrastructurePanel(QWidget* parent) : SceneEditorPanel(par
 	m_facetCombo->setObjectName("infrastructureFacetCombo");
 	m_facetCombo->setAccessibleName("Infrastructure type");
 	for (const FacetEntry& entry : kFacets)
-		m_facetCombo->addItem(QString::fromLatin1(entry.title), QString::fromLatin1(entry.key));
+		if (keys.contains(QLatin1String(entry.key)))
+			m_facetCombo->addItem(QString::fromLatin1(entry.title), QString::fromLatin1(entry.key));
+	// A panel of one kind has nothing to choose.
+	m_facetCombo->setVisible(m_facetCombo->count() > 1);
 	facetRow->addWidget(m_facetCombo, 1);
 	layout->addLayout(facetRow);
 
@@ -682,7 +687,7 @@ InfrastructurePanel::InfrastructurePanel(QWidget* parent) : SceneEditorPanel(par
 }
 
 void InfrastructurePanel::setFacet(std::unique_ptr<InfrastructureFacet> facet) {
-	if (!facet)
+	if (!facet || m_facetCombo->findData(facet->key()) < 0)
 		return;
 	const QString key = facet->key();
 	m_facets[key] = std::move(facet);
@@ -735,6 +740,11 @@ void InfrastructurePanel::refresh(bool resetSelection) {
 	m_facetCombo->setEnabled(editable);
 	m_addButton->setEnabled(editable);
 	refreshTable(resetSelection);
+}
+
+void InfrastructurePanel::documentChanged(SceneDocument::ChangeKinds kinds) {
+	if (kinds.testFlag(SceneDocument::Infrastructure) && !m_editing)
+		refreshTable();
 }
 
 void InfrastructurePanel::commitPendingEditors() {
@@ -937,7 +947,8 @@ bool InfrastructurePanel::selectEntity(const QString& kind, const QString& id) {
 }
 
 bool InfrastructurePanel::selectRow(const std::function<RowTarget(const SceneModel&)>& find) {
-	if (!canEdit() || find(model()).facet.isEmpty())
+	// A row of a kind that the panel does not offer is left to another panel.
+	if (!canEdit() || !facet(find(model()).facet))
 		return false;
 	commitPendingEditors();
 	// Taking the cells is an edit when their text changed, and the edit can rename or remove the entity.

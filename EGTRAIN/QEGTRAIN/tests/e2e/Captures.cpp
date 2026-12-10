@@ -812,13 +812,20 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		settle();
 		return saved;
 	});
-	steps.push_back([&w, addRows] {
-		bool built = addRows("signalling_areas", 1);
-		auto* system = qobject_cast<QComboBox*>(infrastructurePanel(w)->table()->cellWidget(0, 3));
-		built = built && system && chooseText(system, QStringLiteral("0 ATB fixed block")) && addRows("routes", 1);
+	// The signalling area and the route are added on their tabs of the Signalling dock.
+	steps.push_back([&w] {
+		const auto addRow = [&w](InfrastructurePanel* panel) {
+			w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(panel));
+			panel->addButton()->click();
+			settle();
+		};
+		addRow(signallingAreasPanel(w));
+		auto* system = qobject_cast<QComboBox*>(signallingAreasPanel(w)->table()->cellWidget(0, 3));
+		bool built = system && chooseText(system, QStringLiteral("0 ATB fixed block"));
+		addRow(routesPanel(w));
 		for (const QString& section : {QStringLiteral("track 0.000 to 1.000 km"), QStringLiteral("track 1.000 to 2.000 km")}) {
-			built = built && chooseText(infrastructurePanel(w)->routeSectionCatalogCombo(), section);
-			infrastructurePanel(w)->addRouteSectionButton()->click();
+			built = built && chooseText(routesPanel(w)->routeSectionCatalogCombo(), section);
+			routesPanel(w)->addRouteSectionButton()->click();
 			settle();
 		}
 		return built || failCaptures(QStringLiteral("the signalling and route of Minimal line could not be added"));

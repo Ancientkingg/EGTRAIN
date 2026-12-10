@@ -1499,8 +1499,8 @@ warning `scene.import.passengers`, and when both exist but one cannot be read,
 that is an error. A number written as `nan` or `inf` counts as malformed.
 
 A `TrackLines/AreasCaseStudy.txt` is reported in `import_report` and in a
-warning, but its rows are not converted: add the signalling areas in
-Infrastructure > Signalling area.
+warning, but its rows are not converted: add the signalling areas on the tab
+Signalling System of the dock Signalling.
 
 A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
 optional track line, which the legacy program adds to the name after `_`) gives

@@ -27,8 +27,10 @@ struct SceneSectionLabels;
 /// a table with one row for each entity of that kind, under the table a line that says what the canvas marks of the
 /// selected row (markLabel()), and under that the buttons that add and delete one. The kinds are the facets: tracks, nodes,
 /// arcs, blocks, connections, stations, platforms, signals, signalling areas, routes, block dependencies, single-track
-/// restrictions and station boundaries. What a kind lists and how it is edited is up to its InfrastructureFacet; a kind
-/// without one lists nothing. The facet also says which other controls it uses (InfrastructureFacet::capabilities): a
+/// restrictions and station boundaries. A panel offers all of them or the ones it is made with, and hides the combo when it
+/// offers one: the Infrastructure dock offers every kind but signalling areas and routes, and the Signalling dock has a
+/// panel for each of those two. What a kind lists and how it is edited is up to its InfrastructureFacet; a kind without
+/// one lists nothing. The facet also says which other controls it uses (InfrastructureFacet::capabilities): a
 /// filter on the track under the combo that lists the blocks of one track, which blocks use, a filter on the track at the
 /// start of the row of the text filter that hides the rows of other tracks, which nodes, arcs, connections and platforms
 /// use, buttons that insert and move an entity, which blocks use too, and the heading "Route sections" with the list of
@@ -43,15 +45,18 @@ class InfrastructurePanel : public SceneEditorPanel {
 	Q_OBJECT
 
 public:
-	/// Makes the widgets, without facets and empty until a loaded document is set.
+	/// Makes the widgets for every kind, without facets and empty until a loaded document is set.
 	explicit InfrastructurePanel(QWidget* parent = nullptr);
+	/// The same for the kinds with the keys `keys` only, in the order of facetKeys(). A key that is not one of facetKeys()
+	/// is left out. The combo is hidden when it offers one kind.
+	explicit InfrastructurePanel(const QStringList& keys, QWidget* parent = nullptr);
 
-	/// The panel takes the facet, which takes the place of the one with the same key. The key must be one of
-	/// facetKeys(). Null is ignored.
+	/// The panel takes the facet, which takes the place of the one with the same key. A facet of a kind that the panel
+	/// does not offer is ignored, and so is null.
 	void setFacet(std::unique_ptr<InfrastructureFacet> facet);
 	/// The facet with this key, or null. The panel keeps it.
 	InfrastructureFacet* facet(const QString& key) const;
-	/// The keys of the facets in the order of the combo, such as "tracks" and "station_boundaries".
+	/// The keys of every kind in the order in which a combo offers them, such as "tracks" and "station_boundaries".
 	static QStringList facetKeys();
 
 	/// Lists the entities of the chosen facet again, and keeps the selected row where it still exists.
@@ -80,7 +85,8 @@ public:
 	/// Selects the row of the entity that a diagnostic names (SceneDiagnostic::itemType and itemId), as selectCanvasItem()
 	/// does for an item of the preview. `kind` is a node, a track, an arc, a connection, a station, a block (its track
 	/// filter then shows the track of the block), a signal by its id, a signalling area or a route. Returns false and
-	/// changes nothing while the scene cannot be edited, and for another kind or an entity that the scene does not have.
+	/// changes nothing while the scene cannot be edited, for another kind, for a kind that the panel does not offer or
+	/// has no facet of, and for an entity that the scene does not have. selectCanvasItem() refuses such kinds too.
 	bool selectEntity(const QString& kind, const QString& id);
 	/// The row that selectCanvasItem() and selectEntity() choose: the key of its facet, its selection id and, for a block,
 	/// the track that the filter shows. The facet is empty for an entity without a row.
@@ -228,6 +234,9 @@ protected:
 	/// Does nothing: the window draws the track preview when the document is replaced, and calls refresh() when the scene
 	/// has been set up.
 	void documentReplaced() override {}
+	/// Lists the entities again after an edit of the infrastructure by another panel, such as the panel of another dock,
+	/// whose edit can rename or remove what this one lists. An edit of the panel itself lists them as edit() says.
+	void documentChanged(SceneDocument::ChangeKinds kinds) override;
 
 private:
 	// Selects the row that `find` gives for the model, after taking the cells that are being edited; find runs again after

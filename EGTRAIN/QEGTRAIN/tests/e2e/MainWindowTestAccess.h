@@ -97,6 +97,16 @@ public:
 	static CompositionPanel* compositionPanel(MainWindow& w) { return w.m_editorDocks.compositionPanel(); }
 	/// The Compositions dock.
 	static QDockWidget* compositionDock(MainWindow& w) { return w.m_editorDocks.compositionDock(); }
+	/// The system of the whole network, at the top of the tab Signalling System of the Signalling dock.
+	static NetworkSignallingPanel* networkSignallingPanel(MainWindow& w) { return w.m_editorDocks.networkSignallingPanel(); }
+	/// The signalling areas on the tab Signalling System.
+	static InfrastructurePanel* signallingAreasPanel(MainWindow& w) { return w.m_editorDocks.signallingAreasPanel(); }
+	/// The settings of levels 3 and 4 on the tab Signalling System.
+	static VirtualCouplingPanel* virtualCouplingPanel(MainWindow& w) { return w.m_editorDocks.virtualCouplingPanel(); }
+	/// The tab Routes of the Signalling dock.
+	static InfrastructurePanel* routesPanel(MainWindow& w) { return w.m_editorDocks.routesPanel(); }
+	/// The Signalling dock.
+	static QDockWidget* signallingDock(MainWindow& w) { return w.m_editorDocks.signallingDock(); }
 	/// The Services panel.
 	static ServicePanel* servicePanel(MainWindow& w) { return w.m_editorDocks.servicePanel(); }
 	/// The stops of the selected service, inside the Services panel.
