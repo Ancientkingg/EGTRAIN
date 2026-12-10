@@ -74,6 +74,8 @@ private slots:
 	void followsServiceRenames();
 	void followsHistorySteps();
 	void keepsExclusionsOutOfOversizedScene();
+	/// The services of a timetable variant have no occurrences, as no run builds them.
+	void leavesOutVariantServices();
 };
 
 void TestRunSelection::startsEmpty() {
@@ -144,6 +146,25 @@ void TestRunSelection::findsSelectedScenario() {
 	QVERIFY(selection.selectedScenario(empty) != nullptr);
 	QCOMPARE(empty.scenarios.size(), std::size_t(1));
 	QCOMPARE(empty.scenarios[0].id, "baseline");
+}
+
+// S2 in a timetable variant drops its three occurrences from every count and from the selection, and an exclusion of one of
+// them is forgotten.
+void TestRunSelection::leavesOutVariantServices() {
+	SceneModel scene = runScene();
+	scene.services[1].timetable = "closure";
+	QCOMPARE(sceneTotalOccurrences(scene, kPeriod), 2);
+	QCOMPARE(sceneInPeriodOccurrences(scene, kPeriod), 2);
+	RunSelection selection;
+	selection.setExcluded(occurrence("S1", 1), true);
+	selection.setExcluded(occurrence("S2", 1), true);
+	QCOMPARE(selection.selectedCount(scene, kPeriod), 1);
+	QCOMPARE(selection.selectedInPeriodCount(scene, kPeriod), 1);
+	QVERIFY(selection.selectedOccurrences(scene, kPeriod) == SceneRunSelection({occurrence("S3", 1)}));
+	selection.pruneExcluded(scene, kPeriod);
+	QVERIFY2(selection.excluded() == SceneRunSelection({occurrence("S1", 1)}), "pruning forgets the occurrences of a variant service");
+	selection.excludeAll(scene, kPeriod);
+	QVERIFY(selection.excluded() == SceneRunSelection({occurrence("S1", 1), occurrence("S3", 1)}));
 }
 
 void TestRunSelection::countsOccurrences() {

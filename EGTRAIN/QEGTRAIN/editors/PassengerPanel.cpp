@@ -99,14 +99,24 @@ void populateServiceCombo(QComboBox* combo, const SceneModel& sceneModel, const 
 		combo->addItem("Select a leg", QString());
 		return;
 	}
-	for (const auto& service : sceneModel.services)
-		combo->addItem(QString::fromStdString(service.id), QString::fromStdString(service.id));
+	// A leg may not ride a service of a timetable variant (scene.timetable.passenger_leg).
+	const SceneService* variantService = nullptr;
+	for (const auto& service : sceneModel.services) {
+		if (!sceneServiceIsVariant(service))
+			combo->addItem(QString::fromStdString(service.id), QString::fromStdString(service.id));
+		else if (service.id == current)
+			variantService = &service;
+	}
 	int selected = combo->findData(QString::fromStdString(current));
-	if (selected < 0) {
+	if (selected < 0 && variantService)
+		selected = addInvalidEntry(combo, current,
+			QStringLiteral("Service %1 belongs to timetable variant %2, which a passenger leg cannot ride.")
+				.arg(QString::fromStdString(current), QString::fromStdString(variantService->timetable)),
+			QStringLiteral("timetable variant"));
+	else if (selected < 0)
 		selected = addInvalidEntry(combo, current,
 			current.empty() ? QStringLiteral("No service is set.")
 							: QStringLiteral("Service %1 is not in this case.").arg(QString::fromStdString(current)));
-	}
 	combo->setCurrentIndex(selected);
 }
 
@@ -743,8 +753,10 @@ void PassengerPanel::addLeg() {
 	const SceneModel& model = m_document->model();
 	ScenePassengerLeg leg;
 	leg.id = sceneUniquePassengerLegId(model, journey->id + ".leg");
-	if (!model.services.empty()) {
-		const SceneService& service = model.services.front();
+	const auto regular = std::find_if(model.services.begin(), model.services.end(),
+		[](const SceneService& candidate) { return !sceneServiceIsVariant(candidate); });
+	if (regular != model.services.end()) {
+		const SceneService& service = *regular;
 		leg.serviceId = service.id;
 		if (!service.stops.empty()) {
 			leg.originStationId = service.stops.front().stationId;

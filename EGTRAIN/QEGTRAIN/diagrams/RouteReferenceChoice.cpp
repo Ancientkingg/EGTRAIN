@@ -26,11 +26,11 @@ QString elideMiddle(const QString& text, int maxChars) {
 }
 
 // The services of the scene that run on the route, in scene order: "service A" or "services A, B". Empty when there
-// is none.
+// is none. A run does not build the services of a timetable variant.
 QString servicesOn(const SceneModel& scene, const std::string& routeId) {
 	QStringList ids;
 	for (const SceneService& service : scene.services)
-		if (service.route == routeId)
+		if (service.route == routeId && !sceneServiceIsVariant(service))
 			ids << QString::fromStdString(service.id);
 	if (ids.isEmpty())
 		return {};

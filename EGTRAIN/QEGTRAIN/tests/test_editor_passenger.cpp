@@ -276,6 +276,8 @@ private slots:
 	void calloutsShowSelectedPassenger();
 	void journeyFieldsKeepTheirHeightInShortDock();
 	void showsInvalidValues();
+	/// A leg cannot choose a service of a timetable variant, and one that rides it is shown as invalid.
+	void legsLeaveOutVariantServices();
 	void importRejectsTakenIds();
 	void importRejectsRepeatedIds();
 	void importRejectsEmptyIds();
@@ -1264,6 +1266,26 @@ void TestPassengerPanel::showsInvalidValues() {
 	QCOMPARE(document.model().passengers[0].journeys[0].legs[0].serviceId, "S9");
 	QCOMPARE(document.revision(), quint64(1));
 	QVERIFY(!document.isDirty());
+}
+
+void TestPassengerPanel::legsLeaveOutVariantServices() {
+	SceneDocument document;
+	PassengerPanel panel;
+	panel.setDocument(&document);
+	SceneModel scene = passengerScene();
+	scene.timetables.push_back({"closure", "Closure", {}});
+	scene.services[1].timetable = "closure";
+	document.replace(scene, false);
+	// S2 is in the variant, so the leg of S1 cannot choose it.
+	QCOMPARE(comboData(panel.legServiceCombo()), std::vector<std::string>({"S1", "S3"}));
+
+	scene.services[0].timetable = "closure";
+	document.replace(scene, false);
+	// A leg that rides a variant service shows it as invalid, says why and keeps it.
+	QCOMPARE(panel.legServiceCombo()->currentText(), "S1 (timetable variant)");
+	QCOMPARE(panel.legServiceCombo()->itemData(panel.legServiceCombo()->currentIndex(), Qt::ToolTipRole).toString(),
+		"Service S1 belongs to timetable variant closure, which a passenger leg cannot ride.");
+	QCOMPARE(document.model().passengers[0].journeys[0].legs[0].serviceId, "S1");
 }
 
 // An imported passenger whose id, or the id of one of its journeys or legs, the scene already has is rejected, and the
