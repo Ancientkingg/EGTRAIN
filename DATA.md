@@ -60,6 +60,14 @@ Terms: the timetable is released under CC0 1.0 Universal, which asks for no attr
 
 Changes for EGTRAIN: only one service, with four runs. The Netherlands background services are left out. See the [student case guide](docs/guides/amsterdam-hilversum-student-case.md).
 
+## Paimpol_closure
+
+Source: the timetable, the timetable variant and the scenarios were written by the maintainers of EGTRAIN. The network, the stations, the rolling stock and the origin-destination matrix of the demand are those of the Paimpol case.
+
+Terms: the timetable, the variant and the scenarios are released under CC0 1.0 Universal, which asks for no attribution. The rest has the terms of the Paimpol case.
+
+Changes for EGTRAIN: an hourly timetable each way from 07:00 to 13:00 replaces the eight services of Paimpol, and the 188 passenger records of Paimpol are left out. The demand of Paimpol, one hour from 07:10:40, is spread over the five hours from 07:00 to 12:00. Four routes for the shuttles, each a part of a route of Paimpol, are added, and the minimum dwell at Tregonneau_Squiffiec is 30 s. The scenario Closure Pontrieaux to Lancerf closes the track between the two stations from 08:10 to 11:00 and switches to shuttles on both sides. See [Run the Paimpol closure case](docs/guides/scenarios.md#run-the-paimpol-closure-case).
+
 ## Citation
 
 Quaglietta, E., Rigos, K., Busuttil, W. (2024). *SORTEDMOBILITY: Input data case studies for EGTRAIN rail traffic simulator*, version 1. 4TU.ResearchData. [doi:10.4121/e78d0dc2-3123-4510-a2c5-7ad017a02e33.v1](https://doi.org/10.4121/e78d0dc2-3123-4510-a2c5-7ad017a02e33.v1)

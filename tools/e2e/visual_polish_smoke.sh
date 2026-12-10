@@ -6,7 +6,8 @@
 #   color              a copy of Copenhagen in which the first service has a colour
 #   dpr2               the live run of Copenhagen at a device pixel ratio of 2
 #   completion         the Assignment run to its end: the replay row and the Follow checks of the replay
-#   replay             the whole-run replay of Assignment, Paimpol, Milano_Brescia, Amsterdam_Hilversum_Student and Netherlands
+#   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and
+#                      Netherlands
 #   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other five scenes together
 #   signals            the signal heads
 #   discard            the preview legend after a discarded run
@@ -251,7 +252,7 @@ replay_whole_run() {
 }
 
 phase_replay() {
-	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Milano_Brescia Amsterdam_Hilversum_Student Netherlands
+	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Netherlands
 }
 
 phase_replay_copenhagen() {
