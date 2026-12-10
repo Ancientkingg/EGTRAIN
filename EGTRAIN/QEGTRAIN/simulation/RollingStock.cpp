@@ -485,7 +485,7 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	};
 
 	// Whether requester, which asks for zone l, has room at each stretch between two zones on its route up to the first one
-	// where it waits on no way out of the other direction (or up to the last zone that its run enters): behind the trains of its
+	// where it waits on no way out of the other direction (or up to the stretch where its run ends): behind the trains of its
 	// direction that are bound to wait there. A stretch is on a way out when a train of the other direction runs out of the next
 	// zone onto it (leavesZone). A train is bound to wait at such a stretch when its route passes the stretch, it does not
 	// hold the zone after it, and it holds l or is between the entry of l (or of the stretch, on a route without l) and the end
@@ -560,9 +560,6 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				return true;
 			const std::size_t next = static_cast<std::size_t>(zone.next);
 			const SingleTrackZone& after = singleTrackZone(run, next, r);
-			// A run that ends before the next zone, as the requests do (Train::runEndRouteMetres), does not wait for it.
-			if (sectionStart(r, after.first) >= runEnd)
-				return true;
 			auto bound = [&](const LockTrain& other, bool holdsZone) {
 				if (other.index == requester.index || (other.waiting && !holdsZone) || other.holds[next] != 0
 					|| infra.routes[other.route].reversed_direction != route.reversed_direction)
@@ -598,6 +595,10 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 				}
 			if (waiting && !(room && queue(requester)))
 				return false;
+			// A run that ends before the next zone, as the requests do (Train::runEndRouteMetres), does not wait for it, but it
+			// still needs room on the stretch where it ends.
+			if (sectionStart(r, after.first) >= runEnd)
+				return true;
 			// The stretch is on a way out when a train of the other direction runs out of the next zone onto part of it.
 			bool onWayOut = false;
 			for (int q = 0; q < routeCount && q < static_cast<int>(after.waitBefore.size()); ++q)
