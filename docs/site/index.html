@@ -165,29 +165,29 @@
 
       <section class="band" id="new" aria-labelledby="new-h">
         <div class="band-head">
-          <h2 id="new-h">Turnarounds, short turns, split and join, and safer moving block</h2>
-          <p>New in EGTRAIN 1.3.0</p>
+          <h2 id="new-h">Editors by subject, transfer connections and disruption timetables</h2>
+          <p>New in EGTRAIN 1.4.0</p>
         </div>
         <div class="pax">
           <ul class="pts">
-            <li><b>Turnarounds</b>A train continues as another service after a turnaround, and trains split or join at a station.</li>
-            <li><b>Short turns</b>End a train early and send it back, as a scenario measure or by hand during a run.</li>
-            <li><b>Moving block</b>At levels 3 and 4 trains no longer jam, and keep their distance at level borders and on gradients.</li>
-            <li><b>Dwells</b>Passenger dwells follow the published dwell model, with its coefficients in the Passengers editor.</li>
+            <li><b>Editors</b>Every Case Settings field moves to the editor it acts on, and a new Signalling editor holds the areas, levels and routes.</li>
+            <li><b>Transfer connections</b>A train waits for the feeders that the case lists, with or without a passenger model.</li>
+            <li><b>Disruption timetables</b>A scenario switches to a timetable of shuttles while a line is closed, hands trains over to it and announces it to passengers.</li>
+            <li><b>Transition analysis</b>The delay analysis splits a disruption into phases and finds when the timetable has recovered.</li>
           </ul>
           <!-- Up to three pictures: add a figure to this div; they sit side by side, and stack on phones. -->
           <div class="pax-shots">
             <figure>
-              <img src="assets/editing-a-case-connections.png" width="1200" height="750" loading="lazy" alt="The dock Services of Paimpol on its tab Connections. Under Rolling stock connections the list holds one row, turn: Guin-Paim-EXPRESS-1 continues as Paim-Guin-EXPRESS-4 at Paimpol, 420 s, with Add and Delete below it. The fields of that connection read Arriving service Guin-Paim-EXPRESS-1-1 (route route6, +10 s), Continues as Paim-Guin-EXPRESS-4-1 (route route11, +4000 s) and At station Paimpol; Own minimum time is unticked, so Minimum time (s) shows 420 dimmed; Part reads None, Occurrences is empty with the hint Every occurrence, and Occurrence offset is 0.">
-              <figcaption>A turnaround at Paimpol on the tab Connections, Paimpol case</figcaption>
+              <img src="assets/scenarios-timetable-switches.png" width="1200" height="750" loading="lazy" alt="The dock Scenarios of Paimpol_closure, headed Scenario: Closure Pontrieaux to Lancerf, on its tab Timetable switches. The list Timetable switches holds one row, switch-closure: Closure Pontrieaux to Lancerf from 4200 s to 14400 s, with Add, Duplicate and Delete below it. Its fields read Timetable variant Closure Pontrieaux to Lancerf, Start (s) 4200, End (s) 14400, Announce (s) 3000 and Track closure track-closure (4200 s to 14400 s), beside the button Copy times. The list Transitions holds R-GP-2 ends at Pontrieaux, continues as W-PG-1, which is selected, and R-PG-2 ends at Lancerf, continues as E-LP-1, with Add transition and Delete transition below it. The fields of the selected transition read Service R-GP-1 (route route4, +85 s), Occurrence 2 of 6 and End at Pontrieaux. The tab has a scroll bar of its own, and Continue as and Continue occurrence are below its edge. The view draws the closed track past Pontrieaux as a hatched amber band, and the map key has the row Closed track.">
+              <figcaption>A timetable switch for the closure between Pontrieaux and Lancerf, Paimpol_closure case</figcaption>
             </figure>
             <figure>
-              <img src="assets/editing-a-case-dwell-model.png" width="1200" height="750" loading="lazy" alt="The dock Case Settings of Paimpol scrolled to the group Dwell model, below the end of the group Dwell control. The defaults are shown: Fixed time of a stop (s) 5.631, Extra time on a crowded platform (s) 0, Time per boarding passenger (s) 0.815, Extra per boarding passenger, crowded platform (s) 0.564, Extra per boarding passenger, crowded car (s) 0.016, Time per alighting passenger (s) 2.012, Alighting speed-up per passenger at a door 0.086, Extra per alighting passenger, crowded train (s) 0.562, Platform crowded above (share of capacity) 0.65, Train crowded above (share of capacity) 0.7 and Car crowded above (boarding passengers) 15, with the button Restore defaults at the bottom of the group.">
-              <figcaption>The default dwell model coefficients in Case Settings</figcaption>
+              <img src="assets/delay-analysis-transition.png" width="1200" height="750" loading="lazy" alt="The window Delay analysis, headed Paimpol_closure / closure · delay baseline Paimpol_closure / regular, on its tab Transition, after Calls, Summary, Punctuality and Against baseline. The line at the top reads Switch switch-closure to closure-pontrieaux-lancerf from 4200 s to 14400 s. Transition in ends at 5662 s. The timetable did not recover before the run ended. The view Phases is chosen beside Over time. Its table has the rows Before from 0 to 4200 s, Transition in from 4200 to 5662 s, Disruption from 5662 to 14400 s, Recovery from 14400 to 21600 s and After with - for its times, and the columns Duration (s), Trains, Run, Suspended, Cut short, Formed and Arrivals; Disruption has 15 trains, of which 9 run and 4 are suspended. The table scrolls sideways, and its edge cuts the column Mean delay (s). The panel on the right reads +17671 s Sum of delays, +205.48 s Mean and 20 / 66 Early / late, with Trains (22/22), Stations (10/10), Events: Arrivals, and CSV... under Export.">
+              <figcaption>The phases of the closure in the delay analysis</figcaption>
             </figure>
           </div>
           <!-- latest -->
-          <p class="more"><a href="latest/guides/editing-a-case.html#rolling-stock-connections">Rolling stock connections</a></p>
+          <p class="more"><a href="latest/guides/scenarios.html#run-the-paimpol-closure-case">Run the Paimpol closure case</a></p>
           <!-- /latest -->
         </div>
       </section>
