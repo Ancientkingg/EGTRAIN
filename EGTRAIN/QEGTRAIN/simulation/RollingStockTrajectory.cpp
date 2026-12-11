@@ -549,6 +549,17 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			double candidateSpeed = speed, candidateHead = head + speed * timestep;
 			if (accelerating)
 				accelerationCandidate(time_seconds, As, V_lim, candidateSpeed, candidateHead);
+			bool marginCapped = false;
+			if (accelerating && candidateSpeed > speed && run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed) {
+				const double marginCap = marginSafeSpeedLimit(head, speed, candidateSpeed,
+					run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
+					run_->infra.routes[indexOfRoute].N_Block_Sections);
+				if (marginCap < candidateSpeed) {
+					candidateSpeed = std::max(speed, marginCap);
+					candidateHead = head + 0.5 * (speed + candidateSpeed) * timestep;
+					marginCapped = true;
+				}
+			}
 			bool continueCached;
 			const double Braking_Distance = europeanVitalComputerWithListsImproved(head, std::max(speed, candidateSpeed),
 				time_seconds - 1, run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
@@ -564,7 +575,9 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				instant_spatial_position[time_seconds] = candidateHead;
 
 				setStepBranch(TrajectoryBranch::Accelerate);
-				instant_train_tractive_effort[time_seconds] = tractiveEffort(instant_train_speed[time_seconds - 1]);
+				instant_train_tractive_effort[time_seconds] = marginCapped
+					? total_train_mass * massFactor * (candidateSpeed - speed) / timestep + total_train_resistances(speed, As.gradient, As.curvature)
+					: tractiveEffort(instant_train_speed[time_seconds - 1]);
 				instant_train_power_consumption[time_seconds] = instant_train_tractive_effort[time_seconds] * instant_train_speed[time_seconds - 1];
 				train_energy_consumption(time_seconds);
 				temp = time_seconds;
@@ -618,6 +631,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					BX[time_seconds] = Braking_Distance;
 				currentXob = Xobmin;
 				currentVob = Vobmin;
+				if (speed > 0 && instant_train_speed[time_seconds] == 0)
+					noteStandingTrainForLockups(*run_, *this, time_seconds);
 			}
 
 			// Cruising Phase
@@ -703,8 +718,11 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			/**************************************************************************************************************************/
 
 			// Standing Train Conditions
-			if (instant_train_speed[time_seconds - 1] == 0)
+			if (instant_train_speed[time_seconds - 1] == 0) {
 				standingTrainStep(time_seconds, As, head, mustBrake, stopAtEndOfAs, V_lim, BsIndex);
+				if (instant_train_speed[time_seconds] == 0 && !OutOfSimulation)
+					noteStandingTrainForLockups(*run_, *this, time_seconds);
+			}
 
 			// Update the status of Infrastructure elements on the route of the train
 			if (time_seconds > 0) {
@@ -979,6 +997,13 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	double stoptime = 0;
 	double dep_time = 0;
 	counter = 0;
+	// The train is held kStopHoldbackM before the node, as at every stop, also by an end of authority at the node or beyond it, such
+	// as the one in front of a closure that starts at the stop: there the timetable point finds its arrival
+	// (computeArrivalAndDepartureAtLocation). Only an end of authority short of that place keeps the train where it stands. It is the
+	// one that the train stopped at or, in the step in which it comes to a stand for it, the one that it brakes for.
+	const double holdback = As.endNode.X * 1000 - kStopHoldbackM;
+	const double standAt =
+		authorityHold && isPastStopHoldback(holdback, IsTrainStoppedForEoA ? Last_MA_StoppedAt.RelativePosEoA : Xobmin) ? head : holdback;
 	const int s = serviceStopOf(As.endNode.stationName);
 	if (s >= 0) {
 		this->CurrentServiceStop = Stations[s].stationName; // Setting the name of the station the train is currently stopping at
@@ -1007,7 +1032,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 			return;
 		}
 		instant_train_speed[time_seconds] = 0;
-		instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+		instant_spatial_position[time_seconds] = standAt;
 		instant_train_power_consumption[time_seconds] = 0;
 		instant_train_tractive_effort[time_seconds] = 0;
 		train_energy_consumption(time_seconds);
@@ -1034,7 +1059,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		// Otherwise the train has to remain stopped at the station
 		else {
 			instant_train_speed[time_seconds] = 0;
-			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+			instant_spatial_position[time_seconds] = standAt;
 		}
 	}
 	// If the station Node does not have to respect a specific train order, the train has to be stopped at the station for the dwell time and can depart only after that ensuring that it does not have to respect any ETCS 3 EoA at that station
@@ -1047,7 +1072,7 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || closedBorder
 			|| connectionHold >= 0 || behindPartAhead) {
 			instant_train_speed[time_seconds] = 0;
-			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
+			instant_spatial_position[time_seconds] = standAt;
 		} else {
 			instant_train_speed[time_seconds] = kRestartSpeedMs;
 			instant_spatial_position[time_seconds] = As.endNode.X * 1000 + kRestartOffsetM;

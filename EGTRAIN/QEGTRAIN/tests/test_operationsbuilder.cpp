@@ -4,10 +4,12 @@
 #include "scene/SceneWriter.h"
 #include "scene/SignallingLevel.h"
 #include "scene/SignallingLevelNames.h"
+#include "simulation/DispatchMeasures.h"
 #include "simulation/GuiSimulationSnapshot.h"
 #include "simulation/PassengerFlow.h"
 #include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
+#include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"
 #include "simulation/SimulationRun.h"
@@ -151,10 +153,23 @@ private slots:
 	void reducedBreakdownTargetsOneOccurrence();
 	void breakdownEndAtStationNamesTheRunStation();
 	void refusesConnectedTrainThatCannotStartAtItsStop();
+	/// Transfer connections pair the occurrences of the run by their offset and filter, with the max wait of each resolved.
+	void pairsTransferConnections();
+	/// A transfer connection with a service of a timetable variant pairs no trains.
+	void leavesOutTransferConnectionsOfVariants();
+	/// A timetable switch builds the variant occurrences whose first planned departure lies in its window and lists the trains that
+	/// it suspends, builds and may end.
+	void buildsTimetableSwitchOccurrences();
+	/// A turnaround from a variant occurrence that a switch builds into a regular occurrence after the window is kept, and dropped
+	/// when the run does not build the variant occurrence; one into a regular occurrence that the switch suspends is dropped.
+	void linksSwitchedOccurrences();
 	/// A standby occurrence starts at stop zero regardless of its entry time and waits to be formed.
 	void buildsDormantStandbyAtFirstStop();
 	/// Standby returns retain the shared platform and reversal validation, and a refused layout leaves the run as it was.
 	void standbyReturnLayoutIsChecked();
+	/// A transition rule that continues as a variant train lets that train enter no earlier than the start of the switch, and its
+	/// short turn is checked at run start, with the fix of a route that starts at the station.
+	void checksTransitionHandovers();
 	void buildsPlatformGeometryAndPassengers();
 	void demandSlicesStageLivePassengers();
 	void demandStagingIgnoresTheOrderOfTheFile();
@@ -245,6 +260,7 @@ private slots:
 	void singleTrackServiceStops();
 	void singleTrackWaysOut();
 	void singleTrackRoomOrder();
+	void singleTrackRoomWithinRun();
 	void signallingFindsSectionsById();
 	void signallingRejectsUnnumberedRoutes();
 	void rollingStockMessages();
@@ -827,6 +843,158 @@ void TestOperationsBuilder::refusesConnectedTrainThatCannotStartAtItsStop() {
 	QVERIFY(defaultRun().handovers.empty());
 }
 
+// Occurrence 1 of service.native waits at One for occurrence 2, up to the case time; occurrence 3 would wait for occurrence 4,
+// which the run does not have. Service.second waits there for occurrence 1 up to its own 90 s. The run lists the connections in
+// the order of the waiting trains.
+void TestOperationsBuilder::pairsTransferConnections() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	scene.services.push_back(second);
+	scene.settings.connectionHoldMaxSeconds = 200;
+	scene.transferConnections = {{"second", "service.native", "service.second", "station.1"}, {"same", "service.native", "service.native", "station.1"}};
+	scene.transferConnections[0].hasMaxWait = true;
+	scene.transferConnections[0].maxWaitSeconds = 90;
+	scene.transferConnections[1].occurrences = {1, 3};
+	scene.transferConnections[1].occurrenceOffset = 1;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const SimulationRun& run = defaultRun();
+	const auto index = [&run](const std::string& name) {
+		for (std::size_t train = 0; train < run.trains.size(); ++train)
+			if (run.trains[train].trainDescription == name)
+				return static_cast<int>(train);
+		return -1;
+	};
+	QCOMPARE(run.transferConnections.size(), std::size_t(2));
+	const RunTransferConnection& same = run.transferConnections[0];
+	QCOMPARE(same.id, std::string("same"));
+	QCOMPARE(same.feeder, index("service.native-2"));
+	QCOMPARE(same.connecting, index("service.native-1"));
+	QCOMPARE(same.station, std::string("One"));
+	QCOMPARE(same.maxWaitSeconds, 200);
+	const RunTransferConnection& own = run.transferConnections[1];
+	QCOMPARE(own.id, std::string("second"));
+	QCOMPARE(own.feeder, index("service.native-1"));
+	QCOMPARE(own.connecting, index("service.second-1"));
+	QCOMPARE(own.maxWaitSeconds, 90);
+	QVERIFY(own.connecting > same.connecting);
+	QCOMPARE(transferConnectionMaxWait(run, index("service.native-1"), index("service.second-1"), "One"), 90);
+}
+
+// Service.second is in the timetable variant "closure", so neither the connection that it feeds nor the one where it waits holds
+// a train; the connection of service.native with itself still pairs its occurrences.
+void TestOperationsBuilder::leavesOutTransferConnectionsOfVariants() {
+	SceneModel scene = completeScene();
+	SceneService second = scene.services[0];
+	second.id = "service.second";
+	second.hasRepeat = false;
+	second.timetable = "closure";
+	scene.services.push_back(second);
+	scene.timetables.push_back({"closure", "Closure", {}});
+	scene.transferConnections = {{"feeds", "service.second", "service.native", "station.1"},
+		{"waits", "service.native", "service.second", "station.1"}, {"same", "service.native", "service.native", "station.1"}};
+	scene.transferConnections[2].occurrenceOffset = 1;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const std::vector<RunTransferConnection>& connections = defaultRun().transferConnections;
+	QVERIFY(!connections.empty());
+	for (const RunTransferConnection& connection : connections)
+		QCOMPARE(connection.id, std::string("same"));
+}
+
+// service.native leaves station.0 at 110 s and then every 30 s, and service.closure, in the variant closure that replaces it, at
+// the same times. The switch of scenario.base from 140 s to 170 s holds the first departure of occurrence 2 only: the run builds
+// service.closure-2, and service.native-2 too, to be cancelled before it enters. service.native-1, which leaves before the
+// switch, is an old-plan train. Scenario.selected has no switch and builds no variant train.
+void TestOperationsBuilder::buildsTimetableSwitchOccurrences() {
+	SceneModel scene = completeScene();
+	SceneService closure = scene.services[0];
+	closure.id = "service.closure";
+	closure.timetable = "closure";
+	scene.services.push_back(closure);
+	scene.timetables.push_back({"closure", "Closure", {"service.native"}});
+	scene.scenarios[0].timetableSwitches.push_back({"switch", "closure", 140.0, 170.0});
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	const SimulationRun& run = defaultRun();
+	const auto index = [&run](const std::string& name) {
+		for (std::size_t train = 0; train < run.trains.size(); ++train)
+			if (run.trains[train].trainDescription == name)
+				return static_cast<int>(train);
+		return -1;
+	};
+	QVERIFY(index("service.native-2") >= 0);
+	QVERIFY(index("service.closure-2") >= 0);
+	QCOMPARE(index("service.closure-1"), -1);
+	QCOMPARE(index("service.closure-3"), -1);
+	QCOMPARE(run.timetableSwitches.size(), std::size_t(1));
+	const RunTimetableSwitch& runtime = run.timetableSwitches[0];
+	QCOMPARE(runtime.id, std::string("switch"));
+	QCOMPARE(runtime.startSeconds, 140.0);
+	QCOMPARE(runtime.endSeconds, 170.0);
+	QCOMPARE(runtime.suspendedTrains, std::vector<int>({index("service.native-2")}));
+	QCOMPARE(runtime.pendingSuspended, runtime.suspendedTrains);
+	QCOMPARE(runtime.variantTrains, std::vector<int>({index("service.closure-2")}));
+	QCOMPARE(runtime.oldPlanTrains, std::vector<int>({index("service.native-1")}));
+	// The variant train ends its run at its last stop.
+	const Train& variant = run.trains[static_cast<std::size_t>(index("service.closure-2"))];
+	QCOMPARE(variant.runEndStop, variant.numStations - 1);
+	QCOMPARE(run.trains[static_cast<std::size_t>(index("service.native-1"))].runEndStop, -1);
+
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(defaultRun().timetableSwitches.empty());
+	QCOMPARE(index("service.closure-2"), -1);
+}
+
+// service.shuttle, in the variant "closure", runs from Zero to Two, and its train turns there into service.back, a regular service
+// that runs back to Zero on its own reversed route and leaves Two at 200 s. The switch from 100 s to 120 s builds the shuttle,
+// first due at 110 s, and keeps service.back, due after the window, so the run hands the train over. The scenario without the switch
+// does not build the shuttle and drops the turnaround; service.back enters on its own. With a window up to 300 s the switch suspends
+// service.back too, so the turnaround is dropped although both occurrences are built.
+void TestOperationsBuilder::linksSwitchedOccurrences() {
+	SceneModel scene = completeScene();
+	scene.routes.push_back({"route.back", {"block.2", "block.1", "block.0"}, false, {}, true});
+	SceneService shuttle = scene.services[0];
+	shuttle.id = "service.shuttle";
+	shuttle.hasRepeat = false;
+	shuttle.timetable = "closure";
+	scene.services.push_back(shuttle);
+	SceneService back = scene.services[0];
+	back.id = "service.back";
+	back.hasRepeat = false;
+	back.route = "route.back";
+	back.stops = {{"station.2", "platform.2", false, true, -1.0, 200.0, 2.0},
+		{"station.1", "platform.1", true, true, 210.0, 215.0, 3.0},
+		{"station.0", "platform.0", true, false, 220.0, -1.0, 2.0}};
+	scene.services.push_back(back);
+	scene.rollingStockConnections = {{"turn", "service.shuttle", "service.back", "station.2"}};
+	scene.timetables.push_back({"closure", "Closure", {"service.native"}});
+	scene.scenarios[0].timetableSwitches.push_back({"switch", "closure", 100.0, 120.0});
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	const auto handoverServices = [] {
+		std::vector<std::string> services;
+		for (const RollingStockHandover& handover : defaultRun().handovers)
+			services.push_back(defaultRun().trains[static_cast<std::size_t>(handover.predecessors.front())].serviceId + ">"
+				+ defaultRun().trains[static_cast<std::size_t>(handover.successors.front())].serviceId);
+		return services;
+	};
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QCOMPARE(handoverServices(), std::vector<std::string>({"service.shuttle>service.back"}));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.selected")));
+	QVERIFY(handoverServices().empty());
+	QVERIFY(defaultRun().trainNamed("service.back-1") != nullptr);
+	scene.timetables.back().replaces.push_back("service.back");
+	scene.scenarios[0].timetableSwitches.back().endSeconds = 300.0;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, "scenario.base")));
+	QVERIFY(handoverServices().empty());
+	QVERIFY(defaultRun().trainNamed("service.shuttle-1") != nullptr);
+	const std::vector<int>& suspended = defaultRun().timetableSwitches.front().suspendedTrains;
+	QVERIFY(std::any_of(suspended.begin(), suspended.end(),
+		[](int train) { return defaultRun().trains[static_cast<std::size_t>(train)].serviceId == "service.back"; }));
+}
+
 void TestOperationsBuilder::buildsDormantStandbyAtFirstStop() {
 	SceneModel scene = completeScene();
 	SceneService standby = scene.services[0];
@@ -896,6 +1064,43 @@ void TestOperationsBuilder::standbyReturnLayoutIsChecked() {
 	returning.stops.back().stationId = "C";
 	returning.stops.back().platformId = "C.platform.1";
 	QVERIFY(hasCode(buildOperationsFromScene(defaultRun(), scene, scenario, selection), "scene.measure.short_turn.turn"));
+}
+
+// The variant short replaces F1, which leaves A at 120 s, and runs VB, R1 from B on, which leaves B at 660 s. The switch from 400 s
+// to 1300 s ends F1 at B and continues it as VB, which enters at 60 s like R1 and therefore at 400 s instead; entering at 500 s it
+// keeps its time. On a route that starts at B, VB cannot stand at B, and the run refuses the rule.
+void TestOperationsBuilder::checksTransitionHandovers() {
+	SceneModel scene = std::move(loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/line").scene);
+	SceneService variant = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "R1"; });
+	variant.id = variant.operatingCode = "VB";
+	variant.timetable = "short";
+	variant.stops.erase(variant.stops.begin());
+	scene.services.push_back(variant);
+	scene.timetables.push_back({"short", "Short", {"F1"}});
+	SceneTimetableSwitch timetableSwitch{"switch-short", "short", 400.0, 1300.0};
+	timetableSwitch.transitions.push_back({"F1", 1, "B", "VB", 1});
+	scene.scenarios[0].timetableSwitches = {timetableSwitch};
+	const SceneRunSelection selection = {{"F1", 1}, {"VB", 1}};
+	const std::string scenario = scene.scenarios[0].id;
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	QCOMPARE_EQ(defaultRun().trainNamed("VB-1")->departure_time, 400.0);
+	const RunTimetableSwitch& runtime = defaultRun().timetableSwitches.front();
+	QCOMPARE(runtime.transitions.size(), std::size_t(1));
+	QCOMPARE(defaultRun().trains[static_cast<std::size_t>(runtime.transitions.front().continueAs)].trainDescription, std::string("VB-1"));
+	SceneService& added = scene.services.back();
+	added.entryTimeSeconds = 500.0;
+	QVERIFY(!hasErrors(buildOperationsFromScene(defaultRun(), scene, scenario, selection)));
+	QCOMPARE_EQ(defaultRun().trainNamed("VB-1")->departure_time, 500.0);
+	scene.routes.push_back({"routeBA", {"3-B0", "2-B0", "1-B0", "0-B0"}, false, {}, false});
+	added.route = "routeBA";
+	QVERIFY(!hasErrors(buildInfrastructureAndSignallingFromScene(defaultRun(), scene)));
+	const std::vector<SceneDiagnostic> diagnostics = buildOperationsFromScene(defaultRun(), scene, scenario, selection);
+	const auto refusal = std::find_if(diagnostics.begin(), diagnostics.end(),
+		[](const SceneDiagnostic& diagnostic) { return diagnostic.code == "scene.measure.short_turn.turn"; });
+	QVERIFY(refusal != diagnostics.end());
+	QCOMPARE(refusal->path, std::string("timetable_switches[switch-short].transitions"));
+	QCOMPARE(refusal->suggestedFix, std::string("Start the route of the service before its first stop"));
 }
 
 void TestOperationsBuilder::breakdownEndAtStationNamesTheRunStation() {
@@ -3032,7 +3237,9 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget_data() {
 	QTest::addColumn<QString>("situation");
 	for (const char* const situation : {"front at level 3", "failed signal at level 4", "stop at level 4", "relative braking, slower",
 			 "relative braking, inside the margin", "train behind at level 3", "train behind at level 4", "coupled at the end at level 4",
-			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section"})
+			 "front held back", "standing leader, tail at a section start", "standing leader, tail copied onto a switch section",
+			 "time gap slower keeps leader stop at level 4", "fixed margin slower keeps leader speed at level 4",
+			 "relative braking candidate margin at level 4", "relative braking projected candidate margin at level 4"})
 		QTest::newRow(situation) << QString::fromLatin1(situation);
 }
 
@@ -3153,7 +3360,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		QCOMPARE_EQ(live.Vobmin, 0.0);
 		QVERIFY(live.BrakingForEoA);
 	}
-	if (situation.startsWith("relative braking")) {
+	if (situation == "relative braking, slower" || situation == "relative braking, inside the margin") {
 		// Relative braking, this train braking at half the deceleration of the leader, which reports its tail end at 4950 m at
 		// 20 m/s and brakes.
 		useLevel(4);
@@ -3288,6 +3495,73 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 20, 20);
 		QVERIFY(!target.insideMargin);
 		QCOMPARE_GT(target.speed, 0.0);
+	}
+	if (situation == "time gap slower keeps leader stop at level 4"
+		|| situation == "fixed margin slower keeps leader speed at level 4") {
+		useLevel(4);
+		const bool useTimeGap = situation.startsWith(QLatin1String("time gap"));
+		defaultRun().settings.safetyMargin = useTimeGap ? timeGap : SafetyMarginRule{};
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 4858, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		tail.TrainInfo.Acceleration = 0;
+		defaultRun().etcsMa = {tail};
+		Train live = follower(19);
+		const auto target = live.authorityTarget(tail, route.sequence_of_block_sections.data(), 2, 0, 4800, 19, 19);
+		QVERIFY(!target.insideMargin);
+		if (useTimeGap) {
+			QVERIFY(target.moved);
+			QCOMPARE_EQ(target.speed, 0.0);
+			QVERIFY(target.dynamicMargin);
+			QCOMPARE_EQ(target.extraMarginApplied, 57.0);
+			QCOMPARE_EQ(target.speedMarginFloor, 0.0);
+			const double safe = live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2);
+			QCOMPARE_GE(safe, 19.0);
+			QCOMPARE_LT(safe, 19.5);
+			QCOMPARE_LT(live.extraSafetyMargin(tail, safe, safe), 58.0);
+		} else {
+			QVERIFY(!target.moved);
+			QCOMPARE_EQ(target.speed, 20.0);
+			QVERIFY(!target.dynamicMargin);
+			QCOMPARE_EQ(live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2), 19.5);
+		}
+	}
+	if (situation == "relative braking candidate margin at level 4"
+		|| situation == "relative braking projected candidate margin at level 4") {
+		useLevel(4);
+		SafetyMarginRule relative;
+		relative.kind = SafetyMarginKind::RelativeBraking;
+		relative.delaySeconds = 3.0;
+		defaultRun().settings.safetyMargin = relative;
+		Train leader = stock;
+		leader.trainDescription = "LEADER";
+		leader.max_train_decelaration = 1.0;
+		defaultRun().trains.push_back(leader);
+		MovementAuthority tail = end(AuthorityKind::TrainEnd, 5000, "LEADER");
+		tail.TrainInfo.TrainSpeed = 20;
+		const bool projected = situation.contains(QLatin1String("projected"));
+		if (!projected)
+			tail.TrainInfo.NextSectionID = "other-branch";
+		defaultRun().etcsMa = {tail};
+		Train live = follower(15);
+		live.max_train_decelaration = 0.5;
+		Node closest;
+		double targetSpeed = -1;
+		bool inside = false;
+		live.closestEndOfAuthority(4800, 16, 15, route.sequence_of_block_sections.data(), 2, 0, 1, closest, targetSpeed, inside);
+		QVERIFY(live.dynamicMarginTarget);
+		QVERIFY(!inside);
+		QCOMPARE_EQ(targetSpeed, 0.0);
+		// An unprojected tail changes by 31 m of braking plus 3 m of delay; the stop projection fixes its braking part at vL.
+		QCOMPARE_EQ(live.planMarginShift(16), projected ? 3.0 : 34.0);
+		QCOMPARE_EQ(live.Last_Received_MA.TrainInfo.TrainSpeed, 20.0);
+		if (!projected) {
+			QCOMPARE_EQ(live.targetExtraMarginApplied, 70.0);
+			QCOMPARE_EQ(live.extraSafetyMargin(tail, 14, 14), 42.0);
+		}
+		QCOMPARE_EQ(live.planMarginShift(14), projected ? -3.0 : -28.0);
 	}
 }
 
@@ -6874,6 +7148,121 @@ void TestOperationsBuilder::singleTrackRoomOrder() {
 	QCOMPARE(defaultRun().infra.singleTrackKeptOut[0], char(1));
 	QVERIFY(!reservesZone(0));
 	QVERIFY(reservesZone(1));
+}
+
+// The room after a zone looks at the zones and stretches of the runs of the trains, not of their routes (#1637). A train whose run
+// ends before the next zone does not wait for it, but needs room on the stretch where it ends, and a stretch is on a way out only
+// for a train whose run, or the run of a train that it continues as through pending handovers, leaves the next zone, also when it
+// starts with its tail in that zone.
+void TestOperationsBuilder::singleTrackRoomWithinRun() {
+	const auto restore = keepSingleTrackState();
+	std::vector<RollingStockHandover> handovers;
+	handovers.swap(defaultRun().handovers);
+	const auto restoreHandovers = qScopeGuard([&handovers] { defaultRun().handovers.swap(handovers); });
+	// Zones A (a.1), B (b.3) and C (c.5), with the stretch p.2 between A and B and the stretch s.4, with room for one train, between
+	// B and C. Route 1 runs the other way and leaves A onto w.1, where it crosses route 0, but it uses p.2 after B, so that p.2 is on
+	// its way out of B.
+	setLockRoutes({{{"u.0", "a.1", "p.2", "b.3", "s.4", "c.5", "e.6"}, false},
+					  {{"e.6", "c.5", "s.4", "b.3", "p.2", "a.1", "w.1"}, true}},
+		5);
+	defaultRun().infra.singleTrackLimits = {{"a.1", "a.1", "a.1", "a.1"}, {"b.3", "b.3", "b.3", "b.3"}, {"c.5", "c.5", "c.5", "c.5"}};
+	resetSingleTrackLocks(defaultRun());
+	QCOMPARE(singleTrackZone(defaultRun(), 1, 0).waitBefore[1], 1);
+	// Whether train 0, on its way to A, gets a new reservation of it.
+	auto getsA = [] {
+		resetSingleTrackLocks(defaultRun());
+		updateSingleTrackLocks(defaultRun(), 1);
+		return reservesZone(0);
+	};
+	// Train 1 has crossed train 0 and runs on to the end of its route, and train 2 stands on s.4, bound for C.
+	placeLockTrain(0, 0, 1950.0, true);
+	placeLockTrain(1, 1, 13000.0, true);
+	placeLockTrain(2, 0, 9500.0, true);
+	defaultRun().trains[2].instant_train_speed = {0.0, 0.0};
+	// Train 0 would wait on p.2 for B, on the way out of route 1, and has no room after B.
+	QVERIFY(!getsA());
+	// The run of train 1 starts on p.2, so it never leaves B, although its route does.
+	defaultRun().trains[1].Start_Node_X = 9.0;
+	QVERIFY(getsA());
+	// The run of train 0 ends at the end of p.2, so it does not wait for B, although its route runs on.
+	defaultRun().trains[1].Start_Node_X = 0.0;
+	Regional& ending = defaultRun().trains[0];
+	ending.Stations.assign(1, Node());
+	ending.numStations = 1;
+	ending.stationBlockSection[0] = 2;
+	ending.stationArc[0] = 0;
+	ending.runEndStop = 0;
+	QCOMPARE(ending.runEndRouteMetres(), 6000.0);
+	QVERIFY(getsA());
+	// It still needs room on p.2, where its run ends: train 3 stands there, bound for B, which it cannot get while train 2 fills s.4.
+	placeLockTrain(3, 0, 5990.0, true);
+	defaultRun().trains[3].instant_train_speed = {0.0, 0.0};
+	QVERIFY(!getsA());
+	// Train 1, due later, waits to enter with its head 50 m past B, so its tail is in B and its run leaves B onto p.2, while
+	// train 3 holds B and would wait on s.4 behind train 2.
+	ending.runEndStop = -1;
+	placeLockTrain(3, 0, 6500.0, true);
+	placeLockTrain(1, 1, 8050.0, true);
+	defaultRun().trains[1].CanEnter = false;
+	defaultRun().trains[1].departure_time = 100.0;
+	defaultRun().trains[1].Start_Node_X = 8.05;
+	QVERIFY(!getsA());
+	// Train 1 waits to enter at the start of its route and ends its run at the end of B, but continues there as train 3, which
+	// waits to be formed and runs on out of B onto p.2.
+	placeLockTrain(1, 1, 1000.0, true);
+	Regional& predecessor = defaultRun().trains[1];
+	predecessor.CanEnter = false;
+	predecessor.Start_Node_X = 1.0;
+	predecessor.Stations.assign(1, Node());
+	predecessor.numStations = 1;
+	predecessor.stationBlockSection[0] = 3;
+	predecessor.stationArc[0] = 0;
+	predecessor.runEndStop = 0;
+	predecessor.continuesIn = 0;
+	QCOMPARE(predecessor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(3, 1, 8000.0, true);
+	Regional& successor = defaultRun().trains[3];
+	successor.CanEnter = false;
+	successor.formedIn = 0;
+	successor.Start_Node_X = 8.0;
+	RollingStockHandover handover;
+	handover.predecessors = {1};
+	handover.successors = {3};
+	handover.predecessorStops = {0};
+	defaultRun().handovers = {handover};
+	QVERIFY(!getsA());
+	// Train 1 ends its run at the end of C instead and continues there as train 3, which ends its run at the end of B and
+	// continues there as train 4, which runs on out of B onto p.2.
+	predecessor.stationBlockSection[0] = 1;
+	QCOMPARE(predecessor.runEndRouteMetres(), 4000.0);
+	successor.Start_Node_X = 4.0;
+	successor.Stations.assign(1, Node());
+	successor.numStations = 1;
+	successor.stationBlockSection[0] = 3;
+	successor.stationArc[0] = 0;
+	successor.runEndStop = 0;
+	successor.continuesIn = 1;
+	QCOMPARE(successor.runEndRouteMetres(), 8000.0);
+	placeLockTrain(4, 1, 8000.0, true);
+	Regional& onward = defaultRun().trains[4];
+	onward.CanEnter = false;
+	onward.formedIn = 1;
+	onward.Start_Node_X = 8.0;
+	RollingStockHandover second;
+	second.predecessors = {3};
+	second.successors = {4};
+	second.predecessorStops = {0};
+	defaultRun().handovers.push_back(second);
+	QVERIFY(!getsA());
+	// A handover that the chain reaches again ends the walk.
+	onward.continuesIn = 1;
+	QVERIFY(!getsA());
+	// Without the handovers train 1 does not leave B.
+	predecessor.continuesIn = -1;
+	defaultRun().handovers.clear();
+	placeLockTrain(3, 0, 0.0, false);
+	placeLockTrain(4, 0, 0.0, false);
+	QVERIFY(getsA());
 }
 
 // True when every route section has the number of its ID and different IDs have different numbers.

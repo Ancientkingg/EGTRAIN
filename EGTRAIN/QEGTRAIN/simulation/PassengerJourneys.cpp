@@ -121,8 +121,10 @@ pair<int, int> replanStart(const Trip* givenUp, int now, optional<int> alightedA
 PassengerEventKind planKind(PassengerEventReason reason) {
 	if (reason == PassengerEventReason::FirstPlan)
 		return PassengerEventKind::Planned;
-	return reason == PassengerEventReason::TrainLate || reason == PassengerEventReason::DirectTrain ? PassengerEventKind::Switched
-																									: PassengerEventKind::Replanned;
+	return reason == PassengerEventReason::TrainLate || reason == PassengerEventReason::DirectTrain
+			|| reason == PassengerEventReason::TimetableSwitch
+		? PassengerEventKind::Switched
+		: PassengerEventKind::Replanned;
 }
 
 // A time of the router as whole seconds of the day, -1 for none.
@@ -508,8 +510,14 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 		return;
 	vector<passenger_routing::TrainTimetable> timetables;
 	const double start = run.settings.startingSimulationTime;
+	// A train of a timetable variant is unknown to passengers until the switch that runs it is announced (announceTrains).
+	vector<double> announcements(static_cast<size_t>(run.numTrains), -1.0);
+	for (const RunTimetableSwitch& timetableSwitch : run.timetableSwitches)
+		for (const int train : timetableSwitch.variantTrains)
+			announcements[static_cast<size_t>(train)] = timetableSwitch.announceSeconds;
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& train = run.trains[static_cast<size_t>(n)];
+		const bool announced = announcements[static_cast<size_t>(n)] < 0.0;
 		trainIndices_.emplace(train.trainDescription, n);
 		passenger_routing::TrainTimetable timetable;
 		for (int s = 0; s < stopCount(train); ++s) {
@@ -520,8 +528,11 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 				station = stationIndices_.try_emplace(name, static_cast<int>(stationIndices_.size())).first->second;
 			timetable.stops.push_back({station, train.stationPlatformNumber[at],
 				train.ScheduledArrivals[at] >= 0 ? train.ScheduledArrivals[at] + start : -1.0,
-				// A train cannot be boarded at a stop where it does not halt, nor a standby train before a short turn forms it.
-				train.ScheduledDepartures[at] >= 0 && !train.dormant() && haltsAtStop(train, s) ? train.ScheduledDepartures[at] + start : -1.0});
+				// A train cannot be boarded at a stop where it does not halt, nor a standby train before a short turn forms it, nor a
+				// variant train before its switch is announced.
+				train.ScheduledDepartures[at] >= 0 && !train.dormant() && announced && haltsAtStop(train, s)
+					? train.ScheduledDepartures[at] + start
+					: -1.0});
 		}
 		timetables.push_back(std::move(timetable));
 	}
@@ -534,13 +545,36 @@ void PassengerJourneys::ensureBuilt(const SimulationRun& run) {
 	router_ = make_unique<passenger_routing::Router>(std::move(timetables), stationIndices_.size(), run.settings.passengerWalkingSecondsPerPlatform,
 		weights);
 	watches_.assign(static_cast<size_t>(run.numTrains), Watch());
-	for (int n = 0; n < run.numTrains; ++n)
+	for (int n = 0; n < run.numTrains; ++n) {
 		watches_[static_cast<size_t>(n)].dormant = run.trains[static_cast<size_t>(n)].dormant();
+		watches_[static_cast<size_t>(n)].announcement = announcements[static_cast<size_t>(n)];
+	}
+}
+
+void PassengerJourneys::announceTrains(const SimulationRun& run, int t) {
+	for (int n = 0; n < run.numTrains; ++n) {
+		Watch& watch = watches_[static_cast<size_t>(n)];
+		if (watch.announcement < 0.0 || t < watch.announcement)
+			continue;
+		watch.announcement = -1.0;
+		const Train& train = run.trains[static_cast<size_t>(n)];
+		// A dormant standby train opens its stops when a short turn forms it (ensureStates). The last stop has no departure.
+		const int lastOpened = stopCount(train) - 2;
+		for (int stop = train.runStartStop; !train.dormant() && stop >= 0 && stop <= lastOpened && stop < stopCount(train); ++stop) {
+			const size_t at = static_cast<size_t>(stop);
+			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
+				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
+				boardingOpened_ = true;
+				announcedStations_.insert(train.Stations[at].stationName);
+			}
+		}
+	}
 }
 
 void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 	if (statesFresh_ && statesTime_ == t)
 		return;
+	announceTrains(run, t);
 	states_.resize(static_cast<size_t>(run.numTrains));
 	for (int n = 0; n < run.numTrains; ++n) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
@@ -550,7 +584,8 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 		// had every stop closed while it was dormant (ensureBuilt), so once formed it opens them all from there on.
 		const int runStart = train.runStartStop;
 		const int lastOpened = train.standby ? stopCount(train) - 2 : runStart;
-		for (int stop = runStart; !train.dormant() && stop >= 0 && stop <= lastOpened && stop < stopCount(train); ++stop) {
+		for (int stop = runStart; !train.dormant() && watch.announcement < 0.0 && stop >= 0 && stop <= lastOpened && stop < stopCount(train);
+			++stop) {
 			const size_t at = static_cast<size_t>(stop);
 			if (train.ScheduledDepartures[at] >= 0 && router_->trains()[static_cast<size_t>(n)].stops[at].departure < 0 && haltsAtStop(train, stop)) {
 				router_->allowBoarding(static_cast<size_t>(n), at, train.ScheduledDepartures[at] + run.settings.startingSimulationTime);
@@ -566,16 +601,21 @@ void PassengerJourneys::ensureStates(const SimulationRun& run, int t) {
 	searches_.clear();
 }
 
-double PassengerJourneys::predictedArrival(const SimulationRun& run, int train, const string& station, int elapsed) {
+double PassengerJourneys::predictedArrival(const SimulationRun& run, int train, const string& station, int elapsed, int* call) {
 	ensureBuilt(run);
+	if (call != nullptr)
+		*call = -1;
 	const Train& feeder = run.trains[static_cast<size_t>(train)];
 	const int first = advanceFirstStop(feeder, watches_[static_cast<size_t>(train)].firstStop);
 	const auto& timetable = router_->trains()[static_cast<size_t>(train)];
 	const int served = min(servedStopCount(feeder), Train::kMaxTimetableStations);
 	for (int stop = max(0, first); stop < served; ++stop) {
 		const size_t at = static_cast<size_t>(stop);
-		if (feeder.Stations[at].stationName == station && feeder.stationBlockSection[at] >= 0 && haltsAtStop(feeder, stop))
+		if (feeder.Stations[at].stationName == station && feeder.stationBlockSection[at] >= 0 && haltsAtStop(feeder, stop)) {
+			if (call != nullptr)
+				*call = stop;
 			return passenger_routing::predictTrainState(timetable, liveTrainProgress(run, feeder, first, elapsed), 0.0).arrival(timetable, at);
+		}
 	}
 	return -1.0;
 }
@@ -985,7 +1025,7 @@ void PassengerJourneys::checkWaiting(SimulationRun& run, Passenger& passenger, i
 		replanWaiting(run, passenger, t, PassengerEventReason::DirectTrain, alightedAtPlatform, &*direct);
 	} else if (states_[static_cast<size_t>(train)].late || states_[static_cast<size_t>(train)].slowed) {
 		// The prediction of the train is new to this passenger.
-		switchToEarlierPlan(run, passenger, t, alightedAtPlatform);
+		switchToEarlierPlan(run, passenger, t, alightedAtPlatform, PassengerEventReason::TrainLate);
 	}
 }
 
@@ -1212,8 +1252,11 @@ Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journ
 		const size_t boardable = min(count, static_cast<size_t>(boardableStopCount(T)));
 		const size_t served = min(count, static_cast<size_t>(servedStopCount(T)));
 		// A train that holds the connection for the passenger waits for the passenger until the hold ends. With possibleHolds, a
-		// train that the passenger changes to may still hold for the passenger, up to the longest hold.
-		const double holdSlack = possibleHolds && run.settings.connectionHolding && trip != journey.Trips.begin() ? run.settings.connectionHoldMaxSeconds : 0.0;
+		// train that a transfer connection makes wait for the train of the trip before may still hold for the passenger, up to the
+		// max wait of the connection.
+		const double holdSlack = possibleHolds && trip != journey.Trips.begin()
+			? max(0, transferConnectionMaxWait(run, trainIndex(prev(trip)->TrainServiceDescription), train, trip->Dep_Station_ID))
+			: 0;
 		const auto deadlineAt = [&](size_t stop) {
 			const double timetabled = state.boardingDeadline(timetable, stop);
 			return max(timetabled < 0 ? timetabled : timetabled + holdSlack, connectionHoldBoardingDeadline(run, T, static_cast<int>(stop), passenger));
@@ -1265,7 +1308,8 @@ double PassengerJourneys::planValue(const Plan& plan, double readyAt, int platfo
 	return router_->cost(plan, readyAt, platformNumber, states_, ridden, onBoard);
 }
 
-bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform) {
+bool PassengerJourneys::switchToEarlierPlan(
+	SimulationRun& run, Passenger& passenger, int t, optional<int> alightedAtPlatform, PassengerEventReason reason) {
 	Journey* journey = activeJourney(passenger);
 	if (journey == nullptr)
 		return false;
@@ -1286,7 +1330,7 @@ bool PassengerJourneys::switchToEarlierPlan(SimulationRun& run, Passenger& passe
 	const optional<Plan> plan = earlierPlan(run, *journey, passenger.Current_WaitingStationID, t, readyAt, platformNumber, kept, planned, false);
 	if (!plan)
 		return false;
-	replanWaiting(run, passenger, t, PassengerEventReason::TrainLate, alightedAtPlatform, &*plan);
+	replanWaiting(run, passenger, t, reason, alightedAtPlatform, &*plan);
 	return true;
 }
 
@@ -1396,7 +1440,23 @@ void PassengerJourneys::offerEarlierPlans(SimulationRun& run, PassengerFlow& flo
 			waiting.insert(waiting.end(), found.begin(), found.end());
 		}
 	}
-	// In the order of the passenger list, and once for a passenger at a platform where the train calls twice.
+	offerEarlierPlansTo(run, flow, std::move(waiting), t, PassengerEventReason::TrainLate);
+}
+
+void PassengerJourneys::offerAnnouncedTrains(SimulationRun& run, PassengerFlow& flow, int t) {
+	if (announcedStations_.empty())
+		return;
+	vector<int> waiting;
+	for (const string& station : announcedStations_) {
+		const vector<int> found = flow.waitingForTrainsAt(station);
+		waiting.insert(waiting.end(), found.begin(), found.end());
+	}
+	announcedStations_.clear();
+	offerEarlierPlansTo(run, flow, std::move(waiting), t, PassengerEventReason::TimetableSwitch);
+}
+
+void PassengerJourneys::offerEarlierPlansTo(SimulationRun& run, PassengerFlow& flow, vector<int> waiting, int t, PassengerEventReason reason) {
+	// In the order of the passenger list, and once for a passenger listed twice, such as at a platform where a train calls twice.
 	sort(waiting.begin(), waiting.end());
 	waiting.erase(unique(waiting.begin(), waiting.end()), waiting.end());
 	const int now = t + run.settings.startingSimulationTime;
@@ -1406,7 +1466,7 @@ void PassengerJourneys::offerEarlierPlans(SimulationRun& run, PassengerFlow& flo
 		const string oldStation = passenger.Current_WaitingStationID;
 		const string oldPlatform = passenger.Current_WaitingStationPlatformID;
 		Journey* const journey = activeJourney(passenger);
-		if (switchToEarlierPlan(run, passenger, t, nullopt))
+		if (switchToEarlierPlan(run, passenger, t, nullopt, reason))
 			settleReplannedWaiting(run, flow, position, wasHeld, oldStation, oldPlatform, journey, now);
 	}
 }
@@ -1417,6 +1477,8 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 	if (run.passengers.empty())
 		return;
 	ensureBuilt(run);
+	// The passengers who wait for a suspended train that the announcement cancels plan again below with the variant trains.
+	announceTrains(run, t);
 	// Every train is brought up to date before the first passenger plans, so that the plans see all of them as they are.
 	for (int n = 0; n < run.numTrains; ++n) {
 		Watch& watch = watches_[static_cast<size_t>(n)];
@@ -1443,6 +1505,7 @@ void PassengerJourneys::settleTrains(SimulationRun& run, PassengerFlow& flow, in
 	}
 	newPredictions_ = trainsWithNewPrediction(run, t);
 	offerEarlierPlans(run, flow, newPredictions_, t);
+	offerAnnouncedTrains(run, flow, t);
 	// The passengers with no train to their destination plan again when the network changes, and give up after their wait.
 	const bool incidents = incidentsChanged(run, t);
 	if (incidents || measured || predictionsMoved_ || boardingOpened_) {
@@ -1475,8 +1538,9 @@ string PassengerJourneys::noServicePlatform(const SimulationRun& run, const Jour
 	double lastTime = -passenger_routing::kUnreached;
 	for (int n = 0; n < run.numTrains; ++n) {
 		const Train& T = run.trains[static_cast<size_t>(n)];
-		// A standby train that no short turn has formed does not run, though the router knows its arrivals.
-		if (T.dormant())
+		// A standby train that no short turn has formed does not run, though the router knows its arrivals, and passengers do not
+		// know a variant train before its switch is announced.
+		if (T.dormant() || watches_[static_cast<size_t>(n)].announcement >= 0.0)
 			continue;
 		const passenger_routing::TrainTimetable& timetable = router_->trains()[static_cast<size_t>(n)];
 		// A train whose run a dispatching measure ends early does not call at the stops after that end.

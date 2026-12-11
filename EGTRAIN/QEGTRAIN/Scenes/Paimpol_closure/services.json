@@ -1,0 +1,351 @@
+{
+    "rolling_stock_connections": [
+        {
+            "from_service": "R-PG",
+            "id": "R-PG-to-W-GP",
+            "occurrences": [
+                1
+            ],
+            "station": "Guingamp",
+            "to_service": "W-GP"
+        },
+        {
+            "from_service": "W-PG",
+            "id": "W-PG-to-W-GP",
+            "occurrence_offset": 1,
+            "occurrences": [
+                1
+            ],
+            "station": "Guingamp",
+            "to_service": "W-GP"
+        },
+        {
+            "from_service": "W-GP",
+            "id": "W-GP-to-W-PG",
+            "occurrence_offset": 1,
+            "occurrences": [
+                1,
+                2
+            ],
+            "station": "Pontrieaux",
+            "to_service": "W-PG"
+        },
+        {
+            "from_service": "E-LP",
+            "id": "E-LP-to-E-PL",
+            "occurrences": [
+                1,
+                2
+            ],
+            "station": "Paimpol",
+            "to_service": "E-PL"
+        },
+        {
+            "from_service": "E-PL",
+            "id": "E-PL-to-E-LP",
+            "occurrence_offset": 1,
+            "occurrences": [
+                1,
+                2
+            ],
+            "station": "Lancerf",
+            "to_service": "E-LP"
+        },
+        {
+            "from_service": "E-LP",
+            "id": "E-LP-to-R-PG",
+            "occurrence_offset": 2,
+            "occurrences": [
+                3
+            ],
+            "station": "Paimpol",
+            "to_service": "R-PG"
+        }
+    ],
+    "services": [
+        {
+            "composition": "Draisy",
+            "entry_time_seconds": 85.0,
+            "id": "R-GP",
+            "repeat": {
+                "headway_seconds": 3600.0
+            },
+            "route": "route4",
+            "stops": [
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_departure_seconds": 180.0,
+                    "station": "Guingamp"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 358.0,
+                    "planned_departure_seconds": 388.0,
+                    "station": "Gourland"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 885.0,
+                    "planned_departure_seconds": 1035.0,
+                    "station": "Tregonneau_Squiffiec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1386.0,
+                    "planned_departure_seconds": 1416.0,
+                    "station": "Brelidy-Plouec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1797.0,
+                    "planned_departure_seconds": 1827.0,
+                    "station": "Pontrieaux_Halte"
+                },
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_arrival_seconds": 1926.0,
+                    "planned_departure_seconds": 2046.0,
+                    "station": "Pontrieaux"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2390.0,
+                    "planned_departure_seconds": 2420.0,
+                    "station": "Frynaudour"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2696.0,
+                    "planned_departure_seconds": 2726.0,
+                    "station": "Traou_Nez"
+                },
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_arrival_seconds": 2888.0,
+                    "planned_departure_seconds": 3008.0,
+                    "station": "Lancerf"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3405.0,
+                    "station": "Paimpol"
+                }
+            ]
+        },
+        {
+            "composition": "Draisy",
+            "entry_time_seconds": 183.0,
+            "id": "R-PG",
+            "repeat": {
+                "headway_seconds": 3600.0
+            },
+            "route": "route7",
+            "stops": [
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_departure_seconds": 300.0,
+                    "station": "Paimpol"
+                },
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_arrival_seconds": 853.0,
+                    "planned_departure_seconds": 973.0,
+                    "station": "Lancerf"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1149.0,
+                    "planned_departure_seconds": 1179.0,
+                    "station": "Traou_Nez"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1481.0,
+                    "planned_departure_seconds": 1511.0,
+                    "station": "Frynaudour"
+                },
+                {
+                    "dwell_seconds": 90.0,
+                    "planned_arrival_seconds": 1886.0,
+                    "planned_departure_seconds": 1976.0,
+                    "station": "Pontrieaux"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2066.0,
+                    "planned_departure_seconds": 2096.0,
+                    "station": "Pontrieaux_Halte"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2477.0,
+                    "planned_departure_seconds": 2507.0,
+                    "station": "Brelidy-Plouec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2858.0,
+                    "planned_departure_seconds": 2978.0,
+                    "station": "Tregonneau_Squiffiec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3475.0,
+                    "planned_departure_seconds": 3505.0,
+                    "station": "Gourland"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3653.0,
+                    "station": "Guingamp"
+                }
+            ]
+        },
+        {
+            "composition": "Draisy",
+            "id": "W-PG",
+            "repeat": {
+                "count": 3,
+                "headway_seconds": 3600.0
+            },
+            "route": "route13",
+            "stops": [
+                {
+                    "dwell_seconds": 90.0,
+                    "planned_departure_seconds": 6120.0,
+                    "station": "Pontrieaux"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 6210.0,
+                    "planned_departure_seconds": 6240.0,
+                    "station": "Pontrieaux_Halte"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 6621.0,
+                    "planned_departure_seconds": 6651.0,
+                    "station": "Brelidy-Plouec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7002.0,
+                    "planned_departure_seconds": 7122.0,
+                    "station": "Tregonneau_Squiffiec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7619.0,
+                    "planned_departure_seconds": 7649.0,
+                    "station": "Gourland"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7797.0,
+                    "station": "Guingamp"
+                }
+            ],
+            "timetable": "closure-pontrieaux-lancerf"
+        },
+        {
+            "composition": "Draisy",
+            "id": "W-GP",
+            "repeat": {
+                "count": 2,
+                "headway_seconds": 3600.0
+            },
+            "route": "route15",
+            "stops": [
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_departure_seconds": 6300.0,
+                    "station": "Guingamp"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 6478.0,
+                    "planned_departure_seconds": 6508.0,
+                    "station": "Gourland"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7005.0,
+                    "planned_departure_seconds": 7155.0,
+                    "station": "Tregonneau_Squiffiec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7506.0,
+                    "planned_departure_seconds": 7536.0,
+                    "station": "Brelidy-Plouec"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 7917.0,
+                    "planned_departure_seconds": 7947.0,
+                    "station": "Pontrieaux_Halte"
+                },
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_arrival_seconds": 8046.0,
+                    "station": "Pontrieaux"
+                }
+            ],
+            "timetable": "closure-pontrieaux-lancerf"
+        },
+        {
+            "composition": "Draisy",
+            "id": "E-LP",
+            "repeat": {
+                "count": 3,
+                "headway_seconds": 3600.0
+            },
+            "route": "route16",
+            "stops": [
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_departure_seconds": 5100.0,
+                    "station": "Lancerf"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 5497.0,
+                    "station": "Paimpol"
+                }
+            ],
+            "timetable": "closure-pontrieaux-lancerf"
+        },
+        {
+            "composition": "Draisy",
+            "id": "E-PL",
+            "repeat": {
+                "count": 2,
+                "headway_seconds": 3600.0
+            },
+            "route": "route7",
+            "stops": [
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_departure_seconds": 6300.0,
+                    "station": "Paimpol"
+                },
+                {
+                    "dwell_seconds": 120.0,
+                    "planned_arrival_seconds": 6853.0,
+                    "station": "Lancerf"
+                }
+            ],
+            "timetable": "closure-pontrieaux-lancerf"
+        }
+    ],
+    "timetables": [
+        {
+            "id": "closure-pontrieaux-lancerf",
+            "name": "Closure Pontrieaux to Lancerf",
+            "replaces": [
+                "R-GP",
+                "R-PG"
+            ]
+        }
+    ]
+}

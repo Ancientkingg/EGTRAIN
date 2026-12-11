@@ -5,8 +5,9 @@ usage: leak_check_smoke.py APP LOG_DIR
 
 APP is a QEGTRAIN built with EGTRAIN_ENABLE_SANITIZERS=ON, and ASAN_OPTIONS must contain
 detect_leaks=1, so that LeakSanitizer checks the heap when the process exits. Each scene directory
-below EGTRAIN/QEGTRAIN/Scenes runs once with a short horizon and --detailed-trajectories. The output
-of a run, with the sanitizer report in it, goes to LOG_DIR/SCENE.log.
+below EGTRAIN/QEGTRAIN/Scenes runs once with a short horizon, or the one SCENE_HORIZON_SECONDS gives it,
+and --detailed-trajectories. The output of a run, with the sanitizer report in it, goes to
+LOG_DIR/SCENE.log.
 
 A run fails when its log holds a LeakSanitizer or AddressSanitizer report (a leak or a double free
 among them), when the process exits with a code other than 0, or when it prints no 'End of
@@ -21,6 +22,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[2]
 SCENES = ROOT / "EGTRAIN/QEGTRAIN/Scenes"
 HORIZON_SECONDS = "600"
+# Scenes whose connections and timetable switch name later occurrences of hourly services. With a shorter horizon
+# the run has no such occurrences, and validation refuses the scene.
+SCENE_HORIZON_SECONDS = {"Paimpol_closure": "21600"}
 RUN_TIMEOUT_SECONDS = 1200
 REPORT_MARKERS = ("ERROR: LeakSanitizer", "ERROR: AddressSanitizer")
 FAILURE_TAIL_CHARS = 3000
@@ -28,7 +32,8 @@ FAILURE_TAIL_CHARS = 3000
 
 def run_scene(app: Path, scene: Path, log: Path) -> str:
     """Run the scene into a temporary output folder, write its output to log and return why it failed, or ''."""
-    command = [str(app), "--scene", str(scene), "-h", HORIZON_SECONDS, "-g", "0",
+    horizon = SCENE_HORIZON_SECONDS.get(scene.name, HORIZON_SECONDS)
+    command = [str(app), "--scene", str(scene), "-h", horizon, "-g", "0",
                "--detailed-trajectories"]
     with tempfile.TemporaryDirectory(prefix="qegtrain-leak-") as output:
         env = os.environ.copy()

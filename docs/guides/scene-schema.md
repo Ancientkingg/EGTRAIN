@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, or `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants, timetable switches or transfer connections ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1`, `2` or `3`. The writer writes `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -69,9 +69,6 @@ The writer leaves most keys out while they have their default. The exceptions:
 
 - `duration_seconds`, `buffer_time_seconds` and `recovery_time_percent` are
   written whenever the case has them, also as 0;
-- `connection_hold_max_s` and `connection_hold_min_passengers` are written, with
-  their values, only while `connection_holding` is `true`, and left out while it
-  is `false`, whatever their values;
 - the four dwell model keys (`passenger_dwell_coefficients` and the three
   crowding thresholds) are written whenever the case sets them, also when the
   value equals the default.
@@ -88,9 +85,7 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_demand_arrivals` | `"even"` or `"random"` | `"even"` | how the passengers of a demand slice appear: evenly over the slice, or at independent random times drawn with the seed of the run | `scene.passenger.demand_arrivals.invalid` |
 | `passenger_platform_capacity_limit` | boolean | `false` | when `true`, a passenger who enters a station whose platform is full waits at the station entrance until there is room; the writer writes it only when `true` | |
 | `passenger_history` | `"on"` or `"off"` | `"on"` | whether a run records the events of each passenger and writes `PassengerEvents.txt` | `scene.passenger.history.invalid` |
-| `connection_holding` | boolean | `false` | when `true`, a train that is due to leave waits for a late train that brings passengers who change to it | |
-| `connection_hold_max_s` | integer, 0 to 3600 | 180 s | longest hold for a connection, counted from when the train could leave | `scene.connection_hold.invalid` |
-| `connection_hold_min_passengers` | integer, 1 to 100000 | 5 | fewest transferring passengers for whom a train holds | `scene.connection_hold.invalid` |
+| `connection_hold_max_s` | integer, 0 to 3600 | 180 s | max transfer connection time: the longest wait of a [transfer connection](#transfer-connections) that has no `max_wait_seconds` of its own, counted from when the train could leave | `scene.connection_hold.invalid` |
 | `default_turnaround_seconds` | integer, 0 to 86400 | 420 s | minimum turnaround of a [rolling stock connection](#rolling-stock-connections) that has no `min_turnaround_seconds` of its own | `scene.turnaround.invalid` |
 | `default_split_seconds` | integer, 0 to 86400 | 180 s | minimum time for a split whose connections give no override | `scene.split.invalid` |
 | `default_join_seconds` | integer, 0 to 86400 | 300 s | minimum time after the last arrival for a join whose connections give no override | `scene.join.invalid` |
@@ -135,7 +130,7 @@ under [the dwell of a stop](#servicesjson). Each crowding flag applies when the 
 threshold. The occupancy rate of a platform counts the passengers who waited
 there before the train let anyone off and those who alight, each once, against
 the capacity of the platform. Passengers held at the station entrance do not
-count. The group **Dwell model** of **Case Settings** edits the
+count. The tab **Dwell Time Model** of the **Passengers** dock edits the
 four keys: an edit sets the key that it changes, also to its default value,
 and **Restore defaults** leaves all four out. [The dwell model](dwell-model.md)
 explains the model, its assumptions and its defaults with a worked example.
@@ -156,13 +151,15 @@ can only hold the train, not shorten its dwell. Dwell control does not act at th
 the stop where its run ends. A run where dwell control acted counts as a run
 with measures for the [delay baseline](delay-analysis.md#delay-comparison-against-a-baseline).
 
-Connection holding. A train that is due to leave a stop that is not its last
-looks for the feeder train with the most passengers who change to it there and
-whose predicted arrival falls within the hold time that is left. When at least
-`connection_hold_min_passengers` of them fit on the train, it waits. The hold
-ends when they have boarded or changed their plans, when the feeder is no longer
-predicted in time, or `connection_hold_max_s` after the train could first leave.
-Each hold is a measure of the run.
+Transfer connections. A train waits only for the
+[transfer connections](#transfer-connections) of `services.json`, up to their own
+`max_wait_seconds` or `connection_hold_max_s`. Older releases had the keys
+`connection_holding`, which held a train for any feeder train that brought
+transferring passengers, and `connection_hold_min_passengers`. This release
+still reads both, checks their type and does nothing with them, and the writer
+leaves them out. A case with `connection_holding` set to `true` and no transfer
+connections loads with the warning `scene.transfer.legacy_holding`: its trains
+no longer wait until you add transfer connections.
 
 Virtual coupling. When `virtual_coupling_services` lists services, a train
 couples only to a train when both services are listed. Any other pair in a
@@ -396,7 +393,8 @@ cases:
   direction that wait there for the next stretch. Otherwise the last of them
   would stand in the stretch and keep it held.
 - An active `track_closure` lies in the stretch, on its way out or so close
-  after it that the train cannot clear the stretch first.
+  after it that the train cannot clear the stretch first. A closure that starts
+  where the run of the train ends, or after that point, does not count.
 
 Of the trains of one direction on one track in front of a stretch only the
 first asks, so the trains of a direction get the stretch in the order in which
@@ -427,7 +425,10 @@ first section of its route lies in the held stretch, and in front of the stretch
 otherwise. The stretch is free again when the last train of the holding direction
 has left it. At level 0, without the restriction, trains of opposite directions
 on a stub pass through each other, or stand head to head until the end of the run
-when they meet at a block edge.
+when they meet at a block edge. When two or more trains hold each other for 300 s
+or more, EGTRAIN reports the lock-up in `Lockups.txt` ([Run output](run-output.md)),
+in the headless output and in **Run Results**, with a hint when a blocked section
+is a stub or lies directly in front of one.
 
 Runnable validation reports each restriction whose start, end or protected
 blocks have no signalling level in one `scene.single_track.no_effect` warning.
@@ -516,6 +517,9 @@ Optional runtime controls are:
   A service that no short turn names gives the warning
   `scene.service.standby.unused`. Legacy export skips it with
   `scene.export.compatibility`, because standby services have no legacy form.
+- `timetable`: id of the [timetable variant](#timetable-variants) that the
+  service belongs to, in schema 4. Without it the service is part of the
+  regular timetable. The writer omits it for regular services.
 - `repeat`: an object with positive finite `headway_seconds` in seconds. Its
   optional positive integer `count` is the total number of occurrences,
   including the base occurrence, and overrides the duration/headway horizon.
@@ -672,12 +676,129 @@ holds the arriving train at `station` delays the handover until it ends.
 
 Legacy export skips connections with the warning `scene.export.compatibility`.
 
+### Timetable variants
+
+The optional root array `timetables` lists the timetable variants of the case,
+such as the timetable that runs while a line is closed. A service belongs to a
+variant through its `timetable` key; every other service is part of the regular
+timetable. Without variants the writer leaves the key out. Each variant has:
+
+- `id`: required string, unique among the variants.
+- `name`: required string, which may be empty; the editor then shows the id.
+- `replaces`: optional array of ids of regular services that the variant
+  replaces. Without it the variant replaces every regular service. The writer
+  omits an empty list.
+
+```json
+{
+  "services": [
+    {"id": "W-PG", "timetable": "closure", "composition": "Draisy", "route": "route5", "stops": []}
+  ],
+  "timetables": [
+    {"id": "closure", "name": "Closure Pontrieaux to Lancerf", "replaces": ["R-GP", "R-PG"]}
+  ]
+}
+```
+
+A run builds the occurrences of a variant service only when a
+[timetable switch](#timetable-switches) of its scenario covers them. A scenario
+without switches leaves the services of every variant out, so it gives the same
+results as the same case without them. Only the occurrences that the switches of
+the selected scenario build can be selected or left out before a run. A rolling
+stock connection, a measure, a breakdown, an entrance delay or a transfer
+connection may name a variant service. They apply to the occurrences that a
+switch builds. For an occurrence that the run does not build, the whole
+turnaround, split or join that it takes part in is dropped, so each other train
+of it runs on its own, a transfer connection holds no train, and the other
+records apply to no train, as for an occurrence that a run leaves out. A
+turnaround, split or join with a regular occurrence that a switch suspends is
+dropped the same way. The validator does not count the occurrences of a variant
+service toward the train limit of a run (`scene.capacity.runtime`); the run
+checks the trains that it builds.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | a service names a `timetable` that no variant has |
+| `scene.id.duplicate`, `scene.id.empty` | error | two variants have the same `id`, or a variant has an empty `id` |
+| `scene.timetable.replaces` | error | `replaces` names an unknown service or a service of a variant |
+| `scene.timetable.passenger_leg` | error | a passenger leg names a variant service |
+| `scene.services.none` | error | every service belongs to a variant, so the case has nothing to run |
+
+Legacy export skips variant services and the variants with the warning
+`scene.export.compatibility`, because the legacy files have one timetable.
+
+### Transfer connections
+
+The optional root array `transfer_connections` lets the train of one service
+wait at a station for the train of another, so that passengers can change.
+Without transfer connections the writer leaves the key out. Each one has:
+
+- `id`: required string, unique among the transfer connections.
+- `from_service`: required id of the feeder service, whose train brings the
+  passengers.
+- `to_service`: required id of the connecting service, whose train waits.
+- `station`: required id of the station where the feeder arrives, at a stop
+  after its first one, and the connecting train leaves from.
+- `max_wait_seconds`: optional integer from 0 to 3600, the longest wait,
+  counted from when the connecting train could first leave. Without it
+  `simulation_settings.connection_hold_max_s` applies.
+- `occurrences`: optional array of occurrences of `to_service`, counted from 1,
+  that wait. Without it every occurrence does.
+- `occurrence_offset`: optional integer, default 0. Occurrence n of `to_service`
+  waits for occurrence n + `occurrence_offset` of `from_service`; an occurrence
+  without such a feeder does not wait. With the same service on both sides the
+  offset cannot be 0, as a train cannot wait for itself.
+
+```json
+{
+  "services": [],
+  "transfer_connections": [
+    {"id": "ic-to-local", "from_service": "IC100", "to_service": "L200", "station": "B", "max_wait_seconds": 240}
+  ]
+}
+```
+
+A connecting train whose dwell is over and whose planned departure has come
+waits while the passengers of its feeder cannot board yet and could board before
+the wait ends. They can board after the feeder has come to a stand at the
+station and they have walked from its platform, which takes
+`passenger_walking_seconds_per_platform` for each platform number of
+difference. A feeder that stands at the station has brought its passengers,
+also when it came early. A feeder that has not arrived counts with its
+predicted arrival, as passengers plan with it, also in a run without
+passengers. A feeder that is not
+predicted there, because it was cancelled or turned short before the station,
+its run ended before it, or it has no planned arrival there, is not waited for.
+Of several transfer connections of one departure the train waits for the one
+whose passengers are ready last within its own wait. In a run with passengers
+the wait also lasts while a transferring passenger of the feeder still walks to
+the train and reaches it before the wait ends. A train waits only at a stop
+where it can be boarded and that is not its last stop, and the wait is over
+when the run of the train ends at the station. Each wait is a measure of the
+run, named by the `id` of the transfer connection.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `from_service`, `to_service` or `station` names nothing |
+| `scene.transfer.station` | error | `from_service` does not arrive at `station` (its first stop does not count), or `to_service` does not leave from it |
+| `scene.transfer.same_train` | error | `from_service` and `to_service` are the same service and `occurrence_offset` is 0 |
+| `scene.transfer.standby` | error | `from_service` or `to_service` is a standby service |
+| `scene.transfer.max_wait` | error | `max_wait_seconds` is outside 0 to 3600 |
+| `scene.occurrence.invalid` | error | an occurrence is not positive, not an occurrence of `to_service`, or its feeder is not an occurrence of `from_service` |
+| `scene.transfer.arrival` | warning | the stop of `from_service` at `station` has no planned arrival, so the connecting train cannot wait for it before it arrives |
+| `scene.transfer.order` | warning | a feeder is planned at the station when or after its connecting train is planned to leave, so that train always waits |
+| `scene.transfer.legacy_holding` | warning | `simulation_settings.connection_holding` is `true` and the case has no transfer connections |
+
+Legacy export skips transfer connections with the warning
+`scene.export.compatibility`.
+
 ## `scenarios.json`
 
 The preferred root keys are `default_scenario_id` and `scenarios`. The default
 ID selects one named scenario. Each scenario has required `id`, `name` (which
 may be empty), and `incidents` array; it may have `description`,
-`entrance_delays` and `measures`.
+`entrance_delays`, `measures` and `timetable_switches`
+([Timetable switches](#timetable-switches)).
 
 Each incident has `id`, `type` (`signal_failure`, `train_breakdown`,
 `track_closure` or `speed_restriction`) and finite non-negative
@@ -838,6 +959,110 @@ is itself to form the train (`scene.measure.short_turn.cycle`); the measure
 log names both trains and the reason. A case with a short turn is written as
 schema 3, so releases that cannot run it refuse the case.
 
+### Timetable switches
+
+A timetable switch makes a scenario run a [timetable variant](#timetable-variants)
+for a window of the run, such as while a track closure lasts. The optional
+scenario array `timetable_switches` holds them; without switches the writer
+leaves the key out. Each switch has:
+
+- `id`: required string, unique among the switches of all scenarios.
+- `timetable`: required id of a variant of the case.
+- `start_seconds` and `end_seconds`: the window S to E, in seconds from the base
+  time.
+- `announce_seconds`: optional, the time A at which passengers learn of the
+  switch, at or before S. Without it A is S, and the writer leaves it out when
+  it equals S.
+
+An occurrence belongs to the window when its first planned departure lies in
+it, at S or later and before E, also when the train is due to enter before S.
+For each occurrence whose first planned departure lies in a window:
+
+- an occurrence of a service of the variant runs. It ends its run at its last
+  stop, also when its route goes on.
+- an occurrence of a regular service that the variant replaces is suspended. It
+  is cancelled before it enters, at A or when it is due to enter if that is
+  earlier, and never enters. A turnaround, split or join that it takes part in
+  is dropped, so the train that would have formed it ends its run as planned.
+
+The other occurrences run as in the regular timetable. At S, a train of a
+replaced service that is on the network, or due to enter, and whose remaining
+route crosses a section closed at S by a `track_closure` of the scenario ends
+its run at its last stop before the first closed section. A train whose route
+ends where another route runs on the same way into a closed section counts that
+section too, since it would stand in front of it. Its passengers alight there
+and plan again. A train that has no stop left before the closure, and every
+other train, finishes its run. The cancellations and the ends of runs are
+measures of the run: the measure log and Run Results list them under the switch
+id, marked as a timetable switch. Passengers who planned a suspended train or
+ride a train that ends early plan again. Passengers cannot plan on a train of
+the variant before A: until then it has no stop where they can board. From A
+they see it, also those who plan again because a suspended train was
+cancelled, and passengers who wait at a station where a train of the variant
+halts are offered it: they take it when it reaches their destination earlier
+(event reason `timetable_switch`). The ends of runs of the trains on the
+network still come at S.
+
+```json
+{"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600}
+```
+
+A switch may also list `transitions`, rules for single trains that take the
+place of the rule above for their train; without rules the writer leaves the
+key out. Each rule has:
+
+- `service` and `occurrence`: a train of a regular service that the variant
+  replaces and whose first planned departure is before S. One rule per train.
+- `end_at_station`: the id of a stop of the service after its first, or `next`
+  for the next stop of the train, the stop where it stands included.
+- `continue_as`: optional, the `service` and `occurrence` of a train of the
+  variant whose first stop is that station and whose first planned departure
+  lies in the window. Its route has to start before that stop, so that the
+  train can stand there; a route that starts at the station gives
+  `scene.measure.short_turn.turn`. A rule with `next` cannot continue, and two
+  rules cannot continue as the same train.
+
+At S the rule ends the run of its train at the station, as a `cancel_service`
+from that station does: a train that has passed it ends at its next stop. With
+`continue_as` the train turns there into the variant train, as a `short_turn`
+measure does with the turnaround of the case: it stands at its platform until
+the variant train leaves, no earlier than the turnaround after its arrival. A
+variant train that a rule continues as enters no earlier than S, so that it
+waits for the rule. When the run is prepared, the layout checks of a short
+turn apply (`scene.measure.short_turn.station`, `.composition`, `.platform`,
+`.turn` and the others). When the short turn is refused at S, the train still
+ends its run at the station, the variant train runs on its own, and the measure
+log gives the reason.
+
+To bring the rolling stock back into the regular timetable at E, connect the
+last train of the variant to a regular train with a
+[rolling stock connection](#rolling-stock-connections). A connection with a
+train that does not run is dropped, so in a scenario without the switch the
+regular train runs on its own.
+
+```json
+{"id": "switch-1", "timetable": "closure", "start_seconds": 3600, "end_seconds": 12600,
+ "announce_seconds": 2400,
+ "transitions": [
+   {"service": "outbound", "occurrence": 3, "end_at_station": "station-2",
+    "continue_as": {"service": "shuttle", "occurrence": 1}},
+   {"service": "outbound", "occurrence": 4, "end_at_station": "next"}
+ ]}
+```
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.ref.unresolved` | error | `timetable` names no variant of the case, or a rule names an unknown service or station |
+| `scene.id.duplicate` | error | two switches have the same `id` |
+| `scene.timetable.window` | error | a time is negative or not finite, or `end_seconds` is not after `start_seconds` |
+| `scene.timetable.overlap` | error | the window of a switch starts before the window of an earlier switch of the scenario ends |
+| `scene.timetable.announce` | error | `announce_seconds` is negative, not finite or after `start_seconds` |
+| `scene.timetable.transition` | error | a rule names a service that the variant does not replace, an occurrence that the service lacks or that leaves at S or later, a train that another rule names, or a station that is not a later stop of the service; or its `continue_as` train is not of the variant, does not start at the station, does not exist or leave in the window, follows `next`, or is named by another rule |
+
+Windows of one scenario may follow each other without a gap. Legacy export
+skips switches with the warning `scene.export.compatibility`: the legacy run
+keeps the regular timetable all day.
+
 The four-column legacy `Incidents.txt` exporter cannot represent an enhanced
 breakdown (occurrence, reduced speed, destination termination, an end of the
 run at a station, or an omitted end), so it skips that row with a
@@ -872,8 +1097,8 @@ case file and not the `scenarios.json` wrapper:
 }
 ```
 
-`description`, `entrance_delays` and `measures` are optional; the other fields
-shown are the scenario-only contract. Infrastructure, services, rolling stock, and
+`description`, `entrance_delays`, `measures` and `timetable_switches` are
+optional; the other fields shown are the scenario-only contract. Infrastructure, services, rolling stock, and
 results are deliberately excluded. The same scenario serializer is used for
 the entries inside `scenarios.json`, so incident and entrance-delay values do
 not diverge between the two forms. The editor checks incident types/targets
@@ -1181,6 +1406,11 @@ stop.station        -> stations[].id
 stop.platform       -> platform on that station
 connection services -> services[].id (from_service, to_service)
 connection.station  -> stations[].id
+service.timetable   -> timetables[].id
+timetable.replaces  -> services[].id (regular services)
+switch.timetable    -> timetables[].id
+transfer services   -> services[].id (from_service, to_service)
+transfer.station    -> stations[].id
 scenario incident   -> signal/block or service target as appropriate
 ```
 
@@ -1252,6 +1482,21 @@ run it with the fixed margin and drop the kind on save. The keys
 `safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
 version of the case, because with the kind `"fixed"` they change nothing.
 
+A case with `timetables` or a service with `timetable` is written as schema
+version 4. Release 1.3 reads `services.json` without complaint about these keys,
+so it would run the services of every variant with the regular ones and drop the
+keys when it saves. Releases that read up to version 3 refuse the case as a newer
+one instead. A case without variants keeps the version it had.
+
+A scenario with `timetable_switches` makes the case schema version 4 too, so
+that an older release refuses it instead of dropping the switches when it saves.
+
+A case with `transfer_connections` is written as schema version 4, and every
+other case as before. Releases up to 1.3.1 read versions 1 to 3 and would run
+such a case without the waits and drop the transfer connections when they save
+it, so they refuse it as a newer case. `connection_hold_max_s` alone keeps the
+version of the case: without transfer connections it changes nothing.
+
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic
 model files, which older releases do not write. Release 1.2.0 and older
@@ -1309,8 +1554,8 @@ warning `scene.import.passengers`, and when both exist but one cannot be read,
 that is an error. A number written as `nan` or `inf` counts as malformed.
 
 A `TrackLines/AreasCaseStudy.txt` is reported in `import_report` and in a
-warning, but its rows are not converted: add the signalling areas in
-Infrastructure > Signalling area.
+warning, but its rows are not converted: add the signalling areas on the tab
+Signalling System of the dock Signalling.
 
 A `TrackLines/Areas.txt` (name, start km, end km, signalling level and an
 optional track line, which the legacy program adds to the name after `_`) gives
@@ -1609,7 +1854,7 @@ flat incident file is read into that baseline.
 
 The current results UI can freeze a run without incidents, entrance delays or
 measures with **Set delay baseline**. A comparison run may have incidents,
-entrance delays, measures, or any of them together. The delay analysis window reports the difference from the baseline and
+entrance delays, measures, a timetable switch, or any of them together. The delay analysis window reports the difference from the baseline and
 the recorded direct incident evidence, and never states a cause. The matching
 rules and the figures are in
 [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline).

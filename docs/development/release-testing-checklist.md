@@ -80,6 +80,7 @@ Expected case-study assets:
 - `Milano_Brescia.egscene`
 - `Assignment_Gvc_Gdg_Ut.egscene`
 - `Amsterdam_Hilversum_Student.egscene`
+- `Paimpol_closure.egscene`
 
 A published release also has `update-manifest.json`. Confirm the workflow
 validates all the bundles and publishes exactly the application assets and the
@@ -109,7 +110,7 @@ What the jobs prove today:
   app is loaded by some file. The copy then runs Paimpol without the GUI from
   `Contents/Resources/Scenes` to `End of Simulation`.
   The job prints the number of files and bytes of the app before and after the
-  removal in its job summary. It also packs and validates the six bundles.
+  removal in its job summary. It also packs and validates the seven bundles.
   Then it builds `EGTRAIN-<version>-macOS-arm64.dmg` from the signed app,
   mounts the image read-only, checks that the volume holds only `QEGTRAIN.app`,
   the link `Applications` and the hidden Finder layout file `.DS_Store`, which
@@ -230,7 +231,7 @@ Apart from the Rehearse Linux job, none of this shows the GUI student workflow.
 
 | Platform | Download | Holds | Launch |
 | --- | --- | --- | --- |
-| macOS | `EGTRAIN-<version>-macOS-arm64.dmg` | A disk image with the volume name `EGTRAIN` that holds `QEGTRAIN.app` and `Applications`, a link to the Applications folder, and nothing else but the hidden file `.DS_Store` with the Finder window layout. The app holds `scene_tool` (`Contents/MacOS`), `LICENSE` and `THIRD_PARTY_NOTICES.md` (`Contents/Resources`) and the scene folders of the six cases (`Contents/Resources/Scenes`). It declares `.egscene` as its file type. It needs macOS 26 or later. | `QEGTRAIN.app`, copied out of the image |
+| macOS | `EGTRAIN-<version>-macOS-arm64.dmg` | A disk image with the volume name `EGTRAIN` that holds `QEGTRAIN.app` and `Applications`, a link to the Applications folder, and nothing else but the hidden file `.DS_Store` with the Finder window layout. The app holds `scene_tool` (`Contents/MacOS`), `LICENSE` and `THIRD_PARTY_NOTICES.md` (`Contents/Resources`) and the scene folders of the seven cases (`Contents/Resources/Scenes`). It declares `.egscene` as its file type. It needs macOS 26 or later. | `QEGTRAIN.app`, copied out of the image |
 | Windows installer | `EGTRAIN-Setup-<version>-x64.exe` | Installs the files of the Windows package for the current user, by default into `%LOCALAPPDATA%\Programs\EGTRAIN`, with the marker file `installed-by-setup.ini` and an uninstaller. Adds the Start Menu entry `EGTRAIN`, an optional desktop shortcut, an entry in the list of installed apps and the `.egscene` file type for the current user. | The Start Menu entry `EGTRAIN` |
 | Windows portable | `EGTRAIN-Portable-<version>-x64.zip` | At the top level of the zip: `QEGTRAIN.exe`, `egtrain_update_helper.exe`, the Qt and ZeroMQ libraries, the Visual C++ runtime DLLs, `platforms/`, `imageformats/`, `Scenes/`, `scene_tool.exe`, `LICENSE` and `THIRD_PARTY_NOTICES.md`. The installed copy holds the same files and, besides them, the marker file and the uninstaller. Unzip into a new empty folder. | `QEGTRAIN.exe` in that folder |
 | Linux | `QEGTRAIN-linux-x86_64.AppImage` | One file. It is built from the application, the update helper, `Scenes`, `scene_tool`, `LICENSE` and `THIRD_PARTY_NOTICES.md` (in `usr/share/doc/egtrain`) and the Qt libraries. Mark it executable. | The AppImage file |

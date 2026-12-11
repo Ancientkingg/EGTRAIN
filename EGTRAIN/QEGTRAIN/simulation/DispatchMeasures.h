@@ -17,15 +17,18 @@ class Train;
 enum class MeasureSource {
 	Scenario, ///< The measures of the scenario of the run.
 	ByHand,	  ///< A dispatcher took it during the run.
-	/// A dispatching strategy of the run took it, such as the connection holding (holdConnections).
+	/// A dispatching strategy of the run took it, such as a hold for a transfer connection (holdConnections).
 	Automatic,
 	DwellControl, ///< Automatic dwell control shortened or extended a dwell.
+	/// A timetable switch of the scenario (applyTimetableSwitches) cancelled a suspended occurrence or ended an old-plan train;
+	/// DispatchMeasure::id is the id of the switch.
+	TimetableSwitch,
 };
 
 /// A dispatching measure as the run applies it. The operations builder makes one of each measure of the scenario; a dispatcher, or
 /// a dispatching strategy, makes one during the run and passes it to applyMeasure.
 struct DispatchMeasure {
-	std::string id;								   ///< The id of the measure.
+	std::string id;								   ///< The id of the measure; for a connection hold, the id of its transfer connection.
 	MeasureType type = MeasureType::CancelService; ///< What the measure does.
 	std::string serviceId;						   ///< The scene service that it cancels.
 	int occurrence = 0;							   ///< The 1-based occurrence of the service that it cancels; 0 for every occurrence.
@@ -142,11 +145,81 @@ std::string shortTurnLayoutRefusal(const std::vector<Route>& routes, const std::
 /// entered or does not run"; empty for another code.
 std::string shortTurnRefusalText(const std::string& code);
 
-/// After boarding at step t, hold departing trains for transfers from a feeder due within the remaining wait, when at least the
-/// minimum number of passengers fit on the train. Each train holds at most once per call. The hold ends when the passengers
-/// board, finish walking or change plans, when the feeder is no longer predicted at the station before the hold ends and no
-/// walk ends before it, or when the wait measured from the first possible departure reaches the case maximum.
+/// A transfer connection of the scene for one pair of trains of the run: the connecting train waits at the station for the feeder
+/// (holdConnections).
+struct RunTransferConnection {
+	std::string id;			///< The id of the transfer connection in the scene.
+	int feeder = -1;		///< The index in SimulationRun::trains of the feeder.
+	int connecting = -1;	///< The index in SimulationRun::trains of the train that waits.
+	std::string station;	///< The station, by its name in the run (Node::stationName).
+	int maxWaitSeconds = 0; ///< The longest wait, in seconds from the first step at which the connecting train could leave.
+};
+
+/// A transition rule of a timetable switch as the run applies it (SceneTimetableTransition), with its trains as indices in
+/// SimulationRun::trains.
+struct RunTimetableTransition {
+	int train = -1; ///< The old-plan train whose run the rule ends.
+	/// The station (Node::stationName) where the train ends its run; empty for its next stop, the one where it stands included.
+	std::string station = {};
+	/// The variant train that the train continues as at the station through a short turn, or -1 when it only ends its run there.
+	int continueAs = -1;
+};
+
+/// A timetable switch of the scenario as the run applies it (applyTimetableSwitches). The operations builder makes one of each switch
+/// of the scenario, with its trains as indices in SimulationRun::trains in the order of the trains.
+struct RunTimetableSwitch {
+	std::string id;			   ///< The id of the switch in the scene.
+	std::string timetable;	   ///< The id of the timetable variant that the run switches to.
+	double startSeconds = 0.0; ///< The start of the window, S, in seconds from the start of the run.
+	double endSeconds = 0.0;   ///< The end of the window, E.
+	/// The suspended occurrences: the trains of the regular services that the variant replaces whose first planned departure lies in
+	/// the window. They are built so that they keep their rows in the results, and cancelled before they enter.
+	std::vector<int> suspendedTrains = {};
+	/// The old-plan trains: those of the regular services that the variant replaces whose first planned departure is before S.
+	std::vector<int> oldPlanTrains = {};
+	/// The trains of the services of the variant that the switch builds. Each ends its run at its last stop (Train::runEndStop).
+	std::vector<int> variantTrains = {};
+	/// The announcement A, at or before S (SceneTimetableSwitch::announceSeconds): from it passengers see the variant trains
+	/// (PassengerJourneys), and the run cancels the suspended occurrences that have not entered.
+	double announceSeconds = 0.0;
+	/// The transition rules of the switch, each for an old-plan train, in the order of the scene.
+	std::vector<RunTimetableTransition> transitions = {};
+	/// The suspended occurrences that the run has not cancelled yet.
+	std::vector<int> pendingSuspended = {};
+	/// True once applyTimetableSwitches has applied the transition at S to the old-plan trains.
+	bool transitionApplied = false;
+};
+
+/// Applies the timetable switches of the run (SimulationRun::timetableSwitches) at step t. Each change ends the run of a train as a
+/// cancellation does and is recorded in SimulationRun::appliedMeasures with MeasureSource::TimetableSwitch. A suspended occurrence is
+/// cancelled completely in the first step at or after the announcement A (RunTimetableSwitch::announceSeconds), or in the step in
+/// which it is due to enter when that comes first, so it does not enter. Once, in the first step at or after S, the transition rules (RunTimetableSwitch::transitions) apply first: each ends
+/// the run of its train as a cancellation from its station does (endTrainRun), and one with a variant train ends it there through a
+/// short turn (applyMeasure), so that the train continues as the variant train after the turnaround of the case. A short turn that
+/// is refused leaves the cancellation from the station. Then an old-plan train without a rule that has not left the network, and whose
+/// remaining route crosses a section that a track closure of the scenario closes in that step, ends its run at the last stop before
+/// the first such section where it can end its run. A run that ends at the end of the route also counts a closed section into which
+/// another route leads on from the last section of the route in the same direction, since the closure stops the train there.
+/// Without such a stop the train runs on, as the other old-plan trains, which finish their service. The run calls it at the start of
+/// every step, after applyDueMeasures. A run without timetable switches does nothing here.
+void applyTimetableSwitches(SimulationRun& run, int t);
+
+/// After boarding at step t, holds each train that is due to leave a stop (it stands there, its dwell is over, its planned
+/// departure has come and the stop is not its last) for its transfer connections at that station (SimulationRun::transferConnections).
+/// A connection needs the hold while the passengers of its feeder are not ready to board: until the feeder has stood at the station
+/// for the walk from its platform to that of the train (passenger_routing::walkingSeconds, at least one step), or, before it
+/// arrives, until its predicted arrival there plus that walk. It needs no hold when that time falls at or after the end of its wait,
+/// the max wait after the first step at which the train could leave, or when the feeder is not predicted at the station: a measure
+/// ends its run before the station, it does not run or it has no planned arrival there. Of the connections that need the hold, the
+/// train holds for the one whose passengers are ready last, the first of them on a tie. A held train keeps its hold while that
+/// connection needs it or, in a run with passengers, while a transferring passenger that the hold names still walks to the train
+/// and reaches it before the hold ends; it is released at the end of the wait at the latest, and then holds for another connection
+/// of the departure that needs it. A run without transfer connections does nothing here.
 void holdConnections(SimulationRun& run, int t);
+
+/// The longest wait of the transfer connection of the run in which the train with index `connecting` in SimulationRun::trains waits
+/// at station (by its name in the run) for the train with index `feeder`, or -1 when no transfer connection pairs them there.
+int transferConnectionMaxWait(const SimulationRun& run, int feeder, int connecting, const std::string& station);
 
 /// The latest time of day at which the passenger at `passenger` in SimulationRun::passengerFlow can reach the platform of the
 /// train at its stop `stop` and still board it because the train holds a connection there for that passenger
@@ -155,9 +228,10 @@ void holdConnections(SimulationRun& run, int t);
 double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& train, int stop, int passenger);
 
 /// The connections that the holds of a run kept and the transferring passengers who made them: the measures whose effect was
-/// MeasureOutcome::Held, and the sum of their MeasureEffect::boardedPassengers.
+/// MeasureOutcome::Held, and the sum of their MeasureEffect::boardedPassengers. A train that is held again at the station where its
+/// last hold was, for the same or another transfer connection, counts as one connection held.
 struct ConnectionHoldCount {
-	int held = 0;		///< The connections held.
+	int held = 0;		///< The departures held, each counted once.
 	int passengers = 0; ///< The transferring passengers who boarded a held train.
 };
 
@@ -165,7 +239,7 @@ struct ConnectionHoldCount {
 ConnectionHoldCount countConnectionHolds(const std::vector<AppliedMeasure>& applied);
 
 /// The text that the status and the train shown on the canvas give a train that the record holds, such as
-/// "Holding for Q1-1 (5 transferring passengers)".
+/// "Holding for Q1-1 (5 transferring passengers)", or "Holding for Q1-1" when the hold names no transferring passenger.
 std::string connectionHoldText(const AppliedMeasure& applied);
 
 /// Applies the measures of SimulationRun::measures that take effect at step t and have not been applied: those whose time is t
@@ -199,8 +273,9 @@ bool measureChangedTrain(const MeasureEffect& effect);
 /// The line of the results about an applied measure: the clock time at which it took effect, with second 0 of the run at
 /// startOffsetSeconds after midnight, its id, where it came from and its effect on each train, such as
 /// "08:10:00 cancel-q1 (scenario): Q1-1 ends at B", for a short turn "08:10:00 turn-q1 (by hand): Q1-1 ends at B and continues as
-/// Q2-1", or for a connection hold
-/// "08:16:01 hold-1 (automatic): Q3-1 holds the connection from Q1-1 (1 transferring passenger): waited at B for 84 s, 1 boarded".
+/// Q2-1", or for a connection hold of transfer connection q1-q3
+/// "08:16:01 q1-q3 (automatic): Q3-1 holds the connection from Q1-1 (1 transferring passenger): waited at B for 84 s, 1 boarded",
+/// without the transferring passengers in brackets when the hold names none.
 std::string appliedMeasureText(const AppliedMeasure& applied, long long startOffsetSeconds);
 
 /// Measures that a dispatcher takes by hand while a run goes on, which the thread of the run applies at the top of its next step

@@ -228,7 +228,8 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/PassengerNames.cpp
     ${SRC_DIR}/simulation/RollingStockHandover.cpp
     ${SRC_DIR}/simulation/MacroscopicModel.cpp
-    ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp)
+    ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp
+    ${SRC_DIR}/simulation/TrainLockup.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
@@ -298,6 +299,7 @@ target_link_libraries(egtrain_widgets
 add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/CaseSettingsPanel.cpp
     ${SRC_DIR}/editors/CompositionPanel.cpp
+    ${SRC_DIR}/editors/DwellModelPanel.cpp
     ${SRC_DIR}/editors/EditorRules.cpp
     ${SRC_DIR}/editors/EntranceDelayPanel.cpp
     ${SRC_DIR}/editors/IncidentPanel.cpp
@@ -308,19 +310,29 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/infrastructure/StationFacets.cpp
     ${SRC_DIR}/editors/infrastructure/TopologyFacets.cpp
     ${SRC_DIR}/editors/MeasurePanel.cpp
+    ${SRC_DIR}/editors/NetworkSignallingPanel.cpp
     ${SRC_DIR}/editors/PassengerDemandPanel.cpp
     ${SRC_DIR}/editors/PassengerPanel.cpp
+    ${SRC_DIR}/editors/PassengerSettingsPanel.cpp
     ${SRC_DIR}/editors/RollingStockLibraryDialog.cpp
+    ${SRC_DIR}/editors/RouteChoicePanel.cpp
     ${SRC_DIR}/editors/SceneDocument.cpp
     ${SRC_DIR}/editors/SceneEditorPanel.h
     ${SRC_DIR}/editors/ScenarioPanel.cpp
     ${SRC_DIR}/editors/ServiceConnectionPanel.cpp
+    ${SRC_DIR}/editors/ServiceConnectionSettingsPanel.cpp
     ${SRC_DIR}/editors/ServicePanel.cpp
     ${SRC_DIR}/editors/StopEditorDialog.cpp
+    ${SRC_DIR}/editors/TimetableGenerationPanel.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp
+    ${SRC_DIR}/editors/TimetableSwitchPanel.cpp
+    ${SRC_DIR}/editors/TimetableVariantPanel.cpp
+    ${SRC_DIR}/editors/TrafficManagementPanel.cpp
     ${SRC_DIR}/editors/TrainUnitPanel.cpp
     ${SRC_DIR}/editors/TrainUnitSourceLinker.cpp
-    ${SRC_DIR}/editors/ValidationPanel.cpp)
+    ${SRC_DIR}/editors/TransferConnectionPanel.cpp
+    ${SRC_DIR}/editors/ValidationPanel.cpp
+    ${SRC_DIR}/editors/VirtualCouplingPanel.cpp)
 target_link_libraries(egtrain_editors
     PUBLIC Qt::Core Qt::Gui Qt::Widgets egtrain_scene egtrain_diagrams egtrain_widgets egtrain_runselection egtrain_util)
 # The rolling stock units of the bundled cases, which tools/rolling_stock_library.py writes. A target that links the
@@ -452,7 +464,8 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/TrainColors.cpp
     ${SRC_DIR}/diagrams/TrainFilterButton.cpp
     ${SRC_DIR}/diagrams/TrainKeyList.cpp
-    ${SRC_DIR}/diagrams/TrainLoadData.cpp)
+    ${SRC_DIR}/diagrams/TrainLoadData.cpp
+    ${SRC_DIR}/diagrams/TransitionPhases.cpp)
 target_link_libraries(egtrain_diagrams
     PUBLIC Qt::Core Qt::Gui Qt::Network Qt::Widgets Qt::Charts egtrain_sim)
 if(EGTRAIN_ISOLATED_TELEMETRY_SMOKE)

@@ -6,14 +6,28 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <vector>
 
 namespace {
 
 // The most occurrences that a run expands into trains.
 constexpr int kMaxOccurrences = RuntimeLimits::kMaxExpandedTrains;
 
-int occurrenceCount(const SceneService& service, double durationSeconds) {
-	return std::max(0, sceneServiceOccurrenceCount(service, durationSeconds));
+// How many occurrences of the service a run of scenario builds (sceneBuiltOccurrenceCount).
+int occurrenceCount(const SceneScenario* scenario, const SceneService& service, double durationSeconds) {
+	return sceneBuiltOccurrenceCount(scenario, service, std::max(0, sceneServiceOccurrenceCount(service, durationSeconds)));
+}
+
+// The occurrences of the service that a run of scenario builds, in order, at most one more than a run can expand.
+std::vector<int> builtOccurrences(const SceneScenario* scenario, const SceneService& service, double durationSeconds) {
+	return sceneBuiltOccurrences(scenario, service, std::max(0, sceneServiceOccurrenceCount(service, durationSeconds)),
+		kMaxOccurrences + 1);
+}
+
+// True when the occurrence enters at or after second 0 and before durationSeconds.
+bool inPeriod(const SceneService& service, int occurrence, double durationSeconds) {
+	const double entry = sceneServiceScheduledEntry(service, occurrence);
+	return std::isfinite(entry) && entry >= 0.0 && entry < durationSeconds;
 }
 
 bool hasScenario(const SceneModel& model, const std::string& id) {
@@ -23,10 +37,10 @@ bool hasScenario(const SceneModel& model, const std::string& id) {
 
 } // namespace
 
-int sceneTotalOccurrences(const SceneModel& model, double durationSeconds) {
+int sceneTotalOccurrences(const SceneModel& model, const SceneScenario* scenario, double durationSeconds) {
 	int total = 0;
 	for (const SceneService& service : model.services) {
-		const int count = occurrenceCount(service, durationSeconds);
+		const int count = occurrenceCount(scenario, service, durationSeconds);
 		if (count > std::numeric_limits<int>::max() - total)
 			return std::numeric_limits<int>::max();
 		total += count;
@@ -34,10 +48,16 @@ int sceneTotalOccurrences(const SceneModel& model, double durationSeconds) {
 	return total;
 }
 
-int sceneInPeriodOccurrences(const SceneModel& model, double durationSeconds) {
+int sceneInPeriodOccurrences(const SceneModel& model, const SceneScenario* scenario, double durationSeconds) {
 	long long total = 0;
 	for (const SceneService& service : model.services) {
-		total += sceneServiceInWindowCount(service, durationSeconds);
+		if (!sceneServiceIsVariant(service)) {
+			total += sceneServiceInWindowCount(service, durationSeconds);
+		} else {
+			// The few occurrences that the windows of the switches hold.
+			const std::vector<int> built = builtOccurrences(scenario, service, durationSeconds);
+			total += std::count_if(built.begin(), built.end(), [&](int occurrence) { return inPeriod(service, occurrence, durationSeconds); });
+		}
 		if (total >= std::numeric_limits<int>::max())
 			return std::numeric_limits<int>::max();
 	}
@@ -79,23 +99,23 @@ void RunSelection::setExcluded(const SceneServiceOccurrence& occurrence, bool ex
 
 void RunSelection::excludeAll(const SceneModel& model, double durationSeconds) {
 	m_excluded.clear();
-	for (const SceneService& service : model.services) {
-		const int count = occurrenceCount(service, durationSeconds);
-		for (int occurrence = 1; occurrence <= count; ++occurrence) {
+	const SceneScenario* scenario = selectedScenario(model);
+	for (const SceneService& service : model.services)
+		for (const int occurrence : builtOccurrences(scenario, service, durationSeconds)) {
 			SceneServiceOccurrence value;
 			value.serviceId = service.id;
 			value.occurrence = occurrence;
 			m_excluded.insert(value);
 		}
-	}
 }
 
 void RunSelection::pruneExcluded(const SceneModel& model, double durationSeconds) {
 	for (auto it = m_excluded.begin(); it != m_excluded.end();) {
 		const auto service = std::find_if(model.services.begin(), model.services.end(),
 			[&](const SceneService& candidate) { return candidate.id == it->serviceId; });
+		// The exclusions of occurrences that the selected scenario does not build stay, so that they apply again when it builds them.
 		if (service == model.services.end() || it->occurrence < 1
-			|| it->occurrence > sceneServiceOccurrenceCount(*service, durationSeconds))
+			|| it->occurrence > std::max(0, sceneServiceOccurrenceCount(*service, durationSeconds)))
 			it = m_excluded.erase(it);
 		else
 			++it;
@@ -152,46 +172,43 @@ SceneRunSelection RunSelection::selectedOccurrences(const SceneModel& model, dou
 	SceneRunSelection selection;
 	if (m_excluded.empty())
 		return selection;
-	if (sceneTotalOccurrences(model, durationSeconds) > kMaxOccurrences)
+	const SceneScenario* scenario = selectedScenario(model);
+	if (sceneTotalOccurrences(model, scenario, durationSeconds) > kMaxOccurrences)
 		return selection;
-	for (const SceneService& service : model.services) {
-		const int count = occurrenceCount(service, durationSeconds);
-		for (int occurrence = 1; occurrence <= count; ++occurrence) {
+	for (const SceneService& service : model.services)
+		for (const int occurrence : builtOccurrences(scenario, service, durationSeconds)) {
 			SceneServiceOccurrence value;
 			value.serviceId = service.id;
 			value.occurrence = occurrence;
 			if (!isExcluded(value))
 				selection.insert(value);
 		}
-	}
 	return selection;
 }
 
 int RunSelection::selectedCount(const SceneModel& model, double durationSeconds) const {
+	const SceneScenario* scenario = selectedScenario(model);
 	int excluded = 0;
 	for (const SceneServiceOccurrence& value : m_excluded) {
 		const auto service = std::find_if(model.services.begin(), model.services.end(),
 			[&](const SceneService& candidate) { return candidate.id == value.serviceId; });
 		if (service != model.services.end() && value.occurrence >= 1
-			&& value.occurrence <= sceneServiceOccurrenceCount(*service, durationSeconds))
+			&& value.occurrence <= std::max(0, sceneServiceOccurrenceCount(*service, durationSeconds))
+			&& sceneOccurrenceBuilt(model, scenario, *service, value.occurrence))
 			++excluded;
 	}
-	return std::max(0, sceneTotalOccurrences(model, durationSeconds) - excluded);
+	return std::max(0, sceneTotalOccurrences(model, scenario, durationSeconds) - excluded);
 }
 
 int RunSelection::selectedInPeriodCount(const SceneModel& model, double durationSeconds) const {
-	const int configured = sceneTotalOccurrences(model, durationSeconds);
+	const SceneScenario* scenario = selectedScenario(model);
+	const int configured = sceneTotalOccurrences(model, scenario, durationSeconds);
 	if (m_excluded.empty() || configured > kMaxOccurrences)
-		return sceneInPeriodOccurrences(model, durationSeconds);
+		return sceneInPeriodOccurrences(model, scenario, durationSeconds);
 	int selected = 0;
-	for (const SceneService& service : model.services) {
-		const int count = occurrenceCount(service, durationSeconds);
-		for (int occurrence = 1; occurrence <= count; ++occurrence) {
-			const SceneServiceOccurrence value{service.id, occurrence};
-			const double entry = sceneServiceScheduledEntry(service, occurrence);
-			if (!isExcluded(value) && std::isfinite(entry) && entry >= 0.0 && entry < durationSeconds)
+	for (const SceneService& service : model.services)
+		for (const int occurrence : builtOccurrences(scenario, service, durationSeconds))
+			if (!isExcluded({service.id, occurrence}) && inPeriod(service, occurrence, durationSeconds))
 				++selected;
-		}
-	}
 	return selected;
 }

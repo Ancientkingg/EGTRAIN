@@ -453,7 +453,7 @@ void TestSceneCompatibility::migratesOlderBundle() {
 	const std::string olderBundleReason = reasonOf(olderBundleProbe, "scene.compatibility.older");
 	// Older bundle reason names both layout numbers.
 	QVERIFY2(contains(olderBundleReason, "schema 1, case file version 0 (saved"), olderBundleReason.c_str());
-	QVERIFY2(contains(olderBundleReason, "reads schema 1 to 3, case file version 1."), olderBundleReason.c_str());
+	QVERIFY2(contains(olderBundleReason, "reads schema 1 to 4, case file version 1."), olderBundleReason.c_str());
 	const SceneMigrationRegistry bundleRegistry = bundleStepRegistry();
 	const SceneCompatibilityProbeResult migratableBundle = probeSceneCompatibility(olderBundle.string(), bundleRegistry);
 	// Registered bundle step makes only the older bundle migratable.
@@ -714,7 +714,7 @@ void TestSceneCompatibility::namesRejectionReasons() {
 	QVERIFY(!olderReason.empty());
 	QVERIFY2(contains(olderReason, "schema 0 (saved with EGTRAIN 0.9)"), olderReason.c_str());
 	QVERIFY2(contains(olderReason, "saved by an older version of EGTRAIN"), olderReason.c_str());
-	QVERIFY2(contains(olderReason, "reads schema 1 to 3."), olderReason.c_str());
+	QVERIFY2(contains(olderReason, "reads schema 1 to 4."), olderReason.c_str());
 	QVERIFY2(contains(olderReason, "Import Legacy Case"), olderReason.c_str());
 	QVERIFY2(!contains(olderReason, "case file version"), olderReason.c_str());
 	const fs::path refusedCopy = folder / "refused-copy";

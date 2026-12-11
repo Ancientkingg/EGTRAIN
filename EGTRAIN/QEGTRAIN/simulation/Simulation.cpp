@@ -4,6 +4,7 @@
 #include "simulation/PassengerResults.h"
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
+#include "simulation/TrainLockup.h"
 #include "util/Log.h"
 #include "util/PlaybackProfiler.h"
 #include <algorithm>
@@ -303,9 +304,10 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	// Within the step the trains reuse the results that their TrainStepCache holds of this step and the step before
 	for (Train& train : run.trains)
 		train.stepCache.beginStep(t);
-	// The dispatching measures that take effect now, the breakdowns that end the run of a train from now and the rolling stock
-	// handovers that are due, before the passengers plan and the trains move
+	// The dispatching measures and the timetable switches that take effect now, the breakdowns that end the run of a train from now
+	// and the rolling stock handovers that are due, before the passengers plan and the trains move
 	applyDueMeasures(run, t);
+	applyTimetableSwitches(run, t);
 	applyBreakdownRunEnds(run, t);
 	applyRollingStockHandovers(run, t);
 	updateJoinApproaches(run, t);
@@ -336,6 +338,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 				++nextDue;
 			place = *nextDue++;
 		}
+		run.lockupTracker.beginStep(t);
 		for (const int j : movementOrder) {
 			run.trains[j].trajectoryComputationIncludingMovingBlock(t);
 			run.trains[j].recordEarliestActiveTrajectoryIndex(t);
@@ -351,7 +354,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 			"worker/playback_step/compute");
 		// The interaction of trains and passengers, with the passenger-dependent dwell times at the platforms
 		simulateTrainPassengerInteractions(run, t);
-		// The trains due to leave in the next step that wait for transferring passengers, before the single-track zones are locked
+		// The trains due to leave in the next step that wait for a transfer connection, before the single-track zones are locked
 		holdConnections(run, t);
 	}
 
@@ -384,6 +387,7 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 		run.blocksOccupied.clear();	 // Clear the list of the occupied blocks
 		run.blocksConnected.clear(); // Clear the list of the connected blocks
 	}
+	detectLockups(run, t);
 	for (Train& train : run.trains)
 		train.stepCache.endStep();
 
@@ -441,6 +445,7 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 
 	Print_Computing_Times(run, trajectoryFolder); // Printing the total computation time of ROMA and EGTRAIN
 	printRollingStockHandovers(run, trajectoryFolder);
+	printLockups(run, settings.OutputMainFolder);
 
 
 	if (stopRequested())

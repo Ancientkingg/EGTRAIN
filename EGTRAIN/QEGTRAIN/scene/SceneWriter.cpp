@@ -412,6 +412,8 @@ json encodeServices(const SceneModel& scene) {
 			value["through"] = true;
 		if (service.standby)
 			value["standby"] = true;
+		if (sceneServiceIsVariant(service))
+			value["timetable"] = service.timetable;
 		if (service.hasEntryTime)
 			value["entry_time_seconds"] = service.entryTimeSeconds;
 		if (service.hasRepeat) {
@@ -445,6 +447,37 @@ json encodeServices(const SceneModel& scene) {
 			connections.push_back(std::move(value));
 		}
 		file["rolling_stock_connections"] = std::move(connections);
+	}
+	// Likewise a case without timetable variants.
+	if (!scene.timetables.empty()) {
+		json timetables = json::array();
+		for (const SceneTimetableVariant& variant : scene.timetables) {
+			json value = {{"id", variant.id}, {"name", variant.name}};
+			if (!variant.replaces.empty())
+				value["replaces"] = variant.replaces;
+			timetables.push_back(std::move(value));
+		}
+		file["timetables"] = std::move(timetables);
+	}
+	// Likewise a case without transfer connections.
+	if (!scene.transferConnections.empty()) {
+		json connections = json::array();
+		for (const SceneTransferConnection& connection : scene.transferConnections) {
+			json value = {
+				{"id", connection.id},
+				{"from_service", connection.fromServiceId},
+				{"to_service", connection.toServiceId},
+				{"station", connection.stationId},
+			};
+			if (connection.hasMaxWait)
+				value["max_wait_seconds"] = connection.maxWaitSeconds;
+			if (!connection.occurrences.empty())
+				value["occurrences"] = connection.occurrences;
+			if (connection.occurrenceOffset != 0)
+				value["occurrence_offset"] = connection.occurrenceOffset;
+			connections.push_back(std::move(value));
+		}
+		file["transfer_connections"] = std::move(connections);
 	}
 	return file;
 }
@@ -522,6 +555,36 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 			measures.push_back(std::move(measureValue));
 		}
 		value["measures"] = std::move(measures);
+	}
+	// As for measures, a scenario without timetable switches keeps the shape that older releases read.
+	if (!scenario.timetableSwitches.empty()) {
+		json switches = json::array();
+		for (const SceneTimetableSwitch& timetableSwitch : scenario.timetableSwitches) {
+			json switchValue = {
+				{"id", timetableSwitch.id},
+				{"timetable", timetableSwitch.timetable},
+				{"start_seconds", timetableSwitch.startSeconds},
+				{"end_seconds", timetableSwitch.endSeconds},
+			};
+			if (timetableSwitch.announceSeconds && *timetableSwitch.announceSeconds != timetableSwitch.startSeconds)
+				switchValue["announce_seconds"] = *timetableSwitch.announceSeconds;
+			if (!timetableSwitch.transitions.empty()) {
+				json transitions = json::array();
+				for (const SceneTimetableTransition& transition : timetableSwitch.transitions) {
+					json transitionValue = {
+						{"service", transition.serviceId},
+						{"occurrence", transition.occurrence},
+						{"end_at_station", transition.endAtStation},
+					};
+					if (!transition.continueAsServiceId.empty())
+						transitionValue["continue_as"] = {{"service", transition.continueAsServiceId}, {"occurrence", transition.continueAsOccurrence}};
+					transitions.push_back(std::move(transitionValue));
+				}
+				switchValue["transitions"] = std::move(transitions);
+			}
+			switches.push_back(std::move(switchValue));
+		}
+		value["timetable_switches"] = std::move(switches);
 	}
 	return value;
 }
@@ -775,11 +838,8 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_platform_capacity_limit"] = true;
 	if (scene.settings.passengerHistory != kDefaultPassengerHistory)
 		settings["passenger_history"] = scene.settings.passengerHistory;
-	if (scene.settings.connectionHolding) {
-		settings["connection_holding"] = true;
+	if (scene.settings.connectionHoldMaxSeconds != kDefaultConnectionHoldMaxSeconds)
 		settings["connection_hold_max_s"] = scene.settings.connectionHoldMaxSeconds;
-		settings["connection_hold_min_passengers"] = scene.settings.connectionHoldMinPassengers;
-	}
 	if (scene.settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight)
 		settings["passenger_in_vehicle_weight"] = scene.settings.passengerInVehicleWeight;
 	if (scene.settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight)

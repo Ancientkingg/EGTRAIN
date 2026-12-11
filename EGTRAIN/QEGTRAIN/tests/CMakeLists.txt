@@ -400,6 +400,11 @@ egtrain_add_test(test_delayanalysis
 	LIBS egtrain_diagrams
 	LABELS unit)
 
+egtrain_add_test(test_transitionphases
+	SOURCES ${SRC_DIR}/tests/test_transitionphases.cpp
+	LIBS egtrain_diagrams
+	LABELS unit)
+
 egtrain_add_test(test_delayanalysiswindow
 	SOURCES ${SRC_DIR}/tests/test_delayanalysiswindow.cpp
 	LIBS egtrain_diagrams egtrain_telemetry egtrain_scene egtrain_util Qt::Network Qt::Core Qt::Gui Qt::Widgets
@@ -629,10 +634,33 @@ egtrain_add_test(test_guardedapplication
 	LABELS unit gui
 	SKIP_RETURN_CODE 77)
 
-egtrain_add_test(test_editor_casesettings SIMULATION_HEADERS
+egtrain_add_test(test_editor_casesettings
 	SOURCES ${SRC_DIR}/tests/test_editor_casesettings.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+# The Signalling dock: the system of the network, the panels of the signalling areas and the routes, and the virtual
+# coupling settings, with a run that uses the services that couple.
+egtrain_add_test(test_editor_signalling SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_editor_signalling.cpp
 	LIBS egtrain_editors egtrain_dispatch Qt::Core Qt::Gui Qt::Widgets
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_passengersettings SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_editor_passengersettings.cpp
+	LIBS egtrain_editors egtrain_dispatch Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_timetablegeneration
+	SOURCES ${SRC_DIR}/tests/test_editor_timetablegeneration.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_trafficmanagement
+	SOURCES ${SRC_DIR}/tests/test_editor_trafficmanagement.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
 egtrain_add_test(test_editor_composition
@@ -707,8 +735,23 @@ egtrain_add_test(test_editor_measure
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
+egtrain_add_test(test_editor_timetableswitch
+	SOURCES ${SRC_DIR}/tests/test_editor_timetableswitch.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
 egtrain_add_test(test_editor_connection
 	SOURCES ${SRC_DIR}/tests/test_editor_connection.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_timetablevariant
+	SOURCES ${SRC_DIR}/tests/test_editor_timetablevariant.cpp
+	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
+	LABELS unit gui)
+
+egtrain_add_test(test_editor_transferconnection
+	SOURCES ${SRC_DIR}/tests/test_editor_transferconnection.cpp
 	LIBS egtrain_editors Qt::Core Qt::Gui Qt::Widgets
 	LABELS unit gui)
 
@@ -1055,6 +1098,15 @@ egtrain_add_test(test_splitjoin SIMULATION_HEADERS
 
 egtrain_add_test(test_rollingstockhandover SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_rollingstockhandover.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
+# Runs the two scenarios of the committed scene Paimpol_closure in this process and analyses the timetable switch of the second.
+egtrain_add_test(test_paimpolclosure SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_paimpolclosure.cpp
 	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit

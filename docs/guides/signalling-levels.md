@@ -75,7 +75,16 @@ The order is fixed in `runSimulationStep` (`simulation/Simulation.cpp`), which
    not free. A routine writes
    only on sections of its own level, with the exceptions in
    [Sections of different levels on one route](#sections-of-different-levels-on-one-route).
-8. The simulation hands the codes to the window.
+8. `detectLockups` (`simulation/TrainLockup.cpp`) checks standing trains that
+   want to move and records each group of two or more trains that wait for each
+   other for 300 s (`kLockupThresholdSeconds`) in `SimulationRun::lockups`. It
+   covers fixed-block levels 0, 1, 2 and 5 (including connected sections and
+   double switches), moving-block levels 3 and 4 (through movement authorities
+   and closed borders into fixed blocks), and sections without a signalling
+   level only where they sit directly behind an occupied level 1 or 2 section.
+   It does not follow a wait through a single-track restriction or a protected
+   station area to the train that causes it.
+9. The simulation hands the codes to the window.
 
 The signalling delay `signallingDelay` is 0 and nothing else sets it, so the signalling
 uses the train positions of the current step.
@@ -451,7 +460,7 @@ differ in the blocking times only.
   just before the end of authority of a single-track restriction ahead of the
   train (`Train::reportedFront`). The margin is the case setting
   `end_of_authority_margin_m` (**Authority margin, levels 3 and 4 (m)** in the
-  group **Virtual coupling** of **Case Settings**), from 1 to 500 m, 50 m by
+  group **Virtual coupling** of the dock **Signalling**), from 1 to 500 m, 50 m by
   default; levels 3 and 4 share it. It is the smallest safety margin; see
   **Safety margin** below. A train looks at the authorities of other
   trains on its own section and the eight after it, where those have level 3 or
@@ -465,11 +474,13 @@ differ in the blocking times only.
   `F2` stops at 7880 m, 50 m behind the tail of `F1`, which stands at 8000 m.
 - **Safety margin.** The distance that a train keeps behind the tail of the
   train ahead in the same direction is set by **Safety margin** in the group
-  **Virtual coupling** of **Case Settings** (`safety_margin_kind`; the formulas
+  **Virtual coupling** of the dock **Signalling** (`safety_margin_kind`; the formulas
   are in [Simulation settings](scene-schema.md#simulation-settings)). With
   **Fixed**, the default, it is the authority margin at every speed. With
   **Time gap** it grows by the speed of the train times **Time gap (s)**, 1 s by
-  default: a train at 72 km/h keeps 20 m more. With **Relative braking** it grows
+  default: a train at 72 km/h keeps 20 m more. At level 4 the train checks
+  the margin at the speed it is about to take, and eases off traction as it
+  closes up to the train ahead. With **Relative braking** it grows
   by the braking distance that the train needs beyond that of the train ahead,
   plus its speed times **Delay (s)**, 0.5 s by default. Use it where trains with
   weaker brakes follow trains with stronger brakes. The ends of authority that
@@ -554,15 +565,15 @@ failures. It adds a following mode.
   with a coupling distance of 60 m it does
   (`characterization_virtual_coupling`).
   When the case lists services that couple (`virtual_coupling_services`,
-  **Services that couple** in the group **Virtual coupling** of **Case
-  Settings**), only a train of a listed service couples, and only to a train of
+  **Services that couple** in the group **Virtual coupling** of the dock
+  **Signalling**), only a train of a listed service couples, and only to a train of
   a listed service. Any other pair in a level 4 area is separated as at level 3:
   the authority of the train ahead is a stop target and the train never enters
   following mode. The blocking times of the section are still those of level 4.
   Without a list every train can couple. The list holds service IDs, not
-  operating codes, and covers every occurrence of a service. A change in
-  **Case Settings** applies to the next run, also when the case has not been
-  saved; a run that is already going keeps its list (`vc-services-*`).
+  operating codes, and covers every occurrence of a service. A change of the
+  list applies to the next run, also when the case has not been saved; a run
+  that is already going keeps its list (`vc-services-*`).
   `follow-level-4`: `F2` stops 50 m behind the tail of `F1`, which stands at
   8000 m.
 - **Following mode.** Coupling requires a currently reported same-direction tail
@@ -752,6 +763,14 @@ uses. The builder repeats it in `buildInfrastructureAndSignallingFromScene`
 (`simulation/builders/InfrastructureBuilder.cpp`); unit tests compare the two on
 small cases.
 
+The editor sets areas on the tab **Signalling System** of the dock **Signalling**
+([Signalling](editing-a-case.md#signalling)). Its list **Signalling system of the
+network** shows a level when every area has that level and every section lies in
+an area, and **Mixed** otherwise. Choosing a level there gives the whole network
+that level: it changes the level of the one network-wide area when that area
+covers every section, and otherwise replaces the areas by one network-wide area
+`network` over every section, after asking when the case has areas.
+
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
   first node of the track. The last block is cut at the last node, or extended
@@ -898,8 +917,9 @@ section only to resolve signal failures. See the
 | `Milano_Brescia` | one network-wide area, 0 to 79 km, level 0 | `0 ATB fixed block` |
 | `Paimpol` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 | `Amsterdam_Hilversum_Student` | one network-wide area, 0 to 64 km, level 0 | `0 ATB fixed block` |
+| `Paimpol_closure` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 
-The case descriptions of `Paimpol`, `Milano_Brescia` and
+The case descriptions of `Paimpol`, `Paimpol_closure`, `Milano_Brescia` and
 `Copenhagen` call their area a placeholder.
 
 `Netherlands` and `Assignment_Gvc_Gdg_Ut` use level 0 (`0 ATB fixed block`) by
@@ -920,8 +940,8 @@ Decided, not open:
 - Historical cases without the canonical area sidecar report
   `TrackLines/AreasCaseStudy.txt` in the warning `scene.import.areas.skipped` and
   convert none of its rows. The case has no signalling area until the user adds
-  one in Infrastructure > Signalling area. Canonical exports keep their
-  assignment in the sidecar.
+  one on the tab Signalling System of the dock Signalling. Canonical exports
+  keep their assignment in the sidecar.
 
 Other limits:
 
@@ -971,8 +991,8 @@ source about a real system:
 - whether level 3 matches a real moving block, and whether level 4 matches any
   real concept called virtual coupling; the default coupling distance of 30 m,
   speed tolerance of 0.278 m/s, margin of 50 m, time gap of 1 s and delay of
-  0.5 s are values of the model, which a case can change in **Case Settings**,
-  not values taken from a source;
+  0.5 s are values of the model, which a case can change in the group
+  **Virtual coupling** of the dock **Signalling**, not values taken from a source;
 - whether level 5 matches a real system, and its double red block;
 - whether the level 0 of `Netherlands` and `Assignment_Gvc_Gdg_Ut` matches the
   Dutch signalling. The project assigned it, with no line and no year, and the

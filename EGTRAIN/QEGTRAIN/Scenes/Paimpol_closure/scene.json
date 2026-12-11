@@ -1,0 +1,17 @@
+{
+    "base_time": "07:00:00",
+    "description": "Scenes/Paimpol with an hourly regular timetable and a closure of the single track between Pontrieaux and Lancerf from 08:10 to 11:00, during which the timetable variant closure-pontrieaux-lancerf runs shuttles on both sides (docs/architecture/timetable-transitions.md). Two shuttles run on added routes, parts of route0: route15 from Guingamp to Pontrieaux and route16 from Lancerf to Paimpol. Signalling: one network-wide area, level 0. Placeholder conventional fixed-block signalling, not the national system.",
+    "name": "Paimpol_closure",
+    "saved_with_app_version": "1.4.0",
+    "schema_version": 4,
+    "simulation_settings": {
+        "buffer_time_seconds": 0.0,
+        "duration_seconds": 21600.0,
+        "recovery_time_percent": 0.0
+    },
+    "units": {
+        "distance": "m",
+        "speed": "m/s",
+        "time": "s"
+    }
+}

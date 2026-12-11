@@ -20,11 +20,13 @@ optional project work that is still open.
 
 An instructor can build the case through the normal application workflow:
 
-1. Choose **File > New Case...** and enter the case name, base time,
-   duration, buffer, and recovery settings in **Case Settings**.
+1. Choose **File > New Case...** and enter the case name, base time and
+   duration in **Case Settings**, and the buffer and recovery times in
+   **Timetable Generation**.
 2. Use the **Infrastructure** table and network preview to add tracks, nodes,
-   arcs, blocks, connections, stations, platforms, signals, routes, dependencies,
-   restrictions, boundaries, and signalling areas.
+   arcs, blocks, connections, stations, platforms, signals, dependencies,
+   restrictions and boundaries, and the **Signalling** dock to add the signalling
+   areas and the routes.
 3. Add sourced train units, their physical fields, traction curves, and source
    references, then build ordered compositions from those units.
 4. Add the four services, route and platform stops, planned arrival and departure
@@ -58,7 +60,7 @@ with an implicit conventional or ETCS setting.
 | --- | --- | --- | --- |
 | 1 | Define train-unit compositions | Author sourced train units and ordered compositions. Inspect the static traction input separately from results. | Check the unit order and record the composition used. |
 | 2 | Define four base services | Author services with an operating code, composition, route, and stops. | Check each stopping pattern. |
-| 3 | Define routes, platforms, and stops | Use the Infrastructure table and preview, then select those records in the service editor. | Explain the chosen route and platform pattern. |
+| 3 | Define routes, platforms, and stops | Use the Infrastructure and Signalling tables and the preview, then select those records in the service editor. | Explain the chosen route and platform pattern. |
 | 4 | Simulate trains individually | Select one service occurrence and run it without changing the canonical timetable. | Record and interpret minimum running times. |
 | 5 | Tune per-service performance | Edit `performance_percent` and rerun the same occurrence. | Test values and explain the nonlinear running-time response. |
 | 6 | Create the planned timetable | Edit planned arrival and departure independently at each stop. | Apply the course scheduling and rounding method. |

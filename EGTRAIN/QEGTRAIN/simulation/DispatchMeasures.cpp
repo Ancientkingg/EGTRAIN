@@ -2,6 +2,7 @@
 
 #include "scene/SceneIds.h"
 #include "simulation/PassengerJourneys.h"
+#include "simulation/PassengerRouting.h"
 #include "simulation/RollingStockHandover.h"
 #include "simulation/SimulationRun.h"
 #include "util/Log.h"
@@ -10,9 +11,13 @@
 #include <algorithm>
 #include <iterator>
 #include <limits>
-#include <map>
 #include <cmath>
 #include <cstdio>
+#include <set>
+#include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 
 namespace {
 std::string formatDwellSeconds(double value) {
@@ -228,10 +233,19 @@ MeasureEffect shortTurn(SimulationRun& run, Train& train, const DispatchMeasure&
 	return effect;
 }
 
-// "1 transferring passenger", "2 transferring passengers".
-std::string transferringText(std::size_t count) {
-	return std::to_string(count) + (count == 1 ? " transferring passenger" : " transferring passengers");
+// " (1 transferring passenger)", " (2 transferring passengers)", or empty for a connection hold that names none.
+std::string transferringClause(const DispatchMeasure& measure) {
+	const std::size_t count = measure.transferringPassengers.size();
+	if (count == 0)
+		return {};
+	return " (" + std::to_string(count) + (count == 1 ? " transferring passenger)" : " transferring passengers)");
 }
+
+// Orders transfer connections, and the index of a train among them, by the train that waits.
+struct ConnectingOrder {
+	bool operator()(const RunTransferConnection& connection, int connecting) const { return connection.connecting < connecting; }
+	bool operator()(int connecting, const RunTransferConnection& connection) const { return connecting < connection.connecting; }
+};
 
 // The effect of a connection hold on the train, which is record number `record` of SimulationRun::appliedMeasures, at step t.
 MeasureEffect holdTrain(SimulationRun& run, Train& train, const DispatchMeasure& measure, int record, int t) {
@@ -257,14 +271,6 @@ MeasureEffect holdTrain(SimulationRun& run, Train& train, const DispatchMeasure&
 // The time of day at which the hold of the record ends: a passenger who reaches the platform before it boards the held train.
 double holdEnd(const SimulationRun& run, const AppliedMeasure& record) {
 	return static_cast<double>(run.settings.startingSimulationTime) + record.step + record.measure.holdSeconds;
-}
-
-// The index of the train with this description in the trains of the run, or -1.
-int trainIndexOf(const SimulationRun& run, const std::string& description) {
-	for (int n = 0; n < run.numTrains; ++n)
-		if (run.trains[static_cast<std::size_t>(n)].trainDescription == description)
-			return n;
-	return -1;
 }
 
 // The trips around the one that the passenger rides or waits for, in the journey that the passenger is on.
@@ -311,106 +317,146 @@ int departingStop(const Train& train, int t) {
 	return stop;
 }
 
-// Follow the passengers named when the hold began. Later arrivals cannot extend it or inflate the count. As when the hold began,
-// riders count while the feeder is predicted at the station before the hold ends, and walkers while their walk ends before it.
-void releaseIfDone(SimulationRun& run, Train& train, int t) {
-	AppliedMeasure& record = run.appliedMeasures[static_cast<std::size_t>(train.connectionHold)];
+// The walk in seconds of a passenger who changes from the feeder at its stop `feederStop` to the train at its stop `stop`.
+double transferWalkSeconds(const SimulationRun& run, const Train& feeder, int feederStop, const Train& train, int stop) {
+	return passenger_routing::walkingSeconds(feeder.stationPlatformNumber[feederStop], train.stationPlatformNumber[stop],
+		run.settings.passengerWalkingSecondsPerPlatform);
+}
+
+// The time of day at which the passengers of the feeder of the connection are ready to board the train at its stop `stop`, after
+// the walk from the platform of the feeder. For a feeder that has stood at the station and whose passengers are not ready at step t,
+// from the step in which it came to a stand, and at least one step after it, as passengers who alight in that step may do so after
+// the train has boarded. Otherwise from its predicted arrival at its next call there, unless it still stands at that call, or below 0
+// when it is not predicted there.
+double feederReadyTime(SimulationRun& run, const RunTransferConnection& connection, const Train& train, int stop, int t) {
+	const Train& feeder = run.trains[static_cast<std::size_t>(connection.feeder)];
+	const double start = run.settings.startingSimulationTime;
+	// The last call at the station where the feeder has stood, and when its passengers are ready from it.
+	int stood = stopCount(feeder) - 1;
+	while (stood >= 0
+		&& (feeder.StationStandStarts[stood] < 0 || feeder.Stations[static_cast<std::size_t>(stood)].stationName != connection.station))
+		--stood;
+	const double stoodReady =
+		stood < 0 ? -1.0 : start + feeder.StationStandStarts[stood] + std::max(1.0, transferWalkSeconds(run, feeder, stood, train, stop));
+	if (stoodReady > start + t)
+		return stoodReady;
+	int call = -1;
+	const double arrival = run.passengerJourneys.predictedArrival(run, connection.feeder, connection.station, t + 1, &call);
+	if (arrival < 0 || call < 0)
+		return -1.0;
+	// A feeder that still stands at that call has brought its passengers, also when it came early and is predicted at its plan.
+	return call == stood ? stoodReady : arrival + transferWalkSeconds(run, feeder, call, train, stop);
+}
+
+// The time of day until which the connection needs to hold the train at its stop `stop` in step t: when the passengers of its feeder
+// are ready to board (feederReadyTime), if that is after step t and before the wait of the connection ends; below 0 otherwise.
+double connectionHoldUntil(SimulationRun& run, const RunTransferConnection& connection, const Train& train, int stop, int t) {
+	const double start = run.settings.startingSimulationTime;
+	const double waitEnd = start + train.connectionReadyStep + connection.maxWaitSeconds;
+	if (connection.station != train.Stations[static_cast<std::size_t>(stop)].stationName || start + t + 1 >= waitEnd)
+		return -1.0;
+	const double ready = feederReadyTime(run, connection, train, stop, t);
+	return ready > start + t && ready < waitEnd ? ready : -1.0;
+}
+
+// Holds the train at its stop `stop` from step t + 1 for the connection, up to the end of its wait. In a run with passengers the
+// hold names the transferring passengers of the feeder: those on board of it whose next trip boards the train here, and those who
+// have left it and walk to the train and reach it before the wait ends.
+void holdForConnection(SimulationRun& run, Train& train, int stop, const RunTransferConnection& connection, int t) {
+	const Train& feeder = run.trains[static_cast<std::size_t>(connection.feeder)];
+	const Node& node = train.Stations[static_cast<std::size_t>(stop)];
+	DispatchMeasure measure;
+	measure.id = connection.id;
+	measure.type = MeasureType::HoldConnection;
+	measure.serviceId = train.serviceId;
+	measure.occurrence = train.serviceOccurrence;
+	measure.fromStation = node.stationName;
+	measure.feederTrain = feeder.trainDescription;
+	measure.holdSeconds = train.connectionReadyStep + connection.maxWaitSeconds - (t + 1);
+	measure.timeSeconds = t + 1;
+	measure.source = MeasureSource::Automatic;
+	if (!run.passengers.empty()) {
+		const PassengerFlow& flow = run.passengerFlow;
+		const double now = static_cast<double>(run.settings.startingSimulationTime) + t;
+		const double deadline = now + 1 + measure.holdSeconds;
+		for (int position : flow.waitingFor(flow.platformNumber(node.stationName, node.stationPlatformId), flow.trainNumber(train.trainDescription))) {
+			const TripsAround legs = tripsAround(flow.passenger(position));
+			if (boardsHere(legs.current, train, node) && legs.previous && legs.previous->TrainServiceDescription == feeder.trainDescription
+				&& legs.previous->IsTripCompleted && legs.previous->Arr_Station_ID == node.stationName
+				&& legs.current->Actual_Departure_Time < deadline
+				&& (legs.current->Actual_Departure_Time > now || legs.previous->Actual_Arrival_Time == now))
+				measure.transferringPassengers.push_back(position);
+		}
+		for (int position : flow.onBoardArrivingAt(feeder.trainDescription, node.stationName))
+			if (boardsHere(tripsAround(flow.passenger(position)).next, train, node))
+				measure.transferringPassengers.push_back(position);
+	}
+	applyMeasure(run, measure, t + 1);
+}
+
+// Counts in the record the transferring passengers that it names who have boarded the train at the held stop, and says whether one
+// of them still walks from the feeder to the train and reaches it before the hold ends. A transfer with no walk can alight after
+// the train has boarded in the step.
+bool transfersPending(const SimulationRun& run, const Train& train, AppliedMeasure& record, int t) {
 	const DispatchMeasure& measure = record.measure;
 	const Node& stop = train.Stations[static_cast<std::size_t>(train.connectionHeldStop)];
 	const double now = static_cast<double>(run.settings.startingSimulationTime) + t;
 	const double deadline = holdEnd(run, record);
-	// A feeder that a measure ends before the station, or that is predicted there too late, brings none of its riders in time.
-	const int feeder = trainIndexOf(run, measure.feederTrain);
-	const double arrival = feeder < 0 ? -1.0 : run.passengerJourneys.predictedArrival(run, feeder, stop.stationName, t + 1);
-	const bool feederInTime = arrival >= 0 && arrival <= deadline;
 	bool pending = false;
 	int boarded = 0;
 	for (int position : measure.transferringPassengers) {
 		const Passenger& passenger = run.passengerFlow.passenger(position);
 		const TripsAround legs = tripsAround(passenger);
-		if (feederInTime && passenger.Current_Train_Boarded == measure.feederTrain && passenger.Current_Arrival_Station == stop.stationName
-			&& boardsHere(legs.next, train, stop))
-			pending = true;
 		if (!boardsHere(legs.current, train, stop) || !legs.previous || legs.previous->TrainServiceDescription != measure.feederTrain)
 			continue;
 		if (passenger.Current_Train_Boarded == train.trainDescription)
 			++boarded;
-		// A transfer with no walk can alight after this train's boarding step.
 		else if (passenger.Current_Train_To_Wait == train.trainDescription && legs.current->Actual_Departure_Time < deadline
 			&& (legs.current->Actual_Departure_Time > now || legs.previous->Actual_Arrival_Time == now))
 			pending = true;
 	}
-	for (MeasureEffect& effect : record.effects) {
-		if (effect.trainDescription != train.trainDescription)
-			continue;
-		effect.boardedPassengers = boarded;
-		if (pending && !train.OutOfSimulation && train.StoppedForServiceStop && train.runEndStop != train.connectionHeldStop
-			&& t + 1 - record.step < measure.holdSeconds)
-			return;
-		// A train that left the network in this step left at step t; one that is released leaves at step t + 1.
-		effect.heldSeconds = (train.OutOfSimulation ? t : t + 1) - record.step;
-	}
-	train.connectionHold = -1;
+	for (MeasureEffect& effect : record.effects)
+		if (effect.trainDescription == train.trainDescription)
+			effect.boardedPassengers = boarded;
+	return pending;
 }
 
-void holdForBestFeeder(SimulationRun& run, Train& train, int stop, int t, int remaining) {
-	// Only the transferring passengers who fit on the train count.
-	const int room = train.MAX_OnBoard_Passengers - train.Current_OnBoard_Passengers;
-	if (room < run.settings.connectionHoldMinPassengers)
-		return;
-	const Node& node = train.Stations[static_cast<std::size_t>(stop)];
-	const double now = static_cast<double>(run.settings.startingSimulationTime) + t;
-	const double deadline = now + 1 + remaining;
-	const PassengerFlow& flow = run.passengerFlow;
-	std::map<std::string, std::vector<int>> walkers;
-	for (int position : flow.waitingFor(flow.platformNumber(node.stationName, node.stationPlatformId), flow.trainNumber(train.trainDescription))) {
-		const TripsAround legs = tripsAround(flow.passenger(position));
-		if (boardsHere(legs.current, train, node) && legs.previous && legs.previous->IsTripCompleted
-			&& legs.previous->Arr_Station_ID == node.stationName && legs.current->Actual_Departure_Time < deadline
-			&& (legs.current->Actual_Departure_Time > now || legs.previous->Actual_Arrival_Time == now))
-			walkers[legs.previous->TrainServiceDescription].push_back(position);
-	}
+using TransferConnections = std::vector<RunTransferConnection>::const_iterator;
 
-	DispatchMeasure measure;
-	double bestArrival = deadline;
-	for (int n = 0; n < run.numTrains; ++n) {
-		const Train& feeder = run.trains[static_cast<std::size_t>(n)];
-		if (&feeder == &train)
-			continue;
-		std::vector<int> group;
-		double arrival = now;
-		const auto walking = walkers.find(feeder.trainDescription);
-		if (walking != walkers.end())
-			group = std::move(walking->second);
-		const auto riders = flow.onBoardArrivingAt(feeder.trainDescription, node.stationName);
-		if (!riders.empty()) {
-			const double predicted = run.passengerJourneys.predictedArrival(run, n, node.stationName, t + 1);
-			if (predicted >= 0 && predicted <= deadline) {
-				if (group.empty())
-					arrival = predicted;
-				for (int position : riders)
-					if (boardsHere(tripsAround(flow.passenger(position)).next, train, node))
-						group.push_back(position);
-			}
-		}
-		if (group.size() >= static_cast<std::size_t>(run.settings.connectionHoldMinPassengers)
-			&& (group.size() > measure.transferringPassengers.size() || (group.size() == measure.transferringPassengers.size() && arrival < bestArrival))) {
-			measure.feederTrain = feeder.trainDescription;
-			measure.transferringPassengers = std::move(group);
-			bestArrival = arrival;
+// Holds the train in step t for one of its transfer connections [first, last), or keeps or ends the hold that it has.
+void holdForTransfers(SimulationRun& run, Train& train, TransferConnections first, TransferConnections last, int t) {
+	if (train.connectionHold >= 0) {
+		AppliedMeasure& record = run.appliedMeasures[static_cast<std::size_t>(train.connectionHold)];
+		const int stop = train.connectionHeldStop;
+		const bool pending = !record.measure.transferringPassengers.empty() && transfersPending(run, train, record, t);
+		const auto held = std::find_if(first, last, [&record](const RunTransferConnection& connection) { return connection.id == record.measure.id; });
+		if (!train.OutOfSimulation && train.StoppedForServiceStop && train.runEndStop != stop && t + 1 - record.step < record.measure.holdSeconds
+			&& (pending || (held != last && connectionHoldUntil(run, *held, train, stop, t) >= 0)))
+			return;
+		// A train that left the network in this step left at step t; one that is released leaves at step t + 1.
+		for (MeasureEffect& effect : record.effects)
+			if (effect.trainDescription == train.trainDescription && effect.heldSeconds < 0)
+				effect.heldSeconds = (train.OutOfSimulation ? t : t + 1) - record.step;
+		train.connectionHold = -1;
+	}
+	const int stop = departingStop(train, t);
+	if (stop < 0) {
+		train.connectionReadyStep = -1;
+		return;
+	}
+	if (train.connectionReadyStep < 0)
+		train.connectionReadyStep = t + 1;
+	const RunTransferConnection* best = nullptr;
+	double bestUntil = -1.0;
+	for (auto connection = first; connection != last; ++connection) {
+		const double until = connectionHoldUntil(run, *connection, train, stop, t);
+		if (until > bestUntil) {
+			best = &*connection;
+			bestUntil = until;
 		}
 	}
-	if (measure.transferringPassengers.empty())
-		return;
-	measure.id = "hold-" + std::to_string(run.appliedMeasures.size() + 1);
-	measure.type = MeasureType::HoldConnection;
-	measure.serviceId = train.serviceId;
-	measure.occurrence = train.serviceOccurrence;
-	measure.fromStation = train.Stations[static_cast<std::size_t>(stop)].stationName;
-	measure.holdSeconds = remaining;
-	measure.timeSeconds = t + 1;
-	measure.source = MeasureSource::Automatic;
-	applyMeasure(run, measure, t + 1);
+	if (best != nullptr)
+		holdForConnection(run, train, stop, *best, t);
 }
 
 // A train that dwell control holds at the stop where it stands, and whose run now ends there in step t, is held no longer: it
@@ -437,6 +483,16 @@ void endDwellControlHold(SimulationRun& run, Train& train, int t) {
 	EG_LOG(SimEvents, Info) << "At time instant " << t << " dwell control stops holding train " << train.trainDescription << " at "
 							<< node.stationName << ", where its run ends, after " << formatDwellSeconds(held) << " s\n";
 }
+
+// Writes the effect of measure on a train at step t to the run log.
+void logMeasureEffect(const DispatchMeasure& measure, const MeasureEffect& effect, int t) {
+	EG_LOG(SimEvents, Info) << "At time instant " << t
+							<< (measure.source == MeasureSource::TimetableSwitch ? " timetable switch " : " measure ") << measure.id
+							<< (measure.type == MeasureType::HoldConnection		? " holds train "
+									   : measure.type == MeasureType::ShortTurn ? " turns train "
+																				: " cancels train ")
+							<< effect.trainDescription << ": it " << measureEffectText(effect) << "\n";
+}
 } // namespace
 
 const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& measure, int t) {
@@ -460,38 +516,31 @@ const AppliedMeasure& applyMeasure(SimulationRun& run, const DispatchMeasure& me
 				applied.effects.push_back(holdTrain(run, train, measure, static_cast<int>(run.appliedMeasures.size()), t));
 				break;
 		}
-		const MeasureEffect& effect = applied.effects.back();
-		EG_LOG(SimEvents, Info) << "At time instant " << t << " measure " << measure.id
-								<< (measure.type == MeasureType::HoldConnection		? " holds train "
-										   : measure.type == MeasureType::ShortTurn ? " turns train "
-																					: " cancels train ")
-								<< effect.trainDescription
-								<< ": it " << measureEffectText(effect) << "\n";
+		logMeasureEffect(measure, applied.effects.back(), t);
 	}
 	run.appliedMeasures.push_back(std::move(applied));
 	return run.appliedMeasures.back();
 }
 
 void holdConnections(SimulationRun& run, int t) {
-	if (!run.settings.connectionHolding || run.passengers.empty())
-		return;
-	for (int n = 0; n < run.numTrains; ++n) {
-		Train& train = run.trains[static_cast<std::size_t>(n)];
-		if (train.connectionHold >= 0) {
-			releaseIfDone(run, train, t);
-			continue;
-		}
-		const int stop = departingStop(train, t);
-		if (stop < 0) {
-			train.connectionReadyStep = -1;
-			continue;
-		}
-		if (train.connectionReadyStep < 0)
-			train.connectionReadyStep = t + 1;
-		const int remaining = run.settings.connectionHoldMaxSeconds - (t + 1 - train.connectionReadyStep);
-		if (stop != train.connectionHeldStop && remaining > 0)
-			holdForBestFeeder(run, train, stop, t, remaining);
+	const std::vector<RunTransferConnection>& connections = run.transferConnections;
+	for (auto first = connections.begin(); first != connections.end();) {
+		const int connecting = first->connecting;
+		const auto last = std::find_if(
+			first, connections.end(), [connecting](const RunTransferConnection& connection) { return connection.connecting != connecting; });
+		holdForTransfers(run, run.trains[static_cast<std::size_t>(connecting)], first, last, t);
+		first = last;
 	}
+}
+
+int transferConnectionMaxWait(const SimulationRun& run, int feeder, int connecting, const std::string& station) {
+	const auto [first, last] = std::equal_range(run.transferConnections.begin(), run.transferConnections.end(), connecting,
+		ConnectingOrder());
+	int maxWait = -1;
+	for (auto connection = first; connection != last; ++connection)
+		if (connection->feeder == feeder && connection->station == station)
+			maxWait = std::max(maxWait, connection->maxWaitSeconds);
+	return maxWait;
 }
 
 double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& train, int stop, int passenger) {
@@ -506,22 +555,168 @@ double connectionHoldBoardingDeadline(const SimulationRun& run, const Train& tra
 
 ConnectionHoldCount countConnectionHolds(const std::vector<AppliedMeasure>& applied) {
 	ConnectionHoldCount count;
+	// The station of the last hold of each train: a hold that follows one of the same train at the same station counts with it.
+	std::unordered_map<std::string, std::string> lastHeldAt;
 	for (const AppliedMeasure& record : applied)
 		for (const MeasureEffect& effect : record.effects)
 			if (effect.outcome == MeasureOutcome::Held) {
-				++count.held;
+				std::string& station = lastHeldAt[effect.trainDescription];
+				if (station != record.measure.fromStation) {
+					station = record.measure.fromStation;
+					++count.held;
+				}
 				count.passengers += effect.boardedPassengers;
 			}
 	return count;
 }
 
 std::string connectionHoldText(const AppliedMeasure& applied) {
-	return "Holding for " + applied.measure.feederTrain + " (" + transferringText(applied.measure.transferringPassengers.size()) + ")";
+	return "Holding for " + applied.measure.feederTrain + transferringClause(applied.measure);
 }
 
 void applyDueMeasures(SimulationRun& run, int t) {
 	while (run.nextMeasure < run.measures.size() && run.measures[run.nextMeasure].timeSeconds <= t)
 		applyMeasure(run, run.measures[run.nextMeasure++], t);
+}
+
+namespace {
+// The measure of timetableSwitch at step t for the train: a cancellation from fromStation, recorded with the source
+// MeasureSource::TimetableSwitch and the id of the switch.
+DispatchMeasure switchMeasure(const RunTimetableSwitch& timetableSwitch, const Train& train, const std::string& fromStation, int t) {
+	DispatchMeasure measure;
+	measure.id = timetableSwitch.id;
+	measure.type = MeasureType::CancelService;
+	measure.serviceId = train.serviceId;
+	measure.occurrence = train.serviceOccurrence;
+	measure.fromStation = fromStation;
+	measure.timeSeconds = t;
+	measure.source = MeasureSource::TimetableSwitch;
+	return measure;
+}
+
+// Ends the run of the train for timetableSwitch at step t, as a cancellation from fromStation does: completely for an empty
+// fromStation, else at its call `stop`, which is given by its index so that a train that calls at a station twice ends at the call
+// that was meant, or at its next stop for stop -1, a station behind the train. Records it as a measure of the switch in
+// SimulationRun::appliedMeasures, as applyMeasure records a cancellation.
+void endRunForSwitch(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, Train& train, const std::string& fromStation, int stop,
+	int t) {
+	AppliedMeasure applied;
+	applied.measure = switchMeasure(timetableSwitch, train, fromStation, t);
+	applied.step = t;
+	applied.effects.push_back(endTrainRunFrom(train, stop, fromStation.empty()));
+	endDwellControlHold(run, train, t);
+	logMeasureEffect(applied.measure, applied.effects.back(), t);
+	run.appliedMeasures.push_back(std::move(applied));
+}
+
+// Applies the transition rule of timetableSwitch at step t (applyTimetableSwitches): with a variant train, a short turn of the train
+// at the station into it with the turnaround of the case; without one, or when the short turn is refused, a cancellation from the
+// station, at the first call there that the train has not left.
+void applyTransition(SimulationRun& run, const RunTimetableSwitch& timetableSwitch, const RunTimetableTransition& transition, int t) {
+	Train& train = run.trains[static_cast<std::size_t>(transition.train)];
+	if (transition.continueAs >= 0 && !train.OutOfSimulation) {
+		const Train& variant = run.trains[static_cast<std::size_t>(transition.continueAs)];
+		DispatchMeasure measure = switchMeasure(timetableSwitch, train, transition.station, t);
+		measure.type = MeasureType::ShortTurn;
+		measure.returnServiceId = variant.serviceId;
+		measure.returnOccurrence = variant.serviceOccurrence;
+		if (applyMeasure(run, measure, t).effects.front().outcome == MeasureOutcome::ShortTurned)
+			return;
+	}
+	const int stop = transition.station.empty() ? -1 : callAt(train, transition.station, advanceFirstStop(train, 0));
+	endRunForSwitch(run, timetableSwitch, train, transition.station, stop, t);
+}
+
+// The ids of the sections that a track closure of the run closes in step t. Like a signal failure, a closure still closes its sections
+// in the step of its end.
+std::unordered_set<std::string> closedSectionsAt(const SimulationRun& run, int t) {
+	std::unordered_set<std::string> closed;
+	for (const SimulationIncident& incident : run.incidents) {
+		const bool hasEnd = incident.hasEndSeconds || incident.endSeconds != 0.0;
+		if (incident.type == IncidentType::TrackClosure && t >= incident.startSeconds && (!hasEnd || t <= incident.endSeconds))
+			closed.insert(incident.resolvedSectionIDs.begin(), incident.resolvedSectionIDs.end());
+	}
+	return closed;
+}
+
+// The sections, each by its id and the direction in which a route runs over it (Route::reversed_direction), that some route leads
+// on from into a closed section: the sections before which a closure stops a train going that way.
+std::set<std::pair<std::string, bool>> sectionsBeforeClosure(const SimulationRun& run, const std::unordered_set<std::string>& closed) {
+	std::set<std::pair<std::string, bool>> before;
+	for (const Route& route : run.infra.routes)
+		for (int h = 1; h < route.N_Block_Sections; ++h)
+			if (closed.count(route.sequence_of_block_sections[static_cast<std::size_t>(h)].ID) > 0)
+				before.emplace(route.sequence_of_block_sections[static_cast<std::size_t>(h - 1)].ID, route.reversed_direction);
+	return before;
+}
+
+// The last stop that the train has not left where it can end its run (endableStop) and that lies before the first section of its
+// remaining route, from its head up to where its run ends, that is closed; -1 when its remaining route crosses no closed section or
+// no such stop lies before it. Before the train enters, its head is where it enters. A train whose run ends at the end of its route
+// leaves the network there, so when another route leads on from its last section into a closed section (closedAfter, from
+// sectionsBeforeClosure), the closure stops it at the end of its route: that counts as a closed section there.
+int stopBeforeClosure(const SimulationRun& run, const Train& train, const std::unordered_set<std::string>& closed,
+	const std::set<std::pair<std::string, bool>>& closedAfter, int t) {
+	constexpr double kToleranceM = 1e-6;
+	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const bool moved = train.CanEnter && t > 0 && static_cast<std::size_t>(t - 1) < train.instant_spatial_position.size();
+	const double head = moved ? train.instant_spatial_position[static_cast<std::size_t>(t - 1)] : train.Start_Node_X * 1000;
+	const double runEnd = train.runEndRouteMetres();
+	double closedStart = -1.0;
+	for (int h = 0; h < route.N_Block_Sections && closedStart < 0.0; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		if (section.end_node.X * 1000 > head + kToleranceM && section.start_node.X * 1000 < runEnd - kToleranceM && closed.count(section.ID) > 0)
+			closedStart = section.start_node.X * 1000;
+	}
+	if (closedStart < 0.0 && train.runEndStop < 0 && route.N_Block_Sections > 0) {
+		const Section& last = route.sequence_of_block_sections[static_cast<std::size_t>(route.N_Block_Sections - 1)];
+		if (closedAfter.count({last.ID, route.reversed_direction}) > 0)
+			closedStart = last.end_node.X * 1000;
+	}
+	if (closedStart < 0.0)
+		return -1;
+	int last = -1;
+	for (int stop = advanceFirstStop(train, 0); stop < stopCount(train) && (train.runEndStop < 0 || stop <= train.runEndStop); ++stop)
+		if (endableStop(train, stop) && train.stopRouteMetres(stop) <= closedStart + kToleranceM)
+			last = stop;
+	return last;
+}
+} // namespace
+
+void applyTimetableSwitches(SimulationRun& run, int t) {
+	for (RunTimetableSwitch& timetableSwitch : run.timetableSwitches) {
+		const bool started = t >= timetableSwitch.startSeconds;
+		std::vector<int>& pending = timetableSwitch.pendingSuspended;
+		for (auto index = pending.begin(); index != pending.end();) {
+			Train& train = run.trains[static_cast<std::size_t>(*index)];
+			if (t < timetableSwitch.announceSeconds && t < train.departure_time) {
+				++index;
+				continue;
+			}
+			endRunForSwitch(run, timetableSwitch, train, {}, -1, t);
+			index = pending.erase(index);
+		}
+		if (!started || timetableSwitch.transitionApplied)
+			continue;
+		timetableSwitch.transitionApplied = true;
+		for (const RunTimetableTransition& transition : timetableSwitch.transitions)
+			applyTransition(run, timetableSwitch, transition, t);
+		const std::unordered_set<std::string> closed = closedSectionsAt(run, t);
+		if (closed.empty())
+			continue;
+		const std::set<std::pair<std::string, bool>> closedAfter = sectionsBeforeClosure(run, closed);
+		const std::vector<RunTimetableTransition>& rules = timetableSwitch.transitions;
+		for (const int index : timetableSwitch.oldPlanTrains) {
+			Train& train = run.trains[static_cast<std::size_t>(index)];
+			// A transition rule replaces the default transition for its train.
+			if (train.OutOfSimulation || train.dormant()
+				|| std::any_of(rules.begin(), rules.end(), [index](const RunTimetableTransition& rule) { return rule.train == index; }))
+				continue;
+			const int stop = stopBeforeClosure(run, train, closed, closedAfter, t);
+			if (stop >= 0)
+				endRunForSwitch(run, timetableSwitch, train, train.Stations[static_cast<std::size_t>(stop)].stationName, stop, t);
+		}
+	}
 }
 
 void applyBreakdownRunEnds(SimulationRun& run, int t) {
@@ -758,13 +953,15 @@ std::string appliedMeasureText(const AppliedMeasure& applied, long long startOff
 		source = " (automatic): ";
 	else if (measure.source == MeasureSource::DwellControl)
 		source = " (dwell control): ";
+	else if (measure.source == MeasureSource::TimetableSwitch)
+		source = " (timetable switch): ";
 	std::string text = formatSimTime(applied.step, startOffsetSeconds) + " " + measure.id + source;
 	if (applied.effects.empty())
 		return text + "no train of service " + measure.serviceId + " in the run";
 	if (measure.type == MeasureType::HoldConnection) {
 		for (std::size_t n = 0; n < applied.effects.size(); ++n)
-			text += (n > 0 ? "; " : "") + applied.effects[n].trainDescription + " holds the connection from " + measure.feederTrain + " ("
-				+ transferringText(measure.transferringPassengers.size()) + "): " + measureEffectText(applied.effects[n]);
+			text += (n > 0 ? "; " : "") + applied.effects[n].trainDescription + " holds the connection from " + measure.feederTrain
+				+ transferringClause(measure) + ": " + measureEffectText(applied.effects[n]);
 		return text;
 	}
 	for (std::size_t n = 0; n < applied.effects.size(); ++n)

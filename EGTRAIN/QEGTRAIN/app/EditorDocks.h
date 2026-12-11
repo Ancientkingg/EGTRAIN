@@ -6,36 +6,54 @@
 
 class CaseSettingsPanel;
 class CompositionPanel;
+class DwellModelPanel;
 class EntranceDelayPanel;
 class MeasurePanel;
 class IncidentPanel;
 class InfrastructurePanel;
+class NetworkSignallingPanel;
 class PassengerDemandPanel;
 class PassengerPanel;
+class PassengerSettingsPanel;
 class QDockWidget;
 class QMainWindow;
 class QShortcut;
 class QString;
+class QTabWidget;
+class RouteChoicePanel;
 class RunSelection;
 class ScenarioPanel;
 class SceneDocument;
 class SceneEditorPanel;
 class SceneSession;
 class ServiceConnectionPanel;
+class ServiceConnectionSettingsPanel;
 class ServicePanel;
+class TimetableGenerationPanel;
 class TimetableStopsPanel;
+class TimetableSwitchPanel;
+class TimetableVariantPanel;
+class TrafficManagementPanel;
 class TrainUnitPanel;
 class TrainUnitSourceLinker;
+class TransferConnectionPanel;
 class UserPrompts;
+class VirtualCouplingPanel;
 struct SceneTrainUnit;
 namespace telemetry {
 class OperationObservation;
 } // namespace telemetry
 
 /// The editor docks at the right of the main window, in one group of tabs: Case Settings, Infrastructure, Rolling Stock
-/// Units, Compositions, Services with the stops of the selected service, Scenarios with its Incidents and Entrance delays
-/// tabs, and Passengers, whose dock has a Passengers tab and a Demand tab. It builds the panels and their docks, which the window owns, and connects the panels to each
+/// Units, Compositions, Signalling with the tabs Signalling System and Routes, Services with the stops of the selected
+/// service and a Rolling stock connections tab, Timetable Generation, Traffic Management, Scenarios with its Incidents,
+/// Entrance delays and Measures tabs, and Passengers, whose dock has the tabs General, Passengers, Demand, Dwell Time Model
+/// and Route Choice Model. It builds the panels and their docks, which the window owns, and connects the panels to each
 /// other, to the scene document and, through the Host, to the window.
+///
+/// Three infrastructure panels list the kinds of the infrastructure: the one of the Infrastructure dock, and in the
+/// Signalling dock one for the signalling areas and one for the routes. The track preview marks the selected row of one
+/// of them, the marking panel: the one that came into view last.
 class EditorDocks {
 public:
 	/// What the editor docks ask of the window.
@@ -55,13 +73,18 @@ public:
 		virtual void commitScenarioAndPassengerEditsAndValidate() = 0;
 		/// The base time of the case changed: the clock of a run starts this many seconds after midnight.
 		virtual void setStartOffset(long long seconds) = 0;
-		/// Enables the Infrastructure dock as far as the scene and the run allow, and shows the panel again.
+		/// Enables the Infrastructure dock and the infrastructure of the Signalling dock as far as the scene and the run allow,
+		/// and shows their panels again.
 		virtual void refreshInfrastructurePanel(bool resetSelection) = 0;
-		/// The selection of the Infrastructure panel changed, which the track preview marks.
+		/// The selection of the marking panel changed, which the track preview marks.
 		virtual void infrastructureSelectionChanged() = 0;
-		/// The Infrastructure dock came into view or went out of it: it was shown or hidden, or its tab came to the front
-		/// of its group or went behind another one. The track preview marks the selected row only while the dock is in view.
-		virtual void infrastructureDockShown(bool shown) = 0;
+		/// Another panel has become the marking panel, so the track preview marks its selected row in place of the row of
+		/// the panel before.
+		virtual void infrastructureMarkingPanelChanged() = 0;
+		/// The marking panel came into view or went out of it: its dock was shown or hidden, the tab of its dock came to the
+		/// front of its group or went behind another one, or its tab in the dock did. The track preview shows the mark of its
+		/// selected row only while it is in view.
+		virtual void infrastructurePanelShown(bool shown) = 0;
 		/// Shows the scenarios, the incidents and the entrance delays again.
 		virtual void refreshIncidentPanel() = 0;
 		/// The selected track closure changed, so the canvas preview of the closure updates.
@@ -114,14 +137,49 @@ public:
 	CompositionPanel* compositionPanel() const { return m_compositionPanel; }
 	/// The Compositions dock.
 	QDockWidget* compositionDock() const { return m_compositionDock; }
+	/// The signalling system of the whole network, at the top of the tab Signalling System.
+	NetworkSignallingPanel* networkSignallingPanel() const { return m_networkSignallingPanel; }
+	/// The signalling areas, under the system of the network on the tab Signalling System: an infrastructure panel that
+	/// offers that kind only.
+	InfrastructurePanel* signallingAreasPanel() const { return m_signallingAreasPanel; }
+	/// The settings of levels 3 and 4, at the bottom of the tab Signalling System.
+	VirtualCouplingPanel* virtualCouplingPanel() const { return m_virtualCouplingPanel; }
+	/// The tab Routes: an infrastructure panel that offers the routes only.
+	InfrastructurePanel* routesPanel() const { return m_routesPanel; }
+	/// The Signalling dock.
+	QDockWidget* signallingDock() const { return m_signallingDock; }
+	/// The three infrastructure panels: the one of the Infrastructure dock, the signalling areas and the routes.
+	std::vector<InfrastructurePanel*> infrastructurePanels() const {
+		return {m_infrastructurePanel, m_signallingAreasPanel, m_routesPanel};
+	}
+	/// The infrastructure panel whose selected row the track preview marks: the one that came into view last, at first the
+	/// one of the Infrastructure dock.
+	InfrastructurePanel* markingInfrastructurePanel() const { return m_markingInfrastructurePanel; }
+	/// Brings the tab of an infrastructure panel to the front of its dock and returns the dock, which the caller shows. The
+	/// panel marks its row on the canvas once it is in view.
+	QDockWidget* frontInfrastructurePanel(InfrastructurePanel* panel);
 	/// The Services panel: the fields of a service, with its stops below them.
 	ServicePanel* servicePanel() const { return m_servicePanel; }
 	/// The ordered stops of the selected service, inside the Services panel.
 	TimetableStopsPanel* timetableStopsPanel() const { return m_timetableStopsPanel; }
-	/// The Connections tab of the Services dock: the rolling stock connections between the services.
+	/// The Timetable variants tab of the Services dock: the timetable variants of the case.
+	TimetableVariantPanel* timetableVariantPanel() const { return m_timetableVariantPanel; }
+	/// The Rolling stock connections tab of the Services dock: the rolling stock connections between the services.
 	ServiceConnectionPanel* serviceConnectionPanel() const { return m_serviceConnectionPanel; }
+	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
+	ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel() const { return m_serviceConnectionSettingsPanel; }
+	/// The Transfer connections tab of the Services dock: the trains that wait for passengers who change from another train.
+	TransferConnectionPanel* transferConnectionPanel() const { return m_transferConnectionPanel; }
 	/// The Services dock.
 	QDockWidget* serviceDock() const { return m_serviceDock; }
+	/// The Timetable Generation panel: the buffer and recovery time of the case.
+	TimetableGenerationPanel* timetableGenerationPanel() const { return m_timetableGenerationPanel; }
+	/// The Timetable Generation dock.
+	QDockWidget* timetableGenerationDock() const { return m_timetableGenerationDock; }
+	/// The Traffic Management panel: the dwell time control of trains.
+	TrafficManagementPanel* trafficManagementPanel() const { return m_trafficManagementPanel; }
+	/// The Traffic Management dock.
+	QDockWidget* trafficManagementDock() const { return m_trafficManagementDock; }
 	/// The Scenario tab of the Scenarios dock: the scenario library.
 	ScenarioPanel* scenarioPanel() const { return m_scenarioPanel; }
 	/// The Incidents tab of the Scenarios dock: the incidents of the selected scenario.
@@ -133,18 +191,32 @@ public:
 	EntranceDelayPanel* entranceDelayPanel() const { return m_entranceDelayPanel; }
 	/// The Measures tab of the Scenarios dock: the dispatching measures of the selected scenario.
 	MeasurePanel* measurePanel() const { return m_measurePanel; }
+	/// The Timetable switches tab of the Scenarios dock: the timetable switches of the selected scenario.
+	TimetableSwitchPanel* timetableSwitchPanel() const { return m_timetableSwitchPanel; }
 	/// The Scenarios dock.
 	QDockWidget* incidentDock() const { return m_incidentDock; }
+	/// The General tab of the Passengers dock: the passenger preference settings of the case.
+	PassengerSettingsPanel* passengerSettingsPanel() const { return m_passengerSettingsPanel; }
 	/// The Passengers panel: the passengers with their journeys and ordered legs.
 	PassengerPanel* passengerPanel() const { return m_passengerPanel; }
 	/// The Demand tab of the Passengers dock: the origin-destination demand slices of the case.
 	PassengerDemandPanel* demandPanel() const { return m_demandPanel; }
+	/// The Dwell Time Model tab of the Passengers dock.
+	DwellModelPanel* dwellModelPanel() const { return m_dwellModelPanel; }
+	/// The Route Choice Model tab of the Passengers dock.
+	RouteChoicePanel* routeChoicePanel() const { return m_routeChoicePanel; }
 	/// The Passengers dock.
 	QDockWidget* passengerDock() const { return m_passengerDock; }
 	/// The editor panels, in the order in which the window takes their pending edits.
 	const std::vector<SceneEditorPanel*>& panels() const { return m_panels; }
 
 private:
+	/// The infrastructure panel came into view or went out of it: the panel that comes into view becomes the marking panel,
+	/// and the Host hears what the marking panel does.
+	void infrastructurePanelShown(InfrastructurePanel* panel, bool shown);
+	/// The panel of the tab of the Signalling dock that is in front: the signalling areas or the routes.
+	InfrastructurePanel* currentSignallingPanel() const;
+
 	QMainWindow* const m_window;
 	Host& m_host;
 	SceneDocument* m_document = nullptr;
@@ -158,19 +230,40 @@ private:
 	TrainUnitSourceLinker* m_trainUnitSourceLinker = nullptr;
 	QDockWidget* m_compositionDock = nullptr;
 	CompositionPanel* m_compositionPanel = nullptr;
+	QDockWidget* m_signallingDock = nullptr;
+	/// The tabs Signalling System and Routes.
+	QTabWidget* m_signallingTabs = nullptr;
+	NetworkSignallingPanel* m_networkSignallingPanel = nullptr;
+	InfrastructurePanel* m_signallingAreasPanel = nullptr;
+	VirtualCouplingPanel* m_virtualCouplingPanel = nullptr;
+	InfrastructurePanel* m_routesPanel = nullptr;
+	/// The Signalling dock is in view: shown, and in front of its group of tabs.
+	bool m_signallingDockShown = false;
+	InfrastructurePanel* m_markingInfrastructurePanel = nullptr;
 	QDockWidget* m_serviceDock = nullptr;
 	ServicePanel* m_servicePanel = nullptr;
 	TimetableStopsPanel* m_timetableStopsPanel = nullptr;
+	TimetableVariantPanel* m_timetableVariantPanel = nullptr;
 	ServiceConnectionPanel* m_serviceConnectionPanel = nullptr;
+	ServiceConnectionSettingsPanel* m_serviceConnectionSettingsPanel = nullptr;
+	QDockWidget* m_timetableGenerationDock = nullptr;
+	TimetableGenerationPanel* m_timetableGenerationPanel = nullptr;
+	QDockWidget* m_trafficManagementDock = nullptr;
+	TrafficManagementPanel* m_trafficManagementPanel = nullptr;
+	TransferConnectionPanel* m_transferConnectionPanel = nullptr; ///< The panel of transferConnectionPanel().
 	QDockWidget* m_incidentDock = nullptr;
 	ScenarioPanel* m_scenarioPanel = nullptr;
 	IncidentPanel* m_incidentPanel = nullptr;
 	QShortcut* m_endTargetPickShortcut = nullptr;
 	EntranceDelayPanel* m_entranceDelayPanel = nullptr;
 	MeasurePanel* m_measurePanel = nullptr;
+	TimetableSwitchPanel* m_timetableSwitchPanel = nullptr; ///< The panel of timetableSwitchPanel().
 	QDockWidget* m_passengerDock = nullptr;
+	PassengerSettingsPanel* m_passengerSettingsPanel = nullptr;
 	PassengerPanel* m_passengerPanel = nullptr;
 	PassengerDemandPanel* m_demandPanel = nullptr;
+	DwellModelPanel* m_dwellModelPanel = nullptr;
+	RouteChoicePanel* m_routeChoicePanel = nullptr;
 	std::vector<SceneEditorPanel*> m_panels;
 };
 

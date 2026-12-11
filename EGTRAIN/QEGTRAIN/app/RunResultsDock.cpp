@@ -7,11 +7,13 @@
 #include "diagrams/ResultFrame.h"
 #include "diagrams/ResultTable.h"
 #include "diagrams/RunResults.h"
+#include "simulation/TrainLockup.h"
 #include "util/TimeFormat.h"
 #include "widgets/DialogLayout.h"
 #include "widgets/EditorLayout.h"
 #include <QAction>
 #include <QApplication>
+#include <QColor>
 #include <QDockWidget>
 #include <QGraphicsView>
 #include <QHBoxLayout>
@@ -193,6 +195,11 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	resultViews->addWidget(m_exportPassengerCsvButton);
 	resultViews->addStretch();
 	containerLayout->addLayout(resultViews);
+	m_lockupsLabel = EditorLayout::wrappedLabel(QString(), container);
+	m_lockupsLabel->setObjectName("runResultsLockupsLabel");
+	m_lockupsLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
+	m_lockupsLabel->hide();
+	containerLayout->addWidget(m_lockupsLabel);
 	// The table takes the height that the other lines and buttons leave, at least its header and one row. A lower dock scrolls
 	// its whole content, so the dock leaves the canvas its room; the delay comparison below the table keeps the table in view.
 	// As a height-for-width item without a layout the table asks for its minimum height next to the wrapped labels, so the
@@ -300,7 +307,15 @@ void RunResultsDock::refresh() {
 	};
 	for (int row = 0; row < static_cast<int>(results.trains.size()); ++row) {
 		const TrainRunResult& result = results.trains[static_cast<std::size_t>(row)];
-		m_table->setItem(row, 0, new QTableWidgetItem(QString::fromStdString(result.trainId)));
+		auto* trainItem = new QTableWidgetItem(result.lockedUp
+				? QStringLiteral("%1 (locked up)").arg(QString::fromStdString(result.trainId))
+				: QString::fromStdString(result.trainId));
+		if (result.lockedUp) {
+			trainItem->setToolTip(QStringLiteral("This train was part of a lock-up during the run."));
+			trainItem->setBackground(QColor(QStringLiteral("#f5eadc")));
+			trainItem->setForeground(QColor(QStringLiteral("#74451c")));
+		}
+		m_table->setItem(row, 0, trainItem);
 		m_table->setItem(row, 1, new QTableWidgetItem(QString::fromStdString(result.operatingCode)));
 		m_table->setItem(row, 2,
 			new QTableWidgetItem(QString::number(result.performancePercent, 'f', 1)));
@@ -395,6 +410,15 @@ void RunResultsDock::refreshSummary() {
 		summary += QString("\nDelay baseline: %1").arg(completedRunContext(baseline->provenance));
 	m_summaryLabel->setText(summary);
 	const CompletedRunData& completed = *m_runController->completedRun();
+	if (!completed.results.lockups.empty()) {
+		QStringList lockupLines;
+		lockupLines.reserve(static_cast<qsizetype>(completed.results.lockups.size()));
+		for (const TrainLockup& lockup : completed.results.lockups)
+			lockupLines << QString::fromStdString(formatLockupNotice(lockup, completed.settings.startOffsetSeconds));
+		DialogLayout::setStatus(m_lockupsLabel, DialogLayout::Severity::Warning, lockupLines.join('\n'));
+	} else {
+		DialogLayout::setStatus(m_lockupsLabel, DialogLayout::Severity::Neutral, QString());
+	}
 	if (completed.settings.hasPassengers) {
 		m_passengerSummaryLabel->setText(passengerSummaryText(completed.passengerSummary));
 		m_passengerSummaryLabel->show();
@@ -411,11 +435,14 @@ void RunResultsDock::refreshSummary() {
 	}
 
 	QStringList measures;
-	if (completed.settings.connectionHolding)
-		measures << QStringLiteral("Connections held: %1, made by %2 transferring %3")
-						.arg(completed.connectionsHeld)
+	if (completed.settings.transferConnections) {
+		QString held = QStringLiteral("Connections held: %1").arg(completed.connectionsHeld);
+		if (completed.settings.hasPassengers)
+			held += QStringLiteral(", made by %1 transferring %2")
 						.arg(completed.connectionHoldPassengers)
 						.arg(completed.connectionHoldPassengers == 1 ? QStringLiteral("passenger") : QStringLiteral("passengers"));
+		measures << held;
+	}
 	for (const std::string& line : completed.measureLines)
 		measures << QString::fromStdString(line);
 	m_measuresLabel->setText(measures.join('\n'));
@@ -431,6 +458,7 @@ QString RunResultsDock::durationText(long long seconds) {
 void RunResultsDock::clear(const QString& summary, const QString& title) {
 	m_table->setRowCount(0);
 	m_summaryLabel->setText(summary);
+	DialogLayout::setStatus(m_lockupsLabel, DialogLayout::Severity::Neutral, QString());
 	m_passengerSummaryLabel->clear();
 	m_passengerSummaryLabel->hide();
 	m_dwellControlSummaryLabel->clear();
@@ -463,7 +491,7 @@ void RunResultsDock::updateAvailability(bool resultsAvailable) {
 			: QStringLiteral("Needs the results of a completed run"));
 	m_compareDelayButton->setToolTip(delay.canCompare
 			? QStringLiteral("Compare this run with the delay baseline")
-			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays or measures"));
+			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays, measures or a timetable switch"));
 	const bool currentHasPassengers = resultsAvailable && m_runController->completedRun()
 		&& m_runController->completedRun()->settings.hasPassengers;
 	const bool baselineSet = m_runController->delayBaseline().has_value();

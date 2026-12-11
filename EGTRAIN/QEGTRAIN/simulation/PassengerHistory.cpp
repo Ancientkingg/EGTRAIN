@@ -64,6 +64,8 @@ const char* passengerEventReasonName(PassengerEventReason reason) {
 			return "direct_train";
 		case PassengerEventReason::NoRoute:
 			return "no_route";
+		case PassengerEventReason::TimetableSwitch:
+			return "timetable_switch";
 		case PassengerEventReason::None:
 			break;
 	}
@@ -92,6 +94,8 @@ const char* passengerEventReasonWords(PassengerEventReason reason) {
 			return "direct train standing";
 		case PassengerEventReason::NoRoute:
 			return "no route";
+		case PassengerEventReason::TimetableSwitch:
+			return "timetable switch announced";
 		case PassengerEventReason::None:
 			break;
 	}

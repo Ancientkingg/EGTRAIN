@@ -109,6 +109,68 @@ void decodeMeasureArray(const SceneFieldReader& reader, const json& root, const 
 	}
 }
 
+// Reads the optional transitions section of the timetable switch value, which is at path; an item that is not an object is reported
+// and left out.
+void decodeTimetableTransitions(const SceneFieldReader& reader, const json& value, const std::string& path,
+	std::vector<SceneTimetableTransition>& output) {
+	if (!reader.arraySection(value, "transitions", path, false))
+		return;
+	for (std::size_t index = 0; index < value["transitions"].size(); ++index) {
+		const json& item = value["transitions"][index];
+		const std::string itemPath = joinPath(path, "transitions[" + std::to_string(index) + "]");
+		if (!reader.objectItem(item, itemPath, "Transition must be an object"))
+			continue;
+		SceneTimetableTransition transition;
+		reader.stringField(item, "service", itemPath, transition.serviceId, true, kUnchosen);
+		reader.integerField(item, "occurrence", itemPath, transition.occurrence);
+		reader.stringField(item, "end_at_station", itemPath, transition.endAtStation, true, kUnchosen);
+		if (item.contains("continue_as")) {
+			const std::string continuePath = joinPath(itemPath, "continue_as");
+			if (reader.objectItem(item["continue_as"], continuePath, "continue_as must be an object")) {
+				reader.stringField(item["continue_as"], "service", continuePath, transition.continueAsServiceId, true, kUnchosen);
+				reader.integerField(item["continue_as"], "occurrence", continuePath, transition.continueAsOccurrence);
+			}
+		}
+		output.push_back(std::move(transition));
+	}
+}
+
+// Reads the optional timetable_switches section of root, which is at path; an item that is not an object is reported and left out.
+void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root, const std::string& path,
+	std::vector<SceneTimetableSwitch>& output) {
+	if (!reader.arraySection(root, "timetable_switches", path, false))
+		return;
+	for (std::size_t index = 0; index < root["timetable_switches"].size(); ++index) {
+		const json& item = root["timetable_switches"][index];
+		const std::string itemPath = joinPath(path, "timetable_switches[" + std::to_string(index) + "]");
+		if (!reader.objectItem(item, itemPath, "Timetable switch must be an object"))
+			continue;
+		SceneTimetableSwitch timetableSwitch;
+		reader.stringField(item, "id", itemPath, timetableSwitch.id);
+		reader.stringField(item, "timetable", itemPath, timetableSwitch.timetable, true, kUnchosen);
+		reader.numberField(item, "start_seconds", itemPath, timetableSwitch.startSeconds);
+		reader.numberField(item, "end_seconds", itemPath, timetableSwitch.endSeconds);
+		double announce = 0.0;
+		if (reader.numberField(item, "announce_seconds", itemPath, announce, false))
+			timetableSwitch.announceSeconds = announce;
+		decodeTimetableTransitions(reader, item, itemPath, timetableSwitch.transitions);
+		output.push_back(std::move(timetableSwitch));
+	}
+}
+
+// Reads the optional occurrences list of a rolling stock or transfer connection.
+void decodeOccurrences(const SceneFieldReader& reader, const json& value, const std::string& path, std::vector<int>& occurrences) {
+	if (!reader.arraySection(value, "occurrences", path, false))
+		return;
+	for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
+		int occurrence = 0;
+		if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
+			occurrences.push_back(occurrence);
+		else
+			reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
+	}
+}
+
 // Reads the optional rolling_stock_connections section of services.json.
 void decodeRollingStockConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
 	if (!reader.arraySection(root, "rolling_stock_connections", "", false))
@@ -125,17 +187,55 @@ void decodeRollingStockConnections(const SceneFieldReader& reader, const json& r
 		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
 		connection.hasPart = reader.integerField(value, "part", path, connection.part, false);
 		connection.hasMinTurnaround = reader.integerField(value, "min_turnaround_seconds", path, connection.minTurnaroundSeconds, false);
-		if (reader.arraySection(value, "occurrences", path, false)) {
-			for (std::size_t item = 0; item < value["occurrences"].size(); ++item) {
-				int occurrence = 0;
-				if (readJsonInt(value["occurrences"][item], INT_MIN, INT_MAX, occurrence))
-					connection.occurrences.push_back(occurrence);
-				else
-					reader.reportInvalidField("Occurrence must be a whole number", path + ".occurrences[" + std::to_string(item) + "]");
-			}
-		}
+		decodeOccurrences(reader, value, path, connection.occurrences);
 		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
 		scene.rollingStockConnections.push_back(std::move(connection));
+	}
+}
+
+// Reads the optional timetables section of services.json: the timetable variants.
+void decodeTimetableVariants(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "timetables", "", false))
+		return;
+	for (std::size_t index = 0; index < root["timetables"].size(); ++index) {
+		const std::string path = "timetables[" + std::to_string(index) + "]";
+		const json& value = root["timetables"][index];
+		if (!reader.objectItem(value, path, "Timetable variant must be an object"))
+			continue;
+		SceneTimetableVariant variant;
+		reader.stringField(value, "id", path, variant.id);
+		reader.stringField(value, "name", path, variant.name, true, SceneFieldReader::Empty::Allowed);
+		if (reader.arraySection(value, "replaces", path, false)) {
+			const json& replaced = value["replaces"];
+			for (std::size_t item = 0; item < replaced.size(); ++item) {
+				if (replaced[item].is_string())
+					variant.replaces.push_back(replaced[item].get<std::string>());
+				else
+					reader.reportInvalidField("Service reference must be a string", path + ".replaces[" + std::to_string(item) + "]");
+			}
+		}
+		scene.timetables.push_back(std::move(variant));
+	}
+}
+
+// Reads the optional transfer_connections section of services.json.
+void decodeTransferConnections(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
+	if (!reader.arraySection(root, "transfer_connections", "", false))
+		return;
+	for (std::size_t index = 0; index < root["transfer_connections"].size(); ++index) {
+		const std::string path = "transfer_connections[" + std::to_string(index) + "]";
+		const json& value = root["transfer_connections"][index];
+		if (!reader.objectItem(value, path, "Transfer connection must be an object"))
+			continue;
+		SceneTransferConnection connection;
+		reader.stringField(value, "id", path, connection.id);
+		reader.stringField(value, "from_service", path, connection.fromServiceId, true, kUnchosen);
+		reader.stringField(value, "to_service", path, connection.toServiceId, true, kUnchosen);
+		reader.stringField(value, "station", path, connection.stationId, true, kUnchosen);
+		connection.hasMaxWait = reader.integerField(value, "max_wait_seconds", path, connection.maxWaitSeconds, false);
+		decodeOccurrences(reader, value, path, connection.occurrences);
+		reader.integerField(value, "occurrence_offset", path, connection.occurrenceOffset, false);
+		scene.transferConnections.push_back(std::move(connection));
 	}
 }
 
@@ -378,7 +478,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 	SceneScenario scenario;
 	const auto allowed = [](const std::string& name) {
 		return name == "id" || name == "name" || name == "description" || name == "incidents" || name == "entrance_delays"
-			|| name == "measures";
+			|| name == "measures" || name == "timetable_switches";
 	};
 	for (const auto& field : root.items()) {
 		if (!allowed(field.key()))
@@ -406,6 +506,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 		}
 	}
 	decodeMeasureArray(reader, root, "", scenario.measures);
+	decodeTimetableSwitchArray(reader, root, "", scenario.timetableSwitches);
 	return scenario;
 }
 
@@ -452,9 +553,13 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.boolField(values, "passenger_platform_capacity_limit", "simulation_settings",
 		settings.passengerPlatformCapacityLimit);
 	reader.stringField(values, "passenger_history", "simulation_settings", settings.passengerHistory, false);
-	reader.boolField(values, "connection_holding", "simulation_settings", settings.connectionHolding);
 	reader.integerField(values, "connection_hold_max_s", "simulation_settings", settings.connectionHoldMaxSeconds, false);
-	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", settings.connectionHoldMinPassengers, false);
+	// Older releases held trains for any transferring passengers with these two keys. They are still read, so that a case
+	// that has them loads, and are no longer kept: loadScene warns about connection_holding, and the writer drops both.
+	bool connectionHolding = false;
+	reader.boolField(values, "connection_holding", "simulation_settings", connectionHolding);
+	int connectionHoldMinPassengers = 0;
+	reader.integerField(values, "connection_hold_min_passengers", "simulation_settings", connectionHoldMinPassengers, false);
 	reader.boolField(values, "dwell_control", "simulation_settings", settings.dwellControl);
 	reader.numberField(values, "dwell_control_min_s", "simulation_settings", settings.dwellControlMinSeconds, false);
 	reader.numberField(values, "dwell_control_max_hold_s", "simulation_settings", settings.dwellControlMaxHoldSeconds, false);
@@ -1017,6 +1122,7 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		reader.stringField(value, "operating_code", path, service.operatingCode, false);
 		reader.stringField(value, "category", path, service.category, false);
 		reader.stringField(value, "visualization_color", path, service.visualizationColor, false);
+		reader.stringField(value, "timetable", path, service.timetable, false);
 		reader.stringField(value, "composition", path, service.composition, true, kUnchosen);
 		reader.stringField(value, "route", path, service.route, true, kUnchosen);
 		reader.numberField(value, "performance_percent", path,
@@ -1084,6 +1190,8 @@ void decodeServices(const SceneFieldReader& reader, const json& root, SceneModel
 		scene.services.push_back(service);
 	}
 	decodeRollingStockConnections(reader, root, scene);
+	decodeTimetableVariants(reader, root, scene);
+	decodeTransferConnections(reader, root, scene);
 }
 
 void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneModel& scene) {
@@ -1107,6 +1215,7 @@ void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneMode
 				}
 			}
 			decodeMeasureArray(reader, value, path, scenario.measures);
+			decodeTimetableSwitchArray(reader, value, path, scenario.timetableSwitches);
 			scene.scenarios.push_back(scenario);
 		}
 	}

@@ -121,20 +121,32 @@
 #include "diagrams/TractionCurve.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/EntranceDelayPanel.h"
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
+#include "editors/NetworkSignallingPanel.h"
 #include "editors/PassengerDemandPanel.h"
 #include "editors/PassengerPanel.h"
+#include "editors/PassengerSettingsPanel.h"
+#include "editors/RouteChoicePanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/SceneDocument.h"
 #include "editors/SceneEditorPanel.h"
+#include "editors/ServiceConnectionPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
+#include "editors/TimetableVariantPanel.h"
+#include "editors/TrafficManagementPanel.h"
+#include "editors/TransferConnectionPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/ValidationPanel.h"
+#include "editors/VirtualCouplingPanel.h"
 #include "graphics/SignalGeometry.h"
 #include "graphics/AnnotationPlacement.h"
 #include "graphics/VisualPolish.h"
@@ -1496,7 +1508,8 @@ void MainWindow::revealEditorDock(QDockWidget* dock) {
 void MainWindow::revealEditorDock(QDockWidget* dock, const telemetry::OperationObservation& operation) {
 	if (dock == m_editorDocks.caseSettingsDock() || dock == m_editorDocks.infrastructureDock()
 		|| dock == m_editorDocks.trainUnitDock() || dock == m_editorDocks.compositionDock()
-		|| dock == m_editorDocks.serviceDock() || dock == m_editorDocks.incidentDock()
+		|| dock == m_editorDocks.signallingDock() || dock == m_editorDocks.serviceDock() || dock == m_editorDocks.timetableGenerationDock()
+		|| dock == m_editorDocks.trafficManagementDock() || dock == m_editorDocks.incidentDock()
 		|| dock == m_editorDocks.passengerDock())
 		telemetry::revealEditor(dock, operation);
 	else if (dock) {
@@ -1818,7 +1831,7 @@ void MainWindow::delayBaselineChanged() {
 }
 
 namespace {
-// The row of the infrastructure panel that the preview marks.
+// The row of an infrastructure panel that the preview marks.
 NetworkPresenter::PreviewOptions infrastructurePreviewOptions(const InfrastructurePanel& panel) {
 	NetworkPresenter::PreviewOptions options;
 	options.selectedFacet = panel.facetKey().toStdString();
@@ -1831,24 +1844,28 @@ NetworkPresenter::PreviewOptions infrastructurePreviewOptions(const Infrastructu
 void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	m_inspector->clearPreviewInspection();
 	m_presenter->resetPreviewFit();
-	const QString selectedInfrastructureId = m_editorDocks.infrastructurePanel()->selectionId();
+	std::vector<std::pair<InfrastructurePanel*, QString>> infrastructureSelections;
+	for (InfrastructurePanel* panel : m_editorDocks.infrastructurePanels())
+		infrastructureSelections.emplace_back(panel, panel->selectionId());
 	if (m_snapshot || m_presenter->hasContent()) {
 		// A dirty edit invalidates run results; clear the runtime-owned item
 		// observers before rebuilding the authoring preview so no stale pointers
 		// remain after the scene is cleared.
 		teardownGUI();
-		m_editorDocks.infrastructurePanel()->setSelectionId(selectedInfrastructureId);
+		for (const auto& [panel, selectionId] : infrastructureSelections)
+			panel->setSelectionId(selectionId);
 	} else {
 		m_presenter->clear();
 	}
 	m_showingTrackPreview = true;
-	NetworkPresenter::PreviewOptions options = infrastructurePreviewOptions(*m_editorDocks.infrastructurePanel());
+	InfrastructurePanel* markingPanel = m_editorDocks.markingInfrastructurePanel();
+	NetworkPresenter::PreviewOptions options = infrastructurePreviewOptions(*markingPanel);
 	// Only a preview of the document takes the mark of another row in place, until the document changes.
 	if (&sceneModel == &m_document->model())
 		options.modelGeneration = m_document->modelGeneration();
 	const NetworkPresenter::PreviewOutcome outcome = m_presenter->showPreview(sceneModel, options);
 	// The preview marks the selected row, which the line under the table names.
-	m_editorDocks.infrastructurePanel()->setMarkShown(true);
+	markingPanel->setMarkShown(true);
 	if (!outcome.available) {
 		statusBar()->showMessage("This case has no tracks to draw");
 		return;
@@ -1993,8 +2010,9 @@ void MainWindow::updateSceneActions() {
 		ui->actionSimulationStart->setEnabled(sceneRunnable);
 	}
 	// The editors of what a run uses. Case Settings, Rolling Stock Units and Compositions stay open during a run, and
-	// refreshInfrastructurePanel() does the same for Infrastructure.
-	for (QDockWidget* dock : {m_editorDocks.serviceDock(), m_editorDocks.passengerDock(), m_editorDocks.incidentDock()}) {
+	// refreshInfrastructurePanel() does the same for Infrastructure and for the infrastructure of Signalling.
+	for (QDockWidget* dock : {m_editorDocks.serviceDock(), m_editorDocks.timetableGenerationDock(),
+			 m_editorDocks.trafficManagementDock(), m_editorDocks.passengerDock(), m_editorDocks.incidentDock()}) {
 		if (dock)
 			dock->widget()->setEnabled(m_document->isLoaded() && !m_runController->running());
 	}
@@ -2107,16 +2125,18 @@ void MainWindow::openEntityEditor(const QString& targetType, const QString& targ
 }
 
 // The editor of the item that a row of Case Validation names: the row of an infrastructure item (a track, node, arc,
-// block, connection, station, signal, signalling area or route) selected in Infrastructure, which marks it on the network
-// view, or the row of a unit, composition, service or incident, or of a passenger, journey or leg on the tab Passengers,
-// or a demand slice on the tab Demand. A kind without an editor row does nothing.
+// block, connection, station or signal) selected in Infrastructure, or of a signalling area or a route on its tab of
+// Signalling, which marks it on the network view, or the row of a unit, composition, service or incident, or of a
+// passenger, journey or leg on the tab Passengers, or a demand slice on the tab Demand. A kind without an editor row does
+// nothing.
 void MainWindow::openDiagnosticItem(const QString& itemType, const QString& itemId) {
 	if (itemType.isEmpty())
 		return;
-	if (InfrastructurePanel* panel = m_editorDocks.infrastructurePanel();
-		panel && panel->selectEntity(itemType, itemId)) {
-		revealEditorDock(m_editorDocks.infrastructureDock());
-		return;
+	for (InfrastructurePanel* panel : m_editorDocks.infrastructurePanels()) {
+		if (panel->selectEntity(itemType, itemId)) {
+			revealEditorDock(m_editorDocks.frontInfrastructurePanel(panel));
+			return;
+		}
 	}
 	// The two passenger editors share a dock: the tab of the editor that has the item comes to the front.
 	const auto showPassengerTab = [this](QWidget* tab) {
@@ -2305,10 +2325,20 @@ void MainWindow::restoreSceneFromHistory(const SceneModel& previous, const Scene
 // Shows the scene in every editor, in the order in which sceneOpened refreshes them: validation last.
 void MainWindow::refreshAllEditorPanels() {
 	m_editorDocks.caseSettingsPanel()->refresh();
+	m_editorDocks.virtualCouplingPanel()->refresh();
+	m_editorDocks.timetableGenerationPanel()->refresh();
+	m_editorDocks.trafficManagementPanel()->refresh();
+	m_editorDocks.passengerSettingsPanel()->refresh();
+	m_editorDocks.dwellModelPanel()->refresh();
+	m_editorDocks.routeChoicePanel()->refresh();
 	m_editorDocks.trainUnitPanel()->refresh();
 	m_editorDocks.compositionPanel()->refresh();
 	m_editorDocks.servicePanel()->refresh();
 	m_editorDocks.timetableStopsPanel()->refresh();
+	m_editorDocks.timetableVariantPanel()->refresh();
+	m_editorDocks.serviceConnectionSettingsPanel()->refresh();
+	m_editorDocks.serviceConnectionPanel()->refresh();
+	m_editorDocks.transferConnectionPanel()->refresh();
 	refreshIncidentPanel();
 	refreshInfrastructurePanel();
 	refreshValidationPanel();
@@ -2360,19 +2390,26 @@ void MainWindow::commitCaseSettings() {
 }
 
 void MainWindow::refreshInfrastructurePanel(bool resetSelection) {
-	m_editorDocks.infrastructureDock()->widget()->setEnabled(m_document->isLoaded() && !m_runController->running());
-	m_editorDocks.infrastructurePanel()->refresh(resetSelection);
+	// The settings of virtual coupling in the Signalling dock stay open during a run, as the case settings do.
+	const bool editable = m_document->isLoaded() && !m_runController->running();
+	for (QWidget* infrastructure : std::initializer_list<QWidget*>{m_editorDocks.infrastructureDock()->widget(),
+			 m_editorDocks.networkSignallingPanel(), m_editorDocks.signallingAreasPanel(), m_editorDocks.routesPanel()})
+		infrastructure->setEnabled(editable);
+	for (InfrastructurePanel* panel : m_editorDocks.infrastructurePanels())
+		panel->refresh(resetSelection);
+	m_editorDocks.networkSignallingPanel()->refresh();
 }
 
 void MainWindow::infrastructureSelectionChanged() {
+	InfrastructurePanel* panel = m_editorDocks.markingInfrastructurePanel();
 	// A run and its results mark no row, so the line under the table names none either.
 	const bool preview = m_document->isLoaded() && !m_runController->running() && !m_runController->resultsAvailable();
-	m_editorDocks.infrastructurePanel()->setMarkShown(preview);
+	panel->setMarkShown(preview);
 	if (!preview)
 		return;
 	// Another row of an unchanged document moves only the mark, so the view keeps its zoom and position. After an edit
 	// the preview is drawn again.
-	NetworkPresenter::PreviewOptions options = infrastructurePreviewOptions(*m_editorDocks.infrastructurePanel());
+	NetworkPresenter::PreviewOptions options = infrastructurePreviewOptions(*panel);
 	options.modelGeneration = m_document->modelGeneration();
 	if (m_showingTrackPreview && !m_snapshot && m_presenter->markPreviewSelection(m_document->model(), options)) {
 		updateNetworkLegend();
@@ -2387,7 +2424,12 @@ void MainWindow::infrastructureSelectionChanged() {
 	renderTrackPreview(m_document->model());
 }
 
-void MainWindow::infrastructureDockShown(bool shown) {
+void MainWindow::infrastructureMarkingPanelChanged() {
+	// A preview that is older than the model is drawn again at the same view, as after an edit.
+	drawKeepingView([this] { infrastructureSelectionChanged(); });
+}
+
+void MainWindow::infrastructurePanelShown(bool shown) {
 	// The mark of the selected row comes back as it was, so the selection and the view stay.
 	m_presenter->setSelectionMarkShown(shown);
 	// The map key lists the mark of the selected row only while the preview shows it.
@@ -2528,7 +2570,7 @@ double MainWindow::serviceOccurrenceDuration() const {
 }
 
 int MainWindow::totalServiceOccurrences() const {
-	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), serviceOccurrenceDuration()) : 0;
+	return m_document->isLoaded() ? sceneTotalOccurrences(m_document->model(), selectedScenario(), serviceOccurrenceDuration()) : 0;
 }
 
 const SceneScenario* MainWindow::selectedScenario() const {
@@ -2553,6 +2595,7 @@ void MainWindow::refreshIncidentPanel() {
 	m_editorDocks.incidentPanel()->refresh();
 	m_editorDocks.entranceDelayPanel()->refresh();
 	m_editorDocks.measurePanel()->refresh();
+	m_editorDocks.timetableSwitchPanel()->refresh();
 }
 
 namespace {
@@ -3797,7 +3840,8 @@ void MainWindow::teardownGUI() {
 	m_inspector->clearSelectedStation();
 	if (m_networkLegendWidget)
 		m_networkLegendWidget->setCaseContent(NetworkLegendContent());
-	m_editorDocks.infrastructurePanel()->setSelectionId(QString());
+	for (InfrastructurePanel* panel : m_editorDocks.infrastructurePanels())
+		panel->setSelectionId(QString());
 
 	setFollowTrain(-1);
 	m_inspector->clearSelectedTrain();

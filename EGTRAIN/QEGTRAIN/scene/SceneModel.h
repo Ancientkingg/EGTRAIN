@@ -12,12 +12,17 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 3 is schema 2 with the minimum dwell
-/// of stations, the rolling stock connections of services.json, the kinds of safety margin other than "fixed" and the short turns
-/// of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or refuse.
-inline constexpr int kCurrentSceneSchemaVersion = 3;
+/// The newest schema_version of scene.json that this application reads and writes. Schema 4 is schema 3 with the timetable
+/// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
+/// connections, which they would drop without a message.
+inline constexpr int kCurrentSceneSchemaVersion = 4;
+/// The schema_version of a case with the keys of schema 3 and without those of schema 4. Schema 3 is schema 2 with the minimum
+/// dwell of stations, the rolling stock connections and standby services of services.json, the kinds of safety margin other than
+/// "fixed" and the short turns of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or
+/// refuse.
+inline constexpr int kMinimumDwellSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
-/// schema 3: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+/// schema 3 or 4: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
 inline constexpr int kMeasuresSceneSchemaVersion = 2;
 /// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
 /// newer versions, so that older releases still open every case that they can keep whole.
@@ -86,14 +91,10 @@ inline constexpr double kDefaultEndOfAuthorityMarginM = 50.0;
 inline constexpr double kMinEndOfAuthorityMarginM = 1.0;
 /// The largest value of simulation_settings.end_of_authority_margin_m.
 inline constexpr double kMaxEndOfAuthorityMarginM = 500.0;
-/// The longest wait in seconds of a train that holds a connection when the scene gives no value.
+/// The longest wait in seconds of a train that holds a transfer connection when neither the connection nor the scene gives one.
 inline constexpr int kDefaultConnectionHoldMaxSeconds = 180;
-/// The largest value of simulation_settings.connection_hold_max_s.
+/// The largest value of simulation_settings.connection_hold_max_s and of the max_wait_seconds of a transfer connection.
 inline constexpr int kMaxConnectionHoldMaxSeconds = 3600;
-/// The fewest transferring passengers for whom a train holds a connection when the scene gives no value.
-inline constexpr int kDefaultConnectionHoldMinPassengers = 5;
-/// The largest value of simulation_settings.connection_hold_min_passengers.
-inline constexpr int kMaxConnectionHoldMinPassengers = 100000;
 /// The arrival pattern of demand passengers when the scene gives no value ("even").
 inline constexpr const char* kDefaultPassengerDemandArrivals = "even";
 /// Whether a run records the passenger history when the scene gives no value ("on").
@@ -146,16 +147,12 @@ struct SceneSimulationSettings {
 	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
-	/// Whether a train that is due to leave a stop waits for a late feeder train that brings passengers who change to it there
-	/// (connection_holding). Off by default; the scene file holds it only when on.
-	bool connectionHolding = false;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
 	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
 	bool dwellControl = false;
-	/// Maximum wait in seconds (connection_hold_max_s, 0 to 3600). Written when connection holding is on.
+	/// The longest wait in seconds of a train that holds a transfer connection without a max wait of its own
+	/// (connection_hold_max_s, 0 to 3600). The scene file holds it only when it differs from the default.
 	int connectionHoldMaxSeconds = kDefaultConnectionHoldMaxSeconds;
-	/// Minimum transfers from one feeder (connection_hold_min_passengers, 1 to 100000). Written when connection holding is on.
-	int connectionHoldMinPassengers = kDefaultConnectionHoldMinPassengers;
 	/// The seconds that a passenger with no train to its destination waits on the platform for one before it leaves the network
 	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
 	/// differs from the default.
@@ -496,6 +493,23 @@ struct SceneService {
 	std::string category;		  ///< Category label for display; empty means none. It does not change the simulation.
 	/// Display colour as "#RRGGBB"; empty means the default colour. It does not change the simulation.
 	std::string visualizationColor;
+	/// Id of the timetable variant that the service belongs to; empty for a service of the regular timetable. Only a run whose
+	/// scenario switches to the variant builds the service (sceneOccurrenceBuilt).
+	std::string timetable;
+};
+
+/// True when the service belongs to a timetable variant rather than to the regular timetable.
+inline bool sceneServiceIsVariant(const SceneService& service) {
+	return !service.timetable.empty();
+}
+
+/// A timetable variant: the services that run instead of some regular services, for example during a closure. Services name it
+/// in their timetable key.
+struct SceneTimetableVariant {
+	std::string id;	  ///< Unique id of the variant.
+	std::string name; ///< Name shown for the variant; empty shows the id.
+	/// The regular services that the variant replaces; empty for every regular service.
+	std::vector<std::string> replaces;
 };
 
 /// A rolling stock connection from the last stop of service A to the first stop of service B at station X. A part position
@@ -517,6 +531,24 @@ struct SceneRollingStockConnection {
 	bool hasPart = false; ///< True when part is given.
 	/// Position of the leaving split part or arriving join part, counted from 1 at the front.
 	int part = 0;
+};
+
+/// A transfer connection: the train of the connecting service waits at a station for the train of the feeder service, so that
+/// passengers can change from one to the other. Occurrence filters and an offset pair the runs of the two services.
+struct SceneTransferConnection {
+	std::string id;			   ///< Unique id among the transfer connections.
+	std::string fromServiceId; ///< The feeder service, whose train passengers leave.
+	std::string toServiceId;   ///< The connecting service, whose train waits.
+	std::string stationId;	   ///< The station where both services call and the connecting train waits.
+	bool hasMaxWait = false;   ///< True when max_wait_seconds is given.
+	/// The longest wait in seconds from the first possible departure of the connecting train; without it the case value
+	/// SceneSimulationSettings::connectionHoldMaxSeconds applies.
+	int maxWaitSeconds = 0;
+	/// The occurrences of the connecting service that wait, counted from 1; empty for every occurrence.
+	std::vector<int> occurrences = {};
+	/// Occurrence n of the connecting service waits for occurrence n + occurrenceOffset of the feeder (occurrence_offset, 0 by
+	/// default).
+	int occurrenceOffset = 0;
 };
 
 /// One run of a service: the service id with a 1-based occurrence number.
@@ -649,7 +681,37 @@ struct SceneEntranceDelay {
 	double delaySeconds = 0.0; ///< Delay in seconds.
 };
 
-/// A named set of incidents, entrance delays and dispatching measures.
+/// A transition rule of a timetable switch: at the start of the window the train of one occurrence of a regular service that the
+/// variant replaces, and whose first planned departure is before the start, ends its run at a station, and with continueAsServiceId
+/// continues there as an occurrence of a service of the variant whose first stop is that station. The rule replaces the default
+/// transition for that train.
+struct SceneTimetableTransition {
+	std::string serviceId; ///< The regular service of the train (service).
+	int occurrence = 1;	   ///< The occurrence of the service, counted from 1 (occurrence).
+	/// The id of the station where the train ends its run, or kEndAtNextStation for its next stop, the one where it stands included
+	/// (end_at_station).
+	std::string endAtStation;
+	/// The service of the variant whose occurrence the train continues as (continue_as.service); empty when it only ends its run.
+	std::string continueAsServiceId = {};
+	int continueAsOccurrence = 1; ///< The occurrence of continueAsServiceId, counted from 1 (continue_as.occurrence).
+};
+
+/// A switch of a scenario to a timetable variant from startSeconds up to endSeconds. The occurrences whose first planned departure
+/// (sceneServiceFirstDeparture) lies in [startSeconds, endSeconds) run the timetable of the variant: those of its services run, and
+/// those of the regular services that it replaces are cancelled before they enter. Times are seconds after the base time.
+struct SceneTimetableSwitch {
+	std::string id;			   ///< Unique id among the timetable switches.
+	std::string timetable;	   ///< The id of the timetable variant that the scenario switches to.
+	double startSeconds = 0.0; ///< The start of the window, S.
+	double endSeconds = 0.0;   ///< The end of the window, E, after its start.
+	/// The announcement A, not after S, from which passengers see the trains of the variant and the run cancels the suspended
+	/// occurrences (announce_seconds); unset for an announcement at S, which the writer also leaves out.
+	std::optional<double> announceSeconds = {};
+	/// The transition rules (transitions), at most one for each train, which the writer leaves out while there are none.
+	std::vector<SceneTimetableTransition> transitions = {};
+};
+
+/// A named set of incidents, entrance delays, dispatching measures and timetable switches.
 struct SceneScenario {
 	std::string id;									///< Unique id of the scenario.
 	std::string name;								///< Display name.
@@ -657,7 +719,11 @@ struct SceneScenario {
 	std::vector<SceneIncident> incidents;			///< The incidents.
 	std::vector<SceneEntranceDelay> entranceDelays; ///< The entrance delays.
 	std::vector<SceneMeasure> measures;				///< The dispatching measures, which the writer leaves out while there are none.
+	/// The switches to timetable variants (timetable_switches), which the writer leaves out while there are none. They may follow
+	/// each other but not overlap.
+	std::vector<SceneTimetableSwitch> timetableSwitches = {};
 };
+
 
 /// One leg of a passenger journey: a ride on one occurrence of a service.
 struct ScenePassengerLeg {
@@ -766,6 +832,10 @@ struct SceneModel {
 	/// services.json rolling_stock_connections, which the writer leaves out while there are none. They are not the infrastructure
 	/// connections of `connections`.
 	std::vector<SceneRollingStockConnection> rollingStockConnections;
+	/// services.json timetables: the timetable variants, which the writer leaves out while there are none.
+	std::vector<SceneTimetableVariant> timetables;
+	/// services.json transfer_connections, which the writer leaves out while there are none.
+	std::vector<SceneTransferConnection> transferConnections;
 	std::string defaultScenarioId;							///< Id of the scenario a run uses.
 	std::vector<SceneScenario> scenarios;					///< scenarios.json scenarios.
 	std::vector<ScenePassenger> passengers;					///< passengers.json passengers.
@@ -806,6 +876,31 @@ int sceneServiceInWindowCount(const SceneService& service, double durationSecond
 /// Number of occurrences in a run of this many seconds: 1 without repeat, the repeat count when given,
 /// otherwise the duration divided by the headway, rounded up, and at least 1.
 int sceneServiceOccurrenceCount(const SceneService& service, double durationSeconds);
+/// The first planned departure of an occurrence of the service in seconds after the base time: the planned departure of the first
+/// stop that has one, plus (occurrence - 1) headways when the service repeats. Without such a stop, its scheduled entry
+/// (sceneServiceScheduledEntry). A timetable switch takes an occurrence by this time, not by its entry.
+double sceneServiceFirstDeparture(const SceneService& service, int occurrence = 1);
+/// The timetable switch of scenario (null for none) that covers the occurrence of service: one whose window holds the first planned
+/// departure of the occurrence and that switches to the variant of the service, or, for a regular service, to a variant that
+/// replaces it, whose occurrence is then suspended. Null when no switch does.
+const SceneTimetableSwitch* sceneOccurrenceSwitch(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service,
+	int occurrence);
+/// True when the timetable variant of the switch replaces the service: a service of the regular timetable that the variant names in
+/// its replaces list, or any when the list is empty. False for a service of a timetable variant and for a switch to an unknown variant.
+bool sceneSwitchReplacesService(const SceneModel& scene, const SceneTimetableSwitch& timetableSwitch, const SceneService& service);
+/// True when a run of scenario (null for none) can build occurrences of the service: a service of the regular timetable, or of a
+/// timetable variant that a switch of the scenario names.
+bool sceneServiceInRun(const SceneScenario* scenario, const SceneService& service);
+/// True when a run of scenario (null for none) builds the occurrence of the service: every occurrence of a regular service,
+/// including those that a switch suspends, which the run cancels before they enter, and only the occurrences of a service of a
+/// timetable variant that a switch of the scenario covers (sceneOccurrenceSwitch). Every decision of what a run builds goes
+/// through here.
+bool sceneOccurrenceBuilt(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service, int occurrence);
+/// The occurrences from 1 up to count of the service for which sceneOccurrenceBuilt holds, in order, and at most limit of them:
+/// every one of a regular service, and of a timetable variant service those that a switch of scenario covers.
+std::vector<int> sceneBuiltOccurrences(const SceneScenario* scenario, const SceneService& service, int count, int limit);
+/// How many of the occurrences from 1 up to count of the service sceneBuiltOccurrences lists without a limit.
+int sceneBuiltOccurrenceCount(const SceneScenario* scenario, const SceneService& service, int count);
 /// Operating code of an occurrence: the code plus the step per occurrence when a step is set,
 /// "code-occurrence" for another repeated service, the code itself otherwise. Empty when it cannot be made.
 std::string sceneServiceOccurrenceOperatingCode(const SceneService& service, int occurrence);
@@ -914,9 +1009,10 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when a station has a minimum dwell, the scene has
-/// rolling stock connections, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
-/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants, a service
+/// names one or the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell,
+/// the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short
+/// turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

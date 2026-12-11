@@ -279,6 +279,23 @@ PassengerRunSummary summarisePassengerRun(const SimulationRun& run) {
 	return summary;
 }
 
+vector<PassengerJourneyRecord> passengerJourneyRecords(const list<Passenger>& passengers, long long startOffsetSeconds) {
+	vector<PassengerJourneyRecord> records;
+	for (const Passenger& passenger : passengers)
+		for (const Journey& journey : passenger.Journeys) {
+			PassengerJourneyRecord record;
+			record.plannedDepartureSeconds =
+				static_cast<int32_t>(floor(journey.Actual_Planned_Departure_Time - static_cast<double>(startOffsetSeconds)));
+			record.completed = journey.IsJourneyCompleted;
+			record.noRoute = !journey.IsJourneyCompleted && journey.Outcome == JourneyOutcome::NoRoute;
+			record.replanned = journey.IsReplanned;
+			if (journey.IsJourneyCompleted)
+				record.delaySeconds = journey.totalJourneyArrivalDelay;
+			records.push_back(record);
+		}
+	return records;
+}
+
 namespace {
 // Name is the last column, so the columns before it keep the places that they had before it came.
 const char* const kJourneysHeader = "PaxID\tJourneyID\tMode\tOrigin\tDestination\tAppeared\tTrains\tWait\tWalk\tInVehicle\tArrival\tDelay\tReplanned\tOutcome\tName\n";

@@ -34,7 +34,7 @@ The saved file holds the inputs of the case. It holds neither results nor the se
 
 ### 1. Inspect the inputs
 
-1. Choose **Editors > Services**. The panel **Services** opens with the tabs **Service**, **Timetable** and **Run occurrences**. Choosing the entry while the panel is showing hides it. You can use the panel only while no run is active.
+1. Choose **Editors > Services**. The panel **Services** opens on its tab **Services**, with the list of services above the tabs **Service**, **Timetable** and **Run occurrences**. Choosing the entry while the panel is showing hides it. You can use the panel only while no run is active.
 2. On **Service**, read **Composition**, **Route** (the entry that ends in `[route32]`), **Entry time (s)**, **Repeat every (s)**, **Repeat count**, **Performance (%)** and **Maximum speed (km/h)**. A field beside a check box works only while its box is checked.
 3. Open the tab **Timetable** and read the table: **Station**, **Stop platform**, **Minimum dwell (s)**, **Planned arrival** and **Planned departure**. Switch **Planned time display** between **Elapsed offsets (s)** and **Clock time**. This changes how the times are shown, not the case. Leave it on **Elapsed offsets (s)**. Neither stop names a platform.
 4. A click on a row of the table opens the dialog **Edit Timetable Stop**. Choose **Cancel** unless you mean to change the stop.

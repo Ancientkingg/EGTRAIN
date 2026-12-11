@@ -5,12 +5,12 @@ This page describes the scenario library, the student loop of a case, and what t
 ## Scenarios
 
 Open the **Scenarios** dock to choose the default or another named scenario.
-The dock has the tabs **Scenario**, **Incidents**, **Entrance delays** and
-**Measures**, and a
+The dock has the tabs **Scenario**, **Incidents**, **Entrance delays**,
+**Measures** and **Timetable switches**, and a
 line above them names the selected scenario. Each row of the library on the
 **Scenario** tab shows the name of a scenario, marked "default" for the default
 scenario and "modified" for one with unsaved edits. A second line gives the
-number of incidents, entrance delays and measures when it is not zero, and "has errors"
+number of incidents, entrance delays, measures and timetable switches when it is not zero, and "has errors"
 when the scenario has validation errors. Advanced mode also shows "has
 warnings". The tooltip shows the ID and the description. When two scenarios
 have the same name, the row and the line above the tabs add the ID.
@@ -53,9 +53,9 @@ a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
 in the replay too.
 
-![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:45:40 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle, a train stands at 0 km/h at the signal beyond its right end, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:48:50 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
 
-![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:45:40 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:48:50 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
 
 During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
@@ -82,8 +82,8 @@ back the other way as another train, the return train: a train of the timetable
 or of a [standby service](#standby-return-services). Choose
 the **Service** and its **Occurrence**, **From time (s)**, the station in **Turn
 at**, the return train in **Continue as** and **Return occurrence**, and the
-turnaround: **Turnaround of the case** takes **Minimum turnaround (s)** of **Case
-Settings**, and unticked it takes the seconds in **Turnaround**. The train runs to
+turnaround: **Turnaround of the case** takes **Minimum turnaround time (s)** of
+the tab **Rolling stock connections** of the dock **Services**, and unticked it takes the seconds in **Turnaround**. The train runs to
 the station as timetabled and does not call at its later stops; its passengers
 alight there and plan their journey again. The return train does not call at its
 stops before the station, so the passengers who wait for it there plan again too.
@@ -126,8 +126,9 @@ The [delay analysis](delay-analysis.md) shows a train that turned short as endin
 at the station, and its return train as formed from it, with the delay that the
 turnaround passed on.
 
-Connection holding and dwell control of **Case Settings** also record their
-actions as measures in that list. A run in which a measure changed a train
+Holds for [transfer connections](editing-a-case.md#transfer-connections) and
+dwell control of **Traffic Management** also record their actions as measures in
+that list. A run in which a measure changed a train
 cannot be the delay baseline.
 
 ### Standby return services
@@ -167,6 +168,121 @@ not run, and the [delay comparison](delay-analysis.md#against-baseline) shows on
 that ran as "Not run in baseline" without refusing the comparison. Export to the
 legacy format leaves standby services out, with a warning. A case with a standby
 service is saved as schema version 3 ([the keys](scene-schema.md#servicesjson)).
+
+## Timetable switches
+
+A timetable switch makes the scenario run a
+[timetable variant](editing-a-case.md#timetable-variants) of the case for a
+window of the run, such as the timetable that runs while a line is closed. The
+tab **Timetable switches** lists the switches of the selected scenario, each with
+its variant and window, such as `closure: Closure timetable from 400 s to 1000 s`.
+**Add** adds one to the first variant from 0 s to the end of the run,
+**Duplicate** copies the selected switch and **Delete** removes it. Choose the
+**Timetable variant** and enter **Start (s)** and **End (s)**. **Announce (s)** is
+the time at which passengers learn of the switch; it shows the start until you
+enter an earlier time. To use the times of
+a track closure of the scenario, choose it in **Track closure** and click
+**Copy times**; the switch keeps the times, not a link to the closure, so a later
+change of the closure does not move the switch. A closure without an end gives
+the end of the run. [Switch to a disruption timetable during a
+closure](how-to.md#switch-to-a-disruption-timetable-during-a-closure) goes
+through the steps from the variant to the analysis of the run.
+
+An occurrence belongs to the window when its first planned departure is at or
+after the start and before the end, also when the train is due to enter just
+before the start. In the window:
+
+- the services of the variant run. Each ends its run at its last stop, also
+  when its route goes on.
+- the occurrences of the regular services that the variant replaces do not
+  enter: they are cancelled at the announcement, or when they are due to enter
+  if that is earlier. Passengers who planned on them plan again. A train that
+  would have turned into one of them ends its run as planned.
+
+Passengers plan on the trains of the variant only from the announcement; before
+it they do not know them. At the announcement, passengers who wait at a station
+where a train of the variant halts take it when it reaches their destination
+earlier. Trains already on the network change at the start, whatever the
+announcement.
+
+At the start, a train of a replaced service that is on the network, or due to
+enter, and would run into a section that a track closure of the scenario closes
+at that time ends its run at its last stop before the closure; its passengers
+alight there and plan again. This includes a closure just past the end of the
+route of the train, where the line runs on, since the train would stand in front
+of it. Every other train finishes its run. After the end, the regular timetable
+runs again.
+
+The list **Transitions** below the fields of a switch sets the transition of
+single trains, in place of the rule above. **Add transition** adds a rule for
+the first service that the variant replaces. Choose the train with **Service**
+and **Occurrence**; it has to leave its first stop before the start. In
+**End at**, choose **Next stop**, the stop where the train is or the one it runs
+to next, or a later stop of the service. To let the train continue there as a
+train of the variant, choose a station in **End at**, a variant service that
+starts at that station in **Continue as**, and its occurrence in **Continue
+occurrence**; **Continue as** is off while **End at** is **Next stop**. The list
+shows each rule, such as `F1-1 ends at B, continues as V1-1` or `F1-1 ends at its
+next stop`. The route of
+that service has to start before the station, so that the train can stand
+there. The train
+stands at the platform and leaves as the variant train once the turnaround of
+the case has passed, as with a short turn. Validation checks that the train
+runs before the switch and the variant train in it, and the run checks the
+platform and the direction when it starts. To return the rolling stock to the
+regular timetable at the end, add a
+[rolling stock connection](editing-a-case.md#rolling-stock-connections) from the
+last variant service to a regular one; without the switch it does nothing.
+**Delete transition** removes the selected rule.
+
+![The dock Scenarios of Paimpol_closure, headed Scenario: Closure Pontrieaux to Lancerf, on its tab Timetable switches. The list Timetable switches holds one row, switch-closure: Closure Pontrieaux to Lancerf from 4200 s to 14400 s, with Add, Duplicate and Delete below it. Its fields read Timetable variant Closure Pontrieaux to Lancerf, Start (s) 4200, End (s) 14400, Announce (s) 3000 and Track closure track-closure (4200 s to 14400 s), beside the button Copy times. The list Transitions holds R-GP-2 ends at Pontrieaux, continues as W-PG-1, which is selected, and R-PG-2 ends at Lancerf, continues as E-LP-1, with Add transition and Delete transition below it. The fields of the selected transition read Service R-GP-1 (route route4, +85 s), Occurrence 2 of 6 and End at Pontrieaux. The tab has a scroll bar of its own, and Continue as and Continue occurrence are below its edge. The view draws the closed track past Pontrieaux as a hatched amber band, and the map key has the row Closed track.](../images/scenarios-timetable-switches.png)
+
+Run Results lists the trains that a switch cancelled or ended under
+**Measures**, marked "(timetable switch)". The Run occurrences tab of the dock
+**Services** lists only the occurrences of the variant that the switches of the
+selected scenario run. **Compare delays** compares such a run with a baseline of
+the regular timetable: the trains of the variant are "Not run in baseline" and
+the suspended occurrences "Suspended". The tab Transition of the Delay analysis
+window shows the phases of each switch and the delays over time
+([Transition](delay-analysis.md#transition)).
+
+Two switches of one scenario may follow each other but not overlap, and the end
+of a switch has to be after its start; validation reports both. A case with a
+timetable switch is saved as schema version 4, which releases up to 1.3.1 refuse
+to open. The next section walks through a switch on a whole line.
+
+## Run the Paimpol closure case
+
+The bundled case `Paimpol_closure` shows a timetable switch on a whole line. It
+runs an hourly train each way between Guingamp and Paimpol from 07:00 to 13:00.
+Its scenario `Closure Pontrieaux to Lancerf` closes the single track between
+those two stations from 08:10 to 11:00 and switches to the timetable variant
+`Closure Pontrieaux to Lancerf` for that window: a shuttle between Guingamp and
+Pontrieaux and one between Lancerf and Paimpol. The two trains on the line at
+08:10 turn at the closure and become the first shuttles, and rolling stock
+connections take each unit from one shuttle trip to the next. The scenario
+`Regular` runs the hourly timetable without the closure.
+
+1. Click **Open Case** in the toolbar, select `Paimpol_closure` under
+   **Bundled cases** and click **Open**.
+2. Choose **Editors > Scenarios** and select `Regular`. Click **Run**, and
+   **Run simulation**. When the run has ended, click **Set delay baseline** in
+   the dock **Run Results**.
+3. Select `Closure Pontrieaux to Lancerf` and run it in the same way.
+4. Click **Compare delays**. The window **Delay analysis** opens on the tab
+   **Against baseline**, where the shuttles are "Not run in baseline" and the
+   four hourly trains of the window "Suspended". Open the tab **Transition**.
+
+The line at the top of **Transition** names the switch and gives its times in
+seconds of the run: from 4200 s (08:10) to 14400 s (11:00), with transition in
+ending at about 5660 s (08:34), when the train from Guingamp has turned at
+Pontrieaux. It ends with "The timetable did not recover before the run ended.":
+the train from Guingamp at 11:03 waits for the last shuttle and leaves about
+10 minutes late, and the hourly trains pass the delay on until 13:00. In the
+view **Phases**, the disruption has punctual trains but many replanned journeys,
+and recovery has arrivals several minutes late, with their additional delay
+against the regular run. The view **Over time** shows the same in 15-minute
+bins. [Transition](delay-analysis.md#transition) explains each figure.
 
 ## Follow in detail
 

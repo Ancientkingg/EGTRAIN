@@ -487,10 +487,11 @@ public:
 	/// The record in SimulationRun::appliedMeasures of the connection hold that keeps the train at the stop where it stands
 	/// (holdConnections), or -1 while none does. The train does not leave the stop while it is set.
 	int connectionHold = -1;
-	/// The stop (an index of Stations) at which the train was last held for a connection, or -1: a train holds a connection once
-	/// at most at each stop.
+	/// The stop (an index of Stations) at which a connection hold (connectionHold) keeps the train, or last kept it; -1 before
+	/// the first hold.
 	int connectionHeldStop = -1;
-	/// First step at which dwell and timetable allow departure at this call, or -1 before then.
+	/// First step at which dwell and timetable allow departure at this call, or -1 before then. The wait of a transfer connection
+	/// counts from it (holdConnections).
 	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
 	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop (startAtStop).
@@ -584,6 +585,15 @@ public:
 	bool BrakingForEoA = false; ///< True while the train brakes for an ETCS end of authority on the route.
 	/// True when the braking target of this step (europeanVitalComputerWithListsImproved) is a stop at the end of a train ahead.
 	bool stopsForTrainAhead = false;
+	/// True when the stop target is a level 4 tail with a dynamic margin, evaluated at the candidate speed by the braking planner.
+	bool dynamicMarginTarget = false;
+	/// Extra safety margin (m) already subtracted from Xobmin for this step's target.
+	double targetExtraMarginApplied = 0.0;
+	/// Lower bound (m/s) on the speed passed to SafetyMarginRule::speedMarginM for the current step's target (leader speed while
+	/// coupled, 0 otherwise).
+	double targetSpeedMarginFloor = 0.0;
+	/// Leader speed (m/s) for a relative-braking stop projection, whose braking part is fixed; 0 for an unprojected tail.
+	double targetBrakingMarginFloor = 0.0;
 	MovementAuthority Predicted_MA_To_CoupleAt; ///< Authority where the train is predicted to couple virtually to the train ahead.
 	MovementAuthority Last_Received_MA;			///< Last movement authority applied to the train.
 	MovementAuthority Last_MA_StoppedAt;		///< Last movement authority the train has stopped at.
@@ -968,6 +978,14 @@ public:
 		/// The route position (m) of the end of the safety margin at the speed of the train ahead, where a train couples; NaN with the
 		/// fixed margin, where it couples at the authority.
 		double couplingPosition = std::numeric_limits<double>::quiet_NaN();
+		/// True when this level 4 same-direction tail target includes a dynamic margin.
+		bool dynamicMargin = false;
+		/// Extra safety margin (m) already subtracted from position when dynamicMargin is true.
+		double extraMarginApplied = 0.0;
+		/// Lower bound (m/s) on the speed passed to SafetyMarginRule::speedMarginM when dynamicMargin is true.
+		double speedMarginFloor = 0.0;
+		/// Leader speed (m/s) for a relative-braking stop projection; 0 for an unprojected tail.
+		double brakingMarginFloor = 0.0;
 	};
 
 	/// The target that authority, on section BS[section] of the Blocks sections of the route, sets for the train at S (m) and V
@@ -977,13 +995,15 @@ public:
 	/// route, and otherwise the speed of the train ahead. A train that is faster than the train ahead, or whose train ahead brakes,
 	/// stops instead at the point where the train ahead would stop from its speed. The tail of a train ahead in the same direction lies
 	/// extraSafetyMargin further back at speed, the speed of the train at the start of the step (m/s), or at the speed of the leader
-	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority, insideMargin,
+	/// for a coupled train. When that point is not ahead of S but the tail authority is, the target is the authority (less the
+	/// braking part of the margin at level 4 when that is ahead of S), insideMargin,
 	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
 	/// margin back while that is ahead of S. When the tail authority is not ahead of S either, the train ahead is still ahead (leaderTailAhead)
 	/// and its front authority on its own route (leaderFrontOnRoute) less the margin and its length lies ahead of S, the target is that tail,
-	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With the relative braking margin the point where the leader would stop lies its own
-	/// braking distance beyond the end with the minimum margin, less the delay, and a train slower than its leader also brakes
-	/// towards it where that comes first. With the other margins a leader that brakes harder than this train stops where its own
+	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With a dynamic safety margin
+	/// (time gap or relative braking) a train slower than its leader keeps the point where the leader would stop as its target while
+	/// the leader runs; with the relative braking margin that point lies the leader's own braking distance beyond the end with the
+	/// minimum margin, less the delay. With the other margins a leader that brakes harder than this train stops where its own
 	/// braking curve from its speed ends, or where its full braking from its head ends, when that comes before the end of the curve
 	/// of this train; this train keeps its braking distance to that point at every speed. With every margin and brake the point where
 	/// the train ahead would stop lies no further than where the run of its full braking from its head over the
@@ -993,6 +1013,11 @@ public:
 	/// and the train may not couple to it. An end of a train in the same direction that is not its tail ahead of S sets no target.
 	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
+
+	/// The highest speed (m/s), between speed and candidateSpeed, that keeps head (m) outside the dynamic safety margin of every
+	/// level 4 same-direction tail authority on BS (Blocks sections) whose margin does not already cover head at speed. Returns
+	/// candidateSpeed with the fixed margin or when no such authority restricts the step.
+	double marginSafeSpeedLimit(double head, double speed, double candidateSpeed, const Section* BS, int Blocks) const;
 
 	/// Finds, on the sections BS[first] to BS[last] of the Blocks sections of the route, the end of authority where the train at S
 	/// (m) and V (m/s), with speed (m/s) at the start of the step, has to start braking the earliest. closest receives it as a
@@ -1009,6 +1034,10 @@ public:
 	/// Plans braking from head (m) and speed (m/s) to Vobmin 0.002 m before Xobmin (m): a first speed within the actual force range,
 	/// then full braking steps. On success Sbrak, Vbrak and BrakStep hold the plan.
 	bool planBraking(double head, double speed, const Arc& arc, Section* sections, int count);
+
+	/// Change in extra safety margin (m) from targetExtraMarginApplied to that at firstSpeed (m/s), keeping the coupled speed floor
+	/// and the fixed braking part of a relative-braking stop projection. Returns 0 for targets without a dynamic margin.
+	double planMarginShift(double firstSpeed) const;
 
 	/// True when the train stops for the end of a train ahead in this step (stopsForTrainAhead) and its full braking from head (m)
 	/// and speed (m/s) ends beyond the end of its braking curve, 2 mm before Xobmin. Each braking step takes the gradient where it
@@ -1100,8 +1129,9 @@ public:
 
 	/// Step time_seconds of a train that stands at the stop at the end of arc As with its head at head (m). It records the arrival
 	/// and counts the dwell, and it leaves once the dwell time and the planned departure have passed and no restrictive aspect or
-	/// red signal holds it there. authorityHold, an end of authority that holds the train, keeps it at head. BsIndex is the index
-	/// of Bs on the route when known, or -1 to search the route by Bs.ID.
+	/// red signal holds it there. It stands kStopHoldbackM before the node, also when authorityHold, an end of authority, holds it
+	/// there; only one short of that place keeps it at head. BsIndex is the index of Bs on the route when known, or -1 to search the
+	/// route by Bs.ID.
 	void serviceStopStep(int time_seconds, const Arc& As, double head, bool authorityHold, int BsIndex = -1);
 
 	/// Finds the steps in which the head reaches and leaves the route position LocationPosition (m) and writes them to PassingPoint as

@@ -570,7 +570,7 @@ void PassengerMonitorDock::refreshDetails() {
 		}
 	}
 	if (passenger != nullptr && !passenger->historyKept)
-		m_tabs->setTabToolTip(1, QStringLiteral("The run keeps no passenger history (Case Settings, Passenger history)"));
+		m_tabs->setTabToolTip(1, QStringLiteral("The run keeps no passenger history (Passengers, General, Visualize real-time journey details)"));
 	else
 		m_tabs->setTabToolTip(1, QString());
 }

@@ -62,14 +62,6 @@ public:
 	/// Records the events of every passenger and writes PassengerEvents.txt (simulation_settings.passenger_history "on", or
 	/// --passenger-history).
 	bool passengerHistory = true;
-	/// Whether a train that is due to leave a stop waits for a late feeder train with passengers who change to it there
-	/// (simulation_settings.connection_holding, holdConnections in simulation/DispatchMeasures.h).
-	bool connectionHolding = false;
-	/// The longest that a train holds a connection, in seconds (simulation_settings.connection_hold_max_s, 0 to 3600).
-	int connectionHoldMaxSeconds = 180;
-	/// The fewest transferring passengers on a feeder train for whom a train holds a connection
-	/// (simulation_settings.connection_hold_min_passengers, 1 to 100000).
-	int connectionHoldMinPassengers = 5;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains
 	/// (simulation_settings.dwell_control).
 	bool dwellControl = false;

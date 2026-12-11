@@ -99,7 +99,7 @@ blocktime Q3-1 n=0 complete=0
 train Q4-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
 blocktime Q4-1 n=0 complete=0
 incident hold-q1 type=train_breakdown target=Q1 start=250.000000 has_end=1 end=738.000000 sections=-
-measure hold-1 Q3-1 t=961 effect=waited_at_B_for_85_s,_1_boarded
+measure q1-q3 Q3-1 t=961 effect=waited_at_B_for_85_s,_1_boarded
 connection_holds held=1 passengers=1
 boundary t=249 authorities=0 blocked=-
 boundary t=250 authorities=0 blocked=-

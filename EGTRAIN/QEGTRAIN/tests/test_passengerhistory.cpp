@@ -226,6 +226,7 @@ void TestPassengerHistory::describesEventsAndLegs() {
 	QCOMPARE(std::string(passengerEventKindName(PassengerEventKind::Admitted)), std::string("admitted"));
 	QCOMPARE(std::string(passengerEventReasonName(PassengerEventReason::None)), std::string("-"));
 	QCOMPARE(std::string(passengerEventReasonName(PassengerEventReason::TrainCancelled)), std::string("train_cancelled"));
+	QCOMPARE(std::string(passengerEventReasonName(PassengerEventReason::TimetableSwitch)), std::string("timetable_switch"));
 }
 
 // PassengerEvents.txt has a row for each event, with the passenger, journey, names and legs; with the history off it is not written.

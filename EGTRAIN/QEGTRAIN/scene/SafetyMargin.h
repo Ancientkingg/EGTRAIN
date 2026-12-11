@@ -2,6 +2,8 @@
 #define SAFETYMARGIN_H
 
 #include <algorithm>
+#include <cmath>
+#include <limits>
 #include <optional>
 #include <string>
 
@@ -72,6 +74,35 @@ struct SafetyMarginRule {
 			return minimumM;
 		return minimumM
 			+ std::max(0.0, safetyBrakingDistanceM(followerSpeed, followerDeceleration) - safetyBrakingDistanceM(leaderSpeed, leaderDeceleration));
+	}
+
+	/// The largest follower speed (m/s) at which the margin beyond the minimum (brakingMarginM at no more than leaderSpeed plus
+	/// speedMarginM) does not exceed availableExtraM (m), given followerDeceleration, leaderSpeed and leaderDeceleration (m/s and m/s2).
+	/// Returns infinity when the margin stays within availableExtraM at every speed, and 0 when availableExtraM is below 0.
+	double maxFollowerSpeedMs(double availableExtraM, double followerDeceleration, double leaderSpeed, double leaderDeceleration) const {
+		if (availableExtraM < 0.0)
+			return 0.0;
+		if (kind == SafetyMarginKind::Fixed)
+			return std::numeric_limits<double>::infinity();
+		if (kind == SafetyMarginKind::TimeGap)
+			return timeGapSeconds > 0.0 ? availableExtraM / timeGapSeconds : std::numeric_limits<double>::infinity();
+		const double delay = std::max(0.0, delaySeconds);
+		const double clampedLeader = std::max(0.0, leaderSpeed);
+		const double leaderDistance = safetyBrakingDistanceM(clampedLeader, leaderDeceleration);
+		const double brakingAtLeader = std::max(0.0, safetyBrakingDistanceM(clampedLeader, followerDeceleration) - leaderDistance);
+		if (brakingAtLeader == 0.0)
+			return delay > 0.0 ? availableExtraM / delay : std::numeric_limits<double>::infinity();
+		const double equalBrakingSpeed = std::sqrt(2.0 * followerDeceleration * leaderDistance);
+		if (delay > 0.0 && availableExtraM <= delay * equalBrakingSpeed)
+			return availableExtraM / delay;
+		if (delay == 0.0 && availableExtraM >= brakingAtLeader)
+			return std::numeric_limits<double>::infinity();
+		if (availableExtraM <= brakingAtLeader + delay * clampedLeader) {
+			const double bDelay = followerDeceleration * delay;
+			const double rhs = 2.0 * followerDeceleration * (leaderDistance + availableExtraM);
+			return rhs <= 0.0 ? 0.0 : rhs / (bDelay + std::sqrt(bDelay * bDelay + rhs));
+		}
+		return delay > 0.0 ? (availableExtraM - brakingAtLeader) / delay : std::numeric_limits<double>::infinity();
 	}
 };
 

@@ -147,9 +147,19 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& incident : scenario.incidents)
 				if (incident.endAtStation == id && incident.endAtStation != kEndAtNextStation)
 					add("breakdown incident " + quoted(incident.id) + " in scenario " + quoted(scenario.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& timetableSwitch : scenario.timetableSwitches)
+				if (std::any_of(timetableSwitch.transitions.begin(), timetableSwitch.transitions.end(),
+						[&id](const SceneTimetableTransition& transition) {
+							return transition.endAtStation == id && transition.endAtStation != kEndAtNextStation;
+						}))
+					add("timetable switch " + quoted(timetableSwitch.id) + " in scenario " + quoted(scenario.id));
 		for (const auto& connection : model.rollingStockConnections)
 			if (connection.stationId == id)
 				add("rolling stock connection " + quoted(connection.id));
+		for (const auto& connection : model.transferConnections)
+			if (connection.stationId == id)
+				add("transfer connection " + quoted(connection.id));
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys) {
 				if (journey.originStationId == id || journey.destinationStationId == id)
@@ -196,6 +206,12 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			for (const auto& measure : scenario.measures)
 				if (measure.serviceId == id || measure.returnServiceId == id)
 					add("measure " + quoted(measure.id) + " in scenario " + quoted(scenario.id));
+			for (const auto& timetableSwitch : scenario.timetableSwitches)
+				if (std::any_of(timetableSwitch.transitions.begin(), timetableSwitch.transitions.end(),
+						[&id](const SceneTimetableTransition& transition) {
+							return transition.serviceId == id || transition.continueAsServiceId == id;
+						}))
+					add("timetable switch " + quoted(timetableSwitch.id) + " in scenario " + quoted(scenario.id));
 		}
 		for (const auto& passenger : model.passengers)
 			for (const auto& journey : passenger.journeys)
@@ -205,6 +221,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 		for (const auto& connection : model.rollingStockConnections)
 			if (connection.fromServiceId == id || connection.toServiceId == id)
 				add("rolling stock connection " + quoted(connection.id));
+		for (const auto& connection : model.transferConnections)
+			if (connection.fromServiceId == id || connection.toServiceId == id)
+				add("transfer connection " + quoted(connection.id));
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
 			add("the services that couple in Case Settings");
@@ -213,6 +232,17 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 			if (std::find(excepted.begin(), excepted.end(), id) != excepted.end())
 				add("the minimum dwell exceptions of station " + quoted(station.id));
 		}
+		for (const auto& variant : model.timetables)
+			if (std::find(variant.replaces.begin(), variant.replaces.end(), id) != variant.replaces.end())
+				add("timetable variant " + quoted(variant.id));
+	} else if (facet == "timetable") {
+		for (const auto& service : model.services)
+			if (service.timetable == id)
+				add("service " + quoted(service.id));
+		for (const auto& scenario : model.scenarios)
+			for (const auto& timetableSwitch : scenario.timetableSwitches)
+				if (timetableSwitch.timetable == id)
+					add("timetable switch " + quoted(timetableSwitch.id) + " in scenario " + quoted(scenario.id));
 	}
 	return consumers;
 }
@@ -299,8 +329,14 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 		for (auto& incident : scenario.incidents)
 			if (incident.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
 				replaceId(incident.endAtStation, oldId, newId);
+		for (auto& timetableSwitch : scenario.timetableSwitches)
+			for (auto& transition : timetableSwitch.transitions)
+				if (transition.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
+					replaceId(transition.endAtStation, oldId, newId);
 	}
 	for (auto& connection : model.rollingStockConnections)
+		replaceId(connection.stationId, oldId, newId);
+	for (auto& connection : model.transferConnections)
 		replaceId(connection.stationId, oldId, newId);
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys) {
@@ -368,6 +404,11 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 			replaceId(measure.serviceId, oldId, newId);
 			replaceId(measure.returnServiceId, oldId, newId);
 		}
+		for (auto& timetableSwitch : scenario.timetableSwitches)
+			for (auto& transition : timetableSwitch.transitions) {
+				replaceId(transition.serviceId, oldId, newId);
+				replaceId(transition.continueAsServiceId, oldId, newId);
+			}
 	}
 	for (auto& passenger : model.passengers)
 		for (auto& journey : passenger.journeys)
@@ -382,6 +423,21 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 		replaceId(connection.fromServiceId, oldId, newId);
 		replaceId(connection.toServiceId, oldId, newId);
 	}
+	for (auto& connection : model.transferConnections) {
+		replaceId(connection.fromServiceId, oldId, newId);
+		replaceId(connection.toServiceId, oldId, newId);
+	}
+	for (auto& variant : model.timetables)
+		for (auto& service : variant.replaces)
+			replaceId(service, oldId, newId);
+}
+
+void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {
+	for (auto& service : model.services)
+		replaceId(service.timetable, oldId, newId);
+	for (auto& scenario : model.scenarios)
+		for (auto& timetableSwitch : scenario.timetableSwitches)
+			replaceId(timetableSwitch.timetable, oldId, newId);
 }
 
 void sceneRewriteScenarioReferences(SceneModel& model, const std::string& oldId, const std::string& newId) {

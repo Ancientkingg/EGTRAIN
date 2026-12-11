@@ -21,6 +21,7 @@
 #include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/ValidationPanel.h"
@@ -516,36 +517,46 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		QTimer::singleShot(0, &w, [poll]() { (*poll)(); });
 	};
 	auto emitPath = [](const QString& value) { return QFileInfo(value).absoluteFilePath(); };
+	// The panel that lists a kind: the signalling areas and the routes are on their tabs of the Signalling dock.
+	auto panelOf = [&w](const char* name) {
+		const QLatin1String key(name);
+		return key == QLatin1String("signalling_areas") ? signallingAreasPanel(w)
+			: key == QLatin1String("routes")			? routesPanel(w)
+														: infrastructurePanel(w);
+	};
 	auto facet = [&](const char* name) {
-		const int index = infrastructurePanel(w)->facetCombo()->findData(QString::fromLatin1(name));
+		QComboBox* kinds = panelOf(name)->facetCombo();
+		const int index = kinds->findData(QString::fromLatin1(name));
 		if (index < 0)
 			return false;
-		infrastructurePanel(w)->facetCombo()->setCurrentIndex(index);
+		kinds->setCurrentIndex(index);
 		process();
-		return infrastructurePanel(w)->facetCombo()->currentData().toString() == QString::fromLatin1(name);
+		return kinds->currentData().toString() == QString::fromLatin1(name);
 	};
 	auto addRow = [&](const char* name) {
-		if (!facet(name) || !infrastructurePanel(w)->addButton()->isEnabled())
+		InfrastructurePanel* panel = panelOf(name);
+		if (!facet(name) || !panel->addButton()->isEnabled())
 			return false;
-		infrastructurePanel(w)->addButton()->click();
+		panel->addButton()->click();
 		process();
-		return infrastructurePanel(w)->table()->rowCount() > 0;
+		return panel->table()->rowCount() > 0;
 	};
-	auto rowFor = [&](const QString& id) {
-		for (int row = 0; row < infrastructurePanel(w)->table()->rowCount(); ++row)
-			if (infrastructurePanel(w)->table()->item(row, 0)
-				&& infrastructurePanel(w)->table()->item(row, 0)->text() == id)
+	auto rowIn = [](const InfrastructurePanel* panel, const QString& id) {
+		for (int row = 0; row < panel->table()->rowCount(); ++row)
+			if (panel->table()->item(row, 0) && panel->table()->item(row, 0)->text() == id)
 				return row;
 		return -1;
 	};
+	auto rowFor = [&](const QString& id) { return rowIn(infrastructurePanel(w), id); };
 	auto setCell = [&](const char* name, const QString& id, int column, const QString& value) {
 		if (!facet(name))
 			return false;
-		const int row = rowFor(id);
-		if (row < 0 || !infrastructurePanel(w)->table()->item(row, column))
+		QTableWidget* table = panelOf(name)->table();
+		const int row = rowIn(panelOf(name), id);
+		if (row < 0 || !table->item(row, column))
 			return false;
-		infrastructurePanel(w)->table()->setCurrentCell(row, column);
-		QTableWidgetItem* cell = infrastructurePanel(w)->table()->item(row, column);
+		table->setCurrentCell(row, column);
+		QTableWidgetItem* cell = table->item(row, column);
 		// A flag is a check box, which takes "true" or "false" as its state.
 		if (cell->data(Qt::CheckStateRole).isValid())
 			cell->setCheckState(value == QLatin1String("true") ? Qt::Checked : Qt::Unchecked);
@@ -557,7 +568,7 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 	auto setSection = [&](const char* name, int row, int column, const QString& prefix) {
 		if (!facet(name))
 			return QString();
-		auto* combo = qobject_cast<QComboBox*>(infrastructurePanel(w)->table()->cellWidget(row, column));
+		auto* combo = qobject_cast<QComboBox*>(panelOf(name)->table()->cellWidget(row, column));
 		if (!combo)
 			return QString();
 		for (int index = 0; index < combo->count(); ++index) {
@@ -598,8 +609,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			return;
 		}
 		caseSettingsPanel(w)->durationSecondsEdit()->setValue(900.0);
-		caseSettingsPanel(w)->bufferSecondsEdit()->setValue(30.0);
-		caseSettingsPanel(w)->recoveryPercentEdit()->setValue(5.0);
+		timetableGenerationPanel(w)->bufferSecondsEdit()->setValue(30.0);
+		timetableGenerationPanel(w)->recoveryPercentEdit()->setValue(5.0);
 		process();
 
 		if (!addRow("tracks")) {
@@ -844,8 +855,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("route metadata authoring failed"));
 			return;
 		}
-		if (!facet("routes") || !infrastructurePanel(w)->routeSectionCatalogCombo() || !infrastructurePanel(w)->addRouteSectionButton()
-			|| !infrastructurePanel(w)->routeSectionListWidget()) {
+		if (!facet("routes") || !routesPanel(w)->routeSectionCatalogCombo() || !routesPanel(w)->addRouteSectionButton()
+			|| !routesPanel(w)->routeSectionListWidget()) {
 			fail(QStringLiteral("route section controls unavailable"));
 			return;
 		}
@@ -855,10 +866,10 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			QStringLiteral("creator-yard 1.750 to 2.000 km")};
 		for (const QString& prefix : routePrefixes) {
 			QString raw;
-			for (int index = 0; index < infrastructurePanel(w)->routeSectionCatalogCombo()->count(); ++index) {
-				if (infrastructurePanel(w)->routeSectionCatalogCombo()->itemText(index).startsWith(prefix)) {
-					infrastructurePanel(w)->routeSectionCatalogCombo()->setCurrentIndex(index);
-					raw = infrastructurePanel(w)->routeSectionCatalogCombo()->itemData(index).toString();
+			for (int index = 0; index < routesPanel(w)->routeSectionCatalogCombo()->count(); ++index) {
+				if (routesPanel(w)->routeSectionCatalogCombo()->itemText(index).startsWith(prefix)) {
+					routesPanel(w)->routeSectionCatalogCombo()->setCurrentIndex(index);
+					raw = routesPanel(w)->routeSectionCatalogCombo()->itemData(index).toString();
 					break;
 				}
 			}
@@ -866,10 +877,10 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 				fail(QStringLiteral("route catalog lacked creator-facing section: ") + prefix);
 				return;
 			}
-			infrastructurePanel(w)->addRouteSectionButton()->click();
+			routesPanel(w)->addRouteSectionButton()->click();
 			process();
 		}
-		if (infrastructurePanel(w)->routeSectionListWidget()->count() != 3) {
+		if (routesPanel(w)->routeSectionListWidget()->count() != 3) {
 			fail(QStringLiteral("route section order was not authored"));
 			return;
 		}

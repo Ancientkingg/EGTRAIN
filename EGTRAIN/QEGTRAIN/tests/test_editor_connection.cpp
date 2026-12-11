@@ -1,4 +1,5 @@
 #include "editors/ServiceConnectionPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
 #include "scene/SceneHistory.h"
 #include "support/FakePrompts.h"
@@ -7,6 +8,8 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
+#include <QFormLayout>
+#include <QGroupBox>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -58,16 +61,20 @@ static QStringList items(const QListWidget* list) {
 	return result;
 }
 
-// A connection panel and a service panel on one document that shows connectionScene().
+// A connection panel with the general settings at its top, as the Services dock has it, and a service panel on one document
+// that shows connectionScene().
 struct ConnectionFixture {
 	SceneDocument document;
 	ServiceConnectionPanel panel;
+	ServiceConnectionSettingsPanel* settings = new ServiceConnectionSettingsPanel(&panel);
 	ServicePanel services;
 	FakePrompts prompts;
 	RunSelection selection;
 	QStringList status;
 
 	ConnectionFixture() {
+		panel.setSettingsWidget(settings);
+		settings->setDocument(&document);
 		panel.setPrompts(&prompts);
 		panel.setDocument(&document);
 		services.setPrompts(&prompts);
@@ -102,6 +109,12 @@ private slots:
 	void addsAndDeletes();
 	void followsServiceRenameAndRefusesDelete();
 	void ignoresActionsWhileRunUsesScene();
+	/// The least turnaround, coupling and decoupling times of the case at the top of the tab.
+	void editsGeneralConnectionTimes();
+	/// A stored time outside the range of its field stays stored while the user edits another field.
+	void keepsUntouchedConnectionTimes();
+	/// Tab reaches the general times first, then the list and the fields of the selected connection.
+	void tabsFromGeneralTimesToConnections();
 };
 
 void TestServiceConnectionPanel::showsNothingWithoutScene() {
@@ -264,15 +277,15 @@ void TestServiceConnectionPanel::showsSplitAndJoinSummaries() {
 		edited.rollingStockConnections[1].hasMinTurnaround = true;
 		edited.rollingStockConnections[1].minTurnaroundSeconds = 480;
 	});
-	QCOMPARE(items(f.panel.listWidget()), join ? QStringList({"part-2: up joins as late at B, 480 s (part 2)", "part-1: down joins as late at B, 480 s (part 1)"}) : QStringList({"part-2: up splits into down at B, 480 s (part 2)", "part-1: up splits into late at B, 480 s (part 1)"}));
+	QCOMPARE(items(f.panel.listWidget()), join ? QStringList({"part-2: up couples into late at B, 480 s (part 2)", "part-1: down couples into late at B, 480 s (part 1)"}) : QStringList({"part-2: up decouples into down at B, 480 s (part 2)", "part-1: up decouples into late at B, 480 s (part 1)"}));
 	// The editable time belongs to this connection; the summary gives the component maximum.
 	QCOMPARE(f.panel.turnaroundEdit()->value(), seconds);
 	f.panel.ownTurnaroundCheck()->setChecked(true);
 	QCOMPARE(f.connections()[0].minTurnaroundSeconds, seconds);
 	f.services.listWidget()->setCurrentRow(0);
-	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joins with down as late at B (480 s)") : QStringLiteral("Splits into late, down at B (480 s)"));
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Couples with down into late at B (480 s)") : QStringLiteral("Decouples into late, down at B (480 s)"));
 	f.services.listWidget()->setCurrentRow(2);
-	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Joined from down, up at B (480 s)") : QStringLiteral("Split from up at B (480 s)"));
+	QCOMPARE(f.services.rollingStockLabel()->text(), join ? QStringLiteral("Coupled from down, up at B (480 s)") : QStringLiteral("Decoupled from up at B (480 s)"));
 	f.document.edit(SceneDocument::CaseSettings, "Change split and join defaults", [](SceneModel& edited) {
 		edited.settings.defaultSplitSeconds = 600;
 		edited.settings.defaultJoinSeconds = 660;
@@ -336,6 +349,111 @@ void TestServiceConnectionPanel::ignoresActionsWhileRunUsesScene() {
 	f.panel.deleteConnection();
 	QVERIFY(!f.document.isDirty());
 	QCOMPARE(f.connections().size(), std::size_t{1});
+}
+
+// The group at the top of the tab shows the least times of the case with their defaults. Each edit is one Undo step that the
+// list of connections follows, and an edit of one time leaves the others.
+void TestServiceConnectionPanel::editsGeneralConnectionTimes() {
+	ServiceConnectionSettingsPanel empty;
+	for (const QSpinBox* field : {empty.turnaroundSecondsEdit(), empty.couplingSecondsEdit(), empty.decouplingSecondsEdit()})
+		QVERIFY(!field->isEnabled());
+	ConnectionFixture f;
+	const auto* group = f.settings->findChild<QGroupBox*>("connectionSettingsGroup");
+	if (group == nullptr)
+		QFAIL("the tab has no group of general settings");
+	QCOMPARE(group->title(), "General rolling stock connection settings");
+	// The group comes first in the tab, above the list of connections.
+	QCOMPARE(f.panel.layout()->indexOf(f.settings), 0);
+	const auto* form = qobject_cast<QFormLayout*>(group->layout());
+	if (form == nullptr)
+		QFAIL("the group has no form");
+	const auto labelOf = [form](QWidget* field) {
+		const auto* label = qobject_cast<QLabel*>(form->labelForField(field));
+		return label ? label->text() : QString();
+	};
+	QCOMPARE(labelOf(f.settings->turnaroundSecondsEdit()), "Minimum turnaround time (s)");
+	QCOMPARE(labelOf(f.settings->couplingSecondsEdit()), "Minimum coupling time (s)");
+	QCOMPARE(labelOf(f.settings->decouplingSecondsEdit()), "Minimum decoupling time (s)");
+	QCOMPARE(f.settings->turnaroundSecondsEdit()->value(), kDefaultTurnaroundSeconds);
+	QCOMPARE(f.settings->couplingSecondsEdit()->value(), kDefaultJoinSeconds);
+	QCOMPARE(f.settings->decouplingSecondsEdit()->value(), kDefaultSplitSeconds);
+	for (const QSpinBox* field : {f.settings->turnaroundSecondsEdit(), f.settings->couplingSecondsEdit(), f.settings->decouplingSecondsEdit()}) {
+		QVERIFY(field->isEnabled());
+		QCOMPARE(field->minimum(), 0);
+		QCOMPARE(field->maximum(), kMaxTurnaroundSeconds);
+	}
+	// The connection panel says coupling and decoupling.
+	QVERIFY(f.panel.ownTurnaroundCheck()->toolTip().contains("coupling or decoupling"));
+	QVERIFY(f.panel.partEdit()->toolTip().contains("coupling or decoupling"));
+
+	EditHistory history(f.document, f.selection, *f.settings);
+	const quint64 revision = f.document.revision();
+	f.settings->turnaroundSecondsEdit()->setValue(300);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	// The connection without a time of its own shows the new default.
+	QCOMPARE(items(f.panel.listWidget()), QStringList({"turn: up continues as down at B, 300 s"}));
+	f.settings->decouplingSecondsEdit()->setValue(240);
+	f.settings->couplingSecondsEdit()->setValue(600);
+	QCOMPARE(f.document.revision(), revision + 3);
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, 240);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, 600);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+	QVERIFY(history.undo());
+	QCOMPARE(f.settings->couplingSecondsEdit()->value(), kDefaultJoinSeconds);
+	QCOMPARE(f.settings->decouplingSecondsEdit()->value(), 240);
+	QVERIFY(history.undo());
+	QCOMPARE(f.settings->decouplingSecondsEdit()->value(), kDefaultSplitSeconds);
+	QVERIFY(history.redo());
+	QCOMPARE(f.settings->decouplingSecondsEdit()->value(), 240);
+	QVERIFY(history.redo());
+	QCOMPARE(f.settings->couplingSecondsEdit()->value(), 600);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+}
+
+void TestServiceConnectionPanel::keepsUntouchedConnectionTimes() {
+	SceneModel invalid = connectionScene();
+	invalid.settings.defaultSplitSeconds = -1;
+	invalid.settings.defaultJoinSeconds = kMaxTurnaroundSeconds + 1;
+	ConnectionFixture f;
+	f.document.replace(invalid, false);
+	// The stored times show at the nearest limit, and committing the fields stores nothing.
+	QCOMPARE(f.settings->decouplingSecondsEdit()->value(), 0);
+	QCOMPARE(f.settings->couplingSecondsEdit()->value(), kMaxTurnaroundSeconds);
+	const quint64 revision = f.document.revision();
+	f.settings->commitPendingEditors();
+	QCOMPARE(f.document.revision(), revision);
+	f.settings->turnaroundSecondsEdit()->setValue(300);
+	QCOMPARE(f.document.model().settings.defaultTurnaroundSeconds, 300);
+	QCOMPARE(f.document.model().settings.defaultSplitSeconds, -1);
+	QCOMPARE(f.document.model().settings.defaultJoinSeconds, kMaxTurnaroundSeconds + 1);
+}
+
+void TestServiceConnectionPanel::tabsFromGeneralTimesToConnections() {
+	// The panel sits between other widgets, as in the Services dock, so that the order shows where the settings come.
+	QWidget window;
+	auto* before = new QLineEdit(&window);
+	before->setObjectName("before");
+	auto* panel = new ServiceConnectionPanel(&window);
+	auto* settings = new ServiceConnectionSettingsPanel(panel);
+	panel->setSettingsWidget(settings);
+	auto* after = new QLineEdit(&window);
+	after->setObjectName("after");
+	const QStringList fields{"before", "connectionTurnaroundSecondsEdit", "connectionCouplingSecondsEdit",
+		"connectionDecouplingSecondsEdit", "serviceConnectionListWidget", "serviceConnectionAddButton",
+		"serviceConnectionDeleteButton", "serviceConnectionFromCombo", "serviceConnectionToCombo", "serviceConnectionStationCombo",
+		"serviceConnectionOwnTurnaroundCheck", "serviceConnectionTurnaroundSpin", "serviceConnectionPartSpin",
+		"serviceConnectionOccurrencesEdit", "serviceConnectionOffsetSpin", "after"};
+	// The order in which Tab moves through the fields, from the widget before the panel.
+	QStringList order;
+	QWidget* widget = before;
+	do {
+		if (fields.contains(widget->objectName()))
+			order << widget->objectName();
+		widget = widget->nextInFocusChain();
+	} while (widget != before);
+	QCOMPARE(order, fields);
 }
 
 QTEST_MAIN(TestServiceConnectionPanel)

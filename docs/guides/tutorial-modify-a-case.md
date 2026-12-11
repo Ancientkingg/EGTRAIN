@@ -33,7 +33,7 @@ Close the timetable window. The window should show the same values.
 
 Both edits are to the service `Guin-Paim-EXPRESS-1`, the train that runs from Guingamp to Paimpol and stops at Pontrieaux on the way.
 
-1. Open the dock **Services** (**Editors > Services**) and choose `Guin-Paim-EXPRESS-1` in the list. The dock has the tabs **Service**, **Timetable** and **Run occurrences**.
+1. Open the dock **Services** (**Editors > Services**) and choose `Guin-Paim-EXPRESS-1` in the list of its tab **Services**. Below the list are the tabs **Service**, **Timetable** and **Run occurrences**.
 2. Open the tab **Timetable** and click the row `Pontrieaux` in the table of stops. The dialog **Edit Timetable Stop** opens.
 
    ![The dialog Edit Timetable Stop for the stop Pontrieaux of Guin-Paim-EXPRESS-1 as bundled: Compatible platform (no platform), Planned arrival 1567, Planned departure 1627 and Minimum dwell (s) 60, with the buttons OK and Cancel.](../images/tutorial-modify-edit-timetable-stop.png)
@@ -92,7 +92,7 @@ A comparison needs two runs of the same case: a baseline without incidents, entr
 5. Choose `Express breakdown` (`baseline_copy`) in the list. The results are cleared, so the dock **Run Results** and the **Replay** row close, and the baseline stays. The entry of the menu **View** that starts with Run Results opens the dock again, as in the picture below. Choose **Run**; the dialog now says **Incidents** 1. After "Simulation complete", choose **Compare delays**.
 6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 145 s: the arrival at Paimpol moves from 3418 s to 3563 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 165 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
 
-   ![The dock Scenarios on its tab Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
+   ![The dock Scenarios, headed Scenario: Express breakdown, on the first of its five tabs, Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, and below the list Scenario ID baseline_copy, Name Express breakdown and an empty Description, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
 
 After any edit, **Compare delays** is disabled and the line above the buttons in **Run Results** reads "Baseline cleared: the case changed" until a run completes. Repeat step 4 and step 5. If the tab **Against baseline** lists reasons instead of a difference, the two runs do not match in another way. For example, the selection on the tab **Run occurrences** of **Services** differs between the runs, and the tab says that an occurrence is in one run only. Keep every occurrence selected, because the two runs must hold the same trains.
 

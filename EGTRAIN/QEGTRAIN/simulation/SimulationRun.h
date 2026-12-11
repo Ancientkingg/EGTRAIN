@@ -14,6 +14,7 @@
 #include "simulation/RollingStock.h"
 #include "simulation/RollingStockHandover.h"
 #include "simulation/Signalling.h"
+#include "simulation/TrainLockup.h"
 
 #include <list>
 #include <string>
@@ -153,6 +154,12 @@ struct SimulationRun {
 	/// The rolling stock handovers of the run, one for each linked pair of trains of the scene rolling stock connections, in the
 	/// order of the connections and their occurrences. Train::continuesIn and Train::formedIn index it.
 	std::vector<RollingStockHandover> handovers;
+	/// The transfer connections of the scene, one for each pair of trains that they pair, in the order of the trains that wait
+	/// (RunTransferConnection::connecting). holdConnections holds those trains for their feeders.
+	std::vector<RunTransferConnection> transferConnections;
+	/// The timetable switches of the selected scenario, in its order, with the trains that each changes. applyTimetableSwitches
+	/// applies them.
+	std::vector<RunTimetableSwitch> timetableSwitches;
 
 	/// Step of each virtual coupling notice of the run, in seconds from the start of the run.
 	std::vector<int> vcMsgTimestep;
@@ -225,6 +232,11 @@ struct SimulationRun {
 
 	/// The infrastructure and the routes. The scene builder replaces them, and the previous ones stay in place until then.
 	RunInfrastructure infra;
+
+	/// Mutual wait cycles of two or more trains that held for at least kLockupThresholdSeconds during the run.
+	std::vector<TrainLockup> lockups;
+	/// Per-run tracker and section occupation cache used by detectLockups across steps; emptied by reset() and adopt().
+	LockupTracker lockupTracker;
 
 	/// Returns every member except the infrastructure to the state of a new run.
 	void reset();

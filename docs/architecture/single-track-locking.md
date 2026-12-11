@@ -252,10 +252,33 @@ the zone. A stretch that no train is bound for has room: a train alone may still
 wait inside the zone for the next one, which the ways out keep free of the other
 direction.
 
-When a route of the other direction uses part of the stretch after the next
-zone, waiting there would block that route, so the check goes on to the stretch
-after the next zone, and so on. It stops at the first stretch that no such route
-uses, or at the last zone of the route.
+When a train of the other direction runs out of the next zone onto part of the
+stretch after it, waiting there would block that train, so the check goes on to
+the stretch after the next zone, and so on. It stops at the first stretch that no
+such train runs onto, or at the stretch in front of the first zone that begins
+where the run of the requesting train ends or after it.
+
+Both ends count by the run of a train, not by its route, because a route may run
+on beyond the run on either side. A train runs out of a zone when the end of the
+zone lies after its tail where its run starts (`Train::Start_Node_X`, which
+gives the head, less the train length) and before the place where its run ends
+(`Train::runEndRouteMetres`). A train that starts at a platform less than its
+length past a zone has its tail in the zone and runs out of it. A train that
+continues as another one in a pending rolling stock handover also runs out of
+the zones that the run of the other one leaves, because the other one takes no
+part in the lock before the handover, and so on through every pending handover
+that follows. A train whose route starts before its run, such as a service whose
+first stop lies in the middle of its route, does not run out of a zone that it
+starts after. A train whose run ends before the next zone, as it ends for its
+requests, does not wait for that zone, even when its route goes on through it.
+Otherwise a train at a loop would wait for room after a zone beyond the end of
+its run, or beyond a zone that the opposing train never leaves, and two trains
+whose routes run beyond their runs could not cross there (#1637). It still needs
+room on the stretch in front of that zone, behind the trains bound to wait
+there. A run that ends inside a zone that the check reaches, the requested one
+or a later one, still needs room on the stretch after that zone, as before
+#1637. That is stricter than needed: the train may wait longer for the zone that
+it asks for, but it never enters a zone that it cannot leave.
 
 ### The rule
 
@@ -308,6 +331,14 @@ train ahead counts toward that room when any closed section lies ahead of its
 head on its own route, such as the switch section over a closed block where its
 route leaves the main line, because it stops at the same place.
 
+Only the closed sections before the end of a train's run count
+(`Train::runEndRouteMetres`); a section that starts where the run ends, or
+after it, lies past the run. So a train whose run ends before the closure, such
+as a service of a timetable variant that ends at its last stop, or a train that
+a timetable switch or a measure ends there, is not held at the zone for the
+closure and does not count as queued before it. A train whose run ends inside
+the closed section or past it is held.
+
 At levels 3 and 4 no red aspect stands at a platform on a section boundary, so
 when the end of authority before a closed section lies on the node of a stop,
 the end of authority wins the tie with the stop target at the same braking
@@ -339,6 +370,16 @@ released again.
   has still to reach the zone, also when it starts at the entry of the second
   zone of its route (`singleTrackRoomOrder` in
   `tests/test_operationsbuilder.cpp`).
+- A train whose run ends before the next zone, and a train of the other
+  direction whose run starts after the zone that its route leaves: neither
+  blocks the room after a zone, but the first still needs room on the stretch
+  where its run ends, and the second leaves the zone when it starts with its
+  tail in it. A train whose run ends at the end of a zone, but that continues
+  there as a train that runs on, also after a chain of two handovers, leaves the
+  zone (`singleTrackRoomWithinRun`).
+  Two trains whose routes run beyond their runs cross at a loop while a third
+  train stands in front of a later zone (characterization case
+  `loop-cross-beyond-runs-level-0`).
 
 ## Limits
 
@@ -352,3 +393,73 @@ Closures act on a whole route, so a refused train holds back the trains of its
 route behind it too. A train counts as ahead of another only when its head is on
 a section of the other train's route; a train on a section that only shares
 track with it, such as a switch section over a plain block, does not count.
+
+## Lock-up detection
+
+When two or more trains wait for each other (for example on a stub terminal
+without a single-track restriction at levels 0, 1 or 2, where an arriving train
+enters the block or crossover in front of an occupied stub and blocks the
+departing train inside it), the run does not change their behaviour but reports
+the lock-up (`simulation/TrainLockup.h`, `simulation/TrainLockup.cpp`).
+
+`runSimulationStep` calls `detectLockups` right after the signalling pass of
+each step. The standing and final braking branches collect candidates while
+computing movement; moving trains are not scanned again. Hold checks run after
+passenger interaction and connection updates, so a connection released in that
+step is included:
+
+- **Waiting trains.** A train counts as waiting when it is in the network
+  (`CanEnter` and not `OutOfSimulation`), has zero speed at the end of the step,
+  has not reached the end of its route, is past its departure time, and is not
+  held by its dwell, planned departure or a connection
+  (`Train::dwellsAtServiceStop`), a split front part, a run end (cancellation,
+  short turn, breakdown run end or pending handover), or a breakdown hold. When
+  fewer than two trains wait and no lock-up is followed, `detectLockups` returns
+  without building tables or scanning sections.
+- **Wait-for relation.** Occupation tables are cached lazily per route using
+  `RunInfrastructure::routeSectionNumbers`, mirroring
+  `Det_Section_Occupied_By_Train` for connected sections and the base blocks of
+  a diverging switch at fixed-block levels.
+  - At fixed-block levels (0, 1, 2 and 5) and at a closed moving-block to
+    fixed-block border, a waiting train waits for the waiting trains that hold
+    the first section ahead on its route that it may not enter, also behind a
+    double red at level 5. A crossover counts as held by the trains that hold
+    the section after it, as `activateMixedSignallingSystem` treats it as
+    occupied while that section is. Active `signal_failure` and `track_closure`
+    incidents hold a train without a blocking train.
+  - At moving-block levels (3 and 4), a waiting train held by a `TrainEnd` or
+    `DivergingSwitchOccupied` movement authority waits for the train named in
+    `MovementAuthority::TrainInfo.trainDescription`.
+  - Not covered: waits that a single-track restriction causes (a
+    `single_track:` authority, or a closed or held stretch beyond the section
+    directly ahead), waits at the entrance of a protected station area for a
+    train further inside it, a wait at level 5 for a train two blocks ahead
+    behind a free block that a double red keeps clear, and the base blocks of a
+    diverging switch at levels 3 and 4. Sections without a signalling level
+    have no signalling of their own and only produce wait-for edges where an
+    unset section sits directly behind an occupied level 1 or level 2 section.
+    A hold without a section holder or a named train is left out; detection
+    does not guess a blocker from proximity. A wait that is left out can hide a
+    lock-up but never reports one that is not there.
+- **Lock-ups.** Each strongly connected component of two or more waiting trains
+  (Tarjan's algorithm on the wait-for relation) is a candidate. A component
+  continues every candidate of the step before that shares a train with it: it
+  keeps the earliest start step and takes the current trains. A candidate
+  without a component in a step ends. A candidate that has lasted
+  `kLockupThresholdSeconds` (300 s) of run time is appended once to
+  `SimulationRun::lockups`, and only then is its text built: every train in the
+  order of `SimulationRun::trains`, each with the section it waits for and the
+  first train of the component that holds it. A reported lock-up ends only when
+  one of its trains moves or leaves the network. Until then a component that
+  shares a train with it is the same lock-up, also after a hold such as a
+  breakdown took a train out of the wait-for relation for a while; a component
+  that forms after one of its trains moved is a new lock-up.
+- **Stub hint and consumers.** A lock-up sets `TrainLockup::stubHint` when any
+  section that one of its trains waits for is a stub (the last section of one
+  route and the first section of an opposing route) or lies directly in front of
+  one on either route. All consumers read `SimulationRun::lockups`:
+  `runSimulationPostprocessing` writes `Lockups.txt` in the run's output folder
+  only when at least one lock-up occurred; `DispatchController` logs one
+  `AppRun` warning line per lock-up; and `CompletedRunCapture` copies the list
+  into `RunResults` so `RunResultsDock` shows a warning note above the table and
+  marks the involved trains.

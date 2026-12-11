@@ -33,7 +33,13 @@ std::string sceneUniqueScenarioId(const SceneModel& model, const std::string& ba
 std::string sceneUniqueIncidentId(const SceneModel& model, const std::string& baseId);
 /// A free rolling stock connection id.
 std::string sceneUniqueRollingStockConnectionId(const SceneModel& model, const std::string& baseId);
+/// A free timetable variant id.
+std::string sceneUniqueTimetableVariantId(const SceneModel& model, const std::string& baseId);
+/// A free transfer connection id.
+std::string sceneUniqueTransferConnectionId(const SceneModel& model, const std::string& baseId);
 /// A measure id that is free across all scenarios.
 std::string sceneUniqueMeasureId(const SceneModel& model, const std::string& baseId);
+/// A timetable switch id that is free across all scenarios.
+std::string sceneUniqueTimetableSwitchId(const SceneModel& model, const std::string& baseId);
 
 #endif // SCENE_IDS_H

@@ -129,6 +129,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	closure-lift-level-0
 	closure-lift-level-1
 	closure-lift-level-2
+	loop-cross-beyond-runs-level-0
 	border-0-2-fwd
 	border-0-2-rev
 	border-2-0-fwd
@@ -145,6 +146,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-transfer-gui0
 	pax-transfer-gui1
 	pax-live-direct
+	pax-closure-at-b
 	pax-live-transfer
 	pax-live-full
 	pax-fixed-missed
@@ -163,9 +165,14 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-signal-failure-change
 	pax-cancel-from-b
 	pax-cancel-complete
+	pax-switch-suspended
+	pax-switch-announce
+	pax-switch-announce-start
+	pax-switch-announce-default
 	pax-platform-limit
 	pax-hold-connection
 	pax-hold-late-feeder
+	pax-hold-feeder-only
 	pax-breakdown-end-at-b
 	pax-dwell-control-off
 	pax-dwell-control-on
@@ -181,6 +188,10 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	cancel-from-b-level-0
 	cancel-from-b-level-4
 	cancel-before-entry-level-0
+	timetable-switch-level-0
+	timetable-transition-end-level-0
+	timetable-handover-level-0
+	timetable-handover-off-level-0
 	vc-breakdown-hold-level-3
 	vc-breakdown-hold-level-4
 	vc-breakdown-slow-level-3
@@ -242,16 +253,21 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-hold-follower-level-4
 	track-closure-level-0
 	track-closure-level-4
+	track-closure-at-b-level-0
+	track-closure-at-b-level-4
 	speed-restriction-level-0
 	breakdown-end-at-b-level-0
 	breakdown-end-repeat-level-0
 	breakdown-end-before-zone-level-0
+	closure-past-run-end-level-0
+	closure-past-run-end-queue-level-0
 	turnaround-level-0
 	turnaround-late-level-0
 	turnaround-occurrences-level-0
 	turnaround-level-4
 	turnaround-shared-level-0
 	turnaround-shared-level-4
+	turnaround-switch-level-0
 	split-level-0
 	split-level-4
 	split-late-level-0
@@ -465,7 +481,7 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 # release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
 math(EXPR vc_run_timeout "25 * ${vc_timeout_scale}")
 math(EXPR vc_scene_timeout "120 * ${vc_timeout_scale}")
-foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol)
+foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol Paimpol_closure)
 	string(TOLOWER ${scene} scene_name)
 	add_test(NAME characterization_virtual_coupling_${scene_name}
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py

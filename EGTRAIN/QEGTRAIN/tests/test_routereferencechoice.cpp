@@ -174,6 +174,11 @@ void TestRouteReferenceChoice::twinsNameTheirServices() {
 	// Every tooltip names the services of its route.
 	QCOMPARE(choices[1].toolTip, QStringLiteral("route-2 --> B-1 - A\nUsed by service S-2"));
 	QCOMPARE(choices[2].toolTip, QStringLiteral("route-3 --> A - B-1\nUsed by services S-3a, S-3b"));
+	// A run does not build the services of a timetable variant, so they are not named.
+	line.services[3].timetable = "closure";
+	const auto withVariant = buildRouteReferenceChoices(line, Used{{2, "route-1"}, {7, "route-2"}, {4, "route-3"}});
+	QCOMPARE(withVariant[2].label, QStringLiteral("route-3 --> A - B-1 (service S-3a)"));
+	QCOMPARE(withVariant[2].toolTip, QStringLiteral("route-3 --> A - B-1\nUsed by service S-3a"));
 }
 
 void TestRouteReferenceChoice::paimpolRoutes() {

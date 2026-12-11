@@ -10,7 +10,7 @@ When **Run** is enabled but a message refuses the run, the message names the pro
 
 ## Why did my results disappear after an edit?
 
-Results are not part of the case. They hold the run of the case as it was, so any edit of the case discards them, with the replay and the delay baseline. If the status bar still said that the run was complete, it now says `Run results discarded: the case changed.`, or `Run results discarded and delay baseline cleared: the case changed.` when a delay baseline was set Selecting another scenario discards the results too, but keeps the baseline. A stopped run leaves no results at all. Run the case again for new results.
+Results are not part of the case. They hold the run of the case as it was, so any edit of the case discards them, with the replay and the delay baseline. If the status bar still said that the run was complete, it now says `Run results discarded: the case changed.`, or `Run results discarded and delay baseline cleared: the case changed.` when a delay baseline was set. Selecting another scenario discards the results too, but keeps the baseline. A stopped run leaves no results at all. Run the case again for new results.
 
 What a run has already written stays. The result windows that are open keep the run they were opened for, the exports are files of their own, and the text files of the run stay in its output folder until a later run there replaces them. Export what you want to keep before you edit ([Results and exports](how-to.md#results-and-exports)).
 
@@ -34,7 +34,30 @@ If EGTRAIN closes before you save, the next start offers your edits in **Recover
 
 ## Why can I not edit while a run is active?
 
-While a run uses the case, the contents of the editors **Services**, **Passengers**, **Infrastructure** and **Scenarios** are disabled, and so are **Edit > Undo** and **Edit > Redo**. The menu **Editors** still opens the docks. Click **Stop**, or wait until the run ends, and they are enabled again. **Case Settings**, **Rolling Stock Units** and **Compositions** stay usable during a run, but an edit there discards the results of that run ([Why a command is disabled](how-to.md#why-a-command-is-disabled)).
+While a run uses the case, the contents of the editors **Infrastructure**, **Services**, **Timetable Generation**, **Traffic Management**, **Scenarios** and **Passengers** are disabled, and so are the signalling system, the signalling areas and the routes in **Signalling**, **Edit > Undo** and **Edit > Redo**. The menu **Editors** still opens the docks. Click **Stop**, or wait until the run ends, and they are enabled again. **Case Settings**, **Rolling Stock Units**, **Compositions** and the group **Virtual coupling** of **Signalling** stay usable during a run, but an edit there discards the results of that run ([Why a command is disabled](how-to.md#why-a-command-is-disabled)).
+
+## Where did the settings of Case Settings go?
+
+Since version 1.4.0 the dock **Case Settings** holds only **Name**, **Description**, **Base time** and **Duration (s)**. Each other setting is in the editor of what it acts on:
+
+| Setting | Where it is now |
+| --- | --- |
+| Buffer time and recovery time | The dock **Timetable Generation** ([Timetable Generation](editing-a-case.md#timetable-generation)) |
+| Dwell time control | The dock **Traffic Management** ([Traffic Management](editing-a-case.md#traffic-management)) |
+| Minimum turnaround, coupling and decoupling times | The group **General rolling stock connection settings** on the tab **Rolling stock connections** of the dock **Services** ([rolling stock connections](editing-a-case.md#rolling-stock-connections)) |
+| Virtual coupling and the settings of levels 3 and 4 | The group **Virtual coupling** on the tab **Signalling System** of the dock **Signalling** ([Signalling](editing-a-case.md#signalling)) |
+| Passenger settings, the dwell model and route choice | The tabs **General**, **Dwell Time Model** and **Route Choice Model** of the dock **Passengers** ([Passengers dock](editing-a-case.md#passengers-dock)) |
+| Connection holding | Replaced by the tab **Transfer connections** of the dock **Services**; see the next question |
+
+Apart from connection holding, the keys in `scene.json` did not change, so a case runs as before.
+
+## Why does a train no longer wait for a late connecting train?
+
+Up to version 1.3.1, connection holding in **Case Settings** let any departing train wait for any late train that brought enough transferring passengers. Version 1.4.0 replaces it by planned transfer connections: a train waits only for a feeder that the tab **Transfer connections** of the dock **Services** names, at that station, for at most its max wait ([transfer connections](editing-a-case.md#transfer-connections)). A case that had connection holding on and lists no transfer connection opens with the warning `scene.transfer.legacy_holding` in **Case Validation** and holds no train. Add the connections that should hold to get the waits back.
+
+## Why do some trains stand still until the end of the run?
+
+Trains that wait for each other for good stand still until the run ends, and the trains behind them queue. A typical case is a stub terminal used in both directions: the arriving train stops in front of the occupied stub, and the departing train needs the section where it stands. When such a lock-up lasts 300 s, **Run Results** names it in a note above its table and marks the trains `(locked up)`, and the run writes `Lockups.txt` ([Results and exports](how-to.md#results-and-exports)). A [single-track restriction](scene-schema.md#single-track-restrictions) over the stub and the section in front of it lets only one direction in at a time.
 
 ## Why does the network view show no passengers?
 
@@ -56,8 +79,8 @@ Run the case to its end and choose **Diagrams > Train paths...**. In the dialog 
 
 **Compare delays** compares a run with a delay baseline, so it needs both:
 
-1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which connection holding or dwell control acted counts as a run with measures.
-2. A completed run of a scenario that has at least one incident, entrance delay or measure.
+1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which a train waited for a transfer connection, or dwell control acted, counts as a run with measures.
+2. A completed run of a scenario that has at least one incident, entrance delay, measure or timetable switch.
 
 **Compare passengers** uses the same baseline. It needs only that the baseline and the run both have passengers.
 

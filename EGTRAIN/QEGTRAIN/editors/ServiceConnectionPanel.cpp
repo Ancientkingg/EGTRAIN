@@ -1,6 +1,7 @@
 #include "editors/ServiceConnectionPanel.h"
 
 #include "editors/EditorHelpers.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "scene/RollingStockConnections.h"
 #include "scene/SceneIds.h"
 #include "widgets/ChoiceComboBox.h"
@@ -19,6 +20,7 @@
 #include <QVBoxLayout>
 
 #include <algorithm>
+#include <array>
 #include <cstddef>
 #include <limits>
 #include <optional>
@@ -30,27 +32,6 @@ namespace {
 const SceneService* findService(const SceneModel& model, const std::string& id) {
 	const auto found = std::find_if(model.services.begin(), model.services.end(), [&id](const SceneService& service) { return service.id == id; });
 	return found != model.services.end() ? &*found : nullptr;
-}
-
-// The occurrences as the field shows them, such as "1, 3".
-QString occurrencesText(const std::vector<int>& occurrences) {
-	QStringList parts;
-	for (const int occurrence : occurrences)
-		parts << QString::number(occurrence);
-	return parts.join(QStringLiteral(", "));
-}
-
-// The occurrences of the text of the field, or nothing when a part is not a whole number. An empty text gives none.
-std::optional<std::vector<int>> parseOccurrences(const QString& text) {
-	std::vector<int> occurrences;
-	for (const QString& part : text.split(QLatin1Char(','), Qt::SkipEmptyParts)) {
-		bool ok = false;
-		const int occurrence = part.trimmed().toInt(&ok);
-		if (!ok)
-			return std::nullopt;
-		occurrences.push_back(occurrence);
-	}
-	return occurrences;
 }
 
 /// Whether this component contains a link of the connection at index.
@@ -78,8 +59,8 @@ QString connectionText(const SceneModel& model, std::size_t index, const std::ve
 	const auto& connection = model.rollingStockConnections[index];
 	QStringList descriptions;
 	const auto describe = [&](SceneRollingStockComponent::Kind kind, int seconds) {
-		const QString action = kind == SceneRollingStockComponent::Kind::Split ? QStringLiteral("splits into")
-			: kind == SceneRollingStockComponent::Kind::Join				   ? QStringLiteral("joins as")
+		const QString action = kind == SceneRollingStockComponent::Kind::Split ? QStringLiteral("decouples into")
+			: kind == SceneRollingStockComponent::Kind::Join				   ? QStringLiteral("couples into")
 																			   : QStringLiteral("continues as");
 		const QString description = QString("%1 %2 %3 at %4, %5 s")
 										.arg(QString::fromStdString(connection.fromServiceId), action, QString::fromStdString(connection.toServiceId),
@@ -139,7 +120,8 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	detailLayout->addRow("At station", m_stationCombo);
 	m_ownTurnaroundCheck = new QCheckBox("Own minimum time", this);
 	m_ownTurnaroundCheck->setObjectName("serviceConnectionOwnTurnaroundCheck");
-	m_ownTurnaroundCheck->setToolTip("Unchecked, the case minimum turnaround, split or join time applies");
+	m_ownTurnaroundCheck->setToolTip("Unchecked, the minimum turnaround, coupling or decoupling time of the general settings above "
+									 "applies");
 	detailLayout->addRow(QString(), m_ownTurnaroundCheck);
 	m_turnaroundEdit = new QSpinBox(this);
 	m_turnaroundEdit->setObjectName("serviceConnectionTurnaroundSpin");
@@ -152,7 +134,7 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	m_partEdit->setRange(0, std::numeric_limits<int>::max());
 	m_partEdit->setSpecialValueText("None");
 	m_partEdit->setKeyboardTracking(false);
-	m_partEdit->setToolTip("Position in a split or join, counted from 1 at the front. 0: no part");
+	m_partEdit->setToolTip("Position in a coupling or decoupling, counted from 1 at the front. 0: no part");
 	detailLayout->addRow("Part", m_partEdit);
 	m_occurrencesEdit = new QLineEdit(this);
 	m_occurrencesEdit->setObjectName("serviceConnectionOccurrencesEdit");
@@ -180,6 +162,16 @@ ServiceConnectionPanel::ServiceConnectionPanel(QWidget* parent) : SceneEditorPan
 	connect(m_partEdit, &QAbstractSpinBox::editingFinished, this, &ServiceConnectionPanel::commitPart);
 	connect(m_offsetEdit, &QAbstractSpinBox::editingFinished, this, &ServiceConnectionPanel::commitOffset);
 	ServiceConnectionPanel::refresh();
+}
+
+void ServiceConnectionPanel::setSettingsWidget(ServiceConnectionSettingsPanel* settings) {
+	static_cast<QBoxLayout*>(layout())->insertWidget(0, settings);
+	// The settings are made after the fields of this panel, so Tab would reach them last.
+	const std::array<QWidget*, 14> order{settings->turnaroundSecondsEdit(), settings->couplingSecondsEdit(),
+		settings->decouplingSecondsEdit(), m_listWidget, m_addButton, m_deleteButton, m_fromServiceCombo, m_toServiceCombo,
+		m_stationCombo, m_ownTurnaroundCheck, m_turnaroundEdit, m_partEdit, m_occurrencesEdit, m_offsetEdit};
+	for (std::size_t field = 1; field < order.size(); ++field)
+		QWidget::setTabOrder(order[field - 1], order[field]);
 }
 
 void ServiceConnectionPanel::documentChanged(SceneDocument::ChangeKinds kinds) {

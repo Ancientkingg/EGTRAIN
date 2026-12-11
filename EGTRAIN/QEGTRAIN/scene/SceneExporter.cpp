@@ -679,7 +679,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds
 		|| settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals
 		|| settings.passengerPlatformCapacityLimit
-		|| settings.passengerHistory != kDefaultPassengerHistory || settings.connectionHolding
+		|| settings.passengerHistory != kDefaultPassengerHistory
 		|| settings.passengerInVehicleWeight != kDefaultPassengerInVehicleWeight || settings.passengerWaitingWeight != kDefaultPassengerWaitingWeight
 		|| settings.passengerWalkingWeight != kDefaultPassengerWalkingWeight
 		|| settings.passengerTransferPenaltySeconds != kDefaultPassengerTransferPenaltySeconds
@@ -698,7 +698,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, connection holding, "
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, "
 					"the virtual coupling settings, the margin of the ends of authority and the safety margin in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";
@@ -1458,6 +1458,13 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				"Service " + svc.id + " was skipped: standby services have no legacy form", svc.id);
 			continue;
 		}
+		// The legacy files would run it with the regular timetable all day, also when a timetable switch of the scenario builds it
+		// in a window.
+		if (sceneServiceIsVariant(svc)) {
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " was skipped: services of a timetable variant have no legacy form", svc.id);
+			continue;
+		}
 		std::string sId = svc.id;
 		std::string sFile = sanitizeFilename(sId);
 		if (sFile.empty()) {
@@ -1609,17 +1616,30 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 	}
 
-	// The legacy files have no dispatching measures, so the run of an export does without them.
-	if (const SceneScenario* scenario = defaultScenario(scene))
+	// The legacy files have no dispatching measures, so the run of an export does without them. Nor do they switch timetables: the
+	// export runs the regular timetable all day.
+	if (const SceneScenario* scenario = defaultScenario(scene)) {
 		for (const SceneMeasure& measure : scenario->measures)
 			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 				"Measure " + measure.id + " was skipped: the legacy files cannot cancel a service during a run", measure.id);
+		for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Timetable switch " + timetableSwitch.id + " was skipped: the legacy files have one timetable", timetableSwitch.id);
+	}
 
-	// Nor do they link services, so each train of an export runs alone.
+	// Nor do they link services, so each train of an export runs alone and holds for no other.
 	for (const SceneRollingStockConnection& connection : scene.rollingStockConnections)
 		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
 			"Rolling stock connection " + connection.id + " was skipped: the legacy files cannot run one train as two services",
 			connection.id);
+	for (const SceneTransferConnection& connection : scene.transferConnections)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Transfer connection " + connection.id + " was skipped: the legacy files cannot hold a train for another", connection.id);
+
+	// Nor do they hold timetable variants, whose services are left out above.
+	for (const SceneTimetableVariant& variant : scene.timetables)
+		addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+			"Timetable variant " + variant.id + " was skipped: the legacy files have one timetable", variant.id);
 
 	const auto& incidents = defaultScenarioIncidents(scene);
 	if (!incidents.empty()) {
@@ -1629,9 +1649,12 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 				routeBlockTokens.insert(b);
 			}
 		}
+		// The services of a timetable variant are not exported, so a breakdown of one matches no service, also when a regular
+		// service has its operating code.
 		std::unordered_map<std::string, std::string> serviceOperatingCodes;
 		for (const auto& svc : scene.services) {
-			serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
+			if (!sceneServiceIsVariant(svc))
+				serviceOperatingCodes[svc.id] = svc.operatingCode.empty() ? svc.id : svc.operatingCode;
 		}
 
 		std::ofstream inf(writeDir / "Incidents.txt");

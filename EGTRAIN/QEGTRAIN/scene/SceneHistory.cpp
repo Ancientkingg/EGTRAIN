@@ -69,9 +69,15 @@ struct SceneBytes {
 	static std::size_t heap(const SceneComposition& value) { return texts(value.id) + block(value.units); }
 	static std::size_t heap(const SceneStop& value) { return texts(value.stationId, value.platformId); }
 	static std::size_t heap(const SceneService& value) {
-		return texts(value.id, value.operatingCode, value.composition, value.route, value.category, value.visualizationColor) + block(value.stops);
+		return texts(value.id, value.operatingCode, value.composition, value.route, value.category, value.visualizationColor,
+				   value.timetable)
+			+ block(value.stops);
 	}
 	static std::size_t heap(const SceneRollingStockConnection& value) {
+		return texts(value.id, value.fromServiceId, value.toServiceId, value.stationId) + block(value.occurrences);
+	}
+	static std::size_t heap(const SceneTimetableVariant& value) { return texts(value.id, value.name) + block(value.replaces); }
+	static std::size_t heap(const SceneTransferConnection& value) {
 		return texts(value.id, value.fromServiceId, value.toServiceId, value.stationId) + block(value.occurrences);
 	}
 	static std::size_t heap(const SceneIncident& value) {
@@ -79,8 +85,13 @@ struct SceneBytes {
 	}
 	static std::size_t heap(const SceneEntranceDelay& value) { return texts(value.serviceId, value.stationId); }
 	static std::size_t heap(const SceneMeasure& value) { return texts(value.id, value.serviceId, value.fromStationId); }
+	static std::size_t heap(const SceneTimetableTransition& value) {
+		return texts(value.serviceId, value.endAtStation, value.continueAsServiceId);
+	}
+	static std::size_t heap(const SceneTimetableSwitch& value) { return texts(value.id, value.timetable) + block(value.transitions); }
 	static std::size_t heap(const SceneScenario& value) {
-		return texts(value.id, value.name, value.description) + block(value.incidents) + block(value.entranceDelays) + block(value.measures);
+		return texts(value.id, value.name, value.description) + block(value.incidents) + block(value.entranceDelays) + block(value.measures)
+			+ block(value.timetableSwitches);
 	}
 	static std::size_t heap(const ScenePassengerLeg& value) {
 		return texts(value.id, value.originStationId, value.destinationStationId, value.serviceId);
@@ -104,7 +115,8 @@ struct SceneBytes {
 			+ block(model.connections) + block(model.stations) + block(model.stationViews) + block(model.signals)
 			+ block(model.signallingAreas) + block(model.routes) + block(model.blockDependencies)
 			+ block(model.singleTrackRestrictions) + block(model.stationBoundaries) + block(model.trainUnits)
-			+ block(model.compositions) + block(model.services) + block(model.rollingStockConnections) + block(model.scenarios) + block(model.passengers)
+			+ block(model.compositions) + block(model.services) + block(model.rollingStockConnections) + block(model.timetables)
+			+ block(model.transferConnections) + block(model.scenarios) + block(model.passengers)
 			+ block(model.passengerDemand);
 	}
 };
@@ -135,10 +147,13 @@ enum Section : std::size_t {
 	ServiceSection,
 	StopSection,
 	RollingStockConnectionSection,
+	TimetableVariantSection,
+	TransferConnectionSection,
 	ScenarioSection,
 	IncidentSection,
 	EntranceDelaySection,
 	MeasureSection,
+	TimetableSwitchSection,
 	PassengerSection,
 	JourneySection,
 	LegSection,
@@ -176,10 +191,13 @@ const SectionInfo kSections[SectionCount] = {
 	{"service", SectionCount},
 	{"stop", ServiceSection},
 	{"rolling stock connection", SectionCount},
+	{"timetable variant", SectionCount},
+	{"transfer connection", SectionCount},
 	{"scenario", SectionCount},
 	{"incident", ScenarioSection},
 	{"entrance delay", ScenarioSection},
 	{"measure", ScenarioSection},
+	{"timetable switch", ScenarioSection},
 	{"passenger", SectionCount},
 	{"journey", PassengerSection},
 	{"passenger leg", JourneySection},
@@ -209,6 +227,8 @@ SectionCounts countSections(const SceneModel& scene) {
 	counts[CompositionSection] = scene.compositions.size();
 	counts[ServiceSection] = scene.services.size();
 	counts[RollingStockConnectionSection] = scene.rollingStockConnections.size();
+	counts[TimetableVariantSection] = scene.timetables.size();
+	counts[TransferConnectionSection] = scene.transferConnections.size();
 	counts[ScenarioSection] = scene.scenarios.size();
 	counts[PassengerSection] = scene.passengers.size();
 	for (const SceneStation& station : scene.stations)
@@ -225,6 +245,7 @@ SectionCounts countSections(const SceneModel& scene) {
 		counts[IncidentSection] += scenario.incidents.size();
 		counts[EntranceDelaySection] += scenario.entranceDelays.size();
 		counts[MeasureSection] += scenario.measures.size();
+		counts[TimetableSwitchSection] += scenario.timetableSwitches.size();
 	}
 	counts[DemandSliceSection] = scene.passengerDemand.size();
 	for (const ScenePassengerDemandSlice& slice : scene.passengerDemand)

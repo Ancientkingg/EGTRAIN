@@ -235,6 +235,8 @@ constexpr double kMergeDelaySeconds = 80.0;
 // The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
 constexpr double kDownhillGradient = 0.03;
 constexpr double kGradientBreakKm = 4.0;
+// The end in seconds of the track closure of the closure-past-run-end cases.
+constexpr double kClosurePastRunEndSeconds = 700.0;
 
 struct CaseSpec {
 	std::string name;
@@ -293,6 +295,9 @@ struct CaseSpec {
 	// Lead runs from A to N and stands at M; Oppose runs from C to A and brakes for E, just before the track on which Follow
 	// leaves the restriction; Follow runs from A to E behind Lead once Oppose dwells at E.
 	bool closureLift = false;
+	// The line of addLoopLine, with a passing loop at L and three restrictions: East and West, whose routes run beyond their runs,
+	// cross at L while Wait stands at S.
+	bool loopCross = false;
 	// Adds station P at 4 km, where no train of the case calls, and a signal failure on 2-B0 from 150 s to 500 s.
 	bool passedStation = false;
 	// Adds Platform_4 of B at 6 km, before B.platform.1 where the trains call at B, and a signal failure on 3-B0 from 150 s to
@@ -335,6 +340,11 @@ struct CaseSpec {
 	bool capacityLines = false;
 	// Writes the delay lines of the run: the summary of the arrivals and departures of each station and the entrance delay of each train.
 	bool delayLines = false;
+	/// Adds the timetable variant, the services, the track closure and the timetable switch of addTimetableSwitch.
+	bool timetableSwitch = false;
+	/// Adds the services and the transition rules of addTimetableTransition: "end", "handover", "handover-off" or "handover-plain" (the
+	/// run that "handover-off" is compared with); empty for none.
+	std::string timetableTransition = "";
 	// Adds the services of addTurnaround, where TA continues as TB at B: "plain", "late" or "occurrences"; empty for none.
 	std::string turnaround = "";
 	// Adds the services of addShortTurn, where TA turns at B to continue as TB: "plain", "entered" (TB has entered when the
@@ -511,6 +521,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		lift.closureLift = true;
 		cases.push_back(lift);
 	}
+	// East, whose run ends at P, and West, whose run starts at P, cross at the loop of L, although the route of East runs on to C
+	// and that of West starts at C (addLoopLine). West does not run out of the restriction beyond P, and East does not wait for the
+	// one beyond P, so Wait, which stands in front of the third restriction, does not keep East in front of the first one until West
+	// has left the network.
+	CaseSpec loopCross{"loop-cross-beyond-runs-level-0", "baseline", {"East", "West", "Wait"}, 0, "", true};
+	loopCross.loopCross = true;
+	cases.push_back(loopCross);
 	// Two following services over a border between two levels, at station B (8 km) unless the entry gives another
 	// position. The names give the level on the A side and on the C side; fwd runs from A to C, rev from C to A.
 	const struct {
@@ -559,6 +576,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		const char* missedConnections = "";
 	} livePassengers[] = {
 		{"live-direct", {"Q1"}, 0},
+		{"closure-at-b", {"Q1"}, 0},
 		{"live-transfer", {"Q1", "Q2", "Q3"}, 0},
 		{"live-full", {"Q1", "Q2", "Q3"}, 3},
 		{"fixed-missed", {"Q1", "Q2", "Q3"}, 0},
@@ -575,9 +593,14 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"signal-failure-change", {"Q1", "Q3", "Q4"}, 0},
 		{"cancel-from-b", {"Q1", "Q2"}, 0},
 		{"cancel-complete", {"Q1", "Q2"}, 0},
+		{"switch-suspended", {"Q1", "Q2"}, 0},
+		{"switch-announce", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-start", {"Q1", "Q2", "QV"}, 0},
+		{"switch-announce-default", {"Q1", "Q2", "QV"}, 0},
 		{"platform-limit", {"Q1"}, 0},
 		{"hold-connection", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-feeder", {"Q1", "Q3", "Q4"}, 0},
+		{"hold-feeder-only", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-threshold", {"Q1", "Q3", "Q4"}, 0},
 		{"hold-late-train", {"Q1", "Q3", "Q4"}, 0},
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
@@ -640,6 +663,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		trackClosure.delayLines = true;
 		cases.push_back(trackClosure);
 	}
+	// The same closure from 200 s to 800 s, before F1 brakes for B, where 4-B0 starts: F1 stops at the end of authority of the
+	// closure, which lies at its stop. It calls at B as at any stop, with its arrival, and leaves when the closure ends.
+	for (int level : {0, 4}) {
+		CaseSpec closureAtStop{"track-closure-at-b-level-" + std::to_string(level), "baseline", {"F1", "F2"}, level, ""};
+		closureAtStop.delayLines = true;
+		cases.push_back(closureAtStop);
+	}
 	// A speed restriction of 40 km/h on 4-B0..5-B0, just past B, for the whole run: F1 and F2 keep to it until their tails have
 	// left 5-B0 and reach C later, with the restriction recorded on F1 and F2 delayed behind it.
 	CaseSpec speedRestriction{"speed-restriction-level-0", "baseline", {"F1", "F2"}, 0, ""};
@@ -647,6 +677,34 @@ std::vector<CaseSpec> buildCaseTable() {
 	cases.push_back(speedRestriction);
 	// A measure cancels F1 completely at 30 s, before it is due to enter at 60 s: it never enters, and F2 runs alone.
 	cases.push_back({"cancel-before-entry-level-0", "baseline", {"F1", "F2"}, 0, ""});
+	// The scenario switches to the timetable variant "closure" from 400 s to 1000 s, while the track closure close-mid closes 4-B0
+	// and 5-B0 (addTimetableSwitch). F1 and F2, which would run into the closure, end at B, and so does S1, whose route ends at B,
+	// where route0 runs on into the closure: it leaves at once instead of standing in front of the closure, so F2 and V1 do not
+	// wait behind it. F3 and F4, whose first departures lie in the window, do not enter, F4 although it is due to enter before the
+	// switch. Of the variant services only V1 runs, and it ends at B, its last stop, short of the end of its route.
+	{
+		CaseSpec timetableSwitch{"timetable-switch-level-0", "baseline", {"F1", "F2", "S1", "F3", "F4", "V0", "V1", "V2"}, 0, ""};
+		timetableSwitch.timetableSwitch = true;
+		cases.push_back(timetableSwitch);
+	}
+	// The switch of timetable-switch with the transition rule by which F5, which has left A before the switch, ends its run at P, before
+	// B, where the default transition would end it in front of the closure (addTimetableTransition).
+	{
+		CaseSpec transitionEnd{"timetable-transition-end-level-0", "baseline", {"F5"}, 0, ""};
+		transitionEnd.timetableSwitch = true;
+		transitionEnd.timetableTransition = "end";
+		cases.push_back(transitionEnd);
+	}
+	// At the start of the switch switch-short, F1 stands at B, where its transition rule ends its run and lets it continue as the variant
+	// train VB after the turnaround of the case, later than VB is planned to leave. Later the variant train VA continues as the regular
+	// train TB through a rolling stock connection (addTimetableTransition). Without the switch, VA and VB do not run and the connection
+	// is dropped, so the run equals that of F1 and TB alone.
+	for (const char* const variant : {"handover", "handover-off"}) {
+		CaseSpec handover{std::string("timetable-") + variant + "-level-0", "baseline", {"F1", "TB", "VA", "VB"}, 0, ""};
+		handover.timetableTransition = variant;
+		handover.delayLines = true;
+		cases.push_back(handover);
+	}
 	// F1 runs at 72 km/h and neither train calls at B, so F2 catches up with F1 and couples to it at level 4. Then F1 breaks down
 	// and is held, F1 breaks down and runs at no more than 40 km/h, or a signal failure stops both trains in front of 5-B0. Level 3
 	// is the control.
@@ -848,8 +906,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		spec.serviceLifecycle = std::string(name) == "vc-breakdown-end-at-b-level-4";
 		cases.push_back(spec);
 	}
-	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): connection holding keeps F1
-	// there for a transfer from Q1, dwell control keeps F1 there behind H1, or connection holding keeps F2 there while F1 passes.
+	// The coupled pair of vc-service-dwell-level-4 meets a dispatching measure at B (addCoupledHold): a transfer connection keeps F1
+	// there for Q1, dwell control keeps F1 there behind H1, or a transfer connection keeps F2 there for Q1 while F1 passes.
 	const struct {
 		const char* name;
 		const char* hold;
@@ -880,11 +938,22 @@ std::vector<CaseSpec> buildCaseTable() {
 	CaseSpec runEndBefore{"breakdown-end-before-zone-level-0", "baseline", {"F1", "R1"}, 0, "", true};
 	runEndBefore.restriction = {"5-B0", "6-B0", "4-B0", "7-B0"};
 	cases.push_back(runEndBefore);
+	// A measure at 30 s ends the run of F1 at B, where the track closure of 4-B0 and 5-B0 from 90 s to 700 s starts, so the closure
+	// lies past the end of its run; F2 runs on to C through it. In the first case a restriction from 2-B0 to 3-B0 ends at B, and a
+	// train that runs into the closure could not leave it: F1, which asks for it after 90 s, crosses it without waiting, while F2 is
+	// kept out until the closure ends. In the queue case the restriction is 2-B0 alone, and 3-B0 has room for one train before the
+	// closure: F1, which leaves the network at B, does not take it, so F2 enters behind F1 at 200 s and reaches B after the closure.
+	for (const bool queue : {false, true}) {
+		CaseSpec spec{std::string("closure-past-run-end-") + (queue ? "queue-" : "") + "level-0", "baseline", {"F1", "F2"}, 0, "", true};
+		spec.restriction = queue ? std::vector<std::string>{"2-B0", "2-B0", "2-B0", "2-B0"} : std::vector<std::string>{"2-B0", "3-B0", "2-B0", "3-B0"};
+		cases.push_back(spec);
+	}
 	// TA runs from A to B, where its train continues as TB back to A after a turnaround of 420 s (addTurnaround). TB leaves at its
 	// planned departure, with the slack of the turnaround left over. Late, TA runs at 60 km/h and arrives late, and TB leaves late
 	// by what the slack of 40 s does not take up. With the occurrences only TA-2 continues, as TB-2; TA-1 leaves the network at B and TB-1 enters there on its
 	// own. At level 4 the train takes over the authorities of TA. Shared, the two stand on the same section, 4-B0, which stays
-	// occupied through the handover.
+	// occupied through the handover. With the switch, a timetable switch suspends TB, so the run drops the turnaround: TA leaves the
+	// network at B and frees the platform, and TB does not enter.
 	const struct {
 		const char* name;
 		const char* variant;
@@ -896,6 +965,7 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"turnaround-level-4", "plain", 4},
 		{"turnaround-shared-level-0", "shared", 0},
 		{"turnaround-shared-level-4", "shared", 4},
+		{"turnaround-switch-level-0", "switch", 0},
 	};
 	for (const auto& turnaround : turnarounds) {
 		CaseSpec spec{turnaround.name, "baseline", {"TA", "TB"}, turnaround.level, ""};
@@ -1592,6 +1662,22 @@ std::vector<std::string> findRecouplingViolations(const CaseSpec& spec, const Si
 // What is wrong in step with the train that a rolling stock handover hands over at its station: from the stop of the
 // predecessor there to the departure of the successor exactly one of them stands there, and at a fixed-block level every section under
 // it has the code of an occupied section, 0, on its route. Empty when nothing is wrong.
+// With the switch of addTurnaround "switch", which suspends TB-1 after TA-1 has arrived at B, the run has no handover: TB-1 does
+// not enter, and TA-1 leaves the network at B before the switch starts, so that the platform is free. Empty when that holds.
+std::string suspendedTurnaroundProblem(const SimulationRun& run) {
+	const Train* arriving = run.trainNamed("TA-1");
+	const Train* returning = run.trainNamed("TB-1");
+	if (arriving == nullptr || returning == nullptr)
+		return "TA-1 or TB-1 is missing";
+	if (!run.handovers.empty())
+		return "the run has a handover";
+	if (returning->CanEnter || !returning->OutOfSimulation)
+		return "TB-1 entered";
+	if (!arriving->OutOfSimulation || arriving->StationArrivals[arriving->numStations - 1] < 0.0 || arriving->End_Time >= 600.0)
+		return "TA-1 did not leave the network at B before 600 s";
+	return {};
+}
+
 // What the run of a short-turn-* case (addShortTurn, variant) did wrong, or empty: in "plain" TA ends at B, where TB, formed from
 // it, starts and leaves no earlier than 120 s after the arrival and runs to A; in "entered" the measure is refused and TA runs to
 // C; in "breakdown" the handover is dissolved, TA ends before B and TB enters at B on its own and runs to A.
@@ -1788,8 +1874,9 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		if (waived)
 			continue;
 		for (const Stop& stop : findStops(track)) {
-			// The shorter blocks of the closure lift, and station T of the shared turnaround at 9 km, put stops on whole kilometres.
-			const double blockLength = spec.closureLift || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
+			// The shorter blocks of the closure lift and the loop line, and station T of the shared turnaround at 9 km, put stops on
+			// whole kilometres.
+			const double blockLength = spec.closureLift || spec.loopCross || spec.turnaround == "shared" ? 1000.0 : kBlockLength;
 			const double offset = std::fmod(stop.position, blockLength);
 			const bool onBoundary = offset < kStopTolerance || blockLength - offset < kStopTolerance;
 			bool behindTrain = false;
@@ -1959,6 +2046,54 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 		if (crossed < 0.0 || crossed >= 1300.0)
 			fail("R1 does not cross the restriction while F1 stands at B at the end of its run");
 	}
+	if (spec.name.find("closure-past-run-end-") == 0) {
+		const auto trackOf = [&tracks](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&name](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto ending = trackOf("F1-1");
+		const auto continuing = trackOf("F2-1");
+		double arrived = -1.0;
+		for (const TimetableResultRow& row : rows)
+			if (row.trainId == "F1-1" && row.stationId == "B" && row.simulatedArrivalSeconds.available)
+				arrived = row.simulatedArrivalSeconds.value;
+		if (arrived < 0.0 || arrived >= kClosurePastRunEndSeconds)
+			fail("F1 waits for the closure past the end of its run");
+		const bool queue = spec.name.find("-queue-") != std::string::npos;
+		if (ending != tracks.end() && continuing != tracks.end()) {
+			if (queue && continuing->first >= ending->last)
+				fail("F2 waits until F1 has left the network at B, as if F1 were queued before the closure");
+			if (!queue && continuing->first <= kClosurePastRunEndSeconds)
+				fail("F2 enters at t=" + std::to_string(continuing->first) + ", before the closure that it cannot pass has ended");
+		}
+	}
+	if (spec.loopCross && !waived) {
+		// East and West cross at L: East reaches P, where its run ends, while West still stands on the loop.
+		double eastEnds = -1.0, westLeaves = -1.0;
+		for (const TimetableResultRow& row : rows) {
+			if (row.trainId == "East-1" && row.stationId == "P" && row.simulatedArrivalSeconds.available)
+				eastEnds = row.simulatedArrivalSeconds.value;
+			if (row.trainId == "West-1" && row.stationId == "L" && row.simulatedDepartureSeconds.available)
+				westLeaves = row.simulatedDepartureSeconds.value;
+		}
+		if (eastEnds < 0.0 || westLeaves < 0.0 || eastEnds >= westLeaves)
+			fail("East does not cross West at L: it reaches P at t=" + formatReal(eastEnds) + ", after West has left L at t="
+				+ formatReal(westLeaves) + ", as if it waited for the restriction beyond P");
+		// East and West are never in the first restriction, from 5 km to 9 km, together. West runs from 16 km.
+		const auto trackOf = [&tracks](const std::string& name) {
+			return std::find_if(tracks.begin(), tracks.end(), [&name](const TrainTrack& track) { return track.name == name; });
+		};
+		const auto east = trackOf("East-1");
+		const auto west = trackOf("West-1");
+		if (east != tracks.end() && west != tracks.end())
+			for (int t = std::max(east->first, west->first); t <= std::min(east->last, west->last); ++t) {
+				const double e = (*east->position)[t];
+				const double w = kFixtureLengthKm * 1000 - (*west->position)[t];
+				if (e > 5000.0 && e - east->length < 9000.0 && w < 9000.0 && w + west->length > 5000.0) {
+					fail("East and West are inside the first restriction together at t=" + std::to_string(t));
+					break;
+				}
+			}
+	}
 	if (spec.stub && !waived) {
 		// Each route lies completely inside the stub, so opposing trains are never active together.
 		for (size_t i = 0; i < tracks.size(); ++i)
@@ -1986,35 +2121,24 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 
 constexpr int kPassengerBaseTime = 7 * 60 * 60;
 
-// Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
-// routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
-// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
-// station E lies at kBranchStationKm.
-void addBranch(SceneModel& scene, bool shortBlock = false) {
-	const std::string switchNode = "B0.node.switch";
-	scene.nodes.push_back({switchNode, "B0", kSwitchKm, 0.0});
+// Adds the node id on B0 at km, where a switch leaves the line, and splits there the arc of B0 that starts at node from.
+void addSwitchNode(SceneModel& scene, const std::string& id, const std::string& from, double km) {
+	scene.nodes.push_back({id, "B0", km, 0.0});
 	for (SceneArc& arc : scene.arcs)
-		if (arc.fromNodeId == "B0.node.5" && arc.toNodeId == "B0.node.6") {
+		if (arc.trackId == "B0" && arc.fromNodeId == from) {
 			SceneArc rest = arc;
 			rest.id = arc.id + ".switch";
-			rest.fromNodeId = switchNode;
-			arc.toNodeId = switchNode;
+			rest.fromNodeId = id;
+			arc.toNodeId = id;
 			scene.arcs.push_back(rest);
 			break;
 		}
+}
+
+// Adds the track B1 next to B0, with the nodes B1.node.1, B1.node.2 and so on at positions (km) and an arc at the line speed between
+// each two of them.
+void addTrackB1(SceneModel& scene, const std::vector<double>& positions) {
 	scene.tracks.push_back({"B1"});
-	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
-	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
-	if (shortBlock) {
-		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
-		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
-		SceneStation e;
-		e.id = e.name = "E";
-		e.hasPosition = true;
-		e.positionKm = kBranchStationKm;
-		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
-		scene.stations.push_back(e);
-	}
 	for (std::size_t index = 0; index < positions.size(); ++index) {
 		scene.nodes.push_back({"B1.node." + std::to_string(index + 1), "B1", positions[index], 1.0});
 		if (index == 0)
@@ -2028,6 +2152,28 @@ void addBranch(SceneModel& scene, bool shortBlock = false) {
 		arc.speedLimitMs = 36.111111111111;
 		scene.arcs.push_back(arc);
 	}
+}
+
+// Adds the track B1, which leaves B0 at a diverging switch in 4-B0 and runs next to it to station D at 16 km, and the routes
+// routeSplit from A to D and routeMerge from D to A over the switch. The connection has the line speed, so that no train brakes
+// for the switch. With shortBlock the first block of B1 ends at kShortBranchBlockKm instead of 12 km, one more block follows, and
+// station E lies at kBranchStationKm.
+void addBranch(SceneModel& scene, bool shortBlock = false) {
+	const std::string switchNode = "B0.node.switch";
+	addSwitchNode(scene, switchNode, "B0.node.5", kSwitchKm);
+	std::vector<double> positions = {kSwitchKm, kBranchKm, 12.0, 14.0, kFixtureLengthKm};
+	std::vector<double> blockEnds = {12.0, 14.0, kFixtureLengthKm};
+	if (shortBlock) {
+		positions.insert(positions.begin() + 2, {kShortBranchBlockKm, kBranchStationKm});
+		blockEnds.insert(blockEnds.begin(), kShortBranchBlockKm);
+		SceneStation e;
+		e.id = e.name = "E";
+		e.hasPosition = true;
+		e.positionKm = kBranchStationKm;
+		e.platforms = {{"E.platform.1", {"B1.node.4"}}};
+		scene.stations.push_back(e);
+	}
+	addTrackB1(scene, positions);
 	SceneRoute split;
 	split.id = "routeSplit";
 	split.blocks = {"0-B0", "1-B0", "2-B0", "3-B0", kSwitchSection};
@@ -2062,14 +2208,137 @@ void addStationP(SceneModel& scene) {
 	scene.stations.push_back(station);
 }
 
+// The node of the track of useKilometreBlocks at km.
+std::string kilometreNode(int km) {
+	return "B0.km." + std::to_string(km);
+}
+
+// Replaces the track of the fixture by the same track in blocks of 1 km, k-B0 from k km to k + 1 km between kilometreNode(k) and
+// kilometreNode(k + 1), and puts the platform of each station on the node at its position. The routes and services of the
+// fixture do not fit the shorter blocks, so it drops them and keeps only the baseline scenario, which names none of them.
+void useKilometreBlocks(SceneModel& scene) {
+	const SceneArc arc = scene.arcs.front();
+	scene.nodes.clear();
+	scene.arcs.clear();
+	scene.blocks.clear();
+	scene.routes.clear();
+	scene.services.clear();
+	scene.scenarios.erase(std::remove_if(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
+		return scenario.id != "baseline";
+	}),
+		scene.scenarios.end());
+	for (int km = 0; km <= static_cast<int>(kFixtureLengthKm); ++km) {
+		scene.nodes.push_back({kilometreNode(km), "B0", static_cast<double>(km), 0.0});
+		if (km == 0)
+			continue;
+		SceneArc piece = arc;
+		piece.id = "B0.arc." + std::to_string(km);
+		piece.fromNodeId = kilometreNode(km - 1);
+		piece.toNodeId = kilometreNode(km);
+		scene.arcs.push_back(piece);
+		scene.blocks.push_back({std::to_string(km - 1) + "-B0", "B0", 1.0});
+	}
+	for (SceneStation& station : scene.stations)
+		station.platforms.front().nodeIds = {kilometreNode(static_cast<int>(station.positionKm))};
+}
+
+// Adds station id at km on the track of useKilometreBlocks, with its platform id.platform.1 on the node there.
+void addKilometreStation(SceneModel& scene, const std::string& id, int km) {
+	SceneStation station;
+	station.id = station.name = id;
+	station.hasPosition = true;
+	station.positionKm = km;
+	ScenePlatform platform;
+	platform.id = id + ".platform.1";
+	platform.nodeIds = {kilometreNode(km)};
+	station.platforms = {platform};
+	scene.stations.push_back(station);
+}
+
+// Adds the route id over the blocks of useKilometreBlocks from the node at from (km) to the node at to, in either direction.
+void addKilometreRoute(SceneModel& scene, const std::string& id, int from, int to) {
+	SceneRoute made;
+	made.id = id;
+	for (int b = from; b != to; b += from < to ? 1 : -1)
+		made.blocks.push_back(std::to_string(from < to ? b : b - 1) + "-B0");
+	scene.routes.push_back(made);
+}
+
+// Adds the service id with the composition SLT_Sprinter on route. Without an entry time (entry below 0) the train starts at its
+// first stop. A stop is {station, planned arrival, planned departure} at the platform station.platform.1; a negative time is not
+// given.
+void addPlainService(SceneModel& scene, const std::string& id, const std::string& route, double entry,
+	const std::vector<std::tuple<std::string, double, double>>& stops) {
+	SceneService made;
+	made.id = made.operatingCode = id;
+	made.composition = "SLT_Sprinter";
+	made.route = route;
+	made.hasEntryTime = entry >= 0.0;
+	made.entryTimeSeconds = std::max(entry, 0.0);
+	for (const auto& [station, arrival, departure] : stops) {
+		SceneStop stop;
+		stop.stationId = station;
+		stop.platformId = station + ".platform.1";
+		stop.hasPlannedArrival = arrival >= 0.0;
+		stop.plannedArrivalSeconds = std::max(arrival, 0.0);
+		stop.hasPlannedDeparture = departure >= 0.0;
+		stop.plannedDepartureSeconds = std::max(departure, 0.0);
+		made.stops.push_back(stop);
+	}
+	scene.services.push_back(made);
+}
+
+// The line of the loop-cross case (CaseSpec::loopCross): the track of useKilometreBlocks with a passing loop at station L (4 km),
+// the track B1 from 2.5 km to 5.5 km in the blocks 0-B1 to 3-B1, which leaves B0 at a switch in 2-B0 and joins it again at a switch
+// in 5-B0. L has L.platform.1 on B0 and L.platform.2 on the loop. Three restrictions, 5-B0 to 8-B0 with the switch section of the
+// loop over 5-B0, 11-B0, and 13-B0 to 15-B0, leave the stretches 9-B0 to 10-B0 with station P (10 km) and 12-B0 with station S
+// (13 km) between them. routeEast runs from A on B0 to C, and routeWest from C over the loop to A.
+// - East runs on routeEast from A over L, where it crosses West, to C, but a measure ends its run at P.
+// - West starts at P on routeWest, which starts at C: its route starts before its run. It crosses the first restriction to the loop,
+//   stands at L until 900 s and runs to A.
+// - Wait runs on routeWait from 12 km to S, where it stands in front of the third restriction until 1500 s, and then to C.
+void addLoopLine(SceneModel& scene) {
+	useKilometreBlocks(scene);
+	addSwitchNode(scene, "B0.loop.west", kilometreNode(2), 2.5);
+	addSwitchNode(scene, "B0.loop.east", kilometreNode(5), 5.5);
+	addTrackB1(scene, {2.5, 2.55, 3.0, 4.0, 5.0, 5.45, 5.5});
+	scene.blocks.push_back({"0-B1", "B1", 0.5});
+	scene.blocks.push_back({"1-B1", "B1", 1.0});
+	scene.blocks.push_back({"2-B1", "B1", 1.0});
+	scene.blocks.push_back({"3-B1", "B1", 0.5});
+	scene.connections.push_back({"connection.loop.west", "B0.loop.west", "B1.node.2", true, 36.111111111111});
+	scene.connections.push_back({"connection.loop.east", "B1.node.6", "B0.loop.east", true, 36.111111111111});
+	SceneStation loop;
+	loop.id = loop.name = "L";
+	loop.hasPosition = true;
+	loop.positionKm = 4.0;
+	loop.platforms = {{"L.platform.1", {kilometreNode(4)}}, {"L.platform.2", {"B1.node.4"}}};
+	scene.stations.push_back(loop);
+	addKilometreStation(scene, "P", 10);
+	addKilometreStation(scene, "S", 13);
+	addKilometreRoute(scene, "routeEast", 0, 16);
+	addKilometreRoute(scene, "routeWest", 16, 6);
+	SceneRoute& west = scene.routes.back();
+	for (const char* const block : {"@3-B1@-5.450000/@5-B0@-5.500000", "2-B1", "1-B1", "@2-B0@-2.500000/@0-B1@-2.550000", "1-B0", "0-B0"})
+		west.blocks.emplace_back(block);
+	addKilometreRoute(scene, "routeWait", 12, 16);
+	addPlainService(scene, "East", "routeEast", 60.0, {{"A", -1.0, 120.0}, {"L", 300.0, 360.0}, {"P", 700.0, 730.0}, {"C", 1000.0, -1.0}});
+	addPlainService(scene, "West", "routeWest", -1.0, {{"P", -1.0, 200.0}, {"L", 500.0, 900.0}, {"A", 1200.0, -1.0}});
+	scene.services.back().stops[1].platformId = "L.platform.2";
+	addPlainService(scene, "Wait", "routeWait", 100.0, {{"S", 200.0, 1500.0}, {"C", 1700.0, -1.0}});
+	scene.scenarios[0].measures.push_back({"end-east", MeasureType::CancelService, "East", false, 1, 30.0, "P"});
+	scene.singleTrackRestrictions = {{"5-B0", "8-B0", "5-B0", "8-B0"}, {"11-B0", "11-B0", "11-B0", "11-B0"}, {"13-B0", "15-B0", "13-B0", "15-B0"}};
+	scene.settings.durationSeconds = 1800.0;
+}
+
 // The scene of the vc-hold-connection, vc-dwell-control and vc-hold-follower cases, after the stops of the case are set. F1 runs at
 // 72 km/h and F2 couples to it before B, as in vc-service-dwell-level-4. The train that the measure holds, F1 ("leader",
 // "dwell-control") or F2 ("follower"), calls at B without a dwell and arrives there after its planned departure of 440 s, so that the
 // measure is taken in the step in which it comes to a stand; the other one does not call at B. Only F1 and F2 may couple.
-// - "leader" and "follower": connection holding is on for one passenger and up to 300 s. The branch of addBranch carries station E
-//   at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over E, where t1 (E to C) boards
-//   it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at B to the held train;
-//   neither platform has a number, so the change needs no walk.
+// - "leader" and "follower": the held train waits at B for Q1 up to 300 s (transfer connection q1-F1 or q1-F2). The branch of
+//   addBranch carries station E at 14 km and a second platform of B at 12 km, B.platform.2. Q1 runs on routeBranchIn from D over
+//   E, where t1 (E to C) boards it, to B.platform.2, where its route ends, and a breakdown holds it at E until 460 s. t1 changes at
+//   B to the held train; neither platform has a number, so the change needs no walk.
 // - "dwell-control": dwell control is on. H1 runs ahead of the pair at line speed and calls at B, where a breakdown holds it until
 //   400 s, so that it leaves B shortly before F1 arrives there.
 void addCoupledHold(SceneModel& scene, const std::string& variant) {
@@ -2121,9 +2390,8 @@ void addCoupledHold(SceneModel& scene, const std::string& variant) {
 	in.id = "routeBranchIn";
 	in.blocks = {"2-B1", "1-B1"};
 	scene.routes.push_back(in);
-	scene.settings.connectionHolding = true;
+	scene.transferConnections = {{"q1-" + held, "Q1", held, "B"}};
 	scene.settings.connectionHoldMaxSeconds = 300;
-	scene.settings.connectionHoldMinPassengers = 1;
 	addService("Q1", in.id, 190.0,
 		{{"D", "D.platform.1", false, true, 0.0, 200.0, 0.0}, {"E", "E.platform.1", true, true, 280.0, 300.0, 20.0},
 			{"B", "B.platform.2", true, false, 380.0, 0.0, 20.0}});
@@ -2144,7 +2412,9 @@ void addCoupledHold(SceneModel& scene, const std::string& variant) {
 // connection turn-b lets the train of TA continue as TB after the default turnaround of 420 s, so it is ready at about 751 s.
 // "late" lets TA run at no more than 60 km/h, so that it arrives late. "occurrences" runs TA and TB twice, 1100 s apart in a run of 2400 s, and
 // connects only the second occurrence of TA, which leaves A after TB-1 has arrived there. "shared" moves the turn to station T at
-// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0.
+// 9 km, in the middle of 4-B0: TA runs on route0 and ends its run at T, and TB starts there, so both stand on 4-B0. "switch" adds
+// the timetable variant tb-off, which replaces TB and has no services of its own, and the switch switch-tb to it from 600 s to
+// 1000 s, which suspends TB, due to leave B at 800 s, after TA has arrived there.
 void addTurnaround(SceneModel& scene, const std::string& variant) {
 	SceneRoute back;
 	back.id = "routeBA";
@@ -2187,6 +2457,10 @@ void addTurnaround(SceneModel& scene, const std::string& variant) {
 	if (variant == "late") {
 		arriving.hasMaximumSpeed = true;
 		arriving.maximumSpeedKmh = 60.0;
+	}
+	if (variant == "switch") {
+		scene.timetables.push_back({"tb-off", "Without TB", {"TB"}});
+		scene.scenarios[0].timetableSwitches.push_back({"switch-tb", "tb-off", 600.0, 1000.0});
 	}
 	if (variant == "shared") {
 		constexpr double kTurnKm = 9.0;
@@ -2309,11 +2583,113 @@ void addStandbyShortTurn(SceneModel& scene, const std::string& variant) {
 	}
 }
 
+/// Adds the timetable variant "closure", which replaces every regular service, the track closure close-mid of 4-B0 and 5-B0 from
+/// 400 s to 1000 s and the switch switch-closure to the variant over the same window. The added services are copies of F1: F3, 400 s
+/// later, and F4, 330 s later, which enters at 390 s, before the switch, and leaves A at 450 s, in its window; and the variant
+/// services V0, V1 and V2, which end at B and leave A at 120 s, before the window, at 600 s, in it, and at 1120 s, after it.
+void addTimetableSwitch(SceneModel& scene) {
+	const SceneService f1 = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "F1"; });
+	const auto copy = [&f1](const std::string& id, double offset, bool variant) {
+		SceneService service = f1;
+		service.id = service.operatingCode = id;
+		service.entryTimeSeconds += offset;
+		for (SceneStop& stop : service.stops) {
+			stop.plannedArrivalSeconds += offset;
+			stop.plannedDepartureSeconds += offset;
+		}
+		if (variant) {
+			service.timetable = "closure";
+			service.stops.pop_back();
+			service.stops.back().hasPlannedDeparture = false;
+			service.stops.back().plannedDepartureSeconds = 0.0;
+		}
+		return service;
+	};
+	scene.services.push_back(copy("F3", 400.0, false));
+	scene.services.push_back(copy("F4", 330.0, false));
+	scene.services.push_back(copy("V0", 0.0, true));
+	scene.services.push_back(copy("V1", 480.0, true));
+	scene.services.push_back(copy("V2", 1000.0, true));
+	scene.timetables.push_back({"closure", "Closure", {}});
+	SceneIncident closure;
+	closure.id = "close-mid";
+	closure.type = IncidentType::TrackClosure;
+	closure.sections = {"4-B0", "5-B0"};
+	closure.startSeconds = 400.0;
+	closure.endSeconds = 1000.0;
+	closure.hasEndSeconds = true;
+	scene.scenarios[0].incidents.push_back(closure);
+	scene.scenarios[0].timetableSwitches.push_back({"switch-closure", "closure", 400.0, 1000.0});
+}
+
+/// The transition rules of a timetable switch, on the line, with variant that of CaseSpec::timetableTransition:
+/// - "end" (after addTimetableSwitch): F5, a copy of F1 200 s later that also calls at P (addStationP), leaves A at 320 s, before the
+///   switch switch-closure, and its transition rule ends its run at P instead of at B.
+/// - "handover": the timetable variant "short", which replaces F1 and TB, and the switch switch-short to it from 400 s to 1300 s. TB is
+///   a regular service from B, where it is planned to leave at 1800 s, to A on routeBA, which runs from 10 km over B to A. Of the
+///   variant, VB runs from B, where it is planned to leave at 700 s, to A on routeBA, and VA from A, which it leaves at 1100 s, to B on
+///   routeAB. The transition rule of F1, which stands at B from about 331 s, ends its run there at 400 s and lets it continue as VB,
+///   which may leave after the default turnaround of 420 s, at about 751 s. The rolling stock connection back-b lets the train of VA
+///   continue as TB at B. The run lasts 2400 s.
+/// - "handover-off": "handover" without the switch, so that VA and VB do not run and back-b is dropped.
+/// - "handover-plain": TB alone, the run that "handover-off" is compared with.
+void addTimetableTransition(SceneModel& scene, const std::string& variant) {
+	const auto stop = [](const std::string& station, double arrival, double departure, double dwell) {
+		SceneStop call;
+		call.stationId = station;
+		call.platformId = station + ".platform.1";
+		call.hasPlannedArrival = arrival >= 0.0;
+		call.plannedArrivalSeconds = std::max(arrival, 0.0);
+		call.hasPlannedDeparture = departure >= 0.0;
+		call.plannedDepartureSeconds = std::max(departure, 0.0);
+		call.dwellSeconds = dwell;
+		return call;
+	};
+	const auto service = [&scene](const std::string& id, const std::string& route, const std::string& timetable, std::vector<SceneStop> stops) {
+		SceneService added;
+		added.id = added.operatingCode = id;
+		added.composition = "SLT_Sprinter";
+		added.route = route;
+		added.timetable = timetable;
+		added.stops = std::move(stops);
+		scene.services.push_back(std::move(added));
+		return &scene.services.back();
+	};
+	if (variant == "end") {
+		addStationP(scene);
+		SceneService* f5 = service("F5", "route0", "", {stop("A", -1.0, 320.0, 0.0), stop("P", 480.0, 510.0, 30.0), stop("B", 800.0, 860.0, 60.0), stop("C", 1300.0, -1.0, 0.0)});
+		f5->hasEntryTime = true;
+		f5->entryTimeSeconds = 260.0;
+		SceneTimetableSwitch& timetableSwitch = scene.scenarios[0].timetableSwitches.back();
+		timetableSwitch.transitions.push_back({"F5", 1, "P", "", 1});
+		return;
+	}
+	scene.settings.durationSeconds = 2400.0;
+	SceneRoute back;
+	back.id = "routeBA";
+	back.blocks = {"4-B0", "3-B0", "2-B0", "1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	service("TB", back.id, "", {stop("B", -1.0, 1800.0, 30.0), stop("A", 2100.0, -1.0, 0.0)});
+	if (variant == "handover-plain")
+		return;
+	scene.timetables.push_back({"short", "Short", {"F1", "TB"}});
+	service("VB", back.id, "short", {stop("B", -1.0, 700.0, 30.0), stop("A", 1000.0, -1.0, 0.0)});
+	SceneService* va = service("VA", "routeAB", "short", {stop("A", -1.0, 1100.0, 0.0), stop("B", 1380.0, -1.0, 30.0)});
+	va->hasEntryTime = true;
+	va->entryTimeSeconds = 1040.0;
+	scene.rollingStockConnections.push_back({"back-b", "VA", "TB", "B"});
+	if (variant == "handover") {
+		SceneTimetableSwitch timetableSwitch{"switch-short", "short", 400.0, 1300.0};
+		timetableSwitch.transitions.push_back({"F1", 1, "B", "VB", 1});
+		scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
+	}
+}
+
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
-	// The hold sets run the trains and the passenger of live-missed with the connection holding on.
-	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-late-threshold" || set == "hold-late-train"
-		|| set == "hold-weighted";
+	// The hold sets run the trains and the passenger of live-missed with transfer connection q1-q3.
+	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-feeder-only" || set == "hold-late-threshold"
+		|| set == "hold-late-train" || set == "hold-weighted";
 	const bool liveMissed = set == "live-missed" || holdSet;
 	const bool transfer = set == "transfer" || set == "live-transfer" || set == "live-full" || set == "fixed-missed" || liveMissed
 		|| set == "signal-failure-change";
@@ -2370,9 +2746,15 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 	// live-slowed, live-breakdown, live-onboard, the breakdown sets and the cancel sets have Q2 on the platform of Q1 at B, without
 	// Platform_4, so that Q1 keeps its planned arrival at B.
 	if (transfer || set == "live-slowed" || set == "live-breakdown" || set == "live-onboard" || set == "breakdown-wait"
-		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "breakdown-end-at-b"
+		|| set == "breakdown-terminate" || set == "cancel-from-b" || set == "cancel-complete" || set == "switch-suspended"
+		|| set.rfind("switch-announce", 0) == 0 || set == "breakdown-end-at-b"
 		|| set == "noroute-opens" || set == "live-transfer-penalty" || set == "live-crowded")
 		scene.services.push_back(service("Q2", 20, 1000, 1400, false, platformB1, 760, true));
+	// The switch-announce sets add QV, the train of the timetable variant q1-early in place of Q1, 20 s earlier than Q1 throughout.
+	if (set.rfind("switch-announce", 0) == 0) {
+		scene.services.push_back(service("QV", 40, 800, 1230, true, platformB1, 740, false));
+		scene.services.back().timetable = "q1-early";
+	}
 	// live-late has Q4 on the platform of Q1 at B, where it arrives while Q1 is less than the late threshold late, so that the
 	// passengers who wait there for Q1 do not take it as a standing train that goes direct.
 	if (set == "live-late")
@@ -2417,8 +2799,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			const std::string id = "f" + std::to_string(i + 6);
 			scene.passengers.push_back({id, {journey(id + ".1", entriesB[i], 1250, "B", "C", {"Q1"})}});
 		}
-	} else if (set == "live-direct") {
-		// Journeys without legs: the passengers plan Q1 when they appear. d1 and d2 wait at P and d3 at B for Q1.
+	} else if (set == "live-direct" || set == "closure-at-b") {
+		// Journeys without legs: the passengers plan Q1 when they appear. d1 and d2 wait at P and d3 at B for Q1. In closure-at-b
+		// a track closure holds Q1 at B (see the incident of the case), where d1 alights and d3 boards.
 		for (const auto& d : {std::make_tuple("d1", 150, "P", "B"), std::make_tuple("d2", 90, "P", "C"),
 				 std::make_tuple("d3", 600, "B", "C")}) {
 			const std::string id = std::get<0>(d);
@@ -2429,14 +2812,13 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// that the walk of 90 s ends after Q3 has left: the change is missed and t1 plans Q4, behind Q3 on the same platform.
 		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
 	} else if (holdSet) {
-		// As live-missed, with the connection holding on for one transferring passenger and up to 300 s. In hold-connection Q1
+		// As live-missed, with Q3 waiting at B for Q1 up to 300 s (transfer connection q1-q3). In hold-connection Q1
 		// reaches B at 954 s, before Q3 is due to leave at 961 s, and t1 still walks to Platform_4 until 1045 s: Q3 holds the
 		// connection from 961 s, t1 boards it at 1045 s and Q3 leaves at 1046 s. In hold-late-feeder Q1 is held at P until 800 s
 		// (see the incident of the case) and is still on its way when Q3 is due to leave: Q3 holds for it, t1 alights at B and
 		// boards Q3 after the walk, and Q3 leaves with the delay of the hold.
-		scene.settings.connectionHolding = true;
+		scene.transferConnections = {{"q1-q3", "Q1", "Q3", "B"}};
 		scene.settings.connectionHoldMaxSeconds = 300;
-		scene.settings.connectionHoldMinPassengers = 1;
 		// hold-weighted is hold-late-threshold with a transfer penalty of 60 s, so that passengers compare plans by their cost.
 		// hold-late-threshold is hold-connection with a late threshold of 60 s, which Q3 passes while it holds and t1 still walks.
 		// In hold-late-train the threshold is 30 s and Q1 is held at P until 784 s: Q3 holds from 961 s and is late from 991 s,
@@ -2445,7 +2827,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			scene.settings.passengerLateThresholdSeconds = 60;
 		if (set == "hold-late-train")
 			scene.settings.passengerLateThresholdSeconds = 30;
-		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
+		// hold-feeder-only is hold-connection without t1: Q3 holds as long as passengers from Q1 would need to walk to it.
+		if (set != "hold-feeder-only")
+			scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
 	} else if (set == "live-slowed") {
 		// Q1 runs at 40 km/h from 130 s (see the incident of the case), so it is predicted at C long after Q2. s1 rides Q1 to B and
 		// leaves it there for Q2. s2 rides Q1 to B, where it still arrives first. s3 appears at B while Q1 stands there, and waits
@@ -2510,6 +2894,12 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// for Q1 to C and plans Q2 when Q1 has left the network.
 		scene.passengers.push_back({"z1", {journey("z1.1", 150, 760, "P", "B", {})}});
 		scene.passengers.push_back({"z2", {journey("z2.1", 200, 1400, "B", "C", {})}});
+	} else if (set == "switch-suspended" || set.rfind("switch-announce", 0) == 0) {
+		// The timetable switch switch-q1 suspends Q1, whose first departure lies in its window, and cancels it at 60 s, when it is
+		// due to enter (see the switch of the case). s1 appears at B at 30 s, plans Q1 to C, and plans Q2 when Q1 is cancelled.
+		// The switch-announce sets run the variant train QV in place of Q1 and announce the switch at 40 s, at its start (100 s), or
+		// without announce_seconds: s1 sees QV only from the announcement.
+		scene.passengers.push_back({"s1", {journey("s1.1", 30, 1400, "B", "C", {})}});
 	} else if (set == "signal-failure-change") {
 		// As t1 of live-transfer, but without Q2: c1 rides Q1 from P to B and changes there to Q3 on Platform_4. A signal failure
 		// on 1-B0 from 560 to 800 s (see the incident of the case), after Q1 has passed, stops Q3 and Q4 in front of it at 2 km,
@@ -2753,6 +3143,8 @@ const char* delayChangeName(DelayChange change) {
 			return "later";
 		case DelayChange::NotInBaseline:
 			return "not_in_baseline";
+		case DelayChange::Suspended:
+			return "suspended";
 		case DelayChange::NotAvailable:
 			break;
 	}
@@ -2894,6 +3286,10 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		addTurnaround(loaded.scene, spec.turnaround);
 	if (!spec.shortTurn.empty())
 		addShortTurn(loaded.scene, spec.shortTurn);
+	if (spec.timetableSwitch)
+		addTimetableSwitch(loaded.scene);
+	if (!spec.timetableTransition.empty())
+		addTimetableTransition(loaded.scene, spec.timetableTransition);
 	if (!spec.standbyShortTurn.empty())
 		addStandbyShortTurn(loaded.scene, spec.standbyShortTurn);
 	if (!spec.splitJoin.empty())
@@ -3069,83 +3465,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.closureLift) {
 		SceneModel& scene = loaded.scene;
-		const SceneArc arc = scene.arcs.front();
-		// The routes and services of the fixture do not fit the shorter blocks, so the case replaces them and keeps only the
-		// baseline scenario, which names none of them.
-		scene.nodes.clear();
-		scene.arcs.clear();
-		scene.blocks.clear();
-		scene.routes.clear();
-		scene.services.clear();
-		scene.scenarios.erase(std::remove_if(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {
-			return scenario.id != "baseline";
-		}),
-			scene.scenarios.end());
-		const auto node = [](int km) { return "B0.km." + std::to_string(km); };
-		for (int km = 0; km <= static_cast<int>(kFixtureLengthKm); ++km) {
-			scene.nodes.push_back({node(km), "B0", static_cast<double>(km), 0.0});
-			if (km == 0)
-				continue;
-			SceneArc piece = arc;
-			piece.id = "B0.arc." + std::to_string(km);
-			piece.fromNodeId = node(km - 1);
-			piece.toNodeId = node(km);
-			scene.arcs.push_back(piece);
-			scene.blocks.push_back({std::to_string(km - 1) + "-B0", "B0", 1.0});
-		}
-		for (SceneStation& station : scene.stations)
-			station.platforms.front().nodeIds = {node(static_cast<int>(station.positionKm))};
-		for (const auto& [id, km] : {std::pair<std::string, int>{"M", 9}, {"N", 10}, {"E", 12}}) {
-			SceneStation station;
-			station.id = station.name = id;
-			station.hasPosition = true;
-			station.positionKm = km;
-			ScenePlatform platform;
-			platform.id = id + ".platform.1";
-			platform.nodeIds = {node(km)};
-			station.platforms = {platform};
-			scene.stations.push_back(station);
-		}
-		auto addRoute = [&scene](const std::string& id, int from, int to) {
-			SceneRoute made;
-			made.id = id;
-			for (int b = from; b != to; b += from < to ? 1 : -1)
-				made.blocks.push_back(std::to_string(from < to ? b : b - 1) + "-B0");
-			scene.routes.push_back(made);
-		};
-		addRoute("routeLead", 0, 10);
-		addRoute("routeFollow", 0, 12);
-		addRoute("routeOppose", 16, 0);
-		// A stop is {station, planned arrival, planned departure}; a negative time is not given.
-		auto addService = [&scene](const std::string& id, const std::string& route, double entry,
-							  const std::vector<std::tuple<std::string, double, double>>& stops) {
-			SceneService made;
-			made.id = made.operatingCode = id;
-			made.composition = "SLT_Sprinter";
-			made.route = route;
-			made.hasEntryTime = true;
-			made.entryTimeSeconds = entry;
-			for (const auto& [station, arrival, departure] : stops) {
-				SceneStop stop;
-				stop.stationId = station;
-				stop.platformId = station + ".platform.1";
-				stop.hasPlannedArrival = arrival >= 0.0;
-				stop.plannedArrivalSeconds = std::max(arrival, 0.0);
-				stop.hasPlannedDeparture = departure >= 0.0;
-				stop.plannedDepartureSeconds = std::max(departure, 0.0);
-				made.stops.push_back(stop);
-			}
-			scene.services.push_back(made);
-		};
+		useKilometreBlocks(scene);
+		for (const auto& [id, km] : {std::pair<std::string, int>{"M", 9}, {"N", 10}, {"E", 12}})
+			addKilometreStation(scene, id, km);
+		addKilometreRoute(scene, "routeLead", 0, 10);
+		addKilometreRoute(scene, "routeFollow", 0, 12);
+		addKilometreRoute(scene, "routeOppose", 16, 0);
 		// When Oppose dwells, Lead stands at M with its rear six sections into the restriction, so the sections that its own
 		// signalling releases do not reach the entry.
-		addService("Lead", "routeLead", 60.0, {{"A", -1.0, 120.0}, {"M", 360.0, 700.0}, {"N", 760.0, -1.0}});
-		addService("Follow", "routeFollow", 500.0, {{"A", -1.0, 510.0}, {"E", 1000.0, -1.0}});
-		addService("Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
+		addPlainService(scene, "Lead", "routeLead", 60.0, {{"A", -1.0, 120.0}, {"M", 360.0, 700.0}, {"N", 760.0, -1.0}});
+		addPlainService(scene, "Follow", "routeFollow", 500.0, {{"A", -1.0, 510.0}, {"E", 1000.0, -1.0}});
+		addPlainService(scene, "Oppose", "routeOppose", 260.0, {{"C", -1.0, 270.0}, {"E", 460.0, 900.0}, {"A", 1300.0, -1.0}});
 		scene.settings.durationSeconds = 2000.0;
 	}
-	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-late-threshold"
-		|| spec.passengers == "hold-weighted")
+	if (spec.loopCross)
+		addLoopLine(loaded.scene);
+	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-feeder-only"
+		|| spec.passengers == "hold-late-threshold" || spec.passengers == "hold-weighted")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 738.0});
 	if (spec.passengers == "hold-late-feeder")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 800.0});
@@ -3215,13 +3551,31 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 420.0, "B"});
 	if (spec.name == "cancel-before-entry-level-0")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-f1", MeasureType::CancelService, "F1", false, 1, 30.0, ""});
-	if (spec.name == "track-closure-level-0" || spec.name == "track-closure-level-4") {
+	if (spec.name.find("closure-past-run-end-") == 0) {
+		loaded.scene.scenarios[0].measures.push_back({"end-f1", MeasureType::CancelService, "F1", false, 1, 30.0, "B"});
+		SceneIncident closure;
+		closure.id = "close-mid";
+		closure.type = IncidentType::TrackClosure;
+		closure.sections = {"4-B0", "5-B0"};
+		closure.startSeconds = 90.0;
+		closure.endSeconds = kClosurePastRunEndSeconds;
+		closure.hasEndSeconds = true;
+		loaded.scene.scenarios[0].incidents.push_back(closure);
+	}
+	// The closure of track-closure-at-b and closure-at-b starts before F1 or Q1 brakes for B, where its first section starts.
+	if (spec.name.find("track-closure-") == 0 || spec.passengers == "closure-at-b") {
 		SceneIncident closure;
 		closure.id = "close-mid";
 		closure.type = IncidentType::TrackClosure;
 		closure.sections = {"4-B0", "5-B0"};
 		closure.startSeconds = 400.0;
 		closure.endSeconds = 1000.0;
+		if (spec.name.find("track-closure-at-b-") == 0) {
+			closure.startSeconds = 200.0;
+			closure.endSeconds = 800.0;
+		} else if (spec.passengers == "closure-at-b") {
+			closure.startSeconds = 500.0;
+		}
 		closure.hasEndSeconds = true;
 		loaded.scene.scenarios[0].incidents.push_back(closure);
 	}
@@ -3240,6 +3594,24 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", false, 1, 500.0, "B"});
 	if (spec.passengers == "cancel-complete")
 		loaded.scene.scenarios[0].measures.push_back({"cancel-q1", MeasureType::CancelService, "Q1", true, 1, 300.0, ""});
+	// The timetable variant q1-off replaces Q1 and runs no service of its own, so the switch to it suspends Q1, which leaves A at
+	// 120 s, in the window from 100 s to 200 s.
+	if (spec.passengers == "switch-suspended") {
+		loaded.scene.timetables.push_back({"q1-off", "Without Q1", {"Q1"}});
+		loaded.scene.scenarios[0].timetableSwitches.push_back({"switch-q1", "q1-off", 100.0, 200.0});
+	}
+	// The timetable variant q1-early replaces Q1 by QV (addPassengerSet), which leaves A at 100 s, at the start of the window of
+	// switch-q1 from 100 s to 200 s. "switch-announce" announces the switch at 40 s, before Q1 is
+	// due to enter, "switch-announce-start" at its start and "switch-announce-default" leaves announce_seconds out.
+	if (spec.passengers.rfind("switch-announce", 0) == 0) {
+		loaded.scene.timetables.push_back({"q1-early", "Q1 earlier", {"Q1"}});
+		SceneTimetableSwitch timetableSwitch{"switch-q1", "q1-early", 100.0, 200.0};
+		if (spec.passengers == "switch-announce")
+			timetableSwitch.announceSeconds = 40.0;
+		else if (spec.passengers == "switch-announce-start")
+			timetableSwitch.announceSeconds = 100.0;
+		loaded.scene.scenarios[0].timetableSwitches.push_back(timetableSwitch);
+	}
 	if (spec.name.find("vc-breakdown-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
 	if (spec.name.find("vc-downhill-hold-") == 0)
@@ -3345,7 +3717,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-d1", IncidentType::TrainBreakdown, "D1", 230.0, 370.0});
-	if (spec.singleTrack)
+	if (spec.singleTrack && !spec.loopCross)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
 		addPassengerSet(loaded.scene, spec.passengers);
@@ -3584,6 +3956,12 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			return outcome;
 		}
 	}
+	if (checkInvariants && spec.turnaround == "switch") {
+		if (const std::string problem = suspendedTurnaroundProblem(simulation.run()); !problem.empty()) {
+			outcome.error = "suspended turnaround: " + problem + "\n";
+			return outcome;
+		}
+	}
 	if (!handoverProblem.empty()) {
 		outcome.error = "the train of a rolling stock handover left its station free: " + handoverProblem + "\n";
 		return outcome;
@@ -3776,10 +4154,14 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				realField("end", incident.endSeconds), textField("sections", joinSet(incident.resolvedSectionIDs))});
 	// Only a run with measures has these lines, with the virtual coupling notices that a train that ends its run gives. A case with
 	// couplingLines has the notices already.
+	// A timetable switch records its cancellations as measures of its own source.
 	for (const AppliedMeasure& applied : simulation.run().appliedMeasures)
-		for (const MeasureEffect& effect : applied.effects)
-			add("measure " + applied.measure.id + " " + effect.trainDescription,
-				{integerField("t", applied.step), textField("effect", measureEffectText(effect))});
+		for (const MeasureEffect& effect : applied.effects) {
+			std::vector<Field> fields = {integerField("t", applied.step), textField("effect", measureEffectText(effect))};
+			if (applied.measure.source == MeasureSource::TimetableSwitch)
+				fields.push_back(textField("source", "timetable_switch"));
+			add("measure " + applied.measure.id + " " + effect.trainDescription, std::move(fields));
+		}
 	// In the coupledHold cases, the state of F2 at the end of the step before each measure was taken and at the end of that step.
 	for (std::size_t record = 0; record < followerAtMeasures.size(); ++record) {
 		const FollowerAtMeasure& state = followerAtMeasures[record];
@@ -3981,6 +4363,23 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 			continue;
 		outcome.hasIncidents = !scenario.incidents.empty();
 		outcome.hasEntranceDelays = !scenario.entranceDelays.empty();
+	}
+	// Without the switch, the variant services and the connection from VA leave the run of F1 and TB as it is without them.
+	if (checkInvariants && spec.timetableTransition == "handover-off") {
+		CaseSpec plainSpec = spec;
+		plainSpec.timetableTransition = "handover-plain";
+		plainSpec.services = {"F1", "TB"};
+		const RunOutcome plain = runCase(sceneDir, plainSpec, true);
+		if (!plain.error.empty() || !plain.invariantFailures.empty())
+			outcome.error = "the run without the variant failed: " + plain.error + "\n";
+		else if (outcome.observation.size() != plain.observation.size())
+			outcome.error = "the variant without a switch changed the number of lines\n";
+		else
+			for (std::size_t line = 0; line < plain.observation.size(); ++line)
+				if (renderLine(plain.observation[line]) != renderLine(outcome.observation[line])) {
+					outcome.error = "the variant without a switch changed: " + renderLine(outcome.observation[line]) + "\n";
+					break;
+				}
 	}
 	// A short turn that is refused leaves the run as it is without the measure, except for the line of the measure itself.
 	if (checkInvariants && spec.standbyShortTurn == "unused") {
@@ -4841,6 +5240,60 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:05:00 waiting - B Q2-1 -",
 				"07:05:00 boarded - B Q2-1 -",
 				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// A timetable switch suspends the planned train before it enters: the passenger plans again as for a cancelled train.
+		{"pax-switch-suspended", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:04:52 boarded - B Q2-1 -",
+				"07:21:14 arrived - C Q2-1 -",
+			}},
+		// The switch is announced at 40 s, before Q1 is due to enter: Q1 is cancelled then, and the passenger plans again with QV, the
+		// train of the variant, which the router shows from the announcement.
+		{"pax-switch-announce", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:00:40 missed train_cancelled B Q1-1 -",
+				"07:00:40 replanned train_cancelled B - QV-1:B>C 07:13:20-07:20:30",
+				"07:00:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
+			}},
+		// Announced at its start, 100 s, the switch cancels Q1 when it is due to enter at 60 s. QV is not known yet, so the passenger
+		// plans again with Q2 as in pax-switch-suspended, and switches to QV, which reaches C earlier, at the announcement. Without
+		// announce_seconds the events are the same.
+		{"pax-switch-announce-start", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
+			}},
+		{"pax-switch-announce-default", "s1",
+			{
+				"07:00:30 entered - B - -",
+				"07:00:30 planned first_plan B - Q1-1:B>C 07:13:40-07:20:50",
+				"07:00:30 waiting - B Q1-1 -",
+				"07:01:00 missed train_cancelled B Q1-1 -",
+				"07:01:00 replanned train_cancelled B - Q2-1:B>C 07:16:40-07:23:20",
+				"07:01:00 waiting - B Q2-1 -",
+				"07:01:40 switched timetable_switch B - QV-1:B>C 07:13:20-07:20:30",
+				"07:01:40 waiting - B QV-1 -",
+				"07:10:23 boarded - B QV-1 -",
+				"07:17:54 arrived - C QV-1 -",
 			}},
 		// A breakdown ends the run of the train at its next station before the destination of the passenger: set down there when the
 		// train arrives, planned again.

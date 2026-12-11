@@ -10,6 +10,7 @@
 // The scenes are the line fixture of tests/fixtures/scenes and Scenes/Paimpol.
 
 #include "app/DispatchController.h"
+#include "characterization/SplitJoinScene.h"
 #include "scene/SceneModel.h"
 #include "simulation/DispatchMeasures.h"
 #include "scene/SignallingLevel.h"
@@ -50,6 +51,8 @@ class CoutSilencer {
 public:
 	CoutSilencer() : m_saved(std::cout.rdbuf(m_sink.rdbuf())) {}
 	~CoutSilencer() { std::cout.rdbuf(m_saved); }
+	/// The run output captured while standard output is silenced.
+	std::string text() const { return m_sink.str(); }
 
 private:
 	std::ostringstream m_sink;
@@ -103,9 +106,9 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
-		egtrainTime, romaTime, infrastructure] = run;
+		egtrainTime, romaTime, infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
 	(void)stopCalls;		 // The same for the counts of the calls at stops.
 	const auto statistics = [](const DelayStats& s) {
@@ -123,6 +126,10 @@ Description describe(const SimulationRun& run) {
 		{"appliedMeasures", std::to_string(appliedMeasures.size())},
 		{"breakdownRunEnds", std::to_string(breakdownRunEnds.size())},
 		{"handovers", std::to_string(handovers.size())},
+		{"transferConnections", std::to_string(transferConnections.size())},
+		{"timetableSwitches", std::to_string(timetableSwitches.size())},
+		{"lockups", std::to_string(lockups.size())},
+		{"lockupTracker", std::to_string(lockupTracker.cacheBuilt) + "/" + std::to_string(lockupTracker.candidates.size())},
 		{"vcMsgTimestep", std::to_string(vcTimesteps.size())},
 		{"vcMsgTrain", std::to_string(vcTrains.size())},
 		{"vcMsgText", std::to_string(vcTexts.size())},
@@ -182,9 +189,9 @@ bool infrastructureIs(const SimulationRun& run, bool isNew) {
 }
 
 // True when the run is as a new run in every member that the builders do not fill. A prepared scene has its settings, infrastructure,
-// platforms, passengers, incidents, measures, rolling stock handovers and seeded generator.
+// platforms, passengers, incidents, measures, rolling stock handovers, transfer connections, timetable switches and seeded generator.
 bool carriesNothingOver(const SimulationRun& run) {
-	const std::set<std::string> builderState = {"settings", "incidents", "measures", "handovers", "platforms", "numPlatforms", "passengers", "numPassengers",
+	const std::set<std::string> builderState = {"settings", "incidents", "measures", "handovers", "transferConnections", "timetableSwitches", "platforms", "numPlatforms", "passengers", "numPassengers",
 		"passengerNames", "passengerIndex", "platformIndex", "passengerFlow", "trains", "numTrains", "trainIndex", "numberGenerator"};
 	const std::vector<std::string> unchanged = membersOfNewRun(run);
 	for (const auto& [name, text] : describe(run))
@@ -196,9 +203,9 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
-		infrastructure] = run;
+		infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys;
 	stopCalls.at(0, 0).boarded = 1;
 	settings.name = "scene";
@@ -216,6 +223,11 @@ void fill(SimulationRun& run) {
 	appliedMeasures.emplace_back();
 	breakdownRunEnds.emplace_back(0, 0);
 	handovers.emplace_back();
+	transferConnections.emplace_back();
+	timetableSwitches.emplace_back();
+	lockups.emplace_back();
+	lockupTracker.cacheBuilt = true;
+	lockupTracker.candidates.emplace_back();
 	vcTimesteps.push_back(7);
 	vcTrains.push_back("T1-1");
 	vcTexts.push_back("Train is now decoupled");
@@ -289,6 +301,7 @@ struct Outcome {
 	// The branch of each step of each train, kept when the snapshot of the step is published; -1 for a step without one.
 	std::vector<std::vector<int>> stepBranches;
 	Files files;
+	std::string stdoutText;
 };
 
 // Keeps in branches the branch that each train of run took in step `step`.
@@ -373,6 +386,7 @@ Outcome runScene(const RunSetup& setup) {
 	simulation.runSimulation();
 	outcome.completed = simulation.lastRunCompleted();
 	outcome.files = readFiles(output.path().toStdString());
+	outcome.stdoutText = silencer.text();
 	return outcome;
 }
 
@@ -486,6 +500,10 @@ private slots:
 	void resetReturnsNewRun();
 	void laterRunsWriteFilesOfFirstRun();
 	void runKeepsCopyOfSettings();
+	/// The services of a timetable variant, and what names them, change no file of a run.
+	void variantServicesChangeNoRun();
+	/// A split or join with a part of a timetable variant is left out whole, and its other trains run on their own.
+	void variantPartsDropTheirSplitOrJoin();
 	void byHandMeasureTakesEffectAtTheNextStep();
 	void readsSignallingLevelOverride_data();
 	void readsSignallingLevelOverride();
@@ -518,6 +536,26 @@ private slots:
 	void callStandsStationMinimumDwell();
 	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
 	void dwellControlKeepsStationMinimumDwell();
+	/// The levels and restriction of the stub terminal runs.
+	void stubTerminalLockup_data();
+	/// Reports the unprotected stub at levels 0 to 2, and nothing at level 5 or with a restriction.
+	void stubTerminalLockup();
+	/// Pins the first stopped step and the exact 300 s threshold.
+	void lockupThresholdStartsAtFirstStoppedStep();
+	/// Removes a prior warning when a clear run reuses its output folder.
+	void clearRunRemovesPreviousLockupFile();
+	/// The switch in front of the stub of the switch stub runs.
+	void stubBehindSwitchLockup_data();
+	/// Reports a stub behind a crossover or a diverging switch at level 0.
+	void stubBehindSwitchLockup();
+	/// Reports a jam of three trains once, and again only after one of its trains moved.
+	void jamReportedOnceUntilATrainMoves();
+	/// Does not report a mutual wait cleared before 300 s.
+	void briefMutualWaitReportsNoLockup();
+	/// Resolves named movement-authority holders at levels 3 and 4.
+	void movingBlockStubLockupReported();
+	/// Omits unrelated stub hints, also at level 5, and gives no second notice after a breakdown.
+	void midLineLockupOmitsStubHintAndBreakdownReportsOnce();
 
 private:
 	SceneModel m_line;
@@ -644,6 +682,79 @@ void TestSimulationRun::laterRunsWriteFilesOfFirstRun() {
 	QVERIFY2(hasErrors(rejected), "a scene with an unknown scenario is rejected");
 	QVERIFY2(isNewRun(defaultRun()), "a rejected preparation leaves a new run");
 	checkSameFiles("a scene after a failed preparation", firstLine, runScene(lineRun));
+}
+
+// The line with T1, R1 and its baseline scenario, run with every occurrence, and the same case with the timetable variant
+// "closure": W1, a copy of R1 in the variant that forms T1 at A through a rolling stock connection and has an entrance delay. No
+// run builds a variant service, so the run with the variant writes the files of the run without it, byte for byte. If W1 ran,
+// or its connection counted, the run would differ.
+void TestSimulationRun::variantServicesChangeNoRun() {
+	SceneModel regular = m_line;
+	regular.services.erase(std::remove_if(regular.services.begin(), regular.services.end(),
+							   [](const SceneService& service) { return service.id != "T1" && service.id != "R1"; }),
+		regular.services.end());
+	QCOMPARE(regular.services.size(), std::size_t(2));
+	// The other scenarios name the services that are left out.
+	QCOMPARE(regular.scenarios.front().id, std::string("baseline"));
+	regular.scenarios.resize(1);
+	SceneModel withVariant = regular;
+	SceneService replacement = withVariant.services[1];
+	QCOMPARE(replacement.id, std::string("R1"));
+	replacement.id = replacement.operatingCode = "W1";
+	replacement.timetable = "closure";
+	withVariant.services.insert(withVariant.services.begin(), replacement);
+	withVariant.timetables.push_back({"closure", "Closure", {"R1"}});
+	withVariant.rollingStockConnections.push_back({"w1-t1", "W1", "T1", replacement.stops.back().stationId});
+	withVariant.scenarios[0].entranceDelays.push_back({"W1", 1, replacement.stops.front().stationId, 30.0});
+
+	RunSetup plainRun;
+	plainRun.scene = &regular;
+	plainRun.horizonSeconds = 1500;
+	const Outcome plain = runScene(plainRun);
+	QVERIFY(plain.prepared);
+	QVERIFY(plain.completed);
+	QCOMPARE(simulation.run().numTrains, 2);
+	RunSetup variantRun = plainRun;
+	variantRun.scene = &withVariant;
+	checkSameFiles("a case with a timetable variant", plain, runScene(variantRun));
+	QCOMPARE(simulation.run().numTrains, 2);
+}
+
+// The split of SA into SB and SC at B, and the join of JB and JC into JD (splitjoin::addSplitJoin), with the second part, SC or
+// JC, in the timetable variant "closure". The run builds neither the split nor the join, so it writes the files of the same case
+// without the variant service and its connections, in which every train runs on its own. Before the whole split or join was left
+// out, SA continued as SB alone, and JB as JD alone, although their compositions differ.
+void TestSimulationRun::variantPartsDropTheirSplitOrJoin() {
+	const std::pair<const char*, const char*> cases[] = {{"split", "SC"}, {"join", "JC"}};
+	for (const std::pair<const char*, const char*>& testCase : cases) {
+		const std::string variant = testCase.first;
+		const std::string part = testCase.second;
+		SceneModel withVariant = m_line;
+		withVariant.services.clear();
+		withVariant.scenarios.resize(1);
+		splitjoin::addSplitJoin(withVariant, variant);
+		SceneModel regular = withVariant;
+		regular.rollingStockConnections.clear();
+		regular.services.erase(std::remove_if(regular.services.begin(), regular.services.end(),
+								   [&part](const SceneService& service) { return service.id == part; }),
+			regular.services.end());
+		QCOMPARE(regular.services.size(), std::size_t(2));
+		for (SceneService& service : withVariant.services)
+			if (service.id == part)
+				service.timetable = "closure";
+		withVariant.timetables.push_back({"closure", "Closure", {}});
+
+		RunSetup plainRun;
+		plainRun.scene = &regular;
+		plainRun.horizonSeconds = 2400;
+		const Outcome plain = runScene(plainRun);
+		QVERIFY2(plain.prepared && plain.completed, variant.c_str());
+		RunSetup variantRun = plainRun;
+		variantRun.scene = &withVariant;
+		checkSameFiles("the " + variant + " with a variant part", plain, runScene(variantRun));
+		QVERIFY2(simulation.run().handovers.empty(), variant.c_str());
+		QCOMPARE(simulation.run().numTrains, 2);
+	}
 }
 
 // prepareScene copies the settings of the application into the run, and the controller goes on with the copy when the application
@@ -1752,6 +1863,465 @@ void TestSimulationRun::lowestSpeedRestrictionIsRecorded() {
 			QFAIL("the run is not built");
 		QCOMPARE(run->trains[0].directIncidentIds, std::vector<std::string>({"slow-6"}));
 	}
+}
+
+namespace {
+/// A service on routeId that enters at entrySeconds, leaves fromStation at depSeconds and ends at toStation, without dwell times.
+SceneService stubService(const std::string& id, const std::string& routeId, double entrySeconds, const std::string& fromStation,
+	double depSeconds, const std::string& toStation, double arrSeconds) {
+	SceneService service;
+	service.id = id;
+	service.operatingCode = id;
+	service.composition = "SLT_Sprinter";
+	service.route = routeId;
+	service.hasEntryTime = true;
+	service.entryTimeSeconds = entrySeconds;
+	SceneStop start;
+	start.stationId = fromStation;
+	start.platformId = fromStation + ".platform.1";
+	start.dwellSeconds = 0.0;
+	start.hasPlannedDeparture = true;
+	start.plannedDepartureSeconds = depSeconds;
+	SceneStop end;
+	end.stationId = toStation;
+	end.platformId = toStation + ".platform.1";
+	end.dwellSeconds = 0.0;
+	end.hasPlannedArrival = true;
+	end.plannedArrivalSeconds = arrSeconds;
+	service.stops = {start, end};
+	return service;
+}
+
+/// Gives scene one network-wide signalling area of level up to endKm and only a baseline scenario.
+void setStubLevelAndBaseline(SceneModel& scene, int level, double endKm) {
+	scene.settings.durationSeconds = 1500.0;
+	SceneSignallingArea area;
+	area.id = "area-stub";
+	area.startKm = 0.0;
+	area.endKm = endKm;
+	area.level = level;
+	scene.signallingAreas = {area};
+	SceneScenario baseline;
+	baseline.id = "baseline";
+	baseline.name = "Baseline";
+	scene.scenarios = {baseline};
+	scene.defaultScenarioId = "baseline";
+}
+
+/// Builds a stub terminal scene from fixtures/scenes/line at the given signalling level:
+// routeStubIn runs 4-B0 -> 5-B0 -> 6-B0 -> 7-B0 into stub 7-B0 (C), and routeStubOut runs 7-B0 -> 6-B0 -> 5-B0 -> 4-B0 out.
+SceneModel stubTerminalScene(const SceneModel& line, int level, bool withRestriction) {
+	SceneModel scene = line;
+	setStubLevelAndBaseline(scene, level, 16.0);
+	SceneRoute inRoute;
+	inRoute.id = "routeStubIn";
+	inRoute.blocks = {"4-B0", "5-B0", "6-B0", "7-B0"};
+	SceneRoute outRoute;
+	outRoute.id = "routeStubOut";
+	outRoute.blocks = {"7-B0", "6-B0", "5-B0", "4-B0"};
+	scene.routes = {inRoute, outRoute};
+	scene.signals.clear();
+	scene.singleTrackRestrictions.clear();
+	if (withRestriction) {
+		SceneSingleTrackRestriction restriction;
+		restriction.startBlock = "6-B0";
+		restriction.endBlock = "7-B0";
+		restriction.protectedStartBlock = "5-B0";
+		restriction.protectedEndBlock = "7-B0";
+		scene.singleTrackRestrictions.push_back(restriction);
+	}
+	scene.services = {
+		stubService("Arr", "routeStubIn", 60.0, "B", 120.0, "C", 370.0),
+		stubService("Dep", "routeStubOut", 180.0, "C", 240.0, "B", 490.0),
+	};
+	return scene;
+}
+} // namespace
+
+void TestSimulationRun::stubTerminalLockup_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("restricted");
+	QTest::addColumn<bool>("locked");
+	QTest::addColumn<int>("startStep");
+	QTest::newRow("level 0") << 0 << false << true << 390;
+	QTest::newRow("level 1") << 1 << false << true << 283;
+	QTest::newRow("level 2") << 2 << false << true << 283;
+	QTest::newRow("level 5") << 5 << false << false << 0;
+	QTest::newRow("level 0 with restriction") << 0 << true << false << 0;
+}
+
+// Without a single-track restriction at levels 0, 1 and 2, an arriving train enters the section in front of an occupied stub and
+// stops at its end while the departing train inside the stub needs that section to leave. Exactly one lock-up is reported with
+// both train names, their sections, the start step and the stub hint, written to Lockups.txt and printed to the run output. At
+// level 5 the double red keeps the arriving train one block further back, and a single-track restriction keeps it out of the
+// stub's approach: neither reports a lock-up or writes Lockups.txt, and both trains complete.
+void TestSimulationRun::stubTerminalLockup() {
+	QFETCH(int, level);
+	QFETCH(bool, restricted);
+	QFETCH(bool, locked);
+	QFETCH(int, startStep);
+	const SceneModel scene = stubTerminalScene(m_line, level, restricted);
+	const Outcome outcome = runScene({&scene, {}, 1500, false, false});
+	QVERIFY(outcome.prepared);
+	QVERIFY(outcome.completed);
+	const SimulationRun& run = defaultRun();
+	if (!locked) {
+		QVERIFY(run.lockups.empty());
+		QCOMPARE(outcome.files.count("Lockups.txt"), std::size_t(0));
+		QVERIFY(outcome.stdoutText.find("Lock-up from") == std::string::npos);
+		QVERIFY(trainOf(run, "Arr-1").OutOfSimulation);
+		QVERIFY(trainOf(run, "Dep-1").OutOfSimulation);
+		return;
+	}
+
+	QCOMPARE(run.lockups.size(), std::size_t(1));
+	const TrainLockup& lockup = run.lockups.front();
+	QCOMPARE(lockup.waits.size(), std::size_t(2));
+	QVERIFY(lockup.stubHint);
+	QCOMPARE(lockup.waits[0].trainId, std::string("Arr-1"));
+	QCOMPARE(lockup.waits[0].sectionId, std::string("@7-B0@"));
+	QCOMPARE(lockup.waits[0].heldById, std::string("Dep-1"));
+	QCOMPARE(lockup.waits[1].trainId, std::string("Dep-1"));
+	QCOMPARE(lockup.waits[1].sectionId, std::string("@6-B0@"));
+	QCOMPARE(lockup.waits[1].heldById, std::string("Arr-1"));
+	QCOMPARE(lockup.startStep, startStep);
+
+	const auto fileIt = outcome.files.find("Lockups.txt");
+	QVERIFY2(fileIt != outcome.files.end(), "Lockups.txt is written in the output folder");
+	QVERIFY(fileIt->second.find("StartTime\tStartStep[s]\tTrains\tWaiting\tHint\n") == 0);
+	QVERIFY(fileIt->second.find("Arr-1, Dep-1") != std::string::npos);
+	QVERIFY(fileIt->second.find("Arr-1 waits for @7-B0@ held by Dep-1; Dep-1 waits for @6-B0@ held by Arr-1") != std::string::npos);
+	QVERIFY(fileIt->second.find(kLockupStubHint) != std::string::npos);
+
+	const std::string expectedNotice = formatLockupNotice(lockup, run.settings.startingSimulationTime);
+	QVERIFY2(outcome.stdoutText.find(expectedNotice) != std::string::npos, outcome.stdoutText.c_str());
+}
+
+void TestSimulationRun::clearRunRemovesPreviousLockupFile() {
+	QTemporaryDir output;
+	CoutSilencer silencer;
+	initial_variables.GUI = 0;
+	initial_variables.PAX_GUI = false;
+	initial_variables.durationOverride = false;
+	initial_variables.exportDetailedTrajectories = false;
+	initial_variables.InputMainFolder.clear();
+	for (const bool restricted : {false, true}) {
+		initial_variables.OutputMainFolder = output.path().toStdString();
+		const SceneModel scene = stubTerminalScene(m_line, 0, restricted);
+		QVERIFY(!hasErrors(simulation.prepareScene(scene, "baseline", {})));
+		QVERIFY(!std::filesystem::exists(std::filesystem::path(output.path().toStdString()) / "Lockups.txt"));
+		simulation.runSimulation();
+		QVERIFY(simulation.lastRunCompleted());
+		QCOMPARE(std::filesystem::exists(std::filesystem::path(output.path().toStdString()) / "Lockups.txt"), !restricted);
+	}
+}
+
+/// The first zero-speed sample starts the lock-up, which matures after exactly 300 s, not one step later.
+void TestSimulationRun::lockupThresholdStartsAtFirstStoppedStep() {
+	const SceneModel scene = stubTerminalScene(m_line, 0, false);
+	const Outcome before = runScene({&scene, {}, 690, false, false});
+	QVERIFY(before.completed);
+	QVERIFY(defaultRun().lockups.empty());
+	QCOMPARE(before.files.count("Lockups.txt"), std::size_t(0));
+	const Outcome atThreshold = runScene({&scene, {}, 691, false, false});
+	QVERIFY(atThreshold.completed);
+	QCOMPARE(defaultRun().lockups.size(), std::size_t(1));
+	QCOMPARE(defaultRun().lockups.front().startStep, 390);
+	const Train& arriving = trainOf(defaultRun(), "Arr-1");
+	QVERIFY(arriving.instant_train_speed[389] > 0);
+	QCOMPARE(arriving.instant_train_speed[390], 0.0);
+	QVERIFY(atThreshold.files.at("Lockups.txt").find("07:06:30\t390\t") != std::string::npos);
+}
+
+void TestSimulationRun::stubBehindSwitchLockup_data() {
+	QTest::addColumn<bool>("singleSwitch");
+	QTest::addColumn<QString>("arrivingWaitsFor");
+	QTest::addColumn<QString>("departingWaitsFor");
+	QTest::newRow("crossover") << false << "@0-T2@-2.175000/@0-T3@-2.210000" << "@1-T3@-2.220000/@0-T4@-2.250000";
+	QTest::newRow("diverging switch") << true << "@1-T4@" << "@0-T4@";
+}
+
+// A stub terminal at level 0 on T4 of fixtures/scenes/crossovers. The departing train starts in stub 1-T4 and waits at platform S2
+// at its end until 400 s. With the fixture's two crossovers, the arriving train runs from A over both into the stub and stops at
+// the end of the first crossover, as the second one counts as occupied while the stub after it is; the departing train, which runs
+// back to A, may not enter the second crossover while the arriving train holds the section after it. With a single diverging switch
+// from T0 to T4 instead, the arriving train stops at the end of the switch, which also occupies 0-T4, the block that the departing
+// train needs to run to W at the other end of T4. Either way one lock-up is reported from 400 s with the stub hint.
+void TestSimulationRun::stubBehindSwitchLockup() {
+	QFETCH(bool, singleSwitch);
+	QFETCH(QString, arrivingWaitsFor);
+	QFETCH(QString, departingWaitsFor);
+	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
+	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
+	SceneModel scene = std::move(loaded.scene);
+	setStubLevelAndBaseline(scene, 0, 6.0);
+	const auto addStation = [&scene](const std::string& id, const std::string& node, double km) {
+		SceneStation station;
+		station.id = station.name = id;
+		station.hasPosition = true;
+		station.positionKm = km;
+		station.platforms = {{id + ".platform.1", {node}}};
+		scene.stations.push_back(station);
+	};
+	addStation("S", "T4.node.5", 3.0);
+	addStation("S2", "T4.node.4", 2.5);
+	SceneRoute inRoute;
+	inRoute.id = "routeStubIn";
+	inRoute.blocks = {"0-T0", "1-T0", "2-T0", "3-T0", "4-T0", "5-T0", "6-T0", "7-T0"};
+	SceneRoute outRoute;
+	outRoute.id = "routeStubOut";
+	std::string departingTo = "A";
+	if (singleSwitch) {
+		SceneConnection connection;
+		connection.id = "connection.1";
+		connection.fromNodeId = "T0.node.10";
+		connection.toNodeId = "T4.node.2";
+		scene.connections = {connection};
+		inRoute.blocks.insert(inRoute.blocks.end(), {"@8-T0@-2.100000/@0-T4@-2.250000", "1-T4"});
+		outRoute.blocks = {"1-T4", "0-T4"};
+		addStation("W", "T4.node.1", 2.0);
+		departingTo = "W";
+	} else {
+		inRoute.blocks.insert(inRoute.blocks.end(), {"@8-T0@-2.100000/@0-T1@-2.135000", "@1-T1@-2.145000/@0-T2@-2.159000", "@0-T2@-2.175000/@0-T3@-2.210000", "@1-T3@-2.220000/@0-T4@-2.250000", "1-T4"});
+		outRoute.blocks.assign(inRoute.blocks.rbegin(), inRoute.blocks.rend());
+	}
+	scene.routes = {inRoute, outRoute};
+	SceneService departing = stubService("Dep", "routeStubOut", 60.0, "S", 60.0, departingTo, 800.0);
+	SceneStop stubEnd;
+	stubEnd.stationId = "S2";
+	stubEnd.platformId = "S2.platform.1";
+	stubEnd.dwellSeconds = 0.0;
+	stubEnd.hasPlannedArrival = true;
+	stubEnd.plannedArrivalSeconds = 100.0;
+	stubEnd.hasPlannedDeparture = true;
+	stubEnd.plannedDepartureSeconds = 400.0;
+	departing.stops.insert(departing.stops.begin() + 1, stubEnd);
+	scene.services = {stubService("Arr", "routeStubIn", 60.0, "A", 60.0, "S", 600.0), departing};
+
+	const Outcome outcome = runScene({&scene, {}, 1500, false, false});
+	QVERIFY(outcome.prepared);
+	QVERIFY(outcome.completed);
+	const SimulationRun& run = defaultRun();
+	QCOMPARE(run.lockups.size(), std::size_t(1));
+	const TrainLockup& lockup = run.lockups.front();
+	QCOMPARE(lockup.startStep, 400);
+	QCOMPARE(lockup.waits.size(), std::size_t(2));
+	QVERIFY(lockup.stubHint);
+	QCOMPARE(lockup.waits[0].trainId, std::string("Arr-1"));
+	QCOMPARE(lockup.waits[0].sectionId, arrivingWaitsFor.toStdString());
+	QCOMPARE(lockup.waits[0].heldById, std::string("Dep-1"));
+	QCOMPARE(lockup.waits[1].trainId, std::string("Dep-1"));
+	QCOMPARE(lockup.waits[1].sectionId, departingWaitsFor.toStdString());
+	QCOMPARE(lockup.waits[1].heldById, std::string("Arr-1"));
+}
+
+/// Three trains around a connected section form one jam: A waits for @shared@, which B and C hold through their connected sections,
+/// and B and C wait for @0-B0@, which A holds. The jam is reported once with every train. Taking B out of the jam for a while, as a
+/// breakdown does, reports nothing new; once B has moved, the jam that forms again is a new lock-up.
+void TestSimulationRun::jamReportedOnceUntilATrainMoves() {
+	constexpr int kSteps = 1200;
+	SimulationRun run;
+	run.numTrains = 3;
+	run.trains.resize(3);
+	run.infra.routes.resize(3);
+	for (int i = 0; i < 3; ++i) {
+		Route& route = run.infra.routes[static_cast<std::size_t>(i)];
+		route.N_Block_Sections = 2;
+		route.x_of_end_node = 2;
+		route.sequence_of_block_sections.resize(2);
+		for (int section = 0; section < 2; ++section) {
+			Section& block = route.sequence_of_block_sections[static_cast<std::size_t>(section)];
+			block.ID = section == 0 ? "@" + std::to_string(i) + "-B0@" : (i == 0 ? "@shared@" : "@0-B0@");
+			block.start_node.X = section;
+			block.end_node.X = section + 1;
+			block.SignallingLevel = 0;
+			block.state = SignalState::Red;
+			block.code = 0;
+			if (i > 0 && section == 0) {
+				block.N_ConnectedBS = 1;
+				block.IDConnectedBS[0] = "@shared@";
+			}
+		}
+		Train& train = run.trains[static_cast<std::size_t>(i)];
+		train.trainDescription = std::string(1, static_cast<char>('A' + i));
+		train.indexOfRoute = i;
+		train.CanEnter = true;
+		train.departure_time = 0;
+		train.instant_train_speed.assign(kSteps, 0);
+		train.instant_spatial_position.assign(kSteps, 999.999);
+		train.instant_block_section_occupied.assign(kSteps, 0);
+	}
+	run.infra.numberRouteSections();
+	std::vector<char> held(3, 0);
+	const auto step = [&run, &held](int time) {
+		run.lockupTracker.beginStep(time);
+		for (std::size_t i = 0; i < run.trains.size(); ++i) {
+			if (held[i] == 0 && run.trains[i].instant_train_speed[static_cast<std::size_t>(time)] == 0.0)
+				noteStandingTrainForLockups(run, run.trains[i], time);
+		}
+		detectLockups(run, time);
+	};
+	for (int time = 100; time < 400; ++time)
+		step(time);
+	QVERIFY(run.lockups.empty());
+	step(400);
+	QCOMPARE(run.lockups.size(), std::size_t(1));
+	const TrainLockup& jam = run.lockups.front();
+	QCOMPARE(jam.startStep, 100);
+	QCOMPARE(jam.waits.size(), std::size_t(3));
+	QCOMPARE(jam.waits[0].trainId, std::string("A"));
+	QCOMPARE(jam.waits[0].sectionId, std::string("@shared@"));
+	QCOMPARE(jam.waits[0].heldById, std::string("B"));
+	QCOMPARE(jam.waits[1].trainId, std::string("B"));
+	QCOMPARE(jam.waits[1].sectionId, std::string("@0-B0@"));
+	QCOMPARE(jam.waits[1].heldById, std::string("A"));
+	QCOMPARE(jam.waits[2].trainId, std::string("C"));
+	QCOMPARE(jam.waits[2].heldById, std::string("A"));
+
+	held[1] = 1;
+	for (int time = 401; time < 450; ++time)
+		step(time);
+	held[1] = 0;
+	for (int time = 450; time <= 800; ++time)
+		step(time);
+	QCOMPARE(run.lockups.size(), std::size_t(1));
+
+	run.trains[1].instant_train_speed[801] = 1.0;
+	for (int time = 801; time < 1101; ++time)
+		step(time);
+	QCOMPARE(run.lockups.size(), std::size_t(1));
+	step(1101);
+	QCOMPARE(run.lockups.size(), std::size_t(2));
+	QCOMPARE(run.lockups.back().startStep, 801);
+	QCOMPARE(run.lockups.back().waits.size(), std::size_t(3));
+}
+
+// When two trains wait for each other for less than kLockupThresholdSeconds (a dispatching measure clears one before 300 s
+// elapse), no lock-up is reported and the remaining train completes. When the same measure arrives after 300 s, the lock-up is
+// reported once.
+void TestSimulationRun::briefMutualWaitReportsNoLockup() {
+	auto makeBreakableScene = [this](double cancelTimeSeconds) {
+		SceneModel scene = stubTerminalScene(m_line, 0, false);
+		SceneStation mid;
+		mid.id = "Mid";
+		mid.name = "Mid";
+		mid.hasPosition = true;
+		mid.positionKm = 14.0;
+		mid.platforms = {{"Mid.platform.1", {"B0.node.8"}}};
+		scene.stations.push_back(mid);
+
+		SceneStop midStop;
+		midStop.stationId = "Mid";
+		midStop.platformId = "Mid.platform.1";
+		midStop.dwellSeconds = 0.0;
+		midStop.hasPlannedDeparture = true;
+		midStop.plannedDepartureSeconds = 250.0;
+		scene.services[1].stops.insert(scene.services[1].stops.begin() + 1, midStop);
+
+		SceneMeasure cancel;
+		cancel.id = "clear-dep";
+		cancel.type = MeasureType::CancelService;
+		cancel.serviceId = "Dep";
+		cancel.hasOccurrence = true;
+		cancel.occurrence = 1;
+		cancel.fromStationId = "Mid";
+		cancel.timeSeconds = cancelTimeSeconds;
+		scene.scenarios.front().measures = {cancel};
+		return scene;
+	};
+
+	const SceneModel brief = makeBreakableScene(500.0);
+	const Outcome briefOut = runScene({&brief, {}, 1500, false, false});
+	QVERIFY(briefOut.prepared);
+	QVERIFY(briefOut.completed);
+	QVERIFY(defaultRun().lockups.empty());
+	QCOMPARE(briefOut.files.count("Lockups.txt"), std::size_t(0));
+	QVERIFY(trainOf(defaultRun(), "Arr-1").OutOfSimulation);
+
+	const SceneModel prolonged = makeBreakableScene(750.0);
+	const Outcome prolongedOut = runScene({&prolonged, {}, 1500, false, false});
+	QVERIFY(prolongedOut.prepared);
+	QVERIFY(prolongedOut.completed);
+	QCOMPARE(defaultRun().lockups.size(), std::size_t(1));
+	QCOMPARE(prolongedOut.files.count("Lockups.txt"), std::size_t(1));
+	QVERIFY(trainOf(defaultRun(), "Arr-1").OutOfSimulation);
+}
+
+// On an unguarded stub terminal at moving-block levels 3 and 4, a standing departing train whose planned departure has passed
+// and an arriving train stopped at its movement authority lock up and are reported once with the stub hint.
+void TestSimulationRun::movingBlockStubLockupReported() {
+	for (const int level : {3, 4}) {
+		SceneModel scene = stubTerminalScene(m_line, level, false);
+		SceneStation mid;
+		mid.id = "Mid";
+		mid.name = "Mid";
+		mid.hasPosition = true;
+		mid.positionKm = 14.0;
+		mid.platforms = {{"Mid.platform.1", {"B0.node.8"}}};
+		scene.stations.push_back(mid);
+
+		SceneService& dep = scene.services[1];
+		dep.entryTimeSeconds = 60.0;
+		dep.stops[0].plannedDepartureSeconds = 60.0;
+		SceneStop midStop;
+		midStop.stationId = "Mid";
+		midStop.platformId = "Mid.platform.1";
+		midStop.dwellSeconds = 0.0;
+		midStop.hasPlannedDeparture = true;
+		midStop.plannedDepartureSeconds = 400.0;
+		dep.stops.insert(dep.stops.begin() + 1, midStop);
+		dep.stops.back().plannedArrivalSeconds = 700.0;
+
+		const Outcome locked = runScene({&scene, {}, 1500, false, false});
+		QVERIFY(locked.prepared);
+		QVERIFY(locked.completed);
+
+		const SimulationRun& run = defaultRun();
+		QCOMPARE(run.lockups.size(), std::size_t(1));
+		const TrainLockup& lockup = run.lockups.front();
+		QCOMPARE(lockup.waits.size(), std::size_t(2));
+		QVERIFY(lockup.stubHint);
+		QVERIFY(lockup.startStep > 400);
+		QCOMPARE(lockup.waits[0].trainId, std::string("Arr-1"));
+		QCOMPARE(lockup.waits[0].heldById, std::string("Dep-1"));
+		QCOMPARE(lockup.waits[1].trainId, std::string("Dep-1"));
+		QCOMPARE(lockup.waits[1].heldById, std::string("Arr-1"));
+	}
+}
+
+// Two trains that meet head to head on the open line lock up at level 0, and at level 5, where the double red stops each of them
+// one block before the other. No section of a stub is involved, so the notice has no stub hint. A breakdown that holds a train of
+// a reported lock-up for a while, after which it still cannot move, gives no second notice.
+void TestSimulationRun::midLineLockupOmitsStubHintAndBreakdownReportsOnce() {
+	for (const int level : {0, 5}) {
+		SceneModel midLine = movingBlockLine(m_line);
+		midLine.signallingAreas[0].level = level;
+		const Outcome midOut = runScene({&midLine, {{"F1", 1}, {"R1", 1}}, 1500, false, false});
+		QVERIFY(midOut.prepared);
+		QVERIFY(midOut.completed);
+		QCOMPARE(defaultRun().lockups.size(), std::size_t(1));
+		QVERIFY(!defaultRun().lockups.front().stubHint);
+		const auto midFile = midOut.files.find("Lockups.txt");
+		QVERIFY(midFile != midOut.files.end());
+		QVERIFY(midFile->second.find(kLockupStubHint) == std::string::npos);
+	}
+
+	SceneModel heldScene = stubTerminalScene(m_line, 0, false);
+	SceneIncident breakdown;
+	breakdown.id = "hold-dep";
+	breakdown.type = IncidentType::TrainBreakdown;
+	breakdown.target = "Dep";
+	breakdown.hasOccurrence = true;
+	breakdown.occurrence = 1;
+	breakdown.startSeconds = 720.0;
+	breakdown.endSeconds = 760.0;
+	breakdown.hasEndSeconds = true;
+	heldScene.scenarios.front().incidents = {breakdown};
+	const Outcome heldOut = runScene({&heldScene, {}, 1500, false, false});
+	QVERIFY(heldOut.prepared);
+	QVERIFY(heldOut.completed);
+	QCOMPARE(defaultRun().lockups.size(), std::size_t(1));
+	QCOMPARE(defaultRun().lockups.front().startStep, 390);
 }
 
 #include "test_simulationrun.moc"

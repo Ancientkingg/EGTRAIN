@@ -90,16 +90,43 @@ public:
 	static QDockWidget* trainUnitDock(MainWindow& w) { return w.m_editorDocks.trainUnitDock(); }
 	/// The links of the train units to their source files.
 	static TrainUnitSourceLinker* trainUnitSourceLinker(MainWindow& w) { return w.m_editorDocks.trainUnitSourceLinker(); }
+	/// Takes a linked file the way a change that the watcher reports is taken. A change that the watcher reports while the
+	/// question about the file is open then waits for the answer instead of asking again.
+	static void takeLinkedFile(MainWindow& w, const QString& path);
 	/// The Compositions panel.
 	static CompositionPanel* compositionPanel(MainWindow& w) { return w.m_editorDocks.compositionPanel(); }
 	/// The Compositions dock.
 	static QDockWidget* compositionDock(MainWindow& w) { return w.m_editorDocks.compositionDock(); }
+	/// The system of the whole network, at the top of the tab Signalling System of the Signalling dock.
+	static NetworkSignallingPanel* networkSignallingPanel(MainWindow& w) { return w.m_editorDocks.networkSignallingPanel(); }
+	/// The signalling areas on the tab Signalling System.
+	static InfrastructurePanel* signallingAreasPanel(MainWindow& w) { return w.m_editorDocks.signallingAreasPanel(); }
+	/// The settings of levels 3 and 4 on the tab Signalling System.
+	static VirtualCouplingPanel* virtualCouplingPanel(MainWindow& w) { return w.m_editorDocks.virtualCouplingPanel(); }
+	/// The tab Routes of the Signalling dock.
+	static InfrastructurePanel* routesPanel(MainWindow& w) { return w.m_editorDocks.routesPanel(); }
+	/// The Signalling dock.
+	static QDockWidget* signallingDock(MainWindow& w) { return w.m_editorDocks.signallingDock(); }
 	/// The Services panel.
 	static ServicePanel* servicePanel(MainWindow& w) { return w.m_editorDocks.servicePanel(); }
 	/// The stops of the selected service, inside the Services panel.
 	static TimetableStopsPanel* timetableStopsPanel(MainWindow& w) { return w.m_editorDocks.timetableStopsPanel(); }
 	/// The Services dock.
 	static QDockWidget* serviceDock(MainWindow& w) { return w.m_editorDocks.serviceDock(); }
+	/// The general rolling stock connection settings at the top of the Rolling stock connections tab.
+	static ServiceConnectionSettingsPanel* serviceConnectionSettingsPanel(MainWindow& w) {
+		return w.m_editorDocks.serviceConnectionSettingsPanel();
+	}
+	/// The Transfer connections tab of the Services dock.
+	static TransferConnectionPanel* transferConnectionPanel(MainWindow& w) { return w.m_editorDocks.transferConnectionPanel(); }
+	/// The Timetable Generation panel.
+	static TimetableGenerationPanel* timetableGenerationPanel(MainWindow& w) { return w.m_editorDocks.timetableGenerationPanel(); }
+	/// The Timetable Generation dock.
+	static QDockWidget* timetableGenerationDock(MainWindow& w) { return w.m_editorDocks.timetableGenerationDock(); }
+	/// The Traffic Management panel.
+	static TrafficManagementPanel* trafficManagementPanel(MainWindow& w) { return w.m_editorDocks.trafficManagementPanel(); }
+	/// The Traffic Management dock.
+	static QDockWidget* trafficManagementDock(MainWindow& w) { return w.m_editorDocks.trafficManagementDock(); }
 	/// The Scenario tab of the Scenarios dock.
 	static ScenarioPanel* scenarioPanel(MainWindow& w) { return w.m_editorDocks.scenarioPanel(); }
 	/// The Incidents tab of the Scenarios dock.
@@ -110,10 +137,18 @@ public:
 	static EntranceDelayPanel* entranceDelayPanel(MainWindow& w) { return w.m_editorDocks.entranceDelayPanel(); }
 	/// The Measures tab of the Scenarios dock.
 	static MeasurePanel* measurePanel(MainWindow& w) { return w.m_editorDocks.measurePanel(); }
+	/// The Timetable switches tab of the Scenarios dock.
+	static TimetableSwitchPanel* timetableSwitchPanel(MainWindow& w) { return w.m_editorDocks.timetableSwitchPanel(); }
 	/// The Scenarios dock.
 	static QDockWidget* incidentDock(MainWindow& w) { return w.m_editorDocks.incidentDock(); }
 	/// The Passengers panel.
 	static PassengerPanel* passengerPanel(MainWindow& w) { return w.m_editorDocks.passengerPanel(); }
+	/// The General tab of the Passengers dock.
+	static PassengerSettingsPanel* passengerSettingsPanel(MainWindow& w) { return w.m_editorDocks.passengerSettingsPanel(); }
+	/// The Dwell Time Model tab of the Passengers dock.
+	static DwellModelPanel* dwellModelPanel(MainWindow& w) { return w.m_editorDocks.dwellModelPanel(); }
+	/// The Route Choice Model tab of the Passengers dock.
+	static RouteChoicePanel* routeChoicePanel(MainWindow& w) { return w.m_editorDocks.routeChoicePanel(); }
 	/// The Passengers dock.
 	static QDockWidget* passengerDock(MainWindow& w) { return w.m_editorDocks.passengerDock(); }
 

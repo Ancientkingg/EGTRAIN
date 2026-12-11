@@ -48,6 +48,8 @@
 #include <QtCharts/QBarSeries>
 #include <QtCharts/QBarSet>
 #include <QtCharts/QChartView>
+#include <QtCharts/QLegend>
+#include <QtCharts/QLegendMarker>
 #include <QtCharts/QValueAxis>
 
 #include <cmath>
@@ -385,6 +387,25 @@ ExportDialog answerExport(QPushButton* button, const QString& path) {
 	return shown;
 }
 
+// A run with a switch from 200 to 400 s to the timetable closure, which suspends TS and runs TV instead, against the baseline, which
+// runs TA, TS and TB on time. Each train arrives at B only: TA at 130 (planned 100), TV at 330 (planned 320, not in the baseline),
+// TB at 610 (planned 600). The switch cuts no train short, so transition in ends at 200, and recovery ends at TB, the first regular
+// arrival from 400 on.
+// The switch run, with or without its baseline; `baselineDuration` other than 1500 s makes the baseline incompatible.
+DelayAnalysisWindow switchWindow(bool withBaseline, double baselineDuration = 1500.0) {
+	DelayRunSnapshot baseline = snapshot("baseline",
+		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 100.0, kNone}), makeRow("TS", 1, "B", 1, 1, {300.0, kNone, 300.0, kNone}),
+			makeRow("TB", 1, "B", 1, 1, {600.0, kNone, 600.0, kNone})},
+		{trainResult("TA", 1), trainResult("TS", 1), trainResult("TB", 1)});
+	baseline.durationSeconds = baselineDuration;
+	DelayRunSnapshot scenario = snapshot("switch",
+		{makeRow("TA", 1, "B", 1, 1, {100.0, kNone, 130.0, kNone}), makeRow("TS", 1, "B", 1, 1, {300.0, kNone, kNone, kNone}),
+			makeRow("TV", 1, "B", 1, 1, {320.0, kNone, 330.0, kNone}), makeRow("TB", 1, "B", 1, 1, {600.0, kNone, 610.0, kNone})},
+		{trainResult("TA", 1), trainResult("TS", 1), trainResult("TV", 1), trainResult("TB", 1)});
+	scenario.timetableSwitches = {{"switch", "closure", 200.0, 400.0, {"TV"}, {"TS-1"}, {}}};
+	return DelayAnalysisWindow(scenario, withBaseline ? std::optional<DelayRunSnapshot>(baseline) : std::nullopt);
+}
+
 } // namespace
 
 class TestDelayAnalysisWindow : public QObject {
@@ -417,6 +438,8 @@ private slots:
 	void opensOnCallsTab();
 	void describesReasonsStatusesAndTotals();
 	void exportsEveryTab();
+	/// Only a run with a timetable switch has the Transition tab: its phases, the figures over time and their export.
+	void showsTransitionOfSwitchRun();
 	void keepsWindowInFrontAfterExport();
 	void asksForCsvFileOnExport();
 };
@@ -1332,6 +1355,114 @@ void TestDelayAnalysisWindow::describesReasonsStatusesAndTotals() {
 	QVERIFY(!nobody.positiveSeconds.available);
 	QVERIFY(!nobody.netSeconds.available);
 	QVERIFY(!nobody.complete);
+}
+
+void TestDelayAnalysisWindow::showsTransitionOfSwitchRun() {
+	{
+		DelayAnalysisWindow plain = levelZeroWindow();
+		QCOMPARE(tabs(plain)->count(), 4);
+		QVERIFY(!allText(plain).contains("Transition"));
+		QVERIFY(!table(plain, "delayTransitionPhases"));
+	}
+	QTemporaryDir directory;
+	QVERIFY2(directory.isValid(), "temporary directory");
+	DelayAnalysisWindow window = switchWindow(true);
+	window.show();
+	QApplication::processEvents();
+	QCOMPARE(tabs(window)->count(), 5);
+	QCOMPARE(tabs(window)->tabText(4), "Transition");
+	QCOMPARE(labelText(window, "delayTransitionNote"),
+		"Switch switch to closure from 200 s to 400 s. Transition in ends at 200 s. Recovery ends at 600 s.");
+
+	// One row for each phase. One switch, no formed train and no passengers: those columns are hidden.
+	const QTableWidget* phases = table(window, "delayTransitionPhases");
+	QCOMPARE(rows(phases), 5);
+	QCOMPARE(headerTexts(phases),
+		QStringList({"Phase", "From (s)", "To (s)", "Duration (s)", "Trains", "Run", "Suspended", "Cut short", "Arrivals", "Mean delay (s)",
+			"Maximum delay (s)", "At most 0 s late", "At most 60 s late", "At most 180 s late", "At most 300 s late", "Additional delay (s)"}));
+	QCOMPARE(rowTexts(phases, 0),
+		QStringList({"Before", "0", "200", "200", "1", "1", "0", "0", "1", "+30", "+30", "0.0%", "100.0%", "100.0%", "100.0%", "+30"}));
+	QCOMPARE(rowTexts(phases, 1), QStringList({"Transition in", "200", "200", "0", "0", "0", "0", "0", "0", "-", "-", "-", "-", "-", "-", "-"}));
+	// TS was suspended, TV was not run in the baseline, so the disruption has no additional delay.
+	QCOMPARE(rowTexts(phases, 2),
+		QStringList({"Disruption", "200", "400", "200", "2", "1", "1", "0", "1", "+10", "+10", "0.0%", "100.0%", "100.0%", "100.0%", "-"}));
+	QCOMPARE(rowTexts(phases, 3).mid(0, 5), QStringList({"Recovery", "400", "600", "200", "0"}));
+	QCOMPARE(rowTexts(phases, 4).mid(0, 5), QStringList({"After", "600", "1500", "900", "1"}));
+
+	// The tab covers the whole run, so the filters do not apply to it.
+	showTab(window, 4);
+	QVERIFY(!filterButton(window, "delayAnalysisOccurrences")->isEnabled());
+	QVERIFY(!filterButton(window, "delayAnalysisStations")->isEnabled());
+	QVERIFY(!window.findChild<QComboBox*>("delayAnalysisEvents")->isEnabled());
+	QCOMPARE(window.suggestedFileName(), "transition_phases.csv");
+	const QString phasesPath = QDir(directory.path()).filePath("transition_phases.csv");
+	QVERIFY2(window.exportCsvTo(phasesPath), "the phases are written");
+	const QStringList phaseLines = lines(phasesPath);
+	QCOMPARE(phaseLines.size(), 6);
+	QCOMPARE(phaseLines[0],
+		"Switch,Timetable,Phase,From[s],To[s],Duration[s],Recovered,Trains,Trains run,Suspended,Cut short,Formed,Arrivals,Mean delay[s],"
+		"Maximum delay[s],At most 0 s late[%],At most 60 s late[%],At most 180 s late[%],At most 300 s late[%],Mean additional delay[s],"
+		"Journeys,Completed journeys,No route journeys,Replanned journeys,Mean journey delay[s],Passenger hours lost");
+	QCOMPARE(phaseLines[1], "switch,closure,Before,0,200,200,yes,1,1,0,0,0,1,30,30,0,100,100,100,30,0,0,0,0,,0");
+	QCOMPARE(phaseLines[2], "switch,closure,Transition in,200,200,0,yes,0,0,0,0,0,0,,,,,,,,0,0,0,0,,0");
+	QVERIFY(sidecar(phasesPath).contains("baseline_run"));
+
+	// Over time: the bins of 15 minutes, the last one up to the end of the run at 1500 s.
+	auto* views = window.findChild<QTabWidget*>("delayTransitionViews");
+	QVERIFY(views);
+	views->setCurrentIndex(1);
+	QApplication::processEvents();
+	QCOMPARE(window.suggestedFileName(), "delay_over_time.csv");
+	const QString overTimePath = QDir(directory.path()).filePath("delay_over_time.csv");
+	QVERIFY2(window.exportCsvTo(overTimePath), "the bins are written");
+	const QStringList binLines = lines(overTimePath);
+	QCOMPARE(binLines.size(), 3);
+	QVERIFY(binLines[0].startsWith("From[s],To[s],Trains,Trains run,"));
+	QVERIFY(binLines[0].endsWith(",Passenger hours lost,At most 180 s late in the last hour[%]"));
+	QVERIFY(binLines[1].startsWith("0,900,4,3,1,0,0,3,"));
+	QCOMPARE(binLines[2], QStringList({"900", "1500", "0", "0", "0", "0", "0", "0", "", "", "", "", "", "", "", "0", "0", "0", "0", "", "0", "100"}).join(','));
+	QVERIFY(sidecar(overTimePath).contains("baseline_run"));
+	const auto* view = window.findChild<QChartView*>("delayOverTime");
+	QVERIFY(view && view->chart());
+	QStringList names;
+	for (const QAbstractSeries* series : view->chart()->series())
+		names << series->name();
+	QCOMPARE(names,
+		QStringList({"Arrival delay", "Additional delay", "Within 3 min, last hour", "S", "T in", "E", "R"}));
+	// The legend names the three lines; the note above the chart names the dashed ones.
+	int shownMarkers = 0;
+	for (const QLegendMarker* marker : view->chart()->legend()->markers())
+		shownMarkers += marker->isVisible() ? 1 : 0;
+	QCOMPARE(shownMarkers, 3);
+	QVERIFY(labelText(window, "delayOverTimeNote").contains("R, recovery ends"));
+
+	// Against baseline lists TS as suspended, apart from the totals. The filters apply again.
+	showTab(window, 3);
+	QVERIFY(filterButton(window, "delayAnalysisOccurrences")->isEnabled());
+	QVERIFY(labelText(window, "delayBaselineTotals").contains("1 not run in baseline, 1 suspended"));
+	QCOMPARE(delayChangeText(DelayChange::Suspended), "Suspended");
+	const QString baselinePath = QDir(directory.path()).filePath("delay_comparison.csv");
+	QVERIFY(window.exportCsvTo(baselinePath));
+	const QStringList baselineLines = lines(baselinePath);
+	QVERIFY(baselineLines.value(0).endsWith(",Not run in baseline,Suspended"));
+	QVERIFY(baselineLines.last().endsWith(",1,1"));
+	QVERIFY(baselineLines.join('\n').contains(",Suspended,"));
+
+	// Without a baseline the end of recovery is not known.
+	DelayAnalysisWindow alone = switchWindow(false);
+	QCOMPARE(tabs(alone)->count(), 5);
+	QVERIFY(labelText(alone, "delayTransitionNote").endsWith("The end of recovery needs a delay baseline that this run can be compared with."));
+	QCOMPARE(rowTexts(table(alone, "delayTransitionPhases"), 4).mid(0, 4), QStringList({"After", "-", "-", "-"}));
+
+	// Nor with a baseline that the run cannot be compared with, whose provenance the export then leaves out.
+	DelayAnalysisWindow incompatible = switchWindow(true, 1800.0);
+	incompatible.show();
+	QApplication::processEvents();
+	QVERIFY(labelText(incompatible, "delayTransitionNote").endsWith("The end of recovery needs a delay baseline that this run can be compared with."));
+	showTab(incompatible, 4);
+	const QString incompatiblePath = QDir(directory.path()).filePath("incompatible_phases.csv");
+	QVERIFY2(incompatible.exportCsvTo(incompatiblePath), "the phases are written");
+	QVERIFY(!sidecar(incompatiblePath).contains("baseline_run"));
 }
 
 void TestDelayAnalysisWindow::exportsEveryTab() {

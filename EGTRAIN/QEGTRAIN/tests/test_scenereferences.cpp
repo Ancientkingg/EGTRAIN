@@ -10,6 +10,7 @@
 #undef signals
 #endif
 
+#include <algorithm>
 #include <optional>
 #include <string>
 #include <utility>
@@ -214,6 +215,8 @@ private slots:
 	void renamesComposition();
 	void renamesService();
 	void renamesScenario();
+	/// A variant rename reaches the services in it; a service rename reaches the variants that replace it; both block a delete.
+	void renamesAndListsTimetableVariants();
 	void incidentHasNoConsumers();
 	void listsDeleteConsumers();
 	void listsBlockConsumers();
@@ -414,6 +417,12 @@ void TestSceneReferences::renamesStation() {
 	QCOMPARE(journey.destinationStationId, "station-2");
 	QCOMPARE(journey.legs[0].originStationId, "station-x");
 	QCOMPARE(journey.legs[0].destinationStationId, "station-2");
+	SceneModel transfer = referenceScene();
+	transfer.transferConnections = {{"wait", "service-1", "service-2", "station-1"}, {"other", "service-1", "service-2", "station-2"}};
+	sceneRewriteStationReferences(transfer, "station-1", "station-x");
+	// A station rename reaches the station of transfer connections there.
+	QCOMPARE(transfer.transferConnections[0].stationId, "station-x");
+	QCOMPARE(transfer.transferConnections[1].stationId, "station-2");
 }
 
 void TestSceneReferences::renamesAndMovesPlatform() {
@@ -490,6 +499,66 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
 	// A service rename reaches the minimum dwell exceptions of a station and keeps the others.
 	QVERIFY(dwell.stations[1].minimumDwellExceptServices == std::vector<std::string>({"service-2", "service-x"}));
+	SceneModel transfer = referenceScene();
+	transfer.transferConnections = {{"wait", "service-1", "service-2", "station-1"}, {"back", "service-2", "service-1", "station-2"}};
+	sceneRewriteServiceReferences(transfer, "service-1", "service-x");
+	// A service rename reaches the feeder and the connecting service of transfer connections.
+	QCOMPARE(transfer.transferConnections[0].fromServiceId, "service-x");
+	QCOMPARE(transfer.transferConnections[0].toServiceId, "service-2");
+	QCOMPARE(transfer.transferConnections[1].fromServiceId, "service-2");
+	QCOMPARE(transfer.transferConnections[1].toServiceId, "service-x");
+}
+
+// A service names its timetable variant and a variant names the services that it replaces. A rename rewrites both, and while
+// one of them refers to the other, the other cannot be deleted.
+void TestSceneReferences::renamesAndListsTimetableVariants() {
+	SceneModel scene = referenceScene();
+	scene.timetables.push_back({"closure", "Closure", {"service-1"}});
+	scene.timetables.push_back({"spare", "Spare", {}});
+	scene.services[1].timetable = "closure";
+	// A variant is used by its services, and one that no service names has no consumers.
+	QCOMPARE(consumers(scene, "timetable", "closure"), Names({"service 'service-2'"}));
+	QVERIFY2(consumers(scene, "timetable", "spare").empty(), "a variant without services has no consumers");
+	// A service is used by the variants that replace it.
+	QVERIFY(consumers(scene, "service", "service-1").back() == "timetable variant 'closure'");
+
+	sceneRewriteTimetableReferences(scene, "closure", "closure-x");
+	// A variant rename reaches the services in it and leaves the regular services alone.
+	QCOMPARE(scene.services[1].timetable, std::string("closure-x"));
+	QVERIFY(scene.services[0].timetable.empty());
+	// A reference rewrite leaves the variant itself to the caller.
+	QCOMPARE(scene.timetables[0].id, std::string("closure"));
+
+	sceneRewriteServiceReferences(scene, "service-1", "service-x");
+	// A service rename reaches the services that a variant replaces.
+	QCOMPARE(scene.timetables[0].replaces, std::vector<std::string>({"service-x"}));
+	QVERIFY(scene.timetables[1].replaces.empty());
+	// A free variant id is kept, and a taken one gets a suffix.
+	QCOMPARE(sceneUniqueTimetableVariantId(scene, "new_variant"), std::string("new_variant"));
+	QCOMPARE(sceneUniqueTimetableVariantId(scene, "spare"), std::string("spare_2"));
+
+	// A timetable switch uses its variant too, and a rename of the variant reaches it.
+	scene.scenarios[1].timetableSwitches.push_back({"switch", "spare", 600.0, 1200.0});
+	QCOMPARE(consumers(scene, "timetable", "spare"), Names({"timetable switch 'switch' in scenario 'scenario-2'"}));
+	sceneRewriteTimetableReferences(scene, "spare", "spare-x");
+	QCOMPARE(scene.scenarios[1].timetableSwitches[0].timetable, std::string("spare-x"));
+	// A switch id is free across all scenarios.
+	QCOMPARE(sceneUniqueTimetableSwitchId(scene, "switch"), std::string("switch_2"));
+
+	// The transition rules of a switch use their services and their station; a rename reaches them, and next stays next.
+	SceneTimetableSwitch& timetableSwitch = scene.scenarios[1].timetableSwitches[0];
+	timetableSwitch.transitions = {{"service-x", 1, "station-2", "service-2", 1}, {"service-x", 2, "next", "", 1}};
+	const std::string used = "timetable switch 'switch' in scenario 'scenario-2'";
+	for (const Names& uses : {consumers(scene, "service", "service-2"), consumers(scene, "stations", "station-2")})
+		QVERIFY(std::find(uses.begin(), uses.end(), used) != uses.end());
+	sceneRewriteServiceReferences(scene, "service-x", "service-y");
+	sceneRewriteServiceReferences(scene, "service-2", "service-z");
+	sceneRewriteStationReferences(scene, "station-2", "station-y");
+	QCOMPARE(timetableSwitch.transitions[0].serviceId, std::string("service-y"));
+	QCOMPARE(timetableSwitch.transitions[0].continueAsServiceId, std::string("service-z"));
+	QCOMPARE(timetableSwitch.transitions[0].endAtStation, std::string("station-y"));
+	sceneRewriteStationReferences(scene, "next", "station-1");
+	QCOMPARE(timetableSwitch.transitions[1].endAtStation, std::string("next"));
 }
 
 void TestSceneReferences::renamesScenario() {
@@ -550,6 +619,12 @@ void TestSceneReferences::listsDeleteConsumers() {
 	dwell.stations[1].minimumDwellExceptServices = {"service-2"};
 	// A service is used by the minimum dwell exceptions of a station, so it cannot be deleted while a station lists it.
 	QCOMPARE(consumers(dwell, "service", "service-2"), Names({"the minimum dwell exceptions of station 'station-2'"}));
+	SceneModel transfer = referenceScene();
+	transfer.transferConnections = {{"wait", "service-1", "service-2", "station-2"}};
+	// A transfer connection uses its services and its station.
+	QCOMPARE(consumers(transfer, "service", "service-2"), Names({"transfer connection 'wait'"}));
+	const Names stationUses = consumers(transfer, "stations", "station-2");
+	QVERIFY(std::find(stationUses.begin(), stationUses.end(), "transfer connection 'wait'") != stationUses.end());
 	QVERIFY2(consumers(scene, "arcs", "arc-a1").empty(), "an arc has no consumers");
 	QVERIFY2(consumers(scene, "tracks", "track-unknown").empty(), "an unknown id has no consumers");
 }

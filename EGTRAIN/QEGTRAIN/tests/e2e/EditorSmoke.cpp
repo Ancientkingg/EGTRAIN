@@ -10,17 +10,28 @@
 #include "diagrams/TractionCurve.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
+#include "editors/DwellModelPanel.h"
 #include "editors/EntranceDelayPanel.h"
 #include "editors/MeasurePanel.h"
 #include "editors/IncidentPanel.h"
 #include "editors/InfrastructurePanel.h"
+#include "editors/NetworkSignallingPanel.h"
 #include "editors/TrainUnitPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "editors/PassengerPanel.h"
+#include "editors/PassengerSettingsPanel.h"
+#include "editors/RouteChoicePanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/ServiceConnectionSettingsPanel.h"
 #include "editors/ServicePanel.h"
+#include "editors/TimetableGenerationPanel.h"
 #include "editors/TimetableStopsPanel.h"
+#include "editors/TimetableSwitchPanel.h"
+#include "editors/TimetableVariantPanel.h"
+#include "editors/TrafficManagementPanel.h"
+#include "editors/TransferConnectionPanel.h"
 #include "editors/ValidationPanel.h"
+#include "editors/VirtualCouplingPanel.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/PlatformItem.h"
 #include "graphics/items/SignalItem.h"
@@ -256,6 +267,11 @@ QStringList menuBarDuplicates(const QMenuBar& bar, const QMenu* cases) {
 }
 
 } // namespace
+
+void MainWindowTestAccess::takeLinkedFile(MainWindow& w, const QString& path) {
+	trainUnitSourceLinker(w)->m_pendingPaths.insert(path);
+	trainUnitSourceLinker(w)->processChanges();
+}
 
 // Opens the scene named by QEGTRAIN_E2E_SCENE, and QEGTRAIN_E2E_SCENE_ALT when that is another one, and drives each editor of
 // the window through its controls: a new case, infrastructure, stations and signalling, passengers, the explorer, train units
@@ -788,11 +804,16 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		}
 	}
 
+	// A check of the rows of Case Validation that fails.
+	const auto rowFailure = [&ok, &failures](const char* message) {
+		ok = false;
+		failures << QStringLiteral("validation rows: ") + QLatin1String(message);
+	};
 	// Activating a Case Validation row that names an arc selects that arc in Infrastructure; a row without an item does nothing.
 	{
 		const std::string arcId = w.m_document->model().arcs.empty() ? std::string() : w.m_document->model().arcs.back().id;
 		if (arcId.empty()) {
-			failures << "validation rows: the scene has no arc";
+			rowFailure("the scene has no arc");
 		} else {
 			const double savedSpeed = w.m_document->model().arcs.back().speedLimitMs;
 			w.m_document->mutableModel().arcs.back().speedLimitMs = 0.0;
@@ -804,17 +825,85 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					arcRow = row;
 			infrastructurePanel(w)->facetCombo()->setCurrentIndex(infrastructurePanel(w)->facetCombo()->findData("tracks"));
 			if (arcRow < 0) {
-				failures << "validation rows: no row names the arc with a speed limit of 0";
+				rowFailure("no row names the arc with a speed limit of 0");
 			} else {
 				validationTable->setCurrentCell(arcRow, 0);
 				emit validationTable->cellActivated(arcRow, 0);
 				QApplication::processEvents();
 				if (infrastructurePanel(w)->facetCombo()->currentData().toString() != QStringLiteral("arcs")
 					|| infrastructurePanel(w)->selectionId().toStdString() != arcId)
-					failures << "validation rows: activating the row of an arc did not select it in Infrastructure";
+					rowFailure("activating the row of an arc did not select it in Infrastructure");
 			}
 			w.m_document->mutableModel().arcs.back().speedLimitMs = savedSpeed;
 			w.m_validation->refresh();
+		}
+	}
+
+	// Activating a Case Validation row that names a signalling area or a route selects it on its tab of the Signalling dock,
+	// which comes to the front with that tab.
+	{
+		SceneModel& model = w.m_document->mutableModel();
+		if (model.signallingAreas.empty() || model.routes.empty()) {
+			rowFailure("the scene has no signalling area or no route");
+		} else {
+			const std::string areaId = model.signallingAreas.front().id;
+			const std::string routeId = model.routes.front().id;
+			const int savedLevel = model.signallingAreas.front().level;
+			const std::vector<std::string> savedBlocks = model.routes.front().blocks;
+			QTabWidget* tabs = signallingDock(w)->findChild<QTabWidget*>("signallingEditorTabs");
+			const auto activate = [&w](const QString& type, const std::string& id) {
+				QTableWidget* validationTable = w.m_validation->table();
+				for (int row = 0; row < validationTable->rowCount(); ++row) {
+					const QTableWidgetItem* cell = validationTable->item(row, 0);
+					if (cell->data(ValidationPanel::kItemTypeRole).toString() != type
+						|| cell->data(ValidationPanel::kItemIdRole).toString().toStdString() != id)
+						continue;
+					validationTable->setCurrentCell(row, 0);
+					emit validationTable->cellActivated(row, 0);
+					QApplication::processEvents();
+					return true;
+				}
+				return false;
+			};
+			// An area without a valid level and a route without sections have a row each.
+			model.signallingAreas.front().level = 9;
+			model.routes.front().blocks.clear();
+			w.m_validation->refresh();
+			infrastructureDock(w)->show();
+			infrastructureDock(w)->raise();
+			tabs->setCurrentIndex(1);
+			if (!activate(QStringLiteral("signalling_area"), areaId) || signallingDock(w)->isHidden() || tabs->currentIndex() != 0
+				|| signallingAreasPanel(w)->selectionId().toStdString() != areaId)
+				rowFailure("activating the row of a signalling area did not select it on the tab Signalling System");
+			if (!activate(QStringLiteral("route"), routeId) || tabs->currentIndex() != 1
+				|| routesPanel(w)->selectionId().toStdString() != routeId)
+				rowFailure("activating the row of a route did not select it on the tab Routes");
+			if (infrastructurePanel(w)->facetCombo()->findData(QStringLiteral("routes")) >= 0)
+				rowFailure("Infrastructure offers the routes");
+			// With Signalling floating on Routes and Infrastructure marking its row, the row of a route moves the mark to the
+			// route, and the line under the table of Infrastructure no longer names its row.
+			signallingDock(w)->setFloating(true);
+			infrastructureDock(w)->hide();
+			infrastructureDock(w)->show();
+			infrastructureDock(w)->raise();
+			QApplication::processEvents();
+			const QLabel* infrastructureMark = infrastructurePanel(w)->findChild<QLabel*>("infrastructureMarkLabel");
+			const bool infrastructureMarks = signallingDock(w)->isVisible() && tabs->currentIndex() == 1
+				&& w.m_editorDocks.markingInfrastructurePanel() == infrastructurePanel(w)
+				&& infrastructurePanel(w)->selectEntity(QStringLiteral("node"), QString::fromStdString(model.nodes.front().id))
+				&& !infrastructureMark->isHidden();
+			if (!infrastructureMarks)
+				rowFailure("Infrastructure did not mark a node beside the floating Signalling dock");
+			else if (!activate(QStringLiteral("route"), routeId) || w.m_editorDocks.markingInfrastructurePanel() != routesPanel(w)
+				|| !infrastructureMark->isHidden())
+				rowFailure("the row of a route did not move the mark from Infrastructure to the route");
+			signallingDock(w)->setFloating(false);
+			w.m_document->mutableModel().signallingAreas.front().level = savedLevel;
+			w.m_document->mutableModel().routes.front().blocks = savedBlocks;
+			w.m_validation->refresh();
+			signallingAreasPanel(w)->refreshTable();
+			routesPanel(w)->refreshTable();
+			signallingDock(w)->hide();
 		}
 	}
 
@@ -842,8 +931,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			auto* descriptionEdit = w.findChild<QLineEdit*>("caseDescriptionEdit");
 			auto* baseTimeEdit = w.findChild<QLineEdit*>("caseBaseTimeEdit");
 			auto* durationEdit = w.findChild<QDoubleSpinBox*>("caseDurationSecondsEdit");
-			auto* bufferEdit = w.findChild<QDoubleSpinBox*>("caseBufferSecondsEdit");
-			auto* recoveryEdit = w.findChild<QDoubleSpinBox*>("caseRecoveryPercentEdit");
+			auto* bufferEdit = w.findChild<QDoubleSpinBox*>("timetableBufferSecondsEdit");
+			auto* recoveryEdit = w.findChild<QDoubleSpinBox*>("timetableRecoveryPercentEdit");
 			if (!nameEdit || !descriptionEdit || !baseTimeEdit || !durationEdit || !bufferEdit || !recoveryEdit || !caseSettingsDock(w) || !caseSettingsDock(w)->isVisible()) {
 				facetFailure(facetOk, "new case", "case settings controls or dock are unavailable");
 			} else {
@@ -860,16 +949,18 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					facetFailure(facetOk, "new case", "case settings edits did not commit all six values");
 			}
 
+			// The panels of the Signalling dock have the same widgets as Infrastructure, so these are taken from its panel. The
+			// table, the list of kinds and the buttons follow the panel of the kind that chooseInfrastructureFacet chooses.
 			auto* infrastructureDock = w.findChild<QDockWidget*>("infrastructureDock");
-			auto* infrastructureFacet = w.findChild<QComboBox*>("infrastructureFacetCombo");
-			auto* infrastructureTable = w.findChild<QTableWidget*>("infrastructureTable");
-			auto* infrastructureAdd = w.findChild<QPushButton*>("infrastructureAddButton");
-			auto* infrastructureDelete = w.findChild<QPushButton*>("infrastructureDeleteButton");
-			auto* routeSectionDetail = w.findChild<QWidget*>("routeSectionDetailWidget");
-			auto* blockTrackFilter = w.findChild<QComboBox*>("blockTrackFilterCombo");
-			auto* blockInsert = w.findChild<QPushButton*>("blockInsertButton");
-			auto* blockMoveUp = w.findChild<QPushButton*>("blockMoveUpButton");
-			auto* blockMoveDown = w.findChild<QPushButton*>("blockMoveDownButton");
+			QComboBox* infrastructureFacet = infrastructurePanel(w)->facetCombo();
+			QTableWidget* infrastructureTable = infrastructurePanel(w)->table();
+			QPushButton* infrastructureAdd = infrastructurePanel(w)->addButton();
+			QPushButton* infrastructureDelete = infrastructurePanel(w)->deleteButton();
+			auto* routeSectionDetail = infrastructurePanel(w)->findChild<QWidget*>("routeSectionDetailWidget");
+			auto* blockTrackFilter = infrastructurePanel(w)->findChild<QComboBox*>("blockTrackFilterCombo");
+			auto* blockInsert = infrastructurePanel(w)->findChild<QPushButton*>("blockInsertButton");
+			auto* blockMoveUp = infrastructurePanel(w)->findChild<QPushButton*>("blockMoveUpButton");
+			auto* blockMoveDown = infrastructurePanel(w)->findChild<QPushButton*>("blockMoveDownButton");
 			if (!infrastructureDock || !infrastructureFacet || !infrastructureTable
 				|| !infrastructureAdd || !infrastructureDelete || !routeSectionDetail
 				|| !blockTrackFilter || !blockInsert || !blockMoveUp || !blockMoveDown) {
@@ -879,7 +970,20 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				infrastructureDock->raise();
 				if (routeSectionDetail->isVisible())
 					facetFailure(facetOk, "infrastructure", "route section editor was visible outside Routes");
+				if (infrastructureFacet->findData(QStringLiteral("signalling_areas")) >= 0
+					|| infrastructureFacet->findData(QStringLiteral("routes")) >= 0)
+					facetFailure(facetOk, "infrastructure", "Infrastructure still offers signalling areas or routes");
+				// The signalling areas and the routes are on their tabs of the Signalling dock, which comes to the front.
 				auto chooseInfrastructureFacet = [&](const char* facet) {
+					const QLatin1String key(facet);
+					InfrastructurePanel* panel = key == QLatin1String("signalling_areas") ? signallingAreasPanel(w)
+						: key == QLatin1String("routes")								  ? routesPanel(w)
+																						  : infrastructurePanel(w);
+					w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(panel));
+					infrastructureFacet = panel->facetCombo();
+					infrastructureTable = panel->table();
+					infrastructureAdd = panel->addButton();
+					infrastructureDelete = panel->deleteButton();
 					const int index = infrastructureFacet->findData(QString::fromLatin1(facet));
 					if (index < 0)
 						return false;
@@ -1171,7 +1275,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					}
 					// A level or track that does not exist is listed first and goes when a real choice replaces it.
 					w.m_document->mutableModel().signallingAreas.front().level = 9;
-					infrastructurePanel(w)->refreshTable();
+					signallingAreasPanel(w)->refreshTable();
 					const QComboBox* staleSystem = areaSystemCombo();
 					if (!staleSystem || staleSystem->itemText(0) != QStringLiteral("Invalid level 9")
 						|| staleSystem->currentText() != QStringLiteral("Invalid level 9") || !systemListHolds(staleSystem, 1))
@@ -1182,7 +1286,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						|| areaSystemCombo()->currentText() != QString::fromStdString(signallingLevelName(levelValue(SignallingLevel::EtcsLevel2))))
 						facetFailure(facetOk, "stations/signalling", "choosing a system did not replace the stale level");
 					w.m_document->mutableModel().signallingAreas.front().trackId = "ghost";
-					infrastructurePanel(w)->refreshTable();
+					signallingAreasPanel(w)->refreshTable();
 					const QComboBox* staleTrack = areaTrackCombo();
 					if (!staleTrack || staleTrack->itemText(0) != QStringLiteral("ghost (missing)")
 						|| staleTrack->currentText() != QStringLiteral("ghost (missing)") || !trackListHolds(staleTrack, 1))
@@ -1203,12 +1307,12 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				if (!addInfrastructureRow("routes") || !setInfrastructureCell("routes", 0, 0, "e2e-block-route") || !setInfrastructureCell("routes", 0, 2, "true") || !setInfrastructureCell("routes", 0, 3, "e2e-corridor") || !setInfrastructureCell("routes", 0, 4, "false")) {
 					facetFailure(facetOk, "stations/signalling", "route table authoring did not apply");
 				} else {
-					auto* routeCatalog = w.findChild<QComboBox*>("routeSectionCatalogCombo");
-					auto* routeAddSection = w.findChild<QPushButton*>("routeAddSectionButton");
-					auto* routeList = w.findChild<QListWidget*>("routeSectionList");
-					auto* routeRemoveSection = w.findChild<QPushButton*>("routeRemoveSectionButton");
-					auto* routeMoveUp = w.findChild<QPushButton*>("routeMoveUpButton");
-					auto* routeMoveDown = w.findChild<QPushButton*>("routeMoveDownButton");
+					auto* routeCatalog = routesPanel(w)->findChild<QComboBox*>("routeSectionCatalogCombo");
+					auto* routeAddSection = routesPanel(w)->findChild<QPushButton*>("routeAddSectionButton");
+					auto* routeList = routesPanel(w)->findChild<QListWidget*>("routeSectionList");
+					auto* routeRemoveSection = routesPanel(w)->findChild<QPushButton*>("routeRemoveSectionButton");
+					auto* routeMoveUp = routesPanel(w)->findChild<QPushButton*>("routeMoveUpButton");
+					auto* routeMoveDown = routesPanel(w)->findChild<QPushButton*>("routeMoveDownButton");
 					const int mainChoice = routeCatalog ? routeCatalog->findData(sectionIdOf("e2e-main-block-0"))
 														: -1;
 					const int yardChoice = routeCatalog ? routeCatalog->findData(sectionIdOf("e2e-yard-block-2"))
@@ -1242,10 +1346,11 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 								!= std::vector<std::string>(expectedNativeRoute.begin(), expectedNativeRoute.end()))
 							facetFailure(facetOk, "stations/signalling",
 								"ordered route section controls did not retain the switched path");
-						if (!routeSectionDetail->isVisible() || !chooseInfrastructureFacet("blocks")
+						const QWidget* routesDetail = routesPanel(w)->findChild<QWidget*>("routeSectionDetailWidget");
+						if (!routesDetail || !routesDetail->isVisible() || !chooseInfrastructureFacet("blocks")
 							|| routeSectionDetail->isVisible())
 							facetFailure(facetOk, "stations/signalling",
-								"route section editor did not follow the selected infrastructure facet");
+								"the route section editor was not on the Routes tab, or showed in Infrastructure");
 					}
 				}
 				const auto selectSectionCell = [&](const char* facet, int row, int column,
@@ -2500,7 +2605,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		} else {
 			trackEditor->setText(typedTrackId);
 			writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 74\n");
-			trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+			takeLinkedFile(w, sourcePhysicalPath);
 			if (w.m_document->model().trainUnits.front().physical.length_m != 74.0 || !trackExists(cellTrackId)
 				|| !trackEditor || infrastructureTable->indexWidget(infrastructureTable->model()->index(0, 0)) != trackEditor
 				|| trackEditor->text() != typedTrackId)
@@ -2535,7 +2640,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			keepEdits.start(25);
 			trackEditor->setText(typedTrackId);
 			writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 76\n");
-			trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+			takeLinkedFile(w, sourcePhysicalPath);
 			settle();
 			keepEdits.stop();
 			if (prompts != 1 || w.m_document->model().trainUnits.front().physical.length_m != 75.0
@@ -2566,7 +2671,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		scenarioNameEdit->setText(storedScenarioName + " typed");
 		// The file holds the length of the unit, so it is reloaded without a question.
 		writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 75\n");
-		trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+		takeLinkedFile(w, sourcePhysicalPath);
 		if (trainUnitSourceLinker(w)->m_links.at(sourceLinkUnitId).dataStatus != "Up to date" || !w.selectedScenario()
 			|| QString::fromStdString(w.selectedScenario()->name) != storedScenarioName + " typed"
 			|| scenarioNameEdit->text() != storedScenarioName + " typed")
@@ -2586,7 +2691,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		trainUnitPanel(w)->physicalEdits()[8]->findChild<QLineEdit*>()->setText("73");
 		writeSource(sourcePhysicalPath, "151000 0 0 36.111111111111 0.75 1.45 0.004 0.75 72\n");
 		answerReload("Keep Edits");
-		trainUnitSourceLinker(w)->processFile(sourcePhysicalPath, false);
+		takeLinkedFile(w, sourcePhysicalPath);
 		if (w.m_document->mutableModel().trainUnits.front().physical.length_m != 73.0)
 			facetFailure(facetOk, "source links", "focused local edit was overwritten");
 		const quint64 keptRevision = w.m_document->revision();
@@ -3886,7 +3991,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						QString::fromStdString(entranceDelayStationId)));
 		if (!reviewOk)
 			facetFailure(facetOk, "incident", "run review omitted complete incident or entrance-delay configuration");
-		// The dock names the selected scenario above three tabs, and a check box stands in front of the field it switches on.
+		// The dock names the selected scenario above its tabs, and a check box stands in front of the field it switches on.
 		const auto selectedScenarioName = [&w]() {
 			for (const SceneScenario& scenario : w.m_document->model().scenarios)
 				if (scenario.id == w.m_runSelection.scenarioId())
@@ -3895,12 +4000,13 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 		};
 		auto* scenarioTabs = w.findChild<QTabWidget*>("scenarioEditorTabs");
 		auto* scenarioHeader = w.findChild<QLabel*>("scenarioHeaderLabel");
-		if (!scenarioTabs || !scenarioHeader || scenarioTabs->count() != 4 || scenarioTabs->tabText(0) != "Scenario"
+		if (!scenarioTabs || !scenarioHeader || scenarioTabs->count() != 5 || scenarioTabs->tabText(0) != "Scenario"
 			|| scenarioTabs->tabText(1) != "Incidents" || scenarioTabs->tabText(2) != "Entrance delays"
-			|| scenarioTabs->tabText(3) != "Measures" || scenarioTabs->widget(0) != scenarioPanel(w)
-			|| scenarioTabs->widget(1) != incidentPanel(w) || scenarioTabs->widget(2) != entranceDelayPanel(w)
-			|| scenarioTabs->widget(3) != measurePanel(w))
-			facetFailure(facetOk, "incident", "the dock lacks the Scenario, Incidents, Entrance delays and Measures tabs");
+			|| scenarioTabs->tabText(3) != "Measures" || scenarioTabs->tabText(4) != "Timetable switches"
+			|| scenarioTabs->widget(0) != scenarioPanel(w) || scenarioTabs->widget(1) != incidentPanel(w)
+			|| scenarioTabs->widget(2) != entranceDelayPanel(w) || scenarioTabs->widget(3) != measurePanel(w)
+			|| !scenarioTabs->widget(4)->isAncestorOf(timetableSwitchPanel(w)))
+			facetFailure(facetOk, "incident", "the dock lacks the Scenario, Incidents, Entrance delays, Measures and Timetable switches tabs");
 		else if (scenarioHeader->parentWidget() != scenarioTabs->parentWidget()
 			|| scenarioHeader->text() != scenarioPanel(w)->headerText()
 			|| scenarioPanel(w)->headerText() != "Scenario: " + selectedScenarioName())
@@ -4628,8 +4734,14 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 
 	if (ok) {
 		auto* servicePages = w.findChild<QTabWidget*>("serviceEditorPages");
+		// The Services dock has the services, the timetable variants of the case, the rolling stock connections and the transfer
+		// connections, in tabs of their own.
+		auto* serviceTabs = w.findChild<QTabWidget*>("serviceEditorTabs");
 		const bool serviceStructure = servicePages && servicePages->count() == 3 && servicePages->tabText(0) == "Service"
 			&& servicePages->tabText(1) == "Timetable" && servicePages->tabText(2) == "Run occurrences"
+			&& serviceTabs && serviceTabs->count() == 4 && serviceTabs->widget(0) == servicePanel(w)
+			&& serviceTabs->tabText(1) == "Timetable variants" && serviceTabs->widget(1) == w.m_editorDocks.timetableVariantPanel()
+			&& serviceTabs->tabText(3) == "Transfer connections" && serviceTabs->widget(3) == transferConnectionPanel(w)
 			&& servicePanel(w)->occurrenceTable() && servicePanel(w)->occurrenceTable()->parentWidget()
 			&& timetableStopsPanel(w)->table() && timetableStopsPanel(w)->timeBaseLabel() && timetableStopsPanel(w)->timeBaseLabel()->wordWrap()
 			&& servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->table()) && servicePages->widget(1)->isAncestorOf(timetableStopsPanel(w)->timeModeCombo())
@@ -4751,52 +4863,57 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			}
 			return QString();
 		};
-		const auto checkInfrastructureControls = [&](const char* where, bool allButtons) {
-			auto* scroll = infrastructureDock(w)->findChild<QScrollArea*>("editorContentScroll");
-			const QString shownFacet = infrastructurePanel(w)->facetKey();
-			for (const char* facet : {"blocks", "routes"}) {
-				infrastructurePanel(w)->facetCombo()->setCurrentIndex(infrastructurePanel(w)->facetCombo()->findData(QString::fromLatin1(facet)));
-				QApplication::processEvents();
-				scroll->verticalScrollBar()->setValue(0);
-				scroll->horizontalScrollBar()->setValue(0);
-				QList<QWidget*> controls = {infrastructurePanel(w)->addButton(), infrastructurePanel(w)->deleteButton()};
-				if (QString::fromLatin1(facet) == "blocks")
-					controls << infrastructurePanel(w)->insertBlockButton() << infrastructurePanel(w)->moveBlockUpButton() << infrastructurePanel(w)->moveBlockDownButton();
-				const QList<QWidget*> sectionButtons = {infrastructurePanel(w)->addRouteSectionButton(), infrastructurePanel(w)->removeRouteSectionButton(),
-					infrastructurePanel(w)->moveRouteSectionUpButton(), infrastructurePanel(w)->moveRouteSectionDownButton()};
-				if (QString::fromLatin1(facet) == "routes" && allButtons)
-					controls << sectionButtons;
-				const QRect view = scroll->viewport()->rect();
-				for (const QWidget* control : controls) {
+		// The blocks of Infrastructure and the routes on their tab of Signalling show their buttons in the first view of the dock,
+		// under the table, and the route section buttons too or, in a small dock, after scrolling down.
+		const auto checkInfrastructureControls = [&](InfrastructurePanel* panel, const char* where, bool allButtons) {
+			const bool routes = panel == routesPanel(w);
+			QDockWidget* dock = w.m_editorDocks.frontInfrastructurePanel(panel);
+			QApplication::processEvents();
+			auto* scroll = dock->findChild<QScrollArea*>("editorContentScroll");
+			const QString facet = routes ? QStringLiteral("routes") : QStringLiteral("blocks");
+			const QString shownFacet = panel->facetKey();
+			panel->facetCombo()->setCurrentIndex(panel->facetCombo()->findData(facet));
+			QApplication::processEvents();
+			scroll->verticalScrollBar()->setValue(0);
+			scroll->horizontalScrollBar()->setValue(0);
+			QList<QWidget*> controls = {panel->addButton(), panel->deleteButton()};
+			if (!routes)
+				controls << panel->insertBlockButton() << panel->moveBlockUpButton() << panel->moveBlockDownButton();
+			const QList<QWidget*> sectionButtons = {panel->addRouteSectionButton(), panel->removeRouteSectionButton(),
+				panel->moveRouteSectionUpButton(), panel->moveRouteSectionDownButton()};
+			if (routes && allButtons)
+				controls << sectionButtons;
+			const QRect view = scroll->viewport()->rect();
+			for (const QWidget* control : controls) {
+				const QRect placed(control->mapTo(scroll->viewport(), QPoint(0, 0)), control->size());
+				if (!control->isVisible() || !view.contains(placed))
+					facetFailure(ok, "presentation",
+						QString("%1 is not in the first view of the infrastructure editor (%2, %3)")
+							.arg(control->objectName(), facet, where));
+			}
+			if (routes && !allButtons) {
+				// A small dock does not show the route section buttons at once: scrolling down brings all four into view.
+				scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
+				for (const QWidget* control : sectionButtons) {
 					const QRect placed(control->mapTo(scroll->viewport(), QPoint(0, 0)), control->size());
 					if (!control->isVisible() || !view.contains(placed))
 						facetFailure(ok, "presentation",
-							QString("%1 is not in the first view of the infrastructure editor (%2, %3)")
+							QString("%1 cannot be scrolled into view in the infrastructure editor (%2, %3)")
 								.arg(control->objectName(), facet, where));
 				}
-				if (QString::fromLatin1(facet) == "routes" && !allButtons) {
-					// A small dock does not show the route section buttons at once: scrolling down brings all four into view.
-					scroll->verticalScrollBar()->setValue(scroll->verticalScrollBar()->maximum());
-					for (const QWidget* control : sectionButtons) {
-						const QRect placed(control->mapTo(scroll->viewport(), QPoint(0, 0)), control->size());
-						if (!control->isVisible() || !view.contains(placed))
-							facetFailure(ok, "presentation",
-								QString("%1 cannot be scrolled into view in the infrastructure editor (%2, %3)")
-									.arg(control->objectName(), facet, where));
-					}
-					scroll->verticalScrollBar()->setValue(0);
-				}
-				const int comboTop = infrastructurePanel(w)->facetCombo()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
-				const int tableTop = infrastructurePanel(w)->table()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
-				const int buttonsTop = infrastructurePanel(w)->addButton()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
-				if (!(comboTop < tableTop && tableTop + infrastructurePanel(w)->table()->height() <= buttonsTop))
-					facetFailure(ok, "presentation",
-						QString("the infrastructure buttons are not under the table (%1, %2)").arg(facet, where));
-				if (scroll->horizontalScrollBar()->isVisible())
-					facetFailure(ok, "presentation",
-						QString("the infrastructure editor scrolls sideways (%1, %2)").arg(facet, where));
+				scroll->verticalScrollBar()->setValue(0);
 			}
-			infrastructurePanel(w)->facetCombo()->setCurrentIndex(infrastructurePanel(w)->facetCombo()->findData(shownFacet));
+			// The routes have no list of kinds above their table.
+			const int comboTop = routes ? -1 : panel->facetCombo()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
+			const int tableTop = panel->table()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
+			const int buttonsTop = panel->addButton()->mapTo(scroll->viewport(), QPoint(0, 0)).y();
+			if (!(comboTop < tableTop && tableTop + panel->table()->height() <= buttonsTop))
+				facetFailure(ok, "presentation",
+					QString("the infrastructure buttons are not under the table (%1, %2)").arg(facet, where));
+			if (scroll->horizontalScrollBar()->isVisible())
+				facetFailure(ok, "presentation",
+					QString("the infrastructure editor scrolls sideways (%1, %2)").arg(facet, where));
+			panel->facetCombo()->setCurrentIndex(panel->facetCombo()->findData(shownFacet));
 			QApplication::processEvents();
 		};
 		// The buttons of the composition editor are whole inside the visible part of the dock, and the dock does not scroll sideways.
@@ -4850,8 +4967,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			panel->tabs()->setCurrentIndex(0);
 			return failure;
 		};
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w),
-				 compositionDock(w), serviceDock(w), incidentDock(w), passengerDock(w)}) {
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), signallingDock(w),
+				 serviceDock(w), timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)}) {
 			const QFont normalFont = dock->font();
 			for (const double scale : {1.0, 1.5}) {
 				QFont font = normalFont;
@@ -4915,7 +5032,9 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						facetFailure(ok, "presentation", "passenger Add action is outside the initial viewport");
 				}
 				if (dock == infrastructureDock(w))
-					checkInfrastructureControls("docked", true);
+					checkInfrastructureControls(infrastructurePanel(w), "docked", true);
+				if (dock == signallingDock(w))
+					checkInfrastructureControls(routesPanel(w), "docked", true);
 				dock->setFloating(true);
 				dock->resize(750, 600);
 				QApplication::processEvents();
@@ -4938,7 +5057,9 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						facetFailure(ok, "presentation", failure + " in a floating dock of 750 by 600 pixels");
 				}
 				if (dock == infrastructureDock(w))
-					checkInfrastructureControls("floating", false);
+					checkInfrastructureControls(infrastructurePanel(w), "floating", false);
+				if (dock == signallingDock(w))
+					checkInfrastructureControls(routesPanel(w), "floating", false);
 				dock->setFloating(false);
 				dock->hide();
 			}
@@ -5110,6 +5231,12 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						 scenarioPanel(w)->importButton(), scenarioPanel(w)->exportButton()}) {
 					if (!inViewport(button))
 						facetFailure(ok, "presentation", "a scenario button is outside the dock viewport at 1280 by 698 pixels");
+				}
+				// The tab Timetable switches, the highest, scrolls on its own and does not set the height of the other tabs, so the
+				// fields of the scenario fit the dock.
+				for (const QLineEdit* field : {scenarioPanel(w)->idEdit(), scenarioPanel(w)->nameEdit(), scenarioPanel(w)->descriptionEdit()}) {
+					if (!inViewport(field))
+						facetFailure(ok, "presentation", "a field of the scenario is outside the dock viewport at 1280 by 698 pixels");
 				}
 				incidentTabs->setCurrentWidget(incidentPanel(w));
 				QApplication::processEvents();
@@ -5550,6 +5677,57 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			for (QDockWidget* dock : editorDocks)
 				dock->hide();
 
+			// The Editors menu and the group of editor tabs list the editors in the order of the work on a case, and the tabs of
+			// the Services and Passengers docks follow the order of what their editors hold.
+			{
+				const QStringList editorOrder{"Case Settings", "Infrastructure", "Rolling Stock Units", "Compositions", "Signalling",
+					"Services", "Timetable Generation", "Traffic Management", "Scenarios", "Passengers"};
+				const QList<QDockWidget*> allEditors{caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w),
+					signallingDock(w), serviceDock(w), timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w),
+					passengerDock(w)};
+				QStringList menuOrder;
+				for (const QAction* entry : w.m_editorsMenu->actions())
+					menuOrder << entry->text();
+				QList<QDockWidget*> shownBefore;
+				// Choosing an editor that is open and in front closes it, so only the closed ones are chosen.
+				for (QDockWidget* dock : allEditors) {
+					if (!dock->isHidden())
+						shownBefore << dock;
+					else
+						w.m_editorActions.value(dock)->trigger();
+				}
+				QApplication::processEvents();
+				QStringList groupOrder;
+				for (const QTabBar* bar : w.findChildren<QTabBar*>(QString(), Qt::FindDirectChildrenOnly)) {
+					QStringList names;
+					for (int index = 0; index < bar->count(); ++index)
+						names << bar->tabText(index);
+					if (bar->isVisible() && names.contains(caseSettingsDock(w)->windowTitle()))
+						groupOrder = names;
+				}
+				const auto tabNames = [](const QTabWidget* tabs) {
+					QStringList names;
+					for (int index = 0; tabs && index < tabs->count(); ++index)
+						names << tabs->tabText(index);
+					return names;
+				};
+				const QStringList serviceTabs = tabNames(serviceDock(w)->findChild<QTabWidget*>("serviceEditorTabs"));
+				const QStringList signallingTabs = tabNames(signallingDock(w)->findChild<QTabWidget*>("signallingEditorTabs"));
+				const QStringList passengerTabs = tabNames(passengerDock(w)->findChild<QTabWidget*>("passengerDockTabs"));
+				for (QDockWidget* dock : allEditors)
+					dock->setVisible(shownBefore.contains(dock));
+				if (menuOrder != editorOrder)
+					facetFailure(ok, "presentation", QString("the Editors menu lists %1").arg(menuOrder.join(", ")));
+				if (groupOrder != editorOrder)
+					facetFailure(ok, "presentation", QString("the group of editor tabs lists %1").arg(groupOrder.join(", ")));
+				if (signallingTabs != QStringList{"Signalling System", "Routes"})
+					facetFailure(ok, "presentation", QString("the Signalling dock has the tabs %1").arg(signallingTabs.join(", ")));
+				if (serviceTabs != QStringList{"Services", "Timetable variants", "Rolling stock connections", "Transfer connections"})
+					facetFailure(ok, "presentation", QString("the Services dock has the tabs %1").arg(serviceTabs.join(", ")));
+				if (passengerTabs != QStringList{"General", "Passengers", "Demand", "Dwell Time Model", "Route Choice Model"})
+					facetFailure(ok, "presentation", QString("the Passengers dock has the tabs %1").arg(passengerTabs.join(", ")));
+			}
+
 			// The button Cancel service... of the inspector reaches the window, which says that it needs a run that goes on.
 			if (auto* cancelButton = w.findChild<QPushButton*>("inspectorCancelServiceButton")) {
 				w.statusBar()->clearMessage();
@@ -5628,8 +5806,8 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			dirtyBefore = w.m_document->isDirty();
 			revisionBefore = w.m_document->revision();
 		};
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w),
-				 compositionDock(w), serviceDock(w), incidentDock(w), passengerDock(w)}) {
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), signallingDock(w),
+				 serviceDock(w), timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)}) {
 			dock->show();
 			dock->raise();
 			w.activateWindow();
@@ -5904,8 +6082,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 				&& w.m_undoAction->shortcutContext() == Qt::WindowShortcut
 				&& w.m_redoAction->shortcutContext() == Qt::WindowShortcut,
 			"Undo and Redo do not use the standard keys of the platform");
-		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w),
-				 serviceDock(w), incidentDock(w), passengerDock(w)})
+		for (QDockWidget* dock : {caseSettingsDock(w), infrastructureDock(w), trainUnitDock(w), compositionDock(w), signallingDock(w),
+				 serviceDock(w), timetableGenerationDock(w), trafficManagementDock(w), incidentDock(w), passengerDock(w)})
 			expect(dock->actions().contains(w.m_undoAction) && dock->actions().contains(w.m_redoAction),
 				dock->objectName() + " does not carry Undo and Redo");
 	}
@@ -5951,6 +6129,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			return QStringLiteral("composition");
 		if (count(servicePanel(w)->listWidget()) != model.services.size())
 			return QStringLiteral("service");
+		if (count(transferConnectionPanel(w)->listWidget()) != model.transferConnections.size())
+			return QStringLiteral("transfer connection");
 		const int serviceRow = servicePanel(w)->listWidget()->currentRow();
 		if (serviceRow >= 0 && serviceRow < servicePanel(w)->listWidget()->count()
 			&& static_cast<std::size_t>(timetableStopsPanel(w)->table()->rowCount()) != model.services[static_cast<std::size_t>(serviceRow)].stops.size())
@@ -6102,6 +6282,33 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			w.commitPendingCaseSettings();
 		}))
 		return finish();
+	// A field of each settings panel outside Case Settings shows the value again that Undo restores, so that committing the
+	// editors then makes no edit. A restored scene reports no change, so the window refreshes these panels itself.
+	{
+		const auto undoneField = [&](const char* name, QAbstractSpinBox* field) {
+			const QString shown = field->text();
+			if (!step(name, "Edit", [&] {
+					field->stepBy(1);
+					if (field->text() == shown)
+						field->stepBy(-1);
+				}))
+				return false;
+			undo();
+			expect(field->text() == shown, QStringLiteral("Undo left the edited value in %1").arg(QLatin1String(name)));
+			const quint64 revision = w.m_document->revision();
+			w.commitPendingEditorValues();
+			process();
+			expect(w.m_document->revision() == revision, QStringLiteral("the editors edited %1 again after Undo").arg(QLatin1String(name)));
+			return true;
+		};
+		if (!undoneField("a general passenger setting", passengerSettingsPanel(w)->walkingSecondsEdit())
+			|| !undoneField("a dwell time model coefficient", dwellModelPanel(w)->coefficientEdit(0))
+			|| !undoneField("a route choice setting", routeChoicePanel(w)->maxTransfersEdit())
+			|| !undoneField("a general rolling stock connection time", serviceConnectionSettingsPanel(w)->turnaroundSecondsEdit())
+			|| !undoneField("a timetable generation setting", timetableGenerationPanel(w)->bufferSecondsEdit())
+			|| !undoneField("a traffic management setting", trafficManagementPanel(w)->dwellControlMinEdit()))
+			return finish();
+	}
 	if (!step("an infrastructure cell", "Edit", [&] {
 			const int arcs = infrastructurePanel(w)->facetCombo()->findData("arcs");
 			if (arcs < 0)
@@ -6122,11 +6329,18 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 		w.redoScene();
 		expect(!w.m_undoAction->isEnabled() && !w.m_redoAction->isEnabled() && w.m_document->revision() == revision,
 			"Undo or Redo worked while a run used the scene");
-		expect(!serviceDock(w)->widget()->isEnabled() && !passengerDock(w)->widget()->isEnabled()
+		expect(!serviceDock(w)->widget()->isEnabled() && !timetableGenerationDock(w)->widget()->isEnabled()
+				&& !trafficManagementDock(w)->widget()->isEnabled() && !passengerDock(w)->widget()->isEnabled()
 				&& !infrastructureDock(w)->widget()->isEnabled() && !incidentDock(w)->widget()->isEnabled(),
 			"an editor that cannot edit during a run stayed enabled");
+		// In Signalling only the infrastructure is off: the settings of virtual coupling stay open, as the case settings do.
+		expect(!networkSignallingPanel(w)->systemCombo()->isEnabled() && !signallingAreasPanel(w)->table()->isEnabled()
+				&& !routesPanel(w)->table()->isEnabled() && virtualCouplingPanel(w)->couplingDistanceEdit()->isEnabled()
+				&& virtualCouplingPanel(w)->couplingServiceList()->isEnabled(),
+			"a run did not disable only the infrastructure of the Signalling dock");
 		// The title bar keeps its Close and Float buttons: only the contents are disabled.
-		expect(serviceDock(w)->isEnabled() && passengerDock(w)->isEnabled() && infrastructureDock(w)->isEnabled()
+		expect(serviceDock(w)->isEnabled() && timetableGenerationDock(w)->isEnabled() && trafficManagementDock(w)->isEnabled()
+				&& passengerDock(w)->isEnabled() && infrastructureDock(w)->isEnabled() && signallingDock(w)->isEnabled()
 				&& incidentDock(w)->isEnabled(),
 			"a run disabled the title bar of an editor dock");
 		expect(caseSettingsDock(w)->isEnabled() && trainUnitDock(w)->isEnabled() && compositionDock(w)->isEnabled(),
@@ -6381,7 +6595,7 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 		trainUnitSourceLinker(w)->refreshWatches();
 		// The linker reads the file again on any change in its folder until it has read it once. Read now, the empty file
 		// is not read during a later step, where the message of the failed read would replace the message that it checks.
-		trainUnitSourceLinker(w)->processFile(link.dataPath, false);
+		takeLinkedFile(w, link.dataPath);
 	}
 	if (!step("a duplicated composition", "Add composition", [&] {
 			compositionPanel(w)->listWidget()->setCurrentRow(0);
@@ -6407,6 +6621,8 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			"Save did not keep the history or did not mark the scene as saved");
 	}
 
+	if (!step("an added transfer connection", "Add transfer connection", [&] { transferConnectionPanel(w)->addButton()->click(); }))
+		return finish();
 	std::set<std::string> serviceIdsBefore;
 	for (const SceneService& service : w.m_document->mutableModel().services)
 		serviceIdsBefore.insert(service.id);

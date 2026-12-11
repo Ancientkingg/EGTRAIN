@@ -123,6 +123,8 @@ public:
 	std::vector<int> waitingFor(int platform, int train) const;
 	/// The places of the passengers who wait at the platform for any train, one for each passenger, in the order of the waiting lines.
 	std::vector<int> waitingAt(int platform) const;
+	/// The places of the passengers who wait for any train at any platform of the station, one for each passenger, in list order.
+	std::vector<int> waitingForTrainsAt(const std::string& stationId) const;
 	/// The places of the passengers on board of the train, in list order. The flow keeps them.
 	std::vector<int> onBoard(const std::string& train) const;
 	/// Places of the passengers on this train whose current leg ends at the station.

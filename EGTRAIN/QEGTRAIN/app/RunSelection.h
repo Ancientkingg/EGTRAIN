@@ -17,17 +17,19 @@
 
 struct SceneHistoryEntry;
 
-/// How many generated service occurrences the scene has over `durationSeconds` (seconds from the base time of the
-/// scene). The count stops at the largest int.
-int sceneTotalOccurrences(const SceneModel& model, double durationSeconds);
-/// How many generated service occurrences enter the simulation at or after second 0 and before `durationSeconds`. The
-/// count stops at the largest int.
-int sceneInPeriodOccurrences(const SceneModel& model, double durationSeconds);
+/// How many generated service occurrences a run of `scenario` (null for none) builds over `durationSeconds` (seconds from the base
+/// time of the scene): those that sceneOccurrenceBuilt names. The count stops at the largest int. A service of a timetable variant
+/// has only the occurrences that a timetable switch of the scenario covers.
+int sceneTotalOccurrences(const SceneModel& model, const SceneScenario* scenario, double durationSeconds);
+/// How many of the occurrences of sceneTotalOccurrences enter the simulation at or after second 0 and before `durationSeconds`.
+/// The count stops at the largest int.
+int sceneInPeriodOccurrences(const SceneModel& model, const SceneScenario* scenario, double durationSeconds);
 
 /// What the next run uses of the scene, apart from the scene itself: the scenario that is selected, the service
 /// occurrences that are left out, and the scenarios that have been edited since the scene was saved. It also keeps the
 /// scenario of the run whose results are shown. The editors change it, and run control reads it. Occurrences are
-/// numbered from 1 within their service, and a duration is in seconds from the base time of the scene.
+/// numbered from 1 within their service, and a duration is in seconds from the base time of the scene. The occurrences are those
+/// that a run of the selected scenario builds: a service of a timetable variant has only those that a switch of the scenario covers.
 class RunSelection {
 public:
 	/// The id of the scenario that the editors show and the next run uses. It may be empty or name no scenario of
@@ -70,7 +72,9 @@ public:
 	void includeAll() { m_excluded.clear(); }
 	/// Leaves out every occurrence of the scene over `durationSeconds`.
 	void excludeAll(const SceneModel& model, double durationSeconds);
-	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service.
+	/// Forgets exclusions of services that are gone and of occurrences beyond the count of their service. An occurrence that the
+	/// selected scenario does not build, such as one of a timetable variant outside the window of its switch, keeps its exclusion,
+	/// although it counts for nothing while it is not built.
 	void pruneExcluded(const SceneModel& model, double durationSeconds);
 	/// The exclusions of a service follow it to its new id.
 	void serviceRenamed(const std::string& oldId, const std::string& newId);
