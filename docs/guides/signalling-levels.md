@@ -522,8 +522,9 @@ differ in the blocking times only.
   9880 m, 50 m behind the tail of `F1`.
 - **Blocking times.** Computed, but as records for the infrastructure elements
   of the route, not for the sections
-  (`ComputeBlockTime_ETCSLevel_3_ForSection`). `follow-level-3` lists none
-  (`blocktime n=0`).
+  (`ComputeBlockTime_ETCSLevel_3_ForSection`). They count the authority margin
+  of the case, without the part of a safety margin that grows with speed.
+  `follow-level-3` lists none (`blocktime n=0`).
 - **Single-track restriction.** Has an effect. A train of level 3 or 4 does not
   follow aspects, so every route against the holder gets an end of authority at
   the end of the section before the stretch, for as long as the stretch is held

@@ -526,6 +526,8 @@ private slots:
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
 	void trainStartingAtStopBlocksSectionsUnderIt();
+	void blockingTimesTakeAuthorityMarginOfCase_data();
+	void blockingTimesTakeAuthorityMarginOfCase();
 	void entryWaitsForTrainThatCannotStop_data();
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
@@ -1442,6 +1444,48 @@ void TestSimulationRun::trainStartingAtStopBlocksSectionsUnderIt() {
 	}
 	QCOMPARE_EQ(under, sectionsUnder);
 	QVERIFY(train.N_BlockTimeComplete == 5 + sectionsUnder);
+}
+
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase_data() {
+	QTest::addColumn<int>("level");
+	QTest::newRow("level 3") << 3;
+	QTest::newRow("level 4") << 4;
+}
+
+// A train that runs alone runs in the same way whatever the authority margin of the case is. With a larger margin it has to brake
+// earlier for the points and platforms ahead, so their blocking times start earlier and none starts later.
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase() {
+	QFETCH(int, level);
+	SceneModel scene = m_passengers;
+	for (SceneSignallingArea& area : scene.signallingAreas)
+		area.level = level;
+	std::vector<std::vector<double>> starts;
+	for (const double margin : {50.0, 450.0}) {
+		scene.settings.endOfAuthorityMarginM = margin;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"Guin-Paim-ALL-STOPS-1", 1}}, 3000);
+		if (run == nullptr || run->numTrains != 1)
+			QFAIL("the run is not built");
+		QTemporaryDir output;
+		const std::filesystem::path outputFolder = output.path().toStdString();
+		std::filesystem::create_directories(outputFolder / "TrainTrajectories");
+		std::filesystem::create_directories(outputFolder / "PassengerStatus");
+		run->settings.OutputMainFolder = outputFolder.string();
+		CoutSilencer silencer;
+		QVERIFY(runSimulationPostprocessing(*run, [] { return false; }));
+		const Regional& train = run->trains[0];
+		starts.emplace_back();
+		for (int index = 0; index < train.N_BlockSections; ++index)
+			if (train.BlockTime[index].IsComplete)
+				starts.back().push_back(train.BlockTime[index].StartOccTime);
+	}
+	QCOMPARE_GT(starts[0].size(), std::size_t(1));
+	QCOMPARE(starts[1].size(), starts[0].size());
+	int earlier = 0;
+	for (std::size_t index = 0; index < starts[0].size(); ++index) {
+		QCOMPARE_LE(starts[1][index], starts[0][index]);
+		earlier += starts[1][index] < starts[0][index] ? 1 : 0;
+	}
+	QCOMPARE_GT(earlier, 0);
 }
 
 // The first step in which the two trains overlap, or -1 when they never do.

@@ -397,12 +397,11 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 
 namespace {
 // The blocking times of a run: the setup time, the release time before the buffer time is added, the sight and reaction
-// time and the absolute running time supplement in seconds, and the safety margin in metres.
+// time and the absolute running time supplement in seconds.
 constexpr double kBlockingSetupTimeSeconds = 5;
 constexpr double kBlockingReleaseTimeSeconds = 3;
 constexpr double kBlockingSightReactionTimeSeconds = 0.5;
 constexpr double kBlockingRunningTimeSupplementSeconds = 0;
-constexpr double kBlockingSafetyMarginMetres = 50;
 } // namespace
 
 bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>& stopRequested) {
@@ -453,9 +452,10 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 
 	EG_LOG(AppRun, Info) << "Computing blocking times...";
 
+	// Computing Blocking Times in mixed signalling Areas. They count the smallest margin of the case, which a train keeps at every speed.
 	ComputeBlockingTimesInMixedSignallingForAllTrains(run, kBlockingSetupTimeSeconds, kBlockingReleaseTimeSeconds + settings.bufferTime,
-		kBlockingSightReactionTimeSeconds, kBlockingSafetyMarginMetres, trajectoryFolder, kBlockingRunningTimeSupplementSeconds,
-		settings.recoveryTimePercentage); // Computing Blocking Times in mixed signalling Areas
+		kBlockingSightReactionTimeSeconds, settings.endOfAuthorityMarginM, trajectoryFolder, kBlockingRunningTimeSupplementSeconds,
+		settings.recoveryTimePercentage);
 
 	// The dense path diagram is part of the detailed trajectories.
 	if (settings.exportDetailedTrajectories)
