@@ -931,7 +931,7 @@ struct LeaderTailLocation {
 	int count = 0;
 	int tailIndex = -1;
 	double ownReported = 0.0;
-	std::optional<double> reportedFront;
+	std::optional<double> front; // leaderFrontAt
 };
 
 LeaderTailLocation resolveLeaderTailLocation(const Train& follower, const Train* leader, const MovementAuthority& tail) {
@@ -947,27 +947,36 @@ LeaderTailLocation resolveLeaderTailLocation(const Train& follower, const Train*
 	return loc;
 }
 
+// The front authority (m) of leader on its own route, the safety margin ahead of its head. leader reports none where that place lies
+// beyond the end of its route or on a fixed-block section, and then the sample of its head in the step of the authorities gives it.
+// NaN without a report and a sample.
+double leaderFrontAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail) {
+	if (!loc.front.has_value()) {
+		loc.front = follower.reportedFrontOnRoute(tail, loc.sections, loc.count);
+		const int step = follower.run_->etcsMaStep;
+		if (std::isnan(*loc.front) && step >= 0 && static_cast<std::size_t>(step) < leader.instant_spatial_position.size())
+			loc.front = leader.instant_spatial_position[static_cast<std::size_t>(step)] + follower.run_->settings.endOfAuthorityMarginM;
+	}
+	return *loc.front;
+}
+
 double unsnappedTailAt(const Train& follower, const Train* leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
 	if (!leader || loc.tailIndex < 0)
 		return reported;
 	// Only a tail reported at the start of its section on the route of the train ahead can lie further back, by up to the margin.
 	if (std::fabs(loc.ownReported - loc.sections[loc.tailIndex].start_node.X * 1000) > kSnappedTailToleranceM)
 		return reported;
-	if (!loc.reportedFront.has_value())
-		loc.reportedFront = follower.reportedFrontOnRoute(tail, loc.sections, loc.count);
-	const double front = *loc.reportedFront;
+	const double front = leaderFrontAt(follower, *leader, loc, tail);
 	if (std::isnan(front))
 		return reported;
 	const double margin = follower.run_->settings.endOfAuthorityMarginM;
 	return reported + std::clamp(front - 2 * margin - leader->train_length, loc.ownReported - margin, loc.ownReported) - loc.ownReported;
 }
 
-double leaderFrontOnRouteAt(const Train& follower, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
+double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
 	if (loc.tailIndex < 0)
 		return std::numeric_limits<double>::quiet_NaN();
-	if (!loc.reportedFront.has_value())
-		loc.reportedFront = follower.reportedFrontOnRoute(tail, loc.sections, loc.count);
-	return *loc.reportedFront + (reported - loc.ownReported);
+	return leaderFrontAt(follower, leader, loc, tail) + (reported - loc.ownReported);
 }
 
 double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, double raw, double reported, Train& leader, double speed,
@@ -1294,7 +1303,7 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 			// the train ahead at its speed. Where the front that train reports on its route, less the margin and its length, shows
 			// that its tail is still ahead of the head, this train brakes now towards that tail. A coupled train behind a leader that
 			// runs and does not brake keeps following it.
-			if (leaderTrain && leaderFrontOnRouteAt(train, leaderLoc, authority, raw) - train.run_->settings.endOfAuthorityMarginM - leaderTrain->train_length > S) {
+			if (leaderTrain && leaderFrontOnRouteAt(train, *leaderTrain, leaderLoc, authority, raw) - train.run_->settings.endOfAuthorityMarginM - leaderTrain->train_length > S) {
 				target.position += train.run_->settings.endOfAuthorityMarginM;
 				target.speed = 0;
 				target.insideMargin = true;
@@ -1498,7 +1507,7 @@ double Train::unsnappedTail(const MovementAuthority& tail, double reported) cons
 
 double Train::leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const {
 	LeaderTailLocation loc = resolveLeaderTailLocation(*this, &leader, tail);
-	return leaderFrontOnRouteAt(*this, loc, tail, reported);
+	return leaderFrontOnRouteAt(*this, leader, loc, tail, reported);
 }
 
 double Train::leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const {

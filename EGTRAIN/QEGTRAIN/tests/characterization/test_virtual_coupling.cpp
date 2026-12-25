@@ -1567,6 +1567,46 @@ void checkDynamicMarginParameters(const std::string& fixture, std::vector<std::s
 			  << " s; without errors and delays at most " << number(difference) << " m from the relative braking margin\n";
 }
 
+// The leader stands at B with its tail less than the minimum margin past the start of a short block, so the tail is reported at that
+// start. Its front, which shows where the tail lies, is not reported: the leader ends its run at B, or its head is 40 m past the border
+// of level 0. The follower closes up to its margin and stops there.
+void checkTailWithoutFront(const std::string& fixture, std::vector<std::string>& failures) {
+	for (const int level : {3, 4})
+		for (const char* const kind : {"fixed", "time_gap", "relative_braking", "dynamic"})
+			for (const bool endsAtB : {true, false}) {
+				Variant variant;
+				variant.safetyMarginKind = kind;
+				variant.leaderStopsAtB = true;
+				variant.change = [endsAtB](SceneModel& scene) {
+					layBlocks(scene, {2.0, 4.0, 6.0, endsAtB ? 7.92 : 7.9, endsAtB ? 8.0 : 7.96, 10.0, 12.0, 14.0, 16.0});
+					for (SceneService& service : scene.services)
+						if (service.id == "F1") {
+							service.stops[1].dwellSeconds = 500.0;
+							if (endsAtB) {
+								service.route = "routeAB";
+								service.stops.pop_back();
+							}
+						}
+					if (!endsAtB)
+						changeLevelAt(scene, 7.96, 0);
+				};
+				const std::string assertion = "level " + std::to_string(level) + ", " + kind + " margin, leader standing "
+					+ (endsAtB ? "at the end of its route" : "with its head past the border of level 0");
+				const Outcome outcome = runScenario(fixture, level, kFastLeaderKmh, variant);
+				for (const std::string& problem : outcome.problems)
+					failures.push_back(assertion + ": " + problem);
+				if (!outcome.problems.empty())
+					continue;
+				const int standing = smallestGap(outcome).second + 1; // The follower comes nearest in the step before the first in which it stands.
+				const double gap = gapAt(outcome, standing);
+				const double beyond = gap - formulaMargin(outcome, standing);
+				if (beyond < -kEndMarginToleranceM || beyond > 1.0)
+					failures.push_back(assertion + ": the follower stands at a gap of " + number(gap) + " m at step " + std::to_string(standing) + ", "
+						+ number(beyond) + " m beyond the margin");
+				std::cout << assertion << ": the follower stands at a gap of " << number(gap) << " m, " << number(beyond) << " m beyond the margin\n";
+			}
+}
+
 // Level 3 up to B and level 4 after it. A breakdown lets the leader pass B at 12 km/h, so slowly that the follower is within the
 // coupling distance of its reported end while its own head is still at level 3. The follower couples once, when its head is at level 4
 // too, and not again in every step before.
@@ -1706,6 +1746,7 @@ int main(int argc, char** argv) {
 	for (const char* const kind : {"fixed", "dynamic"})
 		checkSplitRoutes(fixture, kind, failures);
 	checkShortLeaderCruises(fixture, failures);
+	checkTailWithoutFront(fixture, failures);
 	checkCouplingPastBorder(fixture, failures);
 	checkShortBlocks(fixture, failures);
 	checkBlockLevel(fixture, 3, failures);

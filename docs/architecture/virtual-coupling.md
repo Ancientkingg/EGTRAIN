@@ -492,10 +492,14 @@ equal brakes (#1579). Level 0 was not affected. There were four causes, all in
   only a train ahead that braked had its head taken from its front, so a
   follower stopped up to 50 m inside the margin of a train ahead that stood
   just past a section start, and a coupled follower decoupled and coupled
-  again each time the tail of its leader passed one. With a margin longer
-  than a train, such a report could also lie within the margin of the head of
-  a train ahead of the train that reported it, so that a train braked for a
-  train behind it. A front held back at a single-track zone lies closer to the
+  again each time the tail of its leader passed one. A train reports no front
+  where that place lies beyond the end of its route or on a fixed-block section.
+  Its head at the last reported step then shows where its tail is
+  (`checkTailWithoutFront` in `test_virtual_coupling`). Before, a follower took
+  the start of the section for the tail there, came up to the margin too close
+  and could run into the train ahead (#1668). With a margin longer than a train,
+  such a report could also lie within the margin of the head of a train ahead of
+  the train that reported it, so that a train braked for a train behind it. A front held back at a single-track zone lies closer to the
   head than the margin and so can only put the tail further back.
 - A follower whose head had run past the end with the minimum margin of the
   train ahead, by a few metres, lost that target: `closestEndOfAuthority` only

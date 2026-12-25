@@ -998,14 +998,15 @@ public:
 	/// is a copy on a diverging switch section that this train runs over (by TrainInfo.CurrentSectionID), the position is the front
 	/// authority of that train on its route (reportedFrontOnRoute) less twice the margin and its length, kept from the margin
 	/// behind the start up to the start, moved onto the route of this train by the offset of that section. A front held back at a
-	/// single-track zone lies closer to the head, so the position then lies no further on than it should. Without that front,
-	/// and for every other tail, it is reported.
+	/// single-track zone lies closer to the head, so the position then lies no further on than it should. A train reports no front
+	/// beyond the end of its route or on a fixed-block section; it then lies the margin ahead of its head at the last reported step
+	/// (SimulationRun::etcsMaStep). For every other tail the position is reported.
 	double unsnappedTail(const MovementAuthority& tail, double reported) const;
 
-	/// The front authority (m) that leader, which reports the tail authority tail at reported (m, a route position of this train),
-	/// reports on its own route (reportedFrontOnRoute), as a route position of this train by the offset of the section of tail
-	/// between the two routes (for a copy on a switch section the block it was reported for), also where the front lies on track
-	/// that this train does not run over; NaN when there is none.
+	/// The front authority (m) on its own route, as in unsnappedTail, of leader, which reports the tail authority tail at reported (m,
+	/// a route position of this train), as a route position of this train by the offset of the section of tail between the two
+	/// routes (for a copy on a switch section the block it was reported for), also where the front lies on track that this train
+	/// does not run over; NaN when that section is not on the route of leader.
 	double leaderFrontOnRoute(const MovementAuthority& tail, double reported, const Train& leader) const;
 
 	/// How far (m) leader, which reports the tail authority tail at raw (m, a route position of this train) and runs at speed (m/s),
