@@ -13,6 +13,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 using namespace std;
@@ -980,6 +981,21 @@ double unsnappedTailAt(const Train& follower, const Train* leader, LeaderTailLoc
 	return reported + std::clamp(front - 2 * margin - leader->train_length, loc.ownReported - margin, loc.ownReported) - loc.ownReported;
 }
 
+// The route position (m) of follower of the rear end of the train that reports the tail authority tail at reported (m), at the end of
+// the step that it reports; reported when that train is not known. It tells which of two trains is nearer, also when both report the
+// start of a section because their rear ends lie within the margin of it (ReportPositionToRBC).
+double rearEndAt(const Train& follower, const MovementAuthority& tail, double reported) {
+	const Train* const leader = follower.run_->trainNamed(tail.TrainInfo.trainDescription);
+	const LeaderTailLocation loc = resolveLeaderTailLocation(follower, leader, tail);
+	const int step = follower.run_->etcsMaStep;
+	if (!leader || loc.tailIndex < 0 || step < 0 || static_cast<std::size_t>(step) >= leader->instant_spatial_position.size())
+		return reported;
+	// The part of a train that has not entered yet is not on the track.
+	const double rear =
+		std::max(leader->instant_spatial_position[static_cast<std::size_t>(step)] - leader->train_length, loc.sections[0].start_node.X * 1000);
+	return reported - loc.ownReported + rear;
+}
+
 double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
 	if (loc.tailIndex < 0)
 		return std::numeric_limits<double>::quiet_NaN();
@@ -1488,6 +1504,49 @@ SafetyMarginParts Train::safetyMarginParts(const Train& leader, int step, int le
 		leader.safetyMarginState(knownLeaderStep(rule, leader, step - 1, relativeBraking), leader.emergencyDeceleration), relativeBraking);
 }
 
+void Train::recordTrainAhead(int step) {
+	const MovementAuthority* const tail = std::exchange(tailAhead, nullptr);
+	const Train* const leader = tail ? run_->trainNamed(tail->TrainInfo.trainDescription) : nullptr;
+	if (!leader)
+		return;
+	const SafetyMarginRule& rule = run_->settings.safetyMargin;
+	const SafetyMarginParts parts = safetyMarginParts(*leader, step, tailAheadLevel);
+	SeparationSample sample;
+	sample.step = step;
+	sample.trainAhead = static_cast<std::int32_t>(leader - run_->trains.data());
+	sample.signallingLevel = tailAheadLevel;
+	sample.constantM = static_cast<float>(parts.constantM);
+	sample.positionErrorM = static_cast<float>(parts.positionM);
+	sample.communicationDelayM = static_cast<float>(parts.communicationM);
+	sample.controlDelayM = static_cast<float>(parts.controlM);
+	sample.brakingM = static_cast<float>(parts.emergencyM);
+	if (rule.kind != SafetyMarginKind::Dynamic) {
+		const double speed = instant_train_speed[static_cast<std::size_t>(step)];
+		const bool coupled = IsTrainInFollowingMode && !IsInUnintentionalDecoupling && tail->TrainInfo.trainDescription == LeadingTrainInFollowingMode;
+		sample.brakingM = static_cast<float>(extraSafetyMargin(*tail, speed, 0.0));
+		sample.speedDependentM = static_cast<float>(rule.speedMarginM(coupled ? std::max(speed, tail->TrainInfo.TrainSpeed) : speed));
+	}
+	separationSamples.push_back(sample);
+}
+
+void Train::recordTrainAheadWhileHeld(int step) {
+	if (!CanEnter || run_->etcsMa.empty())
+		return;
+	Route& route = run_->infra.routes[indexOfRoute];
+	const double head = instant_spatial_position[static_cast<std::size_t>(step)];
+	const int section = sectionOnRoute(*this, step, head);
+	const MovementAuthority received = Last_Received_MA, coupling = Predicted_MA_To_CoupleAt;
+	Node closest;
+	double closestSpeed = -1;
+	bool insideMargin = false;
+	Section* const sections = route.sequence_of_block_sections.data();
+	closestEndOfAuthority(head, 0, 0, sections, route.N_Block_Sections, section, lastSectionAhead(head, 0, sections, route.N_Block_Sections, section),
+		closest, closestSpeed, insideMargin);
+	Last_Received_MA = received;
+	Predicted_MA_To_CoupleAt = coupling;
+	recordTrainAhead(step);
+}
+
 double Train::dynamicMarginEnd(const Train& leader, double reported) const {
 	const int step = run_->etcsMaStep;
 	if (step < 1)
@@ -1628,6 +1687,7 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	targetExtraMarginApplied = 0.0;
 	targetSpeedMarginFloor = 0.0;
 	targetBrakingMarginFloor = 0.0;
+	tailAhead = nullptr;
 	if (first > last || run_->etcsMa.empty())
 		return;
 	const int span = last - first + 1;
@@ -1660,11 +1720,25 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	// Visit the matches section by section, in list order within a section.
 	std::stable_sort(matches.begin(), matches.end(), [](const AuthorityMatch& a, const AuthorityMatch& b) { return a.section < b.section; });
 	double ClosestPointToBrakeForETCS = 9999999999; // This is the value of the closese Point to Brake For ETCS
+	const bool reversed = run_->infra.routes[indexOfRoute].reversed_direction;
+	double nearestRear = std::numeric_limits<double>::infinity();
 	for (const AuthorityMatch& match : matches) {
 		if (active[static_cast<std::size_t>(match.section - first)] == 0)
 			continue;
 		const MovementAuthority& authority = *match.authority;
 		const AuthorityTarget target = authorityTarget(authority, BS, Blocks, match.section, S, V, speed);
+		if (authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale && authority.ReversedDirection == reversed
+			&& isMovingBlockLevel(BS[match.section].SignallingLevel)) {
+			const bool leads = IsTrainInFollowingMode && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode;
+			const double rear = rearEndAt(*this, authority, authorityRoutePosition(authority, BS[match.section]));
+			// A tail that sets no target speed, or that lies behind the head, is no end of authority of this train. The tail of its
+			// leader always is one: a coupled train can run inside a margin that grew with speed.
+			if (rear < nearestRear && (leads || (target.speed > -1 && target.position >= S))) {
+				nearestRear = rear;
+				tailAhead = &authority;
+				tailAheadLevel = BS[match.section].SignallingLevel;
+			}
+		}
 		if (target.speed > -1) { // if we have a valid MA and the SpeedForEoa is therefore different from -1
 			// let us compute the approximate abscissa to Brake at for EoA
 			// A train inside the safety margin of the train ahead has to brake now, or earlier if its braking curve says so.

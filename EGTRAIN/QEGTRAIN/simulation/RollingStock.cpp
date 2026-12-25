@@ -1223,6 +1223,7 @@ void Train::setTrainVectorSizesFromInput(int vec_size, bool detailedTrajectory) 
 	instant_block_section_occupied = std::vector<std::int32_t>(vec_size, kNoBlockSection);
 	instant_train_energy_consumption = std::vector<double>(vec_size, 0);
 	BX = detailedTrajectory ? std::vector<double>(vec_size, 0) : std::vector<double>();
+	separationSamples.clear();
 	previousXob = previousVob = currentXob = currentVob = 0;
 	stepBranch = 0;
 

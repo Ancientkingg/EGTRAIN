@@ -240,6 +240,10 @@ The safety margin is the distance that a train at a moving block level keeps beh
 
 An end of authority is, in the model, a point on a route that a train takes as a target: a stop or, in the following mode that [the table of levels](signalling-levels.md#levels) names, the speed of the train ahead. The program makes one behind the tail of a train at the moving block levels and, for a signal failure, at the end of the section before the failed one; a train obeys only the ends of authority of its own direction ([common behaviour](signalling-levels.md#common-behaviour)).
 
+### Separation
+
+The separation of a train is the distance along its route from its front to the rear of the train ahead, both at the same time, while it follows that train on a section of level 3 or 4. The safety margin is the distance that the simulation keeps the train behind that rear in any case ([level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block)). You meet both in the result view **Diagrams > Train separation** ([train separation](diagram-navigation.md#train-separation)) and in the file `TrainTrajectories/TrainSeparation.csv` ([run output](run-output.md)). In [the table of levels](signalling-levels.md#levels) "train separation" is the way in which a level keeps trains apart.
+
 ### Signal head
 
 A signal head is the mark that the canvas draws for a signal. It shows what the simulation holds for the displayed time: the code that the program writes on the section ahead (a section has a code and a state, and each of its arcs has a signal speed limit). The **Map Key** (**View > Map Key**, in the dock **Case and Layers**) lists, when the case has signals, "Stop signal", "Caution signal", "Proceed signal", "Unavailable signal" and "Failed signal". A head is unavailable when its section has no level, and failed while a signal failure is active ([codes and what they do to a following train](signalling-levels.md#codes-and-what-they-do-to-a-following-train)).

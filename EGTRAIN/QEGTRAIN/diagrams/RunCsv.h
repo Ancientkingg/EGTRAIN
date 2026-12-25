@@ -41,6 +41,9 @@ QStringList trainIdsFrom(const CompletedRunData& data);
 /// The recorded samples: time in s, position in m, speed in m/s, power in kW, tractive effort in kN, energy in kWh and
 /// the block, one row for each valid sample.
 std::string trajectoryCsvFrom(const CompletedRunData& data, const QStringList& visibleTrainIds);
+/// The separations and the safety margins of the trains that had a train ahead at level 3 or 4, with the columns and the rows of
+/// TrainSeparation.csv (separationCsvHeader, separationCsvRow).
+std::string separationCsvFrom(const CompletedRunData& data, const QStringList& visibleTrainIds);
 /// The planned and simulated times and the delays of every stop, in seconds.
 std::string timetableCsvFrom(const CompletedRunData& data, const QStringList& visibleTrainIds);
 

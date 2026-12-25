@@ -502,6 +502,12 @@ egtrain_add_test(test_trainload SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit gui)
 
+egtrain_add_test(test_separationchart SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_separationchart.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_telemetry egtrain_sim Qt::Core Qt::Gui Qt::Widgets Qt::Charts
+	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests" EGTRAIN_DIALOG_QSS="${SRC_DIR}/resources/styles/egtrain.qss"
+	LABELS unit gui)
+
 egtrain_add_test(test_charticks
 	SOURCES ${SRC_DIR}/tests/test_charticks.cpp
 	LIBS egtrain_diagrams
@@ -1123,6 +1129,14 @@ egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationrun.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets
 	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests" EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 240)
+
+egtrain_add_test(test_trainseparation SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_trainseparation.cpp
+	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
 	LABELS unit
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 	TIMEOUT 240)

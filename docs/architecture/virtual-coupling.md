@@ -820,3 +820,52 @@ switches, for example one on `@4-B0@-8.5/@0-B2@-8.55` at 8.3 km and one on
 characterization case has such a layout. `opposingTrainHold` treats two such
 sections as sharing track, but it only acts on ends that a train sees, so it
 does not close this gap.
+
+## Recorded separation
+
+At the end of each step a train that has a train ahead at level 3 or 4 adds a
+`SeparationSample` to `Train::separationSamples`
+(`simulation/TrainSeparation.h`). The result view Train separation and
+`TrainTrajectories/TrainSeparation.csv` show these samples. A run without levels
+3 and 4 records nothing and writes no file.
+
+- **Train ahead.** While `closestEndOfAuthority` looks for the target of the
+  train, it notes the nearest tail of a train in the same direction that is an
+  end of authority on a section of level 3 or 4 (`Train::tailAhead`), also when
+  another end is the target. Two tails within the margin of the start of a
+  section both report that start, so the positions of the trains decide which
+  one is nearer. In following mode the nearest tail is that of the leader,
+  unless another train has come between the two: once the coupling is lost, or
+  while a breakdown holds the train and its leader runs on. The train then keeps
+  its leader until that is gone. A tail that sets no target, such as that of a
+  train that this train joins, and a tail behind its head do not count. In a
+  step in which a breakdown holds the train at a stand it looks for no target,
+  so `Train::recordTrainAheadWhileHeld` makes that search for the sample alone
+  and leaves the authorities that the train received as they were.
+- **Margin.** `Train::recordTrainAhead` stores the parts that add up to the
+  safety margin, for the speed and the position of the train at the end of the
+  step and for the train ahead as the train knew it when it took the step. The
+  parts come from the functions that the simulation itself uses:
+  `safetyMarginParts` for the dynamic kind, and for the other kinds the minimum,
+  `extraSafetyMargin` and `SafetyMarginRule::speedMarginM`. They are not worked
+  out after the run, because what they depend on changes during the run.
+- **Separation.** `trainSeparations` adds it after the steps, from the recorded
+  positions of both trains, once for the file and once for the capture of the
+  run. It is the distance along the route of the train from its front to the
+  rear of the train ahead at the end of the step. The tail that the train works
+  with is the one reported in the step before. The positions on two routes can
+  count from different points. A section over which both trains run connects them
+  through its scene coordinate (`Section::GeoXBegNode`): the section with the
+  rear of the train ahead, or the last one before it that both routes have when
+  they have split. When the train ahead left the network in the step, the sample
+  has no separation.
+
+A sample takes 40 bytes. `RunController` releases the samples of the trains with
+their other samples per step once the run is captured. At level 3, and at level 4
+for two trains that may not couple, the train also keeps its braking distance,
+which is not part of the margin and is not recorded.
+`test_trainseparation` checks the samples and the file, among others the margin
+of each kind at both levels, a train that comes between a leader and its
+follower, two trains that report the same position, and a separation over a jump
+in the coordinates, on a reversed route and over a switch.
+`test_separationchart` checks the view.

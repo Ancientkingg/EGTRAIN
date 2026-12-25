@@ -5,7 +5,8 @@
 #   dpr1               the live run of Copenhagen at a device pixel ratio of 1: screenshots, selection cues, Follow
 #   color              a copy of Copenhagen in which the first service has a colour
 #   dpr2               the live run of Copenhagen at a device pixel ratio of 2
-#   completion         the Assignment run to its end: the replay row and the Follow checks of the replay
+#   completion         the Assignment run to its end, as it is and in a copy at level 3: the replay row, the Follow checks of the
+#                      replay and the release of what the trains recorded in each step
 #   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and
 #                      Netherlands
 #   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other six scenes together
@@ -223,13 +224,28 @@ phase_dpr2() {
 }
 
 phase_completion() {
-	local completion_out="$WORK_DIR/qegtrain-operational-completion-e2e.log"
-	QT_QPA_PLATFORM=offscreen \
-	QEGTRAIN_AUTOSTART=1 \
-	QEGTRAIN_E2E_OPERATIONAL_COMPLETION="$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" \
-		"$APP" --scene "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" -h 600 -g 1 -pax 0 >"$completion_out" 2>&1
-	grep -q "E2E_OPERATIONAL_COMPLETION_OK" "$completion_out"
-	require_markers "$completion_out" "${FOLLOW_REPLAY_MARKERS[@]}" "${REPLAY_ROW_MARKERS[@]}"
+	local completion_out="$WORK_DIR/qegtrain-operational-completion-e2e.log" level3_scene="$WORK_DIR/level3-scene" scene
+	# In the copy at level 3 a train follows another one from 600 s on, so the trains also have separations to release after the run.
+	python3 - "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" "$level3_scene" <<'PY'
+import json, shutil, sys
+shutil.copytree(sys.argv[1], sys.argv[2])
+path = sys.argv[2] + "/signalling.json"
+with open(path) as handle:
+    data = json.load(handle)
+for area in data["signalling_areas"]:
+    area["level"] = 3
+with open(path, "w") as handle:
+    json.dump(data, handle, indent=2)
+PY
+	for scene in "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" "$level3_scene"; do
+		QT_QPA_PLATFORM=offscreen \
+		QEGTRAIN_AUTOSTART=1 \
+		QEGTRAIN_E2E_OPERATIONAL_COMPLETION="$scene" \
+			"$APP" --scene "$scene" -h 800 -g 1 -pax 0 >"$completion_out" 2>&1
+		grep -q "E2E_OPERATIONAL_COMPLETION_OK" "$completion_out"
+		require_markers "$completion_out" "${FOLLOW_REPLAY_MARKERS[@]}" "${REPLAY_ROW_MARKERS[@]}"
+	done
+	require_markers "$completion_out" E2E_SEPARATIONS_RELEASED_OK
 	echo "operational completion and rerun e2e passed"
 }
 

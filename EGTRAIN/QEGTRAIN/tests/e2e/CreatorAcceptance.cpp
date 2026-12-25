@@ -12,6 +12,7 @@
 #include "diagrams/RouteDiagramData.h"
 #include "diagrams/RunCsv.h"
 #include "diagrams/RunResults.h"
+#include "diagrams/SeparationChart.h"
 #include "diagrams/TimetableTableWindow.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
@@ -2168,6 +2169,63 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("the tractive-effort diagram does not name the current run in its header: ")
 				+ contextOf(tractiveDiagram));
 			return;
+		}
+		// Train separation opens no window for a run without level 3 or 4, nor for a run in which no train followed another one there,
+		// and the status bar says which of the two it is. Else it opens on the selected train when that train followed another one,
+		// and on the first train that did when it did not.
+		{
+			const std::shared_ptr<const CompletedRunData> kept = w.m_runController->m_completedRun;
+			const int selected = w.m_inspector->m_selectedTrainIndex;
+			QAction* separationButton = findResultAction(QStringLiteral("Train separation"));
+			if (!separationButton || kept->trains.size() < 2) {
+				fail(QStringLiteral("the train-separation result control or the trains for it are unavailable"));
+				return;
+			}
+			auto separated = std::make_shared<CompletedRunData>(*kept);
+			w.m_runController->m_completedRun = separated;
+			// Opens the view on the train that the window has selected, and gives the train that it shows, or the status bar without one.
+			const auto shown = [&](int train) -> QString {
+				w.m_inspector->m_selectedTrainIndex = train;
+				w.statusBar()->clearMessage();
+				separationButton->trigger();
+				process();
+				DiagramWindow* window = findDiagram(QStringLiteral("Train separation"));
+				if (!window)
+					return w.statusBar()->currentMessage();
+				const auto* list = window->findChild<QComboBox*>("separationTrain");
+				const QString name = list ? list->currentText() : QString();
+				delete window;
+				return name;
+			};
+			QStringList found;
+			for (const bool movingBlock : {false, true}) {
+				separated->settings.movingBlock = movingBlock;
+				found << shown(0);
+			}
+			// The second train followed another one, and then the first one as well.
+			for (const int follower : {1, 0}) {
+				CompletedTrain& train = separated->trains[static_cast<std::size_t>(follower)];
+				for (int step = 0; step < 5; ++step) {
+					SeparationSample sample;
+					sample.step = train.trajectory.firstSample + step;
+					sample.trainAhead = 1 - follower;
+					sample.signallingLevel = 3;
+					sample.constantM = 50;
+					sample.separationM = 100;
+					train.separations.push_back(sample);
+				}
+				found << shown(0) << shown(1) << shown(-1);
+			}
+			w.m_inspector->m_selectedTrainIndex = selected;
+			w.m_runController->m_completedRun = kept;
+			const auto name = [&kept](std::size_t train) { return QString::fromStdString(kept->trains[train].trainId); };
+			const QStringList expected{QStringLiteral("This case has no section at ETCS Level 3 or virtual coupling"),
+				QStringLiteral("No train followed another train at ETCS Level 3 or virtual coupling in this run"), name(1), name(1), name(1), name(0),
+				name(1), name(0)};
+			if (found != expected) {
+				fail(QStringLiteral("the view Train separation gives: ") + found.join(QStringLiteral("; ")));
+				return;
+			}
 		}
 		// A run with 300-character names: the window title stays the name of the chart, the window keeps its size, and the
 		// header holds the whole run in its context, while the chart has no title.

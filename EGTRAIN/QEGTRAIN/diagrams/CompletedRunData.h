@@ -7,6 +7,7 @@
 #include "scene/PassengerDwellModel.h"
 #include "scene/SectionLabels.h"
 #include "simulation/PassengerHistory.h"
+#include "simulation/TrainSeparation.h"
 #include "util/TrajectoryUtil.h"
 
 #include <algorithm>
@@ -34,6 +35,7 @@ struct CompletedRunSettings {
 	bool transferConnections = false;													  ///< True when the run had transfer connections, whose hold totals the Run Results dock shows
 	bool hasPassengers = false;															  ///< True when the run simulated passengers
 	bool dwellControl = false;															  ///< True when automatic dwell control was enabled for the run
+	bool movingBlock = false;															  ///< True when a section of the run had level 3 or 4
 
 	/// Length of the run in seconds.
 	double horizonSeconds() const { return horizonSteps * timestepSeconds; }
@@ -110,6 +112,9 @@ struct CompletedTrain {
 	std::vector<BlockingTimeDiagramInput> blockTimes; ///< Blocking times of the train, as Train::BlockTime holds them
 	std::vector<CompletedStop> stops;				  ///< In service order
 	CompletedTrajectory trajectory;					  ///< Recorded samples
+	/// The steps in which the train had a train ahead at level 3 or 4 (trainSeparations), whose index is that in
+	/// CompletedRunData::trains.
+	std::vector<SeparationSample> separations = {};
 };
 
 /// One route of the run.

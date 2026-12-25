@@ -27,7 +27,7 @@ struct ResultViewEntry {
 
 /// The result views in the order of both menus, in three groups: the timetable and the delays, the charts of each train,
 /// and the train paths, the blocking times and the capacity.
-inline constexpr std::array<ResultViewEntry, 12> kResultViewEntries{{
+inline constexpr std::array<ResultViewEntry, 13> kResultViewEntries{{
 	{ResultViewName::kTimetable, &ResultViews::showTimetableTable, false, false},
 	{ResultViewName::kTimetableGraph, &ResultViews::showTimetableGraph, true, false},
 	{ResultViewName::kDelays, &ResultViews::showDelayDiagram, true, false},
@@ -36,6 +36,7 @@ inline constexpr std::array<ResultViewEntry, 12> kResultViewEntries{{
 	{ResultViewName::kSpeedTime, &ResultViews::showSpeedTimeDiagram, false, false},
 	{ResultViewName::kTimeDistance, &ResultViews::showTimeDistanceDiagram, false, false},
 	{ResultViewName::kTractiveEffortDistance, &ResultViews::showTractiveEffortDistanceDiagram, false, false},
+	{ResultViewName::kTrainSeparation, &ResultViews::showTrainSeparationDiagram, false, false},
 	{ResultViewName::kTrainPaths, &ResultViews::displayTrainPathDiagrams, true, true},
 	{ResultViewName::kBlockingTime, &ResultViews::showBlockingTimeDiagram, true, false},
 	{ResultViewName::kCapacity, &ResultViews::showCapacityAnalysis, true, false},

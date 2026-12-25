@@ -3889,6 +3889,10 @@ void MainWindow::resultMessage(const QString& text, int milliseconds) {
 	statusBar()->showMessage(text, milliseconds);
 }
 
+int MainWindow::selectedTrainIndex() const {
+	return m_inspector->selectedTrainIndex();
+}
+
 void MainWindow::buildRouteDiagram(const std::shared_ptr<const CompletedRunData>& run, bool timetable, int referenceIndex) {
 	m_resultViews->buildRouteDiagram(run, timetable, referenceIndex);
 }

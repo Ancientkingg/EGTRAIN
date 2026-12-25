@@ -454,6 +454,7 @@ You need a run that reached its end ([Run a case](#run-a-case)). Each view opens
 | **Speed / time** | The speed of each train against the time | Nothing |
 | **Time / distance** | The distance each train has covered against the time | Nothing |
 | **Tractive effort / distance** | The simulated tractive effort of each train against the distance it has covered | Nothing |
+| **Train separation** | The distance from a train to the train ahead of it at levels 3 and 4, and its safety margin with the parts of it ([Train separation](diagram-navigation.md#train-separation)) | Nothing |
 | **Train paths** | The path of every train on one route, with distance across and time downward; with **Passenger load**, the load of each train along it | A reference route |
 | **Blocking time** | The blocking times of the trains on a stretch of a route | A route, a stretch and a time range |
 | **Capacity** | The minimum headways and the cycle of a chain of trains on a stretch | A route, a stretch and the trains |
