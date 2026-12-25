@@ -1055,7 +1055,7 @@ case can compare signalling levels and safety margins on the same timetable:
   covers keeps having none.
 - `safety_margin_kind`: one of the values of `safety_margin_kind` in
   [`simulation_settings`](#simulation-settings), which it replaces in a run of
-  the scenario. The authority margin, the time gap and the delay stay those of the
+  the scenario. The authority margin and the settings of the kind stay those of the
   case.
 
 Without a key, the scenario runs with the value of the case, and the writer leaves

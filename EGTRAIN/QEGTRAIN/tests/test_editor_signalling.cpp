@@ -755,6 +755,13 @@ void TestSignallingEditor::editsSafetyMargin() {
 		[](SceneModel& edited) { edited.scenarios.back().safetyMarginKind = "relative_braking"; }));
 	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
 	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(!f.panel.odometerErrorEdit()->isEnabled());
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.back().safetyMarginKind = "dynamic"; }));
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	for (const QDoubleSpinBox* field : {f.panel.communicationDelayEdit(), f.panel.controlDelayEdit(), f.panel.odometerErrorEdit(),
+			 f.panel.odometerErrorShareEdit(), f.panel.gnssErrorEdit()})
+		QVERIFY(field->isEnabled());
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
