@@ -17,7 +17,7 @@ private slots:
 	void relativeBrakingBehindAFasterLeader();
 	void brakingWithoutADecelerationAddsNoDistance();
 	void splitsTheMarginIntoItsParts();
-	/// Inverts each piece of the dynamic margin, including its zero-delay plateau.
+	/// Inverts each piece of the margins that grow with speed, including its zero-delay plateau.
 	void invertsTheExtraMarginToMaxFollowerSpeed();
 };
 

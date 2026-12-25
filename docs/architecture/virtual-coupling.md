@@ -105,7 +105,7 @@ nearest place ahead where the train has to stop anyway (`ownStop`). Where the
 plan for the end of the margin ends beyond that place, `brakingStep` brakes for
 that place instead. A follower whose margin ends past its platform then stands
 at the platform and not at the end of the margin
-(`checkDynamicMarginKeepsOwnStop` in `test_virtual_coupling`).
+(`checkGrowingMarginKeepsOwnStop` in `test_virtual_coupling`).
 
 When the end of the margin is not ahead of the head of the follower but the
 tail authority is, the follower brakes towards that authority
@@ -120,10 +120,11 @@ step), and takes traction again once the gap plus the distance that it still
 loses while speeding up to vL is as long as the margin. Where coasting does not
 slow it, downhill, it brakes gently (a tenth of its service deceleration) while
 it is not slower than the leader. A leader that brakes or stands makes the whole
-margin a braking target again. Any other train at level 4 with a dynamic margin
-brakes towards the end of the braking part of the margin while that is ahead of
-its head, shifted by the rest of the margin at the candidate speed
-(`planMarginShift`); where no braking run reaches that end, it brakes fully.
+margin a braking target again. Any other train at level 4 with a time gap or the
+relative braking margin brakes towards the end of the braking part of the margin
+while that is ahead of its head, shifted by the rest of the margin at the
+candidate speed (`planMarginShift`); where no braking run reaches that end, it
+brakes fully.
 
 At level 4 a train that is faster than its leader, or whose leader brakes,
 brakes towards the point where the leader would stop. That point is where the
@@ -132,7 +133,7 @@ braking margin the projection starts where the margin at vL ends, so that it
 lies the leader's braking distance dL(vL) beyond the end with the minimum
 margin, less the time gap or the delay, also when the follower is slower than
 the leader. The leader's stop point is fixed while the follower speeds up, but
-the end of the margin moves back. With either dynamic margin a slower follower
+the end of the margin moves back. With either of these margins a slower follower
 keeps the leader's stop point as a target too, so that it does not drop the
 target each time its candidate speed falls below vL and alternate between full
 traction and braking near vL. The relative-braking projection keeps its braking
@@ -141,8 +142,8 @@ delay part changes with the candidate speed. With the time gap the projection
 starts at the end of the margin, so it never lies further than with the fixed
 margin.
 
-The checks of `test_virtual_coupling` (`checkDynamicMargin`,
-`checkDynamicMarginKeepsMinimum` and `checkDynamicMarginApproach`) and the cases
+The checks of `test_virtual_coupling` (`checkGrowingMargin`,
+`checkGrowingMarginKeepsMinimum` and `checkGrowingMarginApproach`) and the cases
 `vc-time-gap-level-3`, `vc-time-gap-level-4` and `vc-relative-braking-level-4`
 cover this, with leaders that stop for a breakdown or a dwell at levels 3 and 4
 and followers that do not couple. `safetyMarginKeepsTheTailTarget` in

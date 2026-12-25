@@ -3515,7 +3515,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		if (useTimeGap) {
 			QVERIFY(target.moved);
 			QCOMPARE_EQ(target.speed, 0.0);
-			QVERIFY(target.dynamicMargin);
+			QVERIFY(target.growingMargin);
 			QCOMPARE_EQ(target.extraMarginApplied, 57.0);
 			QCOMPARE_EQ(target.speedMarginFloor, 0.0);
 			const double safe = live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2);
@@ -3525,7 +3525,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		} else {
 			QVERIFY(!target.moved);
 			QCOMPARE_EQ(target.speed, 20.0);
-			QVERIFY(!target.dynamicMargin);
+			QVERIFY(!target.growingMargin);
 			QCOMPARE_EQ(live.marginSafeSpeedLimit(4800, 19.0, 19.5, route.sequence_of_block_sections.data(), 2), 19.5);
 		}
 	}
@@ -3552,7 +3552,7 @@ void TestOperationsBuilder::safetyMarginKeepsTheTailTarget() {
 		double targetSpeed = -1;
 		bool inside = false;
 		live.closestEndOfAuthority(4800, 16, 15, route.sequence_of_block_sections.data(), 2, 0, 1, closest, targetSpeed, inside);
-		QVERIFY(live.dynamicMarginTarget);
+		QVERIFY(live.growingMarginTarget);
 		QVERIFY(!inside);
 		QCOMPARE_EQ(targetSpeed, 0.0);
 		// An unprojected tail changes by 31 m of braking plus 3 m of delay; the stop projection fixes its braking part at vL.

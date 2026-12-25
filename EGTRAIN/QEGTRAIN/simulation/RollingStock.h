@@ -588,8 +588,9 @@ public:
 	bool BrakingForEoA = false; ///< True while the train brakes for an ETCS end of authority on the route.
 	/// True when the braking target of this step (europeanVitalComputerWithListsImproved) is a stop at the end of a train ahead.
 	bool stopsForTrainAhead = false;
-	/// True when the stop target is a level 4 tail with a dynamic margin, evaluated at the candidate speed by the braking planner.
-	bool dynamicMarginTarget = false;
+	/// True when the stop target is a level 4 tail with a margin that grows with speed, evaluated at the candidate speed by the
+	/// braking planner.
+	bool growingMarginTarget = false;
 	/// Extra safety margin (m) already subtracted from Xobmin for this step's target.
 	double targetExtraMarginApplied = 0.0;
 	/// Lower bound (m/s) on the speed passed to SafetyMarginRule::speedMarginM for the current step's target (leader speed while
@@ -984,11 +985,11 @@ public:
 		/// The route position (m) of the end of the safety margin at the speed of the train ahead, where a train couples; NaN with the
 		/// fixed margin, where it couples at the authority.
 		double couplingPosition = std::numeric_limits<double>::quiet_NaN();
-		/// True when this level 4 same-direction tail target includes a dynamic margin.
-		bool dynamicMargin = false;
-		/// Extra safety margin (m) already subtracted from position when dynamicMargin is true.
+		/// True when this level 4 same-direction tail target includes a margin that grows with speed.
+		bool growingMargin = false;
+		/// Extra safety margin (m) already subtracted from position when growingMargin is true.
 		double extraMarginApplied = 0.0;
-		/// Lower bound (m/s) on the speed passed to SafetyMarginRule::speedMarginM when dynamicMargin is true.
+		/// Lower bound (m/s) on the speed passed to SafetyMarginRule::speedMarginM when growingMargin is true.
 		double speedMarginFloor = 0.0;
 		/// Leader speed (m/s) for a relative-braking stop projection; 0 for an unprojected tail.
 		double brakingMarginFloor = 0.0;
@@ -1006,7 +1007,7 @@ public:
 	/// except for a coupled train at level 4 behind a leader that does not brake, whose target lies only the braking part of the
 	/// margin back while that is ahead of S. When the tail authority is not ahead of S either, the train ahead is still ahead (leaderTailAhead)
 	/// and its front authority on its own route (leaderFrontOnRoute) less the margin and its length lies ahead of S, the target is that tail,
-	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With a dynamic safety margin
+	/// insideMargin, except for a coupled train at level 4 behind a leader that runs and does not brake. With a margin that grows with speed
 	/// (time gap or relative braking) a train slower than its leader keeps the point where the leader would stop as its target while
 	/// the leader runs; with the relative braking margin that point lies the leader's own braking distance beyond the end with the
 	/// minimum margin, less the delay. With the other margins a leader that brakes harder than this train stops where its own
@@ -1020,9 +1021,9 @@ public:
 	/// Two trains whose services may not couple (InitialParameters::virtualCouplingServices) count as on ETCS Level 3.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
-	/// The highest speed (m/s), between speed and candidateSpeed, that keeps head (m) outside the dynamic safety margin of every
-	/// level 4 same-direction tail authority on BS (Blocks sections) whose margin does not already cover head at speed. Returns
-	/// candidateSpeed with the fixed margin or when no such authority restricts the step.
+	/// The highest speed (m/s), between speed and candidateSpeed, that keeps head (m) outside the safety margin, which grows with
+	/// speed, of every level 4 same-direction tail authority on BS (Blocks sections) whose margin does not already cover head at
+	/// speed. Returns candidateSpeed with the fixed margin or when no such authority restricts the step.
 	double marginSafeSpeedLimit(double head, double speed, double candidateSpeed, const Section* BS, int Blocks) const;
 
 	/// Finds, on the sections BS[first] to BS[last] of the Blocks sections of the route, the end of authority where the train at S
@@ -1042,7 +1043,7 @@ public:
 	bool planBraking(double head, double speed, const Arc& arc, Section* sections, int count);
 
 	/// Change in extra safety margin (m) from targetExtraMarginApplied to that at firstSpeed (m/s), keeping the coupled speed floor
-	/// and the fixed braking part of a relative-braking stop projection. Returns 0 for targets without a dynamic margin.
+	/// and the fixed braking part of a relative-braking stop projection. Returns 0 for targets without a margin that grows with speed.
 	double planMarginShift(double firstSpeed) const;
 
 	/// True when the train stops for the end of a train ahead in this step (stopsForTrainAhead) and its full braking from head (m)
@@ -1053,8 +1054,8 @@ public:
 
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
 	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan for a
-	/// dynamic margin that ends beyond ownStop gives way to one for that stop. A train that brakes with full force for the end of a
-	/// train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve, not by the mean speed of
+	/// margin that grows with speed gives way to one for ownStop where it ends beyond that. A train that brakes with full force for
+	/// the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve, not by the mean speed of
 	/// fullBrakingStep, so that it stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 

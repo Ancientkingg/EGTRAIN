@@ -867,7 +867,7 @@ double meanGap(const Outcome& outcome, int from, int to) {
 // speeds the follower keeps the margin of the formula plus the same distance as with the fixed margin and equal brakes, so the gap
 // grows with speed as the formula does. At level 4 the follower is coupled in both windows, and does not brake hard while the margin grows as the
 // pair speeds up: it coasts until the gap is as long as the margin.
-Outcome checkDynamicMargin(const std::string& fixture, int level, const Variant& variant, std::vector<std::string>& failures) {
+Outcome checkGrowingMargin(const std::string& fixture, int level, const Variant& variant, std::vector<std::string>& failures) {
 	const std::string assertion = "level " + std::to_string(level) + ", " + variant.safetyMarginKind + " margin"
 		+ (variant.followerDecelerationMs2 > 0.0 ? ", follower braking at " + number(variant.followerDecelerationMs2) + " m/s2" : "")
 		+ (variant.delaySeconds != kDefaultSafetyMarginDelaySeconds ? ", delay " + number(variant.delaySeconds) + " s" : "");
@@ -927,7 +927,7 @@ Outcome checkDynamicMargin(const std::string& fixture, int level, const Variant&
 // run, behind a leader that stops for a breakdown or a dwell, or that brakes hard while the pair speeds up, the follower keeps at
 // least the minimum behind the leader's tail. The time gap pairs have equal brakes; with the relative braking margin the follower
 // brakes at 0.5 m/s2 behind a leader at 0.75 m/s2.
-void checkDynamicMarginKeepsMinimum(const std::string& fixture, std::vector<std::string>& failures) {
+void checkGrowingMarginKeepsMinimum(const std::string& fixture, std::vector<std::string>& failures) {
 	struct Case {
 		std::string what;
 		int level;
@@ -1063,7 +1063,7 @@ void checkGradients(const std::string& fixture, std::vector<std::string>& failur
 }
 
 // A follower that brakes at 0.5 m/s2 behind a leader at 0.75 m/s2, under the fixed margin and the time gap of 1 s, behind the leader
-// of checkDynamicMargin, which slows down, speeds up again and brakes for its last stop. The follower predicts where the leader would
+// of checkGrowingMargin, which slows down, speeds up again and brakes for its last stop. The follower predicts where the leader would
 // stop with the braking of the leader, so it never comes within the minimum margin, and the invariants hold in every step. At speed
 // it keeps a longer gap than a follower with equal brakes.
 void checkWeakerFollower(const std::string& fixture, std::vector<std::string>& failures) {
@@ -1118,32 +1118,32 @@ void checkWeakerFollower(const std::string& fixture, std::vector<std::string>& f
 		}
 }
 
-// The pairs of checkDynamicMargin: a time gap of 3 s at levels 3 and 4, and at level 4 the relative braking margin of a follower that
+// The pairs of checkGrowingMargin: a time gap of 3 s at levels 3 and 4, and at level 4 the relative braking margin of a follower that
 // brakes at 0.5 m/s2, which keeps a longer gap at speed than a follower with the brake of the leader.
-void checkDynamicMargins(const std::string& fixture, std::vector<std::string>& failures) {
+void checkGrowingMargins(const std::string& fixture, std::vector<std::string>& failures) {
 	Variant timeGap;
 	timeGap.leaderSlowed = true;
 	timeGap.safetyMarginKind = "time_gap";
 	timeGap.timeGapSeconds = 3.0;
 	for (const int level : {3, 4})
-		checkDynamicMargin(fixture, level, timeGap, failures);
+		checkGrowingMargin(fixture, level, timeGap, failures);
 	Variant equalBrakes;
 	equalBrakes.leaderSlowed = true;
 	equalBrakes.safetyMarginKind = "relative_braking";
 	Variant weakerFollower = equalBrakes;
 	weakerFollower.followerDecelerationMs2 = 0.5;
-	const Outcome equal = checkDynamicMargin(fixture, 4, equalBrakes, failures);
-	const Outcome weaker = checkDynamicMargin(fixture, 4, weakerFollower, failures);
+	const Outcome equal = checkGrowingMargin(fixture, 4, equalBrakes, failures);
+	const Outcome weaker = checkGrowingMargin(fixture, 4, weakerFollower, failures);
 	Variant longerDelay = weakerFollower;
 	longerDelay.delaySeconds = 2.0;
-	checkDynamicMargin(fixture, 4, longerDelay, failures);
+	checkGrowingMargin(fixture, 4, longerDelay, failures);
 	if (equal.problems.empty() && weaker.problems.empty()
 		&& meanGap(weaker, kFastWindowFrom, kFastWindowTo) <= meanGap(equal, kFastWindowFrom, kFastWindowTo))
 		failures.push_back("level 4, relative_braking margin: the follower with the weaker brake does not keep a longer gap at speed");
 }
 
-/// Checks dynamic margins at every step and rejects traction/braking reversals during a level 4 approach or stop.
-void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::string>& failures) {
+/// Checks margins that grow with speed at every step and rejects traction/braking reversals during a level 4 approach or stop.
+void checkGrowingMarginApproach(const std::string& fixture, std::vector<std::string>& failures) {
 	/// One approach or held-leader regression and its acceleration window.
 	struct Case {
 		std::string name;	///< Scenario description for failures.
@@ -1233,7 +1233,7 @@ void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::str
 /// A follower that stops at B, behind a leader that stands with the end of the margin on either side of B, by the length of the
 /// leader. A margin that grows with speed shrinks as the follower slows down, and braking for its end alone is too gentle for the
 /// stop: the follower stands at B, or at the end of the margin where that comes first.
-void checkDynamicMarginKeepsOwnStop(const std::string& fixture, std::vector<std::string>& failures) {
+void checkGrowingMarginKeepsOwnStop(const std::string& fixture, std::vector<std::string>& failures) {
 	for (const char* const kind : {"time_gap", "relative_braking"})
 		for (int length = 60; length <= 140; length += 10) {
 			Variant variant;
@@ -1350,11 +1350,11 @@ int main(int argc, char** argv) {
 	checkCouplingDistance(fixture, failures);
 	checkCouplingLimits(fixture, failures);
 	checkCouplingServices(fixture, failures);
-	checkDynamicMargins(fixture, failures);
-	checkDynamicMarginApproach(fixture, failures);
+	checkGrowingMargins(fixture, failures);
+	checkGrowingMarginApproach(fixture, failures);
 	checkWeakerFollower(fixture, failures);
-	checkDynamicMarginKeepsMinimum(fixture, failures);
-	checkDynamicMarginKeepsOwnStop(fixture, failures);
+	checkGrowingMarginKeepsMinimum(fixture, failures);
+	checkGrowingMarginKeepsOwnStop(fixture, failures);
 	checkGradients(fixture, failures);
 	for (const std::string& failure : failures)
 		std::cerr << "FAIL virtual coupling " << failure << "\n";
