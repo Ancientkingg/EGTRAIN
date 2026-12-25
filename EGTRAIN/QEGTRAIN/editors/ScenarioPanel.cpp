@@ -65,6 +65,7 @@ ScenarioPanel::ScenarioPanel(QWidget* parent) : SceneEditorPanel(parent) {
 		buttonLayout->addWidget(buttons[index], index / 2, index % 2);
 	layout->addLayout(buttonLayout);
 	QFormLayout* detailLayout = new QFormLayout();
+	detailLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	m_idEdit = new QLineEdit(this);
 	m_idEdit->setObjectName("scenarioIdEdit");
 	m_nameEdit = new QLineEdit(this);
@@ -271,16 +272,20 @@ void ScenarioPanel::updateDetail() {
 	{
 		const QSignalBlocker blocker(m_idEdit);
 		m_idEdit->setText(enabled ? QString::fromStdString(scenario->id) : QString());
+		// A field shows the start of a text that is longer than the field.
+		m_idEdit->setCursorPosition(0);
 		m_idEdit->setEnabled(enabled);
 	}
 	{
 		const QSignalBlocker blocker(m_nameEdit);
 		m_nameEdit->setText(enabled ? QString::fromStdString(scenario->name) : QString());
+		m_nameEdit->setCursorPosition(0);
 		m_nameEdit->setEnabled(enabled);
 	}
 	{
 		const QSignalBlocker blocker(m_descriptionEdit);
 		m_descriptionEdit->setText(enabled ? QString::fromStdString(scenario->description) : QString());
+		m_descriptionEdit->setCursorPosition(0);
 		m_descriptionEdit->setEnabled(enabled);
 	}
 	{
