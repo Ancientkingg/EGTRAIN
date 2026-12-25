@@ -1,4 +1,5 @@
 #include "tests/e2e/MainWindowTestAccess.h"
+#include "tests/e2e/StopCells.h"
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "app/MainWindowTestHooks.h"
@@ -463,26 +464,18 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		settle();
 		return true;
 	};
-	// Adds a stop through the dialog Add Timetable Stop, with a planned arrival or departure when the time is not negative.
-	const auto addStop = [&w](const QString& station, const QString& platform, int arrival, int departure) {
-		bool chosen = false;
-		const QPointer<QTimer> poll = whenShown(
-			w, [&w] { return w.findChild<QDialog*>(QStringLiteral("stopEditorDialog")); },
-			[&](QDialog& dialog) {
-				chosen = chooseText(dialog.findChild<QComboBox*>(QStringLiteral("stopEditorStationCombo")), station)
-					&& chooseText(dialog.findChild<QComboBox*>(QStringLiteral("stopEditorPlatformCombo")), platform);
-				dialog.findChild<QCheckBox*>(QStringLiteral("stopEditorArrivalPresent"))->setChecked(arrival >= 0);
-				dialog.findChild<QCheckBox*>(QStringLiteral("stopEditorDeparturePresent"))->setChecked(departure >= 0);
-				if (arrival >= 0)
-					dialog.findChild<QLineEdit*>(QStringLiteral("stopEditorArrivalEdit"))->setText(QString::number(arrival));
-				if (departure >= 0)
-					dialog.findChild<QLineEdit*>(QStringLiteral("stopEditorDepartureEdit"))->setText(QString::number(departure));
-				dialog.findChild<QPushButton*>(QStringLiteral("stopEditorAcceptButton"))->click();
-				if (dialog.isVisible())
-					dialog.reject();
-			});
-		timetableStopsPanel(w)->addButton()->click();
-		return dialogOpened(poll, QStringLiteral("Add Timetable Stop")) && chosen;
+	// Adds a stop with Add Stop, with a planned arrival or departure when the time is not negative.
+	const auto addStop = [&w](const char* station, const char* platform, int arrival, int departure) {
+		SceneStop stop;
+		stop.stationId = station;
+		stop.platformId = platform;
+		stop.hasPlannedArrival = arrival >= 0;
+		stop.plannedArrivalSeconds = arrival;
+		stop.hasPlannedDeparture = departure >= 0;
+		stop.plannedDepartureSeconds = departure;
+		const bool added = StopCells::add(*timetableStopsPanel(w), *timetableStopsPanel(w)->addButton(), stop) >= 0;
+		settle();
+		return added;
 	};
 
 	auto& steps = captureRun.steps;
@@ -700,8 +693,8 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return saved;
 	});
 
-	// Modify a case: the case gets the name of the copy, then the stop Pontrieaux of the express in Edit Timetable Stop,
-	// whose dwell becomes 180 s, and the warning that this gives in Case Validation.
+	// Modify a case: the case gets the name of the copy, then the minimum dwell of the express at Pontrieaux in its open cell,
+	// which becomes 180 s, and the warning that this gives in Case Validation.
 	steps.push_back([&w] {
 		if (!editLine(caseSettingsPanel(w)->nameEdit(), QStringLiteral("Paimpol practice")))
 			return failCaptures(QStringLiteral("the case could not be named Paimpol practice"));
@@ -711,22 +704,17 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			return failCaptures(QStringLiteral("Services lists no Guin-Paim-EXPRESS-1"));
 		servicePanel(w)->listWidget()->setCurrentItem(services.first());
 		showTab(serviceDock(w), QStringLiteral("Timetable"));
-		const int row = rowWithText(timetableStopsPanel(w)->table(), 0, QStringLiteral("Pontrieaux"));
+		TimetableStopsPanel* stops = timetableStopsPanel(w);
+		const int row = rowWithText(stops->table(), StopCells::Station, QStringLiteral("Pontrieaux"));
 		if (row < 0)
 			return failCaptures(QStringLiteral("the express has no stop Pontrieaux"));
-		const QPointer<QTimer> poll = whenShown(
-			w, [&w] { return w.findChild<QDialog*>(QStringLiteral("stopEditorDialog")); },
-			[](QDialog& dialog) {
-				if (saveCapture(dialog.grab(), QStringLiteral("tutorial-modify-edit-timetable-stop.png"), QStringLiteral("Paimpol"),
-						QStringLiteral("Edit Timetable Stop for Pontrieaux of Guin-Paim-EXPRESS-1, as committed"))) {
-					dialog.findChild<QLineEdit*>(QStringLiteral("stopEditorDwellEdit"))->setText(QStringLiteral("180"));
-					dialog.findChild<QPushButton*>(QStringLiteral("stopEditorAcceptButton"))->click();
-				}
-				if (dialog.isVisible())
-					dialog.reject();
-			});
-		timetableStopsPanel(w)->editStop(row);
-		return dialogOpened(poll, QStringLiteral("Edit Timetable Stop"));
+		if (!StopCells::open(*stops, row, StopCells::Dwell))
+			return failCaptures(QStringLiteral("the minimum dwell at Pontrieaux did not open"));
+		settle();
+		return saveCapture(stops->grab(), QStringLiteral("tutorial-modify-edit-timetable-stop.png"), QStringLiteral("Paimpol"),
+				   QStringLiteral("the timetable of Guin-Paim-EXPRESS-1 as committed, the cell of the minimum dwell at Pontrieaux open"))
+			&& (StopCells::enter(*stops, row, StopCells::Dwell, QStringLiteral("180"))
+				|| failCaptures(QStringLiteral("the minimum dwell at Pontrieaux did not become 180 s")));
 	});
 	steps.push_back([&w, showOnly, windowShot] {
 		showOnly({w.m_validationDock});
@@ -905,12 +893,11 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			|| !chooseText(servicePanel(w)->routeCombo(), QStringLiteral("route")))
 			return failCaptures(QStringLiteral("new_service cannot take new_composition and route"));
 		showTab(serviceDock(w), QStringLiteral("Timetable"));
-		if (!addStop(QStringLiteral("station"), QStringLiteral("platform"), -1, 120)
-			|| !addStop(QStringLiteral("station_2"), QStringLiteral("platform_2"), 250, -1))
+		if (!addStop("station", "platform", -1, 120) || !addStop("station_2", "platform_2", 250, -1))
 			return failCaptures(QStringLiteral("the stops of new_service could not be added"));
 		showOnly({trainUnitDock(w), compositionDock(w), serviceDock(w)});
 		w.resizeDocks({serviceDock(w)}, {760}, Qt::Horizontal);
-		// The tab bar of the dock keeps the focus that it had before the dialogs, which draws a ring around the tab Services.
+		// The table keeps the focus after the last cell, which draws a ring around that cell.
 		if (QWidget* focused = QApplication::focusWidget())
 			focused->clearFocus();
 		return saveCapture(windowShot(), QStringLiteral("tutorial-minimal-service.png"), QStringLiteral("Minimal line"),
@@ -994,8 +981,8 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			|| !chooseText(servicePanel(w)->routeCombo(), QStringLiteral("route6")))
 			return failCaptures(QStringLiteral("new_service cannot take Draisy and route6"));
 		showTab(serviceDock(w), QStringLiteral("Timetable"));
-		if (!addStop(QStringLiteral("Guingamp"), QStringLiteral("Guingamp.platform.1"), -1, 5000)
-			|| !addStop(QStringLiteral("Paimpol"), QStringLiteral("Paimpol.platform.1"), 7599, -1))
+		if (!addStop("Guingamp", "Guingamp.platform.1", -1, 5000)
+			|| !addStop("Paimpol", "Paimpol.platform.1", 7599, -1))
 			return failCaptures(QStringLiteral("the stops of new_service could not be added"));
 		showTab(serviceDock(w), QStringLiteral("Service"));
 		showOnly({serviceDock(w)});

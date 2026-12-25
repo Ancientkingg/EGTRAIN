@@ -324,8 +324,8 @@ add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/ServiceConnectionPanel.cpp
     ${SRC_DIR}/editors/ServiceConnectionSettingsPanel.cpp
     ${SRC_DIR}/editors/ServicePanel.cpp
-    ${SRC_DIR}/editors/StopEditorDialog.cpp
     ${SRC_DIR}/editors/TimetableGenerationPanel.cpp
+    ${SRC_DIR}/editors/TimetableStops.cpp
     ${SRC_DIR}/editors/TimetableStopsPanel.cpp
     ${SRC_DIR}/editors/TimetableSwitchPanel.cpp
     ${SRC_DIR}/editors/TimetableVariantPanel.cpp

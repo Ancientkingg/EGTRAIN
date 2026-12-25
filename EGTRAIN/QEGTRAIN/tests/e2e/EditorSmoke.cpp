@@ -1,4 +1,5 @@
 #include "tests/e2e/MainWindowTestAccess.h"
+#include "tests/e2e/StopCells.h"
 
 #include "app/DispatchController.h"
 #include "simulation/GuiSimulationSnapshot.h"
@@ -359,28 +360,6 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				break;
 			}
 		});
-	};
-	auto editStopDialog = [&w](int row, const std::function<void(QDialog*)>& edit,
-							  QPushButton* opener = nullptr, const std::function<void(QDialog*)>& afterAccept = nullptr) {
-		bool accepted = false;
-		QTimer timer;
-		timer.setSingleShot(true);
-		QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-			auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-			if (!dialog) return;
-			edit(dialog);
-			dialog->findChild<QPushButton*>("stopEditorAcceptButton")->click();
-			accepted = dialog->result() == QDialog::Accepted;
-			if (afterAccept) afterAccept(dialog);
-			if (!accepted) dialog->reject();
-		});
-		timer.start(0);
-		if (opener) opener->click();
-		else if (row < 0) timetableStopsPanel(w)->addButton()->click();
-		else timetableStopsPanel(w)->editStop(row);
-		w.activateWindow();
-		QApplication::processEvents();
-		return accepted;
 	};
 	auto sameStop = [](const SceneStop& left, const SceneStop& right) {
 		return left.stationId == right.stationId && left.platformId == right.platformId && left.hasPlannedArrival == right.hasPlannedArrival && left.hasPlannedDeparture == right.hasPlannedDeparture && left.plannedArrivalSeconds == right.plannedArrivalSeconds && left.plannedDepartureSeconds == right.plannedDepartureSeconds && left.dwellSeconds == right.dwellSeconds;
@@ -1564,19 +1543,13 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						facetFailure(facetOk, "stations/signalling", "service route choices did not refresh immediately");
 					else {
 						servicePanel(w)->routeCombo()->setCurrentIndex(servicePanel(w)->routeCombo()->findData("e2e-block-route"));
-						for (const QString& suffix : {QStringLiteral("a"), QStringLiteral("b")}) {
-							const bool accepted = editStopDialog(-1, [&](QDialog* dialog) {
-								auto* station = dialog->findChild<QComboBox*>("stopEditorStationCombo");
-								auto* platform = dialog->findChild<QComboBox*>("stopEditorPlatformCombo");
-								const int stationIndex = station->findData("e2e-station-" + suffix);
-								station->setCurrentIndex(stationIndex);
-								const int platformIndex = platform->findData("e2e-platform-" + suffix);
-								platform->setCurrentIndex(platformIndex);
-								if (stationIndex < 0 || platformIndex < 0)
-									facetFailure(facetOk, "stations/signalling", "modal route-compatible choices missing");
-							});
-							if (!accepted)
-								facetFailure(facetOk, "stations/signalling", "modal stop was not accepted");
+						for (const char* const suffix : {"a", "b"}) {
+							SceneStop stop;
+							stop.stationId = std::string("e2e-station-") + suffix;
+							stop.platformId = std::string("e2e-platform-") + suffix;
+							if (StopCells::add(*timetableStopsPanel(w), *timetableStopsPanel(w)->addButton(), stop) < 0
+								|| !sameStop(w.m_document->mutableModel().services.front().stops.back(), stop))
+								facetFailure(facetOk, "stations/signalling", QString("no stop was added at station %1 of the route").arg(suffix));
 						}
 						const bool platformMoveUpdatedStop = !w.m_document->mutableModel().services.empty()
 							&& w.m_document->mutableModel().services.front().stops.size() == 2
@@ -3456,64 +3429,43 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						|| timetableStopsPanel(w)->moveUpButton()->isEnabled() != (originalStopCount > 1))
 						facetFailure(facetOk, "timetable", "matrix display toggle changed selection, values or actions");
 				}
-				QTimer timer;
-				timer.setSingleShot(true);
-				QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-					auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-					if (!dialog) {
-						facetFailure(facetOk, "timetable", "row activation did not open modal");
-						return;
-					}
-					auto* arrival = dialog->findChild<QLineEdit*>("stopEditorArrivalEdit");
-					auto* mode = dialog->findChild<QComboBox*>("stopEditorTimeModeCombo");
-					dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-					arrival->setText("90");
-					mode->setCurrentIndex(1);
-					if (arrival->text().toStdString() != formatPlannedTime(90.0, true, baseTimeToSeconds(w.m_document->mutableModel().baseTime)))
-						facetFailure(facetOk, "timetable", "clock conversion did not use case base time");
-					mode->setCurrentIndex(0);
-					if (arrival->text() != "90")
-						facetFailure(facetOk, "timetable", "display toggle shifted offset");
-					arrival->setText("invalid");
-					dialog->findChild<QPushButton*>("stopEditorAcceptButton")->click();
-					mode->setCurrentIndex(1);
-					if (!dialog->isVisible() || mode->currentIndex() != 0 || arrival->text() != "invalid"
-						|| dialog->findChild<QLabel*>("stopEditorErrorLabel")->text().isEmpty())
-						facetFailure(facetOk, "timetable", "invalid time was accepted or discarded");
-					else if (const auto* error = dialog->findChild<QLabel*>("stopEditorErrorLabel");
-						!error->isVisible() || error->property("dialogStatus").toString() != "error" || !error->styleSheet().isEmpty())
-						facetFailure(facetOk, "timetable", "the stop dialog error is not an error callout of the stylesheet");
-					dialog->findChild<QPushButton*>("stopEditorCancelButton")->click();
-				});
-				timer.start(0);
-				QMetaObject::invokeMethod(timetableStopsPanel(w)->table(), "cellClicked", Qt::DirectConnection,
-					Q_ARG(int, 0), Q_ARG(int, 0));
-				if (!sameStop(before, w.m_document->mutableModel().services[serviceRow].stops.front()) || dirtyBefore != w.m_document->isDirty())
-					facetFailure(facetOk, "timetable", "Cancel changed canonical stop or dirty state");
-				if (!editStopDialog(0, [](QDialog*) {})
-					|| !sameStop(before, w.m_document->mutableModel().services[serviceRow].stops.front()))
-					facetFailure(facetOk, "timetable", "unchanged Accept lost optional values or precision");
+				TimetableStopsPanel& stopsPanel = *timetableStopsPanel(w);
+				// The panel updates the line under the table after the event that changes it.
+				const QLabel* line = stopsPanel.statusLabel();
+				const bool invalidTaken = StopCells::enter(stopsPanel, 0, StopCells::Arrival, "invalid");
+				QApplication::processEvents();
+				if (invalidTaken)
+					facetFailure(facetOk, "timetable", "invalid time was accepted");
+				else if (line->isHidden() || line->text().isEmpty() || line->property("dialogStatus").toString() != "error"
+					|| !line->styleSheet().isEmpty())
+					facetFailure(facetOk, "timetable", "the reason of a refused time is not an error callout of the stylesheet");
+				const bool escaped = StopCells::press(stopsPanel, Qt::Key_Escape);
+				QApplication::processEvents();
+				if (!escaped || !line->isHidden()
+					|| !sameStop(before, w.m_document->mutableModel().services[serviceRow].stops.front()) || dirtyBefore != w.m_document->isDirty())
+					facetFailure(facetOk, "timetable", "Escape changed the stop or its dirty state, or left the message");
+				const quint64 revisionBefore = w.m_document->revision();
+				for (const auto column : {StopCells::Station, StopCells::Platform, StopCells::Dwell, StopCells::Arrival, StopCells::Departure})
+					if (!StopCells::open(stopsPanel, 0, column) || !StopCells::press(stopsPanel, Qt::Key_Return))
+						facetFailure(facetOk, "timetable", QString("the unchanged value in column %1 of a stop was refused").arg(column));
+				if (w.m_document->revision() != revisionBefore)
+					facetFailure(facetOk, "timetable", "Return in an unchanged cell changed the stop");
 				for (const QString arrivalText : {QStringLiteral("90.1234567890123"), QStringLiteral("0"), QString()}) {
-					const bool accepted = editStopDialog(0, [&](QDialog* dialog) {
-						dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-						dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText(arrivalText);
-						dialog->findChild<QCheckBox*>("stopEditorDeparturePresent")->setChecked(false);
-					});
+					const bool accepted = StopCells::enter(stopsPanel, 0, StopCells::Arrival, arrivalText)
+						&& StopCells::enter(stopsPanel, 0, StopCells::Departure, QString());
 					const auto& stop = w.m_document->mutableModel().services[serviceRow].stops.front();
 					if (!accepted || stop.hasPlannedArrival != !arrivalText.isEmpty() || stop.hasPlannedDeparture
 						|| (stop.hasPlannedArrival && stop.plannedArrivalSeconds != arrivalText.toDouble()))
-						facetFailure(facetOk, "timetable", "modal lost fractional, zero or absent planned time");
+						facetFailure(facetOk, "timetable", "a cell lost a fractional, zero or absent planned time");
 				}
 				w.m_document->mutableModel().services[serviceRow].stops.front().platformId = "unknown-platform";
+				stopsPanel.refresh();
+				QApplication::processEvents();
 				const SceneStop unknownPlatform = w.m_document->mutableModel().services[serviceRow].stops.front();
-				bool unknownPlatformShown = false;
-				if (!editStopDialog(0, [&](QDialog* dialog) {
-						auto* platform = dialog->findChild<QComboBox*>("stopEditorPlatformCombo");
-						unknownPlatformShown = platform->currentText() == "unknown-platform (not on the route)"
-							&& platform->currentData().toString() == "unknown-platform"
-							&& !platform->itemData(platform->currentIndex(), Qt::ToolTipRole).toString().isEmpty();
-					})
-					|| !unknownPlatformShown || !sameStop(unknownPlatform, w.m_document->mutableModel().services[serviceRow].stops.front()))
+				const QLineEdit* platformField = StopCells::open(stopsPanel, 0, StopCells::Platform);
+				if (!platformField || platformField->text() != "unknown-platform (not on the route)" || line->text().isEmpty()
+					|| !StopCells::press(stopsPanel, Qt::Key_Return)
+					|| !sameStop(unknownPlatform, w.m_document->mutableModel().services[serviceRow].stops.front()))
 					facetFailure(facetOk, "timetable", "unknown imported platform was replaced or not explained");
 				w.m_document->mutableModel().services[serviceRow].stops.front() = before;
 				const auto savedStops = w.m_document->mutableModel().services[serviceRow].stops;
@@ -3532,10 +3484,14 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						}
 					}
 					w.m_document->mutableModel().services[serviceRow].stops.clear();
-					timetableStopsPanel(w)->refresh();
-					const bool accepted = editStopDialog(-1, [](QDialog*) {});
-					if (accepted || !w.m_document->mutableModel().services[serviceRow].stops.empty())
+					stopsPanel.refresh();
+					SceneStop unresolved;
+					unresolved.stationId = visit.stationId;
+					const bool accepted = StopCells::add(stopsPanel, *stopsPanel.addButton(), unresolved) >= 0;
+					if (accepted || stopsPanel.table()->currentColumn() != StopCells::Platform
+						|| !w.m_document->mutableModel().services[serviceRow].stops.empty())
 						facetFailure(facetOk, "timetable", "ambiguous new stop accepted without a platform");
+					StopCells::press(stopsPanel, Qt::Key_Escape);
 				} else {
 					facetFailure(facetOk, "timetable", "ambiguous stop fixture has no route visits");
 				}
@@ -3571,28 +3527,19 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				if (stop.hasPlannedArrival) lastTime = std::max(lastTime, stop.plannedArrivalSeconds);
 				if (stop.hasPlannedDeparture) lastTime = std::max(lastTime, stop.plannedDepartureSeconds);
 			}
-			const double arrivalSeconds = lastTime - 120;
-			const bool accepted = editStopDialog(-1, [&](QDialog* dialog) {
-				auto* station = dialog->findChild<QComboBox*>("stopEditorStationCombo");
-				station->setCurrentIndex(station->findData(QString::fromStdString(finalStop.stationId)));
-				auto* platform = dialog->findChild<QComboBox*>("stopEditorPlatformCombo");
-				platform->setCurrentIndex(platform->findData(QString::fromStdString(finalStop.platformId)));
-				dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-				dialog->findChild<QCheckBox*>("stopEditorDeparturePresent")->setChecked(true);
-				dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText(QString::number(arrivalSeconds));
-				dialog->findChild<QLineEdit*>("stopEditorDepartureEdit")->setText(QString::number(arrivalSeconds + 60));
-				dialog->findChild<QLineEdit*>("stopEditorDwellEdit")->setText("60");
-			});
-			if (!accepted || static_cast<int>(w.m_document->mutableModel().services[serviceRow].stops.size()) != originalStopCount + 1)
-				facetFailure(facetOk, "timetable", "modal add stop did not apply");
-			else {
-				const auto& stop = w.m_document->mutableModel().services[serviceRow].stops.back();
-				if (stop.stationId != finalStop.stationId || stop.platformId != finalStop.platformId
-					|| !stop.hasPlannedArrival || stop.plannedArrivalSeconds != arrivalSeconds
-					|| !stop.hasPlannedDeparture || stop.plannedDepartureSeconds != arrivalSeconds + 60
-					|| stop.dwellSeconds != 60.0)
-					facetFailure(facetOk, "timetable", "modal values were not committed together");
-			}
+			SceneStop addedStop;
+			addedStop.stationId = finalStop.stationId;
+			addedStop.platformId = finalStop.platformId;
+			addedStop.hasPlannedArrival = true;
+			addedStop.plannedArrivalSeconds = lastTime - 120;
+			addedStop.hasPlannedDeparture = true;
+			addedStop.plannedDepartureSeconds = lastTime - 60;
+			addedStop.dwellSeconds = 60.0;
+			if (StopCells::add(*timetableStopsPanel(w), *timetableStopsPanel(w)->addButton(), addedStop) < 0
+				|| static_cast<int>(w.m_document->mutableModel().services[serviceRow].stops.size()) != originalStopCount + 1)
+				facetFailure(facetOk, "timetable", "add stop did not apply");
+			else if (!sameStop(w.m_document->mutableModel().services[serviceRow].stops.back(), addedStop))
+				facetFailure(facetOk, "timetable", "the values of the added stop were not stored");
 			SceneStop editedStop;
 			if (static_cast<int>(w.m_document->mutableModel().services[serviceRow].stops.size()) > originalStopCount)
 				editedStop = w.m_document->mutableModel().services[serviceRow].stops.back();
@@ -3628,140 +3575,68 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				const auto sameStopList = [&](const std::vector<SceneStop>& left, const std::vector<SceneStop>& right) {
 					return left.size() == right.size() && std::equal(left.begin(), left.end(), right.begin(), sameStop);
 				};
-				// Opens the dialog through `opener`, runs `inspect`, and cancels.
-				const auto cancelStopDialog = [&](QPushButton* opener, const std::function<void(QDialog*)>& inspect) {
-					bool opened = false;
-					cancelConfirmation();
-					QTimer timer;
-					timer.setSingleShot(true);
-					QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-						auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-						if (!dialog) return;
-						opened = true;
-						inspect(dialog);
-						dialog->findChild<QPushButton*>("stopEditorCancelButton")->click();
-					});
-					timer.start(0);
-					opener->click();
-					QApplication::processEvents();
-					return opened;
-				};
-				// Sets the position (when given) and the stop's values in the open dialog.
-				const auto fillStop = [&](QDialog* dialog, const SceneStop& stop, int position) {
-					if (position >= 0) {
-						auto* positionCombo = dialog->findChild<QComboBox*>("stopEditorPositionCombo");
-						if (!positionCombo || positionCombo->findData(position) < 0) {
-							facetFailure(facetOk, "timetable", "position choice missing in the insert dialog");
-							return;
-						}
-						positionCombo->setCurrentIndex(positionCombo->findData(position));
-					}
-					auto* station = dialog->findChild<QComboBox*>("stopEditorStationCombo");
-					auto* platform = dialog->findChild<QComboBox*>("stopEditorPlatformCombo");
-					const int stationIndex = station->findData(QString::fromStdString(stop.stationId));
-					if (stationIndex < 0) {
-						facetFailure(facetOk, "timetable", "station of the inserted stop is not offered at its position");
-						return;
-					}
-					station->setCurrentIndex(stationIndex);
-					if (!stop.platformId.empty())
-						platform->setCurrentIndex(platform->findData(QString::fromStdString(stop.platformId)));
-					dialog->findChild<QComboBox*>("stopEditorTimeModeCombo")->setCurrentIndex(0);
-					dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(stop.hasPlannedArrival);
-					if (stop.hasPlannedArrival)
-						dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText(QString::number(stop.plannedArrivalSeconds));
-					dialog->findChild<QCheckBox*>("stopEditorDeparturePresent")->setChecked(stop.hasPlannedDeparture);
-					if (stop.hasPlannedDeparture)
-						dialog->findChild<QLineEdit*>("stopEditorDepartureEdit")->setText(QString::number(stop.plannedDepartureSeconds));
-					dialog->findChild<QLineEdit*>("stopEditorDwellEdit")->setText(QString::number(stop.dwellSeconds));
-				};
-				// Inserts `stop` through the dialog and checks that it lands at `index` while
-				// every earlier stop is unchanged and in the same order. `opener` null uses
-				// Add Stop with the position `position`; otherwise the dialog must open at
-				// `position`.
-				const auto insertStop = [&](const char* what, QPushButton* opener, int position,
-											const SceneStop& stop, std::size_t index) {
+				// Adds `stop` through `button` and checks that it lands at `index` while every other stop is unchanged and in the
+				// same order.
+				const auto insertStop = [&](const char* what, QPushButton* button, const SceneStop& stop, std::size_t index) {
 					const std::vector<SceneStop> before = stops;
 					const quint64 revisionBefore = w.m_document->revision();
-					SceneStop entered = stop;
-					const bool accepted = editStopDialog(-1, [&](QDialog* dialog) {
-						auto* positionCombo = dialog->findChild<QComboBox*>("stopEditorPositionCombo");
-						if (opener && (!positionCombo || positionCombo->currentData().toInt() != position))
-							facetFailure(facetOk, "timetable", QString("%1: dialog did not open at the expected position").arg(what));
-						fillStop(dialog, stop, opener ? -1 : position);
-						// A unique reachable platform is already chosen by the dialog.
-						entered.platformId = dialog->findChild<QComboBox*>("stopEditorPlatformCombo")
-							->currentData().toString().toStdString();
-						if (!stop.platformId.empty() && entered.platformId != stop.platformId)
-							facetFailure(facetOk, "timetable", QString("%1: the platform of the inserted stop is not offered").arg(what)); }, opener);
-					if (!accepted || stops.size() != before.size() + 1) {
+					const int row = StopCells::add(*timetableStopsPanel(w), *button, stop);
+					if (row < 0 || stops.size() != before.size() + 1) {
 						facetFailure(facetOk, "timetable", QString("%1: insert was not applied").arg(what));
 						return;
 					}
+					// A unique reachable platform is chosen with the station.
+					SceneStop entered = stop;
+					if (entered.platformId.empty())
+						entered.platformId = stops[index].platformId;
 					if (!sameStop(stops[index], entered))
-						facetFailure(facetOk, "timetable", QString("%1: inserted stop is not at the chosen index or lost its values").arg(what));
+						facetFailure(facetOk, "timetable", QString("%1: inserted stop is not at the expected index or lost its values").arg(what));
 					for (std::size_t i = 0; i < before.size(); ++i)
 						if (!sameStop(stops[i < index ? i : i + 1], before[i]))
 							facetFailure(facetOk, "timetable", QString("%1: an existing stop changed or moved out of order").arg(what));
 					if (!w.m_document->isDirty() || w.m_document->revision() == revisionBefore
-						|| timetableStopsPanel(w)->table()->currentRow() != static_cast<int>(index))
+						|| row != static_cast<int>(index) || timetableStopsPanel(w)->table()->currentRow() != row)
 						facetFailure(facetOk, "timetable", QString("%1: scene not marked modified or new row not selected").arg(what));
 				};
 				if (fullStops.size() < 4 || fullStops[2].stationId != fullStops[3].stationId
 					|| fullStops[1].stationId == fullStops[2].stationId) {
 					facetFailure(facetOk, "timetable", "insert fixture needs a free station before a repeated final station");
 				} else {
-					// Add Stop on a timetable whose destination is present opens the dialog at a
-					// position that has choices; Cancel changes nothing.
+					// Add Stop on a timetable whose destination is present opens a row where the route has a free station; Escape
+					// takes it away.
+					const QTableWidget* table = timetableStopsPanel(w)->table();
 					prepare(without(1));
 					const std::vector<SceneStop> gapStops = stops;
+					const int gapRows = static_cast<int>(gapStops.size());
 					const quint64 revisionBefore = w.m_document->revision();
-					const bool opened = cancelStopDialog(timetableStopsPanel(w)->addButton(), [&](QDialog* dialog) {
-						auto* positionCombo = dialog->findChild<QComboBox*>("stopEditorPositionCombo");
-						auto* station = dialog->findChild<QComboBox*>("stopEditorStationCombo");
-						if (!positionCombo || positionCombo->currentData().toInt() != 1
-							|| positionCombo->count() != static_cast<int>(gapStops.size()) + 1
-							|| positionCombo->itemText(0) != "At the start of the timetable"
-							|| station->findData(QString::fromStdString(fullStops[1].stationId)) < 0)
-							facetFailure(facetOk, "timetable", "Add Stop did not open at a position with choices");
-						// A station that occurs twice gives two position entries with their own index.
-						if (positionCombo && positionCombo->count() == 4
-							&& (positionCombo->itemData(2).toInt() != 2 || positionCombo->itemData(3).toInt() != 3
-								|| positionCombo->itemText(2) == positionCombo->itemText(3)
-								|| !positionCombo->itemText(2).startsWith("After stop 2: ")
-								|| !positionCombo->itemText(3).startsWith("After stop 3: ")))
-							facetFailure(facetOk, "timetable", "repeated station did not give distinct position entries");
-					});
-					if (!opened || !sameStopList(stops, gapStops) || w.m_document->isDirty() || w.m_document->revision() != revisionBefore)
-						facetFailure(facetOk, "timetable", "Add Stop on a present destination failed or Cancel changed the timetable");
+					const auto unchanged = [&] {
+						return table->rowCount() == gapRows && sameStopList(stops, gapStops) && !w.m_document->isDirty()
+							&& w.m_document->revision() == revisionBefore;
+					};
+					timetableStopsPanel(w)->addButton()->click();
+					const auto* offered = qobject_cast<QComboBox*>(table->indexWidget(table->currentIndex()));
+					if (table->rowCount() != gapRows + 1 || table->currentRow() != 1 || !offered
+						|| offered->findData(QString::fromStdString(fullStops[1].stationId)) < 0)
+						facetFailure(facetOk, "timetable", "Add Stop did not open a row where the route has a free station");
+					StopCells::press(*timetableStopsPanel(w), Qt::Key_Escape);
+					if (!unchanged())
+						facetFailure(facetOk, "timetable", "Escape in the row of a new stop changed the timetable");
 
-					// A position with no station visit blocks OK and leaves the timetable unchanged.
-					QString eligibilityText;
-					QString blockedError;
-					bool stationDisabled = false;
-					bool stayedOpen = false;
-					const bool blocked = !editStopDialog(-1, [&](QDialog* dialog) {
-						auto* positionCombo = dialog->findChild<QComboBox*>("stopEditorPositionCombo");
-						auto* station = dialog->findChild<QComboBox*>("stopEditorStationCombo");
-						positionCombo->setCurrentIndex(positionCombo->findData(static_cast<int>(gapStops.size())));
-						stationDisabled = !station->isEnabled() && station->count() == 1
-							&& station->currentText() == "(no reachable station here)";
-						eligibilityText = dialog->findChild<QLabel*>("stopEditorEligibilityLabel")->text(); }, nullptr, [&](QDialog* dialog) {
-						stayedOpen = dialog->isVisible();
-						blockedError = dialog->findChild<QLabel*>("stopEditorErrorLabel")->text(); });
-					if (!blocked || !stationDisabled || !stayedOpen || eligibilityText.isEmpty()
-						|| blockedError != eligibilityText || !sameStopList(stops, gapStops) || w.m_document->isDirty()
-						|| w.m_document->revision() != revisionBefore)
-						facetFailure(facetOk, "timetable", "a position without a station visit did not block OK");
+					// Insert After Selected at a place without a station says so and opens no row.
+					timetableStopsPanel(w)->table()->setCurrentCell(gapRows - 1, 0);
+					timetableStopsPanel(w)->insertAfterButton()->click();
+					QApplication::processEvents();
+					const QLabel* line = timetableStopsPanel(w)->statusLabel();
+					if (line->isHidden() || line->text().isEmpty() || line->property("dialogStatus").toString() != "error" || !unchanged())
+						facetFailure(facetOk, "timetable", "a place without a station on the route took a new stop or did not say why not");
 
-					// Insert at the start, between two stops and after the last stop.
+					// Add at the start, between two stops and after the last stop.
 					prepare(without(0));
-					insertStop("insert at the start", nullptr, 0, fullStops[0], 0);
+					insertStop("add at the start", timetableStopsPanel(w)->addButton(), fullStops[0], 0);
 					prepare(without(1));
-					insertStop("insert between stops", nullptr, 1, fullStops[1], 1);
+					insertStop("add between stops", timetableStopsPanel(w)->addButton(), fullStops[1], 1);
 					prepare(without(fullStops.size() - 1));
-					insertStop("insert after the last stop", nullptr, static_cast<int>(fullStops.size()) - 1,
-						fullStops.back(), fullStops.size() - 1);
+					insertStop("add after the last stop", timetableStopsPanel(w)->addButton(), fullStops.back(), fullStops.size() - 1);
 
 					// Insert After Selected on row 0 inserts between rows 0 and 1.
 					prepare({});
@@ -3771,7 +3646,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					timetableStopsPanel(w)->table()->setCurrentCell(0, 0);
 					if (!timetableStopsPanel(w)->insertAfterButton()->isEnabled())
 						facetFailure(facetOk, "timetable", "Insert After Selected is disabled with a selected row");
-					insertStop("Insert After Selected", timetableStopsPanel(w)->insertAfterButton(), 1, fullStops[1], 1);
+					insertStop("Insert After Selected", timetableStopsPanel(w)->insertAfterButton(), fullStops[1], 1);
 
 					// The inserted order and planned times survive save and reload.
 					QTemporaryDir reloadDir;
@@ -4709,16 +4584,14 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						QApplication::processEvents();
 						const int pendingDwell = static_cast<int>(w.m_document->mutableModel().services[static_cast<std::size_t>(pendingServiceRow)].stops[static_cast<std::size_t>(pendingStopRow)].dwellSeconds)
 							+ 1;
-						if (!editStopDialog(pendingStopRow, [&](QDialog* dialog) {
-								auto* dwell = dialog->findChild<QLineEdit*>("stopEditorDwellEdit");
-								dwell->setText(QString::number(pendingDwell));
-								dwell->setFocus();
-							}))
-							facetFailure(facetOk, "save/reload", "focused modal dwell was not accepted");
+						if (QLineEdit* dwell = StopCells::open(*timetableStopsPanel(w), pendingStopRow, StopCells::Dwell))
+							dwell->setText(QString::number(pendingDwell));
+						else
+							facetFailure(facetOk, "save/reload", "the dwell of a stop did not open");
 						if (!triggerPendingSave()
 							|| w.m_document->mutableModel().services[static_cast<std::size_t>(pendingServiceRow)].stops[static_cast<std::size_t>(pendingStopRow)].dwellSeconds
 								!= pendingDwell)
-							facetFailure(facetOk, "save/reload", "focused stop dwell text was not committed before Save");
+							facetFailure(facetOk, "save/reload", "the dwell text of an open cell was not committed before Save");
 
 						if (incidentDock(w)) {
 							incidentDock(w)->show();
@@ -6330,28 +6203,6 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			}
 		});
 	};
-	// Opens the dialog of a stop, edits it and accepts it or rejects it. Returns whether it was accepted.
-	const auto editStopDialog = [&](int stopRow, bool accept, const std::function<void(QDialog*)>& edit) {
-		bool accepted = false;
-		QTimer timer;
-		timer.setSingleShot(true);
-		QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-			auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-			if (!dialog)
-				return;
-			edit(dialog);
-			if (accept) {
-				dialog->findChild<QPushButton*>("stopEditorAcceptButton")->click();
-				accepted = dialog->result() == QDialog::Accepted;
-			}
-			if (!accepted)
-				dialog->reject();
-		});
-		timer.start(0);
-		timetableStopsPanel(w)->editStop(stopRow);
-		process();
-		return accepted;
-	};
 	const auto selectServiceWithStops = [&](std::size_t stops) {
 		for (std::size_t row = 0; row < w.m_document->mutableModel().services.size(); ++row) {
 			if (w.m_document->mutableModel().services[row].stops.size() < stops)
@@ -6742,23 +6593,18 @@ QStringList MainWindowTestAccess::checkUndoRedo(MainWindow& w, const QString& sc
 			timetableStopsPanel(w)->moveDownButton()->click();
 		}))
 		return finish();
-	// A stop dialog that is accepted is one step, and one that is cancelled is none.
+	// An accepted cell of a stop is one step, and one that is left with Escape is none.
 	{
 		const std::size_t steps = w.m_history->undoCount();
 		const quint64 revision = w.m_document->revision();
-		const bool accepted = editStopDialog(0, false, [](QDialog* dialog) {
-			dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-			dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText("456");
-		});
-		expect(!accepted && w.m_history->undoCount() == steps && w.m_document->revision() == revision,
-			"a cancelled stop dialog created a step");
+		QLineEdit* arrival = StopCells::open(*timetableStopsPanel(w), 0, StopCells::Arrival);
+		if (arrival)
+			arrival->setText("456");
+		expect(arrival && StopCells::press(*timetableStopsPanel(w), Qt::Key_Escape) && w.m_history->undoCount() == steps
+				&& w.m_document->revision() == revision,
+			"Escape in the cell of a stop created a step");
 	}
-	if (!step("an accepted stop dialog", "Edit", [&] {
-			editStopDialog(0, true, [](QDialog* dialog) {
-				dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-				dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText("123.5");
-			});
-		}))
+	if (!step("an accepted stop cell", "Edit", [&] { StopCells::enter(*timetableStopsPanel(w), 0, StopCells::Arrival, "123.5"); }))
 		return finish();
 	if (!step("a deleted stop", "Delete stop", [&] {
 			timetableStopsPanel(w)->table()->setCurrentCell(0, 0);
