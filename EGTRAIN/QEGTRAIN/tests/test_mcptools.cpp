@@ -67,9 +67,9 @@ json removal(const char* file, const std::string& path) {
 	return {{"file", file}, {"path", path}, {"remove", true}};
 }
 
-// The lines of a train in TimetablePoints.txt, with the names and times of its points as the run writes them.
-std::string pointLines(const std::string& service, const char* occurrence, const std::string& stations, const std::string& arrivals, const std::string& departures) {
-	return service + "-" + occurrence + " " + service + "\n" + stations + " \n0 \n0 \n" + arrivals + " \n" + departures + " \n";
+// The lines of a train in TimetablePoints.txt, with the names, times and positions of its points as the run writes them.
+std::string pointLines(const std::string& service, const char* occurrence, const std::string& stations, const std::string& arrivals, const std::string& departures, const std::string& positions = "0") {
+	return service + "-" + occurrence + " " + service + "\n" + stations + " \n" + positions + " \n" + positions + " \n" + arrivals + " \n" + departures + " \n";
 }
 
 // A server whose bundled cases are the ones of the tests. The name of the work folder has a space and a letter outside ASCII.
@@ -136,8 +136,10 @@ private slots:
 	void listsRuns();
 	void readsResults();
 	void comparesRuns();
+	void listsDiagnosticOfDamagedText();
 	void summarizesRun();
 	void countsCallsFromStartOfRoute();
+	void takesPointAtPlatformOfStop();
 	void matchesNamesWithSpaceAtEnd_data();
 	void matchesNamesWithSpaceAtEnd();
 };
@@ -483,6 +485,16 @@ void TestMcpTools::comparesRuns() {
 	QCOMPARE(shown({events.at("rows").front().at("difference"), events.at("rows").back().at("difference")}), QString("[160.0,11.0]"));
 }
 
+void TestMcpTools::listsDiagnosticOfDamagedText() {
+	// The name of a file in an archive can hold a byte that is not UTF-8.
+	SceneDiagnostic diagnostic;
+	diagnostic.severity = SceneSeverity::Error;
+	diagnostic.file = "notes\xe9.txt";
+	const json result = diagnosticsResult({diagnostic});
+	QCOMPARE(shown(result.at("errors")), QString("1"));
+	QCOMPARE(result.at("diagnostics").size(), std::size_t(1));
+}
+
 void TestMcpTools::summarizesRun() {
 	Session session;
 	const fs::path output = session.work / "output";
@@ -518,11 +530,12 @@ void TestMcpTools::summarizesRun() {
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n3.25 2 4 2.5\n");
 	write(output / "PassengerStatus" / "ODSummary.txt", "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n"
 														"S1\tS2\t4\t1\t2\t10.000\t10\t100.000\t5.000\t0\t-\nS2\tS1\t3\t3\t0\t20.000\t20\t200.000\t1.000\t0\t-\nS2\tS2\t1\t0\t1\t-\t-\t-\t-\t0\t-\n");
+	write(output / "Lockups.txt", "StartTime\tStartStep[s]\tTrains\tWaiting\tHint\n07:53:05\t3185\tIC 1-1, IC 1-2\t-\t-\n08:10:00\t4200\tM-1, X-1\t-\t-\n");
 	// Delays of -10, 30 and 1 s for the first train, 5 s for the second one and 14 s for the one of the service M.
 	QCOMPARE(shown(runSummary(output, scene)), shown(json::parse(R"({"trains": 5, "arrivals_with_plan": 5, "mean_arrival_delay_seconds": 8.0, "largest_arrival_delay_seconds": 30.0,
 		"energy_kwh": 3.25, "energy_with_regeneration_kwh": 2.0, "substation_energy_kwh": 4.0, "substation_energy_with_regeneration_kwh": 2.5,
 		"passenger_journeys": 8, "passenger_journeys_completed": 4, "passenger_journeys_without_route": 3,
-		"passenger_mean_wait_seconds": 17.5, "passenger_mean_travel_seconds": 175.0, "passenger_mean_delay_seconds": 2.0})")));
+		"passenger_mean_wait_seconds": 17.5, "passenger_mean_travel_seconds": 175.0, "passenger_mean_delay_seconds": 2.0, "lockups": 2})")));
 }
 
 void TestMcpTools::countsCallsFromStartOfRoute() {
@@ -556,6 +569,46 @@ void TestMcpTools::countsCallsFromStartOfRoute() {
 	scene.services.push_back(service);
 	const json summary = runSummary(part, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds")}), QString("[1,130.0]"));
+}
+
+// The route goes through the two platforms of S twice, with T between. The train stops at the second platform, passes both, and stops at the
+// second one again after T.
+void TestMcpTools::takesPointAtPlatformOfStop() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,0,1,S,T,0-dep,100,\n2,R-1,1,0,1,S,S,3-arr,130,\n3,R-1,1,0,1,S,S,0-dep,200,\n4,R-1,1,0,1,T,S,3-arr,300,\n5,R-1,1,0,1,T,S,0-dep,310,\n6,R-1,1,0,1,S,T,3-arr,400,\n7,R-1,1,0,1,S,S,0-dep,400,\n8,R-1,1,0,1,S,S,3-arr,440,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "S S T S S", "90 130 300 400 440", "100 200 310 400 -10000", "6000 8000.5 12000 6000 8000.5"));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene;
+	scene.nodes.resize(3);
+	scene.stations.resize(2);
+	const char* const nodes[] = {"rear", "front", "other"};
+	const double places[] = {6.0, 8.0005, 12.0};
+	for (std::size_t i = 0; i < 3; ++i) {
+		scene.nodes[i].id = nodes[i];
+		scene.nodes[i].xKm = places[i];
+		ScenePlatform platform;
+		platform.id = nodes[i];
+		platform.nodeIds = {nodes[i]};
+		scene.stations[i / 2].platforms.push_back(platform);
+	}
+	scene.stations[0].id = "S";
+	scene.stations[1].id = "T";
+	SceneService service;
+	service.id = "R";
+	for (const auto& [station, platform, planned] : {std::make_tuple("S", "front", 120.0), std::make_tuple("T", "other", 300.0), std::make_tuple("S", "front", 420.0)}) {
+		SceneStop stop;
+		stop.stationId = station;
+		stop.platformId = platform;
+		stop.hasPlannedArrival = true;
+		stop.plannedArrivalSeconds = planned;
+		service.stops.push_back(stop);
+	}
+	scene.services.push_back(service);
+	// 10 s late at 8000.5 m, on time at T and 20 s late at 8000.5 m again
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[3,10.0,20.0]"));
 }
 
 void TestMcpTools::matchesNamesWithSpaceAtEnd_data() {

@@ -45,7 +45,7 @@ The server writes only in its folder, which it makes when it does not exist: eac
 
 The server runs with your rights, so connect only programs that you trust. It opens no port, and neither the server nor a run contacts another computer: there is no update check and there are no usage statistics.
 
-Nothing in the folder is removed for you. Delete the folder of a copy or a run when you no longer need it; the name of the copy is then free again. The runs stay when the client closes, and the next server on the same folder can read them, but a run that still goes on ends with its server. Several clients can use one folder. Only the server that started a run can stop it or wait for it; another one sees its progress up to a second late.
+Nothing in the folder is removed for you. Delete the folder of a copy or a run when you no longer need it; the name of the copy is then free again. The runs stay when the client closes, and the next server on the same folder can read them, but a run that still goes on ends with its server. Only on Windows, when the server is killed instead of closed, its runs go on to their end. Several clients can use one folder. Only the server that started a run can stop it or wait for it; another one sees its progress up to a second late.
 
 ## Tools
 
@@ -57,7 +57,7 @@ Nothing in the folder is removed for you. Delete the folder of a copy or a run w
 | `validate_case` | `case`, `scenario` | Checks whether the case can run and lists its errors and warnings, each with its place and, when there is one, a fix. |
 | `copy_case` | `case`, `name`, `changes` | Makes a copy with [changes](#change-a-copy) and checks it as `validate_case` does. |
 | `run_case` | `case`, `scenario`, `duration_seconds`, `buffer_time_seconds`, `recovery_time_percent`, `seed`, `signalling_level_override`, `passenger_history`, `detailed_trajectories`, `wait_seconds` | Starts a run and gives its name, such as `run-1`. An argument that is left out has the value of the case. |
-| `get_run` | `run`, `wait_seconds` | Gives the state of a run, the simulated seconds, the messages, the exit code and the output folder, and for a completed run the number of trains, the arrival delays, the energy and the passenger journeys. |
+| `get_run` | `run`, `wait_seconds` | Gives the state of a run, the simulated seconds, the messages, the exit code and the output folder, and for a completed run the number of trains, the arrival delays, the energy, the passenger journeys and the number of [lock-ups](glossary.md#lock-up). The messages are its errors, the warnings about the case and its lock-ups; `log.txt` has the other warnings of the simulation. |
 | `list_runs` | none | Lists the runs in the folder, the newest first. |
 | `stop_run` | `run` | Stops a run. The files that it wrote until then are not complete. |
 | `read_result` | `run`, `file`, `offset`, `limit` | Lists the [files of a run](run-output.md), or reads the lines of one. `log.txt` holds what the run printed. |

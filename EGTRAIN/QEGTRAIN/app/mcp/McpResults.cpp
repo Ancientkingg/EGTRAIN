@@ -10,6 +10,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -37,6 +39,9 @@ struct TrainEvent {
 
 // The number of points of a station on the route of a train that were counted so far, by the names of the train and the station.
 using Visits = std::map<std::pair<std::string, std::string>, int>;
+
+// The positions (m) of the points of a station on the route of a train, in the order of the route, by the names of the train and the station.
+using Places = std::map<std::pair<std::string, std::string>, std::vector<double>>;
 
 // The arrival of a train at the first point that it reached.
 struct FirstArrival {
@@ -113,10 +118,11 @@ std::string trainOf(const std::string& line) {
 }
 
 // The arrivals that Events.csv leaves out: that of each train at the first point that it reached, by the name of the train. The points
-// before it, which a train that starts in the middle of its route does not reach, are counted in visits.
+// before it, which a train that starts in the middle of its route does not reach, are counted in visits. The positions of all points go
+// to places.
 // TimetablePoints.txt has six lines for each train: its name and the id of its service, the names of the points on its route, their
 // positions twice, the arrivals and the departures. A time below 0 stands for none.
-std::map<std::string, FirstArrival> readFirstArrivals(const fs::path& output, const std::set<std::string>& spacedNames, Visits& visits) {
+std::map<std::string, FirstArrival> readFirstArrivals(const fs::path& output, const std::set<std::string>& spacedNames, Visits& visits, Places& places) {
 	const fs::path path = output / "TrainTrajectories" / "TimetablePoints.txt";
 	std::ifstream file = openResult(path);
 	std::map<std::string, FirstArrival> found;
@@ -126,12 +132,16 @@ std::map<std::string, FirstArrival> readFirstArrivals(const fs::path& output, co
 			nextLine(file, lines[i]);
 		const std::string train = trimmedCsvField(trainOf(lines[0]));
 		const std::vector<std::string> stations = stationsOf(lines[1], spacedNames);
+		const std::vector<std::string> positions = wordsOf(lines[2]);
 		const std::vector<std::string> arrivals = wordsOf(lines[4]);
 		const std::vector<std::string> departures = wordsOf(lines[5]);
 		if (!file || train.empty() || arrivals.size() != departures.size())
 			throw McpToolError(path.u8string() + " holds lines that are no train: " + lines[0]);
 		// With a name that has a space and is not known, it is not clear which words belong to a point.
 		const bool named = stations.size() == arrivals.size();
+		if (named && positions.size() == stations.size())
+			for (std::size_t i = 0; i < stations.size(); ++i)
+				places[{train, stations[i]}].push_back(numberOf(positions[i]));
 		std::size_t first = 0;
 		for (; first < arrivals.size() && numberOf(arrivals[first]) < 0.0 && numberOf(departures[first]) < 0.0; ++first)
 			if (named)
@@ -150,7 +160,7 @@ void addSpacedName(std::set<std::string>& names, const std::string& station) {
 
 // The events of the trains: those in Events.csv and the arrivals that it leaves out. The names of trains and stations have no spaces at
 // their ends, as the cells of Events.csv.
-std::vector<TrainEvent> readEvents(const fs::path& output) {
+std::vector<TrainEvent> readEvents(const fs::path& output, Places& places) {
 	std::vector<TrainEvent> rows;
 	std::set<std::string> spacedNames; // the names of stations with a space
 	const fs::path path = output / "TrainTrajectories" / "Events.csv";
@@ -184,7 +194,7 @@ std::vector<TrainEvent> readEvents(const fs::path& output) {
 		visit += sameCall ? 0 : 1;
 		events.push_back({train, station, visit, arrival, seconds});
 	};
-	std::map<std::string, FirstArrival> firstArrivals = readFirstArrivals(output, spacedNames, visits);
+	std::map<std::string, FirstArrival> firstArrivals = readFirstArrivals(output, spacedNames, visits, places);
 	for (const TrainEvent& row : rows) {
 		// The first row of a train is its departure from the first point that it reached.
 		const auto first = firstArrivals.find(row.train);
@@ -231,22 +241,55 @@ std::map<std::string, double> readTrainEnergy(const fs::path& output) {
 	return energy;
 }
 
-// Adds the mean and the largest arrival delay to summary.
-void addDelays(json& summary, const std::vector<TrainEvent>& events, const SceneModel& scene) {
-	struct Planned {
-		double seconds;
-		double headway;
-	};
-	std::map<std::tuple<std::string, std::string, int>, Planned> planned; // by service, station and call
-	for (const SceneService& service : scene.services) {
-		std::map<std::string, int> visits;
-		for (const SceneStop& stop : service.stops) {
-			const std::string station = trimmedCsvField(sceneStationLabel(scene, stop.stationId));
-			const int visit = ++visits[station];
-			if (stop.hasPlannedArrival)
-				planned[{trimmedCsvField(service.id), station, visit}] = {stop.plannedArrivalSeconds, service.hasRepeat ? service.headwaySeconds : 0.0};
+// Which of the points of its station on the route a stop belongs to, counted from 1: the one at its platform, and of the stops at one place
+// the n-th belongs to the n-th point there, as in Train::timetablePointOfStop. places has the positions of these points, and stopsAt counts
+// the stops of the station so far by their place. A stop without a platform belongs to the next point.
+int visitOfStop(const SceneModel& scene, const SceneStop& stop, const std::vector<double>& places, std::map<std::optional<double>, int>& stopsAt) {
+	std::optional<double> place;
+	double nearest = std::numeric_limits<double>::infinity();
+	for (const SceneStation& station : scene.stations)
+		for (const ScenePlatform& platform : station.platforms) {
+			if (station.id != stop.stationId || platform.id != stop.platformId)
+				continue;
+			for (const SceneNode& node : scene.nodes) {
+				if (std::find(platform.nodeIds.begin(), platform.nodeIds.end(), node.id) == platform.nodeIds.end())
+					continue;
+				for (const double position : places)
+					if (const double distance = std::abs(position - node.xKm * 1000.0); distance < nearest) {
+						nearest = distance;
+						place = position;
+					}
+			}
 		}
+	int count = ++stopsAt[place];
+	if (!place)
+		return count;
+	for (std::size_t i = 0; i < places.size(); ++i)
+		if (places[i] == *place && --count == 0)
+			return static_cast<int>(i) + 1;
+	return 0;
+}
+
+// The planned arrivals (s) of a train of the service, the given number of seconds after those of the service itself, by station and visit.
+std::map<std::pair<std::string, int>, double> plannedArrivals(const SceneModel& scene, const SceneService& service, const std::string& train, double later, const Places& places) {
+	std::map<std::pair<std::string, int>, double> planned;
+	std::map<std::string, std::map<std::optional<double>, int>> stopsAt;
+	for (const SceneStop& stop : service.stops) {
+		const std::string station = trimmedCsvField(sceneStationLabel(scene, stop.stationId));
+		const auto points = places.find({train, station});
+		const int visit = visitOfStop(scene, stop, points == places.end() ? std::vector<double>() : points->second, stopsAt[station]);
+		if (stop.hasPlannedArrival)
+			planned[{station, visit}] = stop.plannedArrivalSeconds + later;
 	}
+	return planned;
+}
+
+// Adds the mean and the largest arrival delay to summary.
+void addDelays(json& summary, const std::vector<TrainEvent>& events, const Places& places, const SceneModel& scene) {
+	std::map<std::string, const SceneService*> services;
+	for (const SceneService& service : scene.services)
+		services[trimmedCsvField(service.id)] = &service;
+	std::map<std::string, std::map<std::pair<std::string, int>, double>> plannedOfTrain;
 	int arrivals = 0;
 	double total = 0.0;
 	double largest = 0.0;
@@ -255,13 +298,15 @@ void addDelays(json& summary, const std::vector<TrainEvent>& events, const Scene
 		const std::size_t dash = event.train.rfind('-');
 		if (!event.arrival || dash == std::string::npos)
 			continue;
-		const auto found = planned.find({trimmedCsvField(event.train.substr(0, dash)), event.station, event.visit});
-		if (found == planned.end())
+		const auto [planned, isNew] = plannedOfTrain.try_emplace(event.train);
+		if (const auto service = services.find(trimmedCsvField(event.train.substr(0, dash))); isNew && service != services.end()) {
+			const double headway = service->second->hasRepeat ? service->second->headwaySeconds : 0.0;
+			planned->second = plannedArrivals(scene, *service->second, event.train, (numberOf(event.train.substr(dash + 1)) - 1.0) * headway, places);
+		}
+		const auto found = planned->second.find({event.station, event.visit});
+		if (found == planned->second.end() || found->second < 0.0) // the simulation takes a time below 0 as no planned time
 			continue;
-		const double plannedArrival = found->second.seconds + (numberOf(event.train.substr(dash + 1)) - 1.0) * found->second.headway;
-		if (plannedArrival < 0.0) // the simulation takes it as no planned time
-			continue;
-		const double delay = event.seconds - plannedArrival;
+		const double delay = event.seconds - found->second;
 		largest = arrivals == 0 ? delay : std::max(largest, delay);
 		total += delay;
 		++arrivals;
@@ -314,6 +359,20 @@ void addPassengers(json& summary, const fs::path& output) {
 	summary["passenger_mean_delay_seconds"] = mean(delay);
 }
 
+// Adds the number of lock-ups to summary. A run writes Lockups.txt only when it had one.
+void addLockups(json& summary, const fs::path& output) {
+	int lockups = 0;
+	const fs::path path = output / "Lockups.txt";
+	if (std::error_code ec; fs::exists(path, ec)) {
+		std::ifstream file = openResult(path);
+		std::string line;
+		nextLine(file, line); // the names of the columns
+		while (nextLine(file, line))
+			++lockups;
+	}
+	summary["lockups"] = lockups;
+}
+
 // The two values of a figure and their difference, which is null when one of them is.
 json difference(const json& base, const json& other) {
 	const bool both = base.is_number() && other.is_number();
@@ -343,9 +402,12 @@ json trainsWithout(const std::map<std::string, double>& energy, const std::map<s
 
 json runSummary(const fs::path& output, const SceneModel& scene) {
 	json summary = {{"trains", readTrainEnergy(output).size()}};
-	addDelays(summary, readEvents(output), scene);
+	Places places;
+	const std::vector<TrainEvent> events = readEvents(output, places);
+	addDelays(summary, events, places, scene);
 	addEnergy(summary, output);
 	addPassengers(summary, output);
+	addLockups(summary, output);
 	return summary;
 }
 
@@ -358,9 +420,10 @@ json compareSummaries(const json& base, const json& other) {
 
 json compareTrains(const fs::path& base, const fs::path& other) {
 	const auto keyOf = [](const TrainEvent& event) { return std::make_tuple(event.train, event.station, event.visit, event.arrival); };
-	const std::vector<TrainEvent> baseEvents = readEvents(base);
+	Places places;
+	const std::vector<TrainEvent> baseEvents = readEvents(base, places);
 	std::map<std::tuple<std::string, std::string, int, bool>, double> otherEvents;
-	for (const TrainEvent& event : readEvents(other))
+	for (const TrainEvent& event : readEvents(other, places))
 		otherEvents.emplace(keyOf(event), event.seconds);
 	std::vector<json> rows;
 	std::size_t compared = 0;
