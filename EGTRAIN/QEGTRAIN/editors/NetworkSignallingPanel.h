@@ -11,7 +11,7 @@ class QLabel;
 /// entry "Mixed" with a line that points to the areas when they do not. Choosing a level gives the network that level in one
 /// undoable edit: it changes the level of the one network-wide area that covers every section, adds such an area when the
 /// case has none, or else asks whether to replace every area by one. The dock edits the case; a line under the combo says so
-/// when the selected scenario runs at another level or with another kind of safety margin.
+/// when the selected scenario sets a level or a kind of safety margin of its own.
 class NetworkSignallingPanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -31,8 +31,8 @@ public:
 	QComboBox* systemCombo() const { return m_systemCombo; }
 	/// The line under the combo, shown with Mixed, that says that the signalling areas set the system of each stretch.
 	QLabel* mixedNote() const { return m_mixedNote; }
-	/// The line that names the signalling level and the kind of safety margin of the selected scenario; hidden for a scenario
-	/// that has neither.
+	/// The line that names the signalling level and the kind of safety margin that the selected scenario sets; hidden for a
+	/// scenario that sets neither. The level is left out in a case without a signalling area, where it does nothing.
 	QLabel* scenarioNote() const { return m_scenarioNote; }
 
 protected:

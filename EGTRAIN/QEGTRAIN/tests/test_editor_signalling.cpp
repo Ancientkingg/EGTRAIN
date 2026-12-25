@@ -372,7 +372,7 @@ void TestSignallingEditor::showsNetworkSystem() {
 	QVERIFY(!f.combo()->isEnabled());
 }
 
-// The dock edits the case, and says so when the selected scenario runs at another level or with another kind of safety margin.
+// The dock edits the case, and says so when the selected scenario sets a level or a kind of safety margin of its own.
 void TestSignallingEditor::namesSignallingOfScenario() {
 	NetworkFixture f({area("whole", 0.0, 2.0, 2)});
 	f.panel.setRunSelection(&f.selection);
@@ -394,16 +394,23 @@ void TestSignallingEditor::namesSignallingOfScenario() {
 	f.panel.updateScenarioNote();
 	QVERIFY(!f.panel.scenarioNote()->isHidden());
 	QCOMPARE(f.panel.scenarioNote()->text(),
-		QString("This tab sets the signalling of the case. The scenario Moving block runs with %1 and the safety margin Time gap.")
+		QString("This tab sets the signalling of the case. The scenario Moving block sets %1 and the safety margin Time gap.")
 			.arg(QString::fromStdString(signallingLevelName(3))));
 	// The combo still shows and sets the level of the case.
 	QVERIFY(f.shows(2));
 
+	// Without a signalling area the level does nothing, and the line leaves it out.
+	const QString onlyMargin = "This tab sets the signalling of the case. The scenario Moving block sets the safety margin Time gap.";
+	QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Delete signalling area",
+		[](SceneModel& edited) { edited.signallingAreas.clear(); }));
+	QCOMPARE(f.panel.scenarioNote()->text(), onlyMargin);
+	f.document.replace(scene, false);
+	QVERIFY(f.panel.scenarioNote()->text() != onlyMargin);
+
 	// An edit of the scenario in its own dock shows at once.
 	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change signalling level of scenario",
 		[](SceneModel& edited) { edited.scenarios[1].signallingLevel.reset(); }));
-	QCOMPARE(f.panel.scenarioNote()->text(),
-		QString("This tab sets the signalling of the case. The scenario Moving block runs with the safety margin Time gap."));
+	QCOMPARE(f.panel.scenarioNote()->text(), onlyMargin);
 }
 
 // With one network-wide area that covers every section, a choice changes its level and keeps its id and range.

@@ -291,8 +291,11 @@ QString RunController::runReviewText(bool advanced) const {
 		lines << QStringLiteral("Incidents: %1").arg(static_cast<int>(incidents.size()));
 	if (runScenario && !runScenario->timetableSwitches.empty())
 		lines << QStringLiteral("Timetable switches: %1").arg(static_cast<int>(runScenario->timetableSwitches.size()));
-	if (runScenario && runScenario->signallingLevel)
-		lines << QStringLiteral("Signalling level: %1").arg(QString::fromStdString(signallingLevelName(*runScenario->signallingLevel)));
+	// The level that the run gets, after --signalling-level-override. Without a signalling area no section gets one.
+	if (runScenario && runScenario->signallingLevel && !model.signallingAreas.empty())
+		lines << QStringLiteral("Signalling level: %1")
+					 .arg(QString::fromStdString(signallingLevelName(
+						 overriddenSignallingLevel(*runScenario->signallingLevel, initial_variables.signallingLevelOverride))));
 	if (const SafetyMarginKindName* margin = runScenario ? safetyMarginKindName(runScenario->safetyMarginKind) : nullptr)
 		lines << QStringLiteral("Safety margin: %1").arg(QString::fromLatin1(margin->label));
 	if (!advanced)

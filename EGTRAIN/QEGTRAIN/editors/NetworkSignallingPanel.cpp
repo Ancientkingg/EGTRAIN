@@ -110,12 +110,13 @@ void NetworkSignallingPanel::updateScenarioNote() {
 	const SceneScenario* scenario = hasScene() ? m_runSelection->selectedScenario(m_document->model()) : nullptr;
 	const SafetyMarginKindName* margin = scenario ? safetyMarginKindName(scenario->safetyMarginKind) : nullptr;
 	QStringList changes;
-	if (scenario && scenario->signallingLevel)
+	// The level of a scenario is that of the signalling areas, so it does nothing in a case without one.
+	if (scenario && scenario->signallingLevel && !m_document->model().signallingAreas.empty())
 		changes << QString::fromStdString(signallingLevelName(*scenario->signallingLevel));
 	if (margin)
 		changes << QStringLiteral("the safety margin %1").arg(QString::fromLatin1(margin->label));
 	if (!changes.isEmpty())
-		m_scenarioNote->setText(QStringLiteral("This tab sets the signalling of the case. The scenario %1 runs with %2.")
+		m_scenarioNote->setText(QStringLiteral("This tab sets the signalling of the case. The scenario %1 sets %2.")
 				.arg(QString::fromStdString(sceneScenarioLabel(m_document->model(), *scenario)), changes.join(QStringLiteral(" and "))));
 	m_scenarioNote->setVisible(!changes.isEmpty());
 }
