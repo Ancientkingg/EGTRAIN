@@ -1082,6 +1082,7 @@ void TestTopologyFacets::typingFollowsClickAtOnce() {
 	// The cell is selected and closed.
 	QVERIFY(f.closed(1, 0));
 	QTest::mouseClick(f.table()->viewport(), Qt::LeftButton, Qt::NoModifier, f.table()->visualItemRect(f.table()->item(1, 0)).center());
+	QVERIFY(!f.closed(1, 0));
 	for (const char key : {'n', 'e', 'w'})
 		QTest::keyClick(QApplication::focusWidget(), key);
 	QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
