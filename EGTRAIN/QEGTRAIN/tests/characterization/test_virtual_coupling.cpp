@@ -1398,6 +1398,15 @@ void checkDynamicMargin(const std::string& fixture, std::vector<std::string>& fa
 		wideErrors.odometerErrorShare = 0.2;
 		cases.push_back({std::string(what) + ", odometer error of 20 %", wideErrors});
 	}
+	// The follower slows down to the end of its margin just before the signal at 5.5 km. Its error starts again there, so its stop target
+	// jumps over the signal once it is slow enough, and it must not speed up into the margin for that.
+	Variant beforeSignal = held;
+	beforeSignal.controlDelaySeconds = 6.0;
+	beforeSignal.followerDecelerationMs2 = 0.8;
+	beforeSignal.leaderHeldFromSeconds = 350.0;
+	beforeSignal.leaderHeldToSeconds = 470.0;
+	beforeSignal.change = [](SceneModel& scene) { layBlocks(scene, {2.0, 5.5, 10.0, 11.0, 12.0, 13.0, 14.0, 16.0}); };
+	cases.push_back({"leader held by a breakdown, follower at a signal at the end of its margin", beforeSignal});
 	for (const int level : {3, 4})
 		for (const Case& item : cases) {
 			const std::string assertion = "level " + std::to_string(level) + ", dynamic margin, " + item.what;

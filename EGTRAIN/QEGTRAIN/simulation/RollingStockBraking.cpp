@@ -1126,7 +1126,8 @@ double standingRoomM(const SafetyMarginRule& rule, const Train::KnownLeader& kno
 
 // The highest speed (m/s) for the next step of follower behind known, with room (m) left at speed 0 (standingRoomM), of which the
 // position errors of the two trains take growth (m) more before their next signals. At relative braking the margin holds at the end
-// of the step; at absolute braking the stop target does that (dynamicMarginTarget). A signal gives back the room that the errors took,
+// of the step. At absolute braking the stop target slows follower down (dynamicMarginTarget), and here it only speeds up no further
+// than the margin allows, because just before a signal that target jumps over it. A signal gives back the room that the errors took,
 // and they take it again before the next one. A train that sped up into it would have to brake for it, so behind a running train it
 // speeds up beyond the speed of that train only where the room holds for the errors at the next signals, and otherwise eases to coasting (m/s).
 double dynamicSpeedLimit(const SafetyMarginRule& rule, const SafetyMarginTrain& follower, const Train::KnownLeader& known, double room, double growth,
@@ -1134,7 +1135,7 @@ double dynamicSpeedLimit(const SafetyMarginRule& rule, const SafetyMarginTrain& 
 	const auto speedFor = [&](double left) {
 		return left <= kStandingRoomM ? 0.0 : rule.maxDynamicSpeedMs(left, timestep, follower, known.train, known.relativeBraking);
 	};
-	const double limit = known.relativeBraking ? speedFor(room) : std::numeric_limits<double>::infinity();
+	const double limit = known.relativeBraking ? speedFor(room) : std::max(follower.speedMs, speedFor(room));
 	return known.train.speedMs > 0 ? std::min(limit, std::max({coasting, known.train.speedMs, speedFor(room - growth)})) : limit;
 }
 
@@ -1632,7 +1633,7 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 				countsOnLeaderBraking(*this, authority.TrainInfo.trainDescription, BS[section].SignallingLevel));
 			const double room = standingRoomM(rule, known, BS, blockPos, head);
 			const double growth = rule.odometerErrorShare * std::max(0.0, BS[blockPos].end_node.X * 1000 - head) + known.errorGrowthM;
-			const SafetyMarginTrain own{0.0, max_train_decelaration, controlDelaySeconds, 0.0};
+			const SafetyMarginTrain own{speed, max_train_decelaration, controlDelaySeconds, 0.0};
 			limit = std::min(limit, dynamicSpeedLimit(rule, own, known, room, growth, coasting));
 			continue;
 		}

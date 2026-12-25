@@ -1135,16 +1135,17 @@ public:
 	/// head plus the error of its position reaches the tail less the error of the position of the train ahead and the parts for the
 	/// two delays at speed, or, with insideMargin, just ahead of S when no room is left at speed 0. The train counts with what it
 	/// knows of the train ahead (KnownLeader). At level 4 that train first runs on over the track ahead of it with its emergency
-	/// deceleration, but no further than this train would run from the same speed (countedLeaderBrakingM), and its error is the
-	/// largest on the way to its stop. Where the routes split ahead of a train that is not coupled, the train ahead does not run on.
+	/// deceleration, but no further than this train would run from the same speed (countedLeaderBrakingM). The error of each train
+	/// is the largest on the way to its stop. Where the routes split ahead of a train that is not coupled, the train ahead does not
+	/// run on.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
 	/// The highest speed (m/s), between speed and candidateSpeed, that keeps head (m) outside the safety margin, which grows with
 	/// speed, of every level 4 same-direction tail authority on BS (Blocks sections) whose margin does not already cover head at
 	/// speed. Returns candidateSpeed with the fixed margin or when no such authority restricts the step. The dynamic margin counts at
-	/// level 3 as well and can give a speed below speed: at level 4 that margin holds at the end of the step, and at both levels a
-	/// train behind a running one keeps room for the errors of the positions at the next signals, for which it slows down no
-	/// further than to coasting (m/s) or to the speed of that train.
+	/// level 3 as well and can give a speed below speed: at level 4 that margin holds at the end of the step, at level 3 it only
+	/// keeps the train from speeding up beyond that, and at both levels a train behind a running one keeps room for the errors of
+	/// the positions at the next signals, for which it slows down no further than to coasting (m/s) or to the speed of that train.
 	double marginSafeSpeedLimit(double head, double speed, double candidateSpeed, Section* BS, int Blocks, double coasting = 0.0);
 
 	/// Finds, on the sections BS[first] to BS[last] of the Blocks sections of the route, the end of authority where the train at S
