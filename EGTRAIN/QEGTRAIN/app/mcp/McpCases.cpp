@@ -350,10 +350,16 @@ json McpCases::describe(const std::string& name) const {
 
 	const SceneScenario* const ranByDefault = defaultScenario(scene);
 	json scenarios = json::array();
-	for (const SceneScenario& scenario : scene.scenarios)
-		scenarios.push_back({{"id", scenario.id}, {"name", scenario.name}, {"default", &scenario == ranByDefault},
+	for (const SceneScenario& scenario : scene.scenarios) {
+		json entry = {{"id", scenario.id}, {"name", scenario.name}, {"default", &scenario == ranByDefault},
 			{"incidents", scenario.incidents.size()}, {"entrance_delays", scenario.entranceDelays.size()},
-			{"measures", scenario.measures.size()}, {"timetable_switches", scenario.timetableSwitches.size()}});
+			{"measures", scenario.measures.size()}, {"timetable_switches", scenario.timetableSwitches.size()}};
+		if (scenario.signallingLevel)
+			entry["signalling_level"] = *scenario.signallingLevel;
+		if (!scenario.safetyMarginKind.empty())
+			entry["safety_margin_kind"] = scenario.safetyMarginKind;
+		scenarios.push_back(std::move(entry));
+	}
 	addList(result, "scenarios", scenarios);
 
 	const SceneDiagnosticCounts counts = countDiagnostics(opened.diagnostics);
