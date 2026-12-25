@@ -573,9 +573,10 @@ one with a comma, tab or line break, and about the tracks that `views.json` draw
 as double switches, because the text files cannot hold them. It also warns
 about a service without an entry time: the legacy files cannot start its train
 at its first stop, so they give it the planned departure of that stop as its
-entry time at the start of its route. A service whose route reaches more than one
-platform of a station where it stops gets a warning as well, because the legacy
-timetable names only the station. It warns when a simulation setting that the original program
+entry time at the start of its route. A service gets a warning as well when an
+import would find more than one platform for one of its stops: the legacy timetable
+names only the station, and an import makes a platform of each node at a position
+of the station. It warns when a simulation setting that the original program
 does not know has a value other than its default, or when the case sets one of
 the four dwell model keys at all: the original program ignores
 it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import

@@ -683,9 +683,10 @@ guide page [The dwell model](dwell-model.md) works through an example.
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
 actual stops, or an empty timetable for no calls; legacy import marks an empty
-timetable as through. The legacy timetable names only the station of a stop. Where
-the route reaches more than one of its platforms, the export warns with
-`scene.export.compatibility`, and after an import the platform has to be chosen again.
+timetable as through. The legacy timetable names only the station of a stop, and an
+import makes a platform of each node at a position of the station. Where the route
+then reaches more than one, the export warns with `scene.export.compatibility`, and
+after an import the platform has to be chosen again.
 
 Planned route events must be finite, non-negative, ordered and no earlier than
 explicit entry. Departure before arrival blocks Run. Inert off-route context

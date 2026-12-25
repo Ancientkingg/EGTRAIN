@@ -876,7 +876,7 @@ behind that head, without adding gaps. `startAtStop` accepts signed offsets:
 a negative `shortCallMetres` puts the call beyond the stop node after reversal.
 At a handover stop, the stop cache (`Train::cacheStationPositions`) binds to the
 resolved scene node, so several nodes of one platform cannot move the call to
-another stopping point; other stops keep the station-name lookup. The builder checks that each complete departing body fits on its route and
+another stopping point; other stops are found by their station and, when they have one, their platform. The builder checks that each complete departing body fits on its route and
 follows the same physical arcs as the arriving body. Both rear-part gates use the resulting departure positions and order.
 
 A join closes its trains up at the station. `updateJoinApproaches`, right after
