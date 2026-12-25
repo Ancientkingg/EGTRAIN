@@ -72,8 +72,9 @@ route `routeBranchIn`, from D to E over `2-B1`, `1-B1` and `0-B1`; `R2` takes it
 due at 600 s.
 
 The passenger cases add station `P`, services `Q1` to `Q4` and passengers in the
-test. Transfer cases also add `Platform_4` on B: its numeric label reaches the
-walking time calculation, while `B.platform.1` reads as 0. Only transfer cases
+test, and set the late threshold to 300 s. Transfer cases also add `Platform_4`
+on B: its numeric label reaches the walking time calculation, while
+`B.platform.1` reads as 0. Only transfer cases
 and `sf-other-platform-level-none` have this platform, because its node adds a
 second timetable point named B. Their B stops have no planned arrival.
 `pax-live-onboard` also adds station `M` at 12 km, the edge between `5-B0` and

@@ -1,6 +1,7 @@
 #ifndef SCENEMODEL_H
 #define SCENEMODEL_H
 
+#include "scene/PassengerDefaults.h"
 #include "scene/PassengerDwellModel.h"
 #include "scene/SafetyMargin.h"
 #include "scene/SceneDiagnostic.h"
@@ -34,44 +35,6 @@ constexpr bool isCurrentSceneSchemaVersion(int version) {
 }
 /// The bundle_version of an .egscene bundle that this application reads and writes.
 inline constexpr int kCurrentSceneBundleVersion = 1;
-
-/// The most transfers a plan of a live passenger journey may use when the scene gives no value.
-inline constexpr int kDefaultPassengerMaxTransfers = 2;
-/// The largest value of simulation_settings.passenger_max_transfers.
-inline constexpr int kMaxPassengerMaxTransfers = 10;
-
-/// The walking time in seconds per platform number of difference at a transfer when the scene gives no value.
-inline constexpr int kDefaultPassengerWalkingSeconds = 30;
-/// The largest value of simulation_settings.passenger_walking_seconds_per_platform.
-inline constexpr int kMaxPassengerWalkingSeconds = 600;
-
-/// The delay in seconds up to which passengers plan on the planned times of a train when the scene gives no value.
-inline constexpr int kDefaultPassengerLateThresholdSeconds = 300;
-/// The largest value of simulation_settings.passenger_late_threshold_seconds.
-inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
-
-/// The seconds that a passenger with no train to its destination waits before it gives up, when the scene gives no value.
-inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
-/// The largest value of simulation_settings.passenger_no_route_wait_seconds.
-inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
-/// The weight of a second on board of a train in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerInVehicleWeight = 1.0;
-/// The weight of a second of waiting on a platform in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerWaitingWeight = 1.0;
-/// The weight of a second of walking between two platforms in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerWalkingWeight = 1.0;
-/// The largest value of simulation_settings.passenger_in_vehicle_weight, passenger_waiting_weight and passenger_walking_weight.
-inline constexpr double kMaxPassengerTimeWeight = 10.0;
-/// The cost in seconds of a transfer in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerTransferPenaltySeconds = 0.0;
-/// The largest value of simulation_settings.passenger_transfer_penalty_seconds.
-inline constexpr double kMaxPassengerTransferPenaltySeconds = 3600.0;
-/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerCrowdingWeight = 1.0;
-/// The smallest value of simulation_settings.passenger_crowding_weight.
-inline constexpr double kMinPassengerCrowdingWeight = 1.0;
-/// The largest value of simulation_settings.passenger_crowding_weight.
-inline constexpr double kMaxPassengerCrowdingWeight = 10.0;
 
 /// The coupling distance of virtual coupling in metres when the scene gives no value.
 inline constexpr double kDefaultVirtualCouplingDistanceM = 30.0;

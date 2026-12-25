@@ -1,6 +1,7 @@
 #ifndef INITIALPARAMETERS_H
 #define INITIALPARAMETERS_H
 
+#include "scene/PassengerDefaults.h"
 #include "scene/PassengerDwellModel.h"
 #include "scene/SafetyMargin.h"
 #include "scene/SignallingLevel.h"
@@ -44,16 +45,16 @@ public:
 	/// The running time recovery in percent: the value of -c, or else the recovery time of the scene rounded to a whole number, or 0.
 	double recoveryTimePercentage;
 	/// The most transfers a plan of a live passenger journey may use (simulation_settings.passenger_max_transfers, 0 to 10).
-	int passengerMaxTransfers = 2;
+	int passengerMaxTransfers = kDefaultPassengerMaxTransfers;
 	/// Walking time in seconds per platform number of difference between two platforms of a station
 	/// (simulation_settings.passenger_walking_seconds_per_platform, 0 to 600).
-	int passengerWalkingSecondsPerPlatform = 30;
+	int passengerWalkingSecondsPerPlatform = kDefaultPassengerWalkingSeconds;
 	/// The delay in seconds up to which passengers plan on the planned times of a train without a speed limit
 	/// (simulation_settings.passenger_late_threshold_seconds, 0 to 3600).
-	int passengerLateThresholdSeconds = 300;
+	int passengerLateThresholdSeconds = kDefaultPassengerLateThresholdSeconds;
 	/// The seconds that a passenger with no train to its destination waits on the platform before it leaves the network
 	/// (simulation_settings.passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once.
-	int passengerNoRouteWaitSeconds = 3600;
+	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
 	/// The arrival pattern of demand passengers (simulation_settings.passenger_demand_arrivals, "even" or "random").
 	std::string passengerDemandArrivals = "even";
 	/// Whether platform passenger capacity holds arriving passengers at the station entrance
@@ -66,17 +67,17 @@ public:
 	/// (simulation_settings.dwell_control).
 	bool dwellControl = false;
 	/// The weight of a second on board of a train in the route choice of passengers (simulation_settings.passenger_in_vehicle_weight).
-	double passengerInVehicleWeight = 1.0;
+	double passengerInVehicleWeight = kDefaultPassengerInVehicleWeight;
 	/// The weight of a second of waiting on a platform in the route choice of passengers (simulation_settings.passenger_waiting_weight).
-	double passengerWaitingWeight = 1.0;
+	double passengerWaitingWeight = kDefaultPassengerWaitingWeight;
 	/// The weight of a second of walking between two platforms in the route choice of passengers
 	/// (simulation_settings.passenger_walking_weight).
-	double passengerWalkingWeight = 1.0;
+	double passengerWalkingWeight = kDefaultPassengerWalkingWeight;
 	/// The cost in seconds of each transfer in the route choice of passengers (simulation_settings.passenger_transfer_penalty_seconds).
-	double passengerTransferPenaltySeconds = 0.0;
+	double passengerTransferPenaltySeconds = kDefaultPassengerTransferPenaltySeconds;
 	/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers
 	/// (simulation_settings.passenger_crowding_weight).
-	double passengerCrowdingWeight = 1.0;
+	double passengerCrowdingWeight = kDefaultPassengerCrowdingWeight;
 	/// The coefficients beta0 to beta7 of the passenger dwell model of every train (simulation_settings.passenger_dwell_coefficients).
 	std::array<double, kPassengerDwellCoefficientCount> passengerDwellCoefficients = kDefaultPassengerDwellCoefficients;
 	/// The platform occupancy rate above which the dwell model counts the platform as crowded

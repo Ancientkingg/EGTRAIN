@@ -353,7 +353,7 @@ is no walk on the same platform, or when one of the platform numbers is unknown.
 train in time, and the run counts the walk as walking time.
 
 **Max waiting time for a late service (s)** is the delay up to which passengers
-plan on the planned times of a train (rules 4 and 5 below). It takes 0 to 3600 and shows 300 for a case that does not
+plan on the planned times of a train (rules 4 and 5 below). It takes 0 to 3600 and shows 900 (15 minutes) for a case that does not
 set it (`passenger_late_threshold_seconds`).
 
 **Max waiting time with no journey option (s)** is how long a passenger with no

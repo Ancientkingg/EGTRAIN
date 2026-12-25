@@ -2687,6 +2687,8 @@ void addTimetableTransition(SceneModel& scene, const std::string& variant) {
 
 void addPassengerSet(SceneModel& scene, const std::string& set) {
 	addStationP(scene);
+	// The delays of the trains in these sets are chosen for this threshold.
+	scene.settings.passengerLateThresholdSeconds = 300;
 	// The hold sets run the trains and the passenger of live-missed with transfer connection q1-q3.
 	const bool holdSet = set == "hold-connection" || set == "hold-late-feeder" || set == "hold-feeder-only" || set == "hold-late-threshold"
 		|| set == "hold-late-train" || set == "hold-weighted";
