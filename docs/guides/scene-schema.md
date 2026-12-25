@@ -1635,6 +1635,11 @@ A case with a scenario that has `signalling_level` or `safety_margin_kind` is
 written as schema version 5 as well, because release 1.4 would run the scenario
 with the signalling of the case and drop the keys when it saves.
 
+Without `passenger_late_threshold_seconds` a case runs with 900 s, and in releases
+up to 1.4.0 with 300 s. Every release leaves out its own default when it saves, so
+300 s is lost when release 1.4 saves the case and 900 s from release 1.4 is lost
+when this release saves it. The key does not raise the version.
+
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic
 model files, which older releases do not write. Release 1.2.0 and older

@@ -1032,8 +1032,10 @@ SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
 /// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when dwell control is on and limited to some services
-/// or stations or the safety margin kind is "dynamic", otherwise kTimetableVariantsSceneSchemaVersion when the scene has timetable
-/// variants, a service names one or the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has
+/// or stations, the safety margin kind is "dynamic", a scenario sets the signalling level or the kind of safety margin, or a scene
+/// with passengers or demand has settings of the passenger mass that differ from the defaults, otherwise
+/// kTimetableVariantsSceneSchemaVersion when the scene has timetable variants, a service names one, a scenario switches to one or
+/// the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has
 /// a minimum dwell, the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a
 /// scenario has a short turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of
 /// a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
