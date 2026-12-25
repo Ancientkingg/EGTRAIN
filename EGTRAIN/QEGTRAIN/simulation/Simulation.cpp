@@ -301,6 +301,8 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	clock_t startEGTRAIN = clock(); // EGTRAIN start time
 	if (t % kProgressEverySteps == 0) {
 		EG_LOG(AppRun, Info) << "\r Time of simulation is " << t;
+		// A program that started the run reads its progress from a pipe, which would hold the text back until its buffer is full.
+		eglog::flush();
 	}
 	// Within the step the trains reuse the results that their TrainStepCache holds of this step and the step before
 	for (Train& train : run.trains)

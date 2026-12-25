@@ -59,6 +59,18 @@ private:
 	std::streambuf* m_saved;
 };
 
+// A stream buffer that keeps what had been written when the stream was flushed last.
+class FlushedText : public std::stringbuf {
+public:
+	std::string text;
+
+protected:
+	int sync() override {
+		text = str();
+		return 0;
+	}
+};
+
 // The members of the run by name, each described by a text that tells a new run from a used one. The structured binding
 // names every member, so this file stops compiling when a member is added to the run. The names of the infrastructure start
 // with "infra.".
@@ -513,6 +525,8 @@ private slots:
 	void signallingLevelOverrideChangesRunOnly();
 	void secondRunFollowsRunOfProcess();
 	void stepsRunWithoutController();
+	/// The progress leaves the process in the step that writes it, also when standard output is a pipe.
+	void progressIsWrittenAtOnce();
 	void trainWithoutEntryTimeLeavesFirstStopOnTime();
 	void trainHaltsAtPlatformOfItsTimetable_data();
 	void trainHaltsAtPlatformOfItsTimetable();
@@ -1118,6 +1132,17 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QCOMPARE(stoppedFiles.size(), std::size_t(2));
 	QVERIFY(stoppedFiles.count("EnergyConsumptionPerTrain.txt") == 1);
 	QVERIFY(stoppedFiles.count("TotalEnergyConsumption.txt") == 1);
+}
+
+void TestSimulationRun::progressIsWrittenAtOnce() {
+	const std::unique_ptr<SimulationRun> run = steppedRun(m_line, {}, 0);
+	QVERIFY(run);
+	TrainMovementOrder order(*run);
+	FlushedText flushed;
+	std::streambuf* const saved = std::cout.rdbuf(&flushed);
+	runSimulationStep(*run, 0, order);
+	std::cout.rdbuf(saved);
+	QVERIFY(flushed.text.find("Time of simulation is 0") != std::string::npos);
 }
 
 // The train of a service without an entry time starts at its first stop, here B in the middle of the route with a dwell of 60 s
