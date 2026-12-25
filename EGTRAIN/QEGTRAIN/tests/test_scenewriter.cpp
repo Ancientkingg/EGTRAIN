@@ -764,7 +764,7 @@ private slots:
 	void writesSplitJoinFields();
 	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
 	/// schema 3.
-	void writesSafetyMarginWithSchemaThree();
+	void writesSafetyMarginWithItsSchema();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1793,26 +1793,42 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 		"without the minimum dwell the stations are written as before");
 }
 
-// A kind other than fixed changes what a run does, so releases that read only schema 1 or 2 must refuse the case instead of
-// dropping the kind; the time gap and the delay alone change nothing with the fixed kind and keep the schema. The keys read back
-// and save to the same bytes.
-void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
+// The numbers of the kinds of safety margin and their keys, with a value that differs from the default.
+static const struct {
+	const char* key;
+	double SceneSimulationSettings::* field;
+	double value;
+} kSafetyMarginNumbers[] = {
+	{"safety_margin_time_gap_seconds", &SceneSimulationSettings::safetyMarginTimeGapSeconds, 2.5},
+	{"safety_margin_delay_seconds", &SceneSimulationSettings::safetyMarginDelaySeconds, 0.75},
+	{"safety_margin_communication_delay_seconds", &SceneSimulationSettings::safetyMarginCommunicationDelaySeconds, 2.0},
+	{"safety_margin_control_delay_seconds", &SceneSimulationSettings::safetyMarginControlDelaySeconds, 1.5},
+	{"safety_margin_odometer_error_m", &SceneSimulationSettings::safetyMarginOdometerErrorM, 4.0},
+	{"safety_margin_odometer_error_share", &SceneSimulationSettings::safetyMarginOdometerErrorShare, 0.0625},
+	{"safety_margin_gnss_error_m", &SceneSimulationSettings::safetyMarginGnssErrorM, 10.0},
+};
+
+// A kind other than fixed changes what a run does, so releases that do not know it must refuse the case instead of dropping the kind
+// or its numbers: schema 3 for a time gap and relative braking, schema 5 for the dynamic kind. The numbers alone change nothing with
+// the fixed kind and keep the schema. The keys read back and save to the same bytes.
+void TestSceneWriter::writesSafetyMarginWithItsSchema() {
 	TempDir temp;
 	SceneModel source = authoredScene();
 	const fs::path plain = temp.path / "plain";
 	QVERIFY2(saveScene(source, plain.string()).success(), "the case saves with the default safety margin");
 	const json plainSettings = readJsonFile(plain / "scene.json").value("simulation_settings", json::object());
-	for (const char* const key : {"safety_margin_kind", "safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
-		QVERIFY2(!plainSettings.contains(key), key);
+	QVERIFY(!plainSettings.contains("safety_margin_kind"));
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(!plainSettings.contains(number.key), number.key);
 
-	source.settings.safetyMarginTimeGapSeconds = 2.5;
-	source.settings.safetyMarginDelaySeconds = 0.75;
+	for (const auto& number : kSafetyMarginNumbers)
+		source.settings.*number.field = number.value;
 	const fs::path numbers = temp.path / "numbers";
-	QVERIFY2(saveScene(source, numbers.string()).success(), "the case saves with a time gap and a delay");
+	QVERIFY2(saveScene(source, numbers.string()).success(), "the case saves with the numbers of the kinds");
 	const json numbersScene = readJsonFile(numbers / "scene.json");
 	QVERIFY2(numbersScene["schema_version"] == kOldestCurrentSceneSchemaVersion, "the numbers alone keep the schema");
-	QVERIFY(numbersScene["simulation_settings"]["safety_margin_time_gap_seconds"] == 2.5);
-	QVERIFY(numbersScene["simulation_settings"]["safety_margin_delay_seconds"] == 0.75);
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(numbersScene["simulation_settings"][number.key] == number.value, number.key);
 	QVERIFY2(!numbersScene["simulation_settings"].contains("safety_margin_kind"), "the fixed kind is not written");
 	// A case that needs schema 2 for a measure stays at schema 2 with the fixed kind and other numbers.
 	SceneModel measured = source;
@@ -1829,22 +1845,23 @@ void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
 	const json kindOnlyScene = readJsonFile(kindOnly / "scene.json");
 	QVERIFY(kindOnlyScene["schema_version"] == kMinimumDwellSceneSchemaVersion);
 	QVERIFY(kindOnlyScene["simulation_settings"]["safety_margin_kind"] == "time_gap");
-	for (const char* const key : {"safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
-		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(key), key);
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(number.key), number.key);
 
-	for (const char* const kind : {"time_gap", "relative_braking"}) {
+	for (const char* const kind : {"time_gap", "relative_braking", "dynamic"}) {
+		const int schema = std::string(kind) == "dynamic" ? kCurrentSceneSchemaVersion : kMinimumDwellSceneSchemaVersion;
 		source.settings.safetyMarginKind = kind;
 		const fs::path first = temp.path / (std::string(kind) + "-first");
 		QVERIFY2(saveScene(source, first.string()).success(), kind);
 		const json written = readJsonFile(first / "scene.json");
-		QVERIFY2(written["schema_version"] == kMinimumDwellSceneSchemaVersion, kind);
+		QVERIFY2(written["schema_version"] == schema, kind);
 		QVERIFY(written["simulation_settings"]["safety_margin_kind"] == kind);
 		SceneModel loaded;
 		QVERIFY(loadHasNoErrors(first, loaded));
-		QCOMPARE(loaded.schemaVersion, kMinimumDwellSceneSchemaVersion);
+		QCOMPARE(loaded.schemaVersion, schema);
 		QCOMPARE(loaded.settings.safetyMarginKind, std::string(kind));
-		QCOMPARE_EQ(loaded.settings.safetyMarginTimeGapSeconds, 2.5);
-		QCOMPARE_EQ(loaded.settings.safetyMarginDelaySeconds, 0.75);
+		for (const auto& number : kSafetyMarginNumbers)
+			QCOMPARE_EQ(loaded.settings.*number.field, number.value);
 		const fs::path second = temp.path / (std::string(kind) + "-second");
 		QVERIFY2(saveScene(loaded, second.string()).success(), kind);
 		QVERIFY2(sameDirectoryBytes(first, second, kind), "the second save equals the first byte for byte");

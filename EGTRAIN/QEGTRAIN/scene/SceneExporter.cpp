@@ -662,6 +662,16 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		d.file = "rolling_stock.json";
 		result.diagnostics.push_back(d);
 	}
+	if (std::any_of(scene.trainUnits.begin(), scene.trainUnits.end(), [](const SceneTrainUnit& unit) {
+			return unit.physical.emergency_deceleration_ms2 || unit.physical.control_delay_seconds;
+		})) {
+		SceneDiagnostic d;
+		d.severity = SceneSeverity::Warning;
+		d.code = "scene.export.compatibility";
+		d.message = "The legacy input has no emergency deceleration and no control delay for a rolling stock unit, so they were not exported";
+		d.file = "rolling_stock.json";
+		result.diagnostics.push_back(d);
+	}
 	if (!scene.passengerDemand.empty()) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
@@ -690,6 +700,11 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds
 		|| settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds
+		|| settings.safetyMarginCommunicationDelaySeconds != kDefaultSafetyMarginCommunicationDelaySeconds
+		|| settings.safetyMarginControlDelaySeconds != kDefaultSafetyMarginControlDelaySeconds
+		|| settings.safetyMarginOdometerErrorM != kDefaultSafetyMarginOdometerErrorM
+		|| settings.safetyMarginOdometerErrorShare != kDefaultSafetyMarginOdometerErrorShare
+		|| settings.safetyMarginGnssErrorM != kDefaultSafetyMarginGnssErrorM
 		|| settings.dwellControl
 		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
 		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds

@@ -289,6 +289,12 @@ void decodeVirtualCouplingSettings(const SceneFieldReader& reader, const json& s
 	reader.stringField(settings, "safety_margin_kind", "simulation_settings", output.safetyMarginKind, false);
 	reader.numberField(settings, "safety_margin_time_gap_seconds", "simulation_settings", output.safetyMarginTimeGapSeconds, false);
 	reader.numberField(settings, "safety_margin_delay_seconds", "simulation_settings", output.safetyMarginDelaySeconds, false);
+	reader.numberField(settings, "safety_margin_communication_delay_seconds", "simulation_settings",
+		output.safetyMarginCommunicationDelaySeconds, false);
+	reader.numberField(settings, "safety_margin_control_delay_seconds", "simulation_settings", output.safetyMarginControlDelaySeconds, false);
+	reader.numberField(settings, "safety_margin_odometer_error_m", "simulation_settings", output.safetyMarginOdometerErrorM, false);
+	reader.numberField(settings, "safety_margin_odometer_error_share", "simulation_settings", output.safetyMarginOdometerErrorShare, false);
+	reader.numberField(settings, "safety_margin_gnss_error_m", "simulation_settings", output.safetyMarginGnssErrorM, false);
 	decodeSettingsIds(reader, settings, "virtual_coupling_services", "Virtual coupling service", output.virtualCouplingServices);
 }
 
@@ -1045,6 +1051,11 @@ void decodeRollingStock(const SceneFieldReader& reader, const json& root, SceneM
 					for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
 						reader.numberField(physical, field.key, path + ".physical",
 							unit.physical.*field.member);
+					double number = 0.0;
+					if (reader.numberField(physical, "emergency_deceleration_ms2", path + ".physical", number, false))
+						unit.physical.emergency_deceleration_ms2 = number;
+					if (reader.numberField(physical, "control_delay_seconds", path + ".physical", number, false))
+						unit.physical.control_delay_seconds = number;
 				}
 			}
 			unit.hasPassengerCapacity = reader.integerField(value, "passenger_capacity", path, unit.passengerCapacity, false);

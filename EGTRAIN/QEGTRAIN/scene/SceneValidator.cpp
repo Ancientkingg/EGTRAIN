@@ -1499,8 +1499,8 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	}
 	if (!safetyMarginKindNamed(scene.settings.safetyMarginKind)) {
 		diagnostics.error("scene.safety_margin.kind.invalid",
-			"The safety margin kind must be \"fixed\", \"time_gap\" or \"relative_braking\"", "scene.json", "scene", "",
-			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\" or \"relative_braking\"");
+			"The safety margin kind must be \"fixed\", \"time_gap\", \"relative_braking\" or \"dynamic\"", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\", \"relative_braking\" or \"dynamic\"");
 	}
 	if (outside(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds)) {
 		diagnostics.error("scene.safety_margin.time_gap.invalid", "The time gap of the safety margin must be from 0 to 60 s",
@@ -1509,6 +1509,28 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	if (outside(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
 		diagnostics.error("scene.safety_margin.delay.invalid", "The delay of the safety margin must be from 0 to 60 s",
 			"scene.json", "scene", "", "simulation_settings.safety_margin_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginCommunicationDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.communication_delay.invalid",
+			"The communication delay of the safety margin must be from 0 to 60 s", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_communication_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginControlDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.control_delay.invalid", "The control delay of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_control_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginOdometerErrorM, 0.0, kMaxSafetyMarginErrorM)) {
+		diagnostics.error("scene.safety_margin.odometer_error.invalid", "The odometer error of the safety margin must be from 0 to 100 m",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_odometer_error_m", "", "Use an error from 0 to 100 m");
+	}
+	if (outside(scene.settings.safetyMarginOdometerErrorShare, 0.0, 1.0)) {
+		diagnostics.error("scene.safety_margin.odometer_error_share.invalid",
+			"The share of the distance in the odometer error of the safety margin must be from 0 to 1", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_odometer_error_share", "", "Use a share from 0 to 1");
+	}
+	if (outside(scene.settings.safetyMarginGnssErrorM, 0.0, kMaxSafetyMarginErrorM)) {
+		diagnostics.error("scene.safety_margin.gnss_error.invalid", "The GNSS error of the safety margin must be from 0 to 100 m",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_gnss_error_m", "", "Use an error from 0 to 100 m");
 	}
 	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
 		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
@@ -2131,6 +2153,20 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
 				warnImplausibleTrainValue(diagnostics, unit, field.key, unit.physical.*field.member, field.range,
 					path + ".physical." + field.key);
+			if (const std::optional<double>& emergency = unit.physical.emergency_deceleration_ms2) {
+				if (!(*emergency >= unit.physical.max_deceleration_ms2))
+					diagnostics.error("scene.train.emergency_deceleration",
+						"The emergency deceleration of a rolling stock unit cannot be below its maximum deceleration", "rolling_stock.json",
+						"train_unit", unit.id, path + ".physical.emergency_deceleration_ms2", "",
+						"Use at least the maximum deceleration, or leave it out");
+				else
+					warnImplausibleTrainValue(diagnostics, unit, "emergency_deceleration_ms2", *emergency, kEmergencyDecelerationRange,
+						path + ".physical.emergency_deceleration_ms2");
+			}
+			const double controlDelay = unit.physical.control_delay_seconds.value_or(0.0);
+			if (!(controlDelay >= 0.0 && controlDelay <= kMaxSafetyMarginSeconds))
+				diagnostics.error("scene.train.control_delay", "The control delay of a rolling stock unit must be from 0 to 60 s",
+					"rolling_stock.json", "train_unit", unit.id, path + ".physical.control_delay_seconds", "", "Use a delay from 0 to 60 s");
 		}
 		for (std::size_t rowIndex = 0; rowIndex < unit.tractionCurve.size(); ++rowIndex) {
 			const auto& row = unit.tractionCurve[rowIndex];

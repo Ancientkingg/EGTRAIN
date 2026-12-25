@@ -444,6 +444,15 @@ bool buildSceneComposition(const SceneModel& scene, const std::string& compositi
 		result.passengerCapacity = unit->hasPassengerCapacity && result.passengerCapacity >= 0
 			? result.passengerCapacity + unit->passengerCapacity
 			: -1;
+	result.emergencyDecelerationMs2 = std::numeric_limits<double>::infinity();
+	result.controlDelaySeconds = 0.0;
+	for (const SceneTrainUnit* unit : result.units) {
+		const SceneTrainPhysical& physical = unit->physical;
+		result.emergencyDecelerationMs2 = std::min(result.emergencyDecelerationMs2,
+			emergencyDecelerationMs2(physical.emergency_deceleration_ms2, physical.max_deceleration_ms2));
+		result.controlDelaySeconds =
+			std::max(result.controlDelaySeconds, physical.control_delay_seconds.value_or(scene.settings.safetyMarginControlDelaySeconds));
+	}
 	if (result.units.size() == 1) {
 		result.physical = result.units.front()->physical;
 		result.tractionCurve = result.units.front()->tractionCurve;
@@ -631,7 +640,8 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
-	if (scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
+	if ((scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
+		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic)
 		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)

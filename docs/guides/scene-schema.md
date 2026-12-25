@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only or with the `safety_margin_kind` `"dynamic"` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, or `safety_margin_kind` is `"dynamic"`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -110,9 +110,14 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `virtual_coupling_distance_m` | number, 1 to 500 | 30 m | distance to the end of authority of the train ahead within which a train couples at level 4, and the lead beyond which a coupled train leaves the following mode | `scene.virtual_coupling.distance.invalid` |
 | `virtual_coupling_speed_tolerance_ms` | number, 0.01 to 10 | 0.278 m/s | difference in speed below which a train couples | `scene.virtual_coupling.speed_tolerance.invalid` |
 | `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head; the smallest safety margin of every kind | `scene.authority.margin.invalid` |
-| `safety_margin_kind` | `"fixed"`, `"time_gap"` or `"relative_braking"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
+| `safety_margin_kind` | `"fixed"`, `"time_gap"`, `"relative_braking"` or `"dynamic"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
 | `safety_margin_time_gap_seconds` | number, 0 to 60 | 1 s | time gap of the kind `"time_gap"` | `scene.safety_margin.time_gap.invalid` |
 | `safety_margin_delay_seconds` | number, 0 to 60 | 0.5 s | delay of the kind `"relative_braking"` | `scene.safety_margin.delay.invalid` |
+| `safety_margin_communication_delay_seconds` | number, 0 to 60 | 1 s | communication delay of the kind `"dynamic"` | `scene.safety_margin.communication_delay.invalid` |
+| `safety_margin_control_delay_seconds` | number, 0 to 60 | 1 s | control delay of the kind `"dynamic"`, for the train units without a `control_delay_seconds` of their own | `scene.safety_margin.control_delay.invalid` |
+| `safety_margin_odometer_error_m` | number, 0 to 100 | 5 m | error of the odometer of a train at a signal, for the kind `"dynamic"` | `scene.safety_margin.odometer_error.invalid` |
+| `safety_margin_odometer_error_share` | number, 0 to 1 | 0.05 | share of the distance since that signal that adds to this error | `scene.safety_margin.odometer_error_share.invalid` |
+| `safety_margin_gnss_error_m` | number, 0 to 100 | 0 m | error of satellite positioning, for the kind `"dynamic"` | `scene.safety_margin.gnss_error.invalid` |
 | `virtual_coupling_services` | array of service ids | empty | the services whose trains may couple; empty lets every train in a level 4 area couple | `scene.virtual_coupling.service.unknown` |
 
 Route choice. With the five weights at their defaults, a plan takes the
@@ -189,6 +194,29 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
   of a train at its speed v with the braking deceleration b of its train unit
   (`max_deceleration_ms2`, of the composition as described under
   [rolling stock](#rolling_stockjson)).
+- `"dynamic"`: m = m0 plus a part for each of four risk factors:
+  - the errors in the positions of the two trains, each
+    `safety_margin_odometer_error_m`, plus
+    `safety_margin_odometer_error_share` times the distance that the head of the
+    train has run since the last signal, plus `safety_margin_gnss_error_m`. The
+    last signal is the start of the block section, on the route of that train,
+    that holds its head;
+  - the communication delay: max(0, vF - vL) times
+    `safety_margin_communication_delay_seconds`;
+  - the control delay: max(0, kF vF - kL vL), where k is the control delay of a
+    train;
+  - an emergency braking of the train ahead: max(0, dF - eL), where eL =
+    vL² / (2 a) is its braking distance with its emergency deceleration a.
+
+  The control delay and the emergency deceleration come from the train units
+  ([rolling stock](#rolling_stockjson)). At level 3, and at level 4 for two
+  trains that may not couple, the communication and the emergency braking part
+  are 0, because the train keeps its whole braking distance besides the margin.
+  At level 4 the speed and the position of the train ahead are those that it had
+  the communication delay earlier. The formulas and the defaults are those of
+  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>.
+  [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) describes
+  the parts and how trains run with them.
 
 The ends of authority that the trains report and the margin that a train keeps
 from a train of the other direction stay m0, except that a train held in front
@@ -454,7 +482,9 @@ Each train unit has an `id` and may have:
 - `physical`: all nine numeric keys
   `mass_of_traction_unit_kg`, `mass_of_a_wagon_kg`, `number_of_wagons`,
   `max_speed_ms`, `max_deceleration_ms2`, `frontal_area_m2`,
-  `resistance_coefficient`, `jerk_ms3`, and `length_m`.
+  `resistance_coefficient`, `jerk_ms3`, and `length_m`, and two optional ones
+  that only the safety margin `"dynamic"` uses: `emergency_deceleration_ms2` and
+  `control_delay_seconds`.
 - `traction_curve`: an array of five-number rows `[v_lower, v_upper, c0, c1, c2]`.
 - `passenger_capacity`: an integer from 0 to 100,000, the passengers the unit carries.
 - `source`: an object whose independent string keys are `data_file` and
@@ -462,6 +492,14 @@ Each train unit has an `id` and may have:
 
 The two source paths are explicit relationships. A `data_file` does not imply
 a matching name, prefix, or `T_` file; the same applies in the other direction.
+
+Without `emergency_deceleration_ms2` the emergency deceleration of a unit is
+1.2 m/s², or its `max_deceleration_ms2` when that is higher. A value below
+`max_deceleration_ms2` is an error (`scene.train.emergency_deceleration`). Without
+`control_delay_seconds`, a number from 0 to 60 (`scene.train.control_delay`), the
+control delay is `safety_margin_control_delay_seconds` of the case. A train takes
+the lowest emergency deceleration and the longest control delay of its units. The
+legacy export has no field for either and leaves them out with a warning.
 
 Each composition has `id` and a string-array `units` of train-unit IDs.
 
@@ -1487,10 +1525,14 @@ version 3. An older release would run that service in every scenario and drop
 the key when it saves.
 
 A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
-also written as schema version 3, for the same reason: an older release would
-run it with the fixed margin and drop the kind on save. The keys
-`safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
-version of the case, because with the kind `"fixed"` they change nothing.
+also written as schema version 3, for the same reason: an older release would run
+it with the fixed margin and drop the kind on save. A case with the kind
+`"dynamic"` is written as schema version 5. Releases up to 1.4.0 read no version
+above 4 and refuse the case as a newer one. They do not know the kind, and a save
+would drop its settings. The other keys that start with `safety_margin` alone
+keep the version of the case, because with the kind `"fixed"` they change
+nothing, and so do `emergency_deceleration_ms2` and `control_delay_seconds` of a
+train unit.
 
 A case with `timetables` or a service with `timetable` is written as schema
 version 4. Release 1.3 reads `services.json` without complaint about these keys,
@@ -1704,6 +1746,8 @@ max_speed_ms, max_deceleration_ms2, frontal_area_m2,
 resistance_coefficient, jerk_ms3, length_m
 ```
 
+and may add `emergency_deceleration_ms2` and `control_delay_seconds`.
+
 Each traction row is `[v_lower, v_upper, c0, c1, c2]`. `source` contains the
 independent optional paths `data_file` and `traction_file`; do not infer a
 traction path from `LITRA`, `T_`, or any other filename convention.
@@ -1726,6 +1770,8 @@ one. The limits guard against nonsense input and are not data of a vehicle.
 | `resistance_coefficient` | per km/h | 0 to 1 | 0 to 0.1 |
 | `jerk_ms3` | m/s³ | 0 to 100 | 0 to 10 |
 | `length_m` | m | 0 to 3000 | 0 to 1500 |
+| `emergency_deceleration_ms2` | m/s² | 0 to 10 | 0 to 3 |
+| `control_delay_seconds` | s | 0 to 60 | none |
 | `v_lower`, `v_upper` | m/s | 0 to 200 | 0 to 120 |
 | `c0` | N | -1e9 to 1e9 | -5e6 to 5e6 |
 | `c1` | N s/m | -1e9 to 1e9 | -1e6 to 1e6 |
