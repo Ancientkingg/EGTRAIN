@@ -594,6 +594,8 @@ public:
 	double targetSpeedMarginFloor = 0.0;
 	/// Leader speed (m/s) for a relative-braking stop projection, whose braking part is fixed; 0 for an unprojected tail.
 	double targetBrakingMarginFloor = 0.0;
+	/// Route position (m) of the nearest place ahead where this train has to stop whatever the trains ahead do; 0 when there is none.
+	double ownStop = 0.0;
 	MovementAuthority Predicted_MA_To_CoupleAt; ///< Authority where the train is predicted to couple virtually to the train ahead.
 	MovementAuthority Last_Received_MA;			///< Last movement authority applied to the train.
 	MovementAuthority Last_MA_StoppedAt;		///< Last movement authority the train has stopped at.
@@ -920,7 +922,7 @@ public:
 	int cachedBrakingSuccessor(int previousInstant, const Arc& arc, double target, double targetSpeed);
 
 	/// The route position (m) where the train at S (m) and V (m/s) has to start braking for the most restrictive target ahead, or a very
-	/// large value when there is none. Sets Xobmin and Vobmin to that target; continueCached is true when the stored braking plan goes on.
+	/// large value when there is none. Sets Xobmin, Vobmin and ownStop; continueCached is true when the stored braking plan goes on.
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
 
@@ -1047,9 +1049,10 @@ public:
 	bool overrunsTrainAhead(double head, double speed);
 
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
-	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A train that
-	/// brakes with full force for the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve,
-	/// not by the mean speed of fullBrakingStep, so that it stops no further on than that curve from the same state.
+	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan for a
+	/// dynamic margin that ends beyond ownStop gives way to one for that stop. A train that brakes with full force for the end of a
+	/// train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve, not by the mean speed of
+	/// fullBrakingStep, so that it stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
