@@ -193,7 +193,8 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
 - `"time_gap"`: m = m0 + vF times `safety_margin_time_gap_seconds`.
 - `"relative_braking"`: m = m0 + max(0, dF - dL) + vF times
   `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
-  of a train at its speed v with the braking deceleration b of its train unit
+  of a train at the speed v, its own or that of the train ahead when that is
+  lower, with the braking deceleration b of its train unit
   (`max_deceleration_ms2`, of the composition as described under
   [rolling stock](#rolling_stockjson), and lower with
   [passengers on board](#mass-of-the-passengers)).
