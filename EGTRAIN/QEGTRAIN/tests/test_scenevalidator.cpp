@@ -848,6 +848,7 @@ private slots:
 	/// Checks the diagnostic for each setting.
 	void limitsDwellControlSettings();
 	void rejectsUnknownVirtualCouplingService();
+	void rejectsUnknownDwellControlIds();
 	void limitsPassengerCapacity();
 	void legDestinationIsStopOfService();
 	void rejectsReversePassengerLeg();
@@ -2100,6 +2101,20 @@ void TestSceneValidator::rejectsUnknownVirtualCouplingService() {
 	QVERIFY2(hasCodeAndPath(validateScene(scene), "scene.virtual_coupling.service.unknown", "simulation_settings.virtual_coupling_services[1]"),
 		"an unknown service is rejected");
 	QVERIFY2(hasErrors(validateScene(scene)), "an unknown service blocks the run");
+}
+
+// Each listed service and station must be one of the case, because a misspelt one would stop dwell control there without a word.
+void TestSceneValidator::rejectsUnknownDwellControlIds() {
+	SceneModel scene = completeScene();
+	scene.settings.dwellControlServices = {"service-1"};
+	scene.settings.dwellControlStations = {"station-1"};
+	QVERIFY2(!hasErrors(validateScene(scene)), "a service and a station of the case are allowed");
+	scene.settings.dwellControlServices = {"service-1", "service-x"};
+	scene.settings.dwellControlStations = {"station-x"};
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QVERIFY(hasCodeAndPath(diagnostics, "scene.dwell_control.service.unknown", "simulation_settings.dwell_control_services[1]"));
+	QVERIFY(hasCodeAndPath(diagnostics, "scene.dwell_control.station.unknown", "simulation_settings.dwell_control_stations[0]"));
+	QVERIFY2(hasErrors(diagnostics), "an unknown service or station blocks the run");
 }
 
 void TestSceneValidator::validatesSafetyMargin() {

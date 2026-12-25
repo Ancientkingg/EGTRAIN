@@ -176,6 +176,7 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-breakdown-end-at-b
 	pax-dwell-control-off
 	pax-dwell-control-on
+	pax-dwell-control-scope
 	pax-live-transfer-penalty
 	pax-live-crowded
 	entrance-delay-f2-level-0

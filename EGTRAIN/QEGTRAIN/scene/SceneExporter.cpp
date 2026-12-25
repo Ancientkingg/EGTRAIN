@@ -694,7 +694,8 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
 		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
 		|| settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction
-		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds) {
+		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds
+		|| !settings.dwellControlServices.empty() || !settings.dwellControlStations.empty()) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";

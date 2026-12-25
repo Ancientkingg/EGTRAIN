@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants, timetable switches or transfer connections ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -63,7 +63,9 @@ of `scene.json`, and the legacy import reads that file.
 
 Every key of `simulation_settings` is optional. A key that is absent keeps its
 default. Validation reports a value out of range when the case loads, with the
-code in the last column. All of these keys are part of schema version 1.
+code in the last column. These keys are part of schema version 1, except
+`safety_margin_kind`, `dwell_control_services` and `dwell_control_stations`
+([Versions](#versions)).
 
 The writer leaves most keys out while they have their default. The exceptions:
 
@@ -94,6 +96,8 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
 | `dwell_control_headway_fraction` | number, 0 to 1 | 0.8 | share of the planned headway below which a train is held; 0 holds no train | `scene.dwell_control.headway_fraction.invalid` |
 | `dwell_control_late_threshold_s` | number, 0 to 3600 | 60 s | arrival delay above which a dwell may be shortened | `scene.dwell_control.late_threshold.invalid` |
+| `dwell_control_services` | array of service ids | empty | the services whose trains dwell control acts on; empty stands for every service | `scene.dwell_control.service.unknown` |
+| `dwell_control_stations` | array of station ids | empty | the stations at which dwell control acts; empty stands for every station | `scene.dwell_control.station.unknown` |
 | `passenger_in_vehicle_weight` | number, 0 to 10 | 1 | weight of a second on board in the route choice | `scene.passenger.route_weight.invalid` |
 | `passenger_waiting_weight` | number, 0 to 10 | 1 | weight of a second of waiting on a platform | `scene.passenger.route_weight.invalid` |
 | `passenger_walking_weight` | number, 0 to 10 | 1 | weight of a second of walking between platforms | `scene.passenger.route_weight.invalid` |
@@ -147,9 +151,15 @@ cannot board in the shorter dwell are left behind and plan again. Holding wins
 over shortening. A train that dwell control did not change on arrival is
 checked once more in the last step of its dwell, the step before it would
 leave, because the train ahead may have left in the meantime; that second check
-can only hold the train, not shorten its dwell. Dwell control does not act at the last stop of a train or at
-the stop where its run ends. A run where dwell control acted counts as a run
-with measures for the [delay baseline](delay-analysis.md#delay-comparison-against-a-baseline).
+can only hold the train, not shorten its dwell. Dwell control does not act at
+the last stop of a train or at the stop where its run ends.
+`dwell_control_services` and `dwell_control_stations` limit it to the trains of
+some services and to some stations. When both list something, it acts only on
+listed services at listed stations. At every other stop the train keeps the
+dwell that it has without dwell control, and its departure still sets the target
+of the train behind it. A run where dwell control acted counts as a run with
+measures for the [delay
+baseline](delay-analysis.md#delay-comparison-against-a-baseline).
 
 Transfer connections. A train waits only for the
 [transfer connections](#transfer-connections) of `services.json`, up to their own
@@ -1496,6 +1506,12 @@ other case as before. Releases up to 1.3.1 read versions 1 to 3 and would run
 such a case without the waits and drop the transfer connections when they save
 it, so they refuse it as a newer case. `connection_hold_max_s` alone keeps the
 version of the case: without transfer connections it changes nothing.
+
+A case with `dwell_control` on and `dwell_control_services` or
+`dwell_control_stations` not empty is written as schema version 5. Release 1.4
+reads versions 1 to 4 and would control the dwells of every train at every
+station and drop the lists when it saves, so it refuses the case as a newer one.
+With dwell control off the lists change nothing, and the case keeps its version.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

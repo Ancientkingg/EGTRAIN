@@ -8,8 +8,31 @@
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QLabel>
+#include <QListWidget>
 #include <QSignalBlocker>
 #include <QVBoxLayout>
+
+#include <string>
+#include <utility>
+#include <vector>
+
+namespace {
+// The line under the lists of the services and the stations, for the lists of `settings`.
+QString scopeNoteText(const SceneSimulationSettings& settings) {
+	return QStringLiteral("When on, dwell time control acts on the trains of %1, at %2. With none checked, a list stands for all.")
+		.arg(settings.dwellControlServices.empty() ? QStringLiteral("every service") : QStringLiteral("the checked services"),
+			settings.dwellControlStations.empty() ? QStringLiteral("every station") : QStringLiteral("the checked stations"));
+}
+
+// An empty list of check boxes, as high as eight lines of text.
+QListWidget* checkList(const char* objectName, const QString& toolTip, QWidget* parent) {
+	auto* list = new QListWidget(parent);
+	list->setObjectName(objectName);
+	list->setToolTip(toolTip);
+	list->setFixedHeight(list->fontMetrics().lineSpacing() * 8 + 2 * list->frameWidth());
+	return list;
+}
+} // namespace
 
 TrafficManagementPanel::TrafficManagementPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	setObjectName("trafficManagementPanel");
@@ -39,12 +62,25 @@ TrafficManagementPanel::TrafficManagementPanel(QWidget* parent) : SceneEditorPan
 	m_dwellControlLateThresholdEdit = rangedNumberEdit("dwellControlLateThresholdEdit", kMinDwellControlSeconds,
 		kMaxDwellControlSeconds, 10.0, "Arrival lateness in seconds above which dwell control may shorten a train's dwell", group);
 	form->addRow("Late threshold (s)", m_dwellControlLateThresholdEdit);
+	m_dwellControlServiceList = checkList("dwellControlServiceList",
+		"Dwell time control changes the dwells of the trains of checked services; with none checked, those of every train", group);
+	form->addRow("Services", m_dwellControlServiceList);
+	m_dwellControlStationList = checkList("dwellControlStationList",
+		"Dwell time control changes the dwells at checked stations; with none checked, those at every station", group);
+	form->addRow("Stations", m_dwellControlStationList);
+	m_dwellControlScopeNote = EditorLayout::wrappedLabel(QString(), group);
+	m_dwellControlScopeNote->setObjectName("dwellControlScopeNote");
+	form->addRow(m_dwellControlScopeNote);
 	layout->addWidget(group);
 	layout->addStretch();
 
 	connect(m_dwellControlCheck, &QCheckBox::toggled, this, [this](bool) { commit(); });
 	for (QAbstractSpinBox* field : numberFields())
 		connectValueChanged(field, this, [this] { commit(); });
+	connect(m_dwellControlServiceList, &QListWidget::itemChanged, this,
+		[this](QListWidgetItem*) { commitIds(m_dwellControlServiceList, &SceneSimulationSettings::dwellControlServices); });
+	connect(m_dwellControlStationList, &QListWidget::itemChanged, this,
+		[this](QListWidgetItem*) { commitIds(m_dwellControlStationList, &SceneSimulationSettings::dwellControlStations); });
 	TrafficManagementPanel::refresh();
 }
 
@@ -54,6 +90,8 @@ TrafficManagementPanel::~TrafficManagementPanel() {
 	m_dwellControlCheck->disconnect(this);
 	for (QAbstractSpinBox* field : numberFields())
 		field->disconnect(this);
+	m_dwellControlServiceList->disconnect(this);
+	m_dwellControlStationList->disconnect(this);
 }
 
 void TrafficManagementPanel::refresh() {
@@ -69,6 +107,28 @@ void TrafficManagementPanel::refresh() {
 	showSetting(m_dwellControlMaxHoldEdit, settings.dwellControlMaxHoldSeconds, loaded);
 	showSetting(m_dwellControlHeadwayFractionEdit, settings.dwellControlHeadwayFraction, loaded);
 	showSetting(m_dwellControlLateThresholdEdit, settings.dwellControlLateThresholdSeconds, loaded);
+	std::vector<std::pair<std::string, QString>> services;
+	std::vector<std::pair<std::string, QString>> stations;
+	if (loaded) {
+		for (const SceneService& service : m_document->model().services)
+			services.emplace_back(service.id, QString::fromStdString(service.id));
+		for (const SceneStation& station : m_document->model().stations)
+			stations.emplace_back(station.id, QString::fromStdString(sceneStationLabel(station)));
+	}
+	showIdChecks(m_dwellControlServiceList, std::move(services), settings.dwellControlServices);
+	m_dwellControlServiceList->setEnabled(loaded);
+	showIdChecks(m_dwellControlStationList, std::move(stations), settings.dwellControlStations);
+	m_dwellControlStationList->setEnabled(loaded);
+	m_dwellControlScopeNote->setText(scopeNoteText(settings));
+}
+
+void TrafficManagementPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
+	// The panel edits no service and no station, so this is an edit of another panel. The text being typed in a field is taken
+	// first, so that refresh() does not drop it; the lists are not taken, and refresh() shows them from the model.
+	if (kinds & (SceneDocument::Services | SceneDocument::Infrastructure)) {
+		takePendingText();
+		refresh();
+	}
 }
 
 void TrafficManagementPanel::commitPendingEditors() {
@@ -112,6 +172,18 @@ void TrafficManagementPanel::commit() {
 				settings.dwellControlLateThresholdSeconds = lateThreshold;
 		}))
 		return;
+	emit changed();
+}
+
+void TrafficManagementPanel::commitIds(const QListWidget* list, std::vector<std::string> SceneSimulationSettings::* setting) {
+	if (!hasScene())
+		return;
+	const std::vector<std::string> ids = checkedIds(list);
+	if (sameIds(ids, m_document->model().settings.*setting))
+		return;
+	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) { edited.settings.*setting = ids; }))
+		return;
+	m_dwellControlScopeNote->setText(scopeNoteText(m_document->model().settings));
 	emit changed();
 }
 

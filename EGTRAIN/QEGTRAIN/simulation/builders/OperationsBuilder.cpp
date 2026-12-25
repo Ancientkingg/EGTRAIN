@@ -34,6 +34,7 @@ struct NativeStopPlan {
 	std::string platformId;
 	Node node;
 	double dwellSeconds = 0.0;
+	bool dwellControlled = false; // Train::stationDwellControlled
 	bool hasPlannedArrival = false;
 	bool hasPlannedDeparture = false;
 	double plannedArrival = -1.0;
@@ -265,6 +266,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 		train.stationPlatformNumber[index] = platformNumber(plan.stops[index].platformId);
 		train.Stations[index].dwellTime = plan.stops[index].dwellSeconds;
 		train.Stations[index].StopTime = plan.stops[index].dwellSeconds / timestep;
+		train.stationDwellControlled[index] = plan.stops[index].dwellControlled;
 		train.StationArrivalNames[index] = plan.stops[index].stationName;
 		train.ScheduledArrivals[index] = plan.stops[index].plannedArrival;
 		train.ScheduledDepartures[index] = plan.stops[index].plannedDeparture;
@@ -577,9 +579,18 @@ void nativeCheckStopTimes(const SceneService& service, std::size_t stopIndex, st
 			"services.json", "service", service.id, "services[" + service.id + "].stops[" + std::to_string(stopIndex) + "]");
 }
 
+// Whether dwell control acts on the trains of a service at a station (Train::stationDwellControlled). It goes by the ids, since two
+// stations may have the same name.
+bool nativeDwellControlled(const SceneSimulationSettings& settings, const std::string& serviceId, const std::string& stationId) {
+	const auto listed = [](const std::vector<std::string>& ids, const std::string& id) {
+		return ids.empty() || std::find(ids.begin(), ids.end(), id) != ids.end();
+	};
+	return settings.dwellControl && listed(settings.dwellControlServices, serviceId) && listed(settings.dwellControlStations, stationId);
+}
+
 // The stop of service at station, which stands at least the minimum dwell of the station (sceneStopDwellSeconds).
-NativeStopPlan nativeStopPlan(std::size_t stopIndex, const SceneStop& stop, const SceneStation& station, const std::string& serviceId,
-	const std::string& platformId, const Node& node) {
+NativeStopPlan nativeStopPlan(const SceneSimulationSettings& settings, std::size_t stopIndex, const SceneStop& stop,
+	const SceneStation& station, const std::string& serviceId, const std::string& platformId, const Node& node) {
 	NativeStopPlan stopPlan;
 	stopPlan.sourceStopIndex = stopIndex;
 	stopPlan.stationId = stop.stationId;
@@ -587,6 +598,7 @@ NativeStopPlan nativeStopPlan(std::size_t stopIndex, const SceneStop& stop, cons
 	stopPlan.platformId = platformId;
 	stopPlan.node = node;
 	stopPlan.dwellSeconds = sceneStopDwellSeconds(station, serviceId, stop);
+	stopPlan.dwellControlled = nativeDwellControlled(settings, serviceId, station.id);
 	stopPlan.hasPlannedArrival = stop.hasPlannedArrival;
 	stopPlan.hasPlannedDeparture = stop.hasPlannedDeparture;
 	stopPlan.plannedArrival = stop.hasPlannedArrival ? stop.plannedArrivalSeconds : -1.0;
@@ -1674,7 +1686,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			if (!selected)
 				continue;
 			nativeCheckStopTimes(service, stopIndex, diagnostics);
-			baseStops.push_back(nativeStopPlan(stopIndex, stop, *station, service.id, resolvedPlatformId, selectedNode));
+			baseStops.push_back(nativeStopPlan(scene.settings, stopIndex, stop, *station, service.id, resolvedPlatformId, selectedNode));
 		}
 
 		// A service without an entry time starts at its first stop when that stop has a planned departure and lies past the

@@ -900,11 +900,10 @@ int countReadyWaiters(const PassengerFlow& flow, const StationPlatform& stop, co
 // need not hold closes its doors after max(minimum dwell, planned dwell) instead, when that is shorter and does not bring it
 // closer than the target to the train ahead. Its lateness leaves out the time that dwell control held it at earlier stops, so
 // a hold never leads to a shortened dwell. Each change is recorded once per call. Returns the number of passengers who can
-// board a shortened call, 0 in its later steps, or -1 for ordinary boarding.
+// board a shortened call, 0 in its later steps, or -1 for ordinary boarding. The call is one that Train::stationDwellControlled
+// marks. The train ahead counts whether or not dwell control acts on it.
 int controlledBoardingLimit(PassengerFlow& flow, SimulationRun& run, Train& train, int call, const StationPlatform* platform,
 	int t, int now, int alighting, double occupancy) {
-	if (call < 0)
-		return -1;
 	Node& node = train.Stations[call];
 	const double start = train.StationStandStarts[call];
 	const bool arriving = t == start;
@@ -962,7 +961,8 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 	// At the stop where a breakdown ends the run of the train, everyone else alights too.
 	N_AlightPax += run.passengerJourneys.setDownAtRunEnd(run, flow, train, t);
 	const double CurrentPlatformOccupationRate = stop != nullptr ? passengerOccupancyRatio(waitingBefore + N_AlightPax, stop->Max_Passenger_Volume) : 0.0;
-	const int limit = run.settings.dwellControl
+	const bool controlled = call >= 0 && T.stationDwellControlled[call];
+	const int limit = controlled
 		? controlledBoardingLimit(flow, run, T, call, stop, t, t + SimulationStartingTime, N_AlightPax, CurrentPlatformOccupationRate)
 		: -1;
 	const int N_BoardedPax = stop ? boardPassengers(flow, run, T, *stop, t, SimulationStartingTime, counts, limit) : 0;
@@ -971,7 +971,7 @@ void interactAtServiceStop(PassengerFlow& flow, SimulationRun& run, int t, int S
 		counts->boarded += N_BoardedPax;
 		counts->loadAfter = T.Current_OnBoard_Passengers;
 	}
-	if (!run.settings.dwellControl)
+	if (!controlled)
 		applyPassengerDependentDwellTime(run, T, N_BoardedPax, N_AlightPax, CurrentPlatformOccupationRate);
 }
 

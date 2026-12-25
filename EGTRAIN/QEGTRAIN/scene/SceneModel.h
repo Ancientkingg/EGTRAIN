@@ -13,17 +13,21 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 4 is schema 3 with the timetable
+/// The newest schema_version of scene.json that this application reads and writes. Schema 5 is schema 4 with dwell control that
+/// acts only on some services or at some stations, which releases that read only schema 1 to 4 would run on every train at every
+/// station.
+inline constexpr int kCurrentSceneSchemaVersion = 5;
+/// The schema_version of a case with the keys of schema 4 and without those of schema 5. Schema 4 is schema 3 with the timetable
 /// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
 /// connections, which they would drop without a message.
-inline constexpr int kCurrentSceneSchemaVersion = 4;
-/// The schema_version of a case with the keys of schema 3 and without those of schema 4. Schema 3 is schema 2 with the minimum
+inline constexpr int kTimetableVariantsSceneSchemaVersion = 4;
+/// The schema_version of a case with the keys of schema 3 and without those of schema 4 or 5. Schema 3 is schema 2 with the minimum
 /// dwell of stations, the rolling stock connections and standby services of services.json, the kinds of safety margin other than
 /// "fixed" and the short turns of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or
 /// refuse.
 inline constexpr int kMinimumDwellSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
-/// schema 3 or 4: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+/// schema 3 to 5: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
 inline constexpr int kMeasuresSceneSchemaVersion = 2;
 /// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
 /// newer versions, so that older releases still open every case that they can keep whole.
@@ -111,7 +115,7 @@ struct SceneSimulationSettings {
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
-	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
+	/// Off by default; the scene file holds it only when on. Its other settings follow virtualCouplingServices.
 	bool dwellControl = false;
 	/// The longest wait in seconds of a train that holds a transfer connection without a max wait of its own
 	/// (connection_hold_max_s, 0 to 3600). The scene file holds it only when it differs from the default.
@@ -191,6 +195,12 @@ struct SceneSimulationSettings {
 	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
 	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
 	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
+	/// The services whose trains dwell control changes (dwell_control_services). Empty stands for every service; the scene file holds
+	/// the list only when it is not empty.
+	std::vector<std::string> dwellControlServices;
+	/// The stations at which dwell control changes a dwell (dwell_control_stations). Empty stands for every station; the scene file
+	/// holds the list only when it is not empty.
+	std::vector<std::string> dwellControlStations;
 	/// The least time in seconds from the arrival of a train to its departure as the service that it continues as, for a rolling
 	/// stock connection that gives none (default_turnaround_seconds, 0 to 86400). Always counts; the scene file holds it only
 	/// when it differs from the default.
@@ -972,10 +982,11 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants, a service
-/// names one or the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell,
-/// the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short
-/// turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when dwell control is on and limited to some services
+/// or stations, otherwise kTimetableVariantsSceneSchemaVersion when the scene has timetable variants, a service names one or the
+/// scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell, the scene has
+/// rolling stock connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short turn, otherwise
+/// kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
 /// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 

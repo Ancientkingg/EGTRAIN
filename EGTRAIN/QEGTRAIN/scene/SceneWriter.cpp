@@ -888,6 +888,10 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["dwell_control_headway_fraction"] = scene.settings.dwellControlHeadwayFraction;
 	if (scene.settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds)
 		settings["dwell_control_late_threshold_s"] = scene.settings.dwellControlLateThresholdSeconds;
+	if (!scene.settings.dwellControlServices.empty())
+		settings["dwell_control_services"] = scene.settings.dwellControlServices;
+	if (!scene.settings.dwellControlStations.empty())
+		settings["dwell_control_stations"] = scene.settings.dwellControlStations;
 	if (!settings.empty())
 		metadata["simulation_settings"] = settings;
 	if (!scene.importReport.empty()) {

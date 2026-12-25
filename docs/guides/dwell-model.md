@@ -126,7 +126,7 @@ Dwell control (the group **Dwell time control** of the dock **Traffic Management
 - holds a train that would leave too soon after the train ahead on its route, for at most **Maximum hold (s)** after that dwell;
 - shortens the dwell of a train that arrived more than **Late threshold (s)** late, down to **Minimum dwell (s)** of the group or the planned dwell of the stop, whichever is longer, but never below the minimum dwell of the station. The passengers who cannot board in the shorter time at their door, by the boarding time per passenger of the formula, are left behind and plan again.
 
-The rules are under [simulation settings](scene-schema.md#simulation-settings) in the scene schema.
+The lists **Services** and **Stations** of the group limit dwell control to some trains and stations. A stop that they leave out keeps the passenger dwell. The rules are under [simulation settings](scene-schema.md#simulation-settings) in the scene schema.
 
 The platform capacity limit, **No** for **Join the waiting queue even on a full platform** on the tab **General** of the dock **Passengers**, keeps passengers off a full platform at the station entrance. They are not on the platform, so they do not count for delta1 and do not board until they are let in. A full train takes no more passengers, so the passengers it leaves behind add no boarding time.
 
