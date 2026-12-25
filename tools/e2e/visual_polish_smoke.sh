@@ -249,16 +249,17 @@ PY
 	echo "operational completion and rerun e2e passed"
 }
 
-# A committed scene run to its end keeps every second, however large it is: the replay row covers the
-# whole run. Copenhagen, the largest scene, runs in a phase of its own.
+# A committed scene, by its name, or a scene by its path, run to its end keeps every second, however large it is: the
+# replay row covers the whole run. Copenhagen, the largest scene, runs in a phase of its own.
 replay_whole_run() {
 	local scene whole_out
 	for scene in "$@"; do
-		whole_out="$WORK_DIR/qegtrain-replay-whole-run-$scene-e2e.log"
+		[[ "$scene" == /* ]] || scene="$SCENE_ROOT/$scene"
+		whole_out="$WORK_DIR/qegtrain-replay-whole-run-$(basename "$scene")-e2e.log"
 		QT_QPA_PLATFORM=offscreen \
 		QEGTRAIN_AUTOSTART=1 \
 		QEGTRAIN_E2E_REPLAY_WHOLE_RUN=1 \
-			"$APP" --scene "$SCENE_ROOT/$scene" -g 1 -pax 0 >"$whole_out" 2>&1 || {
+			"$APP" --scene "$scene" -g 1 -pax 0 >"$whole_out" 2>&1 || {
 			tail -5 "$whole_out" >&2
 			exit 1
 		}
@@ -268,7 +269,19 @@ replay_whole_run() {
 }
 
 phase_replay() {
-	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Waterloo_Surbiton Netherlands
+	# In the scenario closure trains turn short, and the train that continues one of them gets another entry time in the run.
+	local closure_scene="$WORK_DIR/Paimpol_closure-closure"
+	python3 - "$SCENE_ROOT/Paimpol_closure" "$closure_scene" <<'PY'
+import json, shutil, sys
+shutil.copytree(sys.argv[1], sys.argv[2])
+path = sys.argv[2] + "/scenarios.json"
+with open(path) as handle:
+    data = json.load(handle)
+data["default_scenario_id"] = "closure"
+with open(path, "w") as handle:
+    json.dump(data, handle, indent=2)
+PY
+	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure "$closure_scene" Milano_Brescia Amsterdam_Hilversum_Student Waterloo_Surbiton Netherlands
 }
 
 phase_replay_copenhagen() {

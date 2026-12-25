@@ -557,6 +557,7 @@ private slots:
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
 	void platformCountsWaitingWithoutPassengerGui();
+	void snapshotListsClosedSectionAtEveryStep();
 	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
 	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
 	void speedRestrictionHoldsFromHeadToTail();
@@ -2097,6 +2098,26 @@ void TestSimulationRun::platformCountsWaitingWithoutPassengerGui() {
 	const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, 10);
 	QCOMPARE(snapshot.platforms.size(), std::size_t(1));
 	QCOMPARE(snapshot.platforms[0].passengerCount, 7);
+}
+
+// Routes can use a section only as a part of a section at a switch. When such a section is closed, a snapshot lists it at
+// every step of the run, because the replay starts again at a step with another number of sections.
+void TestSimulationRun::snapshotListsClosedSectionAtEveryStep() {
+	SimulationIncident closure;
+	closure.id = "close";
+	closure.type = IncidentType::TrackClosure;
+	closure.startSeconds = 3.0;
+	closure.endSeconds = 8.0;
+	closure.hasEndSeconds = true;
+	closure.resolvedSectionIDs = {"8-T0"};
+	auto run = std::make_unique<SimulationRun>();
+	run->incidents = {closure};
+	for (int step = 0; step < 12; ++step) {
+		const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, step);
+		QCOMPARE(snapshot.sectionStates.size(), std::size_t(1));
+		QCOMPARE(snapshot.sectionStates[0].sectionId, std::string("8-T0"));
+		QCOMPARE(snapshot.sectionStates[0].blocked, step >= 3 && step <= 8);
+	}
 }
 
 // Closing plain block 8-T0 at level 4 must also close the switch section over it so a train on route0
