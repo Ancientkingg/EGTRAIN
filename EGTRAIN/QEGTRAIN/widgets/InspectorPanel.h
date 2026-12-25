@@ -100,6 +100,8 @@ public:
 
 	/// Shows the aspect and the signals at the location again for the signal that is shown, when they changed.
 	void refreshInspectedSignal();
+	/// Shows the operational state of the track that is shown again for the displayed step.
+	void refreshInspectedTrack();
 	/// Shows the connection hold of the selected train for the displayed step.
 	void refreshTrainHold();
 

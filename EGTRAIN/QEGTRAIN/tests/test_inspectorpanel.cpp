@@ -229,6 +229,7 @@ private slots:
 	void clearsPreviewInspection();
 	void showsRunNode();
 	void showsRunArcIds();
+	void refreshesStateOfRunArc();
 	void showsRunStation();
 	void showsAndFollowsTrain();
 	void showsRunSignal();
@@ -492,6 +493,23 @@ void TestInspectorPanel::showsRunArcIds() {
 	QCOMPARE(text(f.panel, "Arc"), "a1");
 	QCOMPARE(text(f.panel, "From node"), "n1");
 	QCOMPARE(text(f.panel, "To node"), "n2");
+}
+
+// The state of the track that is shown follows the run and the replay until the form is closed.
+void TestInspectorPanel::refreshesStateOfRunArc() {
+	PanelFixture f;
+	f.showRun();
+	Arc arcData;
+	TrackLineItem runArc(QLineF(0.0, 0.0, 4.0, 0.0));
+	runArc.arc = &arcData;
+	f.scene.addItem(&runArc);
+	f.panel.displayArcInfo(&runArc);
+	QCOMPARE(text(f.panel, "Operational state"), "Free");
+	runArc.setOperationalState(TrackOperationalState::Occupied);
+	f.panel.refreshInspectedTrack();
+	QCOMPARE(text(f.panel, "Operational state"), "Occupied");
+	f.panel.handleCloseInfoDockWidget();
+	QVERIFY(!f.presenter.inspectedTrack());
 }
 
 void TestInspectorPanel::showsRunStation() {

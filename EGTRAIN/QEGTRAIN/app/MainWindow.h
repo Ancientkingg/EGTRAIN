@@ -667,6 +667,7 @@ private:
 	const StationOverlayItem* followedStation() const;
 	bool followedStationChanged() const;
 	void updateSignalCues();
+	void clearTrackStates();
 	void updateZoomStatus();
 	void updateTimeline(int timestep, int totalTimesteps);
 	void updateNetworkLegend();

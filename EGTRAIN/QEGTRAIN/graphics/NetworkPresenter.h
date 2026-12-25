@@ -469,6 +469,10 @@ public:
 	SignalItem* inspectedSignal() const;
 	/// Sets the signal whose details are shown, or none for null.
 	void setInspectedSignal(SignalItem* signal);
+	/// The track line whose details are shown, or null, also once clear() has removed it.
+	const TrackLineItem* inspectedTrack() const { return m_inspectedTrack; }
+	/// Sets the track line whose details are shown, or none for null.
+	void setInspectedTrack(const TrackLineItem* track) { m_inspectedTrack = track; }
 	/// The selected train, or null.
 	TrainItemGroup* selectedTrain() const { return trainPaxItem; }
 	/// Forgets the selected train. Its passenger information stays until removeTrainPaxInfoIcon().
@@ -671,6 +675,8 @@ private:
 
 	// The signal whose details are shown, or null.
 	SignalItem* m_inspectedSignal = nullptr;
+	// The track line whose details are shown, or null.
+	const TrackLineItem* m_inspectedTrack = nullptr;
 	// The selected train, or null.
 	TrainItemGroup* trainPaxItem = nullptr;
 	// The group that shows the passenger information of the selected train, or null.
