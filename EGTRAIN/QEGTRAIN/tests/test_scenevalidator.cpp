@@ -843,6 +843,7 @@ private slots:
 	void validatesSafetyMargin();
 	/// The emergency deceleration of a unit is not below its service deceleration, and its control delay is from 0 to 60 s.
 	void validatesEmergencyDecelerationAndControlDelay();
+	void validatesScenarioSignalling();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -2182,6 +2183,36 @@ void TestSceneValidator::validatesSafetyMargin() {
 			QVERIFY2(hasCodeAndPath(validateScene(scene), number.code, number.path), number.path);
 		}
 	}
+}
+
+// A scenario may give a level from 0 to 5 and a kind of safety margin. The level replaces that of the signalling areas, so it
+// changes nothing in a case without areas.
+void TestSceneValidator::validatesScenarioSignalling() {
+	const char* const levelPath = "scenarios[0].signalling_level";
+	const char* const kindPath = "scenarios[0].safety_margin_kind";
+	SceneModel scene = completeScene();
+	QVERIFY2(!scene.signallingAreas.empty(), "the scene has a signalling area");
+	for (const int allowed : {0, 3, 5}) {
+		scene.scenarios[0].signallingLevel = allowed;
+		scene.scenarios[0].safetyMarginKind = "relative_braking";
+		const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+		QVERIFY(!hasErrors(diagnostics));
+		QVERIFY(!hasCode(diagnostics, "scene.scenario.signalling_level.unused"));
+	}
+	for (const int refused : {-1, 6}) {
+		scene.scenarios[0].signallingLevel = refused;
+		QVERIFY(hasCodeAndPath(validateScene(scene), "scene.scenario.signalling_level", levelPath));
+	}
+	scene.scenarios[0].signallingLevel = 3;
+	scene.scenarios[0].safetyMarginKind = "Relative braking";
+	QVERIFY(hasCodeAndPath(validateScene(scene), "scene.safety_margin.kind.invalid", kindPath));
+
+	scene.scenarios[0].safetyMarginKind.clear();
+	scene.signallingAreas.clear();
+	const std::vector<SceneDiagnostic> withoutAreas = validateScene(scene);
+	const SceneDiagnostic* const unused = findCode(withoutAreas, "scene.scenario.signalling_level.unused");
+	QVERIFY(unused != nullptr && unused->severity == SceneSeverity::Warning);
+	QCOMPARE(unused->path, std::string(levelPath));
 }
 
 void TestSceneValidator::validatesPassengerDemandArrivals() {

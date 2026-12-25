@@ -851,6 +851,11 @@ covers every section, and otherwise replaces the areas by one network-wide area
 view draws the [marks at the borders](#signals-on-the-network-view) of the new
 levels with every edit.
 
+- **Another level for a scenario.** A scenario with `signalling_level` runs the
+  areas at that level instead (`sceneAsRunByScenario` in `scene/SceneModel.cpp`),
+  and one with `safety_margin_kind` replaces the kind of safety margin. The run
+  then goes on as if the case had these values
+  ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)).
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
   first node of the track. The last block is cut at the last node, or extended

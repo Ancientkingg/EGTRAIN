@@ -9,6 +9,7 @@
 #include <QLabel>
 #include <QSignalBlocker>
 #include <QStandardItemModel>
+#include <QStringList>
 #include <QVBoxLayout>
 
 #include <algorithm>
@@ -70,6 +71,11 @@ NetworkSignallingPanel::NetworkSignallingPanel(QWidget* parent) : SceneEditorPan
 	m_mixedNote->setObjectName("networkSignallingMixedNote");
 	m_mixedNote->setWordWrap(true);
 	layout->addWidget(m_mixedNote);
+	m_scenarioNote = new QLabel(this);
+	m_scenarioNote->setObjectName("networkSignallingScenarioNote");
+	m_scenarioNote->setTextFormat(Qt::PlainText);
+	m_scenarioNote->setWordWrap(true);
+	layout->addWidget(m_scenarioNote);
 	connect(m_systemCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
 		const QVariant level = m_systemCombo->itemData(index);
 		if (level.isValid())
@@ -97,11 +103,28 @@ void NetworkSignallingPanel::refresh() {
 	// During a run the system shows but cannot be chosen.
 	m_systemCombo->setEnabled(editable && canEdit());
 	m_mixedNote->setVisible(editable && !level);
+	updateScenarioNote();
+}
+
+void NetworkSignallingPanel::updateScenarioNote() {
+	const SceneScenario* scenario = hasScene() ? m_runSelection->selectedScenario(m_document->model()) : nullptr;
+	const SafetyMarginKindName* margin = scenario ? safetyMarginKindName(scenario->safetyMarginKind) : nullptr;
+	QStringList changes;
+	if (scenario && scenario->signallingLevel)
+		changes << QString::fromStdString(signallingLevelName(*scenario->signallingLevel));
+	if (margin)
+		changes << QStringLiteral("the safety margin %1").arg(QString::fromLatin1(margin->label));
+	if (!changes.isEmpty())
+		m_scenarioNote->setText(QStringLiteral("This tab sets the signalling of the case. The scenario %1 runs with %2.")
+				.arg(QString::fromStdString(sceneScenarioLabel(m_document->model(), *scenario)), changes.join(QStringLiteral(" and "))));
+	m_scenarioNote->setVisible(!changes.isEmpty());
 }
 
 void NetworkSignallingPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
 	if (kinds.testFlag(SceneDocument::Infrastructure))
 		refresh();
+	else if (kinds.testFlag(SceneDocument::Scenarios))
+		updateScenarioNote();
 }
 
 void NetworkSignallingPanel::chooseLevel(int level) {

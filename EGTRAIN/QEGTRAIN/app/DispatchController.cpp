@@ -412,14 +412,15 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 		return diagnostics;
 	}
 
-	// --signalling-level-override changes the levels of the signalling areas of the run, not those of the scene.
-	std::optional<SceneModel> overridden;
+	// The scenario and then --signalling-level-override change the levels of the signalling areas of the run, not those of the scene.
+	std::optional<SceneModel> changed = sceneAsRunByScenario(scene, sceneRunScenario(scene, selectedScenarioId));
 	if (initial_variables.signallingLevelOverride != SignallingLevelOverride::None) {
-		overridden = scene;
-		for (SceneSignallingArea& area : overridden->signallingAreas)
+		if (!changed)
+			changed = scene;
+		for (SceneSignallingArea& area : changed->signallingAreas)
 			area.level = overriddenSignallingLevel(area.level, initial_variables.signallingLevelOverride);
 	}
-	const SceneModel& runScene = overridden ? *overridden : scene;
+	const SceneModel& runScene = changed ? *changed : scene;
 
 	// The run is built apart from the run of the controller, which a failed scene must not leave half built.
 	const auto staged = std::make_unique<SimulationRun>();

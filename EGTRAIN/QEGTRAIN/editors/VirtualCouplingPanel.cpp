@@ -57,10 +57,8 @@ VirtualCouplingPanel::VirtualCouplingPanel(QWidget* parent) : SceneEditorPanel(p
 	couplingLayout->addRow("Authority margin, levels 3 and 4 (m)", m_authorityMarginEdit);
 	m_safetyMarginKindCombo = new ChoiceComboBox(coupling);
 	m_safetyMarginKindCombo->setObjectName("safetyMarginKindCombo");
-	m_safetyMarginKindCombo->addItem("Fixed", QStringLiteral("fixed"));
-	m_safetyMarginKindCombo->addItem("Time gap", QStringLiteral("time_gap"));
-	m_safetyMarginKindCombo->addItem("Relative braking", QStringLiteral("relative_braking"));
-	m_safetyMarginKindCombo->addItem("Dynamic (risk factors)", QStringLiteral("dynamic"));
+	for (const SafetyMarginKindName& kind : kSafetyMarginKindNames)
+		m_safetyMarginKindCombo->addItem(kind.label, QString::fromLatin1(kind.key));
 	m_safetyMarginKindCombo->setToolTip("The distance that a train at level 3 or 4 keeps behind the tail of the train ahead: the "
 										"authority margin at every speed, the authority margin plus its speed times the time gap, "
 										"the authority margin plus the braking distance that it needs beyond that of the train ahead "

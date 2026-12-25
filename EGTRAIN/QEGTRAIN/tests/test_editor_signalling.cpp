@@ -218,6 +218,7 @@ private slots:
 	void offersOnlyItsKinds();
 	void editsAreasAndRoutes();
 	void showsNetworkSystem();
+	void namesSignallingOfScenario();
 	void changesLevelOfNetworkArea();
 	void addsNetworkArea();
 	void replacesAreas();
@@ -369,6 +370,40 @@ void TestSignallingEditor::showsNetworkSystem() {
 	f.panel.refresh();
 	QVERIFY(f.shows(2));
 	QVERIFY(!f.combo()->isEnabled());
+}
+
+// The dock edits the case, and says so when the selected scenario runs at another level or with another kind of safety margin.
+void TestSignallingEditor::namesSignallingOfScenario() {
+	NetworkFixture f({area("whole", 0.0, 2.0, 2)});
+	f.panel.setRunSelection(&f.selection);
+	SceneModel scene = f.document.model();
+	SceneScenario plain;
+	plain.id = "plain";
+	SceneScenario moving;
+	moving.id = "moving";
+	moving.name = "Moving block";
+	moving.signallingLevel = 3;
+	moving.safetyMarginKind = "time_gap";
+	scene.scenarios = {plain, moving};
+	scene.defaultScenarioId = "plain";
+	f.selection.selectScenario("plain");
+	f.document.replace(scene, false);
+	QVERIFY(f.panel.scenarioNote()->isHidden());
+
+	f.selection.selectScenario("moving");
+	f.panel.updateScenarioNote();
+	QVERIFY(!f.panel.scenarioNote()->isHidden());
+	QCOMPARE(f.panel.scenarioNote()->text(),
+		QString("This tab sets the signalling of the case. The scenario Moving block runs with %1 and the safety margin Time gap.")
+			.arg(QString::fromStdString(signallingLevelName(3))));
+	// The combo still shows and sets the level of the case.
+	QVERIFY(f.shows(2));
+
+	// An edit of the scenario in its own dock shows at once.
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change signalling level of scenario",
+		[](SceneModel& edited) { edited.scenarios[1].signallingLevel.reset(); }));
+	QCOMPARE(f.panel.scenarioNote()->text(),
+		QString("This tab sets the signalling of the case. The scenario Moving block runs with the safety margin Time gap."));
 }
 
 // With one network-wide area that covers every section, a choice changes its level and keeps its id and range.

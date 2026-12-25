@@ -138,6 +138,7 @@ private slots:
 	void exportsCanonicalInfrastructure();
 	void mapsBlockAndTrackIds();
 	void keepsSignallingAreasInSidecar();
+	void exportsSignallingOfDefaultScenario();
 	void refusesNoncanonicalTrackMapping_data();
 	void refusesNoncanonicalTrackMapping();
 	void rejectsOverlappingOutput_data();
@@ -1044,6 +1045,25 @@ void TestSceneExporter::keepsSignallingAreasInSidecar() {
 	QVERIFY(!res.success());
 	QCOMPARE(readText(out / "trainNames.txt"), "untouched\n");
 	QCOMPARE(readText(sidecar / "blocked"), "keep\n");
+}
+
+// The legacy files describe the run of the default scenario, so its signalling level and its kind of safety margin take the place
+// of those of the case.
+void TestSceneExporter::exportsSignallingOfDefaultScenario() {
+	TempDir sceneDir, outDir;
+	const fs::path scene(sceneDir.dir), out(outDir.dir);
+	writeAreaScene(scene, R"(,"signalling_areas":[{"id":"whole","start_km":0,"end_km":10,"level":0},{"id":"b7","start_km":0,"end_km":10,"level":4,"track":"B7"}])");
+	const auto exportedWith = [&](const std::string& defaultScenario) {
+		std::ofstream(scene / "scenarios.json")
+			<< R"({"default_scenario_id":")" << defaultScenario
+			<< R"(","scenarios":[{"id":"case","name":"","incidents":[]},{"id":"moving","name":"","incidents":[],"signalling_level":3,"safety_margin_kind":"time_gap"}]})";
+		const SceneExportResult result = exportLegacyScene(sceneDir.dir, outDir.dir);
+		if (!result.success())
+			return std::string("the export failed");
+		return readText(out / "TrackLines/AreasCaseStudy.txt") + (hasDiag(result.diagnostics, "scene.export.compatibility", SceneSeverity::Warning) ? "margin" : "");
+	};
+	QCOMPARE(exportedWith("case"), "whole\t0\t10\t0\nb7\t0\t10\t4\t7\n");
+	QCOMPARE(exportedWith("moving"), "whole\t0\t10\t3\nb7\t0\t10\t3\t7\nmargin");
 }
 
 void TestSceneExporter::refusesNoncanonicalTrackMapping_data() {

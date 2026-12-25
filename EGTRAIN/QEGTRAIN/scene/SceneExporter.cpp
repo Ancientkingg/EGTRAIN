@@ -1306,7 +1306,7 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		return result;
 	}
 
-	SceneLoadResult loadRes = loadScenePath(sceneDir);
+	const SceneLoadResult loadRes = loadScenePath(sceneDir);
 	if (hasErrors(loadRes.diagnostics)) {
 		result.diagnostics = loadRes.diagnostics;
 		return result;
@@ -1318,7 +1318,9 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 	}
 
-	const SceneModel& scene = loadRes.scene;
+	// The legacy files describe one run, that of the default scenario, so they get its signalling level and kind of safety margin.
+	const std::optional<SceneModel> scenarioScene = sceneAsRunByScenario(loadRes.scene, defaultScenario(loadRes.scene));
+	const SceneModel& scene = scenarioScene ? *scenarioScene : loadRes.scene;
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	const auto legacyTrackIds = buildLegacyTrackIds(scene);
 	const auto legacyBlockIds = buildLegacyBlockIds(scene, legacyTrackIds);

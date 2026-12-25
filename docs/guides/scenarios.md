@@ -10,7 +10,8 @@ The dock has the tabs **Scenario**, **Incidents**, **Entrance delays**,
 line above them names the selected scenario. Each row of the library on the
 **Scenario** tab shows the name of a scenario, marked "default" for the default
 scenario and "modified" for one with unsaved edits. A second line gives the
-number of incidents, entrance delays, measures and timetable switches when it is not zero, and "has errors"
+number of incidents, entrance delays, measures and timetable switches when it is not zero, the signalling
+level and the safety margin that the scenario sets, and "has errors"
 when the scenario has validation errors. Advanced mode also shows "has
 warnings". The tooltip shows the ID and the description. When two scenarios
 have the same name, the row and the line above the tabs add the ID.
@@ -20,6 +21,33 @@ descriptions changes only the selected scenario. **Import...** and
 reference. Imports retain entrance delays and measures, validate references against the
 open case, and report any adjusted ID rather than replacing an existing
 scenario or incident.
+
+## Signalling of a scenario
+
+A scenario can run the case with other signalling, so that one case compares
+signalling levels on the same timetable. On the tab **Scenario**, below the
+description:
+
+- **Signalling level** gives every section with a level the chosen one, from
+  `0 ATB fixed block` to `5 BACC track circuits`, for the runs of this scenario.
+  **As in the case** leaves the levels of the signalling areas as they are.
+- **Safety margin** replaces the kind of
+  [safety margin](signalling-levels.md#level-3-3-etcs-level-3-moving-block) of the
+  case. The list is off while no section runs at level 3 or 4, because the margin
+  then has no effect. Its distances and times stay those of the case, in the group
+  **Virtual coupling** of the dock **Signalling**.
+
+Neither choice changes the signalling areas. While the selected scenario has one,
+a line under **Signalling system of the network** in the dock **Signalling** names
+the scenario with its level and margin.
+
+To compare levels, make a scenario for each level, run one and choose **Set delay
+baseline**, then run another and choose **Compare delays**. The runs may have no
+incident at all: a difference in the level or the margin is enough to compare
+them. The provenance file of an export records both as
+`scenario_signalling_level` and `scenario_safety_margin_kind`. A case with such a
+scenario is saved as schema version 5, which releases up to 1.4.0 refuse as a
+newer case.
 
 ## The student loop
 
@@ -396,9 +424,9 @@ baseline, and the line then reads `Baseline cleared: the case changed`; **File >
 gives `Baseline cleared: a new case was created` and opening another case gives
 `Baseline cleared: another case was opened`. A new run without
 incidents, entrance delays or measures can then be set as the baseline. **Compare
-delays** requires a run with incidents, entrance delays or measures that matches
-the baseline, and opens the delay analysis window
-on its tab Against baseline. The window reports the difference and the recorded
+delays** requires a run that matches the baseline and has incidents, entrance
+delays, measures, a timetable switch or [other signalling](#signalling-of-a-scenario),
+and opens the delay analysis window on its tab Against baseline. The window reports the difference and the recorded
 direct incident evidence, and never states a cause. What it shows, how to read
 it and what it does not cover are in
 [How delays are calculated](delay-analysis.md#the-delay-analysis-window).

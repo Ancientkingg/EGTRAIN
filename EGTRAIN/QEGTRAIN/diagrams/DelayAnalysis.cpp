@@ -389,6 +389,12 @@ BaselineTotals baselineTotals(const std::vector<BaselineOccurrence>& occurrences
 	return totals;
 }
 
+bool differsFromBaseline(const DelayRunSnapshot& baseline, const DelayRunSnapshot& scenario) {
+	return scenario.hasIncidents || scenario.hasEntranceDelays || scenario.hasMeasures || !scenario.timetableSwitches.empty()
+		|| scenario.provenance.scenarioSignallingLevel != baseline.provenance.scenarioSignallingLevel
+		|| scenario.provenance.scenarioSafetyMarginKind != baseline.provenance.scenarioSafetyMarginKind;
+}
+
 DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline, const DelayRunSnapshot& scenario) {
 	DelayBaselineComparison result;
 	const auto report = [&result](DelayDiagnosticKind kind, const OccurrenceKey& key = {}) {

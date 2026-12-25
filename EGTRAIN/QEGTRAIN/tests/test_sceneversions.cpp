@@ -364,6 +364,7 @@ private slots:
 	void limitedDwellControlRaisesTheSchema();
 	/// A case with passengers and settings of their mass is written as schema 5, and one without passengers keeps its schema.
 	void passengerMassRaisesTheSchema();
+	void scenarioSignallingRaisesTheSchema();
 
 private:
 	TempDir m_temp;
@@ -718,6 +719,30 @@ void TestSceneVersions::passengerMassRaisesTheSchema() {
 	const SceneLoadResult reloaded = loadScenePath(weightless.u8string());
 	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
 	QCOMPARE_EQ(reloaded.scene.settings.passengerMassKg, 0.0);
+}
+
+// A case with a scenario that gives a signalling level or a kind of safety margin is written with a schema that release 1.4 does
+// not read, so 1.4 refuses it as a newer case instead of running the scenario with the signalling of the case.
+void TestSceneVersions::scenarioSignallingRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(!loaded.scene.scenarios.empty(), "the fixture has a scenario");
+	QCOMPARE(sceneSchemaVersionToWrite(loaded.scene), kOldestCurrentSceneSchemaVersion);
+
+	// Either key alone raises the schema.
+	SceneModel margin = loaded.scene;
+	margin.scenarios.front().safetyMarginKind = "fixed";
+	QCOMPARE(sceneSchemaVersionToWrite(margin), kCurrentSceneSchemaVersion);
+	loaded.scene.scenarios.front().signallingLevel = 0;
+	const fs::path levelled = m_temp.path / "scenario-level";
+	QVERIFY2(saveScene(loaded.scene, levelled.u8string()).success(), "the case with the level of a scenario saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(levelled.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease14, "release 1.4 refuses the case as a newer case");
+	const SceneLoadResult reloaded = loadScenePath(levelled.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QVERIFY(reloaded.scene.scenarios.front().signallingLevel == 0);
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

@@ -290,6 +290,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	m_window->tabifyDockWidget(m_compositionDock, m_signallingDock);
 	m_host.registerEditorDock(m_signallingDock);
 	m_networkSignallingPanel->setPrompts(prompts);
+	m_networkSignallingPanel->setRunSelection(&runSelection);
 	m_networkSignallingPanel->setDocument(m_document);
 	setUpInfrastructurePanel(m_signallingAreasPanel);
 	setUpInfrastructurePanel(m_routesPanel);
@@ -444,6 +445,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 		m_host.refreshIncidentPanel();
 		// The timetable switches of the scenario decide which occurrences of a timetable variant the run builds.
 		m_servicePanel->refreshOccurrencePreview();
+		m_networkSignallingPanel->updateScenarioNote();
 	});
 	QObject::connect(m_scenarioPanel, &ScenarioPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	m_incidentPanel->setPrompts(prompts);

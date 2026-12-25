@@ -11,12 +11,14 @@
 #include "app/SceneOutputDirectory.h"
 #include "app/StartupTiming.h"
 #include "app/UpdateTelemetryController.h"
+#include "diagrams/DelayAnalysis.h"
 #include "diagrams/DelayAnalysisWindow.h"
 #include "diagrams/PassengerComparisonWindow.h"
 #include "diagrams/ResultFrame.h"
 #include "editors/CountText.h"
 #include "editors/ServicePanel.h"
 #include "editors/ValidationPanel.h"
+#include "scene/SignallingLevelNames.h"
 #include "simulation/SimulationRun.h"
 #include "util/PlaybackProfiler.h"
 #include "util/TimeFormat.h"
@@ -289,6 +291,10 @@ QString RunController::runReviewText(bool advanced) const {
 		lines << QStringLiteral("Incidents: %1").arg(static_cast<int>(incidents.size()));
 	if (runScenario && !runScenario->timetableSwitches.empty())
 		lines << QStringLiteral("Timetable switches: %1").arg(static_cast<int>(runScenario->timetableSwitches.size()));
+	if (runScenario && runScenario->signallingLevel)
+		lines << QStringLiteral("Signalling level: %1").arg(QString::fromStdString(signallingLevelName(*runScenario->signallingLevel)));
+	if (const SafetyMarginKindName* margin = runScenario ? safetyMarginKindName(runScenario->safetyMarginKind) : nullptr)
+		lines << QStringLiteral("Safety margin: %1").arg(QString::fromLatin1(margin->label));
 	if (!advanced)
 		return lines.join('\n');
 	const QString validation = ValidationPanel::statusText(countDiagnostics(m_session->diagnostics()), true);
@@ -472,6 +478,10 @@ RunProvenance RunController::captureRunProvenance() const {
 	provenance.paxMode = initial_variables.PAX_GUI ? 1 : 0;
 	provenance.randomSeed = initial_variables.randomSeed;
 	provenance.signallingLevelOverride = initial_variables.signallingLevelOverride;
+	if (const SceneScenario* scenario = sceneRunScenario(m_document->model(), provenance.appliedScenario)) {
+		provenance.scenarioSignallingLevel = scenario->signallingLevel;
+		provenance.scenarioSafetyMarginKind = scenario->safetyMarginKind;
+	}
 	provenance.selectedOccurrences.reserve(static_cast<std::size_t>(std::max(0, simulation.run().numTrains)));
 	for (int index = 0; index < simulation.run().numTrains; ++index) {
 		const Train& train = simulation.run().trains[index];
@@ -517,8 +527,7 @@ RunController::DelayBaselineState RunController::delayBaselineState(bool results
 	const DelayRunSnapshot current = completedDelaySnapshot();
 	state.canSet = resultsShown && !current.scenarioId.empty()
 		&& !current.hasIncidents && !current.hasEntranceDelays && !current.hasMeasures;
-	state.canCompare = resultsShown && m_delayBaseline.has_value()
-		&& (current.hasIncidents || current.hasEntranceDelays || current.hasMeasures || !current.timetableSwitches.empty());
+	state.canCompare = resultsShown && m_delayBaseline.has_value() && differsFromBaseline(*m_delayBaseline, current);
 	state.canComparePassengers = resultsShown && m_delayBaseline.has_value()
 		&& m_delayBaseline->hasPassengers && current.hasPassengers;
 

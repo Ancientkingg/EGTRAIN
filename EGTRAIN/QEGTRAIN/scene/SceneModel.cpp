@@ -573,6 +573,27 @@ const SceneScenario* defaultScenario(const SceneModel& scene) {
 	return &scene.scenarios.front();
 }
 
+const SceneScenario* sceneRunScenario(const SceneModel& scene, const std::string& scenarioId) {
+	const std::string& id = scenarioId.empty() ? scene.defaultScenarioId : scenarioId;
+	if (id.empty())
+		return scene.scenarios.empty() ? nullptr : &scene.scenarios.front();
+	const auto found = std::find_if(scene.scenarios.begin(), scene.scenarios.end(),
+		[&id](const SceneScenario& scenario) { return scenario.id == id; });
+	return found == scene.scenarios.end() ? nullptr : &*found;
+}
+
+std::optional<SceneModel> sceneAsRunByScenario(const SceneModel& scene, const SceneScenario* scenario) {
+	if (scenario == nullptr || (!scenario->signallingLevel && scenario->safetyMarginKind.empty()))
+		return std::nullopt;
+	std::optional<SceneModel> run = scene;
+	if (scenario->signallingLevel)
+		for (SceneSignallingArea& area : run->signallingAreas)
+			area.level = *scenario->signallingLevel;
+	if (!scenario->safetyMarginKind.empty())
+		run->settings.safetyMarginKind = scenario->safetyMarginKind;
+	return run;
+}
+
 std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& scenario,
 	const std::vector<std::string>& markers) {
 	const auto shownName = [](const SceneScenario& item) { return item.name.empty() ? item.id : item.name; };
@@ -655,7 +676,9 @@ int sceneSchemaVersionToWrite(const SceneModel& scene) {
 	const bool massSettings = scene.settings.passengerMassKg != kDefaultPassengerMassKg || scene.settings.passengerBrakesAdaptToLoad;
 	if ((scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
 		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic
-		|| (massSettings && (!scene.passengers.empty() || !scene.passengerDemand.empty())))
+		|| (massSettings && (!scene.passengers.empty() || !scene.passengerDemand.empty()))
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
+			[](const SceneScenario& scenario) { return scenario.signallingLevel || !scenario.safetyMarginKind.empty(); }))
 		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)

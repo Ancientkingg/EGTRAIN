@@ -362,22 +362,6 @@ bool nativeTrainSamplesFit(const SceneModel& scene, std::size_t trainCount, int 
 	return false;
 }
 
-const SceneScenario* nativeSelectedScenario(const SceneModel& scene, const std::string& selectedScenarioId) {
-	if (!selectedScenarioId.empty()) {
-		for (const SceneScenario& scenario : scene.scenarios)
-			if (scenario.id == selectedScenarioId)
-				return &scenario;
-		return nullptr;
-	}
-	if (!scene.defaultScenarioId.empty()) {
-		for (const SceneScenario& scenario : scene.scenarios)
-			if (scenario.id == scene.defaultScenarioId)
-				return &scenario;
-		return nullptr;
-	}
-	return scene.scenarios.empty() ? nullptr : &scene.scenarios.front();
-}
-
 // The index in run.infra.routes of every scene route that the runtime infrastructure has.
 std::unordered_map<std::string, int> nativeRuntimeRoutes(SimulationRun& run, const NativeIndex<SceneRoute>& routes,
 	std::vector<SceneDiagnostic>& diagnostics) {
@@ -1548,7 +1532,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	for (const SceneService& service : scene.services)
 		repeatCounts[service.id] = sceneServiceOccurrenceCount(service, durationSeconds);
 
-	const SceneScenario* scenario = nativeSelectedScenario(scene, selectedScenarioId);
+	const SceneScenario* scenario = sceneRunScenario(scene, selectedScenarioId);
 	if (scenario == nullptr)
 		addNativeDiagnostic(diagnostics, "scene.native.scenario", "The scenario to run does not exist",
 			"scenarios.json", "scenario", selectedScenarioId.empty() ? scene.defaultScenarioId : selectedScenarioId);

@@ -31,7 +31,7 @@ every build.
 | `signalling.json` | signals, routes, signalling areas, dependencies, single-track restrictions, and station boundaries | required |
 | `rolling_stock.json` | train units, physical data, traction curves, and compositions | required |
 | `services.json` | services, explicit route/composition links, stops, planned times, dwell, repetition, and rolling stock connections | required |
-| `scenarios.json` | default scenario, named scenarios, incidents, entrance delays, dispatching measures and timetable switches | optional on load; always written by `SceneWriter` |
+| `scenarios.json` | default scenario, named scenarios with their optional signalling level and safety margin, incidents, entrance delays, dispatching measures and timetable switches | optional on load; always written by `SceneWriter` |
 | `passengers.json` | passenger journeys and legs | optional |
 | `views.json` | optional track levels, double switch drawing and station display geometry; consumed only by preview/runtime layout | optional |
 
@@ -96,7 +96,10 @@ on, and it has its own `measures` list next to `incidents`. The writer leaves
 the list out of a scenario that has none. A timetable switch
 (`SceneTimetableSwitch`) makes the scenario run a timetable variant for a window
 of the run; the scenario keeps them in `timetableSwitches`, which the writer
-leaves out when empty. `sourceFiles`, the scene files present at
+leaves out when empty. A scenario can also replace the level of the signalling
+areas (`signallingLevel`) and the kind of safety margin (`safetyMarginKind`) of the
+case. `sceneAsRunByScenario` makes the copy of the model with both applied, which
+`DispatchController::prepareScene` runs and the legacy export writes. `sourceFiles`, the scene files present at
 load or save, is derived and not saved. The Loaded Data tree is not part of the
 model: `buildLoadedDataSummary` in `scene/LoadedDataSummary.h` derives its rows
 from the model, its source files and the diagnostics of validation, and
@@ -520,10 +523,11 @@ that ends the run of a train at a station (`end_at_station`), is written as
 (`transfer_connections` in `services.json`) is written as `schema_version` 4. A
 case with dwell control on for some services or stations only
 (`dwell_control_services` or `dwell_control_stations`), with the
-`safety_margin_kind` `"dynamic"`, or with passengers or demand and settings of
+`safety_margin_kind` `"dynamic"`, with passengers or demand and settings of
 their mass that are not the defaults (`passenger_mass_kg` or
-`passenger_brakes_adapt_to_load`), is written as `schema_version` 5, whatever
-else it holds. Every other case is still written as
+`passenger_brakes_adapt_to_load`), or with a scenario that has
+`signalling_level` or `safety_margin_kind`, is written as `schema_version` 5,
+whatever else it holds. Every other case is still written as
 `schema_version` 1 or 2. The loader reads 1 to 5 as current, with no migration,
 and the bundle version stays 1. The older scenes that exist differ from today's
 in layout, not in number. The format has grown only by optional keys and
@@ -534,11 +538,12 @@ None of them changed a number. The `measures` list of a scenario, the
 `end_at_station` key of a breakdown, the `minimum_dwell_seconds` key of a
 station, the `rolling_stock_connections` and `transfer_connections` lists and
 service `standby` flag of `services.json`, the `timetables` list and service
-`timetable` key of `services.json`, the `timetable_switches` list of a scenario,
-and the `safety_margin_kind`, `dwell_control_services`,
-`dwell_control_stations`, `passenger_mass_kg` and
-`passenger_brakes_adapt_to_load` of `simulation_settings` are the only optional
-keys that did, together with the `short_turn` measure type, for the reason given
+`timetable` key of `services.json`, the `timetable_switches` list, the
+`signalling_level` and the `safety_margin_kind` of a scenario, and the
+`safety_margin_kind`, `dwell_control_services`, `dwell_control_stations`,
+`passenger_mass_kg` and `passenger_brakes_adapt_to_load` of
+`simulation_settings` are the only optional keys that did, together with the
+`short_turn` measure type, for the reason given
 after the table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
@@ -568,7 +573,7 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with the safety margin kind time gap or relative braking, 4 for a case with timetable variants, timetable switches or transfer connections, or 5 for a case with dwell control for some services or stations only, with the dynamic safety margin or with passengers whose mass settings are not the defaults, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 5 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with the safety margin kind time gap or relative braking, 4 for a case with timetable variants, timetable switches or transfer connections, or 5 for a case with dwell control for some services or stations only, with the dynamic safety margin, with passengers whose mass settings are not the defaults or with the signalling of a scenario, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 5 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
 | Newer | `schema_version` above 5 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |

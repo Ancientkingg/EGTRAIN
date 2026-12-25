@@ -238,11 +238,11 @@ The characterization tests check that `Total_Delay` and `N_StopTrains` of every 
 
 ## Delay comparison against a baseline
 
-The comparison reports how much later or earlier each call of a run with incidents, entrance delays or measures is than in a run without them. It reports the difference and the recorded direct evidence, and it never states a cause. [Reading the tab](#against-baseline) shows two examples.
+The comparison reports how much later or earlier each call of a run with incidents, entrance delays, measures or other signalling is than in a run without them. It reports the difference and the recorded direct evidence, and it never states a cause. [Reading the tab](#against-baseline) shows two examples.
 
 **Set delay baseline** freezes the completed run as the baseline. The run must have no incidents and no entrance delays in its scenario, and no measure may have changed a train in it: a cancellation from the scenario or by hand, a short turn, a hold for a transfer connection or an action of dwell control. The baseline is kept in memory only, and it is cleared when the case changes: creating a new case, opening another one, or editing the case in any way, including adding an incident. So the incident scenario has to exist before the baseline is set. Selecting another scenario keeps it.
 
-**Compare delays** needs a baseline and a completed run whose scenario has at least one incident, entrance delay or timetable switch, or in which a measure changed a train. The tooltip of a disabled button says why it is disabled; the line above the buttons names the baseline, or says that there is none or that it was cleared. The button opens the Delay analysis window on the tab Against baseline. The window compares the run with the baseline (`compareAgainstBaseline`) when all of these hold:
+**Compare delays** needs a baseline and a completed run whose scenario has at least one incident, entrance delay or timetable switch, in which a measure changed a train, or whose scenario sets another [signalling level or safety margin](scenarios.md#signalling-of-a-scenario) than that of the baseline. The tooltip of a disabled button says why it is disabled; the line above the buttons names the baseline, or says that there is none or that it was cleared. The button opens the Delay analysis window on the tab Against baseline. The window compares the run with the baseline (`compareAgainstBaseline`) when all of these hold:
 
 - the two runs have different scenario ids;
 - they have the same case revision, base time, duration and timestep;
@@ -302,7 +302,7 @@ The Delay analysis window supports:
 - one completed run at a time, for the selected occurrences and stations, with the delay of each arrival and each departure of an authored stop against the authored planned time;
 - a summary for each station and for all selected stations, for arrivals or for departures, with the thresholds 0, 60, 180 and 300 s;
 - a histogram of the delays of the selected events in six classes at the same thresholds, for arrivals or for departures;
-- the comparison of that run with one baseline run, at every call and at the final arrival, when the baseline has no incident, entrance delay or measure and the run has at least one of them or a timetable switch;
+- the comparison of that run with one baseline run, at every call and at the final arrival, when the baseline has no incident, entrance delay or measure and the run has at least one of them, a timetable switch or another signalling level or safety margin of its scenario;
 - for a run with a timetable switch, its five phases with the end of recovery at a fixed 180 s, and the delays in bins of 15 minutes;
 - the export of the visible tab as a CSV file with a provenance file.
 

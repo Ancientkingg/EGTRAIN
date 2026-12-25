@@ -92,6 +92,10 @@ QJsonObject runJson(const RunProvenance& run) {
 	result.insert(QStringLiteral("pax_mode"), run.paxMode);
 	result.insert(QStringLiteral("random_seed"), static_cast<qint64>(run.randomSeed));
 	result.insert(QStringLiteral("signalling_level_override"), QString::fromLatin1(signallingLevelOverrideName(run.signallingLevelOverride)));
+	if (run.scenarioSignallingLevel)
+		result.insert(QStringLiteral("scenario_signalling_level"), *run.scenarioSignallingLevel);
+	if (!run.scenarioSafetyMarginKind.empty())
+		result.insert(QStringLiteral("scenario_safety_margin_kind"), QString::fromStdString(run.scenarioSafetyMarginKind));
 	result.insert(QStringLiteral("selected_occurrences"), selected);
 	return result;
 }

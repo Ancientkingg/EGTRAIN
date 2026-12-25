@@ -121,6 +121,20 @@ void rejectFieldSeparators(DiagnosticBuilder& diagnostics, const std::string& id
 		"Remove the tab or line break from the ID");
 }
 
+// Reports a kind of safety margin that kSafetyMarginKindNames does not have.
+void checkSafetyMarginKind(DiagnosticBuilder& diagnostics, const std::string& kind, const std::string& file, const std::string& type,
+	const std::string& id, const std::string& path) {
+	if (safetyMarginKindName(kind))
+		return;
+	std::string kinds; // "fixed", "time_gap" or "relative_braking"
+	for (const SafetyMarginKindName& name : kSafetyMarginKindNames) {
+		if (!kinds.empty())
+			kinds += &name == &kSafetyMarginKindNames.back() ? " or " : ", ";
+		kinds += "\"" + std::string(name.key) + "\"";
+	}
+	diagnostics.error("scene.safety_margin.kind.invalid", "The safety margin kind must be " + kinds, file, type, id, path, "", "Use " + kinds);
+}
+
 // `type` is the item type of the diagnostics; `noun` names the item in the messages when it differs from the type.
 // `inResults` is false for an item whose ID no result file holds, which may then hold a tab.
 template <typename T>
@@ -1501,11 +1515,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
 			"Use a margin from 1 to 500 m");
 	}
-	if (!safetyMarginKindNamed(scene.settings.safetyMarginKind)) {
-		diagnostics.error("scene.safety_margin.kind.invalid",
-			"The safety margin kind must be \"fixed\", \"time_gap\", \"relative_braking\" or \"dynamic\"", "scene.json", "scene", "",
-			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\", \"relative_braking\" or \"dynamic\"");
-	}
+	checkSafetyMarginKind(diagnostics, scene.settings.safetyMarginKind, "scene.json", "scene", "", "simulation_settings.safety_margin_kind");
 	if (outside(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds)) {
 		diagnostics.error("scene.safety_margin.time_gap.invalid", "The time gap of the safety margin must be from 0 to 60 s",
 			"scene.json", "scene", "", "simulation_settings.safety_margin_time_gap_seconds", "", "Use a time gap from 0 to 60 s");
@@ -2498,6 +2508,18 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (!scenarioIds.insert(scenario.id).second)
 			diagnostics.error("scene.id.duplicate", "Duplicate scenario ID", "scenarios.json", "scenario",
 				scenario.id, scenarioPath + ".id", scenario.id);
+		if (scenario.signallingLevel && !isValidSignallingLevel(*scenario.signallingLevel))
+			diagnostics.error("scene.scenario.signalling_level",
+				"Scenario " + scenario.id + " has level " + std::to_string(*scenario.signallingLevel) + ", which is not a signalling system",
+				"scenarios.json", "scenario", scenario.id, scenarioPath + ".signalling_level", "",
+				"Choose a signalling system (level 0 to 5), or leave the level of the signalling areas");
+		else if (scenario.signallingLevel && scene.signallingAreas.empty())
+			diagnostics.warning("scene.scenario.signalling_level.unused",
+				"The signalling level of scenario " + scenario.id + " has no effect: the case has no signalling area", "scenarios.json", "scenario",
+				scenario.id, scenarioPath + ".signalling_level", "", "In Signalling > Signalling System choose a system for the network");
+		if (!scenario.safetyMarginKind.empty())
+			checkSafetyMarginKind(diagnostics, scenario.safetyMarginKind, "scenarios.json", "scenario", scenario.id,
+				scenarioPath + ".safety_margin_kind");
 		for (std::size_t incidentIndex = 0; incidentIndex < scenario.incidents.size(); ++incidentIndex) {
 			const SceneIncident& incident = scenario.incidents[incidentIndex];
 			const std::string path = scenarioPath + ".incidents[" + std::to_string(incidentIndex) + "]";
