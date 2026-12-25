@@ -17,10 +17,11 @@ fi
 # The logs, the exports and the run output go into a folder of the run's own, which is kept when the check fails.
 WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/qegtrain-csv-export-e2e.XXXXXX")"
 UNRELATED_SCENE="$(mktemp -d "${TMPDIR:-/tmp}/qegtrain-csv-unrelated-scene.XXXXXX")"
+LEVEL3_SCENE="$(mktemp -d "${TMPDIR:-/tmp}/qegtrain-csv-level3-scene.XXXXXX")"
 cleanup() {
 	local exit_code=$?
 	trap - EXIT
-	rm -rf "$UNRELATED_SCENE"
+	rm -rf "$UNRELATED_SCENE" "$LEVEL3_SCENE"
 	if [[ "$exit_code" -eq 0 ]]; then
 		rm -rf "$WORK_DIR"
 	else
@@ -38,7 +39,10 @@ ASSIGNMENT_LOG="$WORK_DIR/qegtrain-csv-export-e2e-assignment.log"
 UNRELATED_OUTDIR="$WORK_DIR/qegtrain-csv-export-e2e-unrelated"
 UNRELATED_RUN_OUTPUT="$WORK_DIR/qegtrain-csv-export-e2e-unrelated-run"
 UNRELATED_LOG="$WORK_DIR/qegtrain-csv-export-e2e-unrelated.log"
-mkdir -p "$OUTDIR" "$ASSIGNMENT_OUTDIR" "$UNRELATED_OUTDIR"
+LEVEL3_OUTDIR="$WORK_DIR/qegtrain-csv-export-e2e-level3"
+LEVEL3_RUN_OUTPUT="$WORK_DIR/qegtrain-csv-export-e2e-level3-run"
+LEVEL3_LOG="$WORK_DIR/qegtrain-csv-export-e2e-level3.log"
+mkdir -p "$OUTDIR" "$ASSIGNMENT_OUTDIR" "$UNRELATED_OUTDIR" "$LEVEL3_OUTDIR"
 # Temporary regression fixture only: the second service has no shared node/station anchors
 # and no planned stops. Its calculated envelopes cannot form any chart series on route0.
 python3 - "$ASSIGNMENT_SCENE" "$UNRELATED_SCENE" <<'PY_FIXTURE'
@@ -67,6 +71,24 @@ for name in ("services.json", "stations.json"):
         json.dump(document, stream, indent=4)
         stream.write("\n")
 PY_FIXTURE
+# The same case with its whole network at level 3, where the second train follows the first.
+python3 - "$ASSIGNMENT_SCENE" "$LEVEL3_SCENE" <<'PY_LEVEL3'
+import json
+import os
+import shutil
+import sys
+
+source, target = sys.argv[1:]
+shutil.copytree(source, target, dirs_exist_ok=True)
+path = os.path.join(target, "signalling.json")
+with open(path, encoding="utf-8") as stream:
+    document = json.load(stream)
+for area in document["signalling_areas"]:
+    area["level"] = 3
+with open(path, "w", encoding="utf-8") as stream:
+    json.dump(document, stream, indent=4)
+    stream.write("\n")
+PY_LEVEL3
 
 cd "$ROOT/EGTRAIN/QEGTRAIN"
 QT_QPA_PLATFORM=offscreen \
@@ -92,6 +114,13 @@ QEGTRAIN_E2E_EXPORT_DIR="$UNRELATED_OUTDIR" \
 "$APP" --scene "$UNRELATED_SCENE" -h 800 -g 1 -pax 0 >"$UNRELATED_LOG" 2>&1
 
 grep -q "E2E_CSV_EXPORT_OK" "$UNRELATED_LOG"
+QT_QPA_PLATFORM=offscreen \
+QEGTRAIN_AUTOSTART=1 \
+QEGTRAIN_OUTPUT_DIR="$LEVEL3_RUN_OUTPUT" \
+QEGTRAIN_E2E_EXPORT_DIR="$LEVEL3_OUTDIR" \
+"$APP" --scene "$LEVEL3_SCENE" -h 800 -g 1 -pax 0 >"$LEVEL3_LOG" 2>&1
+
+grep -q "E2E_CSV_EXPORT_OK" "$LEVEL3_LOG"
 if [[ ! -s "$ASSIGNMENT_OUTDIR/blocking_time.csv" ]]; then
 	echo "missing or empty export: $ASSIGNMENT_OUTDIR/blocking_time.csv" >&2
 	exit 1
@@ -406,6 +435,33 @@ assert not any(row["Train"].startswith("S19825-") for row in documents["one"] + 
     "hidden unmapped train was exported"
 print("actual blocking-time window provider passed: all/one/no visible trains, sections once, wholly unrelated route retained")
 PY_WINDOW
+
+# The window Train separation exports the rows that the run wrote to TrainSeparation.csv, and nothing with its train hidden. The
+# window of a run at level 0 does not open.
+python3 - "$LEVEL3_OUTDIR" "$LEVEL3_RUN_OUTPUT" "$OUTDIR" <<'PY_SEPARATION'
+import csv
+import os
+import pathlib
+import sys
+
+exports, run_output, level0_exports = sys.argv[1:]
+
+
+def load(path):
+    with open(path, newline="", encoding="utf-8") as stream:
+        return list(csv.reader(stream))
+
+
+files = list(pathlib.Path(run_output).rglob("TrainSeparation.csv"))
+assert len(files) == 1, f"the run at level 3 wrote {files}"
+written = load(files[0])
+assert written == load(os.path.join(exports, "train_separation_window_all.csv")), "the window and the run give other separations"
+rows = [dict(zip(written[0], row)) for row in written[1:]]
+assert len(rows) > 100 and {(row["Train"], row["Train ahead"], row["Signalling level"]) for row in rows} == {("S19825-1", "IC1723-1", "3")}
+assert all(float(row["Separation[m]"]) >= float(row["Margin[m]"]) > 0 for row in rows), "a separation is below the margin"
+assert not os.path.exists(os.path.join(exports, "train_separation_window_none.csv")), "the hidden train was exported"
+assert not os.path.exists(os.path.join(level0_exports, "train_separation_window_all.csv")), "a run at level 0 has separations"
+PY_SEPARATION
 
 # Trajectory and timetable must carry data rows, not just a header.
 traj_rows=$(($(wc -l < "$OUTDIR/trajectory.csv") - 1))

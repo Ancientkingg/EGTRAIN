@@ -10,7 +10,8 @@ The dock has the tabs **Scenario**, **Incidents**, **Entrance delays**,
 line above them names the selected scenario. Each row of the library on the
 **Scenario** tab shows the name of a scenario, marked "default" for the default
 scenario and "modified" for one with unsaved edits. A second line gives the
-number of incidents, entrance delays, measures and timetable switches when it is not zero, and "has errors"
+number of incidents, entrance delays, measures and timetable switches when it is not zero, the signalling
+level and the safety margin that the scenario sets, and "has errors"
 when the scenario has validation errors. Advanced mode also shows "has
 warnings". The tooltip shows the ID and the description. When two scenarios
 have the same name, the row and the line above the tabs add the ID.
@@ -20,6 +21,38 @@ descriptions changes only the selected scenario. **Import...** and
 reference. Imports retain entrance delays and measures, validate references against the
 open case, and report any adjusted ID rather than replacing an existing
 scenario or incident.
+
+## Signalling of a scenario
+
+A scenario can run the case with other signalling, so that one case compares
+signalling levels on the same timetable. On the tab **Scenario**, below the
+description:
+
+- **Signalling level** gives every section with a level the chosen one, from
+  `0 ATB fixed block` to `5 BACC track circuits`, for the runs of this scenario.
+  **As in the case** leaves the levels of the signalling areas as they are.
+- **Safety margin** replaces the kind of
+  [safety margin](signalling-levels.md#level-3-3-etcs-level-3-moving-block) of the
+  case. The list is off while no section runs at level 3 or 4 and the scenario has
+  no kind of its own, because the margin then has no effect. Its distances and
+  times stay those of the case, in the group **Virtual coupling** of the dock
+  **Signalling**. The fields of a kind there are on while the case or a scenario uses
+  that kind.
+
+Neither choice changes the signalling areas. While the selected scenario has one,
+a line under **Signalling system of the network** in the dock **Signalling** names
+the scenario with its level and margin, and the network view draws the
+[signals of the scenario's level](signalling-levels.md#signals-on-the-network-view).
+
+![The dock Scenarios of Waterloo_Surbiton on its tab Scenario. The list has ETCS Level 2, the default, then ETCS Level 3, moving block with level 3, Virtual coupling, constant margin with level 4, and Virtual coupling, dynamic margin with level 4 and safety margin Dynamic (risk factors), which is selected. Below the fields Scenario ID, Name and Description, Signalling level reads 4 Virtual coupling and Safety margin reads Dynamic (risk factors).](../images/scenarios-signalling.png)
+
+To compare levels, make a scenario for each level, run one and choose **Set delay
+baseline**, then run another and choose **Compare delays**. The runs may have no
+incident at all: a difference in the level or the margin is enough to compare
+them. The provenance file of an export records both as
+`scenario_signalling_level` and `scenario_safety_margin_kind`. A case with such a
+scenario is saved as schema version 5, which releases up to 1.4.0 refuse as a
+newer case.
 
 ## The student loop
 
@@ -53,9 +86,9 @@ a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
 in the replay too.
 
-![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:48:50 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:56:00 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
 
-![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:48:50 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:56:00 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
 
 During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
@@ -284,6 +317,9 @@ and recovery has arrivals several minutes late, with their additional delay
 against the regular run. The view **Over time** shows the same in 15-minute
 bins. [Transition](delay-analysis.md#transition) explains each figure.
 
+Without a window, `--scenario closure` runs the closure and `--scenario regular`
+the hourly timetable; see [Command-line options](command-line.md#options).
+
 ## Follow in detail
 
 The list names the state of each train. A train that has not entered the network
@@ -343,9 +379,10 @@ Click a track, connection, node, station, signal, train or passenger on the
 canvas to select it, in the preview as well as during a run. The matching
 inspector opens, or for a passenger a box of its details above it (below it when the passenger is near the top of the view), and a light
 blue ring marks the item. Its title names the item: `Node <id>`, `Station <id>`,
-`Arc <id>`, `Track <id>`, `Connection <id>` or `Signal <label>` in the preview, and
-`Node <id>`, `Station <name>`, `Arc <id>`, `Connection`, `Signal` or `Train <name>`
-during a run. A field that only a run fills reads `After a run` in the preview. A
+`Arc <id>`, `Track <id>`, `Connection <id>`, `Signal <label>` or, at ETCS Level 2,
+`Marker board <label>` in the preview, and `Node <id>`, `Station <name>`, `Arc <id>`,
+`Connection`, `Signal`, `Marker board` or `Train <name>` during a run. A field that
+only a run fills reads `After a run` in the preview. A
 signal of the preview is named by the label of its section, as in
 `Signal B0 0.230 to 0.310 km` in Paimpol. A signal that
 `signalling.json` lists for the section comes first: `sig1 (B0 0.230 to 0.310 km)`.
@@ -373,6 +410,13 @@ inspector name the state, and the Map Key lists all five. The tooltip also names
 the direction and the place of the head, as in `Proceed, facing right` over
 `Track B0 at 0.23 km`.
 
+At ETCS Level 2 a blue marker board with a yellow triangle stands in place of a
+head and shows no state, and at levels 3 and 4 no signal stands at the borders of
+the sections ([signals on the network view](signalling-levels.md#signals-on-the-network-view)).
+A failed signal shows its red head there as well for as long as the incident is
+active. Before a run the network view already shows that head at levels 2, 3 and 4
+for the signal failures of the selected scenario.
+
 ## Delay baseline
 
 A completed run without incidents, entrance delays or measures can be frozen
@@ -385,9 +429,9 @@ baseline, and the line then reads `Baseline cleared: the case changed`; **File >
 gives `Baseline cleared: a new case was created` and opening another case gives
 `Baseline cleared: another case was opened`. A new run without
 incidents, entrance delays or measures can then be set as the baseline. **Compare
-delays** requires a run with incidents, entrance delays or measures that matches
-the baseline, and opens the delay analysis window
-on its tab Against baseline. The window reports the difference and the recorded
+delays** requires a run that matches the baseline and has incidents, entrance
+delays, measures, a timetable switch or [other signalling](#signalling-of-a-scenario),
+and opens the delay analysis window on its tab Against baseline. The window reports the difference and the recorded
 direct incident evidence, and never states a cause. What it shows, how to read
 it and what it does not cover are in
 [How delays are calculated](delay-analysis.md#the-delay-analysis-window).

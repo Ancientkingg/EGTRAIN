@@ -444,6 +444,15 @@ bool buildSceneComposition(const SceneModel& scene, const std::string& compositi
 		result.passengerCapacity = unit->hasPassengerCapacity && result.passengerCapacity >= 0
 			? result.passengerCapacity + unit->passengerCapacity
 			: -1;
+	result.emergencyDecelerationMs2 = std::numeric_limits<double>::infinity();
+	result.controlDelaySeconds = 0.0;
+	for (const SceneTrainUnit* unit : result.units) {
+		const SceneTrainPhysical& physical = unit->physical;
+		result.emergencyDecelerationMs2 = std::min(result.emergencyDecelerationMs2,
+			emergencyDecelerationMs2(physical.emergency_deceleration_ms2, physical.max_deceleration_ms2));
+		result.controlDelaySeconds =
+			std::max(result.controlDelaySeconds, physical.control_delay_seconds.value_or(scene.settings.safetyMarginControlDelaySeconds));
+	}
 	if (result.units.size() == 1) {
 		result.physical = result.units.front()->physical;
 		result.tractionCurve = result.units.front()->tractionCurve;
@@ -564,6 +573,27 @@ const SceneScenario* defaultScenario(const SceneModel& scene) {
 	return &scene.scenarios.front();
 }
 
+const SceneScenario* sceneRunScenario(const SceneModel& scene, const std::string& scenarioId) {
+	const std::string& id = scenarioId.empty() ? scene.defaultScenarioId : scenarioId;
+	if (id.empty())
+		return scene.scenarios.empty() ? nullptr : &scene.scenarios.front();
+	const auto found = std::find_if(scene.scenarios.begin(), scene.scenarios.end(),
+		[&id](const SceneScenario& scenario) { return scenario.id == id; });
+	return found == scene.scenarios.end() ? nullptr : &*found;
+}
+
+std::optional<SceneModel> sceneAsRunByScenario(const SceneModel& scene, const SceneScenario* scenario) {
+	if (scenario == nullptr || (!scenario->signallingLevel && scenario->safetyMarginKind.empty()))
+		return std::nullopt;
+	std::optional<SceneModel> run = scene;
+	if (scenario->signallingLevel)
+		for (SceneSignallingArea& area : run->signallingAreas)
+			area.level = *scenario->signallingLevel;
+	if (!scenario->safetyMarginKind.empty())
+		run->settings.safetyMarginKind = scenario->safetyMarginKind;
+	return run;
+}
+
 std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& scenario,
 	const std::vector<std::string>& markers) {
 	const auto shownName = [](const SceneScenario& item) { return item.name.empty() ? item.id : item.name; };
@@ -580,6 +610,18 @@ std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& sce
 	for (std::size_t index = 1; index < notes.size(); ++index)
 		label += ", " + notes[index];
 	return label + ")";
+}
+
+std::string sceneMissingScenarioMessage(const SceneModel& scene, const std::string& id) {
+	if (id.empty())
+		return std::string();
+	std::string known;
+	for (const SceneScenario& scenario : scene.scenarios) {
+		if (scenario.id == id)
+			return std::string();
+		known += (known.empty() ? "" : ", ") + scenario.id;
+	}
+	return "The case " + scene.name + " has no scenario \"" + id + "\". It has: " + known + ".";
 }
 
 std::vector<SceneIncident>& defaultScenarioIncidents(SceneModel& scene) {
@@ -631,11 +673,18 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	const bool massSettings = scene.settings.passengerMassKg != kDefaultPassengerMassKg || scene.settings.passengerBrakesAdaptToLoad;
+	if ((scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
+		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic
+		|| (massSettings && (!scene.passengers.empty() || !scene.passengerDemand.empty()))
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
+			[](const SceneScenario& scenario) { return scenario.signallingLevel || !scenario.safetyMarginKind.empty(); }))
+		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
 			[](const SceneScenario& scenario) { return !scenario.timetableSwitches.empty(); }))
-		return kCurrentSceneSchemaVersion;
+		return kTimetableVariantsSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {

@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with a `safety_margin_kind` other than `"fixed"`, or `4` for a case with timetable variants, timetable switches or transfer connections ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only, with the `safety_margin_kind` `"dynamic"`, with passengers whose mass settings are not the defaults or with a scenario that has `signalling_level` or `safety_margin_kind` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `4`. The writer writes `4` when `services.json` has `timetables` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is not `"fixed"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, when `safety_margin_kind` is `"dynamic"`, when the case has passengers or demand and `passenger_mass_kg` is not 75 or `passenger_brakes_adapt_to_load` is `true`, or when a scenario has `signalling_level` or `safety_margin_kind`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -63,7 +63,9 @@ of `scene.json`, and the legacy import reads that file.
 
 Every key of `simulation_settings` is optional. A key that is absent keeps its
 default. Validation reports a value out of range when the case loads, with the
-code in the last column. All of these keys are part of schema version 1.
+code in the last column. These keys are part of schema version 1, except
+`safety_margin_kind`, `dwell_control_services`, `dwell_control_stations`,
+`passenger_mass_kg` and `passenger_brakes_adapt_to_load` ([Versions](#versions)).
 
 The writer leaves most keys out while they have their default. The exceptions:
 
@@ -80,8 +82,10 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `recovery_time_percent` | number, 0 or more | 0 % | recovery time in percent, rounded to a whole number | `scene.recovery.invalid` |
 | `passenger_max_transfers` | integer, 0 to 10 | 2 | most transfers of a live journey, counted over the whole journey; a passenger who plans again on the way counts the trains already ridden, and may always take one more train | `scene.passenger.transfers.invalid` |
 | `passenger_walking_seconds_per_platform` | integer, 0 to 600 | 30 s | walking time at a transfer for each platform number of difference; no walk on the same platform or when a platform number is unknown | `scene.passenger.walking.invalid` |
-| `passenger_late_threshold_seconds` | integer, 0 to 3600 | 300 s | delay up to which passengers plan on the planned times of a train; a later train, or one under a speed cap, is planned on predicted times | `scene.passenger.late_threshold.invalid` |
+| `passenger_late_threshold_seconds` | integer, 0 to 3600 | 900 s | delay up to which passengers plan on the planned times of a train; a later train, or one under a speed cap, is planned on predicted times | `scene.passenger.late_threshold.invalid` |
 | `passenger_no_route_wait_seconds` | integer, 0 to 86400 | 3600 s | how long a passenger with no train to its destination waits before it leaves the network; 0 leaves at once | `scene.passenger.no_route_wait.invalid` |
+| `passenger_mass_kg` | number, 0 to 200 | 75 kg | average mass of a passenger, which a train carries for each passenger on board ([Mass of the passengers](#mass-of-the-passengers)); 0 leaves the passengers out of the mass | `scene.passenger.mass.invalid` |
+| `passenger_brakes_adapt_to_load` | boolean | `false` | when `true`, a train with passengers keeps the braking deceleration of its units; otherwise it keeps their brake force, so its braking distance grows with the load; the writer writes it only when `true` | |
 | `passenger_demand_arrivals` | `"even"` or `"random"` | `"even"` | how the passengers of a demand slice appear: evenly over the slice, or at independent random times drawn with the seed of the run | `scene.passenger.demand_arrivals.invalid` |
 | `passenger_platform_capacity_limit` | boolean | `false` | when `true`, a passenger who enters a station whose platform is full waits at the station entrance until there is room; the writer writes it only when `true` | |
 | `passenger_history` | `"on"` or `"off"` | `"on"` | whether a run records the events of each passenger and writes `PassengerEvents.txt` | `scene.passenger.history.invalid` |
@@ -94,6 +98,8 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `dwell_control_max_hold_s` | number, 0 to 3600 | 60 s | longest time added after the model dwell | `scene.dwell_control.max_hold.invalid` |
 | `dwell_control_headway_fraction` | number, 0 to 1 | 0.8 | share of the planned headway below which a train is held; 0 holds no train | `scene.dwell_control.headway_fraction.invalid` |
 | `dwell_control_late_threshold_s` | number, 0 to 3600 | 60 s | arrival delay above which a dwell may be shortened | `scene.dwell_control.late_threshold.invalid` |
+| `dwell_control_services` | array of service ids | empty | the services whose trains dwell control acts on; empty stands for every service | `scene.dwell_control.service.unknown` |
+| `dwell_control_stations` | array of station ids | empty | the stations at which dwell control acts; empty stands for every station | `scene.dwell_control.station.unknown` |
 | `passenger_in_vehicle_weight` | number, 0 to 10 | 1 | weight of a second on board in the route choice | `scene.passenger.route_weight.invalid` |
 | `passenger_waiting_weight` | number, 0 to 10 | 1 | weight of a second of waiting on a platform | `scene.passenger.route_weight.invalid` |
 | `passenger_walking_weight` | number, 0 to 10 | 1 | weight of a second of walking between platforms | `scene.passenger.route_weight.invalid` |
@@ -106,9 +112,14 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `virtual_coupling_distance_m` | number, 1 to 500 | 30 m | distance to the end of authority of the train ahead within which a train couples at level 4, and the lead beyond which a coupled train leaves the following mode | `scene.virtual_coupling.distance.invalid` |
 | `virtual_coupling_speed_tolerance_ms` | number, 0.01 to 10 | 0.278 m/s | difference in speed below which a train couples | `scene.virtual_coupling.speed_tolerance.invalid` |
 | `end_of_authority_margin_m` | number, 1 to 500 | 50 m | margin of the ends of authority that every train at level 3 or 4 reports behind its tail and ahead of its head; the smallest safety margin of every kind | `scene.authority.margin.invalid` |
-| `safety_margin_kind` | `"fixed"`, `"time_gap"` or `"relative_braking"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
+| `safety_margin_kind` | `"fixed"`, `"time_gap"`, `"relative_braking"` or `"dynamic"` | `"fixed"` | how a train at level 3 or 4 sets the safety margin that it keeps behind the tail of the train ahead | `scene.safety_margin.kind.invalid` |
 | `safety_margin_time_gap_seconds` | number, 0 to 60 | 1 s | time gap of the kind `"time_gap"` | `scene.safety_margin.time_gap.invalid` |
 | `safety_margin_delay_seconds` | number, 0 to 60 | 0.5 s | delay of the kind `"relative_braking"` | `scene.safety_margin.delay.invalid` |
+| `safety_margin_communication_delay_seconds` | number, 0 to 60 | 1 s | communication delay of the kind `"dynamic"` | `scene.safety_margin.communication_delay.invalid` |
+| `safety_margin_control_delay_seconds` | number, 0 to 60 | 1 s | control delay of the kind `"dynamic"`, for the train units without a `control_delay_seconds` of their own | `scene.safety_margin.control_delay.invalid` |
+| `safety_margin_odometer_error_m` | number, 0 to 100 | 5 m | error of the odometer of a train at a signal, for the kind `"dynamic"` | `scene.safety_margin.odometer_error.invalid` |
+| `safety_margin_odometer_error_share` | number, 0 to 1 | 0.05 | share of the distance since that signal that adds to this error | `scene.safety_margin.odometer_error_share.invalid` |
+| `safety_margin_gnss_error_m` | number, 0 to 100 | 0 m | error of satellite positioning, for the kind `"dynamic"` | `scene.safety_margin.gnss_error.invalid` |
 | `virtual_coupling_services` | array of service ids | empty | the services whose trains may couple; empty lets every train in a level 4 area couple | `scene.virtual_coupling.service.unknown` |
 
 Route choice. With the five weights at their defaults, a plan takes the
@@ -147,9 +158,15 @@ cannot board in the shorter dwell are left behind and plan again. Holding wins
 over shortening. A train that dwell control did not change on arrival is
 checked once more in the last step of its dwell, the step before it would
 leave, because the train ahead may have left in the meantime; that second check
-can only hold the train, not shorten its dwell. Dwell control does not act at the last stop of a train or at
-the stop where its run ends. A run where dwell control acted counts as a run
-with measures for the [delay baseline](delay-analysis.md#delay-comparison-against-a-baseline).
+can only hold the train, not shorten its dwell. Dwell control does not act at
+the last stop of a train or at the stop where its run ends.
+`dwell_control_services` and `dwell_control_stations` limit it to the trains of
+some services and to some stations. When both list something, it acts only on
+listed services at listed stations. At every other stop the train keeps the
+dwell that it has without dwell control, and its departure still sets the target
+of the train behind it. A run where dwell control acted counts as a run with
+measures for the [delay
+baseline](delay-analysis.md#delay-comparison-against-a-baseline).
 
 Transfer connections. A train waits only for the
 [transfer connections](#transfer-connections) of `services.json`, up to their own
@@ -176,9 +193,37 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
 - `"time_gap"`: m = m0 + vF times `safety_margin_time_gap_seconds`.
 - `"relative_braking"`: m = m0 + max(0, dF - dL) + vF times
   `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
-  of a train at its speed v with the braking deceleration b of its train unit
+  of a train at the speed v, its own or that of the train ahead when that is
+  lower, with the braking deceleration b of its train unit
   (`max_deceleration_ms2`, of the composition as described under
-  [rolling stock](#rolling_stockjson)).
+  [rolling stock](#rolling_stockjson), and lower with
+  [passengers on board](#mass-of-the-passengers)).
+- `"dynamic"`: m = m0 plus a part for each of four risk factors:
+  - the errors in the positions of the two trains, each
+    `safety_margin_odometer_error_m`, plus
+    `safety_margin_odometer_error_share` times the distance that the head of the
+    train has run since the last signal, plus `safety_margin_gnss_error_m`. The
+    last signal is the start of the block section, on the route of that train,
+    that holds its head;
+  - the communication delay: max(0, vF - vL) times
+    `safety_margin_communication_delay_seconds`;
+  - the control delay: max(0, kF vF - kL vL), where k is the control delay of a
+    train;
+  - an emergency braking of the train ahead: max(0, dF - eL), where eL is the
+    smaller of vL² / (2 a), its braking distance with its emergency deceleration
+    a, and vL² / (2 bF), the distance that the train needs from the speed of the
+    train ahead.
+
+  The control delay and the emergency deceleration come from the train units
+  ([rolling stock](#rolling_stockjson)). At level 3, and at level 4 for two
+  trains that may not couple, the communication and the emergency braking part
+  are 0, because the train keeps its whole braking distance besides the margin.
+  At level 4 the speed and the position of the train ahead are those that it had
+  the communication delay earlier. The defaults and the formulas are those of
+  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>, where
+  eL is always vL² / (2 a).
+  [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) describes
+  the parts and how trains run with them.
 
 The ends of authority that the trains report and the margin that a train keeps
 from a train of the other direction stay m0, except that a train held in front
@@ -200,7 +245,9 @@ The legacy export writes the base time and all simulation settings to
 not know has a value other than its default, or when the case sets one of the
 four dwell model keys at all, also to its default value, the export warns
 (`scene.export.compatibility`) that the original program ignores it and uses its
-built-in values; an import reads the settings back.
+built-in values; an import reads the settings back. The lists of services and
+stations in the settings hold the ids that an import gives them: the operating code
+of a service and the name of a station.
 
 ## `infrastructure.json`
 
@@ -256,9 +303,9 @@ the case schema version 3; a minimum of 0 changes no run and leaves the version 
 
 A station can also have optional numeric `area_start_km` and `area_end_km`: the
 stretch of chainage, in km like `position_km`, whose blocks give its headways
-in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and,
-with `--detailed-trajectories`, `Processes_And_Connected_Events_Overview.csv`
-in `TrainTrajectories`). Give both keys or neither; one alone is the error
+in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and
+`Processes_And_Connected_Events_Overview.csv` in `TrainTrajectories`). Give both
+keys or neither; one alone is the error
 `scene.station.area.incomplete`. The start must lie below the end, or
 validation reports the error `scene.station.area.invalid`. A section of a
 train's blocking times counts when a stretch of it lies inside the area, an
@@ -338,10 +385,11 @@ service uses. The braking limit of a composition is
 `mass_factor * max_deceleration_ms2 / g`, applied to descents. The starting
 limit is the tractive effort at 0 m/s divided by `g * total_train_mass`,
 applied to ascents; other resistances are ignored. Both limits are in the unit
-of `gradient_percent`. A route driven in reverse sees the opposite sign of each
-stored value. The warning names the steepest arcs with their stored values. A
-route whose direction cannot be resolved is compared by absolute value with the
-smaller limit.
+of `gradient_percent` and are those of the empty train: with
+[passengers on board](#mass-of-the-passengers) they are lower. A route driven in
+reverse sees the opposite sign of each stored value. The warning names the
+steepest arcs with their stored values. A route whose direction cannot be
+resolved is compared by absolute value with the smaller limit.
 
 Section references are resolved from the transient section inventory derived
 from the authored tracks, blocks, arcs, and connections. Route order is
@@ -444,7 +492,9 @@ Each train unit has an `id` and may have:
 - `physical`: all nine numeric keys
   `mass_of_traction_unit_kg`, `mass_of_a_wagon_kg`, `number_of_wagons`,
   `max_speed_ms`, `max_deceleration_ms2`, `frontal_area_m2`,
-  `resistance_coefficient`, `jerk_ms3`, and `length_m`.
+  `resistance_coefficient`, `jerk_ms3`, and `length_m`, and two optional ones
+  that only the safety margin `"dynamic"` uses: `emergency_deceleration_ms2` and
+  `control_delay_seconds`.
 - `traction_curve`: an array of five-number rows `[v_lower, v_upper, c0, c1, c2]`.
 - `passenger_capacity`: an integer from 0 to 100,000, the passengers the unit carries.
 - `source`: an object whose independent string keys are `data_file` and
@@ -453,12 +503,52 @@ Each train unit has an `id` and may have:
 The two source paths are explicit relationships. A `data_file` does not imply
 a matching name, prefix, or `T_` file; the same applies in the other direction.
 
+Without `emergency_deceleration_ms2` the emergency deceleration of a unit is
+1.2 m/s², or its `max_deceleration_ms2` when that is higher. A value below
+`max_deceleration_ms2` is an error (`scene.train.emergency_deceleration`). Without
+`control_delay_seconds`, a number from 0 to 60 (`scene.train.control_delay`), the
+control delay is `safety_margin_control_delay_seconds` of the case. A train takes
+the lowest emergency deceleration and the longest control delay of its units. The
+legacy export has no field for either and leaves them out with a warning.
+
 Each composition has `id` and a string-array `units` of train-unit IDs.
 
 A train carries the sum of the passenger capacities of its units when every
 unit has one. Otherwise it carries 300 plus 300 per wagon, and a composition
 whose units only partly have a capacity gets a warning. The legacy export has
 no field for the capacity and leaves it out with a warning.
+
+### Mass of the passengers
+
+The masses of a train unit are those of the empty unit. Each passenger on board
+adds `passenger_mass_kg` of the [simulation settings](#simulation-settings) to the
+train, from the moment the passenger boards until it alights. With T for the mass
+of the traction units, W for that of all wagons and P for that of the passengers
+on board, all in kg:
+
+- the mass in the resistance of gradients and curves is T + W + P;
+- the mass in the equation of motion is 1.09 T + 1.06 W + P. The factors 1.09 and
+  1.06 stand for the rotating parts, which do not change with the load;
+- the running resistance counts P with the wagons, or with the traction unit of a
+  train without wagons;
+- the braking deceleration is `max_deceleration_ms2` times
+  (1.09 T + 1.06 W) / (1.09 T + 1.06 W + P), because the brake force stays that of
+  the empty train. With `passenger_brakes_adapt_to_load` it stays
+  `max_deceleration_ms2`;
+- the emergency deceleration, which the `"dynamic"` safety margin assumes for the
+  train ahead, stays that of the unit. The train behind does not know the load of
+  the train ahead, and the lighter train stops sooner.
+
+A full train therefore accelerates slower, uses more energy and brakes over a
+longer distance than an empty one. A train whose braking deceleration drops below
+what a descent takes from it cannot hold its speed there, as an empty train cannot
+on a steeper descent.
+
+The default of 75 kg is an assumption of this program for an adult with hand
+luggage, not a value from a source. Enter the average mass that fits the passengers
+of the case, or 0 to leave them out. Enter 0 also when the masses of the units
+already include passengers, as those from the attribute `bruttoWeight` of a railML
+file do; otherwise the passengers count twice.
 
 ## `services.json`
 
@@ -593,7 +683,9 @@ guide page [The dwell model](dwell-model.md) works through an example.
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
 actual stops, or an empty timetable for no calls; legacy import marks an empty
-timetable as through.
+timetable as through. The legacy timetable names only the station of a stop. Where
+the route reaches more than one of its platforms, the export warns with
+`scene.export.compatibility`, and after an import the platform has to be chosen again.
 
 Planned route events must be finite, non-negative, ordered and no earlier than
 explicit entry. Departure before arrival blocks Run. Inert off-route context
@@ -797,7 +889,9 @@ Legacy export skips transfer connections with the warning
 The preferred root keys are `default_scenario_id` and `scenarios`. The default
 ID selects one named scenario. Each scenario has required `id`, `name` (which
 may be empty), and `incidents` array; it may have `description`,
-`entrance_delays`, `measures` and `timetable_switches`
+`signalling_level` and `safety_margin_kind`
+([Signalling of a scenario](#signalling-of-a-scenario)), `entrance_delays`,
+`measures` and `timetable_switches`
 ([Timetable switches](#timetable-switches)).
 
 Each incident has `id`, `type` (`signal_failure`, `train_breakdown`,
@@ -959,6 +1053,32 @@ is itself to form the train (`scene.measure.short_turn.cycle`); the measure
 log names both trains and the reason. A case with a short turn is written as
 schema 3, so releases that cannot run it refuse the case.
 
+### Signalling of a scenario
+
+Two optional keys let a scenario run the case with other signalling, so that one
+case can compare signalling levels and safety margins on the same timetable:
+
+- `signalling_level`: integer `0` to `5`. A run of the scenario gives every
+  section with a level this level instead. A section that no signalling area
+  covers keeps having none.
+- `safety_margin_kind`: one of the values of `safety_margin_kind` in
+  [`simulation_settings`](#simulation-settings), which it replaces in a run of
+  the scenario. The authority margin and the settings of the kind stay those of the
+  case.
+
+Without a key, the scenario runs with the value of the case, and the writer leaves
+the key out. `--signalling-level-override` works on the level that the run would
+have without it, so with `3to4` a scenario at level 3 runs at level 4.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.scenario.signalling_level` | error | `signalling_level` is not from 0 to 5 |
+| `scene.scenario.signalling_level.unused` | warning | the case has no signalling area, so the level changes nothing |
+| `scene.safety_margin.kind.invalid` | error | `safety_margin_kind` is not one of the kinds |
+
+Legacy export writes the areas with the level and the settings with the kind of
+the default scenario, because the legacy files describe one run.
+
 ### Timetable switches
 
 A timetable switch makes a scenario run a [timetable variant](#timetable-variants)
@@ -1097,9 +1217,10 @@ case file and not the `scenarios.json` wrapper:
 }
 ```
 
-`description`, `entrance_delays`, `measures` and `timetable_switches` are
-optional; the other fields shown are the scenario-only contract. Infrastructure, services, rolling stock, and
-results are deliberately excluded. The same scenario serializer is used for
+`description`, `signalling_level`, `safety_margin_kind`, `entrance_delays`,
+`measures` and `timetable_switches` are optional; the other fields shown are the
+scenario-only contract. Infrastructure, services, rolling stock, and results are
+deliberately excluded. The same scenario serializer is used for
 the entries inside `scenarios.json`, so incident and entrance-delay values do
 not diverge between the two forms. The editor checks incident types/targets
 and entrance-delay references against the open case before importing. A
@@ -1477,10 +1598,14 @@ version 3. An older release would run that service in every scenario and drop
 the key when it saves.
 
 A case whose `safety_margin_kind` is `"time_gap"` or `"relative_braking"` is
-also written as schema version 3, for the same reason: an older release would
-run it with the fixed margin and drop the kind on save. The keys
-`safety_margin_time_gap_seconds` and `safety_margin_delay_seconds` alone keep the
-version of the case, because with the kind `"fixed"` they change nothing.
+also written as schema version 3, for the same reason: an older release would run
+it with the fixed margin and drop the kind on save. A case with the kind
+`"dynamic"` is written as schema version 5. Releases up to 1.4.0 read no version
+above 4 and refuse the case as a newer one. They do not know the kind, and a save
+would drop its settings. The other keys that start with `safety_margin` alone
+keep the version of the case, because with the kind `"fixed"` they change
+nothing, and so do `emergency_deceleration_ms2` and `control_delay_seconds` of a
+train unit.
 
 A case with `timetables` or a service with `timetable` is written as schema
 version 4. Release 1.3 reads `services.json` without complaint about these keys,
@@ -1496,6 +1621,28 @@ other case as before. Releases up to 1.3.1 read versions 1 to 3 and would run
 such a case without the waits and drop the transfer connections when they save
 it, so they refuse it as a newer case. `connection_hold_max_s` alone keeps the
 version of the case: without transfer connections it changes nothing.
+
+A case with `dwell_control` on and `dwell_control_services` or
+`dwell_control_stations` not empty is written as schema version 5. Release 1.4
+reads versions 1 to 4 and would control the dwells of every train at every
+station and drop the lists when it saves, so it refuses the case as a newer one.
+With dwell control off the lists change nothing, and the case keeps its version.
+
+A case with passengers or demand and a `passenger_mass_kg` other than 75, or with
+`passenger_brakes_adapt_to_load` on, is also written as schema version 5. Release
+1.4 would run it without the mass of the passengers and drop the keys when it saves.
+A case with passengers and the defaults keeps its version, and release 1.4 runs it
+without the mass. Without passengers the keys change nothing, and the case keeps its
+version.
+
+A case with a scenario that has `signalling_level` or `safety_margin_kind` is
+written as schema version 5 as well, because release 1.4 would run the scenario
+with the signalling of the case and drop the keys when it saves.
+
+Without `passenger_late_threshold_seconds` a case runs with 900 s, and in releases
+up to 1.4.0 with 300 s. Every release leaves out its own default when it saves, so
+300 s is lost when release 1.4 saves the case and 900 s from release 1.4 is lost
+when this release saves it. The key does not raise the version.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic
@@ -1688,6 +1835,8 @@ max_speed_ms, max_deceleration_ms2, frontal_area_m2,
 resistance_coefficient, jerk_ms3, length_m
 ```
 
+and may add `emergency_deceleration_ms2` and `control_delay_seconds`.
+
 Each traction row is `[v_lower, v_upper, c0, c1, c2]`. `source` contains the
 independent optional paths `data_file` and `traction_file`; do not infer a
 traction path from `LITRA`, `T_`, or any other filename convention.
@@ -1710,6 +1859,8 @@ one. The limits guard against nonsense input and are not data of a vehicle.
 | `resistance_coefficient` | per km/h | 0 to 1 | 0 to 0.1 |
 | `jerk_ms3` | m/s³ | 0 to 100 | 0 to 10 |
 | `length_m` | m | 0 to 3000 | 0 to 1500 |
+| `emergency_deceleration_ms2` | m/s² | 0 to 10 | 0 to 3 |
+| `control_delay_seconds` | s | 0 to 60 | none |
 | `v_lower`, `v_upper` | m/s | 0 to 200 | 0 to 120 |
 | `c0` | N | -1e9 to 1e9 | -5e6 to 5e6 |
 | `c1` | N s/m | -1e9 to 1e9 | -1e6 to 1e6 |
@@ -1854,8 +2005,10 @@ flat incident file is read into that baseline.
 
 The current results UI can freeze a run without incidents, entrance delays or
 measures with **Set delay baseline**. A comparison run may have incidents,
-entrance delays, measures, a timetable switch, or any of them together. The delay analysis window reports the difference from the baseline and
-the recorded direct incident evidence, and never states a cause. The matching
+entrance delays, measures, a timetable switch, another signalling level or kind of
+safety margin than the baseline, or any of them together. The delay analysis
+window reports the difference from the baseline and the recorded direct incident
+evidence, and never states a cause. The matching
 rules and the figures are in
 [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline).
 

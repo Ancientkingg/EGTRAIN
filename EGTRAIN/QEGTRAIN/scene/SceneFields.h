@@ -46,6 +46,10 @@ inline constexpr std::array<SceneTrainPhysicalField, 9> kSceneTrainPhysicalField
 	{"length_m", &SceneTrainPhysical::length_m, {0.0, 3000.0, 0.0, 1500.0}},
 }};
 
+/// The range of the optional SceneTrainPhysical::emergency_deceleration_ms2, which the legacy vehicle data file does not hold. The
+/// emergency braking of a train stays below about 3 m/s².
+inline constexpr SceneValueRange kEmergencyDecelerationRange{0.0, 10.0, 0.0, 3.0};
+
 /// A column of a row of the traction curve: its name in rolling_stock.json and its range. The force in N at speed v is
 /// C0 + C1 v + C2 v².
 struct SceneTractionColumn {

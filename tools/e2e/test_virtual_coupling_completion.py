@@ -30,7 +30,7 @@ def completed_trains(timetable: str, trajectories: str, horizon: float) -> set[s
     completed = set()
     for index in range(0, len(lines), 6):
         train = lines[index].split()[0]
-        stops = lines[index + 1].split()
+        stops = lines[index + 2].split()  # the positions, because the names in the line before may hold spaces
         arrivals = lines[index + 4].split()
         departures = lines[index + 5].split()
         if len(stops) != len(arrivals) or len(stops) != len(departures):
@@ -46,7 +46,7 @@ def completed_trains(timetable: str, trajectories: str, horizon: float) -> set[s
 
 
 def check_completion_parser() -> None:
-    timetable = "".join(f"{name} type\nA B\n0 1\n0 1\n0 {arrival}\n0 {departure}\n"
+    timetable = "".join(f"{name} type\nA B C\n0 1\n0 1\n0 {arrival}\n0 {departure}\n"
                         for name, arrival, departure in (
                             ("finished", 2, 3), ("still_running", 2, 3),
                             ("no_arrival", -10000, 3), ("no_departure", 2, -10000),

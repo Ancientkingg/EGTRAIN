@@ -426,8 +426,9 @@ int sectionIndexAt(const Route& route, double metres) {
 // its body on a section from the section of the head of train to the one of the partner's tail, or on a section connected to one,
 // no signal failure, closure or single-track authority that train obeys lies on them, and no single-track zone on them is held,
 // reserved or closed against it by another train. A reservation of a train of the same direction does not count: the bodies of
-// the trains ahead are on the stretch, and the trains behind wait for this one. The trains in standing, which stand at the station for
-// the join with the partner as the rearmost, are the train that this one joins.
+// the trains ahead are on the stretch, and the trains behind wait for this one. Nor does a train that follows on the section of the
+// head of train, as at levels 3 and 4: it waits behind train, which would then never close up. The trains in standing, which stand at
+// the station for the join with the partner as the rearmost, are the train that this one joins.
 bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector<int>& standing, int t) {
 	const auto own = static_cast<int>(&train - run.trains.data());
 	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
@@ -436,6 +437,8 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 	const int to = sectionIndexAt(route, train.joinStandMetres + kJoinGapM);
 	if (from < 0 || to < from)
 		return false;
+	const Section& headSection = route.sequence_of_block_sections[static_cast<std::size_t>(from)];
+	const double headOnSection = train.instant_spatial_position[previous] - headSection.start_node.X * 1000;
 	std::vector<std::string> stretch;
 	for (int h = from; h <= to; ++h) {
 		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
@@ -450,9 +453,14 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 			continue;
 		// The sections that routeSectionsUnder gives for the body of the other train, without building their list.
 		const Route& otherRoute = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+		const double otherHead = other.instant_spatial_position[previous];
 		for (int h = 0; h < otherRoute.N_Block_Sections; ++h) {
 			const Section& section = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(h)];
-			if (bodyOnSection(section, other.instant_spatial_position[previous], other.train_length) && onStretch(section.ID))
+			if (!bodyOnSection(section, otherHead, other.train_length) || !onStretch(section.ID))
+				continue;
+			const bool follows = section.ID == headSection.ID && otherRoute.reversed_direction == route.reversed_direction
+				&& otherHead - section.start_node.X * 1000 < headOnSection;
+			if (!follows)
 				return false;
 		}
 	}

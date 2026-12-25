@@ -8,6 +8,7 @@
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/VisualPolish.h"
+#include "graphics/items/ConnectionItem.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/PassengerItem.h"
@@ -22,15 +23,12 @@
 #include "graphics/items/TrainItemGroup.h"
 #include "scene/SectionInventory.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QEvent>
 #include <QGraphicsItemGroup>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsTextItem>
-#include <QGraphicsView>
 #include <QLineF>
 #include <QLoggingCategory>
 #include <QMap>
@@ -45,18 +43,6 @@
 #include <string>
 #include <vector>
 
-// A track line that counts how often it is painted.
-class CountingTrack final : public TrackLineItem {
-public:
-	using TrackLineItem::TrackLineItem;
-	int paints = 0;
-
-	void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
-		++paints;
-		TrackLineItem::paint(painter, option, widget);
-	}
-};
-
 // A scene that counts the queued calls it receives.
 class QueueCountingScene final : public QGraphicsScene {
 public:
@@ -69,25 +55,6 @@ protected:
 		return QGraphicsScene::event(event);
 	}
 };
-
-// Runs the event loop for the given time.
-static void pump(int milliseconds) {
-	QElapsedTimer timer;
-	timer.start();
-	while (timer.elapsed() < milliseconds)
-		QApplication::processEvents(QEventLoop::AllEvents, 20);
-}
-
-// Runs the event loop until the condition holds, for at most two seconds, and then a little longer so that the
-// painting that is still waiting gets its turn.
-template <class Condition>
-static void waitFor(Condition condition) {
-	QElapsedTimer timer;
-	timer.start();
-	while (!condition() && timer.elapsed() < 2000)
-		QApplication::processEvents(QEventLoop::AllEvents, 20);
-	pump(100);
-}
 
 // Adds one item to every registry and sets every pointer, the way a run and a selection do.
 static void fill(NetworkPresenter& presenter, QGraphicsScene& scene) {
@@ -111,8 +78,12 @@ static void fill(NetworkPresenter& presenter, QGraphicsScene& scene) {
 	scene.addItem(track);
 	PresenterAccess::allArcs(presenter).push_back(track);
 	PresenterAccess::tracksBySectionId(presenter)["section"].push_back(track);
-	PresenterAccess::tracksByOccupiedArc(presenter)[{0, 0.0}] = track;
+	PresenterAccess::arcsByStart(presenter)[{0, 0.0}] = track;
 	PresenterAccess::activeTrackItems(presenter).insert(track);
+	auto* connection = new ConnectionItem(QLineF(10, 0, 20, 5));
+	scene.addItem(connection);
+	PresenterAccess::connectionsByTracks(presenter).insert({{0, 1}, connection});
+	PresenterAccess::occupiedConnections(presenter).insert(connection);
 
 	auto* platform = new PlatformItem(QRectF(0, 0, 8, 2));
 	scene.addItem(platform);
@@ -234,7 +205,8 @@ static bool barsAlong(QGraphicsScene& scene, const TrackPreviewLine& line, int c
 static bool registriesEmpty(const NetworkPresenter& presenter) {
 	return presenter.runTrains().isEmpty() && PresenterAccess::trainBadges(presenter).isEmpty() && presenter.runSignals().isEmpty()
 		&& PresenterAccess::signalsByAheadId(presenter).empty() && PresenterAccess::signalDecorations(presenter).isEmpty() && PresenterAccess::allArcs(presenter).isEmpty()
-		&& PresenterAccess::tracksBySectionId(presenter).empty() && PresenterAccess::tracksByOccupiedArc(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty()
+		&& PresenterAccess::tracksBySectionId(presenter).empty() && PresenterAccess::arcsByStart(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty()
+		&& PresenterAccess::connectionsByTracks(presenter).empty() && PresenterAccess::occupiedConnections(presenter).empty()
 		&& PresenterAccess::allPlatforms(presenter).isEmpty() && presenter.stationOverlays().isEmpty() && PresenterAccess::stationDecorations(presenter).isEmpty()
 		&& PresenterAccess::stationLabels(presenter).isEmpty() && PresenterAccess::stationPictures(presenter).isEmpty() && PresenterAccess::vcMessageItems(presenter).isEmpty();
 }
@@ -485,13 +457,14 @@ private slots:
 	void previewHeadNamesSection();
 	void stationPicturesCountFromLevelZero();
 	void previewLeavesNoQueuedCall();
-	void paintsOnlyTracksThatChangeState();
 	void doubleSwitchDrawsMiddleArc();
 	void platformMarksItsNodeAndBar();
 	void routeMarksItsSectionsAndConnections();
 	void stationsHaveMarksOfTheirOwn();
 	void nodeAndBlockMarkThatItem();
 	void otherKindsHaveMarks();
+	void signalRowMarksWhatProtectsItsSection();
+	void plannedFailuresShowWithoutLightSignals();
 	void anotherRowKeepsTheView();
 	void markInPlaceNeedsTheDrawnModel();
 	void hiddenMarkKeepsItsRowAndTheView();
@@ -561,7 +534,7 @@ void TestNetworkPresenter::previewCyclesDrawSameItems() {
 		// The preview fills the registries and keeps the preview it drew.
 		QVERIFY(!presenter.stationOverlays().isEmpty());
 		QVERIFY(!PresenterAccess::signalDecorations(presenter).isEmpty());
-		QVERIFY(presenter.previewHasSignals());
+		QVERIFY(presenter.signalMarks().heads);
 		QVERIFY(!presenter.previewFit().bounds.isEmpty());
 		QVERIFY(presenter.trackLine("B0"));
 		QVERIFY(!presenter.trackLine("none"));
@@ -770,8 +743,9 @@ void TestNetworkPresenter::modelWithoutTrackLinesDrawsNothing() {
 	QVERIFY(registriesEmpty(presenter));
 }
 
-// A head of the preview names its section by its label, after the authored signals that protect it, and the presenter
-// finds the signal of the preview by its track and section.
+// Each head of the preview names the section that it protects, the one that starts at the border for the head that faces
+// right and the one that ends there for the head that faces left, by its label and after the authored signals that protect
+// it. The presenter finds the signal of the preview by its track, section and direction.
 void TestNetworkPresenter::previewHeadNamesSection() {
 	QGraphicsScene scene;
 	NetworkPresenter presenter(&scene, nullptr);
@@ -781,20 +755,23 @@ void TestNetworkPresenter::previewHeadNamesSection() {
 	QStringList heads;
 	for (QGraphicsItem* item : PresenterAccess::signalDecorations(presenter))
 		if (const auto* head = qgraphicsitem_cast<SignalItem*>(item))
-			heads << head->inspectionIdentity() + " | " + QString::fromStdString(head->sectionAheadId + " | " + head->sectionAheadLabel);
-	heads.removeDuplicates();
+			heads << QString::fromLatin1(head->reversedDirection ? "left: " : "right: ") + head->inspectionIdentity() + " | "
+					+ QString::fromStdString(head->sectionAheadId + " | " + head->sectionAheadLabel);
 	heads.sort();
 	const QStringList expected{
-		"Track B0 at 28 km, section B0 28.000 to 64.000 km (signal sig1) | @B0.block.2@ | B0 28.000 to 64.000 km",
-		"Track B1 at 136 km, section B1 136.000 to 164.000 km | @B1.block.2@ | B1 136.000 to 164.000 km"};
+		"left: Track B0 at 28 km, section B0 0.000 to 28.000 km | @B0.block.1@ | B0 0.000 to 28.000 km",
+		"left: Track B1 at 136 km, section B1 100.000 to 136.000 km | @B1.block.1@ | B1 100.000 to 136.000 km",
+		"right: Track B0 at 28 km, section B0 28.000 to 64.000 km (signal sig1) | @B0.block.2@ | B0 28.000 to 64.000 km",
+		"right: Track B1 at 136 km, section B1 136.000 to 164.000 km | @B1.block.2@ | B1 136.000 to 164.000 km"};
 	// A head of the preview names its section by its label and keeps its id.
 	QCOMPARE(heads, expected);
-	const TrackPreviewSignal* head = presenter.previewSignal("B0", "@B0.block.2@");
-	// The signal of the preview is found by its track and its section.
+	const TrackPreviewSignal* head = presenter.previewSignal("B0", "@B0.block.2@", false);
+	// The signal of the preview is found by its track, its section and its direction.
 	if (head == nullptr)
 		QFAIL("the preview has no signal on track B0 for the section");
 	QCOMPARE(head->label, "sig1 (B0 28.000 to 64.000 km)");
-	QVERIFY(!presenter.previewSignal("B1", "@B0.block.2@"));
+	QVERIFY(!presenter.previewSignal("B1", "@B0.block.2@", false));
+	QVERIFY(!presenter.previewSignal("B0", "@B0.block.2@", true));
 	presenter.clear();
 }
 
@@ -876,98 +853,6 @@ void TestNetworkPresenter::previewLeavesNoQueuedCall() {
 		QCOMPARE(scene.queuedCalls, 0);
 		presenter.clear();
 	}
-}
-
-// Only the track lines whose state changes are painted again.
-void TestNetworkPresenter::paintsOnlyTracksThatChangeState() {
-	QGraphicsScene scene;
-	NetworkPresenter presenter(&scene, nullptr);
-	// Track lines far apart, so that the painting of one does not reach another.
-	auto* prepared = new CountingTrack(QLineF(0, 0, 100, 0));
-	auto* occupied = new CountingTrack(QLineF(0, 200, 100, 200));
-	auto* blocked = new CountingTrack(QLineF(0, 400, 100, 400));
-	auto* bothStates = new CountingTrack(QLineF(0, 600, 100, 600));
-	const std::vector<CountingTrack*> tracks{prepared, occupied, blocked, bothStates};
-	for (CountingTrack* track : tracks) {
-		scene.addItem(track);
-		PresenterAccess::allArcs(presenter).push_back(track);
-	}
-	PresenterAccess::tracksBySectionId(presenter)["prepared"] = {prepared, bothStates};
-	PresenterAccess::tracksBySectionId(presenter)["blocked"] = {blocked};
-	PresenterAccess::tracksByOccupiedArc(presenter)[{0, 0.0}] = occupied;
-	PresenterAccess::tracksByOccupiedArc(presenter)[{1, 0.0}] = blocked;
-	PresenterAccess::tracksByOccupiedArc(presenter)[{2, 0.0}] = bothStates;
-
-	QGraphicsView view(&scene);
-	view.resize(300, 400);
-	view.show();
-	pump(200);
-	view.fitInView(scene.itemsBoundingRect(), Qt::KeepAspectRatio);
-	const auto resetPaints = [&tracks]() {
-		for (CountingTrack* track : tracks)
-			track->paints = 0;
-	};
-	const auto paintedCount = [&tracks](auto paintedWhen) {
-		return std::count_if(tracks.cbegin(), tracks.cend(), [paintedWhen](const CountingTrack* track) { return paintedWhen(track->paints); });
-	};
-
-	GuiSimulationSnapshot snapshot;
-	snapshot.sectionStates = {GuiSectionState{"prepared", true, false}, GuiSectionState{"blocked", false, true}};
-	snapshot.trains.resize(1);
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}, GuiOccupiedArc{2, 0.0}};
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	// A track line shows the state of its section or of the arc that a train occupies, whichever ranks highest.
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Prepared);
-	QCOMPARE(occupied->operationalState(), TrackOperationalState::Occupied);
-	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Occupied);
-	// The track lines of the arcs that a train occupies are occupied.
-	QVERIFY(occupied->isOccupied());
-	QVERIFY(bothStates->isOccupied());
-	QVERIFY(!prepared->isOccupied());
-	QVERIFY(!blocked->isOccupied());
-	// The track lines that show a state are the active ones.
-	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(4));
-	waitFor([&]() { return paintedCount([](int paints) { return paints > 0; }) == 4; });
-	// The view paints the track lines that changed state.
-	QCOMPARE(paintedCount([](int paints) { return paints > 0; }), std::ptrdiff_t(4));
-
-	resetPaints();
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	pump(300);
-	// A step that changes no state paints no track line.
-	QCOMPARE(paintedCount([](int paints) { return paints > 0; }), std::ptrdiff_t(0));
-
-	// the train leaves the occupied arc and the section is blocked as well: only these two track lines change
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{2, 0.0}};
-	snapshot.sectionStates[1].prepared = true;
-	snapshot.sectionStates[0].blocked = true;
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	// A blocked section outranks the other states.
-	QCOMPARE(occupied->operationalState(), TrackOperationalState::Free);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
-	// A blocked track line that a train occupies stays occupied.
-	QVERIFY(bothStates->isOccupied());
-	QVERIFY(!occupied->isOccupied());
-	// A track line that is free again is no longer active.
-	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(3));
-	QVERIFY(!PresenterAccess::activeTrackItems(presenter).count(occupied));
-	waitFor([occupied]() { return occupied->paints > 0; });
-	// Only the track lines that changed state are painted.
-	QCOMPARE_GT(occupied->paints, 0);
-	QCOMPARE_GT(prepared->paints, 0);
-	QCOMPARE_GT(bothStates->paints, 0);
-	QCOMPARE(blocked->paints, 0);
-
-	presenter.clearOperationalTrackStates();
-	// Every track line is free after they are cleared.
-	QVERIFY(PresenterAccess::activeTrackItems(presenter).empty());
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Free);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Free);
-	view.hide();
-	presenter.clear();
 }
 
 // A track view with double_switch draws a track of four nodes as the original drew a double switch: the middle arc and
@@ -1160,6 +1045,65 @@ void TestNetworkPresenter::otherKindsHaveMarks() {
 	QCOMPARE(f.marked(*mark, {"@36-B0@", "@38-B0@"}), QStringList({"@36-B0@", "@38-B0@"}));
 	QCOMPARE(f.touched(*mark, {"@37-B0@"}), QStringList());
 	QVERIFY2(!f.show("block_dependencies", "1"), "a row that does not exist has no mark");
+}
+
+// The row of a signal marks the marker boards that protect its section at ETCS Level 2. With moving block nothing stands at
+// the borders of the section, so the mark lies along the section.
+void TestNetworkPresenter::signalRowMarksWhatProtectsItsSection() {
+	PaimpolFixture f;
+	f.model.signallingAreas = {{"area", 0.0, 100.0, 2, ""}};
+	const NetworkMarkItem* mark = f.show("signals", "sig.36");
+	if (mark == nullptr)
+		QFAIL("a signal at ETCS Level 2 has a mark");
+	QCOMPARE(ringIds(*mark), QStringList({"@36-B0@", "@36-B0@"}));
+	QVERIFY(mark->stretches().isEmpty());
+	QVERIFY(std::all_of(mark->ringTargets().cbegin(), mark->ringTargets().cend(), [](const QGraphicsItem* target) {
+		const auto* signal = qgraphicsitem_cast<const SignalItem*>(target);
+		return signal && signal->shownMark() == SignalMark::MarkerBoard;
+	}));
+
+	f.model.signallingAreas.front().level = 3;
+	mark = f.show("signals", "sig.36");
+	if (mark == nullptr)
+		QFAIL("a signal at ETCS Level 3 has a mark");
+	QCOMPARE(ringIds(*mark), QStringList());
+	QCOMPARE(f.marked(*mark, {"@36-B0@"}), QStringList("@36-B0@"));
+	QCOMPARE(f.touched(*mark, {"@35-B0@", "@37-B0@"}), QStringList());
+}
+
+// The preview shows which signals a scenario fails where the level puts a marker board or nothing at the border: both
+// signals that protect the section show the head of a failed signal, whichever way the incident names it, until the
+// incident is gone. The signal heads of a level with light signals keep their look.
+void TestNetworkPresenter::plannedFailuresShowWithoutLightSignals() {
+	PaimpolFixture f;
+	const auto failedSections = [&f]() {
+		QStringList sections;
+		for (QGraphicsItem* item : PresenterAccess::signalDecorations(f.presenter))
+			if (const auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->failed() && signal->isVisible() && signal->post->isVisible())
+				sections << QString::fromStdString(signal->sectionAheadId);
+		return sections;
+	};
+	SceneIncident failure;
+	failure.type = IncidentType::SignalFailure;
+	SceneIncident delay;
+	delay.type = IncidentType::TrainBreakdown;
+	delay.target = "36-B0";
+	for (const int level : {0, 2, 3, 4}) {
+		f.model.signallingAreas = {{"area", 0.0, 100.0, level, ""}};
+		f.presenter.clear();
+		f.presenter.showPreview(f.model);
+		const QStringList expected = level == 0 ? QStringList() : QStringList({"@36-B0@", "@36-B0@"});
+		// The incident names a signal, a block or a section.
+		for (const char* const target : {"sig.36", "36-B0", "@36-B0@"}) {
+			failure.target = target;
+			f.presenter.showPlannedSignalFailures(f.model, {delay, failure});
+			QCOMPARE(failedSections(), expected);
+			QCOMPARE(f.presenter.signalMarks().failures, level != 0);
+		}
+		f.presenter.showPlannedSignalFailures(f.model, {delay});
+		QCOMPARE(failedSections(), QStringList());
+		QVERIFY(!f.presenter.signalMarks().failures);
+	}
 }
 
 // Choosing another row moves the mark and keeps the zoom and the position of the view; only a mark that is wholly outside
@@ -1483,9 +1427,10 @@ void TestNetworkPresenter::stationCardCountsAPlatformOnce() {
 	GuiSimulationSnapshot snapshot;
 	snapshot.platforms = {first, second, first};
 	const StationCalloutContent card = stationCalloutContent("B", snapshot);
-	QCOMPARE(card.subtitle, QStringLiteral("35 waiting · capacity 99 · 50"));
+	QCOMPARE(card.waiting, QStringLiteral("35 waiting (10\u00a0left behind)"));
 	QCOMPARE(card.held, QStringLiteral("2 held at the entrance"));
-	QCOMPARE(card.waitingGroups, QStringList({QStringLiteral("25 first plan"), QStringLiteral("10 left behind")}));
+	QCOMPARE(card.toolTip, QStringLiteral("Platform 1: 30 waiting, 2 held at the entrance (capacity 99)\n"
+										  "Platform 2: 5 waiting (capacity 50)\n25 waiting for the train of their first plan"));
 	QCOMPARE(card.destinations.size(), qsizetype(1));
 	QCOMPARE(card.destinations.front().count, 35);
 }

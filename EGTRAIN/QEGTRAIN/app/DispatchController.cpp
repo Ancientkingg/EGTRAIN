@@ -62,11 +62,13 @@ std::optional<SceneDiagnostic> makeRunOutputFolders(const string& outputFolder) 
 
 // Makes the output folder of a run and its subfolders, and removes the file that Train::printTrainServicePathDiagram
 // appends to, so each run starts without it. A run without a passenger history also removes the PassengerEvents.txt of an
-// earlier run, which it does not write. Lock-up notices belong to this run only. Returns the error when one of them fails.
+// earlier run, which it does not write. Lock-up notices and train separations belong to this run only. Returns the error when
+// one of them fails.
 std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool passengerHistory) {
 	if (std::optional<SceneDiagnostic> failure = makeRunOutputFolders(outputFolder))
 		return failure;
-	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt", outputFolder + "/Lockups.txt"};
+	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt", outputFolder + "/Lockups.txt",
+		outputFolder + "/TrainTrajectories/TrainSeparation.csv"};
 	if (!passengerHistory)
 		stale.push_back(outputFolder + "/PassengerStatus/PassengerEvents.txt");
 	for (const std::string& path : stale)
@@ -136,14 +138,6 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 			for (int wagon = 0; wagon <= state.wagonCount; ++wagon) {
 				state.wagonHeadPositions.push_back(trainXPositionOf(train, step, wagon));
 				state.wagonTailPositions.push_back(trainXPositionOf(train, step, wagon + 1));
-			}
-		}
-
-		if (guiTrainPublishesOccupiedArcs(state)) {
-			const int arcCount = std::min(train.Bs.total_arcs, static_cast<int>(train.Bs.arcs_in_signalling_block_section.size()));
-			for (int arc = 0; arc < arcCount; ++arc) {
-				state.occupiedArcs.push_back({train.Bs.trackLineId,
-					train.Bs.arcs_in_signalling_block_section[arc].startNode.X});
 			}
 		}
 		snapshot.trains.push_back(std::move(state));
@@ -410,14 +404,15 @@ std::vector<SceneDiagnostic> DispatchController::prepareScene(const SceneModel& 
 		return diagnostics;
 	}
 
-	// --signalling-level-override changes the levels of the signalling areas of the run, not those of the scene.
-	std::optional<SceneModel> overridden;
+	// The scenario and then --signalling-level-override change the levels of the signalling areas of the run, not those of the scene.
+	std::optional<SceneModel> changed = sceneAsRunByScenario(scene, sceneRunScenario(scene, selectedScenarioId));
 	if (initial_variables.signallingLevelOverride != SignallingLevelOverride::None) {
-		overridden = scene;
-		for (SceneSignallingArea& area : overridden->signallingAreas)
+		if (!changed)
+			changed = scene;
+		for (SceneSignallingArea& area : changed->signallingAreas)
 			area.level = overriddenSignallingLevel(area.level, initial_variables.signallingLevelOverride);
 	}
-	const SceneModel& runScene = overridden ? *overridden : scene;
+	const SceneModel& runScene = changed ? *changed : scene;
 
 	// The run is built apart from the run of the controller, which a failed scene must not leave half built.
 	const auto staged = std::make_unique<SimulationRun>();

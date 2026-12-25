@@ -109,6 +109,10 @@ constexpr int kHiddenNodeSize = 0;
 // The number of seconds after its step for which a message of virtual coupling shows at its train.
 constexpr int kVirtualCouplingMessageSeconds = 40;
 
+// Two X in kilometres that differ by no more than this are the same place of a track: the ends of a section are kept in
+// metres, and the id of a section at a switch gives its connection in whole millimetres.
+constexpr double kSamePlaceKm = 1e-6;
+
 // The look of a callout: a line from the origin of its group to a box with a text in it, up to the bottom centre of the
 // box, or down to its top centre when the callout hangs (drawCallout()).
 struct CalloutLook {
@@ -168,6 +172,20 @@ std::string platformWords(const std::string& platformId) {
 	return (parts.station.empty() ? std::string() : parts.station + ", ") + "platform " + parts.platform;
 }
 
+// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
+// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
+// when some of those on the platform have no train to their destination.
+QString platformCounterText(int waiting, int capacity, int held, int noService) {
+	QString text = QStringLiteral("%1 waiting").arg(waiting);
+	if (held > 0)
+		text += QStringLiteral(", %1 held at the entrance").arg(held);
+	if (capacity > 0)
+		text += QStringLiteral(" (capacity %1)").arg(capacity);
+	if (noService > 0)
+		text += QStringLiteral(", %1 with no service").arg(noService);
+	return text;
+}
+
 } // namespace
 
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot) {
@@ -176,8 +194,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	int waiting = 0;
 	int held = 0;
 	PassengerWait::Counts groups{};
-	QStringList capacities;
-	QStringList platformNames;
+	QStringList numbers;
 	std::map<std::string, int> byDestination;
 	// A platform bound to several stop nodes has a state for each with the same passengers; the first stands for the platform.
 	std::set<std::string> counted;
@@ -188,57 +205,57 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 		held += platform.heldCount;
 		for (std::size_t i = 0; i < groups.size(); ++i)
 			groups[i] += platform.waitingGroups[i];
-		if (platform.maxVolume > 0) {
-			capacities << QString::number(platform.maxVolume);
-			platformNames << platformShortName(platform.platformId);
-		}
+		numbers << QStringLiteral("Platform %1: %2").arg(platformShortName(platform.platformId), platformCounterText(platform.passengerCount, platform.maxVolume, platform.heldCount, 0));
 		for (const GuiDestinationCount& destination : platform.destinations)
 			byDestination[destination.destination] += destination.count;
 	}
-	QString subtitle = QStringLiteral("%1 waiting").arg(waiting);
-	if (capacities.size() == 1)
-		subtitle += QStringLiteral(" · capacity %1 on platform %2").arg(capacities.front(), platformNames.front());
-	else if (capacities.size() > 1)
-		subtitle += QStringLiteral(" · capacity ") + capacities.join(QStringLiteral(" · "));
-	content.subtitle = subtitle;
+	content.waiting = waiting > 0 || held > 0 ? QStringLiteral("%1 waiting").arg(waiting) : QStringLiteral("Nobody waiting");
 	if (held > 0)
 		content.held = QStringLiteral("%1 held at the entrance").arg(held);
-	// in the order of PassengerWait::Group
-	const char* const groupNames[] = {"first plan", "left behind", "missed train", "new route", "no service"};
-	for (std::size_t i = 0; i < groups.size(); ++i)
-		if (groups[i] > 0)
-			content.waitingGroups << QStringLiteral("%1 %2").arg(groups[i]).arg(QLatin1String(groupNames[i]));
+	// The card names the groups whose first plan failed. A line does not break between a count and its reason.
+	QStringList failed;
+	for (const auto& [group, reason] : {std::make_pair(PassengerWait::LeftBehind, "left behind"), std::make_pair(PassengerWait::MissedTrain, "missed their train"),
+			 std::make_pair(PassengerWait::NewRoute, "changed route"), std::make_pair(PassengerWait::NoService, "with no train")})
+		if (groups[group] > 0)
+			failed << QStringLiteral("%1\u00a0%2").arg(groups[group]).arg(QLatin1String(reason));
+	if (!failed.isEmpty())
+		content.waiting += QStringLiteral(" (%1)").arg(failed.join(QStringLiteral(", ")));
+
+	if (groups[PassengerWait::FirstPlan] > 0)
+		numbers << QStringLiteral("%1 waiting for the train of their first plan").arg(groups[PassengerWait::FirstPlan]);
 	const auto found = std::find_if(snapshot.stationPlanTotals.begin(), snapshot.stationPlanTotals.end(),
 		[&station](const GuiStationPlanTotals& value) { return value.station == station; });
 	if (found != snapshot.stationPlanTotals.end()) {
 		const StationPlanTotals& totals = found->totals;
-		content.totals = {QStringLiteral("%1 left behind").arg(totals.leftBehind),
-			(totals.missedConnections == 1 ? QStringLiteral("%1 connection missed") : QStringLiteral("%1 connections missed")).arg(totals.missedConnections),
-			QStringLiteral("%1 planned again").arg(totals.replanned)};
+		numbers << (totals.missedConnections == 1 ? QStringLiteral("Since the start of the run: %1 left behind, %2 connection missed, %3 planned again")
+												  : QStringLiteral("Since the start of the run: %1 left behind, %2 connections missed, %3 planned again"))
+					   .arg(totals.leftBehind)
+					   .arg(totals.missedConnections)
+					   .arg(totals.replanned);
 	}
+	content.toolTip = numbers.join(QLatin1Char('\n'));
 
-	content.nobodyWaiting = waiting <= 0 && held <= 0;
-	if (!content.nobodyWaiting && !byDestination.empty()) {
-		content.destinationHeader = true;
-		std::vector<std::pair<std::string, int>> ranked(byDestination.begin(), byDestination.end());
-		// the map is in the order of the names, which the stable sort keeps among equal counts
-		std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
-		for (const auto& entry : ranked)
-			content.destinations.push_back({StationOverlayItem::displayName(entry.first), entry.second});
-	}
+	std::vector<std::pair<std::string, int>> ranked(byDestination.begin(), byDestination.end());
+	// the map is in the order of the names, which the stable sort keeps among equal counts
+	std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+	for (const auto& entry : ranked)
+		content.destinations.push_back({StationOverlayItem::displayName(entry.first), entry.second});
 
 	const auto cell = [](const GuiStationCall& call, int value) { return call.counted ? QString::number(value) : QStringLiteral("-"); };
 	for (const GuiStationCall& call : snapshot.stationCalls) {
 		if (call.station != station || content.calls.size() >= kGuiStationCallsListed)
 			continue;
+		const QString arrival = QString::fromStdString(formatClockSeconds(call.clock));
 		StationCalloutContent::Call row;
-		row.time = QString::fromStdString(formatClockSeconds(call.clock));
+		row.time = arrival.section(QLatin1Char(':'), 0, 1);
 		row.train = QString::fromStdString(call.train);
 		row.boarded = cell(call, call.boarded);
 		row.alighted = cell(call, call.alighted);
-		row.leftBehind = cell(call, call.leftBehind);
-		row.load = cell(call, call.load);
-		row.anyLeft = call.counted && call.leftBehind > 0;
+		if (call.counted && call.leftBehind > 0)
+			row.leftBehind = QStringLiteral("%1 left behind").arg(call.leftBehind);
+		row.toolTip = row.train
+			+ (call.counted ? QStringLiteral(" arrived at %1: %2 boarded, %3 alighted, %4 left behind, %5 on board").arg(arrival).arg(call.boarded).arg(call.alighted).arg(call.leftBehind).arg(call.load)
+							: QStringLiteral(" arrived at %1. Its counts show once it has left.").arg(arrival));
 		content.calls.push_back(row);
 	}
 	return content;
@@ -324,15 +341,6 @@ bool hasPlatformId(const std::string& platformId) {
 // as for the station overlays.
 bool hasPlatformBar(const std::string& stationName, const std::string& platformId) {
 	return hasPlatformId(platformId) && stationName.find("virtual") == std::string::npos;
-}
-
-// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
-// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
-// when some of those on the platform have no train to their destination.
-QString platformCounterText(int waiting, int capacity, int held, int noService) {
-	const QString text = held > 0 ? QStringLiteral("%1 waiting, %2 held at the entrance (capacity %3)").arg(waiting).arg(held).arg(capacity)
-								  : QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
-	return noService > 0 ? text + QStringLiteral(", %1 with no service").arg(noService) : text;
 }
 
 // The compact count shown above a platform gauge bar: waiting count, plus "+N" when N passengers are held at the entrance.
@@ -635,6 +643,7 @@ void NetworkPresenter::clear() {
 	allTrains.clear();
 	allSignals.clear();
 	m_signalDecorations.clear();
+	m_failedMarks = 0;
 	m_stationOverlays.clear();
 	m_vcMessageItems.clear();
 	m_stationDecorations.clear();
@@ -648,8 +657,10 @@ void NetworkPresenter::clear() {
 	m_tracksBySectionId.clear();
 	m_sectionIndexById.clear();
 	m_switchEnds.clear();
-	m_tracksByOccupiedArc.clear();
+	m_arcsByStart.clear();
+	m_connectionsByTracks.clear();
 	m_activeTrackItems.clear();
+	m_occupiedConnections.clear();
 	m_regionStations.clear();
 	m_trackLevels.clear();
 	m_stationLayouts.clear();
@@ -691,7 +702,6 @@ void NetworkPresenter::setGeometrySource(std::unique_ptr<RuntimeGeometrySource> 
 void NetworkPresenter::resetPreviewFit() {
 	m_previewFitBounds = QRectF();
 	m_previewHasSelectedTrack = false;
-	m_previewHasSignals = false;
 }
 
 void NetworkPresenter::restorePreviewFit(const PreviewFit& fit) {
@@ -703,7 +713,7 @@ bool NetworkPresenter::hasContent() const {
 	return !allTrains.isEmpty() || !allArcs.isEmpty() || !allSignals.isEmpty() || !allPlatforms.isEmpty()
 		|| !m_stationOverlays.isEmpty() || !m_stationDecorations.isEmpty() || !m_signalDecorations.isEmpty()
 		|| !m_vcMessageItems.isEmpty() || hasTrackOverlays() || trainsMoving()
-		|| !m_tracksBySectionId.empty() || !m_tracksByOccupiedArc.empty() || !m_activeTrackItems.empty();
+		|| !m_tracksBySectionId.empty() || !m_arcsByStart.empty() || !m_connectionsByTracks.empty() || !m_activeTrackItems.empty();
 }
 
 void NetworkPresenter::setStationLayerVisible(bool visible) {
@@ -851,6 +861,35 @@ void NetworkPresenter::updateSignalCues() {
 		m_selectionMark->sync();
 }
 
+void NetworkPresenter::showSignalMark(SignalItem* signal) {
+	const bool marked = signal->shownMark() != SignalMark::None;
+	for (QGraphicsItem* item : {static_cast<QGraphicsItem*>(signal), signal->post}) {
+		item->setData(kSignalBaseVisibleRole, marked);
+		item->setVisible(marked && m_signalLayerVisible);
+	}
+}
+
+void NetworkPresenter::setSignalFailed(SignalItem* signal, bool failed) {
+	if (signal->failed() == failed)
+		return;
+	signal->setFailed(failed);
+	if (signal->levelMark() == SignalMark::Head)
+		return;
+	m_failedMarks += failed ? 1 : -1;
+	showSignalMark(signal);
+}
+
+NetworkPresenter::SignalMarks NetworkPresenter::signalMarks() const {
+	SignalMarks marks;
+	marks.failures = m_failedMarks > 0;
+	for (QGraphicsItem* item : m_signalDecorations)
+		if (const auto* signal = qgraphicsitem_cast<SignalItem*>(item)) {
+			marks.heads = marks.heads || signal->levelMark() == SignalMark::Head;
+			marks.markerBoards = marks.markerBoards || signal->levelMark() == SignalMark::MarkerBoard;
+		}
+	return marks;
+}
+
 void NetworkPresenter::updateTrainBadges() {
 	if (!m_view)
 		return;
@@ -988,14 +1027,14 @@ QList<NetworkPresenter::FindTarget> NetworkPresenter::findTargets() const {
 			authoredIds[source.protectedSection].append(QString::fromStdString(source.id));
 	for (QGraphicsItem* item : m_signalDecorations) {
 		auto* signal = qgraphicsitem_cast<SignalItem*>(item);
-		if (!m_signalLayerVisible || !signal)
+		if (!m_signalLayerVisible || !signal || signal->shownMark() == SignalMark::None)
 			continue;
 		QString identity = signal->inspectionIdentity();
 		if (!identity.isEmpty())
 			identity[0] = identity[0].toLower();
 		const auto ids = signal->sectionAheadId.empty() ? authoredIds.end() : authoredIds.find(signal->sectionAheadId);
-		const QString name = ids == authoredIds.end() ? QStringLiteral("Signal")
-													  : QStringLiteral("Signal %1").arg(ids->second.join(QStringLiteral(", ")));
+		const QString kind = signalName(signal->levelMark());
+		const QString name = ids == authoredIds.end() ? kind : QStringLiteral("%1 %2").arg(kind, ids->second.join(QStringLiteral(", ")));
 		// The labels and the ids of the sections find it too.
 		targets.append({QStringLiteral("%1: %2, facing %3").arg(name, identity, signal->reversedDirection ? QStringLiteral("left") : QStringLiteral("right")),
 			signal, signal->sceneBoundingRect().center(),
@@ -1020,10 +1059,10 @@ const TrackPreviewLine* NetworkPresenter::trackLine(const std::string& sceneTrac
 	return line == m_previewLinesById.end() ? nullptr : line->second;
 }
 
-const TrackPreviewSignal* NetworkPresenter::previewSignal(const std::string& trackId, const std::string& sectionId) const {
+const TrackPreviewSignal* NetworkPresenter::previewSignal(const std::string& trackId, const std::string& sectionId, bool reversed) const {
 	const auto& heads = m_cachedTrackPreview.previewSignals;
 	const auto found = std::find_if(heads.begin(), heads.end(), [&](const TrackPreviewSignal& head) {
-		return head.trackId == trackId && head.sectionId == sectionId;
+		return head.trackId == trackId && head.sectionId == sectionId && head.reversed == reversed;
 	});
 	return found == heads.end() ? nullptr : &*found;
 }
@@ -1393,11 +1432,12 @@ void NetworkPresenter::placeSelectionMark(const SceneModel& sceneModel, const Pr
 		}
 	} else if (facet == "signals") {
 		if (const SceneSignal* signal = itemWithId(sceneSignals(sceneModel), id)) {
-			// The heads at the start of the protected section; the section itself when the preview draws no head there, as
-			// at the start of a track.
+			// The heads or marker boards that protect the section; the section itself when the preview draws none, as on a
+			// track of one section and at the moving-block levels.
 			if (const SceneSectionDescriptor* section = inventory().resolve(signal->protectedSection)) {
 				for (QGraphicsItem* item : std::as_const(m_signalDecorations))
-					if (qgraphicsitem_cast<SignalItem*>(item) && item->data(PreviewGraphics::Id).toString().toStdString() == section->id)
+					if (const auto* head = qgraphicsitem_cast<SignalItem*>(item);
+						head && head->sectionAheadId == section->id && head->levelMark() != SignalMark::None)
 						parts.rings.append(item);
 				if (parts.rings.isEmpty())
 					parts.stretches.append(previewSectionCourse(preview, *section));
@@ -1740,6 +1780,25 @@ const QList<TrackOverlayMarkerItem*>& NetworkPresenter::trackOverlayMarkers(Trac
 	return found == m_trackOverlaysByStyle.end() ? empty : found->second.markers;
 }
 
+void NetworkPresenter::showPlannedSignalFailures(const SceneModel& sceneModel, const std::vector<SceneIncident>& incidents) {
+	if (!m_previewShown)
+		return;
+	std::vector<SignalItem*> withoutLight;
+	for (QGraphicsItem* item : std::as_const(m_signalDecorations))
+		if (auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->levelMark() != SignalMark::Head)
+			withoutLight.push_back(signal);
+	if (withoutLight.empty())
+		return;
+	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
+	std::set<std::string> failed;
+	for (const SceneIncident& incident : incidents)
+		if (incident.type == IncidentType::SignalFailure)
+			if (const SceneSectionDescriptor* section = sceneSignalFailureSection(sceneModel, inventory, incident.target))
+				failed.insert(section->id);
+	for (SignalItem* signal : withoutLight)
+		setSignalFailed(signal, failed.count(signal->sectionAheadId) > 0);
+}
+
 void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot) {
 	std::vector<std::string> nextIds;
 	nextIds.reserve(snapshot.trackClosures.size());
@@ -1765,7 +1824,7 @@ void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot
 	}
 	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures
 		|| hasTrackOverlay(TrackOverlayStyle::SpeedRestriction) != hadRestrictions)
-		m_host->trackOverlaysChanged();
+		m_host->legendChanged();
 }
 
 // Draws the station anchors: one fixed-size marker and name per canonical station.
@@ -1849,8 +1908,9 @@ void NetworkPresenter::drawPreviewStations(const SceneModel& sceneModel, const P
 	}
 }
 
-// Draws the signals of the preview, which are derived from canonical block boundaries. They stay in the existing
-// decoration list so the layer toggle and teardown own them.
+// Draws the signals of the preview, which are derived from canonical block boundaries, each with the mark of the
+// signalling level of the section that it protects. They stay in the existing decoration list so the layer toggle and
+// teardown own them.
 void NetworkPresenter::drawPreviewSignals(const SceneModel& sceneModel, const PreviewDrawing& drawing) {
 	const TrackPreviewResult& preview = m_cachedTrackPreview;
 	const auto& tracks = drawing.tracks;
@@ -1882,53 +1942,51 @@ void NetworkPresenter::drawPreviewSignals(const SceneModel& sceneModel, const Pr
 				track->second.second, after))
 			continue;
 		const SignalGeometry geometry = signalGeometry(center, before, after, normal, track_separation * presentationScale());
-		for (const bool reversed : {true, false}) {
-			const QLineF base = reversed ? geometry.reversedBase : geometry.forwardBase;
-			const QLineF post = reversed ? geometry.reversedPost : geometry.forwardPost;
-			const QPointF head = reversed ? geometry.reversedHead : geometry.forwardHead;
-			QPen white(Qt::white, line_width);
-			white.setCosmetic(true);
-			for (const QLineF& stroke : {base, post}) {
-				auto* line = m_scene->addLine(stroke, white);
-				line->setData(kSignalDecorationRole, true);
-				line->setData(kSignalTrackRole, -1);
-				line->setData(kSignalBaseVisibleRole, true);
-				line->setAcceptedMouseButtons(Qt::NoButton);
-				m_signalDecorations.push_back(line);
-				line->setVisible(m_signalLayerVisible);
-			}
-			auto* glyph = new SignalItem(QRectF(-node_size * presentationScale() / 2.0, -node_size * presentationScale() / 2.0,
-				node_size * presentationScale(), node_size * presentationScale()));
-			tagPreviewItem(glyph, "signal", signal.sectionId);
-			glyph->setData(PreviewGraphics::TrackId, QString::fromStdString(signal.trackId));
-			glyph->setData(PreviewGraphics::Reversed, reversed);
-			glyph->X = signal.rawX;
-			glyph->sectionAheadId = signal.sectionId;
-			glyph->sectionAheadLabel = signal.sectionLabel;
-			glyph->setInspectionIdentity(QStringLiteral("Track %1 at %2 km, section %3%4")
-					.arg(QString::fromStdString(signal.trackId))
-					.arg(signal.rawX, 0, 'g', 10)
-					.arg(QString::fromStdString(signal.sectionLabel))
-					.arg(canonicalIds.isEmpty() ? QString()
-												: QStringLiteral(" (%1 %2)").arg(canonicalIds.size() == 1 ? "signal" : "signals", canonicalIds.join(", "))));
-			glyph->setPen(signalHeadPen());
-			glyph->setZValue(3.0);
-			glyph->setPos(head);
-			glyph->setAspectCode(180);
-			glyph->setReversedDirection(reversed);
-			glyph->setData(kSignalDecorationRole, true);
-			glyph->setData(kSignalTrackRole, -1);
-			glyph->setData(kSignalBaseVisibleRole, true);
-			glyph->setData(kSignalAnchorRole, head);
-			glyph->setAcceptedMouseButtons(Qt::NoButton);
-			m_scene->addItem(glyph);
-			m_signalDecorations.push_back(glyph);
-			glyph->setVisible(m_signalLayerVisible);
-		}
+		const QLineF base = signal.reversed ? geometry.reversedBase : geometry.forwardBase;
+		const QLineF post = signal.reversed ? geometry.reversedPost : geometry.forwardPost;
+		const QPointF head = signal.reversed ? geometry.reversedHead : geometry.forwardHead;
+		QPen white(Qt::white, line_width);
+		white.setCosmetic(true);
+		const auto addStroke = [&](const QLineF& stroke) {
+			auto* line = m_scene->addLine(stroke, white);
+			line->setData(kSignalDecorationRole, true);
+			line->setData(kSignalTrackRole, -1);
+			line->setData(kSignalBaseVisibleRole, true);
+			line->setAcceptedMouseButtons(Qt::NoButton);
+			m_signalDecorations.push_back(line);
+			line->setVisible(m_signalLayerVisible);
+			return line;
+		};
+		addStroke(base);
+		auto* glyph = new SignalItem(QRectF(-node_size * presentationScale() / 2.0, -node_size * presentationScale() / 2.0,
+			node_size * presentationScale(), node_size * presentationScale()));
+		glyph->post = addStroke(post);
+		tagPreviewItem(glyph, "signal", signal.sectionId);
+		glyph->setData(PreviewGraphics::TrackId, QString::fromStdString(signal.trackId));
+		glyph->setData(PreviewGraphics::Reversed, signal.reversed);
+		glyph->X = signal.rawX;
+		glyph->sectionAheadId = signal.sectionId;
+		glyph->sectionAheadLabel = signal.sectionLabel;
+		glyph->setInspectionIdentity(QStringLiteral("Track %1 at %2 km, section %3%4")
+				.arg(QString::fromStdString(signal.trackId))
+				.arg(signal.rawX, 0, 'g', 10)
+				.arg(QString::fromStdString(signal.sectionLabel))
+				.arg(canonicalIds.isEmpty() ? QString()
+											: QStringLiteral(" (%1 %2)").arg(canonicalIds.size() == 1 ? "signal" : "signals", canonicalIds.join(", "))));
+		glyph->setPen(signalHeadPen());
+		glyph->setZValue(3.0);
+		glyph->setPos(head);
+		glyph->setAspectCode(180);
+		glyph->setReversedDirection(signal.reversed);
+		glyph->setLevelMark(signalMarkOfLevel(signal.level), signal.reversed ? normal : -normal);
+		glyph->setData(kSignalDecorationRole, true);
+		glyph->setData(kSignalTrackRole, -1);
+		glyph->setData(kSignalAnchorRole, head);
+		glyph->setAcceptedMouseButtons(Qt::NoButton);
+		m_scene->addItem(glyph);
+		m_signalDecorations.push_back(glyph);
+		showSignalMark(glyph);
 	}
-	m_previewHasSignals = !preview.previewSignals.empty()
-		&& std::any_of(m_signalDecorations.cbegin(), m_signalDecorations.cend(),
-			[](QGraphicsItem* item) { return qgraphicsitem_cast<SignalItem*>(item) != nullptr; });
 }
 
 // Fits the view to the bounds of what the preview drew, with margins, and keeps the point of the drawn lines nearest to
@@ -2775,6 +2833,7 @@ void NetworkPresenter::paintConnection(QPointF start, QPointF end, int penWidth,
 
 	// add connection pointer to line item
 	line->connection = connection;
+	m_connectionsByTracks.emplace(std::make_pair(connection->idFirstTrackLine, connection->idSecondTrackLine), line);
 
 	// add item to scene
 	m_scene->addItem(line);
@@ -2841,6 +2900,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 		plate1->sectionAheadId = section.ID;
 		plate1->sectionAheadLength = section.length;
 		plate1->sectionAheadTrackId = section.trackLineId;
+		plate1->setLevelMark(signalMarkOfLevel(section.SignallingLevel), normal);
 	}
 	// remaining signals
 	else {
@@ -2848,6 +2908,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 			plate1->sectionAheadId = m_source->section(sectionIndex - 1).ID;
 			plate1->sectionAheadLength = m_source->section(sectionIndex - 1).length;
 			plate1->sectionAheadTrackId = m_source->section(sectionIndex - 1).trackLineId;
+			plate1->setLevelMark(signalMarkOfLevel(m_source->section(sectionIndex - 1).SignallingLevel), normal);
 		}
 		plate1->sectionBehindId = section.ID;
 		plate1->sectionBehindLength = section.length;
@@ -2883,6 +2944,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 		plate2->sectionAheadId = section.ID;
 		plate2->sectionAheadLength = section.length;
 		plate2->sectionAheadTrackId = section.trackLineId;
+		plate2->setLevelMark(signalMarkOfLevel(section.SignallingLevel), -normal);
 		if (sectionIndex > 0 && m_source->section(sectionIndex - 1).trackLineId == section.trackLineId) {
 			plate2->sectionBehindId = m_source->section(sectionIndex - 1).ID;
 			plate2->sectionBehindLength = m_source->section(sectionIndex - 1).length;
@@ -2917,6 +2979,10 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 	addSignalDecoration(post2);
 	addSignalDecoration(plate2);
 	addSignalDecoration(basis2);
+	plate1->post = post1;
+	plate2->post = post2;
+	for (SignalItem* plate : {plate1, plate2})
+		showSignalMark(plate);
 
 	// add signals to allSignals list
 	allSignals.push_back(plate1);
@@ -3821,6 +3887,7 @@ void NetworkPresenter::apply(const GuiSimulationSnapshot& snapshot, Playback pla
 }
 
 void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
+	const bool hadFailedMarks = m_failedMarks > 0;
 	std::set<const SignalItem*> updated;
 	for (const GuiSignalState& signal : snapshot.signalStates)
 		updateSignalAspect(signal, updated);
@@ -3830,8 +3897,10 @@ void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
 		if (updated.count(signal))
 			continue;
 		signal->setAspectCode(kGuiSignalUnavailable);
-		signal->setFailed(false);
+		setSignalFailed(signal, false);
 	}
+	if ((m_failedMarks > 0) != hadFailedMarks)
+		m_host->legendChanged();
 	m_host->signalsApplied();
 }
 
@@ -3843,7 +3912,7 @@ void NetworkPresenter::updateSignalAspect(const GuiSignalState& state, std::set<
 		if (signal->reversedDirection != state.reversedDirection)
 			continue;
 		signal->setAspectCode(guiSignalDisplayCode(state));
-		signal->setFailed(state.failed);
+		setSignalFailed(signal, state.failed);
 		updated.insert(signal);
 	}
 }
@@ -4222,13 +4291,77 @@ void NetworkPresenter::removePaxInfoIcon() {
 	}
 }
 
-// Shows the prepared and blocked sections and the occupied arcs on the track lines. An occupied line is red also when its
-// section is blocked. A track line that shows what it is to show is not touched, so a step that changes nothing
-// repaints none.
-void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay) {
+// Adds what is drawn of a track line from one X in kilometres to a larger one to what the trains occupy, arc by arc.
+void NetworkPresenter::addOccupiedLine(int track, double fromX, double toX, OccupiedTrack& occupied) const {
+	// The first arc is the last one that starts at fromX or before it.
+	auto found = m_arcsByStart.upper_bound({track, fromX});
+	if (found != m_arcsByStart.begin() && std::prev(found)->first.first == track)
+		--found;
+	for (; found != m_arcsByStart.end() && found->first.first == track && found->first.second < toX; ++found) {
+		TrackLineItem* const item = found->second;
+		const double start = item->arc->startNode.X;
+		const double end = item->arc->endNode.X;
+		const double low = fromX <= start + kSamePlaceKm ? start : fromX;
+		const double high = toX >= end - kSamePlaceKm ? end : toX;
+		if (high - low <= kSamePlaceKm)
+			continue;
+		qreal from = (low - start) / (end - start);
+		qreal to = (high - start) / (end - start);
+		// The new part takes in the parts that it meets.
+		auto& parts = occupied.parts[item];
+		const auto first = std::find_if(parts.begin(), parts.end(), [from](const auto& part) { return part.second >= from; });
+		auto last = first;
+		for (; last != parts.end() && last->first <= to; ++last) {
+			from = std::min(from, last->first);
+			to = std::max(to, last->second);
+		}
+		parts.emplace(parts.erase(first, last), from, to);
+	}
+}
+
+// Adds every section of the route of a train from the one under its rear to the one under its head to what the trains
+// occupy: the track of the section from its start to its end, and in a section derived at a switch the first track up to
+// the connection, the connection and the second track after it.
+void NetworkPresenter::addOccupiedSections(const GuiTrainState& train, OccupiedTrack& occupied) const {
+	const Route* route = m_source ? m_source->route(train.routeIndex) : nullptr;
+	if (!route)
+		return;
+	const double head = train.routeAxisPosition;
+	const double rear = head - train.length;
+	const auto end = route->sequence_of_block_sections.end();
+	// The sections of a route follow each other, so the first one that ends after the rear is found by bisection.
+	auto section = std::partition_point(route->sequence_of_block_sections.begin(), end,
+		[rear](const Section& behind) { return behind.end_node.X * 1000 <= rear; });
+	for (; section != end && section->start_node.X * 1000 <= head; ++section) {
+		// The sections of a reversed route run against their X.
+		const double low = std::min(section->GeoXBegNode, section->GeoXEndNode) / 1000.0;
+		const double high = std::max(section->GeoXBegNode, section->GeoXEndNode) / 1000.0;
+		if (section->ID.find('/') == std::string::npos) {
+			addOccupiedLine(section->trackLineId, low, high, occupied);
+			continue;
+		}
+		const Section* first = nullptr;
+		const Section* second = nullptr;
+		double firstX = 0.0;
+		double secondX = 0.0;
+		if (!switchSectionEnds(*section, first, second, firstX, secondX))
+			continue;
+		addOccupiedLine(first->trackLineId, low, std::min(high, firstX), occupied);
+		addOccupiedLine(second->trackLineId, std::max(low, secondX), high, occupied);
+		const auto connections = m_connectionsByTracks.equal_range({first->trackLineId, second->trackLineId});
+		for (auto found = connections.first; found != connections.second; ++found)
+			if (std::fabs(found->second->connection->xFirstNode - firstX) <= kSamePlaceKm
+				&& std::fabs(found->second->connection->xSecondNode - secondX) <= kSamePlaceKm)
+				occupied.connections.insert(found->second);
+	}
+}
+
+// Shows the prepared and blocked sections and the track that the trains in the network occupy on the track lines and the
+// connections. Occupied track is red also when its section is blocked. A line that shows what it is to show is not touched,
+// so a step that changes nothing repaints none.
+void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, int t) {
 	// The state that each track line is to show, apart from free. The state with the highest priority wins.
 	std::map<TrackLineItem*, TrackOperationalState> states;
-	std::set<TrackLineItem*> occupied;
 	const auto requireState = [&states](TrackLineItem* track, TrackOperationalState state) {
 		if (!track)
 			return;
@@ -4249,17 +4382,12 @@ void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, in
 		if (section.blocked)
 			requireSectionState(section, TrackOperationalState::Blocked);
 	}
-	for (const GuiTrainState& train : snapshot.trains) {
-		if (replay && !guiReplayTrainHasPosition(train, t))
-			continue;
-		for (const GuiOccupiedArc& occupiedArc : train.occupiedArcs) {
-			const auto track = m_tracksByOccupiedArc.find({occupiedArc.trackId, occupiedArc.startX});
-			if (track != m_tracksByOccupiedArc.end()) {
-				requireState(track->second, TrackOperationalState::Occupied);
-				occupied.insert(track->second);
-			}
-		}
-	}
+	OccupiedTrack occupied;
+	for (const GuiTrainState& train : snapshot.trains)
+		if (train.entered && guiReplayTrainHasPosition(train, t))
+			addOccupiedSections(train, occupied);
+	for (const auto& entry : occupied.parts)
+		requireState(entry.first, TrackOperationalState::Occupied);
 
 	for (auto active = m_activeTrackItems.begin(); active != m_activeTrackItems.end();) {
 		if (*active && states.count(*active)) {
@@ -4271,9 +4399,14 @@ void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, in
 		active = m_activeTrackItems.erase(active);
 	}
 	for (const auto& [track, state] : states) {
-		track->setOperationalState(state, occupied.count(track) > 0);
+		track->setOperationalState(state, std::move(occupied.parts[track]));
 		m_activeTrackItems.insert(track);
 	}
+	for (ConnectionItem* connection : m_occupiedConnections)
+		connection->setOccupied(occupied.connections.count(connection) > 0);
+	for (ConnectionItem* connection : occupied.connections)
+		connection->setOccupied(true);
+	m_occupiedConnections = std::move(occupied.connections);
 }
 
 void NetworkPresenter::clearOperationalTrackStates() {
@@ -4281,6 +4414,9 @@ void NetworkPresenter::clearOperationalTrackStates() {
 		if (track)
 			track->setOperationalState(TrackOperationalState::Free);
 	m_activeTrackItems.clear();
+	for (ConnectionItem* connection : m_occupiedConnections)
+		connection->setOccupied(false);
+	m_occupiedConnections.clear();
 }
 
 void NetworkPresenter::stopTrainAnimation(int train) {
@@ -4309,7 +4445,7 @@ void NetworkPresenter::updateTrainPosition(const GuiSimulationSnapshot& snapshot
 		if (group)
 			group->setVisible(false);
 	// update every train
-	showTrackStates(snapshot, t, replay);
+	showTrackStates(snapshot, t);
 	for (const GuiTrainState& state : snapshot.trains) {
 		const int train = state.index;
 		m_host->trainWillUpdate(train);
@@ -4437,13 +4573,7 @@ void NetworkPresenter::buildTrackIndexes() {
 	m_tracksBySectionId.clear();
 	m_sectionIndexById.clear();
 	m_switchEnds.clear();
-	m_tracksByOccupiedArc.clear();
-
-	for (auto* item : allArcs) {
-		if (!item || !item->arc)
-			continue;
-		m_tracksByOccupiedArc[{item->track, item->arc->startNode.X}] = item;
-	}
+	m_arcsByStart.clear();
 
 	const auto sameArc = [](const Arc& left, const Arc& right) {
 		return (left.ID == right.ID && left.startNode.X == right.startNode.X && left.endNode.X == right.endNode.X)
@@ -4454,9 +4584,12 @@ void NetworkPresenter::buildTrackIndexes() {
 	// order of allArcs. An end at NaN is equal to none.
 	const auto hasEnds = [](const Arc& arc) { return !std::isnan(arc.startNode.X) && !std::isnan(arc.endNode.X); };
 	std::map<std::pair<double, double>, std::vector<TrackLineItem*>> arcsByEnds;
-	for (auto* item : allArcs)
-		if (item && item->arc && hasEnds(*item->arc))
-			arcsByEnds[{item->arc->startNode.X, item->arc->endNode.X}].push_back(item);
+	for (auto* item : allArcs) {
+		if (!item || !item->arc || !hasEnds(*item->arc))
+			continue;
+		arcsByEnds[{item->arc->startNode.X, item->arc->endNode.X}].push_back(item);
+		m_arcsByStart[{item->track, item->arc->startNode.X}] = item;
+	}
 	for (int sectionIndex = 0; sectionIndex < m_source->sectionCount(); ++sectionIndex) {
 		const Section& section = m_source->section(sectionIndex);
 		if (section.ID.empty())

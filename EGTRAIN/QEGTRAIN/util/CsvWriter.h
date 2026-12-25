@@ -27,6 +27,10 @@ std::string escapeField(const std::string& field);
 /// independent of the active locale. Non-finite values become the missing value.
 std::string formatDouble(double value);
 
+/// Format a float with a decimal point and the fewest digits that read back as the same float, independent of the active
+/// locale. Non-finite values become the missing value.
+std::string formatFloat(float value);
+
 /// Join fields into one record, escaping each field. The record has no line terminator.
 std::string makeRow(const std::vector<std::string>& fields);
 

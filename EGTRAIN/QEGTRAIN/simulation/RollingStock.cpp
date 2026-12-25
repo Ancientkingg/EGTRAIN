@@ -82,6 +82,7 @@ Train::Train() {
 		StationDelay[i] = -1;
 		StationConsecDelay[i] = -1;
 		StationDisturbance[i] = 0;
+		stationBlockSection[i] = stationArc[i] = -1;
 	}
 }
 
@@ -1024,6 +1025,7 @@ void PrintTrainBlockingTimes(SimulationRun& run, const string& MainFolder) {
 
 // Function to report the position of the trains in ETCS Level 3
 void ReportAllTrainPositionsToRBC(SimulationRun& run, int i, double ETCS3SafetyMargin) {
+	run.etcsMaStep = i - static_cast<int>(run.signallingDelay / timestep);
 	for (int j = 0; j < run.numTrains; j++) {
 		run.trains[j].ReportPositionToRBC(i, run.infra.routes[run.trains[j].indexOfRoute].sequence_of_block_sections.data(), run.infra.routes[run.trains[j].indexOfRoute].N_Block_Sections, ETCS3SafetyMargin);
 	}
@@ -1221,6 +1223,7 @@ void Train::setTrainVectorSizesFromInput(int vec_size, bool detailedTrajectory) 
 	instant_block_section_occupied = std::vector<std::int32_t>(vec_size, kNoBlockSection);
 	instant_train_energy_consumption = std::vector<double>(vec_size, 0);
 	BX = detailedTrajectory ? std::vector<double>(vec_size, 0) : std::vector<double>();
+	separationSamples.clear();
 	previousXob = previousVob = currentXob = currentVob = 0;
 	stepBranch = 0;
 

@@ -3,7 +3,7 @@
 
 #include "editors/SceneEditorPanel.h"
 
-#include <array>
+#include <vector>
 
 class QComboBox;
 class QDoubleSpinBox;
@@ -12,7 +12,7 @@ class QListWidget;
 
 /// The settings of levels 3 and 4, at the bottom of the tab Signalling System of the Signalling dock: a line that says where
 /// they apply, then the group "Virtual coupling" with the coupling distance, the speed tolerance, the authority margin, the
-/// kind of safety margin with its time gap and delay, and the services whose trains couple. Opening the panel never changes
+/// kind of safety margin with the settings of the kinds, and the services whose trains couple. Opening the panel never changes
 /// the model, and every edit of a number or the kind takes the same path through commit().
 class VirtualCouplingPanel : public SceneEditorPanel {
 	Q_OBJECT
@@ -41,13 +41,26 @@ public:
 	QDoubleSpinBox* couplingSpeedToleranceEdit() const { return m_couplingSpeedToleranceEdit; }
 	/// The field of the margin in metres of the ends of authority that trains report at levels 3 and 4, 1 to 500.
 	QDoubleSpinBox* authorityMarginEdit() const { return m_authorityMarginEdit; }
-	/// The field of the kind of safety margin at levels 3 and 4: Fixed, Time gap or Relative braking, with the key of
-	/// safety_margin_kind as the data of each entry.
+	/// The field of the kind of safety margin at levels 3 and 4: Fixed, Time gap, Relative braking or Dynamic (risk factors), with
+	/// the key of safety_margin_kind as the data of each entry.
 	QComboBox* safetyMarginKindCombo() const { return m_safetyMarginKindCombo; }
-	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only for the kind Time gap.
+	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only while the case or a scenario has the
+	/// kind Time gap.
 	QDoubleSpinBox* safetyMarginTimeGapEdit() const { return m_safetyMarginTimeGapEdit; }
-	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only for the kind Relative braking.
+	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only while the case or a scenario has the kind
+	/// Relative braking.
 	QDoubleSpinBox* safetyMarginDelayEdit() const { return m_safetyMarginDelayEdit; }
+	/// The field of the communication delay in seconds, 0 to 60; this one and the four after it are enabled only while the case or a
+	/// scenario has the kind Dynamic (risk factors).
+	QDoubleSpinBox* communicationDelayEdit() const { return m_communicationDelayEdit; }
+	/// The field of the control delay in seconds of the trains whose units give none, 0 to 60.
+	QDoubleSpinBox* controlDelayEdit() const { return m_controlDelayEdit; }
+	/// The field of the odometer error in metres at a signal, 0 to 100.
+	QDoubleSpinBox* odometerErrorEdit() const { return m_odometerErrorEdit; }
+	/// The field of the share of the distance since the last signal that the odometer error grows by, 0 to 1.
+	QDoubleSpinBox* odometerErrorShareEdit() const { return m_odometerErrorShareEdit; }
+	/// The field of the error in metres of satellite positioning, 0 to 100.
+	QDoubleSpinBox* gnssErrorEdit() const { return m_gnssErrorEdit; }
 	/// The services of the case, each checked when its trains may couple virtually; with none checked every train may couple.
 	/// A listed id that names no service of the case follows them, checked, so that it can be unchecked.
 	QListWidget* couplingServiceList() const { return m_couplingServiceList; }
@@ -55,21 +68,28 @@ public:
 	QLabel* couplingServicesNote() const { return m_couplingServicesNote; }
 
 protected:
-	/// Shows the services of the case again in the list of services that couple when another panel has changed them.
+	/// Shows the services of the case again in the list of services that couple when another panel has changed them, and enables
+	/// the time gap and the delay again when the scenarios have changed.
 	void documentChanged(SceneDocument::ChangeKinds kinds) override;
 
 private:
+	/// A number field of the panel.
+	struct NumberField {
+		QDoubleSpinBox* edit = nullptr;						 ///< The field.
+		double SceneSimulationSettings::* setting = nullptr; ///< The setting that it shows and edits.
+		const char* marginKind = nullptr;					 ///< The kind of safety margin that alone uses the setting, or null.
+	};
+
 	/// Takes the checked services of the list into the document as one change "Edit case settings", when they differ from
 	/// the services that couple in the model in more than their order. Only a check in the list calls it: the list always
 	/// shows the model, so commit() and commitPendingEditors() never take it, and an edit of another panel, such as the
 	/// rename of a service, is not undone by the list.
 	void commitCouplingServices();
-	/// Enables the time gap and delay fields of the safety margin for the kind that the combo shows, when a scene is loaded.
+	/// Enables the fields that only one kind of safety margin uses while the combo or a scenario of the case has that kind.
 	void enableSafetyMarginFields();
-	/// The number fields of the panel, which commit their edit, commit the text being typed in them and let go of the panel
-	/// first.
-	std::array<QDoubleSpinBox*, 5> numberFields() const;
 
+	/// The number fields, which commit their edit, commit the text being typed in them and let go of the panel first.
+	std::vector<NumberField> m_numberFields;
 	/// The line of levelNote().
 	QLabel* m_levelNote = nullptr;
 	/// The coupling distance in metres.
@@ -84,6 +104,16 @@ private:
 	QDoubleSpinBox* m_safetyMarginTimeGapEdit = nullptr;
 	/// The delay of the safety margin in seconds.
 	QDoubleSpinBox* m_safetyMarginDelayEdit = nullptr;
+	/// The communication delay in seconds.
+	QDoubleSpinBox* m_communicationDelayEdit = nullptr;
+	/// The control delay in seconds.
+	QDoubleSpinBox* m_controlDelayEdit = nullptr;
+	/// The odometer error in metres.
+	QDoubleSpinBox* m_odometerErrorEdit = nullptr;
+	/// The share of the distance in the odometer error.
+	QDoubleSpinBox* m_odometerErrorShareEdit = nullptr;
+	/// The error of satellite positioning in metres.
+	QDoubleSpinBox* m_gnssErrorEdit = nullptr;
 	/// The services that couple.
 	QListWidget* m_couplingServiceList = nullptr;
 	/// The line under the services.

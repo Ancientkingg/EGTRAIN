@@ -34,6 +34,7 @@ struct NativeStopPlan {
 	std::string platformId;
 	Node node;
 	double dwellSeconds = 0.0;
+	bool dwellControlled = false; // Train::stationDwellControlled
 	bool hasPlannedArrival = false;
 	bool hasPlannedDeparture = false;
 	double plannedArrival = -1.0;
@@ -51,6 +52,8 @@ struct NativeTrainPlan {
 	std::string compositionId; // SceneService::composition
 	SceneTrainPhysical physical;
 	int passengerCapacity = -1; // SceneCompositionRuntime::passengerCapacity
+	double emergencyDecelerationMs2 = kDefaultEmergencyDecelerationMs2;
+	double controlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds;
 	std::vector<std::array<double, 5>> tractionCurve;
 	std::vector<NativeStopPlan> stops;
 	int occurrence = 1;
@@ -230,19 +233,19 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.indexOfRoute = plan.routeIndex;
 	train.trainDescription = plan.trainDescription;
 	train.Start_Node_X = run.infra.routes[plan.routeIndex].x_of_start_node;
-	train.mass_of_traction_unit = plan.physical.mass_of_traction_unit_kg;
 	train.mass_of_a_wagon = plan.physical.mass_of_a_wagon_kg;
 	train.number_of_wagons = plan.physical.number_of_wagons;
+	train.emptyTrain = {plan.physical.mass_of_traction_unit_kg, train.mass_of_a_wagon * train.number_of_wagons,
+		sceneTrainMassFactor(plan.physical), plan.physical.max_deceleration_ms2};
+	train.setPassengerMass(0);
 	train.MAX_OnBoard_Passengers = plan.passengerCapacity >= 0 ? plan.passengerCapacity : trainPassengerCapacity(train.number_of_wagons);
 	train.max_train_speed = plan.appliedMaximumSpeedMs;
-	train.max_train_decelaration = plan.physical.max_deceleration_ms2;
+	train.emergencyDeceleration = plan.emergencyDecelerationMs2;
+	train.controlDelaySeconds = plan.controlDelaySeconds;
 	train.frontal_wagon_area = plan.physical.frontal_area_m2;
 	train.resistanceCoefficient = plan.physical.resistance_coefficient;
 	train.Jerk = plan.physical.jerk_ms3;
 	train.train_length = plan.physical.length_m;
-	train.massPerWagonAxle = train.mass_of_a_wagon * train.number_of_wagons;
-	train.total_train_mass = train.mass_of_traction_unit + train.massPerWagonAxle;
-	train.massFactor = sceneTrainMassFactor(plan.physical);
 	train.velocityIntervals = static_cast<int>(plan.tractionCurve.size());
 	for (int index = 0; index < train.velocityIntervals; ++index) {
 		train.Vlb[index] = plan.tractionCurve[index][0];
@@ -265,6 +268,7 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 		train.stationPlatformNumber[index] = platformNumber(plan.stops[index].platformId);
 		train.Stations[index].dwellTime = plan.stops[index].dwellSeconds;
 		train.Stations[index].StopTime = plan.stops[index].dwellSeconds / timestep;
+		train.stationDwellControlled[index] = plan.stops[index].dwellControlled;
 		train.StationArrivalNames[index] = plan.stops[index].stationName;
 		train.ScheduledArrivals[index] = plan.stops[index].plannedArrival;
 		train.ScheduledDepartures[index] = plan.stops[index].plannedDeparture;
@@ -358,22 +362,6 @@ bool nativeTrainSamplesFit(const SceneModel& scene, std::size_t trainCount, int 
 	return false;
 }
 
-const SceneScenario* nativeSelectedScenario(const SceneModel& scene, const std::string& selectedScenarioId) {
-	if (!selectedScenarioId.empty()) {
-		for (const SceneScenario& scenario : scene.scenarios)
-			if (scenario.id == selectedScenarioId)
-				return &scenario;
-		return nullptr;
-	}
-	if (!scene.defaultScenarioId.empty()) {
-		for (const SceneScenario& scenario : scene.scenarios)
-			if (scenario.id == scene.defaultScenarioId)
-				return &scenario;
-		return nullptr;
-	}
-	return scene.scenarios.empty() ? nullptr : &scene.scenarios.front();
-}
-
 // The index in run.infra.routes of every scene route that the runtime infrastructure has.
 std::unordered_map<std::string, int> nativeRuntimeRoutes(SimulationRun& run, const NativeIndex<SceneRoute>& routes,
 	std::vector<SceneDiagnostic>& diagnostics) {
@@ -455,6 +443,8 @@ SceneCompositionRuntime nativeServiceComposition(const SceneModel& scene, const 
 		|| !nativeFinite(composition.physical.resistance_coefficient)
 		|| !nativeFinite(composition.physical.jerk_ms3)
 		|| !nativeFinite(composition.physical.length_m)
+		|| !nativeFinite(composition.emergencyDecelerationMs2)
+		|| !nativeFinite(composition.controlDelaySeconds)
 		|| composition.physical.mass_of_traction_unit_kg < 0.0
 		|| composition.physical.mass_of_a_wagon_kg < 0.0
 		|| composition.physical.number_of_wagons < 0.0
@@ -463,6 +453,8 @@ SceneCompositionRuntime nativeServiceComposition(const SceneModel& scene, const 
 		|| composition.physical.frontal_area_m2 < 0.0
 		|| composition.physical.jerk_ms3 < 0.0
 		|| composition.physical.length_m < 0.0
+		|| composition.emergencyDecelerationMs2 < composition.physical.max_deceleration_ms2
+		|| composition.controlDelaySeconds < 0.0
 		|| composition.physical.mass_of_traction_unit_kg + composition.physical.mass_of_a_wagon_kg * composition.physical.number_of_wagons <= 0.0)
 		addNativeDiagnostic(diagnostics, "scene.native.train.physical", "Composition physical values are invalid or the train has no mass",
 			"trains.json", "service", service.id, "services[" + service.id + "].composition", service.composition);
@@ -577,9 +569,18 @@ void nativeCheckStopTimes(const SceneService& service, std::size_t stopIndex, st
 			"services.json", "service", service.id, "services[" + service.id + "].stops[" + std::to_string(stopIndex) + "]");
 }
 
+// Whether dwell control acts on the trains of a service at a station (Train::stationDwellControlled). It goes by the ids, since two
+// stations may have the same name.
+bool nativeDwellControlled(const SceneSimulationSettings& settings, const std::string& serviceId, const std::string& stationId) {
+	const auto listed = [](const std::vector<std::string>& ids, const std::string& id) {
+		return ids.empty() || std::find(ids.begin(), ids.end(), id) != ids.end();
+	};
+	return settings.dwellControl && listed(settings.dwellControlServices, serviceId) && listed(settings.dwellControlStations, stationId);
+}
+
 // The stop of service at station, which stands at least the minimum dwell of the station (sceneStopDwellSeconds).
-NativeStopPlan nativeStopPlan(std::size_t stopIndex, const SceneStop& stop, const SceneStation& station, const std::string& serviceId,
-	const std::string& platformId, const Node& node) {
+NativeStopPlan nativeStopPlan(const SceneSimulationSettings& settings, std::size_t stopIndex, const SceneStop& stop,
+	const SceneStation& station, const std::string& serviceId, const std::string& platformId, const Node& node) {
 	NativeStopPlan stopPlan;
 	stopPlan.sourceStopIndex = stopIndex;
 	stopPlan.stationId = stop.stationId;
@@ -587,6 +588,7 @@ NativeStopPlan nativeStopPlan(std::size_t stopIndex, const SceneStop& stop, cons
 	stopPlan.platformId = platformId;
 	stopPlan.node = node;
 	stopPlan.dwellSeconds = sceneStopDwellSeconds(station, serviceId, stop);
+	stopPlan.dwellControlled = nativeDwellControlled(settings, serviceId, station.id);
 	stopPlan.hasPlannedArrival = stop.hasPlannedArrival;
 	stopPlan.hasPlannedDeparture = stop.hasPlannedDeparture;
 	stopPlan.plannedArrival = stop.hasPlannedArrival ? stop.plannedArrivalSeconds : -1.0;
@@ -608,6 +610,8 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 	plan.compositionId = service.composition;
 	plan.physical = composition.physical;
 	plan.passengerCapacity = composition.passengerCapacity;
+	plan.emergencyDecelerationMs2 = composition.emergencyDecelerationMs2;
+	plan.controlDelaySeconds = composition.controlDelaySeconds;
 	plan.tractionCurve = composition.tractionCurve;
 	plan.occurrence = occurrence;
 	plan.routeIndex = routeIndex;
@@ -736,38 +740,23 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 	return valid;
 }
 
-// Adds to sectionIds the runtime section of a signal failure: the section that the target signal protects, or the target
-// section. False, with a diagnostic, when the target is ambiguous or resolves to no runtime section.
+// Adds to sectionIds the runtime section that a signal failure fails (sceneSignalFailureSection). False, with a diagnostic,
+// when the target is ambiguous or resolves to no runtime section.
 bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
 	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
-	bool valid = true;
-	const SceneSectionDescriptor* targetSection = nullptr;
-	const auto signal = std::find_if(scene.signals.begin(), scene.signals.end(),
-		[&incident](const SceneSignal& candidate) { return candidate.id == incident.target; });
-	const SceneSectionDescriptor* directSection = sectionInventory.resolve(incident.target);
-	const bool ambiguousTarget = signal != scene.signals.end() && directSection != nullptr;
-	if (ambiguousTarget) {
-		addNativeDiagnostic(diagnostics, "scene.native.incident.target.ambiguous",
-			"Signal failure target matches both a signal and a section",
-			"scenarios.json", "incident", incident.id,
-			"incidents[" + incident.id + "].target", incident.target);
-		valid = false;
-	} else if (signal != scene.signals.end()) {
-		if (!signal->protectedSection.empty())
-			targetSection = sectionInventory.resolve(signal->protectedSection);
-	} else {
-		targetSection = directSection;
-	}
+	const SceneSectionDescriptor* targetSection = sceneSignalFailureSection(scene, sectionInventory, incident.target);
 	const int sectionIndex = targetSection == nullptr ? -1
 													  : nativeResolveRuntimeSection(run, targetSection->id);
-	if (sectionIndex >= 0)
+	if (sectionIndex >= 0) {
 		sectionIds.push_back(run.infra.sections[sectionIndex].ID);
-	else if (!ambiguousTarget) {
-		addNativeDiagnostic(diagnostics, "scene.native.incident.target", "Signal failure target matches no built section",
-			"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
-		valid = false;
+		return true;
 	}
-	return valid;
+	// A target that names a section is refused only when a signal has the same id.
+	const bool ambiguousTarget = targetSection == nullptr && sectionInventory.resolve(incident.target) != nullptr;
+	addNativeDiagnostic(diagnostics, ambiguousTarget ? "scene.native.incident.target.ambiguous" : "scene.native.incident.target",
+		ambiguousTarget ? "Signal failure target matches both a signal and a section" : "Signal failure target matches no built section",
+		"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
+	return false;
 }
 
 // Adds to sectionIds the runtime sections a track closure closes, or a speed restriction restricts (resolveClosedTrackSections:
@@ -1050,11 +1039,13 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	stagedParameters.passengerLateThresholdSeconds = std::clamp(scene.settings.passengerLateThresholdSeconds, 0, kMaxPassengerLateThresholdSeconds);
 	stagedParameters.passengerNoRouteWaitSeconds = std::clamp(scene.settings.passengerNoRouteWaitSeconds, 0, kMaxPassengerNoRouteWaitSeconds);
 	stagedParameters.passengerDemandArrivals = scene.settings.passengerDemandArrivals == "random" ? "random" : "even";
+	stagedParameters.passengerBrakesAdaptToLoad = scene.settings.passengerBrakesAdaptToLoad;
 	stagedParameters.passengerPlatformCapacityLimit = scene.settings.passengerPlatformCapacityLimit;
 	if (!stagedParameters.passengerHistoryOverride)
 		stagedParameters.passengerHistory = scene.settings.passengerHistory != "off";
 	// Not a number takes the default, as the validator refuses it.
 	const auto limited = [](double value, double low, double high, double fallback) { return std::isnan(value) ? fallback : std::clamp(value, low, high); };
+	stagedParameters.passengerMassKg = limited(scene.settings.passengerMassKg, 0.0, kMaxPassengerMassKg, kDefaultPassengerMassKg);
 	stagedParameters.passengerInVehicleWeight = limited(scene.settings.passengerInVehicleWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerInVehicleWeight);
 	stagedParameters.passengerWaitingWeight = limited(scene.settings.passengerWaitingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWaitingWeight);
 	stagedParameters.passengerWalkingWeight = limited(scene.settings.passengerWalkingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWalkingWeight);
@@ -1080,7 +1071,11 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 		std::clamp(scene.settings.endOfAuthorityMarginM, kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM);
 	stagedParameters.safetyMargin = {safetyMarginKindNamed(scene.settings.safetyMarginKind).value_or(SafetyMarginKind::Fixed),
 		limited(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginTimeGapSeconds),
-		limited(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginDelaySeconds)};
+		limited(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginDelaySeconds),
+		limited(scene.settings.safetyMarginCommunicationDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginCommunicationDelaySeconds),
+		limited(scene.settings.safetyMarginOdometerErrorM, 0.0, kMaxSafetyMarginErrorM, kDefaultSafetyMarginOdometerErrorM),
+		limited(scene.settings.safetyMarginOdometerErrorShare, 0.0, 1.0, kDefaultSafetyMarginOdometerErrorShare),
+		limited(scene.settings.safetyMarginGnssErrorM, 0.0, kMaxSafetyMarginErrorM, kDefaultSafetyMarginGnssErrorM)};
 	std::vector<std::string> couplingServices = scene.settings.virtualCouplingServices;
 	std::sort(couplingServices.begin(), couplingServices.end());
 	couplingServices.erase(std::unique(couplingServices.begin(), couplingServices.end()), couplingServices.end());
@@ -1537,7 +1532,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 	for (const SceneService& service : scene.services)
 		repeatCounts[service.id] = sceneServiceOccurrenceCount(service, durationSeconds);
 
-	const SceneScenario* scenario = nativeSelectedScenario(scene, selectedScenarioId);
+	const SceneScenario* scenario = sceneRunScenario(scene, selectedScenarioId);
 	if (scenario == nullptr)
 		addNativeDiagnostic(diagnostics, "scene.native.scenario", "The scenario to run does not exist",
 			"scenarios.json", "scenario", selectedScenarioId.empty() ? scene.defaultScenarioId : selectedScenarioId);
@@ -1674,7 +1669,7 @@ std::vector<SceneDiagnostic> buildOperationsFromScene(SimulationRun& run, const 
 			if (!selected)
 				continue;
 			nativeCheckStopTimes(service, stopIndex, diagnostics);
-			baseStops.push_back(nativeStopPlan(stopIndex, stop, *station, service.id, resolvedPlatformId, selectedNode));
+			baseStops.push_back(nativeStopPlan(scene.settings, stopIndex, stop, *station, service.id, resolvedPlatformId, selectedNode));
 		}
 
 		// A service without an entry time starts at its first stop when that stop has a planned departure and lies past the

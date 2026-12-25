@@ -87,8 +87,7 @@ public:
 	std::string trainDescription;
 	double Time;  ///< Time of the event: the passage, or the arrival at a timetable point.
 	double Time2; ///< Departure from a timetable point; unset when the train did not leave it.
-	/// Position in metres: the route position of a passage, the scene position of an authority or a timetable point. A
-	/// timetable point the train never reached keeps the X of its node in kilometres.
+	/// Position in metres: the route position of a passage, the scene position of an authority or a timetable point.
 	double Position;
 	std::string SuccessorID;		///< ID of the next infrastructure element of the route; for a timetable point the name of its station.
 	std::string CurrentSectionID;	///< Section of the train when it made a movement authority.

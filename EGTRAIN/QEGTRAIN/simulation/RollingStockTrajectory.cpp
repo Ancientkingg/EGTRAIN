@@ -393,11 +393,11 @@ bool Train::canFollowLeader(const std::string& leader) const {
 			&& (train->numStations == 0 || train->Stations[train->numStations - 1].StepStopped == 0));
 }
 
-const MovementAuthority* Train::currentFollowingAuthority(double head, double& leaderHead) const {
+const MovementAuthority* Train::currentFollowingAuthority(double head, double speed, double& leaderHead) {
 	const std::string& leader = IsTrainInFollowingMode ? LeadingTrainInFollowingMode : Predicted_MA_To_CoupleAt.TrainInfo.trainDescription;
 	if (isNoneId(leader) || !canFollowLeader(leader))
 		return nullptr;
-	const Route& route = run_->infra.routes[indexOfRoute];
+	Route& route = run_->infra.routes[indexOfRoute];
 	int current = -1;
 	for (int block = 0; block < route.N_Block_Sections; ++block)
 		if (head >= route.sequence_of_block_sections[block].start_node.X * 1000
@@ -407,7 +407,8 @@ const MovementAuthority* Train::currentFollowingAuthority(double head, double& l
 		}
 	if (current < 0)
 		return nullptr;
-	for (int block = current; block < route.N_Block_Sections && block <= current + 8; ++block) {
+	const int last = lastSectionAhead(head, speed, route.sequence_of_block_sections.data(), route.N_Block_Sections, current);
+	for (int block = current; block <= last; ++block) {
 		const Section& section = route.sequence_of_block_sections[block];
 		if (section.SignallingLevel != levelValue(SignallingLevel::VirtualCoupling))
 			continue;
@@ -417,7 +418,9 @@ const MovementAuthority* Train::currentFollowingAuthority(double head, double& l
 				&& authority.TrainInfo.trainDescription == leader) {
 				const double reported = unsnappedTail(authority, authorityRoutePosition(authority, section));
 				if (leaderTailAhead(reported, head)) {
-					leaderHead = reported - extraSafetyMargin(authority, authority.TrainInfo.TrainSpeed, authority.TrainInfo.TrainSpeed);
+					const Train* const ahead = run_->settings.safetyMargin.kind == SafetyMarginKind::Dynamic ? run_->trainNamed(leader) : nullptr;
+					leaderHead = ahead ? dynamicMarginEnd(*ahead, reported)
+									   : reported - extraSafetyMargin(authority, authority.TrainInfo.TrainSpeed, authority.TrainInfo.TrainSpeed);
 					return &authority;
 				}
 			}
@@ -467,6 +470,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 							serviceStopStep(time_seconds, shortCallArc(stopArc), head, IsTrainStoppedForEoA);
 						else
 							serviceStopStep(time_seconds, stopArc, head, IsTrainStoppedForEoA);
+						recordTrainAheadWhileHeld(time_seconds);
 						return;
 					}
 				}
@@ -476,6 +480,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				instant_train_tractive_effort[time_seconds] = 0;
 				train_energy_consumption(time_seconds);
 				setStepBranch(TrajectoryBranch::BreakdownHold);
+				recordTrainAheadWhileHeld(time_seconds);
 				return;
 			}
 		}
@@ -550,13 +555,18 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			if (accelerating)
 				accelerationCandidate(time_seconds, As, V_lim, candidateSpeed, candidateHead);
 			bool marginCapped = false;
-			if (accelerating && candidateSpeed > speed && run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed) {
+			// The dynamic margin can grow while the train runs at a constant speed, so it also slows a train down.
+			const bool dynamicMargin = run_->settings.safetyMargin.kind == SafetyMarginKind::Dynamic;
+			if (dynamicMargin || (accelerating && candidateSpeed > speed && run_->settings.safetyMargin.kind != SafetyMarginKind::Fixed)) {
+				const double slowsBy = total_train_resistances(speed, As.gradient, As.curvature) / (total_train_mass * massFactor) * timestep;
+				const double coasting = std::max(0.0, speed - std::max(0.0, slowsBy));
 				const double marginCap = marginSafeSpeedLimit(head, speed, candidateSpeed,
 					run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
-					run_->infra.routes[indexOfRoute].N_Block_Sections);
+					run_->infra.routes[indexOfRoute].N_Block_Sections, coasting);
+				const double lowest = dynamicMargin ? std::min(candidateSpeed, brakingCurveSpeed(speed, As)) : speed;
 				if (marginCap < candidateSpeed) {
-					candidateSpeed = std::max(speed, marginCap);
-					candidateHead = head + 0.5 * (speed + candidateSpeed) * timestep;
+					candidateSpeed = std::max(lowest, marginCap);
+					candidateHead = head + (candidateSpeed < speed ? candidateSpeed : 0.5 * (speed + candidateSpeed)) * timestep;
 					marginCapped = true;
 				}
 			}
@@ -566,15 +576,16 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				run_->infra.routes[indexOfRoute].N_Block_Sections, continueCached);
 			const bool mustBrake = continueCached || speed > V_lim || !isShortOfBrakingPoint(head, Braking_Distance)
 				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance)
-				|| overrunsTrainAhead(candidateHead, candidateSpeed);
+				|| overrunsTrainAhead(candidateHead, candidateSpeed)
+				|| overrunsOwnStop(candidateHead, candidateSpeed);
 			// Check only non-braking candidates; an active plan keeps its own force-bounded step.
 			const bool infeasibleCandidate = !mustBrake && speed > 0 && candidateSpeed < brakingCurveSpeed(speed, As);
 			// Acceleration phase
-			if (!mustBrake && !infeasibleCandidate && accelerating) {
+			if (!mustBrake && !infeasibleCandidate && (accelerating || marginCapped)) {
 				instant_train_speed[time_seconds] = candidateSpeed;
 				instant_spatial_position[time_seconds] = candidateHead;
 
-				setStepBranch(TrajectoryBranch::Accelerate);
+				setStepBranch(marginCapped && dynamicMargin ? TrajectoryBranch::FollowLeader : TrajectoryBranch::Accelerate);
 				instant_train_tractive_effort[time_seconds] = marginCapped
 					? total_train_mass * massFactor * (candidateSpeed - speed) / timestep + total_train_resistances(speed, As.gradient, As.curvature)
 					: tractiveEffort(instant_train_speed[time_seconds - 1]);
@@ -610,6 +621,14 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				} else
 					brakingStep(time_seconds, As, run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
 						run_->infra.routes[indexOfRoute].N_Block_Sections);
+				// The dynamic margin may ask for more than the braking plan, which counts on the track ahead of both trains.
+				if (dynamicMargin && marginCapped && candidateSpeed < instant_train_speed[time_seconds]) {
+					instant_train_speed[time_seconds] = candidateSpeed;
+					instant_spatial_position[time_seconds] = candidateHead;
+					setStepBranch(TrajectoryBranch::FollowLeader);
+					counter = 0;
+					GradientExceptionInBraking = false;
+				}
 
 				if (stepBranch == static_cast<int>(TrajectoryBranch::FullBraking)) {
 					instant_train_tractive_effort[time_seconds] =
@@ -656,13 +675,14 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 
 			double leaderHead = 0;
 			const MovementAuthority* liveLeader = IsTrainCoupling || IsTrainInFollowingMode
-				? currentFollowingAuthority(head, leaderHead)
+				? currentFollowingAuthority(head, speed, leaderHead)
 				: nullptr;
 			const bool followingStep = updateVirtualCoupling(time_seconds, liveLeader, leaderHead, head);
 
 			/*******************  Virtual Coupling Following mode equations  ***************************************************************************************************************************/
 
-			if (followingStep) {
+			// With the dynamic margin marginSafeSpeedLimit already holds a train back to the speed of its leader.
+			if (followingStep && !dynamicMargin) {
 				// The first coupling step keeps the normal result. Later steps are proposals, not overrides.
 				const bool stationaryHold = speed == 0 && (V_lim == 0 || (As.endNode.X * 1000 - head < kAtPointM && (stopAtEndOfAs || As.endNode.respectOrder || Bs.state == SignalState::Red)));
 				if (CounterFollowingMode > 1 && liveLeader && liveLeader->TrainInfo.trainDescription == LeadingTrainInFollowingMode
@@ -694,7 +714,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					if (std::isfinite(proposedHead) && std::isfinite(proposedSpeed) && proposedHead >= head && proposedSpeed >= 0
 						&& proposedSpeed >= minimum && proposedSpeed <= maximum && proposedSpeed <= V_lim
 						&& proposedHead <= instant_spatial_position[time_seconds] && proposedSpeed <= instant_train_speed[time_seconds]
-						&& isShortOfBrakingPoint(proposedHead, Braking_Distance)) {
+						&& isShortOfBrakingPoint(proposedHead, Braking_Distance) && !overrunsOwnStop(proposedHead, proposedSpeed)) {
 						instant_spatial_position[time_seconds] = proposedHead;
 						instant_train_speed[time_seconds] = proposedSpeed;
 						instant_train_tractive_effort[time_seconds] = mass * (proposedSpeed - speed) / timestep + resistance;
@@ -723,6 +743,9 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				if (instant_train_speed[time_seconds] == 0 && !OutOfSimulation)
 					noteStandingTrainForLockups(*run_, *this, time_seconds);
 			}
+
+			if (!OutOfSimulation)
+				recordTrainAhead(time_seconds);
 
 			// Update the status of Infrastructure elements on the route of the train
 			if (time_seconds > 0) {
@@ -887,6 +910,9 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 
 	if ((IsTrainInFollowingMode == 1) && (IsInUnintentionalDecoupling == 0)) {
 		CounterFollowingMode++; // This sets the number of time steps that the train is in following mode
+		if (run_->settings.safetyMargin.kind == SafetyMarginKind::Dynamic && liveLeader && run_->etcsMaStep > 0)
+			if (const Train* const leader = run_->trainNamed(liveLeader->TrainInfo.trainDescription))
+				coupledPositionErrorM = std::max(coupledPositionErrorM, positionErrorsAtNextSignals(*leader, run_->etcsMaStep));
 		// if the train has fallen more than the coupling distance behind the EoA of the train ahead, then interrupt the following mode and let the train to go free
 		if (liveLeader && liveLeader->TrainInfo.trainDescription == LeadingTrainInFollowingMode
 			&& leaderHead - head > run_->settings.virtualCouplingDistanceM) {
@@ -904,6 +930,7 @@ bool Train::updateVirtualCoupling(int time_seconds, const MovementAuthority* liv
 		}
 		return true;
 	}
+	coupledPositionErrorM = 0;
 	return false;
 }
 

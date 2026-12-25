@@ -7,6 +7,8 @@
 #include "scene/SceneIds.h"
 #include "scene/SceneReferences.h"
 #include "scene/SceneWriter.h"
+#include "scene/SignallingLevelNames.h"
+#include "widgets/ChoiceComboBox.h"
 #include "widgets/SaveSuffix.h"
 
 #include <QDir>
@@ -23,9 +25,19 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
+
+namespace {
+// Whether a run of the scenario has a section at level 3 or 4, where the safety margin applies.
+bool scenarioHasMovingBlock(const SceneModel& model, const SceneScenario& scenario) {
+	return std::any_of(model.signallingAreas.begin(), model.signallingAreas.end(), [&scenario](const SceneSignallingArea& area) {
+		return isMovingBlockLevel(scenario.signallingLevel.value_or(area.level));
+	});
+}
+} // namespace
 
 ScenarioPanel::ScenarioPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	setObjectName("scenarioPanel");
@@ -53,6 +65,7 @@ ScenarioPanel::ScenarioPanel(QWidget* parent) : SceneEditorPanel(parent) {
 		buttonLayout->addWidget(buttons[index], index / 2, index % 2);
 	layout->addLayout(buttonLayout);
 	QFormLayout* detailLayout = new QFormLayout();
+	detailLayout->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
 	m_idEdit = new QLineEdit(this);
 	m_idEdit->setObjectName("scenarioIdEdit");
 	m_nameEdit = new QLineEdit(this);
@@ -62,12 +75,32 @@ ScenarioPanel::ScenarioPanel(QWidget* parent) : SceneEditorPanel(parent) {
 	detailLayout->addRow("Scenario ID", m_idEdit);
 	detailLayout->addRow("Name", m_nameEdit);
 	detailLayout->addRow("Description", m_descriptionEdit);
+	m_signallingLevelCombo = new ChoiceComboBox(this);
+	m_signallingLevelCombo->setObjectName("scenarioSignallingLevelCombo");
+	m_signallingLevelCombo->setToolTip("The signalling system that this scenario gives every signalling area of the case");
+	m_signallingLevelCombo->addItem("As in the case");
+	for (int level = levelValue(SignallingLevel::Atb); level <= levelValue(SignallingLevel::Bacc); ++level) {
+		m_signallingLevelCombo->addItem(QString::fromStdString(signallingLevelName(level)), level);
+		m_signallingLevelCombo->setItemData(m_signallingLevelCombo->count() - 1, QString::fromStdString(signallingLevelDescription(level)),
+			Qt::ToolTipRole);
+	}
+	detailLayout->addRow("Signalling level", m_signallingLevelCombo);
+	m_safetyMarginCombo = new ChoiceComboBox(this);
+	m_safetyMarginCombo->setObjectName("scenarioSafetyMarginCombo");
+	m_safetyMarginCombo->setToolTip("The kind of safety margin of this scenario at levels 3 and 4. Its distances and times are those of "
+									"the case, in the group Virtual coupling of the Signalling dock");
+	m_safetyMarginCombo->addItem("As in the case", QString());
+	for (const SafetyMarginKindName& kind : kSafetyMarginKindNames)
+		m_safetyMarginCombo->addItem(kind.label, QString::fromLatin1(kind.key));
+	detailLayout->addRow("Safety margin", m_safetyMarginCombo);
 	layout->addLayout(detailLayout);
 
 	connect(m_listWidget, &QListWidget::currentRowChanged, this, &ScenarioPanel::selectScenario);
 	connect(m_idEdit, &QLineEdit::editingFinished, this, &ScenarioPanel::commitIdEdit);
 	connect(m_nameEdit, &QLineEdit::editingFinished, this, &ScenarioPanel::commitNameEdit);
 	connect(m_descriptionEdit, &QLineEdit::editingFinished, this, &ScenarioPanel::commitDescriptionEdit);
+	connect(m_signallingLevelCombo, &QComboBox::currentIndexChanged, this, &ScenarioPanel::chooseSignallingLevel);
+	connect(m_safetyMarginCombo, &QComboBox::currentIndexChanged, this, &ScenarioPanel::chooseSafetyMargin);
 	connect(m_blankButton, &QPushButton::clicked, this, &ScenarioPanel::addBlankScenario);
 	connect(m_duplicateButton, &QPushButton::clicked, this, &ScenarioPanel::duplicateScenario);
 	connect(m_deleteButton, &QPushButton::clicked, this, &ScenarioPanel::deleteScenario);
@@ -212,6 +245,10 @@ void ScenarioPanel::updatePresentation() {
 		if (!scenario.timetableSwitches.empty())
 			facts << countText(static_cast<long long>(scenario.timetableSwitches.size()), QStringLiteral("timetable switch"),
 				QStringLiteral("timetable switches"));
+		if (scenario.signallingLevel)
+			facts << QStringLiteral("level %1").arg(*scenario.signallingLevel);
+		if (const SafetyMarginKindName* kind = safetyMarginKindName(scenario.safetyMarginKind))
+			facts << QStringLiteral("safety margin %1").arg(QString::fromLatin1(kind->label));
 		const QString status = validationStatus(index);
 		if (status == QStringLiteral("has errors") || (details && !status.isEmpty()))
 			facts << status;
@@ -235,17 +272,34 @@ void ScenarioPanel::updateDetail() {
 	{
 		const QSignalBlocker blocker(m_idEdit);
 		m_idEdit->setText(enabled ? QString::fromStdString(scenario->id) : QString());
+		// A field shows the start of a text that is longer than the field.
+		m_idEdit->setCursorPosition(0);
 		m_idEdit->setEnabled(enabled);
 	}
 	{
 		const QSignalBlocker blocker(m_nameEdit);
 		m_nameEdit->setText(enabled ? QString::fromStdString(scenario->name) : QString());
+		m_nameEdit->setCursorPosition(0);
 		m_nameEdit->setEnabled(enabled);
 	}
 	{
 		const QSignalBlocker blocker(m_descriptionEdit);
 		m_descriptionEdit->setText(enabled ? QString::fromStdString(scenario->description) : QString());
+		m_descriptionEdit->setCursorPosition(0);
 		m_descriptionEdit->setEnabled(enabled);
+	}
+	{
+		// A value that is no level or kind, which the validation reports, shows as no choice.
+		const QSignalBlocker blocker(m_signallingLevelCombo);
+		const std::optional<int> level = enabled ? scenario->signallingLevel : std::nullopt;
+		m_signallingLevelCombo->setCurrentIndex(!enabled ? -1 : level ? m_signallingLevelCombo->findData(*level)
+																	  : 0);
+		m_signallingLevelCombo->setEnabled(enabled);
+	}
+	{
+		const QSignalBlocker blocker(m_safetyMarginCombo);
+		m_safetyMarginCombo->setCurrentIndex(enabled ? m_safetyMarginCombo->findData(QString::fromStdString(scenario->safetyMarginKind)) : -1);
+		m_safetyMarginCombo->setEnabled(enabled && (scenarioHasMovingBlock(m_document->model(), *scenario) || !scenario->safetyMarginKind.empty()));
 	}
 	m_blankButton->setEnabled(editable);
 	m_duplicateButton->setEnabled(enabled);
@@ -477,6 +531,29 @@ void ScenarioPanel::commitDescriptionEdit() {
 		return;
 	if (!editSelected("Change scenario description", [&value](SceneScenario& edited) { edited.description = value; }))
 		return;
+	emit changed();
+}
+
+void ScenarioPanel::chooseSignallingLevel() {
+	if (!editableScenario() || m_signallingLevelCombo->currentIndex() < 0)
+		return;
+	const QVariant choice = m_signallingLevelCombo->currentData();
+	if (!editSelected("Change signalling level of scenario", [&choice](SceneScenario& edited) {
+			edited.signallingLevel = choice.isValid() ? std::optional<int>(choice.toInt()) : std::nullopt;
+		}))
+		return;
+	// The level decides whether the safety margin applies.
+	updateDetail();
+	emit changed();
+}
+
+void ScenarioPanel::chooseSafetyMargin() {
+	if (!editableScenario() || m_safetyMarginCombo->currentIndex() < 0)
+		return;
+	const std::string kind = m_safetyMarginCombo->currentData().toString().toStdString();
+	if (!editSelected("Change safety margin of scenario", [&kind](SceneScenario& edited) { edited.safetyMarginKind = kind; }))
+		return;
+	updateDetail();
 	emit changed();
 }
 

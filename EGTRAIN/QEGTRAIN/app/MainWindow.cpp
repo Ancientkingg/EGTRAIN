@@ -1225,12 +1225,13 @@ void MainWindow::setCommandBarTabOrder() {
 }
 
 void MainWindow::setupOutputFolderAction() {
-	// The folder of the next runs, below the run commands of the Simulation menu.
+	// The two entries for the folder of the next runs, below the run commands of the Simulation menu.
 	m_outputFolderAction = new QAction("Set Output Folder...", this);
 	m_outputFolderAction->setObjectName("actionSetOutputFolder");
 	connect(m_outputFolderAction, &QAction::triggered, m_runController, &RunController::chooseOutputFolder);
 	ui->menuSimulation->addSeparator();
 	ui->menuSimulation->addAction(m_outputFolderAction);
+	ui->menuSimulation->addAction("Open Output Folder", m_runController, &RunController::openOutputFolder)->setObjectName("actionOpenOutputFolder");
 }
 
 void MainWindow::setupLogPane() {
@@ -1520,6 +1521,14 @@ void MainWindow::revealEditorDock(QDockWidget* dock, const telemetry::OperationO
 
 bool MainWindow::openSceneDirectory(const QString& dir) {
 	return m_session->openSceneDirectory(dir);
+}
+
+std::string MainWindow::selectScenario(const std::string& id) {
+	const std::vector<SceneScenario>& scenarios = m_document->model().scenarios;
+	const auto found = std::find_if(scenarios.begin(), scenarios.end(), [&id](const SceneScenario& scenario) { return scenario.id == id; });
+	if (found != scenarios.end())
+		m_editorDocks.scenarioPanel()->selectScenario(static_cast<int>(found - scenarios.begin()));
+	return sceneMissingScenarioMessage(m_document->model(), id);
 }
 
 bool MainWindow::dialogsSuppressed() const {
@@ -1815,7 +1824,12 @@ void MainWindow::runEnded() {
 	// A completed run can be replayed, so a train that has left can be followed in it.
 	updateFollowAvailability();
 	runPanelsChanged();
-	updateSelectedClosureOverlay();
+	// A save or an edit of the case settings during the run showed these panels while the run kept them from editing.
+	for (SceneEditorPanel* panel : std::initializer_list<SceneEditorPanel*>{m_editorDocks.servicePanel(), m_editorDocks.timetableStopsPanel(),
+			 m_editorDocks.timetableVariantPanel(), m_editorDocks.serviceConnectionPanel(), m_editorDocks.transferConnectionPanel(),
+			 m_editorDocks.passengerPanel(), m_editorDocks.demandPanel()})
+		panel->refresh();
+	updatePlannedIncidents();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
 	// A search that the run did not answer before it ended is done in the completed run.
 	if (m_pendingPassengerSearch) {
@@ -1863,7 +1877,10 @@ void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	// Only a preview of the document takes the mark of another row in place, until the document changes.
 	if (&sceneModel == &m_document->model())
 		options.modelGeneration = m_document->modelGeneration();
-	const NetworkPresenter::PreviewOutcome outcome = m_presenter->showPreview(sceneModel, options);
+	// The signals are those of a run of the selected scenario, which can give the areas another level.
+	m_previewSignallingLevel = scenarioSignallingLevel();
+	const std::optional<SceneModel> asRun = m_previewSignallingLevel ? sceneAsRunByScenario(sceneModel, selectedScenario()) : std::nullopt;
+	const NetworkPresenter::PreviewOutcome outcome = m_presenter->showPreview(asRun ? *asRun : sceneModel, options);
 	// The preview marks the selected row, which the line under the table names.
 	markingPanel->setMarkShown(true);
 	if (!outcome.available) {
@@ -1872,7 +1889,7 @@ void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	}
 	if (outcome.fitted)
 		updateViewportOverlays();
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 	// A message about the case before the edit no longer holds.
 	statusBar()->clearMessage();
 }
@@ -2424,8 +2441,8 @@ void MainWindow::infrastructureSelectionChanged() {
 	renderTrackPreview(m_document->model());
 }
 
-void MainWindow::infrastructureMarkingPanelChanged() {
-	// A preview that is older than the model is drawn again at the same view, as after an edit.
+void MainWindow::updateInfrastructureMark() {
+	// A preview that is older than the model is drawn again at the same view.
 	drawKeepingView([this] { infrastructureSelectionChanged(); });
 }
 
@@ -2437,20 +2454,32 @@ void MainWindow::infrastructurePanelShown(bool shown) {
 		updateNetworkLegend();
 }
 
+std::optional<int> MainWindow::scenarioSignallingLevel() const {
+	const SceneScenario* scenario = selectedScenario();
+	return scenario ? scenario->signallingLevel : std::nullopt;
+}
+
+void MainWindow::updatePreviewSignallingLevel() {
+	if (m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_previewSignallingLevel != scenarioSignallingLevel())
+		drawKeepingView([this] { renderTrackPreview(m_document->model()); });
+}
+
 void MainWindow::incidentClosureSelectionChanged() {
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 }
 
 void MainWindow::incidentDockShown(bool shown) {
 	m_incidentDockShown = shown;
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 }
 
-void MainWindow::updateSelectedClosureOverlay() {
+// Shows on the track preview the track closure or speed restriction that is selected in the Scenarios dock, and the signals
+// that the selected scenario fails where no light signal stands.
+void MainWindow::updatePlannedIncidents() {
 	if (!m_presenter)
 		return;
 	const SceneIncident* closure = nullptr;
-	if (m_document && m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_incidentDockShown
+	if (m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_incidentDockShown
 		&& m_runController && !m_runController->running() && m_editorDocks.incidentPanel()) {
 		const SceneIncident* selected = m_editorDocks.incidentPanel()->selectedIncident();
 		if (selected && isTrackIncident(selected->type))
@@ -2460,6 +2489,7 @@ void MainWindow::updateSelectedClosureOverlay() {
 		m_presenter->setSelectedClosureOverlay(m_document->model(), closure);
 	else
 		m_presenter->clearSelectedClosureOverlay();
+	m_presenter->showPlannedSignalFailures(m_document->model(), selectedScenarioIncidents());
 	updateNetworkLegend();
 }
 
@@ -2619,8 +2649,8 @@ QString viewIncidentText(const QString& what) {
 	return what == QLatin1String("signal") ? QStringLiteral("Add signal failure") : QStringLiteral("Add train breakdown");
 }
 
-// The signal failure of the section that a signal head protects, by its runtime or block id, or none with the reason. No
-// head stands at a switch section, so a section without a target is one that the scene does not have, or a block that
+// The signal failure of the section that a signal protects, by its runtime or block id, or none with the reason. No
+// signal stands at a switch section, so a section without a target is one that the scene does not have, or a block that
 // shares its id with a signal.
 IncidentTarget signalFailureOf(const SceneModel& model, const std::string& section, QString* why) {
 	const std::string target = sceneSignalFailureTarget(model, buildSceneSectionInventory(model), section);
@@ -3317,7 +3347,7 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		menu->setAttribute(Qt::WA_DeleteOnClose);
 		menu->setToolTipsVisible(true);
 		// A signal is named by the label of its section, as the inspector names it.
-		const TrackPreviewSignal* head = kind == "signal" ? m_presenter->previewSignal(track.toStdString(), id.toStdString()) : nullptr;
+		const TrackPreviewSignal* head = kind == "signal" ? m_presenter->previewSignal(track.toStdString(), id.toStdString(), reversed) : nullptr;
 		menu->setTitle("Preview: " + (head ? QString::fromStdString(head->label) : id));
 		const auto resolve = [this, kind, id, track, reversed, revision]() {
 			return m_inspector->resolvePreviewItem(kind, id, track, reversed, revision);
@@ -3481,9 +3511,13 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		const int track = signal->trackID;
 		const double position = signal->X;
 		const bool reversed = signal->reversedDirection;
-		menu->setTitle("Signal");
+		menu->setTitle(signalName(signal->levelMark()));
 		QAction* details = menu->addAction("Show details");
-		details->setIcon(QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
+		// A signal that stays selected after its failure can have nothing at its border, and then the entry has no icon.
+		if (signal->shownMark() == SignalMark::MarkerBoard)
+			details->setIcon(markerBoardIcon());
+		else if (signal->shownMark() == SignalMark::Head)
+			details->setIcon(QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
 		connect(details, &QAction::triggered, this, [this, track, position, reversed]() {
 			if (auto* current = resolveSignalItem(track, position, reversed))
 				m_inspector->displaySignallingInfo(current);
@@ -3617,7 +3651,7 @@ void MainWindow::setupGUI() {
 	if (!hasSharedPreview)
 		m_presenter->updateStationOverlayDegrees();
 	updateViewportOverlays();
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 
 	refreshFollowTrainChoices();
 }
@@ -3886,6 +3920,10 @@ const SceneModel& MainWindow::sceneModel() const {
 
 void MainWindow::resultMessage(const QString& text, int milliseconds) {
 	statusBar()->showMessage(text, milliseconds);
+}
+
+int MainWindow::selectedTrainIndex() const {
+	return m_inspector->selectedTrainIndex();
 }
 
 void MainWindow::buildRouteDiagram(const std::shared_ptr<const CompletedRunData>& run, bool timetable, int referenceIndex) {
@@ -4408,7 +4446,8 @@ bool MainWindow::trainAdded(int trainIndex, bool firstLiveTrain) {
 	return true;
 }
 
-// A head keeps its tooltip with its aspect, and an update does not move or hide it, so only the inspector follows.
+// A head keeps its tooltip with its aspect, and its ring follows when the end of a failure hides it, so only the inspector
+// needs telling.
 void MainWindow::signalsApplied() {
 	m_inspector->refreshInspectedSignal();
 }
@@ -4425,7 +4464,7 @@ void MainWindow::trainsApplied(bool anyAdded, bool cameraMoved) {
 	updateFollowAvailability();
 }
 
-void MainWindow::trackOverlaysChanged() {
+void MainWindow::legendChanged() {
 	updateNetworkLegend();
 }
 
@@ -4522,9 +4561,10 @@ void MainWindow::updateNetworkLegend() {
 		if (station)
 			content.stationVisuals << station->visual();
 	}
-	content.hasSignals = !preview && !m_presenter->runSignals().isEmpty();
-	if (preview)
-		content.hasSignals = m_presenter->previewHasSignals();
+	const NetworkPresenter::SignalMarks signalMarks = m_presenter->signalMarks();
+	content.hasSignals = signalMarks.heads;
+	content.hasMarkerBoards = signalMarks.markerBoards;
+	content.hasFailedSignals = signalMarks.failures;
 	content.hasPassengers = !preview && passengerGui() && m_presenter->passengerLayerVisible() && m_document->model().hasPassengers();
 	m_networkLegendWidget->setCaseContent(content);
 }

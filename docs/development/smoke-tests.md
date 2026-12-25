@@ -137,8 +137,9 @@ tools/e2e/roundtrip_smoke.py
 ```
 
 The roundtrip smoke validates, exports, reimports, and compares high-value
-entity counts for the six committed scenes other than Paimpol_closure, then runs
-the small Assignment reimport. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
+entity counts for six committed scenes, then runs the small Assignment reimport. The
+legacy files hold neither the timetable variant of Paimpol_closure nor the platforms of
+the stops of Waterloo_Surbiton, so the smoke leaves these two scenes out. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
 and requires the ordered signalling areas, with their exported track scopes,
 to survive through `TrackLines/EGTRAINSignallingAreas.json`. The import report
 must account for every area. The importer warns about historical area files
@@ -201,6 +202,22 @@ Without `ignore_noninstrumented_modules=1`, ThreadSanitizer reports the messages
 
 Qt is not instrumented, so a window run reports data races in `ConsoleWidget` and in Qt's queued calls. They do not involve the live code. A run under ThreadSanitizer takes far longer than the limits of `test_live_stream_smoke`. The smoke test stretches its waits by `EGTRAIN_TEST_TIMEOUT_SCALE`, so configure with `-DEGTRAIN_TEST_TIMEOUT_SCALE=100` before you run it, and put `log_path` in `TSAN_OPTIONS` to keep the reports.
 
+## MCP server tests
+
+Three tests cover the server of `--mcp`, which [MCP server](../architecture/external-sharing.md#mcp-server) describes.
+
+```bash
+ctest --test-dir build -R '^test_mcp' --output-on-failure
+```
+
+| Test | Label | What it covers |
+| --- | --- | --- |
+| `test_mcpserver` | unit | The protocol, with tools that the test makes: clients with and without a handshake, messages that are not valid, the check of the arguments, calls that wait and are answered in any order or cancelled, a long message in one line, the limit of the levels in a message, and a list of 200,000 objects that has to be read within 10 s. |
+| `test_mcptools` | unit | The tools on the small cases of `tests/fixtures/scenes`: the steps of a path, the changes of a copy and the ones that are refused, a copy that cannot run, the pages of a list, a file and the files of a run, a list that does not fit in a page, `..` and a link in the folder of a run, and the summary and the comparison of result files that the test writes, among them those of a train that starts in the middle of its route. |
+| `test_mcp_smoke` | integration | `QEGTRAIN --mcp` with `tools/e2e/mcp_smoke.py` as its client, in a work folder with a space and a letter outside ASCII. It runs Paimpol and a changed copy, compares the two, and compares the files of each run with those of the same start from the command line. In a run of the small case `line`, every planned arrival has to have a delay. It also asks for a case that cannot run, a run that fails, a run that is stopped and more runs than go on at once. After the end of standard input no run may be left, also when the client does not read the answers and many calls wait, and a second server on the folder has to know how far the run came. The same holds on macOS and Linux after SIGTERM, SIGINT and SIGKILL to the process group of the server while it handles a call. Each line of standard output has to be a message. |
+
+The script of [Use EGTRAIN from other programs](../guides/automation.md#a-script-in-python) is a start for a check by hand.
+
 ## Completed-run replay
 
 What the Replay row shows and how a user works with it is in
@@ -232,10 +249,12 @@ capacity of each train, the section and direction of each signal, section ids,
 platforms, passenger ids) is stored once per run in a layout. What changes is stored as
 the difference to the second before, one record of 8 bytes (a slot and a new value) for
 each value that changed: signal codes, levels and failure flags, section flags, onboard
-passengers, whether a train has left, the occupied arcs of a train, the connection hold text
-of a train, the passengers on a platform and their groups, the states of a passenger and the totals of a station. Lists and strings are stored once, the lists in
-the table of their interval and the strings in a string table. An interval of 300
-simulated seconds starts with a keyframe, a copy of all values, so a seek applies the
+passengers, whether a train has left, the connection hold text of a train, the passengers on a
+platform and their groups, the states of a passenger and the totals of a station. The track that
+a train occupies is not stored, because the canvas finds it from the route, the position and the
+length of the train. Lists and strings are stored once, the lists in the table of their
+interval and the strings in a string table. An interval of 300 simulated seconds starts
+with a keyframe, a copy of all values, so a seek applies the
 changes of at most 299 seconds and an interval never refers to another one. `at` rebuilds
 an ordinary snapshot of the chosen second, so the window uses the same snapshot type as in a
 live run. It keeps the last rebuilt snapshot, and a snapshot that a caller still holds is
@@ -286,17 +305,19 @@ history before this change counted for the same run, which kept a snapshot every
 
 | Scene | Covers (s) | Owned payload | Shared samples | Old accounted payload |
 |---|---|---|---|---|
-| Assignment_Gvc_Gdg_Ut | 0-9999 | 0.16 MiB | 0.75 MiB | 4.65 MiB |
-| Paimpol | 0-8999 | 0.40 MiB | 0.09 MiB | 12.08 MiB |
-| Milano_Brescia | 0-3999 | 0.37 MiB | 0.94 MiB | 13.06 MiB |
-| Amsterdam_Hilversum_Student | 0-7999 | 0.97 MiB | 0.09 MiB | 22.84 MiB |
-| Copenhagen | 0-7999 | 3.68 MiB | 6.68 MiB | 78.49 MiB |
-| Netherlands | 0-7999 | 1.16 MiB | 0.61 MiB | 30.72 MiB |
+| Assignment_Gvc_Gdg_Ut | 0-9999 | 0.15 MiB | 0.75 MiB | 4.65 MiB |
+| Paimpol | 0-8999 | 0.39 MiB | 0.42 MiB | 12.08 MiB |
+| Milano_Brescia | 0-3999 | 0.33 MiB | 0.94 MiB | 13.06 MiB |
+| Amsterdam_Hilversum_Student | 0-7999 | 1.10 MiB | 0.09 MiB | 22.84 MiB |
+| Copenhagen | 0-7999 | 2.24 MiB | 6.68 MiB | 78.49 MiB |
+| Netherlands | 0-7999 | 1.22 MiB | 0.60 MiB | 30.72 MiB |
+| Paimpol_closure | 0-21599 | 0.70 MiB | 0.63 MiB | not measured |
+| Waterloo_Surbiton | 0-3599 | 0.06 MiB | 0.14 MiB | not measured |
 
-Copenhagen is the largest: 196 trains, 3.68 MiB of owned payload for the whole run in 27
-intervals, against 78.5 MiB before. Paimpol with passengers (`-pax 1`) owns 0.40 MiB. A longer
+Copenhagen is the largest: 196 trains, 2.24 MiB of owned payload for the whole run in 27
+intervals, against 78.5 MiB before. Paimpol with passengers (`-pax 1`) owns 1.93 MiB. A longer
 horizon adds trains: with a horizon of 20000 s (`-h 20000`) Copenhagen has 476 trains and the
-replay covers the whole run, from 0 s to 19999 s, with 10.1 MiB of owned payload in 67 intervals
+replay covers the whole run, from 0 s to 19999 s, with 5.8 MiB of owned payload in 67 intervals
 and 19.6 MiB of shared samples. The history before this change had to drop the first part of
 that run: its budget held the last 1340 frames, from 13305 s to 19999 s.
 
@@ -328,8 +349,8 @@ step (the bytes that Save writes, the editors, the validation, the unsaved mark
 and the run results) and keep the zoom and the centre of the network view, that an
 edit in a replay closes the inspector of a train that is selected in it, that an edit
 after a run replaces the message that the run is complete and gives the focus that was in the
-Run Results dock to the network view, that a stop dialog that is accepted is one step and one
-that is cancelled is none, that Save keeps the history, and that a new edit after
+Run Results dock to the network view, that a stop cell that is accepted is one step and one
+that is left with Escape is none, that Save keeps the history, and that a new edit after
 Undo, a failed open, an open and a new scene change the history as
 [Window flow](../architecture/scene-editor-flow.md#window-flow) describes. It
 then names a folder for recovery copies of its own and checks autosave on a
@@ -436,10 +457,10 @@ tests that can run side by side, and `ctest --test-dir build -R test_visual_poli
 | `test_visual_polish_smoke_live` | `dpr1` | The live run of Copenhagen at a device pixel ratio of 1: screenshots, selection cues, the Follow checks, the labels of the timetable window and the absence of the Show Graph action |
 | | `color` | A copy of Copenhagen in which the first service has a colour |
 | | `dpr2` | The live run of Copenhagen at a device pixel ratio of 2 |
-| `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end: the replay row, the playback (speeds, glide over a step, seek during Play) and the Follow checks of the replay |
-| | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and Netherlands |
+| `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end, as it is and in a copy at level 3: the replay row, the playback (speeds, glide over a step, seek during Play), the Follow checks of the replay and the release of what the trains recorded in each step |
+| | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student, Waterloo_Surbiton and Netherlands |
 | | `discard` | The preview legend after a discarded run |
-| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other six scenes together |
+| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other seven scenes together |
 | `test_visual_polish_smoke_signals` | `signals` | The signal head checks |
 | `test_visual_polish_smoke_stations` | `stations` | The station overlays of the five scenes, and of Copenhagen at a device pixel ratio of 2 |
 | none | `scripts` | `scene_render_smoke.sh` and `legacy_import_smoke.sh`, which are tests of their own |
@@ -458,13 +479,17 @@ The script also runs the signal head checks. `QEGTRAIN_E2E_SIGNAL_HEADS` names
 what the run must show: `levels` (heads take stop, caution and proceed and
 return to proceed), `failure` (the same, and failed heads exactly while a section
 is blocked), `none` (every head unavailable) or `any`. Every rendered snapshot is
-checked against the heads. `QEGTRAIN_E2E_PAUSE_STEPS` (for example `100,500,900`)
-pauses the run at those steps and checks that the canvas shows the last delivered
-snapshot; a run with pause steps waits 2 ms after every step, so that it cannot
+checked against the heads, and a head is hidden exactly where its signalling level
+shows no signal and its signal has not failed. `QEGTRAIN_E2E_PAUSE_STEPS`
+(for example `100,500,900`) pauses the run at those steps and checks that the
+canvas shows the last delivered snapshot; a run with pause steps waits 2 ms after every step, so that it cannot
 end before a pause takes effect. After the run the final frame and every replay second, backwards and
-forwards, are checked. The marker is `E2E_SIGNAL_HEADS_OK mode=<name>`. The script
-makes three line scenes from `tests/fixtures/scenes/line` (levels, failure,
-none) and also runs Paimpol and Assignment.
+forwards, are checked. The marker is `E2E_SIGNAL_HEADS_OK mode=<name>`, and its line
+ends with the number of marker boards. A signal that showed only while it failed is
+then selected during its failure, and at the last second the entries of its menu still
+have to work (`E2E_SIGNAL_MENU_OK`). The script makes four line scenes from
+`tests/fixtures/scenes/line` (levels, failure, none, and mixed, which runs as
+`failure` with areas of levels 0, 2, 3 and 4) and also runs Paimpol and Assignment.
 
 The replay row is checked in the Assignment run of the script, in the same window code as
 the other replay checks. `E2E_REPLAY_ROW_WHOLE_OK`: the slider covers 0 to the last time, the
@@ -490,7 +515,7 @@ to its end at its own horizon, applies the checks of `E2E_REPLAY_ROW_WHOLE_OK` t
 history of that run and exits, printing `E2E_REPLAY_WHOLE_RUN_OK` with `seconds` (the seconds
 the replay covers), `last` (its last time), `bytes` (the payload that the history owns), `shared` (the samples
 that it shares with the completed run), `budget` and `intervals`. The `replay` and `replay-copenhagen` phases of
-`visual_polish_smoke.sh` do so for all seven committed scenes, so a history that drops the first part of one of them, or
+`visual_polish_smoke.sh` do so for all eight committed scenes, so a history that drops the first part of one of them, or
 ends before the last timestep of the run, fails the script. No committed scene is larger
 than the budget at its own horizon, which is why the dropped row is built from a smaller
 budget in the Assignment run.
@@ -589,17 +614,27 @@ bash tools/docs/capture_screenshots.sh
 The pictures in `docs/images` come from this script. It starts a build made with `EGTRAIN_BUILD_TESTS=ON`, where
 the capture phase in `EGTRAIN/QEGTRAIN/tests/e2e/Captures.cpp` opens each case, puts the window or dialog in the
 state of the picture and saves it. Windows are 1200 by 750 pixels and dialogs keep their own size. The pictures show
-the look of the platform, so take them on macOS with a screen at a device pixel ratio of 1, such as a macOS virtual
-machine with a display that is not HiDPI: on a Retina screen the capture phase stops with a message that names the
-ratio. The window needs a screen on which a 1200 by 750 window fits. The script writes the pictures and
-`docs/images/captures.json`, which gives the case, state, size and program version of each. A picture that cannot be
-scripted, such as the README picture with a run on screen, is added to `captures.json` by hand, with `"manual"`
-holding the steps to take it, and the script keeps such entries. `--check` takes the pictures into a temporary folder
-and lists the ones that are missing, have another size or differ in more than 2 percent of their pixels; a pixel
-within 32 of the reference in each colour channel, at its place or next to it, counts as unchanged. The release
-checklist runs it. `--taken` takes the pictures on the offscreen platform and lists only the missing ones, because a
-dialog takes its size from the font and style of the platform. CTest runs it on macOS as `test_capture_screenshots`.
-`check_docs.py` fails when a picture in `docs/images` and `captures.json` disagree.
+the look of the platform, so take them on macOS with a screen at a device pixel ratio of 1, on which a 1200 by 750
+window fits. On a Retina screen the capture phase stops with a message that names the ratio.
+
+The workflow `guide-pictures.yml` takes them on a macOS runner of GitHub, which has such a screen:
+
+```bash
+gh workflow run guide-pictures.yml --ref BRANCH
+gh run download RUN --name guide-pictures --dir pictures
+```
+
+Its log lists the pictures of the branch that differ from new ones, and its artifact is the folder `docs/images` with
+all of them taken again. Look at each picture that changed, and copy it to `docs/images` together with `captures.json`.
+
+The script writes the pictures and `docs/images/captures.json`, which gives the case, state, size and program
+version of each. A picture that cannot be scripted is added to `captures.json` by hand, with `"manual"` holding the
+steps to take it, and the script keeps such entries. `--check` takes the pictures into a temporary folder and lists
+the ones that are missing, have another size or differ in more than 2 percent of their pixels; a pixel within 32 of
+the reference in each colour channel, at its place or next to it, counts as unchanged. The release checklist runs it.
+`--taken` takes the pictures on the offscreen platform and lists only the missing ones, because a dialog takes its
+size from the font and style of the platform. CTest runs it on macOS as `test_capture_screenshots`. `check_docs.py`
+fails when a picture in `docs/images` and `captures.json` disagree.
 
 ## Smoke artifacts
 
@@ -619,7 +654,7 @@ script removes the folder when it passes. When it fails it keeps the folder and 
 | `editor_smoke.sh` | `qegtrain-editor-smoke-e2e.<random>` | `qegtrain-editor-smoke-e2e.log` and the files of the check |
 | `track_preview_smoke.sh` | `qegtrain-track-preview-e2e.<random>` | `qegtrain-track-preview-e2e.log` and the copy of the scene |
 | `legacy_import_smoke.sh` | `qegtrain-legacy-import-e2e.<random>` | `qegtrain-legacy-import-e2e.log`, the legacy case and the imported scenes |
-| `csv_export_smoke.sh` | `qegtrain-csv-export-e2e.<random>` | The logs, exports and run output of the three runs |
+| `csv_export_smoke.sh` | `qegtrain-csv-export-e2e.<random>` | The logs, exports and run output of the four runs |
 
 The Python smokes name their logs themselves: `qegtrain-gui-autostart-smoke.log` and
 `qegtrain-incident-<tag>.log` below the temporary directory, and `headless_case_<n>.log` as in

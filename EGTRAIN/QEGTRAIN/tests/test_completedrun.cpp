@@ -302,6 +302,8 @@ void compareCapture(const CapturedRun& run) {
 	QVERIFY2(data.settings.startOffsetSeconds == initial_variables.startingSimulationTime, (scene + ": start offset").c_str());
 	QVERIFY2(data.settings.passengerOnboardCrowdingThreshold == simulation.run().settings.passengerOnboardCrowdingThreshold,
 		(scene + ": onboard crowding threshold").c_str());
+	// The scenes of this test have sections of level 0 only.
+	QVERIFY2(!data.settings.movingBlock, (scene + ": no section of level 3 or 4").c_str());
 	QVERIFY2(data.settings.hasPassengers == !simulation.run().passengers.empty(), (scene + ": has passengers").c_str());
 	if (data.settings.hasPassengers) {
 		checkSame(scene + ": passenger summary", describe(summarisePassengerRun(simulation.run())), describe(data.passengerSummary));

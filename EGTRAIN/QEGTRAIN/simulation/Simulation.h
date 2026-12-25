@@ -84,9 +84,9 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order);
 /// Runs the stages that follow the steps of run, in this order: the energy totals and their two files, the sort of the recorded
 /// events of the infrastructure, the timetable points, the delays of the trains with the statistics of the stations and the input
 /// delays, the station delay file Stats_Stations.txt, the passenger delay file JourneyDelays.txt, the positive and negative delays
-/// with their station delay file Pos&Neg_Stats_Stations.txt, the computing times, the blocking times, the path diagram with
-/// settings.exportDetailedTrajectories, the timetable points file, the macroscopic model files (with the overview file under
-/// settings.exportDetailedTrajectories) and, with that setting too, the file of each train. The folders
+/// with their station delay file Pos&Neg_Stats_Stations.txt, the computing times, the separations of the trains that followed
+/// another at level 3 or 4 (printTrainSeparations), the blocking times, the path diagram with settings.exportDetailedTrajectories,
+/// the timetable points file, the macroscopic model files and, with that setting too, the file of each train. The folders
 /// TrainTrajectories and PassengerStatus of the output folder must exist; the folder TEMP is made here. A failure to make it or
 /// to write a file throws std::runtime_error.
 ///

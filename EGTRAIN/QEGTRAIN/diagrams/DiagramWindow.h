@@ -14,6 +14,7 @@
 #include <QBrush>
 #include <QColor>
 #include <QImage>
+#include <QList>
 #include <QPointer>
 #include <QPointF>
 #include <QRectF>
@@ -72,7 +73,8 @@ struct FigureColumn {
 /// Optional inspection metadata: inspectionPoints has one plain-text context entry per appended point (including empty
 /// entries). inspectionInterval is plain-text context shared by a line segment; its lines after an empty line are details
 /// that only Selected shows, such as the parts of a blocking time. inspectionFilled explicitly opts a closed QLineSeries
-/// into interior hits, and inspectionTitle is the first line of such a box, such as "IC1723-2 on 12-B0".
+/// into interior hits, and inspectionTitle is the first line of such a box, such as "IC1723-2 on 12-B0". A line with an
+/// inspectionTitle gives that and its context only, without the values of its sample.
 /// Inside a box a click selects a line only within 4 px of it, and otherwise the box.
 /// A line hit always reports its nearest actual plotted sample, not an
 /// interpolated value at the cursor.
@@ -119,10 +121,12 @@ public:
 	void setEmptyText(const QString& text);
 	/// The file name that the PNG export suggests, such as "delays.png", in the place of the name of the CSV.
 	void setFigureFileName(const QString& fileName);
-	/// Offers Train paths and Passenger load as the display modes of a train paths chart, in a Display section at the top
-	/// of the panel, with Train paths chosen. `loadAvailable` false disables Passenger load, as for a run without
-	/// passengers. Choosing a mode calls `onChanged` with true for Passenger load. Call it once; a window without it has
-	/// no Display section.
+	/// Adds `controls` below each other to a Display section at the top of the panel, which owns them then. Tab goes from the
+	/// chart through them to the trains. A window without controls has no Display section.
+	void addDisplayControls(const QList<QWidget*>& controls);
+	/// Offers Train paths and Passenger load as the display modes of a train paths chart, in the Display section
+	/// (addDisplayControls), with Train paths chosen. `loadAvailable` false disables Passenger load, as for a run without
+	/// passengers. Choosing a mode calls `onChanged` with true for Passenger load. Call it once.
 	void offerPassengerLoadMode(bool loadAvailable, const std::function<void(bool passengerLoad)>& onChanged);
 	/// Shows or clears a sequential passenger load colour scale in the Key and in exported figures. When set, the Trains
 	/// list hides its train-colour samples so they do not conflict with the load colours. Cleared by setChart.

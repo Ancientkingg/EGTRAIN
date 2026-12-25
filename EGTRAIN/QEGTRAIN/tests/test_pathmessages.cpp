@@ -23,6 +23,10 @@ void TestPathMessages::windowsSeparator() {
 		QStringLiteral("Could not write the image to:\nC:\\Users\\me\\Documents\\table.png"));
 	// Output folder on Windows.
 	QCOMPARE(path_message::outputFolder("D:/Runs/Case 1"), QStringLiteral("Output folder: D:\\Runs\\Case 1"));
+	QCOMPARE(path_message::outputFolderMissing("D:/Runs/Case 1"),
+		QStringLiteral("The folder does not exist yet. The next run makes it:\nD:\\Runs\\Case 1"));
+	QCOMPARE(path_message::outputFolderNotOpened("D:/Runs/Case 1"),
+		QStringLiteral("The system could not open the folder:\nD:\\Runs\\Case 1"));
 }
 
 // With the separator of this system the text is what QDir gives for the same path.

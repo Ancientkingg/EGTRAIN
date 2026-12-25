@@ -15,13 +15,17 @@
 #include "diagrams/RouteReferenceChoice.h"
 #include "diagrams/RunCsv.h"
 #include "diagrams/RunResults.h"
+#include "diagrams/SeparationChart.h"
 #include "diagrams/SeriesMeta.h"
 #include "diagrams/TrainColors.h"
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
+#include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "graphics/FollowCamera.h"
+#include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/VisualPolish.h"
 #include "graphics/items/SignalItem.h"
@@ -44,6 +48,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QColor>
 #include <QCoreApplication>
@@ -134,7 +139,8 @@ QList<QPointer<QWidget>> operationalCaseWindows;
 bool baselineBoxShown = false;
 
 // True when every head shows what the snapshot holds for it: the display code
-// and failed flag of its state, or unavailable when the snapshot has none.
+// and failed flag of its state, or unavailable when the snapshot has none, and
+// when the canvas hides exactly the ones that show nothing at their level.
 bool signalHeadsShow(const QList<SignalItem*>& heads, const GuiSimulationSnapshot& snapshot) {
 	std::map<std::pair<std::string, bool>, const GuiSignalState*> states;
 	for (const GuiSignalState& state : snapshot.signalStates)
@@ -143,7 +149,8 @@ bool signalHeadsShow(const QList<SignalItem*>& heads, const GuiSimulationSnapsho
 		const auto found = states.find({head->sectionAheadId, head->reversedDirection});
 		const bool known = found != states.end();
 		const int code = known ? guiSignalDisplayCode(*found->second) : kGuiSignalUnavailable;
-		if (head->aspectCode() != code || head->failed() != (known && found->second->failed))
+		if (head->aspectCode() != code || head->failed() != (known && found->second->failed)
+			|| head->isVisible() != (head->shownMark() != SignalMark::None))
 			return false;
 	}
 	return true;
@@ -746,6 +753,27 @@ bool MainWindowTestAccess::runFinished(MainWindow& w) {
 				if (perTrain)
 					perTrain->close();
 			}
+			// Train separation opens in a run with a train that followed another one at level 3 or 4. In any other run it opens no
+			// window, and the status bar says why.
+			const CompletedRunData& completed = *w.m_runController->m_completedRun;
+			const DiagramWindow* const newestBefore = newestWindow(w);
+			w.m_resultViews->showTrainSeparationDiagram();
+			DiagramWindow* const separation = newestWindow(w);
+			if (separationTrains(completed).empty()) {
+				ok &= separation == newestBefore
+					&& w.statusBar()->currentMessage()
+						== (completed.settings.movingBlock ? QStringLiteral("No train followed another train at ETCS Level 3 or virtual coupling in this run")
+														   : QStringLiteral("This case has no section at ETCS Level 3 or virtual coupling"));
+			} else {
+				auto* parts = separation ? separation->findChild<QCheckBox*>("separationParts") : nullptr;
+				ok &= separation != newestBefore && parts != nullptr && trainServicesShown(separation, services);
+				ok &= exportWindow(separation, dir, "train_separation", dump);
+				if (parts) {
+					parts->click();
+					ok &= areaLinesOwned(*separation);
+					separation->close();
+				}
+			}
 			ok &= dump("run_summary.csv", buildRunSummaryCsv(w.m_runController->m_completedRun->results));
 			const std::string capacityCsv = capacityCsvFrom(*w.m_runController->m_completedRun, firstCapacityScopeWithPairFrom(*w.m_runController->m_completedRun));
 			if (capacityCsv.empty()) {
@@ -776,9 +804,9 @@ bool MainWindowTestAccess::runFinished(MainWindow& w) {
 	return false;
 }
 
-// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend of a
-// discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the
-// completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
+// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend and the
+// editors after a discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run
+// (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
 void MainWindowTestAccess::runSettled(MainWindow& w) {
 	if (w.m_runController->resultsAvailable() && !w.m_completedReplay.empty() && qEnvironmentVariableIsSet("QEGTRAIN_E2E_SIGNAL_HEADS"))
 		QTimer::singleShot(0, &w, [&w] { runReplaySignals(w); });
@@ -792,9 +820,14 @@ void MainWindowTestAccess::runSettled(MainWindow& w) {
 			&& labels.contains(QStringLiteral("Track 200+ km/h"))
 			&& !labels.contains(QStringLiteral("Permissive signalling"))
 			&& !labels.contains(QStringLiteral("Occupied section"));
-		std::fprintf(preview ? stdout : stderr, preview ? "E2E_OPERATIONAL_DISCARD_OK\n" : "E2E_OPERATIONAL_DISCARD_FAIL: preview legend\n");
-		std::fflush(preview ? stdout : stderr);
-		QCoreApplication::exit(preview ? 0 : 2);
+		// The edit showed the timetable and the passengers during the run, when they could not be edited.
+		const bool editable = timetableStopsPanel(w)->addButton()->isEnabled()
+			&& passengerPanel(w)->findChild<QPushButton*>(QStringLiteral("passengerAddButton"))->isEnabled();
+		const bool ok = preview && editable;
+		std::fprintf(ok ? stdout : stderr, "E2E_OPERATIONAL_DISCARD_%s\n", ok ? "OK" : preview ? "FAIL: editors"
+																							   : "FAIL: preview legend");
+		std::fflush(ok ? stdout : stderr);
+		QCoreApplication::exit(ok ? 0 : 2);
 		return;
 	}
 
@@ -860,11 +893,14 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 	// The captured run holds the results, so the trains no longer keep their samples of every step.
 	const auto& trains = simulation.run().trains;
 	if (!w.m_runController->hasRunResults() || trains.empty()
-		|| std::any_of(trains.begin(), trains.end(), [](const Train& train) { return train.trajectorySize() > 0; })) {
+		|| std::any_of(trains.begin(), trains.end(), [](const Train& train) { return train.trajectorySize() > 0 || !train.separationSamples.empty(); })) {
 		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: the trains keep their samples after the run\n");
 		QCoreApplication::exit(2);
 		return;
 	}
+	// The trains recorded separations only when one of them followed another one at level 3 or 4.
+	if (!separationTrains(*w.m_runController->m_completedRun).empty())
+		std::fprintf(stdout, "E2E_SEPARATIONS_RELEASED_OK\n");
 	// Completion must not activate historical overlays before an explicit seek.
 	const bool replayAvailable = !w.m_completedReplay.empty() && w.m_replayBar->isVisible()
 		&& !w.m_replayActive && w.m_completedReplay.lastTime() >= w.m_completedReplay.firstTime();
@@ -1300,10 +1336,8 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 	// Simulate a later exit without changing immutable history, then seek back.
 	auto exitedFrame = std::make_shared<GuiSimulationSnapshot>(*activeFrame);
 	for (auto& state : exitedFrame->trains)
-		if (state.index == activeIndex) {
+		if (state.index == activeIndex)
 			state.outOfSimulation = true;
-			state.occupiedArcs.clear();
-		}
 	w.m_snapshot = exitedFrame;
 	w.renderSnapshot(true);
 	const bool hiddenAtExit = !w.resolveTrainItem(activeIndex)->isVisible();
@@ -1409,39 +1443,43 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 			signalSelection = signal;
 			break;
 		}
-	if (!signalSelection) {
+	// A run at level 3 or 4 shows no signals, so it has none to inspect.
+	const NetworkPresenter::SignalMarks marks = w.m_presenter->signalMarks();
+	if (!signalSelection && (marks.heads || marks.markerBoards)) {
 		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: no individual signal inspection fixture\n");
 		QCoreApplication::exit(2);
 		return;
 	}
-	w.m_inspector->displaySignallingInfo(signalSelection);
-	w.seekReplay(middle);
-	w.m_replayTimer->start();
-	const bool timerDelivered = QMetaObject::invokeMethod(w.m_replayTimer, "timeout");
-	w.m_replayTimer->stop();
-	const QString inspectedAspect = signalAspectLabel(signalSelection);
-	if (!timerDelivered || w.m_presenter->inspectedSignal() != signalSelection
-		|| !w.m_inspector->m_signallingInfoWidget->isVisible() || !signalSelection->graphicsEffect()
-		|| (initial_variables.PAX_GUI && (w.m_presenter->selectedTrain() || PresenterAccess::trainPaxInfoItem(*w.m_presenter)))
-		|| w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty()
-		|| w.m_inspector->m_signallingAspectText->text() != inspectedAspect
-		|| !coherent(w.m_completedReplay.at(w.m_replayRequestedTime))) {
-		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: signal inspection lost on seek/play (timer=%d selected=%d visible=%d effect=%d details=%d coherent=%d)\n",
-			timerDelivered, w.m_presenter->inspectedSignal() == signalSelection, w.m_inspector->m_signallingInfoWidget->isVisible(),
-			signalSelection->graphicsEffect() != nullptr, !w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty(),
-			coherent(w.m_completedReplay.at(w.m_replayRequestedTime)));
-		QCoreApplication::exit(2);
-		return;
-	}
-	w.m_inspector->m_signallingGroupDetails->selectAll();
-	const QString selectedDetails = w.m_inspector->m_signallingGroupDetails->textCursor().selectedText();
-	const int detailScroll = w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value();
-	w.updateSignalCues();
-	if (w.m_inspector->m_signallingGroupDetails->textCursor().selectedText() != selectedDetails
-		|| w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value() != detailScroll) {
-		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: unchanged signal refresh resets inspection selection\n");
-		QCoreApplication::exit(2);
-		return;
+	if (signalSelection) {
+		w.m_inspector->displaySignallingInfo(signalSelection);
+		w.seekReplay(middle);
+		w.m_replayTimer->start();
+		const bool timerDelivered = QMetaObject::invokeMethod(w.m_replayTimer, "timeout");
+		w.m_replayTimer->stop();
+		const QString inspectedAspect = signalAspectLabel(signalSelection);
+		if (!timerDelivered || w.m_presenter->inspectedSignal() != signalSelection
+			|| !w.m_inspector->m_signallingInfoWidget->isVisible() || !signalSelection->graphicsEffect()
+			|| (initial_variables.PAX_GUI && (w.m_presenter->selectedTrain() || PresenterAccess::trainPaxInfoItem(*w.m_presenter)))
+			|| w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty()
+			|| w.m_inspector->m_signallingAspectText->text() != inspectedAspect
+			|| !coherent(w.m_completedReplay.at(w.m_replayRequestedTime))) {
+			std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: signal inspection lost on seek/play (timer=%d selected=%d visible=%d effect=%d details=%d coherent=%d)\n",
+				timerDelivered, w.m_presenter->inspectedSignal() == signalSelection, w.m_inspector->m_signallingInfoWidget->isVisible(),
+				signalSelection->graphicsEffect() != nullptr, !w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty(),
+				coherent(w.m_completedReplay.at(w.m_replayRequestedTime)));
+			QCoreApplication::exit(2);
+			return;
+		}
+		w.m_inspector->m_signallingGroupDetails->selectAll();
+		const QString selectedDetails = w.m_inspector->m_signallingGroupDetails->textCursor().selectedText();
+		const int detailScroll = w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value();
+		w.updateSignalCues();
+		if (w.m_inspector->m_signallingGroupDetails->textCursor().selectedText() != selectedDetails
+			|| w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value() != detailScroll) {
+			std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: unchanged signal refresh resets inspection selection\n");
+			QCoreApplication::exit(2);
+			return;
+		}
 	}
 	const auto selectedFrame = w.m_snapshot;
 	QMetaObject::invokeMethod(&w, "waitForUpdates", Qt::QueuedConnection);
@@ -2076,6 +2114,44 @@ bool MainWindowTestAccess::checkReplayRow(MainWindow& w, int middle, QString& fa
 	return problem.isEmpty() ? true : fail(problem);
 }
 
+// A signal at a level without signals shows only while it fails. Selects one at a
+// second of its failure and goes on to the last second, when the failure has ended:
+// the signal has left the canvas but is still selected, so the entries of its menu
+// have to work, and none shows an aspect. Returns the entries that are wrong.
+QStringList MainWindowTestAccess::checkMenuAfterFailure(MainWindow& w, SignalItem* signal, int failedTime) {
+	w.seekReplay(failedTime);
+	w.scene->select(signal);
+	w.seekReplay(w.m_completedReplay.lastTime());
+	w.m_inspector->dock()->hide();
+	w.networkView->zoomBy(8.0);
+	w.scene->requestKeyboardContextMenu();
+	const QList<QAction*> menu = w.m_sceneContextMenu ? w.m_sceneContextMenu->actions() : QList<QAction*>();
+	QStringList wrong;
+	for (const QAction* entry : menu)
+		if (!entry->icon().isNull())
+			wrong << entry->text() + " (icon)";
+	const auto trigger = [&menu](const QString& name) {
+		for (QAction* entry : menu)
+			if (entry->text() == name)
+				entry->trigger();
+	};
+	trigger("Copy signal location");
+	if (QApplication::clipboard()->text() != signal->inspectionIdentity() + (signal->reversedDirection ? ", facing left" : ", facing right"))
+		wrong << "Copy signal location";
+	trigger("Copy section ID");
+	if (QApplication::clipboard()->text().toStdString() != signal->sectionAheadId)
+		wrong << "Copy section ID";
+	trigger("Center in view");
+	const QPoint place = w.networkView->mapFromScene(signal->sceneBoundingRect().center());
+	if (QLineF(place, w.networkView->viewport()->rect().center()).length() > 2.0)
+		wrong << "Center in view";
+	trigger("Show details");
+	if (!w.m_inspector->dock()->isVisible())
+		wrong << "Show details";
+	w.closeSceneContextMenu();
+	return wrong;
+}
+
 // Checks the signal heads against the frames of the replay once the run is
 // over: the final live frame, then every replay second backwards and forwards.
 // QEGTRAIN_E2E_SIGNAL_HEADS names what the run has to show: "levels" (heads take
@@ -2101,6 +2177,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 		return fail(QStringLiteral("heads do not show the final live frame"));
 	std::set<int> frames;
 	std::map<const SignalItem*, bool> restricted;
+	SignalItem* shownByFailure = nullptr;
+	int shownByFailureTime = 0;
 	long stops = 0, cautions = 0, proceeds = 0, unavailable = 0, failedHeads = 0;
 	int returned = 0, differFromFinal = 0, failedFrames = 0, blockedFrames = 0, seeks = 0;
 	for (const bool backwards : {true, false}) {
@@ -2129,8 +2207,12 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 			} else if (frames.insert(frame->timestep).second) {
 				failedFrames += anyFailed ? 1 : 0;
 				blockedFrames += anyBlocked ? 1 : 0;
-				for (const SignalItem* head : w.m_presenter->runSignals()) {
+				for (SignalItem* head : w.m_presenter->runSignals()) {
 					const SignalCueKind cue = classifySignalCue(head->aspectCode());
+					if (head->failed() && head->levelMark() == SignalMark::None) {
+						shownByFailure = head;
+						shownByFailureTime = time;
+					}
 					failedHeads += head->failed() ? 1 : 0;
 					stops += !head->failed() && cue == SignalCueKind::Stop;
 					cautions += !head->failed() && cue == SignalCueKind::Caution;
@@ -2140,6 +2222,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 			}
 		}
 	}
+	const auto boards = std::count_if(w.m_presenter->runSignals().cbegin(), w.m_presenter->runSignals().cend(),
+		[](const SignalItem* head) { return head->levelMark() == SignalMark::MarkerBoard; });
 	const bool moving = stops > 0 && cautions > 0 && proceeds > 0 && returned > 0 && differFromFinal > 0;
 	const bool nothing = stops + cautions + proceeds + failedHeads == 0 && unavailable > 0 && differFromFinal == 0;
 	const bool failing = failedFrames > 0 && failedFrames == blockedFrames && failedFrames < static_cast<int>(frames.size());
@@ -2151,7 +2235,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 	else if (expected == QLatin1String("none") && !nothing)
 		problem = QStringLiteral("a head shows more than unavailable in a scene without a signalling level");
 	const QString summary = QStringLiteral("mode=%1 seeks=%2 frames=%3 stop=%4 caution=%5 proceed=%6 unavailable=%7 failed=%8 returned=%9 "
-										   "differFromFinal=%10 failedFrames=%11 blockedFrames=%12 liveRenders=%13 liveFailedRenders=%14 pauses=%15")
+										   "differFromFinal=%10 failedFrames=%11 blockedFrames=%12 liveRenders=%13 liveFailedRenders=%14 pauses=%15 "
+										   "boards=%16")
 								.arg(expected)
 								.arg(seeks)
 								.arg(frames.size())
@@ -2166,9 +2251,16 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 								.arg(blockedFrames)
 								.arg(live.renders)
 								.arg(live.failedRenders)
-								.arg(live.pauseSteps.size());
+								.arg(live.pauseSteps.size())
+								.arg(boards);
 	if (!problem.isEmpty())
 		return fail(problem + QLatin1Char(' ') + summary);
+	if (shownByFailure && !shownByFailure->failed()) {
+		const QStringList wrong = checkMenuAfterFailure(w, shownByFailure, shownByFailureTime);
+		if (!wrong.isEmpty())
+			return fail(QStringLiteral("after its failure the menu of the selected signal is wrong in: %1").arg(wrong.join(QStringLiteral(", "))));
+		std::fprintf(stdout, "E2E_SIGNAL_MENU_OK\n");
+	}
 	std::fprintf(stdout, "E2E_SIGNAL_HEADS_OK %s\n", qPrintable(summary));
 	std::fflush(stdout);
 	QCoreApplication::exit(0);

@@ -197,6 +197,7 @@ InspectorPanel::InspectorPanel(QMainWindow* window, QGraphicsScene* scene, Netwo
 	signallingFormLayout->addRow(signallingGroupLabel);
 	signallingFormLayout->addRow(m_signallingGroupDetails);
 	m_signallingInfoWidget->setLayout(signallingFormLayout);
+	m_signallingForm = signallingFormLayout;
 
 	// train info widget
 	m_trainInfoWidget = new QWidget();
@@ -558,11 +559,14 @@ void InspectorPanel::displayPreviewInfo(QGraphicsItem* item) {
 		form = m_connectionInfoWidget;
 	} else if (kind == "signal") {
 		const std::string track = item->data(PreviewGraphics::TrackId).toString().toStdString();
-		const TrackPreviewSignal* head = m_presenter->previewSignal(track, id);
+		const bool reversed = item->data(PreviewGraphics::Reversed).toBool();
+		const TrackPreviewSignal* head = m_presenter->previewSignal(track, id, reversed);
 		if (!head)
 			return;
+		const SignalMark mark = signalMarkOfLevel(head->level);
 		m_signallingTrackIDText->setText(text(track));
 		m_signallingXText->setText(number(head->rawX * 1000));
+		m_signallingForm->setRowVisible(m_signallingAspectText, mark == SignalMark::Head);
 		afterRun(m_signallingAspectText);
 		setSectionText(m_signallingProtectedSectionText, id, head->sectionLabel);
 		afterRun(m_signallingNextTrackText);
@@ -578,11 +582,11 @@ void InspectorPanel::displayPreviewInfo(QGraphicsItem* item) {
 			if (signal.protectedSection == id)
 				ids << text(signal.id);
 		QString details = QStringLiteral("Track %1, section %2, %3")
-							  .arg(text(track), text(id), item->data(PreviewGraphics::Reversed).toBool() ? "reverse" : "forward");
+							  .arg(text(track), text(id), reversed ? "reverse" : "forward");
 		if (!ids.isEmpty())
 			details += QStringLiteral("\nSignals: %1").arg(ids.join(", "));
 		m_signallingGroupDetails->setPlainText(details);
-		title = "Signal " + text(head->label);
+		title = signalName(mark) + " " + text(head->label);
 		form = m_signallingInfoWidget;
 	} else {
 		return;
@@ -704,7 +708,7 @@ void InspectorPanel::displayArcInfo(TrackLineItem* line) {
 		return !sectionId.empty() && (sectionId == startSection || sectionId == endSection);
 	};
 	for (auto* candidate : m_presenter->runSignals()) {
-		if (!candidate || candidate->trackID != line->track)
+		if (!candidate || candidate->trackID != line->track || candidate->shownMark() == SignalMark::None)
 			continue;
 		const bool positionMatches = candidate->X >= arcStart - 1e-9 && candidate->X <= arcEnd + 1e-9;
 		const bool sectionMatches = sectionTouchesArc(candidate->sectionAheadId)
@@ -748,6 +752,8 @@ void InspectorPanel::displaySignallingInfo(SignalItem* signal) {
 	// update signalling info displayed on widget
 	setTrackText(m_signallingTrackIDText, *m_presenter, {signal->trackID});
 	m_signallingXText->setText(QString::fromStdString(toStringPrecision(1000 * signal->X, 2))); // km to m
+	// Only a signal head shows an aspect. The text below it tells of a failure at every level.
+	m_signallingForm->setRowVisible(m_signallingAspectText, signal->levelMark() == SignalMark::Head);
 	m_signallingAspectText->setText(signalAspectLabel(signal));
 	m_signallingGroupDetails->setPlainText(signal->toolTip());
 	const bool hasAhead = !signal->sectionAheadId.empty();
@@ -767,7 +773,7 @@ void InspectorPanel::displaySignallingInfo(SignalItem* signal) {
 			? QString::fromStdString(toStringPrecision(1000 * signal->sectionAheadLength, 2)) // km to m
 			: QStringLiteral("None"));
 
-	showForm(m_signallingInfoWidget, QStringLiteral("Signal"), signal);
+	showForm(m_signallingInfoWidget, signalName(signal->levelMark()), signal);
 	m_host.signalInspected();
 }
 

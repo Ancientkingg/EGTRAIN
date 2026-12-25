@@ -16,9 +16,9 @@ The table of tracks places each track on the map with **Layout region**, **Level
 
 The table of stations has the columns **Minimum dwell (s)**, **Dwell reason** and **Dwell exceptions** after **Position km**. **Minimum dwell (s)** is the least time that a train stands at every call at the station, for example for a crew change: a whole number of seconds from 0 to 86400, or empty for no minimum. **Dwell reason** says why, such as `crew change`, and may not hold a tab or a line break; the tooltips of the timetable show it with the minimum. **Dwell exceptions** lists, separated by commas, the services whose calls at the station keep their own dwell. A call lasts the longest of the dwell of its stop, the minimum of the station and the time that its passengers need ([the dwell model](dwell-model.md)). A train that passes the station is not affected, and the planned times stay as they are: when a planned stop is shorter than the minimum, validation warns that the train leaves late there. Renaming a service rewrites the exceptions, and a service that a station lists cannot be deleted. **Has area**, **Area start km** and **Area end km** set the stretch of track, in km of chainage, whose blocks give the headways of the station in the `Processes.csv` of a run ([run output](run-output.md)). Without an area a station uses its stop blocks extended out to its outer switches along each train's route. The area changes only that file, not the run.
 
-While the dock **Infrastructure**, or the tab **Signalling System** or **Routes** of the dock **Signalling**, is in view, the canvas marks the selected row of its table in violet, under the tracks, and a line under the table says what it marks, such as "route2: 124 sections on B3, B0, B4, B5 and B2" or "Gourland.platform.1: node B0.node.41 at 2.520 km". A track is marked along its whole length, an arc or a connection along the line between its ends, and a block along its section. A node, a station mark, the platform nodes of a station, the nodes of a platform and the heads of a signal get a ring, and the bar of a platform an outline. A signalling area is marked over its kilometres, and a single-track restriction, a station boundary and a block dependency over the sections they name. A route is marked over all its sections and connections, with a disc at its start and an arrowhead at its end when its direction is known, and the section chosen under **Route sections** is drawn over it in light amber. Choosing another row moves only the mark: the canvas keeps its zoom and position, and centres on the new mark only when none of it is in view. An edit draws the canvas again. Closing the dock, or bringing another editor to the front of its tabs, hides the mark. It comes back for the same row when the dock is shown again, and the canvas keeps its zoom and position. When both docks are in view, the table that came into view last marks its row.
+While the dock **Infrastructure**, or the tab **Signalling System** or **Routes** of the dock **Signalling**, is in view, the canvas marks the selected row of its table in violet, under the tracks, and a line under the table says what it marks, such as "route2: 124 sections on B3, B0, B4, B5 and B2" or "Gourland.platform.1: node B0.node.41 at 2.520 km". A track is marked along its whole length, an arc or a connection along the line between its ends, and a block along its section. A node, a station mark, the platform nodes of a station, the nodes of a platform and the heads or marker boards of a signal get a ring, and the bar of a platform an outline. A signal of a section at level 3 or 4, where the canvas draws none, is marked along its section. A signalling area is marked over its kilometres, and a single-track restriction, a station boundary and a block dependency over the sections they name. A route is marked over all its sections and connections, with a disc at its start and an arrowhead at its end when its direction is known, and the section chosen under **Route sections** is drawn over it in light amber. Choosing another row moves only the mark: the canvas keeps its zoom and position, and centres on the new mark only when none of it is in view. An edit draws the canvas again. Closing the dock, or bringing another editor to the front of its tabs, hides the mark. It comes back for the same row when the dock is shown again, and the canvas keeps its zoom and position. When both docks are in view, the table that came into view last marks its row.
 
-To find the row of something on the canvas, click it. A click on a node, a station, a track line, a connection or a signal head selects its row, and the list above the table switches to its kind. A track line selects its arc, or its track where no arc joins the two nodes. A station node selects its platform under Platforms. A signal head selects the block of its section under Blocks, and the track filter shows the track of that block. A filter that hides the row is cleared. The canvas keeps its zoom and position, and **Details** still shows the item. **Edit in Infrastructure** in the menu of the item does the same and brings the dock to the front. While a run or its results are on the canvas, a click only shows the item in **Details**.
+To find the row of something on the canvas, click it. A click on a node, a station, a track line, a connection, a signal head or a marker board selects its row, and the list above the table switches to its kind. A track line selects its arc, or its track where no arc joins the two nodes. A station node selects its platform under Platforms. A signal head or a marker board selects the block of its section under Blocks, and the track filter shows the track of that block. A filter that hides the row is cleared. The canvas keeps its zoom and position, and **Details** still shows the item. **Edit in Infrastructure** in the menu of the item does the same and brings the dock to the front. While a run or its results are on the canvas, a click only shows the item in **Details**.
 
 ### Tasks of tracks, nodes and platforms
 
@@ -33,15 +33,19 @@ These buttons are under the table of their kind. Each works on the selected row 
 
 The dock **Signalling** (**Editors > Signalling**) holds the signalling of the network: the signalling system, the signalling areas, the settings of levels 3 and 4 and the routes. It has two tabs, **Signalling System** and **Routes**. [Signalling levels](signalling-levels.md) says what each level does.
 
-The tab **Signalling System** starts with **Signalling system of the network**, a list of the six levels from `0 ATB fixed block` to `5 BACC track circuits`; the tooltip of each entry says what the level does. The list shows a level when every signalling area has that level and every section lies in an area. Otherwise it shows **Mixed**, with the line "The sections have different systems, or some have none. The signalling areas below set the system of each stretch.", and **Mixed** itself cannot be chosen. In a case without blocks the list is empty and off. Choosing a level gives the whole network that level, as one step of **Edit > Undo**:
+The tab **Signalling System** starts with **Signalling system of the network**, a list of the six levels from `0 ATB fixed block` to `5 BACC track circuits`; the tooltip of each entry says what the level does. The list shows a level when every signalling area has that level and every section lies in an area. Otherwise it shows **Mixed**, with the line "The sections have different systems, or some have none. The signalling areas below set the system of each stretch.", and **Mixed** itself cannot be chosen. In a case without blocks the list is empty and off. Choosing a level gives the whole network that level, as one step of **Edit > Undo**, and the network view shows the [signals](signalling-levels.md#signals-on-the-network-view) of that level at once:
 
 - A case with one area for all tracks that covers every section keeps that area and gives it the new level.
 - A case without areas gets one area `network` for all tracks, from the lowest to the highest kilometre of the sections.
 - A case with other areas asks first whether to replace them by one area for the whole network. **Replace** does so; Cancel keeps the areas, and the list shows what it showed before.
 
+A line under the list names the selected scenario when that sets a level or a safety margin of its own, and while it sets a level, the view keeps the signals of that level ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)).
+
 Below the list is the table of signalling areas, with the columns **ID**, **Start km**, **End km**, **Signalling system** and **Track**. It works as the tables of the dock **Infrastructure** do. **Add** adds an area `signalling-area` over the blocks of the whole network, for all tracks and without a system: choose one in **Signalling system**, since an area without a system is an error. **Track** offers **(all tracks)** and each track with the kilometres of its blocks. [How an area gives sections their level](signalling-levels.md#how-an-area-gives-sections-their-level) gives the rules for areas that overlap or cut a section.
 
-The group **Virtual coupling** at the bottom of the tab holds the settings of levels 3 and 4, under the line "These settings apply at levels 3 and 4.": **Coupling distance (m)**, **Speed tolerance (m/s)**, **Authority margin, levels 3 and 4 (m)**, **Safety margin** (**Fixed**, **Time gap** or **Relative braking**) with **Time gap (s)** and **Delay (s)**, and **Services that couple**. [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) and [level 4](signalling-levels.md#level-4-4-virtual-coupling) explain each of them.
+The group **Virtual coupling** at the bottom of the tab holds the settings of levels 3 and 4, under the line "These settings apply at levels 3 and 4.": **Coupling distance (m)**, **Speed tolerance (m/s)**, **Authority margin, levels 3 and 4 (m)**, **Safety margin** (**Fixed**, **Time gap**, **Relative braking** or **Dynamic (risk factors)**) with the settings of these kinds, and **Services that couple**. **Time gap (s)** belongs to **Time gap**, **Delay (s)** to **Relative braking**, and **Communication delay (s)**, **Control delay (s)**, **Odometer error (m)**, **Odometer error (share of distance)** and **GNSS error (m)** to **Dynamic (risk factors)**. The fields of a kind are on while the case or one of its scenarios uses that kind. [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) and [level 4](signalling-levels.md#level-4-4-virtual-coupling) explain each of them.
+
+**Dynamic (risk factors)** also uses two values of the train, at the bottom of the tab **Physical** of the dock **Rolling Stock Units**: **Emergency deceleration (m/s²)** and **Control delay (s)**. Their lowest value reads **Default**, which means the unit sets none: its emergency deceleration is then 1.2 m/s², or its maximum deceleration when that is higher, and its control delay is that of the case. A train of several units takes the lowest emergency deceleration and the longest control delay of them. An emergency deceleration below the maximum deceleration is an error in Case Validation.
 
 ![The dock Signalling of Paimpol on its tab Signalling System. Signalling system of the network reads 0 ATB fixed block. The table of signalling areas, headed 1 signalling area, has one row: network-fixed-block from Start km 0 to End km 38, with Signalling system 0 ATB fixed block and Track (all tracks), and Add and a dimmed Delete below it. Under the line These settings apply at levels 3 and 4., the group Virtual coupling starts with Coupling distance (m) 30, Speed tolerance (m/s) 0.278, Authority margin, levels 3 and 4 (m) 50, Safety margin Fixed and a dimmed Time gap (s) 1.](../images/editing-a-case-signalling.png)
 
@@ -85,13 +89,12 @@ results and replay like any other service edit. It survives duplication and
 case folder and case file saves, but not legacy export.
 
 The route chooser shows endpoints and direction. Its tooltip lists stations
-passed by the route, not stopping calls. Add Stop chooses a remaining station
-visit and its unique reachable platform; if several platforms are reachable,
-choose one explicitly. Moving stops or changing routes can leave invalid
-assignments: the editor keeps them for repair and explains the problem. These
-drafts can be saved, but incompatible stop instructions cannot run. Historical
-blank-platform rows outside the route remain schedule context, not simulated
-stops.
+passed by the route, not stopping calls, which are on the tab **Timetable**
+([timetable stops](#timetable-stops)). Moving stops or changing routes can leave
+invalid assignments: the editor keeps them for repair and explains the problem.
+These drafts can be saved, but incompatible stop instructions cannot run.
+Historical blank-platform rows outside the route remain schedule context, not
+simulated stops.
 
 ## Timetable variants
 
@@ -232,24 +235,49 @@ the connections out, with a warning.
 
 ## Timetable stops
 
-Click a timetable row to edit its station, platform, dwell, arrival and departure.
-When the minimum dwell of the station is longer than the dwell of a stop, the
-cell **Minimum dwell (s)** shows both, such as `30 → 300`, and its tooltip names
-the minimum of the station and its reason.
-OK applies the fields together; Cancel leaves the row unchanged. Add Stop
-uses the same dialog with an Insert position chooser: "At the start of the
-timetable" or "After stop k" for each stop, so a station that occurs twice has two
-entries. The station and platform choices are the route visits between the
-neighbouring stops of that position. Add Stop opens after the last stop, or at the
-last position that has choices when the destination is already in the timetable.
-Insert After Selected needs a selected row and opens the dialog after it. When no
-position has a station visit, Add Stop shows a message and opens no dialog. A
-position whose neighbouring stops leave no station visit, or follow a stop that
-does not resolve, shows the reason and blocks OK. OK inserts only when the
-new stop resolves and no other stop changes its route visit; otherwise the dialog
-stays open with the reason and the timetable is unchanged. Existing stops keep
-their times, and the new stop gets the times entered in the dialog. Removing every
-row gives a service with no scheduled calls.
+The table on the tab **Timetable** has a row for each stop of the selected
+service, and the stops are edited in its cells: **Station**, **Stop platform**,
+**Minimum dwell (s)**, **Planned arrival** and **Planned departure**. A click opens a
+cell with its value selected, so what you type replaces it. Return keeps the new
+value and closes the cell, and Return or F2 opens it again. Tab keeps the value
+and opens the next cell. The Down key keeps it and opens the same cell of the
+next stop, so you can type a column of times from top to bottom. Esc brings the
+old value back. A click elsewhere keeps the new value.
+
+Each new value is one step of **Edit > Undo**. A value that cannot be used, such
+as `abc` for a dwell, does not enter the case: the cell stays open, and the line
+under the table says what is expected. A click elsewhere then brings the old
+value back, and the line keeps the reason until the next edit.
+
+A **Station** or **Stop platform** cell has a list too. Type a part of the name and
+choose one of the matches, or open the whole list with the arrow in the cell. The
+stations are the ones that the route visits after the stop before it, and the
+platforms the ones that the route uses at the station. At another station the stop
+keeps its platform when the route uses it there, and otherwise gets the only
+platform. When the route uses several, the list of platforms opens, and the stop
+moves to the new station once you choose one of them.
+
+The train halts at the platform of the stop. A platform that holds two trains can
+therefore be entered as two platforms on one track, such as 5a and 5b, each at its
+own node. Two trains then stand at the station one behind the other.
+
+**Add Stop** opens a row for a new stop after the last one. When the last station
+of the route is in the table already, the row opens at the last place where the
+route visits another station. **Insert After Selected** opens a row after the
+selected stop. Choose the station in the list, and a platform when the route uses
+several there. The stop is then in the timetable, and its dwell opens; Tab goes on
+to its times. Esc before that takes the row away. When the route visits no other
+station at that place, no row opens and the line under the table says so. To put a
+stop before the first one, add a stop at any station, bring it to the top with
+**Move Up** and then change its station; the other stops keep their values. A
+service without stops has no scheduled calls.
+
+A stop that does not fit its route has an orange or a red row, and the line under
+the table says what is wrong when the stop is selected. When the minimum dwell of
+the station is longer than the dwell of a stop, the cell **Minimum dwell (s)**
+shows both, such as `30 → 300`, and its tooltip names the minimum of the station
+and its reason. The open cell holds the dwell of the stop only.
+
 Blank planned times are absent, while `0` is simulation zero. Use Elapsed for
 seconds from zero or Clock for case-base time: with base `08:00:00`, `90` seconds
 is `08:01:30`. Enter `+1d 00:00:00` for next midnight. Merely switching mode or
@@ -289,10 +317,16 @@ after the train ahead of it, for at most **Maximum hold (s)** after the model dw
 **Minimum dwell (s)**, **Maximum hold (s)** and **Late threshold (s)** take 0 to
 3600 s and show 20, 60 and 60 s for a case that does not set them, and **Target
 headway fraction** takes 0 to 1 and shows 0.8.
+The lists **Services** and **Stations** limit dwell control to the trains of the
+checked services and to the checked stations. A list with nothing checked stands
+for all of them, and the line under the lists says what the two lists come to. A
+checked service or station cannot be deleted until its check box is cleared. A
+case that limits dwell control in this way is saved as schema version 5, which
+releases up to 1.4.0 refuse to open.
 Passengers who cannot board in a shortened dwell are left behind and plan again.
 With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
-added (s)** and a line with the totals, and `StationStops.txt` has the columns
-`DwellWon` and `DwellAdded`. The rules are in the
+added (s)** and, below the table, the group **Dwell control** with the totals, and
+`StationStops.txt` has the columns `DwellWon` and `DwellAdded`. The rules are in the
 [scene schema](scene-schema.md#simulation-settings), and [the dwell
 model](dwell-model.md#dwell-control-and-the-platform-capacity-limit) says how
 dwell control works with the dwell of the passengers.
@@ -353,13 +387,28 @@ is no walk on the same platform, or when one of the platform numbers is unknown.
 train in time, and the run counts the walk as walking time.
 
 **Max waiting time for a late service (s)** is the delay up to which passengers
-plan on the planned times of a train (rules 4 and 5 below). It takes 0 to 3600 and shows 300 for a case that does not
+plan on the planned times of a train (rules 4 and 5 below). It takes 0 to 3600 and shows 900 (15 minutes) for a case that does not
 set it (`passenger_late_threshold_seconds`).
 
 **Max waiting time with no journey option (s)** is how long a passenger with no
 train to its destination waits before it leaves the network. It takes 0 to 86400 and shows 3600
 for a case that does not set it; 0 lets the passenger leave at once
 (`passenger_no_route_wait_seconds`).
+
+**Average passenger mass (kg)** is the mass that each passenger on board adds to its
+train, so that a full train accelerates slower, uses more energy and brakes over a
+longer distance than an empty one. It takes 0 to 200 and shows 75 for a case that
+does not set it. The 75 kg is an assumption for an adult with hand luggage, not a
+value from a source: enter the average that fits the passengers of the case, or 0 to
+leave them out of the mass. Enter 0 also when the masses of the rolling stock units
+already include passengers, as those from the attribute `bruttoWeight` of a railML
+file do (`passenger_mass_kg`).
+
+**Do the brakes adapt to the load?** shows **No** for a case that does not set it: the
+brake force of a train stays that of the empty train, so its deceleration drops as
+passengers board. **Yes** keeps the deceleration of its units whatever the load
+(`passenger_brakes_adapt_to_load`, `true` for **Yes**). The formulas are under
+[Mass of the passengers](scene-schema.md#mass-of-the-passengers).
 
 **Arrival times at origin platform** chooses whether the passengers of a demand
 slice arrive at their origin platform evenly spread over the period of their slice
@@ -506,15 +555,17 @@ timetables, and supported passenger CSVs from canonical data. It reports an
 error when a canonical passenger window cannot be represented by the legacy
 half-hour bucket format instead of silently changing it. The signalling areas of
 the case are exported to `TrackLines/AreasCaseStudy.txt`, with their exact
-values in `TrackLines/EGTRAINSignallingAreas.json`; an edit of those files does
-not flow back. The station and track layout goes to `GUI/StationsCoord.txt` and
+values in `TrackLines/EGTRAINSignallingAreas.json`, both with the level of the
+default scenario when it sets one; an edit of those files does not flow back. The
+station and track layout goes to `GUI/StationsCoord.txt` and
 `GUI/caseStudyTrackData.txt`, from `views.json` when the case has one and
 otherwise from the station positions. `GUI/unusedTracks.txt` lists the tracks
 that `views.json` hides, and is written only when it hides one. Route
 corridors, single-track restrictions and station boundaries go to
 `GUI/caseStudyRouteCorridors.txt`, `GUI/singleTrackLimits.txt` and
 `GUI/stationBoundarySections.txt` when the case has them. The base time and
-the simulation settings go to `EGTRAINInitialParameters.json`. A case without
+the simulation settings, with the kind of safety margin of the default scenario
+when it sets one, go to `EGTRAINInitialParameters.json`. A case without
 original legacy files prints the information `scene.export.info` that the legacy
 files were generated from the case. The export warns (`scene.export.compatibility`)
 about a station name with a tab or line break, about an empty corridor name or
@@ -522,7 +573,9 @@ one with a comma, tab or line break, and about the tracks that `views.json` draw
 as double switches, because the text files cannot hold them. It also warns
 about a service without an entry time: the legacy files cannot start its train
 at its first stop, so they give it the planned departure of that stop as its
-entry time at the start of its route. It warns when a simulation setting that the original program
+entry time at the start of its route. A service whose route reaches more than one
+platform of a station where it stops gets a warning as well, because the legacy
+timetable names only the station. It warns when a simulation setting that the original program
 does not know has a value other than its default, or when the case sets one of
 the four dwell model keys at all: the original program ignores
 it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import

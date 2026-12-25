@@ -25,6 +25,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -834,11 +835,15 @@ private slots:
 	void limitsPassengerLateThreshold();
 	void limitsConnectionHoldSettings();
 	void limitsPassengerNoRouteWait();
+	void limitsPassengerMass();
 	void warnsAboutDemandWithoutService();
 	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
-	/// The kind of safety margin is one of its three keys, and its time gap and delay are from 0 to 60 s.
+	/// The kind of safety margin is one of its four keys, and each number of a kind stays within its range.
 	void validatesSafetyMargin();
+	/// The emergency deceleration of a unit is not below its service deceleration, and its control delay is from 0 to 60 s.
+	void validatesEmergencyDecelerationAndControlDelay();
+	void validatesScenarioSignalling();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -848,6 +853,7 @@ private slots:
 	/// Checks the diagnostic for each setting.
 	void limitsDwellControlSettings();
 	void rejectsUnknownVirtualCouplingService();
+	void rejectsUnknownDwellControlIds();
 	void limitsPassengerCapacity();
 	void legDestinationIsStopOfService();
 	void rejectsReversePassengerLeg();
@@ -1902,6 +1908,21 @@ void TestSceneValidator::limitsPassengerNoRouteWait() {
 	}
 }
 
+void TestSceneValidator::limitsPassengerMass() {
+	const char* const code = "scene.passenger.mass.invalid";
+	const char* const path = "simulation_settings.passenger_mass_kg";
+	for (const double allowed : {0.0, 75.0, 200.0}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerMassKg = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "0 to 200 kg are allowed");
+	}
+	for (const double refused : {-0.1, 200.1, std::numeric_limits<double>::quiet_NaN()}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerMassKg = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other masses are rejected");
+	}
+}
+
 // Demand pairs that no service connects within the transfer limit give one warning that names the first ten, whatever the times.
 void TestSceneValidator::warnsAboutDemandWithoutService() {
 	const auto unconnected = [](const SceneModel& scene) -> std::vector<SceneDiagnostic> {
@@ -2102,10 +2123,24 @@ void TestSceneValidator::rejectsUnknownVirtualCouplingService() {
 	QVERIFY2(hasErrors(validateScene(scene)), "an unknown service blocks the run");
 }
 
+// Each listed service and station must be one of the case, because a misspelt one would stop dwell control there without a word.
+void TestSceneValidator::rejectsUnknownDwellControlIds() {
+	SceneModel scene = completeScene();
+	scene.settings.dwellControlServices = {"service-1"};
+	scene.settings.dwellControlStations = {"station-1"};
+	QVERIFY2(!hasErrors(validateScene(scene)), "a service and a station of the case are allowed");
+	scene.settings.dwellControlServices = {"service-1", "service-x"};
+	scene.settings.dwellControlStations = {"station-x"};
+	const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+	QVERIFY(hasCodeAndPath(diagnostics, "scene.dwell_control.service.unknown", "simulation_settings.dwell_control_services[1]"));
+	QVERIFY(hasCodeAndPath(diagnostics, "scene.dwell_control.station.unknown", "simulation_settings.dwell_control_stations[0]"));
+	QVERIFY2(hasErrors(diagnostics), "an unknown service or station blocks the run");
+}
+
 void TestSceneValidator::validatesSafetyMargin() {
 	const char* const kindCode = "scene.safety_margin.kind.invalid";
 	const char* const kindPath = "simulation_settings.safety_margin_kind";
-	for (const char* const allowed : {"fixed", "time_gap", "relative_braking"}) {
+	for (const char* const allowed : {"fixed", "time_gap", "relative_braking", "dynamic"}) {
 		SceneModel scene = completeScene();
 		scene.settings.safetyMarginKind = allowed;
 		QVERIFY2(!hasErrors(validateScene(scene)), allowed);
@@ -2119,24 +2154,65 @@ void TestSceneValidator::validatesSafetyMargin() {
 		double SceneSimulationSettings::* field;
 		const char* code;
 		const char* path;
+		double maximum;
 	} numbers[] = {
 		{&SceneSimulationSettings::safetyMarginTimeGapSeconds, "scene.safety_margin.time_gap.invalid",
-			"simulation_settings.safety_margin_time_gap_seconds"},
+			"simulation_settings.safety_margin_time_gap_seconds", 60.0},
 		{&SceneSimulationSettings::safetyMarginDelaySeconds, "scene.safety_margin.delay.invalid",
-			"simulation_settings.safety_margin_delay_seconds"},
+			"simulation_settings.safety_margin_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginCommunicationDelaySeconds, "scene.safety_margin.communication_delay.invalid",
+			"simulation_settings.safety_margin_communication_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginControlDelaySeconds, "scene.safety_margin.control_delay.invalid",
+			"simulation_settings.safety_margin_control_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginOdometerErrorM, "scene.safety_margin.odometer_error.invalid",
+			"simulation_settings.safety_margin_odometer_error_m", 100.0},
+		{&SceneSimulationSettings::safetyMarginOdometerErrorShare, "scene.safety_margin.odometer_error_share.invalid",
+			"simulation_settings.safety_margin_odometer_error_share", 1.0},
+		{&SceneSimulationSettings::safetyMarginGnssErrorM, "scene.safety_margin.gnss_error.invalid",
+			"simulation_settings.safety_margin_gnss_error_m", 100.0},
 	};
 	for (const auto& number : numbers) {
-		for (const double allowed : {0.0, 2.5, 60.0}) {
+		for (const double allowed : {0.0, 0.25, number.maximum}) {
 			SceneModel scene = completeScene();
 			scene.settings.*number.field = allowed;
 			QVERIFY2(!hasErrors(validateScene(scene)), number.path);
 		}
-		for (const double refused : {-0.1, 60.5, std::numeric_limits<double>::quiet_NaN()}) {
+		for (const double refused : {-0.1, number.maximum + 0.5, std::numeric_limits<double>::quiet_NaN()}) {
 			SceneModel scene = completeScene();
 			scene.settings.*number.field = refused;
 			QVERIFY2(hasCodeAndPath(validateScene(scene), number.code, number.path), number.path);
 		}
 	}
+}
+
+// A scenario may give a level from 0 to 5 and a kind of safety margin. The level replaces that of the signalling areas, so it
+// changes nothing in a case without areas.
+void TestSceneValidator::validatesScenarioSignalling() {
+	const char* const levelPath = "scenarios[0].signalling_level";
+	const char* const kindPath = "scenarios[0].safety_margin_kind";
+	SceneModel scene = completeScene();
+	QVERIFY2(!scene.signallingAreas.empty(), "the scene has a signalling area");
+	for (const int allowed : {0, 3, 5}) {
+		scene.scenarios[0].signallingLevel = allowed;
+		scene.scenarios[0].safetyMarginKind = "relative_braking";
+		const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+		QVERIFY(!hasErrors(diagnostics));
+		QVERIFY(!hasCode(diagnostics, "scene.scenario.signalling_level.unused"));
+	}
+	for (const int refused : {-1, 6}) {
+		scene.scenarios[0].signallingLevel = refused;
+		QVERIFY(hasCodeAndPath(validateScene(scene), "scene.scenario.signalling_level", levelPath));
+	}
+	scene.scenarios[0].signallingLevel = 3;
+	scene.scenarios[0].safetyMarginKind = "Relative braking";
+	QVERIFY(hasCodeAndPath(validateScene(scene), "scene.safety_margin.kind.invalid", kindPath));
+
+	scene.scenarios[0].safetyMarginKind.clear();
+	scene.signallingAreas.clear();
+	const std::vector<SceneDiagnostic> withoutAreas = validateScene(scene);
+	const SceneDiagnostic* const unused = findCode(withoutAreas, "scene.scenario.signalling_level.unused");
+	QVERIFY(unused != nullptr && unused->severity == SceneSeverity::Warning);
+	QCOMPARE(unused->path, std::string(levelPath));
 }
 
 void TestSceneValidator::validatesPassengerDemandArrivals() {
@@ -2208,6 +2284,38 @@ void TestSceneValidator::checksPassengerDwellSettings() {
 	negativeCar.settings.passengerCarBoardingThreshold = -1;
 	QVERIFY2(hasCodeAndPath(validateScene(negativeCar), thresholdCode, "simulation_settings.passenger_car_boarding_threshold"),
 		"a negative car threshold is rejected");
+}
+
+// The optional values of a unit for the dynamic safety margin: an emergency braking is not weaker than the service braking of the
+// fixture, 0.9 m/s2, and a value beyond what trains reach gives a warning.
+void TestSceneValidator::validatesEmergencyDecelerationAndControlDelay() {
+	const auto severityOf = [](const std::optional<double>& emergency, const std::optional<double>& controlDelay, const char* code, const char* path) {
+		SceneModel scene = completeScene();
+		scene.trainUnits[0].physical.max_deceleration_ms2 = 0.9;
+		scene.trainUnits[0].physical.emergency_deceleration_ms2 = emergency;
+		scene.trainUnits[0].physical.control_delay_seconds = controlDelay;
+		for (const SceneDiagnostic& diagnostic : validateScene(scene))
+			if (diagnostic.code == code && diagnostic.path == path)
+				return diagnostic.severity == SceneSeverity::Error ? 2 : 1;
+		return 0;
+	};
+	const char* const decelerationPath = "train_units[0].physical.emergency_deceleration_ms2";
+	const char* const delayPath = "train_units[0].physical.control_delay_seconds";
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	const auto deceleration = [&](const std::optional<double>& value, const char* code) { return severityOf(value, std::nullopt, code, decelerationPath); };
+	for (const std::optional<double>& allowed : {std::optional<double>(), std::optional<double>(0.9), std::optional<double>(1.2)}) {
+		QCOMPARE(deceleration(allowed, "scene.train.emergency_deceleration"), 0);
+		QCOMPARE(deceleration(allowed, "scene.train.value.implausible"), 0);
+	}
+	for (const double refused : {0.89, 0.0, -1.0, nan})
+		QCOMPARE(deceleration(refused, "scene.train.emergency_deceleration"), 2);
+	QCOMPARE(deceleration(4.0, "scene.train.value.implausible"), 1);
+
+	const auto delay = [&](const std::optional<double>& value) { return severityOf(std::nullopt, value, "scene.train.control_delay", delayPath); };
+	for (const std::optional<double>& allowed : {std::optional<double>(), std::optional<double>(0.0), std::optional<double>(60.0)})
+		QCOMPARE(delay(allowed), 0);
+	for (const double refused : {-0.1, 60.5, nan})
+		QCOMPARE(delay(refused), 2);
 }
 
 void TestSceneValidator::limitsPassengerCapacity() {
@@ -3091,7 +3199,7 @@ void TestSceneValidator::fixWithoutAreasGivesNetworkRange() {
 	SceneModel noAreas = completeScene();
 	noAreas.signallingAreas.clear();
 	const auto stretchNone = findAll(validateRunnableScene(noAreas), "scene.signalling.level.missing");
-	const std::string stretchNoneFix = "In Infrastructure > Signalling areas add a network-wide area covering "
+	const std::string stretchNoneFix = "In Signalling > Signalling System add a network-wide area covering "
 									   "0.000000 to 2.000000 km, or a track-scoped area for each track listed";
 	// Without areas the fix gives the range of the network and no list of stretches.
 	QCOMPARE(stretchNone.size(), std::size_t(1));
@@ -3305,7 +3413,7 @@ void TestSceneValidator::areaWithoutSystemHasOwnMessage() {
 	QCOMPARE(unchosenSystemErrors[0].itemId, "area");
 	QCOMPARE(unchosenSystemErrors[0].path, "signalling_areas[0].level");
 	QCOMPARE(unchosenSystemErrors[0].relatedId, "track-1");
-	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Infrastructure > Signalling areas");
+	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Signalling > Signalling System");
 }
 
 void TestSceneValidator::otherInvalidLevelKeepsLevelMessage() {
@@ -3521,7 +3629,7 @@ void TestSceneValidator::warnsAboutRestrictionWithoutLevel() {
 		"(track-1 1.000 to 2.000 km)) has no effect, because these sections have no signalling system: start block-1 "
 		"(track-1 0.000 to 1.000 km), end block-2"));
 	QVERIFY(contains(unsignalledWarning->message, ", protected end block-2 (track-1 1.000 to 2.000 km)"));
-	QCOMPARE(unsignalledWarning->suggestedFix, "In Infrastructure > Signalling areas give these sections a signalling system");
+	QCOMPARE(unsignalledWarning->suggestedFix, "In Signalling > Signalling System give these sections a signalling system");
 	QVERIFY(!hasErrors(unsignalledDiagnostics));
 	QVERIFY(!hasCode(validateScene(restricted), noEffect));
 	QVERIFY(hasCode(unsignalledDiagnostics, "scene.signalling.level.missing"));

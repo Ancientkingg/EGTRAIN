@@ -228,12 +228,14 @@ def reject_legacy_values(value, location="root"):
                f"absolute legacy path in canonical value at {location}: {value}")
 
 
-def check_scene(documents, label):
+def check_scene(documents, label, has_level_scenario):
     for name, document in documents.items():
         reject_legacy_values(document, f"{label}/{name}")
 
     scene = documents["scene.json"]
-    expect(scene["schema_version"] == 1, f"{label}: scene schema is not v1")
+    # A scenario with a signalling level takes version 5 of the scene format.
+    schema_version = 5 if has_level_scenario else 1
+    expect(scene["schema_version"] == schema_version, f"{label}: scene schema is not v{schema_version}")
     expect(scene["name"] == "creator_acceptance_case", f"{label}: wrong case name")
     settings = scene["simulation_settings"]
     close(settings["duration_seconds"], 900, f"{label}: duration")
@@ -385,8 +387,12 @@ def check_scene(documents, label):
            f"{label}: arrival and departure were collapsed")
 
     scenarios = documents["scenarios.json"]["scenarios"]
-    expect([scenario["id"] for scenario in scenarios] == ["baseline", "incident", "entrance"],
-           f"{label}: expected baseline, incident, and entrance scenarios")
+    expect([scenario["id"] for scenario in scenarios]
+           == ["baseline", "incident", "entrance"] + (["level"] if has_level_scenario else []),
+           f"{label}: scenarios are not the authored ones")
+    expect([scenario.get("signalling_level") for scenario in scenarios]
+           == [None, None, None] + ([2] if has_level_scenario else []),
+           f"{label}: signalling levels of the scenarios are not the authored ones")
     incident = scenarios[1]
     expect(any(item["type"] == "signal_failure" and item["target"] == "creator-signal"
                for item in incident["incidents"]), f"{label}: signal failure missing")
@@ -416,7 +422,7 @@ def check_input(run, scenario, bundle_path):
     expect(run["applied_scenario"] == scenario,
            f"provenance scenario mismatch: expected {scenario}")
     expect(run["case_name"] == "creator_acceptance_case", "provenance case name mismatch")
-    expect(run["scene_schema_version"] == 1, "provenance scene schema mismatch")
+    expect(run["scene_schema_version"] == 5, "provenance scene schema mismatch")
     expect(run["duration_seconds"] == 900 and run["pax_mode"] == 1,
            "provenance run settings mismatch")
     input_data = run["input"]
@@ -639,8 +645,8 @@ def check_exports(bundle_path):
            "delay_comparison.csv total does not add the 15 s of each occurrence")
 
 
-for label, root in (("saved folder", folder), ("unpacked bundle", unpacked)):
-    check_scene(load_scene(root), label)
+check_scene(load_scene(folder), "saved folder", has_level_scenario=False)
+check_scene(load_scene(unpacked), "unpacked bundle", has_level_scenario=True)
 check_exports(bundle)
 print("creator acceptance canonical semantics and exports passed")
 PY

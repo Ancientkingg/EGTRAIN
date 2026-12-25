@@ -173,6 +173,9 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 					return cell.originStationId == id || cell.destinationStationId == id;
 				}))
 				add("demand slice " + quoted(slice.id));
+		const std::vector<std::string>& controlled = model.settings.dwellControlStations;
+		if (std::find(controlled.begin(), controlled.end(), id) != controlled.end())
+			add("the stations of dwell time control in Traffic Management");
 	} else if (facet == "platforms") {
 		for (const auto& service : model.services)
 			for (const auto& stop : service.stops)
@@ -226,7 +229,10 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 				add("transfer connection " + quoted(connection.id));
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
-			add("the services that couple in Case Settings");
+			add("the services that couple in Signalling");
+		const std::vector<std::string>& controlled = model.settings.dwellControlServices;
+		if (std::find(controlled.begin(), controlled.end(), id) != controlled.end())
+			add("the services of dwell time control in Traffic Management");
 		for (const auto& station : model.stations) {
 			const std::vector<std::string>& excepted = station.minimumDwellExceptServices;
 			if (std::find(excepted.begin(), excepted.end(), id) != excepted.end())
@@ -334,6 +340,8 @@ void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, 
 				if (transition.endAtStation != kEndAtNextStation && newId != kEndAtNextStation)
 					replaceId(transition.endAtStation, oldId, newId);
 	}
+	for (auto& station : model.settings.dwellControlStations)
+		replaceId(station, oldId, newId);
 	for (auto& connection : model.rollingStockConnections)
 		replaceId(connection.stationId, oldId, newId);
 	for (auto& connection : model.transferConnections)
@@ -415,6 +423,8 @@ void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, 
 			for (auto& leg : journey.legs)
 				replaceId(leg.serviceId, oldId, newId);
 	for (auto& service : model.settings.virtualCouplingServices)
+		replaceId(service, oldId, newId);
+	for (auto& service : model.settings.dwellControlServices)
 		replaceId(service, oldId, newId);
 	for (auto& station : model.stations)
 		for (auto& service : station.minimumDwellExceptServices)

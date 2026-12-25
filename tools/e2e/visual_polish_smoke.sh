@@ -5,12 +5,13 @@
 #   dpr1               the live run of Copenhagen at a device pixel ratio of 1: screenshots, selection cues, Follow
 #   color              a copy of Copenhagen in which the first service has a colour
 #   dpr2               the live run of Copenhagen at a device pixel ratio of 2
-#   completion         the Assignment run to its end: the replay row and the Follow checks of the replay
-#   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and
-#                      Netherlands
-#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other six scenes together
+#   completion         the Assignment run to its end, as it is and in a copy at level 3: the replay row, the Follow checks of the
+#                      replay and the release of what the trains recorded in each step
+#   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student,
+#                      Waterloo_Surbiton and Netherlands
+#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other seven scenes together
 #   signals            the signal heads
-#   discard            the preview legend after a discarded run
+#   discard            the preview legend and the editors after a run whose case was edited
 #   stations           the station overlays
 #   scripts            scene_render_smoke.sh and legacy_import_smoke.sh, which CTest also runs as tests of their own
 # A run writes its logs and screenshots into a folder of its own below TMPDIR, so runs side by side share no file and CTest
@@ -223,13 +224,28 @@ phase_dpr2() {
 }
 
 phase_completion() {
-	local completion_out="$WORK_DIR/qegtrain-operational-completion-e2e.log"
-	QT_QPA_PLATFORM=offscreen \
-	QEGTRAIN_AUTOSTART=1 \
-	QEGTRAIN_E2E_OPERATIONAL_COMPLETION="$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" \
-		"$APP" --scene "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" -h 600 -g 1 -pax 0 >"$completion_out" 2>&1
-	grep -q "E2E_OPERATIONAL_COMPLETION_OK" "$completion_out"
-	require_markers "$completion_out" "${FOLLOW_REPLAY_MARKERS[@]}" "${REPLAY_ROW_MARKERS[@]}"
+	local completion_out="$WORK_DIR/qegtrain-operational-completion-e2e.log" level3_scene="$WORK_DIR/level3-scene" scene
+	# In the copy at level 3 a train follows another one from 600 s on, so the trains also have separations to release after the run.
+	python3 - "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" "$level3_scene" <<'PY'
+import json, shutil, sys
+shutil.copytree(sys.argv[1], sys.argv[2])
+path = sys.argv[2] + "/signalling.json"
+with open(path) as handle:
+    data = json.load(handle)
+for area in data["signalling_areas"]:
+    area["level"] = 3
+with open(path, "w") as handle:
+    json.dump(data, handle, indent=2)
+PY
+	for scene in "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" "$level3_scene"; do
+		QT_QPA_PLATFORM=offscreen \
+		QEGTRAIN_AUTOSTART=1 \
+		QEGTRAIN_E2E_OPERATIONAL_COMPLETION="$scene" \
+			"$APP" --scene "$scene" -h 800 -g 1 -pax 0 >"$completion_out" 2>&1
+		grep -q "E2E_OPERATIONAL_COMPLETION_OK" "$completion_out"
+		require_markers "$completion_out" "${FOLLOW_REPLAY_MARKERS[@]}" "${REPLAY_ROW_MARKERS[@]}"
+	done
+	require_markers "$completion_out" E2E_SEPARATIONS_RELEASED_OK
 	echo "operational completion and rerun e2e passed"
 }
 
@@ -252,7 +268,7 @@ replay_whole_run() {
 }
 
 phase_replay() {
-	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Netherlands
+	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Waterloo_Surbiton Netherlands
 }
 
 phase_replay_copenhagen() {
@@ -260,14 +276,16 @@ phase_replay_copenhagen() {
 }
 
 phase_signals() {
-	# Signal heads on three copies of the line fixture with two services: one with a
+	# Signal heads on four copies of the line fixture with two services: one with a
 	# level 0 signalling area (heads take stop, caution and proceed and return), one
-	# in which a signal fails from 400 s to 1000 s, and one without any signalling
-	# area (every head unavailable). Each run pauses at three steps, then seeks the
-	# replay. Paimpol has sections that several routes share.
+	# in which a signal fails from 400 s to 1000 s, one without any signalling area
+	# (every head unavailable), and one with areas of levels 0, 2, 3 and 4 along the
+	# track, in which the signal at level 3 fails. Each run pauses at three steps, then
+	# seeks the replay. Paimpol has sections that several routes share.
 	python3 - "$ROOT/EGTRAIN/QEGTRAIN/tests/fixtures/scenes/line" "$SIGNAL_SCENE_DIR" <<'PY'
 import json, shutil, sys
-for name, scenario, level in (("levels", "baseline", 0), ("failure", "signal-failure-forward", 0), ("none", "baseline", None)):
+for name, scenario, levels in (("levels", "baseline", [0]), ("failure", "signal-failure-forward", [0]), ("none", "baseline", []),
+                               ("mixed", "signal-failure-forward", [0, 2, 3, 4])):
     target = sys.argv[2] + "/" + name
     shutil.copytree(sys.argv[1], target)
     def edit(file, change):
@@ -278,18 +296,24 @@ for name, scenario, level in (("levels", "baseline", 0), ("failure", "signal-fai
             json.dump(data, handle, indent=2)
     edit("services.json", lambda data: data.update(services=[s for s in data["services"] if s["id"] in ("F1", "F2")]))
     edit("scenarios.json", lambda data: data.update(default_scenario_id=scenario))
-    if level is not None:
-        edit("signalling.json", lambda data: data.update(signalling_areas=[{"id": "area.all", "level": level, "start_km": 0.0, "end_km": 16.0}]))
+    if levels:
+        edit("signalling.json", lambda data: data.update(signalling_areas=[
+            {"id": f"area.{place}", "level": level, "start_km": 16.0 * place / len(levels), "end_km": 16.0 * (place + 1) / len(levels)}
+            for place, level in enumerate(levels)]))
 PY
-	local signal_heads_out="$WORK_DIR/qegtrain-signal-heads-e2e.log" signal_mode signal_case
-	for signal_mode in levels failure none; do
+	local signal_heads_out="$WORK_DIR/qegtrain-signal-heads-e2e.log" signal_case
+	for signal_case in levels:levels failure:failure none:none mixed:failure; do
 		QT_QPA_PLATFORM=offscreen \
 		QEGTRAIN_AUTOSTART=1 \
-		QEGTRAIN_E2E_SIGNAL_HEADS="$signal_mode" \
+		QEGTRAIN_E2E_SIGNAL_HEADS="${signal_case#*:}" \
 		QEGTRAIN_E2E_PAUSE_STEPS=100,500,900 \
-			"$APP" --scene "$SIGNAL_SCENE_DIR/$signal_mode" -h 1500 -g 1 -pax 0 >"$signal_heads_out" 2>&1
-		grep -q "E2E_SIGNAL_HEADS_OK mode=$signal_mode" "$signal_heads_out"
+			"$APP" --scene "$SIGNAL_SCENE_DIR/${signal_case%:*}" -h 1500 -g 1 -pax 0 >"$signal_heads_out" 2>&1
+		grep -q "E2E_SIGNAL_HEADS_OK mode=${signal_case#*:}" "$signal_heads_out"
 	done
+	# Two of the eight blocks of the last scene are at level 2, and each has a marker board at both ends. Its signal at
+	# level 3 shows only while it fails, and its menu still works after the failure.
+	grep -q "E2E_SIGNAL_HEADS_OK .* boards=4$" "$signal_heads_out"
+	grep -q "E2E_SIGNAL_MENU_OK" "$signal_heads_out"
 	QT_QPA_PLATFORM=offscreen \
 	QEGTRAIN_AUTOSTART=1 \
 	QEGTRAIN_E2E_SIGNAL_HEADS=levels \
@@ -316,7 +340,7 @@ phase_discard() {
 	QEGTRAIN_E2E_OPERATIONAL_DISCARD=1 \
 		"$APP" --scene "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" -h 600 -g 1 -pax 0 >"$discard_out" 2>&1
 	grep -q "E2E_OPERATIONAL_DISCARD_OK" "$discard_out"
-	echo "discarded-run preview legend e2e passed"
+	echo "discarded run e2e passed"
 }
 
 phase_stations() {

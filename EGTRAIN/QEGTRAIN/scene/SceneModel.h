@@ -1,6 +1,7 @@
 #ifndef SCENEMODEL_H
 #define SCENEMODEL_H
 
+#include "scene/PassengerDefaults.h"
 #include "scene/PassengerDwellModel.h"
 #include "scene/SafetyMargin.h"
 #include "scene/SceneDiagnostic.h"
@@ -12,17 +13,23 @@
 #include <utility>
 #include <vector>
 
-/// The newest schema_version of scene.json that this application reads and writes. Schema 4 is schema 3 with the timetable
+/// The newest schema_version of scene.json that this application reads and writes. Schema 5 is schema 4 with dwell control that
+/// acts only on some services or at some stations, which releases that read only schema 1 to 4 would run on every train at every
+/// station, with the kind "dynamic" of safety margin, which they do not know and whose settings they would drop on a save, and with
+/// the settings of the passenger mass in a case with passengers and the signalling level and the kind of safety margin of a scenario,
+/// which they would drop without a message.
+inline constexpr int kCurrentSceneSchemaVersion = 5;
+/// The schema_version of a case with the keys of schema 4 and without those of schema 5. Schema 4 is schema 3 with the timetable
 /// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
 /// connections, which they would drop without a message.
-inline constexpr int kCurrentSceneSchemaVersion = 4;
-/// The schema_version of a case with the keys of schema 3 and without those of schema 4. Schema 3 is schema 2 with the minimum
-/// dwell of stations, the rolling stock connections and standby services of services.json, the kinds of safety margin other than
-/// "fixed" and the short turns of scenarios.json, which releases that read only schema 1 or 2 would drop without a message or
-/// refuse.
+inline constexpr int kTimetableVariantsSceneSchemaVersion = 4;
+/// The schema_version of a case with the keys of schema 3 and without those of schema 4 or 5. Schema 3 is schema 2 with the minimum
+/// dwell of stations, the rolling stock connections and standby services of services.json, the kinds "time_gap" and
+/// "relative_braking" of safety margin and the short turns of scenarios.json, which releases that read only schema 1 or 2 would
+/// drop without a message or refuse.
 inline constexpr int kMinimumDwellSceneSchemaVersion = 3;
 /// The schema_version of a case with the measures of scenarios or the end_at_station of breakdowns and without the keys of
-/// schema 3 or 4: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
+/// schema 3 to 5: schema 1 with those keys, which releases that read only schema 1 would drop without a message.
 inline constexpr int kMeasuresSceneSchemaVersion = 2;
 /// The oldest schema_version that this application reads as current. It writes this version for a case without the keys of the
 /// newer versions, so that older releases still open every case that they can keep whole.
@@ -34,44 +41,6 @@ constexpr bool isCurrentSceneSchemaVersion(int version) {
 }
 /// The bundle_version of an .egscene bundle that this application reads and writes.
 inline constexpr int kCurrentSceneBundleVersion = 1;
-
-/// The most transfers a plan of a live passenger journey may use when the scene gives no value.
-inline constexpr int kDefaultPassengerMaxTransfers = 2;
-/// The largest value of simulation_settings.passenger_max_transfers.
-inline constexpr int kMaxPassengerMaxTransfers = 10;
-
-/// The walking time in seconds per platform number of difference at a transfer when the scene gives no value.
-inline constexpr int kDefaultPassengerWalkingSeconds = 30;
-/// The largest value of simulation_settings.passenger_walking_seconds_per_platform.
-inline constexpr int kMaxPassengerWalkingSeconds = 600;
-
-/// The delay in seconds up to which passengers plan on the planned times of a train when the scene gives no value.
-inline constexpr int kDefaultPassengerLateThresholdSeconds = 300;
-/// The largest value of simulation_settings.passenger_late_threshold_seconds.
-inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
-
-/// The seconds that a passenger with no train to its destination waits before it gives up, when the scene gives no value.
-inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
-/// The largest value of simulation_settings.passenger_no_route_wait_seconds.
-inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
-/// The weight of a second on board of a train in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerInVehicleWeight = 1.0;
-/// The weight of a second of waiting on a platform in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerWaitingWeight = 1.0;
-/// The weight of a second of walking between two platforms in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerWalkingWeight = 1.0;
-/// The largest value of simulation_settings.passenger_in_vehicle_weight, passenger_waiting_weight and passenger_walking_weight.
-inline constexpr double kMaxPassengerTimeWeight = 10.0;
-/// The cost in seconds of a transfer in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerTransferPenaltySeconds = 0.0;
-/// The largest value of simulation_settings.passenger_transfer_penalty_seconds.
-inline constexpr double kMaxPassengerTransferPenaltySeconds = 3600.0;
-/// The factor on the in-vehicle weight on a crowded train in the route choice of passengers when the scene gives no value.
-inline constexpr double kDefaultPassengerCrowdingWeight = 1.0;
-/// The smallest value of simulation_settings.passenger_crowding_weight.
-inline constexpr double kMinPassengerCrowdingWeight = 1.0;
-/// The largest value of simulation_settings.passenger_crowding_weight.
-inline constexpr double kMaxPassengerCrowdingWeight = 10.0;
 
 /// The coupling distance of virtual coupling in metres when the scene gives no value.
 inline constexpr double kDefaultVirtualCouplingDistanceM = 30.0;
@@ -147,8 +116,12 @@ struct SceneSimulationSettings {
 	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
+	/// Whether the brakes of the trains adapt to the load (passenger_brakes_adapt_to_load): a train then keeps the braking
+	/// deceleration of its units with passengers on board, and otherwise their brake force. Off by default; the scene file holds
+	/// it only when on.
+	bool passengerBrakesAdaptToLoad = false;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
-	/// Off by default; the scene file holds it only when on. Its four values follow virtualCouplingServices.
+	/// Off by default; the scene file holds it only when on. Its other settings follow virtualCouplingServices.
 	bool dwellControl = false;
 	/// The longest wait in seconds of a train that holds a transfer connection without a max wait of its own
 	/// (connection_hold_max_s, 0 to 3600). The scene file holds it only when it differs from the default.
@@ -157,6 +130,10 @@ struct SceneSimulationSettings {
 	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
 	/// differs from the default.
 	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
+	/// The average mass in kg of a passenger, which the mass of a train includes while the passenger is on board
+	/// (passenger_mass_kg, 0 to 200); 0 leaves the passengers out. Always counts; the scene file holds it only when it differs from
+	/// the default.
+	double passengerMassKg = kDefaultPassengerMassKg;
 	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
 	/// scene file holds it only when it differs from the default.
 	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;
@@ -203,8 +180,8 @@ struct SceneSimulationSettings {
 	/// default.
 	double endOfAuthorityMarginM = kDefaultEndOfAuthorityMarginM;
 	/// The kind of safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead (safety_margin_kind,
-	/// "fixed", "time_gap" or "relative_braking"). The minimum margin is endOfAuthorityMarginM. Always counts; the scene file holds
-	/// it only when it differs from the default.
+	/// "fixed", "time_gap", "relative_braking" or "dynamic"). The minimum margin is endOfAuthorityMarginM. Always counts; the scene
+	/// file holds it only when it differs from the default.
 	std::string safetyMarginKind = kDefaultSafetyMarginKind;
 	/// The time gap in seconds of the time gap kind (safety_margin_time_gap_seconds, 0 to 60). Always counts; the scene file holds
 	/// it only when it differs from the default.
@@ -212,6 +189,22 @@ struct SceneSimulationSettings {
 	/// The delay in seconds of the relative braking kind (safety_margin_delay_seconds, 0 to 60). Always counts; the scene file
 	/// holds it only when it differs from the default.
 	double safetyMarginDelaySeconds = kDefaultSafetyMarginDelaySeconds;
+	/// The communication delay in seconds of the dynamic kind (safety_margin_communication_delay_seconds, 0 to 60): the age of the
+	/// data that a train at level 4 has of the train ahead. Always counts; the scene file holds it only when it differs from the
+	/// default.
+	double safetyMarginCommunicationDelaySeconds = kDefaultSafetyMarginCommunicationDelaySeconds;
+	/// The control delay in seconds of the dynamic kind for the train units that give none
+	/// (safety_margin_control_delay_seconds, 0 to 60). Always counts; the scene file holds it only when it differs from the default.
+	double safetyMarginControlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds;
+	/// The error in metres of the odometer of a train at a signal, for the dynamic kind (safety_margin_odometer_error_m, 0 to
+	/// 100). Always counts; the scene file holds it only when it differs from the default.
+	double safetyMarginOdometerErrorM = kDefaultSafetyMarginOdometerErrorM;
+	/// The share of the distance since the last signal by which that error grows (safety_margin_odometer_error_share, 0 to 1).
+	/// Always counts; the scene file holds it only when it differs from the default.
+	double safetyMarginOdometerErrorShare = kDefaultSafetyMarginOdometerErrorShare;
+	/// The error in metres of satellite positioning, for the dynamic kind (safety_margin_gnss_error_m, 0 to 100). Always counts;
+	/// the scene file holds it only when it differs from the default.
+	double safetyMarginGnssErrorM = kDefaultSafetyMarginGnssErrorM;
 	/// The services whose trains may couple virtually (virtual_coupling_services). A train couples to the train ahead only when
 	/// both of their services are listed. Empty lets every train in a level 4 area couple; the scene file holds the list only
 	/// when it is not empty.
@@ -228,6 +221,12 @@ struct SceneSimulationSettings {
 	/// Arrival lateness in seconds above which dwell control may shorten a train's dwell (dwell_control_late_threshold_s, 0 to 3600).
 	/// Always counts when dwell_control is on; the scene file holds it only when it differs from the default.
 	double dwellControlLateThresholdSeconds = kDefaultDwellControlLateThresholdSeconds;
+	/// The services whose trains dwell control changes (dwell_control_services). Empty stands for every service; the scene file holds
+	/// the list only when it is not empty.
+	std::vector<std::string> dwellControlServices;
+	/// The stations at which dwell control changes a dwell (dwell_control_stations). Empty stands for every station; the scene file
+	/// holds the list only when it is not empty.
+	std::vector<std::string> dwellControlStations;
 	/// The least time in seconds from the arrival of a train to its departure as the service that it continues as, for a rolling
 	/// stock connection that gives none (default_turnaround_seconds, 0 to 86400). Always counts; the scene file holds it only
 	/// when it differs from the default.
@@ -416,6 +415,12 @@ struct SceneTrainPhysical {
 	double resistance_coefficient = 0.0;
 	double jerk_ms3 = 0.0; ///< Rate of change of the braking deceleration in m/s³.
 	double length_m = 0.0; ///< Length of the unit in metres.
+	/// Emergency braking deceleration in m/s², for the dynamic safety margin behind the unit; emergencyDecelerationMs2 gives the
+	/// one of a unit without it.
+	std::optional<double> emergency_deceleration_ms2 = std::nullopt;
+	/// Control delay in seconds, for the dynamic safety margin; without it the unit has that of the case
+	/// (SceneSimulationSettings::safetyMarginControlDelaySeconds).
+	std::optional<double> control_delay_seconds = std::nullopt;
 };
 
 /// A train unit: its physical data and its tractive effort curve.
@@ -450,6 +455,8 @@ struct SceneCompositionRuntime {
 	/// The sum of the passenger capacities of the units when every unit gives one; -1 otherwise, and the simulation then
 	/// takes its default from the number of wagons.
 	int passengerCapacity = -1;
+	double emergencyDecelerationMs2 = kDefaultEmergencyDecelerationMs2;	  ///< The lowest emergency deceleration of the units in m/s².
+	double controlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds; ///< The longest control delay of the units in seconds.
 };
 
 /// A planned call of a service at a station. Times are seconds after the base time of the scene.
@@ -711,7 +718,8 @@ struct SceneTimetableSwitch {
 	std::vector<SceneTimetableTransition> transitions = {};
 };
 
-/// A named set of incidents, entrance delays, dispatching measures and timetable switches.
+/// A named set of incidents, entrance delays, dispatching measures and timetable switches. It can also run the case at another
+/// signalling level or with another kind of safety margin.
 struct SceneScenario {
 	std::string id;									///< Unique id of the scenario.
 	std::string name;								///< Display name.
@@ -722,6 +730,11 @@ struct SceneScenario {
 	/// The switches to timetable variants (timetable_switches), which the writer leaves out while there are none. They may follow
 	/// each other but not overlap.
 	std::vector<SceneTimetableSwitch> timetableSwitches = {};
+	/// The level that a run of the scenario gives every signalling area (signalling_level), 0 to 5; unset when the areas keep theirs.
+	std::optional<int> signallingLevel = {};
+	/// The kind of safety margin in a run of the scenario (safety_margin_kind), a key of kSafetyMarginKindNames; empty for the kind
+	/// of the case.
+	std::string safetyMarginKind = {};
 };
 
 
@@ -929,11 +942,20 @@ double sceneTrainMassFactor(const SceneTrainPhysical& physical);
 SceneScenario* defaultScenario(SceneModel& scene);
 /// The scenario that defaultScenarioId names, or the first one when it names none; null when there is none.
 const SceneScenario* defaultScenario(const SceneModel& scene);
+/// The scenario that a run uses for scenarioId: the one with that id, or for an empty id the one that defaultScenarioId names, or
+/// the first one when that is empty too. Null when no scenario has the id, or when there is none.
+const SceneScenario* sceneRunScenario(const SceneModel& scene, const std::string& scenarioId);
+/// The scene as a run of scenario has it: a copy of which every signalling area has the level of the scenario, and the settings its
+/// kind of safety margin. Nothing for a scenario that gives neither, or for a null one: that run has the scene itself.
+std::optional<SceneModel> sceneAsRunByScenario(const SceneModel& scene, const SceneScenario* scenario);
 /// A scenario as a list shows it: its name, or its ID when it has none, and in brackets the markers, such as "default".
 /// When another scenario of the scene shows the same name, its ID comes first in the brackets, so that the two can be
 /// told apart: "New scenario (new_scenario_2, modified)".
 std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& scenario,
 	const std::vector<std::string>& markers = {});
+/// Says that the scene has no scenario `id` and names the ids that it has, for a caller that chose the id. Empty when the
+/// scene has the scenario, and for an empty id, which stands for the default scenario.
+std::string sceneMissingScenarioMessage(const SceneModel& scene, const std::string& id);
 /// The incidents of defaultScenario(scene).
 std::vector<SceneIncident>& defaultScenarioIncidents(SceneModel& scene);
 /// The incidents of defaultScenario(scene); an empty list when the scene has no scenario.
@@ -1009,11 +1031,14 @@ SceneInputSnapshot readSceneDirectorySnapshot(const std::string& sceneDir);
 SceneLoadResult loadScene(const std::string& sceneDir);
 /// Sets sourceFiles to the files that a save writes, and schemaVersion to the version that it writes.
 void refreshSavedSceneMetadata(SceneModel& scene);
-/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when the scene has timetable variants, a service
-/// names one or the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has a minimum dwell,
-/// the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a scenario has a short
-/// turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of a train at a station
-/// (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
+/// The schema_version that a save of scene writes: kCurrentSceneSchemaVersion when dwell control is on and limited to some services
+/// or stations, the safety margin kind is "dynamic", a scenario sets the signalling level or the kind of safety margin, or a scene
+/// with passengers or demand has settings of the passenger mass that differ from the defaults, otherwise
+/// kTimetableVariantsSceneSchemaVersion when the scene has timetable variants, a service names one, a scenario switches to one or
+/// the scene has transfer connections, otherwise kMinimumDwellSceneSchemaVersion when a station has
+/// a minimum dwell, the scene has rolling stock connections or a standby service, the safety margin kind is not "fixed" or a
+/// scenario has a short turn, otherwise kMeasuresSceneSchemaVersion when a scenario has measures or a breakdown that ends the run of
+/// a train at a station (SceneIncident::endAtStation), otherwise kOldestCurrentSceneSchemaVersion.
 int sceneSchemaVersionToWrite(const SceneModel& scene);
 
 #endif // SCENEMODEL_H

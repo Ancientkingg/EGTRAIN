@@ -184,6 +184,7 @@ private slots:
 	void defaultInterlockingArea();
 	void neighbouringStationsShareNoSwitches();
 	void repeatedCallsAtStation();
+	void callsAtTwoPlatformsOfOneVisit();
 	void scheduledDurations();
 	void midRouteStartKeepsDepartureAndHeadways();
 	void writesResearchFormatAndOverviewSwitch();
@@ -625,6 +626,50 @@ void TestMacroscopicModel::repeatedCallsAtStation() {
 	QVERIFY(sawCall2Before);
 }
 
+void TestMacroscopicModel::callsAtTwoPlatformsOfOneVisit() {
+	// Two platforms of S follow each other on the route, at 6000 and at 8000 m. Each train passes the first and stops at the second. Its
+	// blocking time on section 3 between them is nearest in time to the stop, and counts for both calls.
+	const std::vector<MacroscopicTrain> trains = {
+		forward("F1", 1,
+			{timetablePoint("A", 0, 20, 0), timetablePoint("S", 100, 100, 6000), timetablePoint("S", 130, 200, kStationM),
+				timetablePoint("C", 400, kNotReached, 16000)},
+			{60, 110, 90, 215, 190, 260, 230, 300}),
+		forward("F2", 2,
+			{timetablePoint("A", 300, 320, 0), timetablePoint("S", 400, 400, 6000), timetablePoint("S", 430, 500, kStationM),
+				timetablePoint("C", 700, kNotReached, 16000)},
+			{355, 410, 380, 515, 485, 560, 530, 600}),
+	};
+	const MacroscopicModel model = computeMacroscopicModel(trains, {{"S", std::nullopt, std::nullopt}});
+	// F1: A dep (0), S arr and dep at 6000 m (1, 2), at 8000 m (3, 4), C arr (5). F2: the same from 6.
+	QCOMPARE(model.events.size(), std::size_t(12));
+	const std::vector<ExpectedProcess> expected = {
+		// On section 3 after the first platform: (215 - 100) - (380 - 400) = 135, and (515 - 400) - (90 - 100) = 125.
+		{2, 8, MacroscopicProcessType::Infra, 135, 125},
+		{8, 2, MacroscopicProcessType::Infra, 125, 135},
+		// On section 2 before it: (110 - 100) - (355 - 400) = 55, and (410 - 400) - (60 - 100) = 50.
+		{1, 7, MacroscopicProcessType::Infra, 55, 50},
+		{7, 1, MacroscopicProcessType::Infra, 50, 55},
+		// On section 4 after the second platform: (260 - 200) - (485 - 500) = 75, and (560 - 500) - (190 - 200) = 70.
+		{4, 10, MacroscopicProcessType::Infra, 75, 70},
+		{10, 4, MacroscopicProcessType::Infra, 70, 75},
+		// On section 3 before it: (215 - 130) - (380 - 430) = 135, and (515 - 430) - (90 - 130) = 125.
+		{3, 9, MacroscopicProcessType::Infra, 135, 125},
+		{9, 3, MacroscopicProcessType::Infra, 125, 135},
+	};
+	std::size_t headways = 0;
+	for (const MacroscopicProcess& process : model.processes) {
+		if (process.type != MacroscopicProcessType::Infra)
+			continue;
+		++headways;
+		const auto match = std::find_if(expected.begin(), expected.end(),
+			[&process](const ExpectedProcess& value) { return value.from == process.fromEvent && value.to == process.toEvent; });
+		QVERIFY2(match != expected.end(), qPrintable(QString("%1 to %2").arg(process.fromEvent).arg(process.toEvent)));
+		QCOMPARE(process.minimum, match->minimum);
+		QCOMPARE(process.criticalOccupation, match->criticalOccupation);
+	}
+	QCOMPARE(headways, expected.size());
+}
+
 void TestMacroscopicModel::scheduledDurations() {
 	// F1 has planned times at every stop; F2 passes S with planned times at A and S, but missing planned arrival at C.
 	const std::vector<MacroscopicTrain> trains = {
@@ -736,9 +781,8 @@ void TestMacroscopicModel::writesResearchFormatAndOverviewSwitch() {
 	model.processes.resize(8);
 	model.processes[7].minimum = 0.5;
 
-	QTemporaryDir defaultFolder;
-	writeMacroscopicModelFiles(trains, model, defaultFolder.path().toStdString(), false);
-	QVERIFY(!QFileInfo::exists(defaultFolder.filePath("Processes_And_Connected_Events_Overview.csv")));
+	QTemporaryDir folder;
+	writeMacroscopicModelFiles(trains, model, folder.path().toStdString());
 	// A name with a comma is quoted; segmentno is 1; track is empty; a field without a value is empty; rows end with a
 	// line feed alone, as the research format writes them.
 	const std::string expectedEvents =
@@ -761,14 +805,9 @@ void TestMacroscopicModel::writesResearchFormatAndOverviewSwitch() {
 		"7,8,170,,,run\n"
 		"3,6,170,-55,80,infra\n"
 		"2,7,0.5,,-160,infra\n";
-	QCOMPARE(readText(defaultFolder.filePath("Events.csv")), expectedEvents);
-	QCOMPARE(readText(defaultFolder.filePath("Processes.csv")), expectedProcesses);
-
-	QTemporaryDir detailedFolder;
-	writeMacroscopicModelFiles(trains, model, detailedFolder.path().toStdString(), true);
-	QCOMPARE(readText(detailedFolder.filePath("Events.csv")), expectedEvents);
-	QCOMPARE(readText(detailedFolder.filePath("Processes.csv")), expectedProcesses);
-	QCOMPARE(readText(detailedFolder.filePath("Processes_And_Connected_Events_Overview.csv")),
+	QCOMPARE(readText(folder.filePath("Events.csv")), expectedEvents);
+	QCOMPARE(readText(folder.filePath("Processes.csv")), expectedProcesses);
+	QCOMPARE(readText(folder.filePath("Processes_And_Connected_Events_Overview.csv")),
 		std::string("Process_ID, Process_Type, Event_1_Type, Line1_ID, Direction_Line1, Station1_ID, Time_Event1,"
 					" Event_2_Type, Line2_ID, Direction_Line2, Station2_ID, Time_Event2, MinDur, MaxDur, SchedDur\n"
 					"1,run,0-dep,\"F, 1\",0,A,100,3-arr,\"F, 1\",0,S,300,200,,195\n"
@@ -1168,15 +1207,12 @@ void TestMacroscopicModel::writeMacroscopicModelFromSimulationRun() {
 	run.trains = {fTrain, rTrain};
 	run.numTrains = 2;
 
-	// Default run: Events.csv and Processes.csv written, overview omitted.
-	QTemporaryDir defaultFolder;
+	// The three files are written without the detailed trajectories.
+	QTemporaryDir folder;
 	run.settings.exportDetailedTrajectories = false;
-	writeMacroscopicModel(run, defaultFolder.path().toStdString());
-	QVERIFY(QFileInfo::exists(defaultFolder.filePath("Events.csv")));
-	QVERIFY(QFileInfo::exists(defaultFolder.filePath("Processes.csv")));
-	QVERIFY(!QFileInfo::exists(defaultFolder.filePath("Processes_And_Connected_Events_Overview.csv")));
+	writeMacroscopicModel(run, folder.path().toStdString());
 
-	const std::vector<std::string> eventLines = splitLines(readText(defaultFolder.filePath("Events.csv")));
+	const std::vector<std::string> eventLines = splitLines(readText(folder.filePath("Events.csv")));
 	QCOMPARE(eventLines.size(), std::size_t(9));
 	QCOMPARE(eventLines[0],
 		std::string("event_id,line_id,hourlyrunno,direction,segmentno,station_abbr,farstation_abbr,event_type,time,track"));
@@ -1184,7 +1220,7 @@ void TestMacroscopicModel::writeMacroscopicModelFromSimulationRun() {
 	QCOMPARE(eventLines[5], std::string("5,IC-2,2,1,1,C,S,0-dep,260,"));
 	QCOMPARE(eventLines[8], std::string("8,IC-2,2,1,1,A,S,3-arr,480,"));
 
-	const std::vector<std::string> processLines = splitLines(readText(defaultFolder.filePath("Processes.csv")));
+	const std::vector<std::string> processLines = splitLines(readText(folder.filePath("Processes.csv")));
 	QCOMPARE(processLines[0], std::string("from_event_id,to_event_id,mindur,scheddur,maxdur,process_type"));
 	// 6 train processes + 2 infra at A (A_EXIT inside explicit [0, 400] m) + 4 infra at S (SW_R and SW_L inside default [700, 1300] m).
 	QCOMPARE(processLines.size(), std::size_t(1 + 6 + 2 + 4));
@@ -1200,12 +1236,8 @@ void TestMacroscopicModel::writeMacroscopicModelFromSimulationRun() {
 	// min = (190 - 200) - (375 - 380) = -5 (<= 0 -> maxdur = -5 - 35 = -40), sched = 380 - 200 = 180.
 	QVERIFY(std::find(processLines.begin(), processLines.end(), std::string("2,7,-5,180,-40,infra")) != processLines.end());
 
-	// Detailed run: overview file is also written with exact research header and 15 fields per row.
-	QTemporaryDir detailedFolder;
-	run.settings.exportDetailedTrajectories = true;
-	writeMacroscopicModel(run, detailedFolder.path().toStdString());
-	const std::vector<std::string> overviewLines = splitLines(
-		readText(detailedFolder.filePath("Processes_And_Connected_Events_Overview.csv")));
+	// The combined file has the header of the research version and 15 fields in every row.
+	const std::vector<std::string> overviewLines = splitLines(readText(folder.filePath("Processes_And_Connected_Events_Overview.csv")));
 	QCOMPARE(overviewLines.size(), processLines.size());
 	QCOMPARE(overviewLines[0],
 		std::string("Process_ID, Process_Type, Event_1_Type, Line1_ID, Direction_Line1, Station1_ID, Time_Event1,"

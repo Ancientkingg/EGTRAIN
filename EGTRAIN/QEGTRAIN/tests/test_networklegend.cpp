@@ -112,6 +112,8 @@ private slots:
 	void headingAndRowsShareOneEdge();
 	void symbolsShareOneCentre();
 	void previewKeyExplainsSignalAspects();
+	void keyExplainsWhatStandsAtTheBorders();
+	void markerBoardSwatchPointsDown();
 	void previewKeyExplainsMarkOfSelectedItem();
 	void stationSwatchesShowPinOfClass();
 	void stationSwatchesFollowMarkStyle();
@@ -408,6 +410,46 @@ void TestNetworkLegend::previewKeyExplainsSignalAspects() {
 	QCOMPARE(previewEntries.at(3).color, kNetworkMarkColor);
 	QCOMPARE(previewEntries.at(3).lineWidth, qRound(NetworkMarkItem::BandPixels));
 	QVERIFY2(!legend.entryLabels().contains("Occupied section"), "the track preview has no row for the occupied sections");
+}
+
+// The aspects have rows only where signal heads can show them, and the marker board has one where the network has any. A
+// failed signal shows its head at every level, so it has a row as soon as one shows.
+void TestNetworkLegend::keyExplainsWhatStandsAtTheBorders() {
+	NetworkLegendWidget legend;
+	const auto rows = [&legend](bool heads, bool markerBoards, bool failures) {
+		NetworkLegendContent content;
+		content.hasSignals = heads;
+		content.hasMarkerBoards = markerBoards;
+		content.hasFailedSignals = failures;
+		legend.setCaseContent(content);
+		return legend.entryLabels();
+	};
+	const QStringList aspects = {"Stop signal", "Caution signal", "Proceed signal", "Unavailable signal", "Failed signal"};
+	const QString board = "Marker board (ETCS Level 2)";
+	QCOMPARE(rows(true, false, false), aspects);
+	QCOMPARE(rows(true, true, false), aspects + QStringList{board});
+	QCOMPARE(rows(true, true, true), aspects + QStringList{board});
+	QCOMPARE(rows(false, true, false), QStringList{board});
+	QCOMPARE(rows(false, true, true), QStringList({"Failed signal", board}));
+	QCOMPARE(rows(false, false, true), QStringList{"Failed signal"});
+	QCOMPARE(rows(false, false, false), QStringList());
+}
+
+// The swatch of the marker board is the board of a track below it, in the colours of the canvas.
+void TestNetworkLegend::markerBoardSwatchPointsDown() {
+	NetworkLegendWidget legend;
+	NetworkLegendContent content;
+	content.hasMarkerBoards = true;
+	legend.setCaseContent(content);
+	legend.show();
+	QApplication::processEvents();
+	auto* swatch = legend.findChild<QWidget*>("mapKeySwatch0");
+	if (swatch == nullptr)
+		QFAIL("the map key has no swatch for the marker board");
+	const QImage image = swatch->grab().toImage();
+	QCOMPARE(swatchPixel(image, 23, 6), markerBoardTriangleColor());
+	QCOMPARE(swatchPixel(image, 19, 13), markerBoardColor());
+	QCOMPARE(swatchPixel(image, 26, 13), markerBoardColor());
 }
 
 // The mark of a selected row that is not a track, such as a station, an arc or a signal, has a row of its own where the

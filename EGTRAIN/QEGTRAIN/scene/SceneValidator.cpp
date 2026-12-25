@@ -121,6 +121,20 @@ void rejectFieldSeparators(DiagnosticBuilder& diagnostics, const std::string& id
 		"Remove the tab or line break from the ID");
 }
 
+// Reports a kind of safety margin that kSafetyMarginKindNames does not have.
+void checkSafetyMarginKind(DiagnosticBuilder& diagnostics, const std::string& kind, const std::string& file, const std::string& type,
+	const std::string& id, const std::string& path) {
+	if (safetyMarginKindName(kind))
+		return;
+	std::string kinds; // "fixed", "time_gap" or "relative_braking"
+	for (const SafetyMarginKindName& name : kSafetyMarginKindNames) {
+		if (!kinds.empty())
+			kinds += &name == &kSafetyMarginKindNames.back() ? " or " : ", ";
+		kinds += "\"" + std::string(name.key) + "\"";
+	}
+	diagnostics.error("scene.safety_margin.kind.invalid", "The safety margin kind must be " + kinds, file, type, id, path, "", "Use " + kinds);
+}
+
 // `type` is the item type of the diagnostics; `noun` names the item in the messages when it differs from the type.
 // `inResults` is false for an item whose ID no result file holds, which may then hold a tab.
 template <typename T>
@@ -286,7 +300,7 @@ void reportUncoveredRouteSections(const SceneModel& scene, const SceneSectionInv
 		+ namedItems(sectionIds);
 	if (!trackIds.empty())
 		message += (trackIds.size() == 1 ? " (track " : " (tracks ") + namedItems(trackIds) + ")";
-	std::string fix = "In Infrastructure > Signalling areas add a network-wide area covering "
+	std::string fix = "In Signalling > Signalling System add a network-wide area covering "
 		+ coordinateText(minimumStart) + " to " + coordinateText(maximumEnd)
 		+ " km, or a track-scoped area for each track listed";
 	// Without any area every stretch is uncovered and the range above says it all.
@@ -423,7 +437,7 @@ void reportInactiveSingleTrackRestrictions(const SceneModel& scene, const SceneS
 				+ ") has no effect, because these sections have no signalling system: " + reasons,
 			"signalling.json", "single_track_restriction", restriction.startBlock,
 			"single_track_restrictions[" + std::to_string(index) + "]", firstReason,
-			"In Infrastructure > Signalling areas give these sections a signalling system");
+			"In Signalling > Signalling System give these sections a signalling system");
 	}
 }
 
@@ -1470,6 +1484,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene.json", "scene", "", std::string("simulation_settings.") + key, "", "Use a weight from 0 to 10");
 		}
 	};
+	if (outside(scene.settings.passengerMassKg, 0.0, kMaxPassengerMassKg)) {
+		diagnostics.error("scene.passenger.mass.invalid", "The average passenger mass must be from 0 to 200 kg", "scene.json",
+			"scene", "", "simulation_settings.passenger_mass_kg", "", "Use a mass from 0 to 200 kg");
+	}
 	checkWeight(scene.settings.passengerInVehicleWeight, "passenger_in_vehicle_weight");
 	checkWeight(scene.settings.passengerWaitingWeight, "passenger_waiting_weight");
 	checkWeight(scene.settings.passengerWalkingWeight, "passenger_walking_weight");
@@ -1497,11 +1515,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			"scene.json", "scene", "", "simulation_settings.end_of_authority_margin_m", "",
 			"Use a margin from 1 to 500 m");
 	}
-	if (!safetyMarginKindNamed(scene.settings.safetyMarginKind)) {
-		diagnostics.error("scene.safety_margin.kind.invalid",
-			"The safety margin kind must be \"fixed\", \"time_gap\" or \"relative_braking\"", "scene.json", "scene", "",
-			"simulation_settings.safety_margin_kind", "", "Use \"fixed\", \"time_gap\" or \"relative_braking\"");
-	}
+	checkSafetyMarginKind(diagnostics, scene.settings.safetyMarginKind, "scene.json", "scene", "", "simulation_settings.safety_margin_kind");
 	if (outside(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds)) {
 		diagnostics.error("scene.safety_margin.time_gap.invalid", "The time gap of the safety margin must be from 0 to 60 s",
 			"scene.json", "scene", "", "simulation_settings.safety_margin_time_gap_seconds", "", "Use a time gap from 0 to 60 s");
@@ -1509,6 +1523,28 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 	if (outside(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
 		diagnostics.error("scene.safety_margin.delay.invalid", "The delay of the safety margin must be from 0 to 60 s",
 			"scene.json", "scene", "", "simulation_settings.safety_margin_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginCommunicationDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.communication_delay.invalid",
+			"The communication delay of the safety margin must be from 0 to 60 s", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_communication_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginControlDelaySeconds, 0.0, kMaxSafetyMarginSeconds)) {
+		diagnostics.error("scene.safety_margin.control_delay.invalid", "The control delay of the safety margin must be from 0 to 60 s",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_control_delay_seconds", "", "Use a delay from 0 to 60 s");
+	}
+	if (outside(scene.settings.safetyMarginOdometerErrorM, 0.0, kMaxSafetyMarginErrorM)) {
+		diagnostics.error("scene.safety_margin.odometer_error.invalid", "The odometer error of the safety margin must be from 0 to 100 m",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_odometer_error_m", "", "Use an error from 0 to 100 m");
+	}
+	if (outside(scene.settings.safetyMarginOdometerErrorShare, 0.0, 1.0)) {
+		diagnostics.error("scene.safety_margin.odometer_error_share.invalid",
+			"The share of the distance in the odometer error of the safety margin must be from 0 to 1", "scene.json", "scene", "",
+			"simulation_settings.safety_margin_odometer_error_share", "", "Use a share from 0 to 1");
+	}
+	if (outside(scene.settings.safetyMarginGnssErrorM, 0.0, kMaxSafetyMarginErrorM)) {
+		diagnostics.error("scene.safety_margin.gnss_error.invalid", "The GNSS error of the safety margin must be from 0 to 100 m",
+			"scene.json", "scene", "", "simulation_settings.safety_margin_gnss_error_m", "", "Use an error from 0 to 100 m");
 	}
 	if (outside(scene.settings.dwellControlMinSeconds, kMinDwellControlSeconds, kMaxDwellControlSeconds)) {
 		diagnostics.error("scene.dwell_control.min.invalid", "The dwell control minimum dwell must be from 0 to 3600 s",
@@ -1933,7 +1969,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			diagnostics.error("scene.signalling_area.level",
 				"Signalling area " + name + " has no signalling system",
 				"signalling.json", "signalling_area", area.id, path + ".level", area.trackId,
-				"Choose a signalling system (level 0 to 5) for the area in Infrastructure > Signalling areas");
+				"Choose a signalling system (level 0 to 5) for the area in Signalling > Signalling System");
 		else if (!isValidSignallingLevel(area.level))
 			diagnostics.error("scene.signalling_area.level",
 				"Signalling area " + name + " has level " + std::to_string(area.level)
@@ -2131,6 +2167,20 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
 				warnImplausibleTrainValue(diagnostics, unit, field.key, unit.physical.*field.member, field.range,
 					path + ".physical." + field.key);
+			if (const std::optional<double>& emergency = unit.physical.emergency_deceleration_ms2) {
+				if (!(*emergency >= unit.physical.max_deceleration_ms2))
+					diagnostics.error("scene.train.emergency_deceleration",
+						"The emergency deceleration of a rolling stock unit cannot be below its maximum deceleration", "rolling_stock.json",
+						"train_unit", unit.id, path + ".physical.emergency_deceleration_ms2", "",
+						"Use at least the maximum deceleration, or leave it out");
+				else
+					warnImplausibleTrainValue(diagnostics, unit, "emergency_deceleration_ms2", *emergency, kEmergencyDecelerationRange,
+						path + ".physical.emergency_deceleration_ms2");
+			}
+			const double controlDelay = unit.physical.control_delay_seconds.value_or(0.0);
+			if (!(controlDelay >= 0.0 && controlDelay <= kMaxSafetyMarginSeconds))
+				diagnostics.error("scene.train.control_delay", "The control delay of a rolling stock unit must be from 0 to 60 s",
+					"rolling_stock.json", "train_unit", unit.id, path + ".physical.control_delay_seconds", "", "Use a delay from 0 to 60 s");
 		}
 		for (std::size_t rowIndex = 0; rowIndex < unit.tractionCurve.size(); ++rowIndex) {
 			const auto& row = unit.tractionCurve[rowIndex];
@@ -2204,6 +2254,17 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene", "", "simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]", id,
 				"Add service " + id + " or remove it from the services that couple");
 	}
+	// A misspelt service or station would leave its trains or its calls without dwell control, without a word.
+	const auto checkDwellControlIds = [&diagnostics](const std::vector<std::string>& ids, const std::unordered_set<std::string>& known,
+										  const char* code, const std::string& kind) {
+		for (std::size_t index = 0; index < ids.size(); ++index)
+			if (!hasId(known, ids[index]))
+				diagnostics.error(code, "Dwell control lists unknown " + kind + " " + ids[index], "scene.json", "scene", "",
+					"simulation_settings.dwell_control_" + kind + "s[" + std::to_string(index) + "]", ids[index],
+					"Add " + kind + " " + ids[index] + " or remove it from the " + kind + "s of dwell control");
+	};
+	checkDwellControlIds(scene.settings.dwellControlServices, serviceIds, "scene.dwell_control.service.unknown", "service");
+	checkDwellControlIds(scene.settings.dwellControlStations, stationIds, "scene.dwell_control.station.unknown", "station");
 	// A misspelt exception would give that service the minimum dwell without a word.
 	for (std::size_t index = 0; index < scene.stations.size(); ++index) {
 		const SceneStation& station = scene.stations[index];
@@ -2447,6 +2508,18 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 		if (!scenarioIds.insert(scenario.id).second)
 			diagnostics.error("scene.id.duplicate", "Duplicate scenario ID", "scenarios.json", "scenario",
 				scenario.id, scenarioPath + ".id", scenario.id);
+		if (scenario.signallingLevel && !isValidSignallingLevel(*scenario.signallingLevel))
+			diagnostics.error("scene.scenario.signalling_level",
+				"Scenario " + scenario.id + " has level " + std::to_string(*scenario.signallingLevel) + ", which is not a signalling system",
+				"scenarios.json", "scenario", scenario.id, scenarioPath + ".signalling_level", "",
+				"Choose a signalling system (level 0 to 5), or leave the level of the signalling areas");
+		else if (scenario.signallingLevel && scene.signallingAreas.empty())
+			diagnostics.warning("scene.scenario.signalling_level.unused",
+				"The signalling level of scenario " + scenario.id + " has no effect: the case has no signalling area", "scenarios.json", "scenario",
+				scenario.id, scenarioPath + ".signalling_level", "", "In Signalling > Signalling System choose a system for the network");
+		if (!scenario.safetyMarginKind.empty())
+			checkSafetyMarginKind(diagnostics, scenario.safetyMarginKind, "scenarios.json", "scenario", scenario.id,
+				scenarioPath + ".safety_margin_kind");
 		for (std::size_t incidentIndex = 0; incidentIndex < scenario.incidents.size(); ++incidentIndex) {
 			const SceneIncident& incident = scenario.incidents[incidentIndex];
 			const std::string path = scenarioPath + ".incidents[" + std::to_string(incidentIndex) + "]";

@@ -1,0 +1,159 @@
+{
+    "compositions": [
+        {
+            "id": "BR455",
+            "units": [
+                "BR455"
+            ]
+        },
+        {
+            "id": "BR450",
+            "units": [
+                "BR450"
+            ]
+        },
+        {
+            "id": "BR220",
+            "units": [
+                "BR220"
+            ]
+        }
+    ],
+    "train_units": [
+        {
+            "id": "BR455",
+            "physical": {
+                "emergency_deceleration_ms2": 1.2,
+                "frontal_area_m2": 1.45,
+                "jerk_ms3": 0.75,
+                "length_m": 161.84,
+                "mass_of_a_wagon_kg": 33988.0,
+                "mass_of_traction_unit_kg": 33988.0,
+                "max_deceleration_ms2": 0.6,
+                "max_speed_ms": 33.61111,
+                "number_of_wagons": 3.0,
+                "resistance_coefficient": 0.004
+            },
+            "traction_curve": [
+                [
+                    0.0,
+                    4.828056,
+                    94302.0,
+                    0.0,
+                    0.0
+                ],
+                [
+                    4.828056,
+                    5.185556,
+                    310572.0,
+                    -44794.0,
+                    0.0
+                ],
+                [
+                    5.185556,
+                    11.31,
+                    78288.0,
+                    0.0,
+                    0.0
+                ],
+                [
+                    11.31,
+                    24.58722,
+                    243834.0,
+                    -17894.0,
+                    351.22
+                ],
+                [
+                    24.58722,
+                    33.61111,
+                    75856.0,
+                    -3472.9,
+                    42.479
+                ]
+            ]
+        },
+        {
+            "id": "BR450",
+            "physical": {
+                "emergency_deceleration_ms2": 1.2,
+                "frontal_area_m2": 1.45,
+                "jerk_ms3": 0.75,
+                "length_m": 163.2,
+                "mass_of_a_wagon_kg": 42500.0,
+                "mass_of_traction_unit_kg": 42500.0,
+                "max_deceleration_ms2": 0.7,
+                "max_speed_ms": 44.72222,
+                "number_of_wagons": 3.0,
+                "resistance_coefficient": 0.004
+            },
+            "traction_curve": [
+                [
+                    0.0,
+                    4.1575,
+                    199991.0,
+                    0.0,
+                    0.0
+                ],
+                [
+                    4.1575,
+                    8.315,
+                    362656.0,
+                    -47502.0,
+                    2153.8
+                ],
+                [
+                    8.315,
+                    22.21778,
+                    187680.0,
+                    -11304.0,
+                    222.94
+                ],
+                [
+                    22.21778,
+                    44.72222,
+                    93739.0,
+                    -2779.0,
+                    26.762
+                ]
+            ]
+        },
+        {
+            "id": "BR220",
+            "physical": {
+                "emergency_deceleration_ms2": 1.2,
+                "frontal_area_m2": 1.45,
+                "jerk_ms3": 0.75,
+                "length_m": 93.34,
+                "mass_of_a_wagon_kg": 46400.0,
+                "mass_of_traction_unit_kg": 46400.0,
+                "max_deceleration_ms2": 0.8,
+                "max_speed_ms": 55.83333,
+                "number_of_wagons": 3.0,
+                "resistance_coefficient": 0.004
+            },
+            "traction_curve": [
+                [
+                    0.0,
+                    8.627778,
+                    160002.0,
+                    0.0,
+                    0.0
+                ],
+                [
+                    8.627778,
+                    24.98944,
+                    266279.0,
+                    -14943.0,
+                    278.07
+                ],
+                [
+                    24.98944,
+                    55.83333,
+                    121945.0,
+                    -2923.0,
+                    22.651
+                ]
+            ]
+        }
+    ]
+}

@@ -4,23 +4,39 @@
 #include "editors/CaseSettingsPanel.h"
 #include "scene/SceneBundle.h"
 #include "simulation/SimulationWorker.h"
+#include "tests/support/StderrCapture.h"
 #include <QAction>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDir>
 #include <QEventLoop>
 #include <QFile>
 #include <QLineEdit>
+#include <QList>
+#include <QObject>
+#include <QOperatingSystemVersion>
+#include <QScopeGuard>
 #include <QStatusBar>
 #include <QString>
 #include <QStringList>
 #include <QTemporaryDir>
 #include <QThread>
 #include <QTimer>
+#include <QUrl>
 #include <algorithm>
 #include <cstdio>
 #include <memory>
 #include <stdexcept>
 #include <string>
+
+// Takes the folders that the window hands to the file manager of the system.
+class FolderReceiver : public QObject {
+	Q_OBJECT
+public:
+	QList<QUrl> opened;
+public slots:
+	void receive(const QUrl& url) { opened.append(url); }
+};
 
 namespace {
 
@@ -31,6 +47,35 @@ QString outputFolderOf(const QString& base, const std::string& name) {
 
 QString currentOutputFolder() {
 	return QDir::cleanPath(QString::fromStdString(initial_variables.OutputMainFolder));
+}
+
+// Checks Simulation > Open Output Folder with `folder` as the output folder, which it removes and makes again. Returns what
+// went wrong, or an empty string.
+QString openOutputFolderFailure(QAction* action, const QString& folder) {
+	const QTemporaryDir temp;
+	// Triggers the action and returns whether the window says `text`. Windows has no capture of stderr, so every text passes there.
+	const auto triggerSays = [action, &temp](const QString& text) {
+		StderrCapture capture(temp.filePath(QStringLiteral("stderr.txt")));
+		action->trigger();
+		return capture.text().contains(QStringLiteral("QEGTRAIN_DIALOG_SUPPRESSED: Cannot Open Output Folder: ") + text)
+			|| QOperatingSystemVersion::currentType() == QOperatingSystemVersion::Windows;
+	};
+	FolderReceiver fileManager;
+	const QString scheme = QStringLiteral("file");
+	QDesktopServices::setUrlHandler(scheme, &fileManager, "receive");
+	const auto restore = qScopeGuard([scheme] { QDesktopServices::unsetUrlHandler(scheme); });
+	QDir(folder).removeRecursively();
+	if (!triggerSays(QStringLiteral("The folder does not exist yet.")) || !fileManager.opened.isEmpty())
+		return QStringLiteral("nothing says that the output folder is missing");
+	QDir().mkpath(folder);
+	action->trigger();
+	if (fileManager.opened != QList<QUrl>{QUrl::fromLocalFile(folder)})
+		return QStringLiteral("Open Output Folder does not open %1").arg(folder);
+	// A handler without the method fails the call, as a system without a file manager does.
+	QDesktopServices::setUrlHandler(scheme, &fileManager, "missingMethod");
+	if (!triggerSays(QStringLiteral("The system could not open the folder:")))
+		return QStringLiteral("nothing says that the output folder did not open");
+	return {};
 }
 
 struct OutputFolderRun {
@@ -54,9 +99,9 @@ constexpr double kDiagramRunSeconds = 600.0;
 
 } // namespace
 
-// The folder that a run writes to follows the scene that the window holds. It creates a new case and opens a
-// second scene in the window, renames that scene in Case Settings and runs it, then picks a folder as Choose
-// Output Folder does and opens a third scene, which must leave that folder in force. Then a run that an exception ends
+// The folder that a run writes to follows the scene that the window holds and its name, and Open Output Folder opens it. It creates a
+// new case and opens a second scene in the window, renames that scene in Case Settings and runs it, then picks a folder as
+// Choose Output Folder does and opens a third scene, which must leave that folder in force. Then a run that an exception ends
 // must fail and leave the third scene open and editable, and a run whose TrainServicePathDiagram.txt cannot be written
 // must say so in the status bar. A run whose output folder is a file must not start and must leave the results, the
 // replay and the canvas of that run as they are. A run whose TrainServicePathDiagram.txt of an earlier run cannot be
@@ -128,6 +173,8 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 	const QString newFolder = outputFolderOf(run->base, w.m_document->mutableModel().name);
 	if (currentOutputFolder() != newFolder)
 		fail(QStringLiteral("after creating a case the folder is %1, not %2").arg(currentOutputFolder(), newFolder));
+	else if (const QString wrong = openOutputFolderFailure(w.findChild<QAction*>(QStringLiteral("actionOpenOutputFolder")), newFolder); !wrong.isEmpty())
+		fail(wrong);
 
 	const QString secondFolder = outputFolderOf(run->base, run->secondName);
 	if (!w.openSceneDirectory(run->secondPath) || w.m_document->mutableModel().name != run->secondName) {
@@ -153,6 +200,9 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 		finish();
 		return;
 	}
+	// Open Output Folder follows the name before the run too.
+	if (const QString wrong = openOutputFolderFailure(w.findChild<QAction*>(QStringLiteral("actionOpenOutputFolder")), renamedFolder); !wrong.isEmpty())
+		fail(QStringLiteral("after the rename ") + wrong);
 	w.m_runController->runScene();
 	if (!w.m_runController->m_worker) {
 		fail(QStringLiteral("the run of the renamed scene did not start"));
@@ -323,3 +373,5 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 	});
 	poll->start(kPollMs);
 }
+
+#include "OutputFolder.moc"

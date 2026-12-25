@@ -79,8 +79,9 @@ public:
 		/// The selection of the marking panel changed, which the track preview marks.
 		virtual void infrastructureSelectionChanged() = 0;
 		/// Another panel has become the marking panel, so the track preview marks its selected row in place of the row of
-		/// the panel before.
-		virtual void infrastructureMarkingPanelChanged() = 0;
+		/// the panel before, or an edit has left the rows of its table as they are (InfrastructurePanel::editedInPlace()). A
+		/// preview that is older than the model is drawn again, and the view stays.
+		virtual void updateInfrastructureMark() = 0;
 		/// The marking panel came into view or went out of it: its dock was shown or hidden, the tab of its dock came to the
 		/// front of its group or went behind another one, or its tab in the dock did. The track preview shows the mark of its
 		/// selected row only while it is in view.
@@ -93,6 +94,9 @@ public:
 		virtual void incidentDockShown(bool shown) { (void)shown; }
 		/// The selected scenario changed, so the results of the last run no longer match the next run.
 		virtual void invalidateRunResults() = 0;
+		/// The selected scenario changed or was edited: the track preview draws the signals of the signalling level that a run of it
+		/// has.
+		virtual void updatePreviewSignallingLevel() = 0;
 		/// The window shows the results of a completed run.
 		virtual bool hasRunResults() const = 0;
 		/// Shows the source files of the selected train unit and how they were read.

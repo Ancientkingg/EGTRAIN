@@ -7,6 +7,7 @@
 #include <QString>
 
 #include <array>
+#include <optional>
 
 class QDoubleSpinBox;
 class QLabel;
@@ -24,7 +25,8 @@ class QTableWidget;
 /// speed (m/s), maximum deceleration (m/s²), frontal area (m²), resistance coefficient (the factor of the speed term of
 /// the wagon resistance; no unit is stated), jerk (m/s³) and length (m). A traction curve row holds the lower and upper
 /// speed of its band in m/s and the coefficients c0, c1 and c2 of the tractive effort c0 + c1 v + c2 v² in N, with v in
-/// m/s. The passenger capacity below the physical values shows "Default" when the unit has none, and its trains then take
+/// m/s. The emergency deceleration (m/s²), the control delay (s) and the passenger capacity below the physical values show
+/// "Default" when the unit has none. Its trains then take a default emergency deceleration, the control delay of the case and
 /// the capacity from the number of wagons.
 class TrainUnitPanel : public SceneEditorPanel, public EditorLayout::PreferredWidth {
 	Q_OBJECT
@@ -96,6 +98,10 @@ public:
 	QTabWidget* tabs() const { return m_tabs; }
 	/// The editors of the physical values, in the order and units of the class description.
 	const std::array<QDoubleSpinBox*, PhysicalFieldCount>& physicalEdits() const { return m_physicalEdits; }
+	/// The emergency deceleration of the unit in m/s²; its minimum, 0, shows "Default" and stands for none.
+	QDoubleSpinBox* emergencyDecelerationEdit() const { return m_emergencyDecelerationEdit; }
+	/// The control delay of the unit in seconds; its minimum, -1, shows "Default" and stands for none, as any value below 0.
+	QDoubleSpinBox* controlDelayEdit() const { return m_controlDelayEdit; }
 	/// The passenger capacity of the unit; its minimum, -1, shows "Default" and stands for none.
 	QSpinBox* passengerCapacityEdit() const { return m_passengerCapacityEdit; }
 	/// The reference to the parameter file of the unit; it may be empty.
@@ -145,8 +151,18 @@ Q_SIGNALS:
 	void sourceRetryRequested(bool traction);
 
 private:
+	// A field of an optional physical value, whose minimum shows "Default", and the value that it edits.
+	struct OptionalPhysicalField {
+		QDoubleSpinBox* edit = nullptr;
+		std::optional<double> SceneTrainPhysical::* value = nullptr;
+	};
+
 	// The row of the shown unit, or -1.
 	int selectedRow() const;
+	// The fields of the emergency deceleration and the control delay.
+	std::array<OptionalPhysicalField, 2> optionalPhysicalFields() const;
+	// Takes the value of the field into the shown unit, which then has physical values; "Default" removes the value.
+	void commitOptionalPhysical(const OptionalPhysicalField& field);
 	void updateDetail();
 	void refreshTractionTable();
 
@@ -155,6 +171,8 @@ private:
 	QLabel* m_emptyStateLabel = nullptr;
 	QTabWidget* m_tabs = nullptr;
 	std::array<QDoubleSpinBox*, PhysicalFieldCount> m_physicalEdits{};
+	QDoubleSpinBox* m_emergencyDecelerationEdit = nullptr;
+	QDoubleSpinBox* m_controlDelayEdit = nullptr;
 	QSpinBox* m_passengerCapacityEdit = nullptr;
 	QLineEdit* m_sourceDataEdit = nullptr;
 	QLineEdit* m_sourceTractionEdit = nullptr;

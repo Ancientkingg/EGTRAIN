@@ -37,6 +37,7 @@
 #include "scene/TrackPreview.h"
 
 class Arc;
+class ConnectionItem;
 class Connections;
 class NetworkMarkItem;
 class Node;
@@ -142,8 +143,9 @@ public:
 		/// Every train has been updated. anyAdded tells whether a train was added, cameraMoved whether the
 		/// camera moved to the followed train.
 		virtual void trainsApplied(bool anyAdded, bool cameraMoved) = 0;
-		/// Active track stretch overlays appeared or disappeared on the canvas.
-		virtual void trackOverlaysChanged() {}
+		/// Something that has a row in the map key appeared on the canvas or left it: an active track stretch overlay, or
+		/// the head of a failed signal where no light signal stands.
+		virtual void legendChanged() {}
 	};
 
 	/// Draws on scene and fits view, which may be null. The presenter owns neither and holds both through
@@ -183,9 +185,9 @@ public:
 	/// passenger information. The signals, the track lines and the platforms of the run are on the canvas by showRuntime.
 	void apply(const GuiSimulationSnapshot& snapshot, Playback playback);
 
-	/// Adds, moves and hides the trains of the snapshot at step t, in seconds from the start of the run, and sets the
-	/// state of the sections and of the occupied arcs on the track lines. apply() does this; it is public so that the
-	/// trains can be updated alone.
+	/// Adds, moves and hides the trains of the snapshot at step t, in seconds from the start of the run, and shows on the
+	/// track lines and the connections the state of the sections and which of them the trains occupy. apply() does this; it
+	/// is public so that the trains can be updated alone.
 	///
 	/// A live train glides along its route at an even speed from where it is drawn to its new place, drawn wagon by
 	/// wagon where it is at the moment, as getTrainPolygon() draws it at an update, with its badge and its callouts.
@@ -240,7 +242,7 @@ public:
 	/// Deletes the passenger information of the selected passenger icon. The icon stays selected.
 	void removePaxInfoIcon();
 
-	/// Sets every track line back to the free state.
+	/// Sets every track line and connection back to the free state.
 	void clearOperationalTrackStates();
 
 	/// Stops the motion of one train: it stays where it is drawn, and the next update places it at once.
@@ -312,12 +314,13 @@ public:
 	/// connection, the course of its section for a block (previewSectionCourse()), rings on the station mark and the
 	/// squares of the platform nodes of a station, rings on the squares and halos on the bars of a platform, the
 	/// courses of the sections of a route in travel order with a disc at its start and an arrowhead at its end when its
-	/// direction is known, rings on the heads of a signal, the kilometres of a signalling area on its track or on every
-	/// track, and the courses of the sections that a single-track restriction, a station boundary or a block dependency
-	/// names; for a single-track restriction also the block sections between its start and its end. The section chosen
-	/// under Route sections is drawn over the route in the second colour. Returns false and changes nothing when no
-	/// preview is shown or options has no model generation or another one than the preview: the caller draws the
-	/// preview again. A hidden mark (setSelectionMarkShown()) leaves the view as it is.
+	/// direction is known, rings on the heads or the marker boards of a signal or the course of its section where none
+	/// stands, the kilometres of a signalling area on its track or on every track, and the courses of the sections that a
+	/// single-track restriction, a station boundary or a block dependency names; for a single-track restriction also the
+	/// block sections between its start and its end. The section chosen under Route sections is drawn over the route in the
+	/// second colour. Returns false and changes nothing when no preview is shown or options has no model generation or
+	/// another one than the preview: the caller draws the preview again. A hidden mark (setSelectionMarkShown()) leaves the
+	/// view as it is.
 	bool markPreviewSelection(const SceneModel& sceneModel, const PreviewOptions& options);
 	/// The scene shows a preview with track lines: showPreview() drew one and neither clear() nor showRuntime() ran since.
 	bool previewShown() const { return m_previewShown; }
@@ -352,6 +355,10 @@ public:
 	void setSelectedClosureOverlay(const SceneModel& sceneModel, const SceneIncident* closure);
 	/// Removes the Scenarios editor preview overlay for a selected track closure or speed restriction.
 	void clearSelectedClosureOverlay();
+	/// Shows which signals fail in incidents, the ones of a scenario, on the track preview: the signals of a section with a
+	/// signal failure show the head of a failed signal in place of a marker board, or where no signal stands. A signal head
+	/// keeps its look. Does nothing while a run or replay is shown.
+	void showPlannedSignalFailures(const SceneModel& sceneModel, const std::vector<SceneIncident>& incidents);
 	/// True when any runtime or editor-selected track overlay is currently drawn on the canvas.
 	bool hasTrackOverlays() const;
 	/// True when any runtime or editor-selected track overlay of style is currently drawn on the canvas.
@@ -395,16 +402,22 @@ public:
 	const TrackPreviewResult& trackPreview() const { return m_cachedTrackPreview; }
 	/// The preview shows the mark of a selected track.
 	bool previewHasSelectedTrack() const { return m_previewHasSelectedTrack && m_selectionMarkShown; }
-	/// The last preview has signals.
-	bool previewHasSignals() const { return m_previewHasSignals; }
 
 	/// The canvas shows something that clear() has to remove: an item that a registry holds, or a train in motion. A
 	/// preview of track lines alone is not such content.
 	bool hasContent() const;
 	/// The train groups of the run, in the order in which they were added.
 	const QList<TrainItemGroup*>& runTrains() const { return allTrains; }
-	/// The signal heads of the run.
+	/// The signals of the run, also the ones that show nothing (SignalItem::shownMark()).
 	const QList<SignalItem*>& runSignals() const { return allSignals; }
+	/// What the signals of the preview or of the run show, for the rows of the map key.
+	struct SignalMarks {
+		bool heads = false;		   ///< Signal heads that can show an aspect.
+		bool markerBoards = false; ///< Marker boards.
+		bool failures = false;	   ///< Heads of failed signals where the level puts a marker board or no signal.
+	};
+	/// The kinds of signals on the canvas, also while the signal layer is hidden.
+	SignalMarks signalMarks() const;
 	/// The station overlays of the preview and of the run.
 	const QList<StationOverlayItem*>& stationOverlays() const { return m_stationOverlays; }
 
@@ -506,8 +519,8 @@ public:
 
 	/// The line of the preview with this track id in the scene, or null.
 	const TrackPreviewLine* trackLine(const std::string& sceneTrackId) const;
-	/// The signal of the preview on this track at the start of this section, or null.
-	const TrackPreviewSignal* previewSignal(const std::string& trackId, const std::string& sectionId) const;
+	/// The signal of the preview on this track that protects this section in this direction, or null.
+	const TrackPreviewSignal* previewSignal(const std::string& trackId, const std::string& sectionId, bool reversed) const;
 	/// The factor from the historical presentation distances to the scene coordinates of the preview; 1 when
 	/// the preview does not project every visible line from the authored station views.
 	qreal presentationScale() const { return m_cachedTrackPreview.presentationScale; }
@@ -568,21 +581,31 @@ private:
 	// The badge of each train by train index.
 	QMap<int, TrainBadgeItem*> m_trainBadges;
 
-	// The signal heads of a run.
+	// The signals of a run.
 	QList<SignalItem*> allSignals;
-	// The signal heads of a run by the id of the section ahead of them.
+	// The signals of a run by the id of the section ahead of them.
 	std::unordered_map<std::string, QList<SignalItem*>> m_signalsByAheadId;
 	// The heads, posts and bases of the signals of the preview and of a run.
 	QList<QGraphicsItem*> m_signalDecorations;
+	// How many signals show the head of a failure where the level puts a marker board or no signal.
+	qsizetype m_failedMarks = 0;
+	// Shows the head and the post of a signal while it shows a mark and the signal layer is shown, and hides them otherwise.
+	void showSignalMark(SignalItem* signal);
+	// Starts or ends the failure of a signal, and shows or hides its head and its post with it.
+	void setSignalFailed(SignalItem* signal, bool failed);
 
 	// The track lines of a run.
 	QList<TrackLineItem*> allArcs;
 	// The track lines of each signalling section by section id.
 	std::map<std::string, std::vector<TrackLineItem*>> m_tracksBySectionId;
-	// The track line of each arc by track line index and the position of the start node of the arc in kilometres.
-	std::map<std::pair<int, double>, TrackLineItem*> m_tracksByOccupiedArc;
+	// The item of each arc by track line index and the X of the start node of the arc in kilometres.
+	std::map<std::pair<int, double>, TrackLineItem*> m_arcsByStart;
+	// The connections of a run by the indexes of the first and the second track line that they join.
+	std::multimap<std::pair<int, int>, ConnectionItem*> m_connectionsByTracks;
 	// The track lines whose state is not free.
 	std::set<TrackLineItem*> m_activeTrackItems;
+	// The connections that are shown as occupied.
+	std::set<ConnectionItem*> m_occupiedConnections;
 
 	// The platforms of a run.
 	QList<PlatformItem*> allPlatforms;
@@ -668,8 +691,6 @@ private:
 	QPointF m_previewZoomFocus;
 	// The preview marks a selected track.
 	bool m_previewHasSelectedTrack = false;
-	// The preview has signals.
-	bool m_previewHasSignals = false;
 	// showPreview() drew track lines, and neither clear() nor showRuntime() ran since.
 	bool m_previewShown = false;
 	// The model generation of the preview, from PreviewOptions::modelGeneration.
@@ -908,12 +929,20 @@ private:
 	void updatePlatformMore(PlatformItem* platform, int hidden, int shown, qreal spacing);
 	void updatePlatformHeld(PlatformItem* platform, int held);
 	void stackPassengerIcons(const std::vector<PassengerItem*>& restack);
-	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay);
+	// What the trains of a step occupy: the parts of the track lines, in order and joined where they meet, and the connections.
+	struct OccupiedTrack {
+		std::map<TrackLineItem*, std::vector<std::pair<qreal, qreal>>> parts;
+		std::set<ConnectionItem*> connections;
+	};
+	void addOccupiedLine(int track, double fromX, double toX, OccupiedTrack& occupied) const;
+	void addOccupiedSections(const GuiTrainState& train, OccupiedTrack& occupied) const;
+	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t);
 	void checkVCouplingMsg(TrainItemGroup* trainItem, const GuiTrainState& train, const GuiSimulationSnapshot& snapshot, int t);
 };
 
-/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why they last planned and by
-/// their final destination, the totals of the station since the start of the run and the latest calls of trains.
+/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why their first plan failed and
+/// by their final destination, and the latest calls of trains. The platforms one by one, the totals of the station since the start
+/// of the run and the whole of each call are in the tooltips.
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot);
 
 /// The details of a passenger in the snapshot; only the id is known when the snapshot is null or does not list the passenger.

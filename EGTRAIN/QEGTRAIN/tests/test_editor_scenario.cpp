@@ -1,12 +1,14 @@
 #include "editors/EditorRules.h"
 #include "editors/ScenarioPanel.h"
 
+#include "scene/SafetyMargin.h"
 #include "scene/SceneWriter.h"
 #include "support/EditHistory.h"
 #include "support/FakePrompts.h"
 
 #include <QApplication>
 #include <QByteArray>
+#include <QComboBox>
 #include <QDir>
 #include <QFile>
 #include <QFontMetrics>
@@ -127,6 +129,7 @@ private slots:
 	void showsNewScene();
 	void labelsFollowDiagnostics();
 	void selectsEditsAndRenamesScenarios();
+	void choosesSignallingOfScenario();
 	void addsDeletesImportsAndExportsScenarios();
 	void undoSelectsDeletedScenarioAgain();
 	void keepsScenariosOfSceneWithoutDefault();
@@ -374,6 +377,79 @@ void TestScenarioPanel::selectsEditsAndRenamesScenarios() {
 	// The scenarios can be edited again after the run.
 	QCOMPARE(panel.idEdit()->text(), "baseline");
 	QVERIFY(panel.listWidget()->isEnabled());
+}
+
+// A scenario takes the signalling level and the kind of safety margin of the case until the user chooses its own, each choice being
+// one edit. The margin can be chosen while a run of the scenario has level 3 or 4 somewhere, or while the scenario has a kind.
+void TestScenarioPanel::choosesSignallingOfScenario() {
+	ScenarioFixture f;
+	SceneModel scene = scenarioScene();
+	scene.signallingAreas.push_back({"area", 0.0, 1.0, 2, ""});
+	f.document.replace(scene, false);
+	QComboBox* const level = f.panel.signallingLevelCombo();
+	QComboBox* const margin = f.panel.safetyMarginCombo();
+	QCOMPARE(level->count(), 7);
+	QCOMPARE(margin->count(), int(kSafetyMarginKindNames.size()) + 1);
+	QCOMPARE(level->currentText(), "As in the case");
+	QCOMPARE(margin->currentText(), "As in the case");
+	QVERIFY(level->isEnabled());
+	QVERIFY(!margin->isEnabled());
+
+	f.panel.listWidget()->setCurrentRow(1);
+	f.events.log.clear();
+	level->setCurrentIndex(level->findData(3));
+	QVERIFY(f.document.model().scenarios[1].signallingLevel == 3);
+	QCOMPARE(f.document.lastChangeLabel(), "Change signalling level of scenario");
+	QCOMPARE(f.events.log, Log({"documentChanged", "panelChanged"}));
+	QVERIFY(f.selection.isScenarioModified("alt"));
+	QVERIFY(margin->isEnabled());
+	margin->setCurrentIndex(margin->findData("relative_braking"));
+	QCOMPARE(f.document.model().scenarios[1].safetyMarginKind, std::string("relative_braking"));
+	QCOMPARE(f.document.lastChangeLabel(), "Change safety margin of scenario");
+	QCOMPARE(f.panel.listWidget()->item(1)->text(),
+		"Alternative (modified)\n1 incident, 1 delay, level 3, safety margin Relative braking");
+
+	// The choices follow the selected scenario, and showing them edits nothing.
+	const quint64 revision = f.document.revision();
+	f.panel.listWidget()->setCurrentRow(0);
+	QCOMPARE(level->currentIndex(), 0);
+	QCOMPARE(margin->currentIndex(), 0);
+	QVERIFY(!margin->isEnabled());
+	f.panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(level->currentData().toInt(), 3);
+	QCOMPARE(margin->currentText(), "Relative braking");
+	QCOMPARE(f.document.revision(), revision);
+
+	// Undo and redo take one choice at a time, and the lists follow.
+	{
+		EditHistory history(f.document, f.selection, f.panel);
+		level->setCurrentIndex(level->findData(4));
+		QVERIFY(history.undo());
+		QVERIFY(f.document.model().scenarios[1].signallingLevel == 3);
+		QCOMPARE(level->currentData().toInt(), 3);
+		QVERIFY(history.redo());
+		QVERIFY(f.document.model().scenarios[1].signallingLevel == 4);
+		QCOMPARE(level->currentData().toInt(), 4);
+		QCOMPARE(margin->currentText(), "Relative braking");
+	}
+
+	// Back to the level of the case. The margin stays, and stays open to choose until it is that of the case again.
+	level->setCurrentIndex(0);
+	QVERIFY(!f.document.model().scenarios[1].signallingLevel);
+	QVERIFY(margin->isEnabled());
+	margin->setCurrentIndex(0);
+	QVERIFY(f.document.model().scenarios[1].safetyMarginKind.empty());
+	QVERIFY(!margin->isEnabled());
+	// A case with a section at level 3 or 4 lets every scenario choose the margin.
+	scene.signallingAreas[0].level = 4;
+	f.document.replace(scene, false);
+	QVERIFY(margin->isEnabled());
+
+	// During a run nothing can be chosen.
+	f.document.setEditable(false);
+	f.panel.refresh();
+	QVERIFY(!level->isEnabled());
+	QVERIFY(!margin->isEnabled());
 }
 
 // Add, Duplicate and Delete, then Import and Export, which see the scenarios that the earlier actions left.

@@ -12,6 +12,7 @@ class InfoDockWidget;
 class NetworkPresenter;
 class NodeItem;
 class PassengerItem;
+class QFormLayout;
 class QGraphicsItem;
 class QGraphicsScene;
 class QLabel;
@@ -87,8 +88,8 @@ public:
 	/// The kind of the selected item of the track preview, as its PreviewGraphics::Kind role holds it; empty while none is
 	/// selected.
 	QString previewSelectionKind() const { return m_previewSelectionKind; }
-	/// The id of the selected item of the track preview, as its PreviewGraphics::Id role holds it: for a signal head the
-	/// runtime id of its section. Empty while none is selected.
+	/// The id of the selected item of the track preview, as its PreviewGraphics::Id role holds it: for a signal the
+	/// runtime id of the section that it protects. Empty while none is selected.
 	QString previewSelectionId() const { return m_previewSelectionId; }
 	/// True when the overlay belongs to the selected station.
 	bool selectsStationOverlay(const StationOverlayItem* overlay) const;
@@ -196,6 +197,7 @@ private:
 	QLineEdit* m_connectionXFirstNodeText = nullptr;
 	QLineEdit* m_connectionXSecondNodeText = nullptr;
 	QWidget* m_signallingInfoWidget = nullptr;
+	QFormLayout* m_signallingForm = nullptr;
 	QLineEdit* m_signallingTrackIDText = nullptr;
 	QLineEdit* m_signallingXText = nullptr;
 	QLineEdit* m_signallingIDSectionAheadText = nullptr;

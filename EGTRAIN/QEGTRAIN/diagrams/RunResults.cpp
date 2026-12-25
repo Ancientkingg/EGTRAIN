@@ -92,6 +92,10 @@ QJsonObject runJson(const RunProvenance& run) {
 	result.insert(QStringLiteral("pax_mode"), run.paxMode);
 	result.insert(QStringLiteral("random_seed"), static_cast<qint64>(run.randomSeed));
 	result.insert(QStringLiteral("signalling_level_override"), QString::fromLatin1(signallingLevelOverrideName(run.signallingLevelOverride)));
+	if (run.scenarioSignallingLevel)
+		result.insert(QStringLiteral("scenario_signalling_level"), *run.scenarioSignallingLevel);
+	if (!run.scenarioSafetyMarginKind.empty())
+		result.insert(QStringLiteral("scenario_safety_margin_kind"), QString::fromStdString(run.scenarioSafetyMarginKind));
 	result.insert(QStringLiteral("selected_occurrences"), selected);
 	return result;
 }
@@ -147,18 +151,6 @@ RunResultValue availableValue(double value) {
 
 RunResultValue availableTimetableValue(double value) {
 	return std::isfinite(value) && value >= 0.0 ? RunResultValue{true, value} : RunResultValue{};
-}
-
-const TrainEvent* timetableEventForOccurrence(const Train& train, const std::string& stationId,
-	int occurrence) {
-	int seen = 0;
-	for (const TrainEvent& event : train.TimetablePoints) {
-		if (event.SuccessorID != stationId)
-			continue;
-		if (++seen == occurrence)
-			return &event;
-	}
-	return nullptr;
 }
 
 RunResultValue delayValue(const RunResultValue& planned, const RunResultValue& simulated) {
@@ -303,7 +295,7 @@ std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Tr
 			row.plannedArrivalSeconds = availableTimetableValue(train.ScheduledArrivals[stationIndex]);
 			row.plannedDepartureSeconds = availableTimetableValue(train.ScheduledDepartures[stationIndex]);
 
-			if (const TrainEvent* event = timetableEventForOccurrence(train, row.stationId, row.callIndex)) {
+			if (const TrainEvent* event = train.timetablePointOfStop(stationIndex)) {
 				row.simulatedArrivalSeconds = availableTimetableValue(event->Time);
 				row.simulatedDepartureSeconds = availableTimetableValue(event->Time2);
 			}

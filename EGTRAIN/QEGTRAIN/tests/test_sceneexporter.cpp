@@ -119,7 +119,7 @@ private slots:
 	void leavesOutTimetableVariants();
 	void minimalFixtureExportFails();
 	void keepsSlashBlockReference();
-	void warnsAboutUnitPassengerCapacity();
+	void warnsAboutUnitValuesOfTheScene();
 	void warnsAboutPassengerDwellSettings();
 	void keepsSwitchTransitions();
 	void leavesOutServiceColour();
@@ -138,6 +138,7 @@ private slots:
 	void exportsCanonicalInfrastructure();
 	void mapsBlockAndTrackIds();
 	void keepsSignallingAreasInSidecar();
+	void exportsSignallingOfDefaultScenario();
 	void refusesNoncanonicalTrackMapping_data();
 	void refusesNoncanonicalTrackMapping();
 	void rejectsOverlappingOutput_data();
@@ -156,6 +157,7 @@ private slots:
 	void warnsWhenExportFolderFlushFails();
 	void exportsTrackClosureAsSignalFailures();
 	void skipsSpeedRestrictionWithWarning();
+	void warnsAboutLostPlatforms();
 };
 
 // The minimal fixture scene does not export.
@@ -167,27 +169,37 @@ void TestSceneExporter::minimalFixtureExportFails() {
 	QVERIFY2(hasDiag(res.diagnostics, "scene.export.ref"), "scene.export.ref produced");
 }
 
-// The legacy input has no passenger capacity for a unit: the export leaves it out with a warning and still succeeds.
-void TestSceneExporter::warnsAboutUnitPassengerCapacity() {
-	TempDir sceneDir, outDir;
-	fs::path scene(sceneDir.dir);
-	std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Capacity"})" << "\n";
-	std::ofstream(scene / "infrastructure.json") << R"({"nodes":[],"arcs":[]})" << "\n";
-	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
-	std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["b1"]}]})" << "\n";
-	std::ofstream(scene / "rolling_stock.json")
-		<< R"({"train_units":[{"id":"unit","passenger_capacity":120,"physical":{"mass_of_traction_unit_kg":1,"mass_of_a_wagon_kg":1,"number_of_wagons":0,"max_speed_ms":1,"max_deceleration_ms2":1,"frontal_area_m2":1,"resistance_coefficient":1,"jerk_ms3":1,"length_m":1},"traction_curve":[[0,1,1,0,0]]}],"compositions":[{"id":"comp","units":["unit"]}]})"
-		<< "\n";
-	std::ofstream(scene / "services.json")
-		<< R"({"services":[{"id":"svc","composition":"comp","route":"route0","through":true,"entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
-		<< "\n";
-
-	auto res = exportLegacyScene(sceneDir.dir, outDir.dir);
-	printErrors(res.diagnostics, "Capacity export");
-	QVERIFY2(res.success(), "a scene with a unit capacity exports");
-	QVERIFY(std::any_of(res.diagnostics.begin(), res.diagnostics.end(), [](const SceneDiagnostic& d) {
-		return d.severity == SceneSeverity::Warning && d.code == "scene.export.compatibility" && d.file == "rolling_stock.json";
-	}));
+// The legacy input has no passenger capacity, emergency deceleration or control delay for a unit: the export leaves them out with
+// a warning and still succeeds.
+void TestSceneExporter::warnsAboutUnitValuesOfTheScene() {
+	// Exports a scene whose unit has the keys `ofUnit` and, in its physical data, `ofPhysical`, and counts the compatibility
+	// warnings on rolling_stock.json.
+	const auto warningCount = [](const std::string& ofUnit, const std::string& ofPhysical) {
+		TempDir sceneDir, outDir;
+		fs::path scene(sceneDir.dir);
+		std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Unit values"})" << "\n";
+		std::ofstream(scene / "infrastructure.json") << R"({"nodes":[],"arcs":[]})" << "\n";
+		std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+		std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["b1"]}]})" << "\n";
+		std::ofstream(scene / "rolling_stock.json")
+			<< R"({"train_units":[{"id":"unit",)" << ofUnit << R"("physical":{)" << ofPhysical
+			<< R"("mass_of_traction_unit_kg":1,"mass_of_a_wagon_kg":1,"number_of_wagons":0,"max_speed_ms":1,"max_deceleration_ms2":1,"frontal_area_m2":1,"resistance_coefficient":1,"jerk_ms3":1,"length_m":1},"traction_curve":[[0,1,1,0,0]]}],"compositions":[{"id":"comp","units":["unit"]}]})"
+			<< "\n";
+		std::ofstream(scene / "services.json")
+			<< R"({"services":[{"id":"svc","composition":"comp","route":"route0","through":true,"entry_time_seconds":0,"stops":[{"station":"st","departure_seconds":0,"dwell_seconds":0}]}]})"
+			<< "\n";
+		const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+		printErrors(res.diagnostics, "Unit values export");
+		return res.success() ? std::count_if(res.diagnostics.begin(), res.diagnostics.end(), [](const SceneDiagnostic& d) {
+			return d.severity == SceneSeverity::Warning && d.code == "scene.export.compatibility" && d.file == "rolling_stock.json";
+		})
+							 : -1;
+	};
+	QCOMPARE(warningCount("", ""), 0);
+	QCOMPARE(warningCount(R"("passenger_capacity":120,)", ""), 1);
+	QCOMPARE(warningCount("", R"("emergency_deceleration_ms2":1.5,)"), 1);
+	QCOMPARE(warningCount("", R"("control_delay_seconds":2,)"), 1);
+	QCOMPARE(warningCount("", R"("emergency_deceleration_ms2":1.5,"control_delay_seconds":2,)"), 1);
 }
 
 // The original program ignores the passenger and virtual coupling settings that the export keeps in EGTRAINInitialParameters.json:
@@ -218,10 +230,13 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"passenger_max_transfers":3})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_walking_seconds_per_platform":30})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_walking_seconds_per_platform":20})"), 1);
-	QCOMPARE(warningCount(R"({"passenger_late_threshold_seconds":300})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_late_threshold_seconds":900})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_late_threshold_seconds":600})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_no_route_wait_seconds":3600})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_no_route_wait_seconds":0})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_mass_kg":75,"passenger_brakes_adapt_to_load":false})"), 0);
+	QCOMPARE(warningCount(R"({"passenger_mass_kg":0})"), 1);
+	QCOMPARE(warningCount(R"({"passenger_brakes_adapt_to_load":true})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_demand_arrivals":"even"})"), 0);
 	QCOMPARE(warningCount(R"({"passenger_demand_arrivals":"random"})"), 1);
 	QCOMPARE(warningCount(R"({"passenger_platform_capacity_limit":false})"), 0);
@@ -252,11 +267,22 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"dwell_control":false,"dwell_control_min_s":20,"dwell_control_max_hold_s":60,"dwell_control_headway_fraction":0.8,"dwell_control_late_threshold_s":60})"), 0);
 	QCOMPARE(warningCount(R"({"dwell_control":true})"), 1);
 	QCOMPARE(warningCount(R"({"dwell_control_min_s":15})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_services":["svc"]})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_stations":["st"]})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"fixed","safety_margin_time_gap_seconds":1,"safety_margin_delay_seconds":0.5})"), 0);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"time_gap"})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"relative_braking"})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_time_gap_seconds":2})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_delay_seconds":1})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_communication_delay_seconds":1,"safety_margin_control_delay_seconds":1,)"
+						  R"("safety_margin_odometer_error_m":5,"safety_margin_odometer_error_share":0.05,"safety_margin_gnss_error_m":0})"),
+		0);
+	QCOMPARE(warningCount(R"({"safety_margin_kind":"dynamic"})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_communication_delay_seconds":2})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_control_delay_seconds":2})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_odometer_error_m":4})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_odometer_error_share":0.02})"), 1);
+	QCOMPARE(warningCount(R"({"safety_margin_gnss_error_m":10})"), 1);
 	// Several settings still give one warning.
 	QCOMPARE(warningCount(R"({"passenger_max_transfers":3,"passenger_car_boarding_threshold":10,"virtual_coupling_distance_m":60})"), 1);
 }
@@ -1022,6 +1048,25 @@ void TestSceneExporter::keepsSignallingAreasInSidecar() {
 	QCOMPARE(readText(sidecar / "blocked"), "keep\n");
 }
 
+// The legacy files describe the run of the default scenario, so its signalling level and its kind of safety margin take the place
+// of those of the case.
+void TestSceneExporter::exportsSignallingOfDefaultScenario() {
+	TempDir sceneDir, outDir;
+	const fs::path scene(sceneDir.dir), out(outDir.dir);
+	writeAreaScene(scene, R"(,"signalling_areas":[{"id":"whole","start_km":0,"end_km":10,"level":0},{"id":"b7","start_km":0,"end_km":10,"level":4,"track":"B7"}])");
+	const auto exportedWith = [&](const std::string& defaultScenario) {
+		std::ofstream(scene / "scenarios.json")
+			<< R"({"default_scenario_id":")" << defaultScenario
+			<< R"(","scenarios":[{"id":"case","name":"","incidents":[]},{"id":"moving","name":"","incidents":[],"signalling_level":3,"safety_margin_kind":"time_gap"}]})";
+		const SceneExportResult result = exportLegacyScene(sceneDir.dir, outDir.dir);
+		if (!result.success())
+			return std::string("the export failed");
+		return readText(out / "TrackLines/AreasCaseStudy.txt") + (hasDiag(result.diagnostics, "scene.export.compatibility", SceneSeverity::Warning) ? "margin" : "");
+	};
+	QCOMPARE(exportedWith("case"), "whole\t0\t10\t0\nb7\t0\t10\t4\t7\n");
+	QCOMPARE(exportedWith("moving"), "whole\t0\t10\t3\nb7\t0\t10\t3\t7\nmargin");
+}
+
 void TestSceneExporter::refusesNoncanonicalTrackMapping_data() {
 	QTest::addColumn<int>("variant");
 	QTest::newRow("lone alias track") << 0;
@@ -1550,6 +1595,32 @@ void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
 	while (inf.good() && line.empty() && std::getline(inf, line)) {
 	}
 	QVERIFY2(line.empty(), line.c_str());
+}
+
+// The legacy timetable names only the station of a stop: a service whose route reaches two platforms there gets a warning, and one
+// whose route reaches a single platform does not.
+void TestSceneExporter::warnsAboutLostPlatforms() {
+	const auto warnings = [](const std::string& platforms) {
+		TempDir sceneDir, outDir;
+		const fs::path scene(sceneDir.dir);
+		writeTrackIncidentScene(scene, "");
+		std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[)" << platforms << "]}]}\n";
+		std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["b0","b1"]}]})" << "\n";
+		nlohmann::json services = nlohmann::json::parse(readText(scene / "services.json"));
+		services["services"][0]["stops"][0]["platform"] = "rear";
+		std::ofstream(scene / "services.json") << services.dump() << "\n";
+		const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+		printErrors(res.diagnostics, "Platform export");
+		std::vector<std::string> messages;
+		for (const SceneDiagnostic& diagnostic : res.diagnostics)
+			if (diagnostic.code == "scene.export.compatibility" && diagnostic.file == "svc1")
+				messages.push_back(diagnostic.message);
+		return res.success() ? messages : std::vector<std::string>({"the export failed"});
+	};
+	const std::string rear = R"({"id":"rear","nodes":["n1"]})";
+	QCOMPARE(warnings(rear), std::vector<std::string>());
+	QCOMPARE(warnings(rear + R"(,{"id":"front","nodes":["n2"]})"),
+		std::vector<std::string>({"Service svc1 loses its platform at st, where its route reaches more than one: the legacy timetable names only the station"}));
 }
 
 void TestSceneExporter::leavesOutStandbyServices() {

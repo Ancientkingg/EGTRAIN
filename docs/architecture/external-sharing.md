@@ -1,6 +1,6 @@
 # External state sharing
 
-A run shares its state as the [live stream](#live-stream) of `--live`, whose promises are in [Live contract version 1](#live-contract-version-1). [Sharing a live run](../development/live-sharing.md) is the guide for a client. The options `-TSM` and `-RC` are removed: a start that passes either stops with exit code 1 and an error that names `--live`.
+A run shares its state as the [live stream](#live-stream) of `--live`, whose promises are in [Live contract version 1](#live-contract-version-1). [Sharing a live run](../development/live-sharing.md) is the guide for a client. With `--mcp` the program does not run a case itself but serves another program that lists, copies, runs and compares cases; see [MCP server](#mcp-server). The options `-TSM` and `-RC` are removed: a start that passes either stops with exit code 1 and an error that names `--live`.
 
 This page describes the code as it is. Function names are given so that a maintainer can find them.
 
@@ -10,8 +10,8 @@ This page describes the code as it is. Function names are given so that a mainta
 
 ## What is not an interface
 
-- The files written during a run are results and not a protocol, and no code in `EGTRAIN/QEGTRAIN` reads them. `printCurrentPassengerStatus` writes `PassengerStatus/PassengerStatus.txt` once, after the step loop.
-- Without `--live` the application opens no listening socket, local server or named pipe. The live server below binds sockets, and only a start with `--live` creates it. The only reads from standard input are the `--interactive` questions in `parseCmdOptions`.
+- The files written during a run are results and not a protocol. In `EGTRAIN/QEGTRAIN` only the [MCP server](#mcp-server) reads them, when the run has ended. `printCurrentPassengerStatus` writes `PassengerStatus/PassengerStatus.txt` once, after the step loop.
+- Without `--live` the application opens no listening socket, local server or named pipe. The live server below binds sockets, and only a start with `--live` creates it. The only reads from standard input are the `--interactive` questions in `parseCmdOptions` and the messages of a client of `--mcp`.
 - The window controls for pause, stop and speed exist only for a run in the window. A run without a window, or a window run that a client controls, takes the commands of the live stream instead (see [Commands](#commands)).
 
 ## Live stream
@@ -76,7 +76,7 @@ The size of a state frame depends on the number of trains and on the signal list
 | Copenhagen | 52 | 6311 B | 10953 B | 114950 B |
 | Milano_Brescia | 65 | 5480 B | 11174 B | 32199 B |
 
-The service id and occurrence of a train are part of the layout that the replay history keeps once for a run, so they add nothing to a second of it: the history of a whole run of Copenhagen in the window owns 3860297 of the 134217728 bytes that it may hold, and shares 7007552 bytes of train samples with the completed run.
+The service id and occurrence of a train are part of the layout that the replay history keeps once for a run, so they add nothing to a second of it: the history of a whole run of Copenhagen in the window owns 2348280 of the 134217728 bytes that it may hold, and shares 7006512 bytes of train samples with the completed run.
 
 ### Commands
 
@@ -296,14 +296,61 @@ A message of more than 64 KiB closes the connection of the client that sent it, 
 
 After a stop, `start` begins with empty queues, no hello, no command and a drop count of 0. It makes a new token, and takes new ports unless a port is given. A given port can be used again at once.
 
+## MCP server
+
+`QEGTRAIN --mcp <folder>` serves one client of the [Model Context Protocol](https://modelcontextprotocol.io) over standard input and output, without a window or a port. [Use EGTRAIN from other programs](../guides/automation.md) describes the tools, the folder and how to connect a client. This section describes the code, which is in `app/mcp/`.
+
+| Files | Hold |
+| --- | --- |
+| `McpStdio` | `takeMcpStream` and `serveMcp`, which `main` calls: the streams, the signals, the thread that reads, the event loop and the end of the server |
+| `McpServer` | The protocol. [`McpServer`] takes a line of text, calls the tool that it names from a table and sends a line of text. It uses no Qt, stream or thread and knows nothing about cases |
+| `McpTools` | The table: the name, the description, the JSON Schema of the arguments and the function of each tool |
+| `McpCases` | [`McpCases`], which lists, reads, checks and copies cases |
+| `McpRuns` | [`McpRuns`], which starts, follows and stops the runs and keeps their records |
+| `McpResults` | The summary of a run, the comparison of two runs and the pages of a file, read from the files that the runs wrote |
+
+### Streams and the end of the server
+
+- Standard output carries messages only. `main` looks for `--mcp` before it prints anything, and `takeMcpStream` keeps standard output for the protocol and points its descriptor at standard error. No line of the log can come between two messages. This happens before the application object is made: the files that it opens would take the numbers of streams that the caller did not give.
+- A message is one line of JSON in UTF-8. A thread reads standard input and hands each line to the event loop of the main thread, which handles the messages and the signals of the runs. A call that waits for a run keeps its reply until then, and other calls are answered meanwhile. Another thread writes the replies, so a client that does not read them holds up neither the runs nor the end of the server.
+- The server ends at the end of standard input and, on macOS and Linux, at SIGINT and SIGTERM. It always finishes the call that it is handling. It goes on with the messages that wait for 0.2 s after the end of the input, and leaves them after a signal. Then it kills its runs, writes the state `interrupted` in their records and gives the client 0.2 s to read the last replies. The two waits stay below half a second together, because a client may kill a server that takes longer.
+- When the server itself is killed, its runs on macOS and Linux end at their next line of progress, because nobody reads their output any more. On Windows they go on to their end.
+
+### Protocol
+
+- A client of version 2026-07-28 names the version and its capabilities in `_meta` of each request and needs no handshake; `server/discover` gives this version. A client of 2025-11-25, 2025-06-18 or 2024-11-05 sends `initialize` first, and one that asks there for another version gets 2025-11-25. The server does not offer 2025-03-26, whose clients may put several messages in one line.
+- Of the features that a server can have, this one has the tools only. It sends no request to the client.
+- A result holds its object twice, as text in `content` and in `structuredContent`. A problem that the caller can solve, such as an unknown case or an argument that does not fit the schema, is a result with `isError` and a `message` that says what to do.
+- The errors of the protocol are -32700 (the line is not JSON), -32600 (no valid message, or one with too many levels of lists and objects), -32601 (an unknown method), -32602 (an unknown tool, or `_meta` or `params` that are not valid), -32022 (a version that the server does not have, with the ones it has) and -32603 (an unexpected error in a tool; the server goes on).
+- `notifications/cancelled` for a call that waits for a run ends the wait without a reply. The run goes on.
+
+### Cases and runs
+
+- `read_case` shows a file as `encodeSceneFile` (`scene/SceneWriter.h`) makes it for a save, whatever the version or the packing of the case. `copy_case` makes the changes in that JSON, loads the changed files and writes the copy from the loaded case. A key that the format does not know is therefore not in the copy, and `not_written` names it. The copy is made in a private folder and renamed into place when it is complete.
+- A run is a child process of the same program with `--scene`, `-g 0` and the options of the call. A run that fails or uses all memory does not take the server along, and its files are those of the same start from the command line. On macOS and Linux a run has a process group of its own: Ctrl+C in a terminal reaches the server only, which then ends the run.
+- `runs/run-<n>/` holds `run.json` (the record), `log.txt` (what the run printed), `run.lock` (while the run goes on) and `Output/<case>`. `QEGTRAIN_OUTPUT_DIR` puts the output there. The server sets `QEGTRAIN_DISABLE_UPDATES` for a run and takes `EGTRAIN_LOG` and `EGTRAIN_LOG_FILE` away.
+- While a run goes on, its server writes the progress and the messages in `run.json` at most once a second, for other servers on the folder. A record with the state `running` whose lock is free belongs to a server that was killed. Its state becomes `interrupted`.
+- The simulated time of a run comes from the line `Time of simulation is <t>`, which a run writes at once, once in 100 steps. The summary and the comparison come from `EnergyConsumptionPerTrain.txt`, `TotalEnergyConsumption.txt`, `TrainTrajectories/Events.csv`, `PassengerStatus/ODSummary.txt` and, when the run had a lock-up, `Lockups.txt`. `Events.csv` leaves out the arrival of a train at the first timetable point that it reaches, which comes from `TrainTrajectories/TimetablePoints.txt`. When the train came no further, `PassengerStatus/StationStops.txt` names the station. `TimetablePoints.txt` also has the points before the start of a train that starts in the middle of its route. They count for a station that comes more than once on the route, because an event is known by the number of its point among the points of that station. A stop belongs to [the point at its platform](../guides/delay-analysis.md#arrival-and-departure-of-a-call), and the n-th stop at one platform to the n-th point there; the positions in the file tell the points of two platforms apart. That file has nothing but a space between two names, so the names that hold a space come from `Events.csv` and `TrainTrajectories/Pos&Neg_Stats_Stations.txt`. The messages of a run are its lines on standard error and those on standard output that start with `Lock-up from`. A change to these lines or to the format of one of these files needs a change in `McpRuns.cpp` or `McpResults.cpp`.
+
+| Limit | Value |
+| --- | ---: |
+| Runs at once, or the number of processor cores when that is lower | 4 |
+| Longest `wait_seconds` | 600 |
+| Items or lines in a page, or items in another list | 200 |
+| Characters in a page, or in another list except the runs | 40000 |
+| Levels of lists and objects in a message | 100 |
+| Messages in a record; `log.txt` has all | 20 |
+| Rows with event times and rows with energy in a comparison | 150 and 50 |
+
 ## Tests and code
 
 - `test_liveserver` (unit) starts a `LiveServer` in the test process and talks to it through ZeroMQ sockets on the loopback address. It covers the endpoint file, the order of frames, the drop policy, a subscriber that never reads, a subscriber that disconnects and one that joins later, restart on the same port, a port in use, malformed, oversized and unauthorised requests, a full command queue, the frames that are sent when the server stops, stopping with clients connected, and producers on four threads. The synthetic producer is the test itself. A new subscriber is made ready by asking for `describe` until the hello arrives, not by waiting.
 - `test_livecommand` (unit) checks `parseLiveRequest` (`io/LiveCommand.h`) on every request that the contract names: each accepted command, each reason, the limits of the size, the id and the delay, the order of the checks, and the id that comes back. It also checks the event frame that reports a command. It uses no socket, thread or run.
 - `test_livereplay` (integration) plays the commands of the JSON-lines files in `tests/live/commands` against the line fixture in the test process. A `LiveServer` with commands takes the requests, which the test sends through a REQ socket from the thread of the run just before the step each line names, and a reader on another thread follows the stream. The test compares a run that receives `pause`, `resume` and `set_delay_ms` with a run that receives nothing: the same files, standard output and state at each of the 1500 steps. It checks the events with their step numbers, that no state frame comes while the run is paused, a `stop` before step 100 (`cancelled`, 100 steps), a command that arrives before the run (`no_active_run`), a command that arrives after the last step (`run_ended`) and a full control (`queue_full`). It also checks the `fetchCommands` argument of `RunControl::beginStep`.
 - `test_live_stream_smoke` (integration) runs the application with `--live` and reads the stream with `live_client`; see [A client and its test](#a-client-and-its-test).
+- `test_mcpserver` and `test_mcptools` (unit) and `test_mcp_smoke` (integration) check the MCP server; see [MCP server tests](../development/smoke-tests.md#mcp-server-tests).
 
-The live server is in `egtrain_live`, which is built from `io/LiveCommand.cpp`, `io/LiveFrame.cpp` and `io/LiveServer.cpp` and links `nlohmann_json`, `egtrain_util` and cppzmq. It does not use Qt. `egtrain_dispatch` links it, and `DispatchController` is its only user in the application.
+The live server is in `egtrain_live`, which is built from `io/LiveCommand.cpp`, `io/LiveFrame.cpp` and `io/LiveServer.cpp` and links `nlohmann_json`, `egtrain_util` and cppzmq. It does not use Qt. `egtrain_dispatch` links it, and `DispatchController` is its only user in the application. The MCP server is in `egtrain_mcp`, which links Qt Core, `nlohmann_json` and `egtrain_scene` and no simulation code.
 
 [`RunControl`]: https://egtrain.samuelbruin.com/latest/api/class_run_control.html
 [`SimulationWorker`]: https://egtrain.samuelbruin.com/latest/api/class_simulation_worker.html
@@ -311,3 +358,6 @@ The live server is in `egtrain_live`, which is built from `io/LiveCommand.cpp`, 
 [`SceneModel`]: https://egtrain.samuelbruin.com/latest/api/struct_scene_model.html
 [`SimulationRun::trains`]: https://egtrain.samuelbruin.com/latest/api/struct_simulation_run.html
 [`LiveServer`]: https://egtrain.samuelbruin.com/latest/api/class_live_server.html
+[`McpServer`]: https://egtrain.samuelbruin.com/latest/api/class_mcp_server.html
+[`McpCases`]: https://egtrain.samuelbruin.com/latest/api/class_mcp_cases.html
+[`McpRuns`]: https://egtrain.samuelbruin.com/latest/api/class_mcp_runs.html

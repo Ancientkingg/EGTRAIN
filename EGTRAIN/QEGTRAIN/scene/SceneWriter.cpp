@@ -276,6 +276,10 @@ static json writePhysical(const SceneTrainPhysical& physical) {
 	json value = json::object();
 	for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
 		value[field.key] = physical.*field.member;
+	if (physical.emergency_deceleration_ms2)
+		value["emergency_deceleration_ms2"] = *physical.emergency_deceleration_ms2;
+	if (physical.control_delay_seconds)
+		value["control_delay_seconds"] = *physical.control_delay_seconds;
 	return value;
 }
 
@@ -586,6 +590,10 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 		}
 		value["timetable_switches"] = std::move(switches);
 	}
+	if (scenario.signallingLevel)
+		value["signalling_level"] = *scenario.signallingLevel;
+	if (!scenario.safetyMarginKind.empty())
+		value["safety_margin_kind"] = scenario.safetyMarginKind;
 	return value;
 }
 
@@ -832,6 +840,10 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_late_threshold_seconds"] = scene.settings.passengerLateThresholdSeconds;
 	if (scene.settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds)
 		settings["passenger_no_route_wait_seconds"] = scene.settings.passengerNoRouteWaitSeconds;
+	if (scene.settings.passengerMassKg != kDefaultPassengerMassKg)
+		settings["passenger_mass_kg"] = scene.settings.passengerMassKg;
+	if (scene.settings.passengerBrakesAdaptToLoad)
+		settings["passenger_brakes_adapt_to_load"] = true;
 	if (scene.settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals)
 		settings["passenger_demand_arrivals"] = scene.settings.passengerDemandArrivals;
 	if (scene.settings.passengerPlatformCapacityLimit)
@@ -876,6 +888,16 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["safety_margin_time_gap_seconds"] = scene.settings.safetyMarginTimeGapSeconds;
 	if (scene.settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds)
 		settings["safety_margin_delay_seconds"] = scene.settings.safetyMarginDelaySeconds;
+	if (scene.settings.safetyMarginCommunicationDelaySeconds != kDefaultSafetyMarginCommunicationDelaySeconds)
+		settings["safety_margin_communication_delay_seconds"] = scene.settings.safetyMarginCommunicationDelaySeconds;
+	if (scene.settings.safetyMarginControlDelaySeconds != kDefaultSafetyMarginControlDelaySeconds)
+		settings["safety_margin_control_delay_seconds"] = scene.settings.safetyMarginControlDelaySeconds;
+	if (scene.settings.safetyMarginOdometerErrorM != kDefaultSafetyMarginOdometerErrorM)
+		settings["safety_margin_odometer_error_m"] = scene.settings.safetyMarginOdometerErrorM;
+	if (scene.settings.safetyMarginOdometerErrorShare != kDefaultSafetyMarginOdometerErrorShare)
+		settings["safety_margin_odometer_error_share"] = scene.settings.safetyMarginOdometerErrorShare;
+	if (scene.settings.safetyMarginGnssErrorM != kDefaultSafetyMarginGnssErrorM)
+		settings["safety_margin_gnss_error_m"] = scene.settings.safetyMarginGnssErrorM;
 	if (!scene.settings.virtualCouplingServices.empty())
 		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
 	if (scene.settings.dwellControl)
@@ -888,6 +910,10 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["dwell_control_headway_fraction"] = scene.settings.dwellControlHeadwayFraction;
 	if (scene.settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds)
 		settings["dwell_control_late_threshold_s"] = scene.settings.dwellControlLateThresholdSeconds;
+	if (!scene.settings.dwellControlServices.empty())
+		settings["dwell_control_services"] = scene.settings.dwellControlServices;
+	if (!scene.settings.dwellControlStations.empty())
+		settings["dwell_control_stations"] = scene.settings.dwellControlStations;
 	if (!settings.empty())
 		metadata["simulation_settings"] = settings;
 	if (!scene.importReport.empty()) {
@@ -906,8 +932,7 @@ json encodeSceneMetadata(const SceneModel& scene) {
 	return metadata;
 }
 
-// The content of a scene file that saveScene writes; an empty object for a file that it never writes.
-static json encodeSceneFile(const std::string& name, const SceneModel& scene) {
+json encodeSceneFile(const std::string& name, const SceneModel& scene) {
 	if (name == "scene.json")
 		return encodeSceneMetadata(scene);
 	if (name == "infrastructure.json")

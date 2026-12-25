@@ -6,6 +6,7 @@
 #include "app/GuardedApplication.h"
 #include "app/MainWindow.h"
 #include "app/OpenRequestRelay.h"
+#include "app/mcp/McpStdio.h"
 #include "app/SceneOpenRequest.h"
 #include "app/SceneOutputDirectory.h"
 #include "editors/EditorHelpers.h"
@@ -134,6 +135,7 @@ struct CommandLineOption {
 static const CommandLineOption commandLineOptions[] = {
 	{"-n", "ID", "1", "Bundled case number, 1 to 5"},
 	{"--scene", "PATH", "the bundled case of -n", "Case folder or .egscene file to load"},
+	{"--scenario", "ID", "the default scenario", "Scenario of the case to run, or to select in the window"},
 	{"-h", "SECONDS", "from the case", "Length of the run in seconds (not help: use --help)"},
 	{"-b", "SECONDS", "from the case", "Buffer time"},
 	{"-c", "PERCENT", "from the case", "Recovery time"},
@@ -141,13 +143,14 @@ static const CommandLineOption commandLineOptions[] = {
 	{"-pax", "0|1", "last choice of View > Passengers", "1 shows the passengers, read only when -g is 1"},
 	{"--interactive", nullptr, "off", "Asks on standard input for -n, -g and -pax when they are left out"},
 	{"-interactive", nullptr, "off", "Same as --interactive"},
-	{"--detailed-trajectories", nullptr, "off", "Also writes the per-train files and macroscopic overview"},
+	{"--detailed-trajectories", nullptr, "off", "Also writes the per-train files and the train path diagram"},
 	{"--passenger-history", "on|off", "from the case", "Records what each passenger does in PassengerEvents.txt"},
 	{"--live", "PORT", "off", "Publishes the run state on a ZeroMQ socket (0 takes a free port)"},
 	{"--live-every", "N", "1", "With --live: sends a state frame every N steps"},
 	{"--live-commands", nullptr, "off", "With --live: accepts pause, resume and stop commands"},
 	{"--seed", "N", "789350715", "Seed of the random draws, 1 to 2147483646"},
 	{"--signalling-level-override", "3to4|4to3", "off", "Runs every level 3 area at level 4, or every level 4 area at level 3"},
+	{"--mcp", "FOLDER", "off", "Lets another program run cases through the Model Context Protocol, with FOLDER for its files"},
 	{"--help", nullptr, "off", "Prints this list and exits"},
 };
 
@@ -174,8 +177,13 @@ static void printHelp() {
 	}
 }
 
+// macOS adds these options to some launches.
+static bool addedBySystem(const QString& argument) {
+	return argument.startsWith(QLatin1String("-psn_")) || argument.startsWith(QLatin1String("-NS"));
+}
+
 // Reports the first option that is not in the table and returns false. It reads argv after the application object
-// took its own options out. macOS adds -psn_* and -NS* to some launches.
+// took its own options out.
 static bool onlyKnownOptions(int argc, char* argv[]) {
 	bool skipValue = false;
 	for (int i = 1; i < argc; ++i) {
@@ -186,7 +194,7 @@ static bool onlyKnownOptions(int argc, char* argv[]) {
 			const CommandLineOption* option = findOption(argument);
 			if (option) {
 				skipValue = option->value != nullptr;
-			} else if (!argument.startsWith(QLatin1String("-psn_")) && !argument.startsWith(QLatin1String("-NS"))) {
+			} else if (!addedBySystem(argument)) {
 				std::cerr << "ERROR: Unknown option " << argument.toStdString() << ". Run QEGTRAIN --help to list the options.\n";
 				return false;
 			}
@@ -360,17 +368,22 @@ struct LiveStreamGuard {
 	~LiveStreamGuard() { simulation.stopLive(); }
 };
 
-// Starts the live stream when --live was given. The endpoint file goes to the output folder. A stream that
-// cannot start is reported on standard error and, in a window launch that no script started, in a message box.
+// An error that ends the start is reported on standard error and, in a window launch that no script started, in a
+// message box.
+static void reportCannotStart(const std::string& message, bool showBox) {
+	std::cerr << "ERROR: " << message << '\n';
+	if (showBox && !updatesSuppressedByEnvironment())
+		QMessageBox::critical(nullptr, "Cannot Start EGTRAIN", QString::fromStdString(message));
+}
+
+// Starts the live stream when --live was given. The endpoint file goes to the output folder. A stream that cannot start is
+// reported.
 static bool startLiveStream(const std::string& outputFolder, bool showBox) {
 	if (initial_variables.livePort < 0)
 		return true;
 	std::string error;
 	if (!simulation.startLive(initial_variables.livePort, initial_variables.liveEvery, initial_variables.liveCommands, pathFromUtf8(outputFolder), &error)) {
-		const QString message = QStringLiteral("Cannot start the live stream: %1").arg(QString::fromStdString(error));
-		std::cerr << "ERROR: " << message.toStdString() << '\n';
-		if (showBox && !updatesSuppressedByEnvironment())
-			QMessageBox::critical(nullptr, "Cannot Start EGTRAIN", message);
+		reportCannotStart("Cannot start the live stream: " + error, showBox);
 		return false;
 	}
 	std::cerr << "Live stream on " << simulation.liveEndpoint() << "; the endpoints are in " << outputFolder << "/live-endpoint.json\n";
@@ -451,6 +464,47 @@ static SceneRequest readSceneRequest(bool sceneOption, bool showBox) {
 	return request;
 }
 
+// The id that --scenario gives, as the scene writes it, or as it was given when the scene has no such scenario. Empty without the
+// option. On macOS QProcess takes the letters and the accents of an argument apart, so the ids are compared in one form.
+static std::string requestedScenario(const SceneModel& scene) {
+	const QString id = optionValue(QCoreApplication::arguments(), QStringLiteral("--scenario"));
+	for (const SceneScenario& scenario : scene.scenarios)
+		if (QString::fromStdString(scenario.id).normalized(QString::NormalizationForm_C) == id.normalized(QString::NormalizationForm_C))
+			return scenario.id;
+	return id.toStdString();
+}
+
+// Serves another program with --mcp and returns the exit code. The other options belong to one run or to the window, so
+// they are errors.
+static int runMcpServer(int argc, char* argv[]) {
+	const char* folder = getCmdOption(argv, argv + argc, "--mcp");
+	if (!folder || folder[0] == '-' || folder[0] == '\0') {
+		std::cerr << "ERROR: --mcp requires a folder for the copies of cases and the runs.\n";
+		return 1;
+	}
+	const int stream = takeMcpStream();
+	if (stream < 0) {
+		std::cerr << "ERROR: --mcp needs a program that writes to its standard input and reads its standard output.\n";
+		return 1;
+	}
+	const QCoreApplication application(argc, argv);
+	useCLocaleForNumbers();
+	QStringList others = QCoreApplication::arguments().mid(1);
+	const QString workFolder = optionValue(others, QStringLiteral("--mcp"));
+	others.remove(others.indexOf(QStringLiteral("--mcp")), 2);
+	others.removeIf(addedBySystem);
+	if (!others.isEmpty()) {
+		std::cerr << "ERROR: --mcp cannot be used together with " << others.join(QLatin1Char(' ')).toStdString()
+				  << ". The program that starts the server gives the options of each run.\n";
+		return 1;
+	}
+	const std::string error = serveMcp(stream, workFolder.toStdString());
+	if (error.empty())
+		return 0;
+	std::cerr << "ERROR: " << error << '\n';
+	return 1;
+}
+
 // The exit code of a run without a window that a stop ended before it completed.
 constexpr int kExitRunStopped = 3;
 
@@ -472,6 +526,9 @@ static int runMain(int argc, char* argv[]) {
 	QCoreApplication::setOrganizationName("EGTRAIN");
 	QCoreApplication::setApplicationName("EGTRAIN");
 	QCoreApplication::setApplicationVersion(QStringLiteral(EGTRAIN_APP_VERSION));
+	// Before anything is printed on standard output, which then belongs to the protocol.
+	if (cmdOptionEntered(argv, argv + argc, "--mcp"))
+		return runMcpServer(argc, argv);
 #if EGTRAIN_BUILD_TESTS
 	if (!e2e::configureProcess())
 		return 1;
@@ -503,6 +560,12 @@ static int runMain(int argc, char* argv[]) {
 	const bool sceneOption = cmdOptionEntered(argv, argv + argc, "--scene");
 	if (sceneOption && (!sceneArgument || sceneArgument[0] == '-')) {
 		std::cerr << "ERROR: --scene requires a case folder or .egscene file.\n";
+		return 1;
+	}
+	const char* scenarioArgument = getCmdOption(argv, argv + argc, "--scenario");
+	if (cmdOptionEntered(argv, argv + argc, "--scenario")
+		&& (!scenarioArgument || scenarioArgument[0] == '-' || scenarioArgument[0] == '\0')) {
+		std::cerr << "ERROR: --scenario requires the id of a scenario.\n";
 		return 1;
 	}
 	if (startupTimingEnabled() && !sceneOption) {
@@ -625,6 +688,11 @@ static int runMain(int argc, char* argv[]) {
 				QStringLiteral("main"), true, true);
 		if (!window.openSceneDirectory(scenePath))
 			return 1;
+		const std::string missingScenario = window.selectScenario(requestedScenario(loaded.scene));
+		if (!missingScenario.empty()) {
+			reportCannotStart(missingScenario, true);
+			return 1;
+		}
 		// The window connects to the relay when it first shows. Requests wait until the event loop runs.
 		OpenRequestRelay relay(&window);
 		window.openGUI();
@@ -656,12 +724,18 @@ static int runMain(int argc, char* argv[]) {
 		printSceneDiagnostics(loaded.diagnostics);
 		return 1;
 	}
+	const std::string scenarioId = requestedScenario(loaded.scene);
+	const std::string missingScenario = sceneMissingScenarioMessage(loaded.scene, scenarioId);
+	if (!missingScenario.empty()) {
+		reportCannotStart(missingScenario, false);
+		return 1;
+	}
 	initial_variables.OutputMainFolder = resolveOutputDirectory(loaded.scene.name).toStdString();
 	initial_variables.InputMainFolder.clear();
 	if (!startLiveStream(initial_variables.OutputMainFolder, false))
 		return 2;
 	const LiveStreamGuard liveStream;
-	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(loaded.scene);
+	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(loaded.scene, scenarioId);
 	printSceneDiagnostics(diagnostics);
 	if (hasErrors(diagnostics))
 		return 1;

@@ -72,14 +72,16 @@ route `routeBranchIn`, from D to E over `2-B1`, `1-B1` and `0-B1`; `R2` takes it
 due at 600 s.
 
 The passenger cases add station `P`, services `Q1` to `Q4` and passengers in the
-test. Transfer cases also add `Platform_4` on B: its numeric label reaches the
-walking time calculation, while `B.platform.1` reads as 0. Only transfer cases
-and `sf-other-platform-level-none` have this platform, because its node adds a
-second timetable point named B. Their B stops have no planned arrival.
+test, and set the late threshold to 300 s. Transfer cases also add `Platform_4`
+on B: its numeric label reaches the walking time calculation, while
+`B.platform.1` reads as 0. Only transfer cases and `sf-other-platform-level-none`
+have this platform, whose node at 6 km adds a second timetable point named B.
 `pax-live-onboard` also adds station `M` at 12 km, the edge between `5-B0` and
 `6-B0`, where `Q1` calls and `Q2` does not. The
 passenger cases set `PAX_GUI` directly with the window off; the
 [command line](../guides/command-line.md) reads `-pax` only with `-g 1`.
+The passengers have no mass, except in `pax-mass` and `pax-mass-brakes-adapt`, so
+that the runs of the other cases do not depend on how many passengers they have.
 
 All railway and rolling-stock values are copied from the committed Assignment
 scene. The signalling level is not part of the scene. The test sets it with one
@@ -109,7 +111,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `sf-late-level-none`, `-0`, `-3` | train `F1` alone with a failure on `2-B0` from 188 s to 600 s; at 188 s `F1` is 316 m before the failed section at top speed, closer than its braking distance of 767 m, so it brakes with full force and its position never goes back; it passes the authority and runs through the failed section |
 | `sf-retarget-level-0` | train `F1` alone with a failure on `6-B0` from 600 s and one on `5-B0` from 752 s to 1200 s; `F1` brakes to 11.1 m/s at the end of `4-B0` for the first failure, and 23 m before that point the second failure makes the end of `4-B0` a stop target, which `F1` cannot reach; it brakes with full force, its position never goes back, it passes the authority and stops at the end of `5-B0` for the failure on `6-B0` |
 | `sf-passed-station-level-none`, `-0` | trains `F1` and `F2` with station `P` at 4 km, where neither calls, and a failure on `2-B0` from 150 s to 500 s; `F1` stops at the platform of `P`, at the end of authority without a level and at the red signal at level 0, and leaves at 502 s, after the failure; without a level `F2` stops there too and leaves with `F1`, at level 0 it waits at A and enters at 514 s |
-| `sf-other-platform-level-none` | trains `F1` and `F2` with `Platform_4` of B at 6 km, before `B.platform.1` where they call at B, and a failure on `3-B0` from 150 s to 500 s; both stop at `Platform_4`, leave at 502 s, after the failure, and call at `B.platform.1`; the result rows of B read the timetable point at `Platform_4` |
+| `sf-other-platform-level-none` | trains `F1` and `F2` with `Platform_4` of B at 6 km, before `B.platform.1` where they call at B, and a failure on `3-B0` from 150 s to 500 s; both stop at `Platform_4`, leave at 502 s, after the failure, and call at `B.platform.1`, whose timetable point the result rows of B read |
 | `late-leader-level-3`, `-4` | trains `L1` and `F2`; `L1` is `F1` with a dwell of 100 s at C, so `F2` is held behind it there |
 | `catch-up-level-3`, `-4` | trains `F1` and `F2` with `F1` limited to 90 km/h; `F2` waits 50 m behind the tail of `F1` at B and calls at B after `F1` has left, which at level 4 ends its coupling; `F2` then catches up with `F1` at line speed and brakes behind it when `F1` brakes for C, keeping the 50 m margin |
 | `skip-stop-level-0` | trains `F2` and `E1`; `E1` enters first and runs through B at line speed while `F2`, which moves before it in every step, stops there |
@@ -143,7 +145,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-live-onboard` | a breakdown caps `Q1` at 40 km/h from 470 s, after it has left P with `o1`, `o2` (P to C) and `o3` (P to M) on board, who planned it direct; `Q1` comes to a stand at B at 834 s, slowed and predicted at C long after `Q2`, which stands there, so `o1` and `o2` alight at B, count among its alighting passengers and take `Q2`, and their journeys count as planned again; `Q2` does not call at M, so `o3` stays on board of the slowed `Q1` and alights at M |
 | `pax-breakdown-wait` | a breakdown holds `Q1` at P from 400 s to 800 s; `w1` and `w2` (B to C) plan `Q1` before it is late enough to lose to `Q2`, wait for it, and at 761 s, when `Q1` has stood at P 301 s past its planned departure, take `Q2`, which stands on their platform; `w3` appears after `Q1` left P 339 s late, more than the late threshold, and takes `Q2` |
 | `pax-breakdown-terminate` | a breakdown with `terminate_at_destination` holds `Q1` at B from 700 s to 1100 s; `Q1` still runs to C, where its run is marked as ended, `e1` (P to C) stays on board, and `e2` appears at B during the hold and boards `Q1`, which is predicted to leave at once |
-| `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 800 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
+| `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 860 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
 | `pax-closure-at-b` | the passengers of `pax-live-direct` with a track closure of `4-B0` and `5-B0` from 500 s to 1000 s; `Q1` stops at the end of authority of the closure, at B, from 622 s, where `d1` alights and `d3` boards, and leaves at 1001 s; the stop at B has its arrival and departure in the results and in `StationStops.txt` |
 | `pax-cancel-from-b` | a measure cancels `Q1` from B at 500 s, while it runs from P to B; `Q1` dwells at B from 622 s and leaves the network there at 683 s. `x2` (B to C) waits for `Q1` and boards `Q2`, which stands at B, when the measure takes effect; `x3` appears at B while `Q1` dwells there and takes `Q2` at once; `x1` (P to C) is set down at B when `Q1` leaves and takes `Q2`; `x4` (P to B) rides `Q1` as planned |
 | `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, so it waits on `P.platform.1` with no train until the end of the run, and `z2` (B to C) takes `Q2` instead of `Q1` |
@@ -156,9 +158,11 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-hold-late-feeder` | as `pax-hold-connection`, with `Q1` held at P until 800 s, so that it is still on its way to B when `Q3` is due to leave: `Q3` holds for it from 961 s on its predicted arrival, `Q1` reaches B at 1016 s, `t1` boards `Q3` at 1107 s and `Q3` leaves at 1108 s after a hold of 147 s |
 | `pax-hold-feeder-only` | `pax-hold-connection` without `t1`: a transfer connection holds without passengers too. `Q3` waits for the 90 s walk from `Platform_1` after `Q1` came to a stand at B, the walk that `t1` takes, and leaves at 1046 s after the same hold of 85 s, with no one boarded |
 | `pax-breakdown-end-at-b` | a breakdown at 500 s, while `Q1` runs from P to B, caps it at 40 km/h and ends its run at its next station, B, with an end at 1100 s; `Q1` reaches B at 800 s and stands there until it leaves the network at 1100 s. `y1` (P to C) alights at B when `Q1` arrives and takes `Q2`, which stands there; `y2` (B to C) waits for `Q1` and boards `Q2` when the breakdown starts; `y3` (P to B) rides `Q1` to B, 41 s late |
-| `pax-dwell-control-off`, `pax-dwell-control-on` | four trains (`D1` to `D4`) on a 300 s headway at level 0, with a breakdown that holds `D1` at `P` from 230 s to 370 s; 20 passengers board `D1` at `P` for `C` and 38 live passengers travel from `B` to `C`, and boarding takes 2 s per passenger. Without dwell control `D1` reaches `B` 131 s late and dwells 31 s, and `D2` follows it out of `B` 201 s later: the departures from `B` are 201 to 300 s apart (spread 99 s) and no passenger is refused. With `dwell_control` on, the late `D1` closes its doors at `B` after 20 s (11 s won, 10 passengers left behind), `D2` holds 40 s at `P` and `D3` 9 s at `P` and 7 s at `B` to keep 240 s (0.8 of the headway) behind the train ahead, and `D2` is not shortened at `B`, as its lateness there comes from its own hold. The departures from `B` are 240 to 284 s apart (spread 44 s); the mean travel time of the passengers rises from 484.9 s to 529.8 s, as the 10 passengers left behind wait for `D2`. The line `departures B` gives these figures |
+| `pax-dwell-control-off`, `pax-dwell-control-on` | four trains (`D1` to `D4`) on a 300 s headway at level 0, with a breakdown that holds `D1` at `P` from 230 s to 370 s; 20 passengers board `D1` at `P` for `C` and 38 live passengers travel from `B` to `C`, and boarding takes 2 s per passenger. Without dwell control `D1` reaches `B` 131 s late and dwells 31 s, and `D2` follows it out of `B` 201 s later: the departures from `B` are 201 to 300 s apart (spread 99 s) and no passenger is refused. With `dwell_control` on, the late `D1` closes its doors at `B` after 20 s (11 s won, 10 passengers left behind), `D2` holds 40 s at `P` and `D3` 9 s at `P` and 7 s at `B` to keep 240 s (0.8 of the headway) behind the train ahead, and `D2` is not shortened at `B`, as its lateness there comes from its own hold. The departures from `B` are 240 to 284 s apart (spread 44 s); the mean travel time of the passengers rises from 484.9 s to 529.8 s, as the 10 passengers left behind wait for `D2`. The line `departures B` gives these figures. Both cases also run with lists and require the same lines: `pax-dwell-control-on` with every service and every station listed, and `pax-dwell-control-off` with dwell control on and only `F1`, which does not run, in `dwell_control_services`, where `StationStops.txt` has two more columns |
+| `pax-dwell-control-scope` | `pax-dwell-control-on` with only `D2` and `D4` in `dwell_control_services` and only `P` in `dwell_control_stations`; the station `P` has the name `Pier`, because the list goes by the id. `D2` still holds 40 s there, behind `D1`, which is not listed. The late `D1` keeps its dwell of 31 s at `B`, so nobody is refused, and `D3`, which is not listed either, leaves `P` on time, 231 s after `D2`, where dwell control would hold it 9 s. `D2` leaves `B`, which is not listed, 229 s after `D1`, where dwell control would hold it 11 s. The departures from `B` are 229 to 300 s apart |
 | `pax-live-transfer-penalty` | `Q1` stands at B until 1100 s and reaches C at 1550 s, after `Q2`, which leaves the same platform at 1000 s and reaches C at 1400 s; the case has a transfer penalty of 300 s, so `p1` (P to C) plans `Q1` direct, which costs 150 s less on the timetable than the change to `Q2` that arrives first; with the default settings `p1` changes at B |
 | `pax-live-crowded` | every train has 4 seats; `r1` to `r3` ride `Q1` from P to C on their legs, so `Q1` is crowded when `k1` (B to C) appears at 600 s; with a crowding weight of 2, `Q1` costs `k1` 1080 s and `Q2`, which stands at the same platform until 1000 s and reaches C 150 s after `Q1`, 800 s, so `k1` boards `Q2` at once; with the default settings `k1` waits for `Q1`, which has a seat left |
+| `pax-mass`, `pax-mass-brakes-adapt` | the passengers have the default mass of 75 kg and `Q1` is a railcar with a trailer of 19 t each; `m1` to `m30`, 2.25 t together, ride it from P to B. `Q1` brakes for B from 7564 m and stands there at 657 s. With `passenger_brakes_adapt_to_load` it brakes from 7589 m and stands at 656 s, and passengers without a mass would let it stand at 655 s. It runs from B to C empty, so it reaches C at 1175 s in both cases |
 | `entrance-delay-f2-level-0` | trains `F1` and `F2` with an entrance delay of 120 s for `F2` at A, its first stop; a train is not held at the stop where it begins its route, so every simulated time equals `follow-level-0` and only the planned departure of `F2` at A moves, from 180 s to 300 s |
 | `breakdown-f1-level-0` | the same trains with a breakdown of `F1` from 200 s that caps its speed at 40 km/h until the end of its route; `F1` reaches C late and `F2`, held behind it, has not reached C when the run ends at 1500 s |
 | `breakdown-line-speed-level-0`, `-3`, `-4` | trains `F1` and `F2` with a breakdown of `F1` from 240 s to 600 s, which finds it at line speed 475 m before the end of `2-B0`; `F1` brakes on its braking curve and stands from 283 s at 6273 m, in `3-B0`, 273 m past the signal at 6 km, until 600 s, and `F2` waits behind it: at level 0 at the end of `2-B0`, at levels 3 and 4 50 m behind its tail. At level 4 `F2` follows `F1` coupled when both start again, loses its coupling while they speed up and stops 50 m behind `F1` at B before it calls there |
@@ -174,6 +178,8 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-breakdown-slow-level-3`, `-4` | the same trains with a breakdown of `F1` from 420 s to 600 s that caps its speed at 40 km/h; at level 4 `F2` stays coupled and runs at 40 km/h behind `F1` |
 | `vc-time-gap-level-3`, `-4` | the trains of `vc-breakdown-slow` with the `time_gap` safety margin of 3 s: `F2` runs 33 m further back at 40 km/h and 60 m further back at 72 km/h than with the fixed margin |
 | `vc-relative-braking-level-4` | the trains of `vc-breakdown-slow` with the `relative_braking` safety margin, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²: `F2` runs 46 m further back at 40 km/h and 142 m further back at 72 km/h than with the fixed margin |
+| `vc-dynamic-margin-level-3`, `-4` | the same pair with the `dynamic` safety margin and its default parameters: at level 4 `F2` couples at 331 s and runs 313 m behind `F1` at 40 km/h and about 450 m behind it at 72 km/h after the breakdown, at level 3 359 m and about 575 m |
+| `vc-dynamic-convoy-level-4` | trains `V1` to `V4` (`addConvoy`) leave A 50 s apart for C with the `dynamic` safety margin, on the line in blocks of 500 to 1500 m, level up to 6.5 km and with gradients of up to 1.5 % after it; they have the data of a suburban, a regional, an intercity and a regional train, and a breakdown caps `V1` at 65 km/h until 343 s. `V2` couples at 283 s, `V3` at 345 s and `V4` at 520 s, and each stays coupled until the train ahead reaches C |
 | `vc-weak-brake-fixed-level-4`, `vc-weak-brake-time-gap-level-4` | the trains of `vc-breakdown-slow` with the fixed margin or the `time_gap` margin of 1 s, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²; `F2` predicts the stop of `F1` with the braking of `F1`, stays about 180 m (fixed) or 200 m (time gap) behind at 72 km/h and does not couple. The smallest gap is 72.6 m and 85.3 m, at the last stop of `F1`. Before, `F2` coupled 50 m behind and ran 43 m and 26 m into `F1` at its last stop |
 | `vc-signal-failure-level-3`, `-4` | the same trains with a signal failure on `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, at level 4 `F2` stands 50 m behind it coupled, decouples unintentionally after the restart at 627 s and couples again at 637 s |
 | `vc-services-leader-only-level-4`, `-override-3to4`, `-border-3-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, with only `F1` in `virtual_coupling_services`; neither train may couple or produce a coupling notice |
@@ -504,8 +510,8 @@ At a transfer the passenger waits on the platform where the next train stops
 and can board it once the walking time has passed. With `PAX_GUI` off the persistent platform lists stay empty. The snapshot
 part for passengers who just left never matches when the base time is at or
 above the horizon. A station with platforms on two nodes of one route has one
-timetable point per node; result rows and statistics for a stop at that station
-read the first point. See [Delay analysis](../guides/delay-analysis.md#limits).
+timetable point per node; result rows and statistics read the one of the platform
+where the train calls.
 
 Both station statistics files take the arrival of a stop from its timetable
 point, the arrival that `TimetablePoints.txt`, the timetable results, the
@@ -531,7 +537,8 @@ re-recorded golden cannot hide them: speed never above the 36.11 m/s limit, no
 backward movement, acceleration and braking within what the rolling stock can do,
 no faster run to station B than the top speed allows (in a stub case only for a
 train that starts before B), planned dwell and departure times kept, stops only at a platform, a
-block boundary, behind another train or where a breakdown holds the train, no overlap of two trains, at level 3 and 4 no
+block boundary, behind another train or where a breakdown holds the train (behind another train with the `dynamic`
+safety margin up to the largest position errors further back), no overlap of two trains, at level 3 and 4 no
 train closer to the tail of the train ahead on its route than the safety margin (`end_of_authority_margin_m`), and in every
 station row of `stats` and `signed_stats` a `Total_Delay` and an `N_StopTrains`
 that equal the sum and the number of the arrival delays of its `result` lines
@@ -622,19 +629,45 @@ The step is when the short turn formed the train, before its handover entry;
 there must be no active trajectory sample before it. `never` means that the
 train stayed dormant throughout the run.
 
-`test_virtual_coupling` also checks dynamic-margin approaches at level 4:
-uncoupled followers with time gaps of 3, 6 and 20 s, a coupled follower with a
-3 s gap, relative braking with equal and unequal brakes, and a stop behind a
-held leader with an uncoupled and with a coupled follower. Every step must keep
-the runtime margin, whose braking part compares speeds at no more than the
-leader's speed, within the 2 mm stop tolerance. The existing
-braking-feasibility and minimum-separation checks also apply. Each case checks
+`test_virtual_coupling` also checks approaches at level 4 with a margin that
+grows with speed: uncoupled followers with time gaps of 3, 6 and 20 s, a
+coupled follower with a 3 s gap, relative braking with equal and unequal
+brakes, and a stop behind a held leader with an uncoupled and with a coupled
+follower. Every step must keep the runtime margin, whose braking part compares
+speeds at no more than the leader's speed, within the 2 mm stop tolerance. The
+existing braking-feasibility and minimum-separation checks also apply. Each case checks
 the acceleration in its own window: from the end of the leader's speed
 restriction at 600 s to 800 s for the slowed leader, and the two minutes of the
 hold, 420 to 540 s, for the held leader. A window must contain no switch
 between traction and braking in which both steps change the speed by more than
 0.05 m/s; the coupled 3 s case behind the slowed leader permits one switch from
 traction to braking. These checks do not depend on golden files.
+
+With the `dynamic` margin it runs four more groups of pairs, also without
+golden files:
+
+- behind a leader that slows down, is held by a breakdown or dwells at B, at
+  levels 3 and 4, with weaker brakes, longer delays and larger errors: once the
+  follower has its margin, it is never inside it by more than what the margin
+  and the gap change in that step, and behind the leader at its speed it brakes
+  with no more than half its service deceleration;
+- behind a leader that brakes no harder in an emergency than in service and that
+  a breakdown stops from 100 km/h: the follower never comes closer than the
+  authority margin plus the errors of the two positions, and it is inside the
+  whole margin by no more than it runs in one step;
+- on gradients, with a leader that stops near a change of gradient or before a
+  split: the follower never comes closer than the margin of two standing trains;
+- behind a leader at a constant speed, without the share of the distance in the
+  odometer error: a control delay of 6 s instead of 1 s adds 5 s to the headway
+  and a communication delay of 3 s instead of 1 s adds 2 s, and without errors
+  and delays, with emergency brakes as strong as the service brakes, the
+  follower stays within 2 m of the run with `relative_braking` and no delay.
+
+`characterization_dynamic_margin` (`test_characterization --fixture DIR
+--dynamic-margin`) runs every case of the table with a section at level 3 or 4
+once more with the `dynamic` margin in place of its own. It has no golden files:
+the invariants above must hold at borders, splits, merges and joins, on reversed
+routes, and with incidents and measures.
 
 ### Changing an expectation deliberately
 

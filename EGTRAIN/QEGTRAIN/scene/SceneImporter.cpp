@@ -2041,7 +2041,7 @@ static void importLegacyAreas(ImportContext& context) {
 				+ (rowCount == 1 ? "row" : "rows") + " and none was imported. Rows: " + shownRows;
 			if (rowCount > 5) message += ", and " + std::to_string(rowCount - 5) + " more";
 			context.addDiag(SceneSeverity::Warning, "scene.import.areas.skipped", message, areasPath.u8string());
-			context.result.diagnostics.back().suggestedFix = "Add the signalling areas in Infrastructure > Signalling areas";
+			context.result.diagnostics.back().suggestedFix = "Add the signalling areas in Signalling > Signalling System";
 		}
 	}
 }

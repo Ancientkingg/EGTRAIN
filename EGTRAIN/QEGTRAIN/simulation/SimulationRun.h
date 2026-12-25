@@ -139,6 +139,9 @@ struct SimulationRun {
 	std::list<std::string> blocksConnected;
 	/// Movement authorities of the current step: those of levels 3 and 4, and the failed signals at every level.
 	std::list<MovementAuthority> etcsMa;
+	/// The step whose train positions and speeds the authorities in etcsMa hold (ReportAllTrainPositionsToRBC), or -1 when no step
+	/// has reported them, as for authorities that a test sets by hand.
+	int etcsMaStep = -1;
 
 	/// Incidents of the selected scenario.
 	std::vector<SimulationIncident> incidents;

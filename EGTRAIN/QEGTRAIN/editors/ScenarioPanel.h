@@ -9,14 +9,16 @@
 #include <functional>
 #include <vector>
 
+class QComboBox;
 class QLineEdit;
 class QListWidget;
 class QPushButton;
 
 /// The scenarios of the scene: a list to pick one, the buttons that add, copy, delete, import and export them, and the
-/// id, name and description of the selected one. The selected scenario is kept in the run selection, because the next
-/// run uses it and the incident and entrance delay editors show its entries. Renaming a scenario rewrites what refers
-/// to it, and the default scenario cannot be deleted.
+/// id, name and description of the selected one with the signalling level and the kind of safety margin that it runs the
+/// case with. The selected scenario is kept in the run selection, because the next run uses it and the incident and
+/// entrance delay editors show its entries. Renaming a scenario rewrites what refers to it, and the default scenario
+/// cannot be deleted.
 class ScenarioPanel : public SceneEditorPanel {
 	Q_OBJECT
 
@@ -83,6 +85,13 @@ public:
 	QLineEdit* nameEdit() const { return m_nameEdit; }
 	/// The field of the description of the selected scenario.
 	QLineEdit* descriptionEdit() const { return m_descriptionEdit; }
+	/// The signalling level of the selected scenario: As in the case, which has no data, then the levels 0 to 5, each with the
+	/// level as its data. A choice is taken at once.
+	QComboBox* signallingLevelCombo() const { return m_signallingLevelCombo; }
+	/// The kind of safety margin of the selected scenario: As in the case, with an empty text as its data, then the kinds, each
+	/// with its key. A choice is taken at once. Enabled when a run of the scenario has level 3 or 4 somewhere, or when the
+	/// scenario has a kind, so that it can be taken out.
+	QComboBox* safetyMarginCombo() const { return m_safetyMarginCombo; }
 	/// The button of addBlankScenario().
 	QPushButton* blankButton() const { return m_blankButton; }
 	/// The button of duplicateScenario().
@@ -113,6 +122,9 @@ private:
 	const SceneScenario* editableScenario() const;
 	// The scenario of the latest run, or else the selected one, as the run results name it.
 	QString scenarioContext() const;
+	// Take the choice of the signalling level or the kind of safety margin into the selected scenario.
+	void chooseSignallingLevel();
+	void chooseSafetyMargin();
 	// Applies `mutate` to the selected scenario in one edit of the document and records that the scenario is edited. A scene
 	// without a scenario gets the baseline scenario first. False when the document refuses the edit.
 	bool editSelected(const QString& label, const std::function<void(SceneScenario&)>& mutate);
@@ -135,6 +147,8 @@ private:
 	QLineEdit* m_idEdit = nullptr;
 	QLineEdit* m_nameEdit = nullptr;
 	QLineEdit* m_descriptionEdit = nullptr;
+	QComboBox* m_signallingLevelCombo = nullptr;
+	QComboBox* m_safetyMarginCombo = nullptr;
 };
 
 #endif // SCENARIOPANEL_H

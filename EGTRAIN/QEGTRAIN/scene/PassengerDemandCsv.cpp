@@ -19,13 +19,6 @@ namespace {
 
 constexpr int kDaySeconds = 86400;
 
-std::string trimmed(const std::string& text) {
-	const std::size_t first = text.find_first_not_of(" \t");
-	if (first == std::string::npos)
-		return {};
-	return text.substr(first, text.find_last_not_of(" \t") - first + 1);
-}
-
 std::string lowerAscii(const std::string& text) {
 	std::string out;
 	out.reserve(text.size());
@@ -34,8 +27,15 @@ std::string lowerAscii(const std::string& text) {
 	return out;
 }
 
-// Splits one CSV line into trimmed fields, supporting RFC 4180 double-quoted fields, and drops empty trailing fields.
-// Returns false on a malformed quoted field (unclosed quote or characters after the closing quote).
+} // namespace
+
+std::string trimmedCsvField(const std::string& text) {
+	const std::size_t first = text.find_first_not_of(" \t");
+	if (first == std::string::npos)
+		return {};
+	return text.substr(first, text.find_last_not_of(" \t") - first + 1);
+}
+
 bool splitCsvLine(const std::string& line, std::vector<std::string>& cells) {
 	cells.clear();
 	std::size_t pos = 0;
@@ -68,16 +68,16 @@ bool splitCsvLine(const std::string& line, std::vector<std::string>& cells) {
 				++pos;
 			if (pos < size && line[pos] != ',')
 				return false;
-			cells.push_back(trimmed(field));
+			cells.push_back(trimmedCsvField(field));
 			if (pos < size && line[pos] == ',')
 				++pos;
 		} else {
 			const std::size_t comma = line.find(',', pos);
 			if (comma == std::string::npos) {
-				cells.push_back(trimmed(line.substr(pos)));
+				cells.push_back(trimmedCsvField(line.substr(pos)));
 				break;
 			}
-			cells.push_back(trimmed(line.substr(pos, comma - pos)));
+			cells.push_back(trimmedCsvField(line.substr(pos, comma - pos)));
 			pos = comma + 1;
 		}
 	}
@@ -85,6 +85,8 @@ bool splitCsvLine(const std::string& line, std::vector<std::string>& cells) {
 		cells.pop_back();
 	return true;
 }
+
+namespace {
 
 // Escapes a field for CSV output if it contains a comma, quote or line break.
 std::string escapeCsvField(const std::string& field) {

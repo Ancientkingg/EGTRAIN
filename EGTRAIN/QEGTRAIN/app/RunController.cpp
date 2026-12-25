@@ -11,12 +11,14 @@
 #include "app/SceneOutputDirectory.h"
 #include "app/StartupTiming.h"
 #include "app/UpdateTelemetryController.h"
+#include "diagrams/DelayAnalysis.h"
 #include "diagrams/DelayAnalysisWindow.h"
 #include "diagrams/PassengerComparisonWindow.h"
 #include "diagrams/ResultFrame.h"
 #include "editors/CountText.h"
 #include "editors/ServicePanel.h"
 #include "editors/ValidationPanel.h"
+#include "scene/SignallingLevelNames.h"
 #include "simulation/SimulationRun.h"
 #include "util/PlaybackProfiler.h"
 #include "util/TimeFormat.h"
@@ -24,6 +26,7 @@
 #include "widgets/UserPrompts.h"
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -37,6 +40,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 // SceneSession.h holds a pointer to a QMenu that has to be complete.
 #include "app/SceneSession.h"
@@ -66,7 +70,16 @@ void releaseTrainSamples(SimulationRun& run) {
 		release(train.instant_train_tractive_effort);
 		release(train.instant_train_energy_consumption);
 		release(train.BX);
+		release(train.separationSamples);
 	}
+}
+
+// The folder that the next run writes to: the one that the user chose, or else the one of the case under its present name.
+QString nextOutputFolder(const SceneDocument& document) {
+	const std::string& chosen = simulation.nextRunOutputFolder();
+	if (chosen.empty() && document.isLoaded())
+		return sceneOutputDirectory(document.model().name);
+	return QString::fromStdString(chosen.empty() ? initial_variables.OutputMainFolder : chosen);
 }
 
 } // namespace
@@ -280,6 +293,13 @@ QString RunController::runReviewText(bool advanced) const {
 		lines << QStringLiteral("Incidents: %1").arg(static_cast<int>(incidents.size()));
 	if (runScenario && !runScenario->timetableSwitches.empty())
 		lines << QStringLiteral("Timetable switches: %1").arg(static_cast<int>(runScenario->timetableSwitches.size()));
+	// The level that the run gets, after --signalling-level-override. Without a signalling area no section gets one.
+	if (runScenario && runScenario->signallingLevel && !model.signallingAreas.empty())
+		lines << QStringLiteral("Signalling level: %1")
+					 .arg(QString::fromStdString(signallingLevelName(
+						 overriddenSignallingLevel(*runScenario->signallingLevel, initial_variables.signallingLevelOverride))));
+	if (const SafetyMarginKindName* margin = runScenario ? safetyMarginKindName(runScenario->safetyMarginKind) : nullptr)
+		lines << QStringLiteral("Safety margin: %1").arg(QString::fromLatin1(margin->label));
 	if (!advanced)
 		return lines.join('\n');
 	const QString validation = ValidationPanel::statusText(countDiagnostics(m_session->diagnostics()), true);
@@ -463,6 +483,10 @@ RunProvenance RunController::captureRunProvenance() const {
 	provenance.paxMode = initial_variables.PAX_GUI ? 1 : 0;
 	provenance.randomSeed = initial_variables.randomSeed;
 	provenance.signallingLevelOverride = initial_variables.signallingLevelOverride;
+	if (const SceneScenario* scenario = sceneRunScenario(m_document->model(), provenance.appliedScenario)) {
+		provenance.scenarioSignallingLevel = scenario->signallingLevel;
+		provenance.scenarioSafetyMarginKind = scenario->safetyMarginKind;
+	}
 	provenance.selectedOccurrences.reserve(static_cast<std::size_t>(std::max(0, simulation.run().numTrains)));
 	for (int index = 0; index < simulation.run().numTrains; ++index) {
 		const Train& train = simulation.run().trains[index];
@@ -508,8 +532,7 @@ RunController::DelayBaselineState RunController::delayBaselineState(bool results
 	const DelayRunSnapshot current = completedDelaySnapshot();
 	state.canSet = resultsShown && !current.scenarioId.empty()
 		&& !current.hasIncidents && !current.hasEntranceDelays && !current.hasMeasures;
-	state.canCompare = resultsShown && m_delayBaseline.has_value()
-		&& (current.hasIncidents || current.hasEntranceDelays || current.hasMeasures || !current.timetableSwitches.empty());
+	state.canCompare = resultsShown && m_delayBaseline.has_value() && differsFromBaseline(*m_delayBaseline, current);
 	state.canComparePassengers = resultsShown && m_delayBaseline.has_value()
 		&& m_delayBaseline->hasPassengers && current.hasPassengers;
 
@@ -822,14 +845,21 @@ void RunController::finishRun() {
 // The choice is stored in the controller and applied when the next run is prepared, so the
 // folder of a run that is already active never changes.
 void RunController::chooseOutputFolder() {
-	const std::string& chosen = simulation.nextRunOutputFolder();
-	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder",
-		QString::fromStdString(chosen.empty() ? initial_variables.OutputMainFolder : chosen));
+	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder", nextOutputFolder(*m_document));
 	if (dir.isEmpty())
 		return;
 	QDir().mkpath(dir);
 	simulation.setNextRunOutputFolder(dir.toStdString());
 	m_window->statusBar()->showMessage(path_message::outputFolder(dir), 4000);
+}
+
+void RunController::openOutputFolder() {
+	const QString folder = nextOutputFolder(*m_document);
+	const QString title = QStringLiteral("Cannot Open Output Folder");
+	if (!QDir(folder).exists())
+		showError(title, path_message::outputFolderMissing(folder));
+	else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))
+		showError(title, path_message::outputFolderNotOpened(folder));
 }
 
 void RunController::runScene() {

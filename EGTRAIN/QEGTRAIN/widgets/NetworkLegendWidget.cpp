@@ -98,6 +98,10 @@ protected:
 			const QRectF head(17.0, 3.0, 12.0, 12.0);
 			const QPointF c = head.center();
 			const qreal r = head.width() / 2.0;
+			if (m_entry.signalLook == NetworkLegendSignalLook::MarkerBoard) {
+				paintMarkerBoard(&painter, markerBoardOutline(c, head.width(), QPointF()));
+				return;
+			}
 			if (m_entry.signalLook == NetworkLegendSignalLook::Unavailable) {
 				painter.setPen(QPen(m_entry.color, 1.5));
 				painter.setBrush(Qt::NoBrush);
@@ -304,6 +308,15 @@ NetworkLegendEntry failedSignalEntry() {
 	return entry;
 }
 
+NetworkLegendEntry markerBoardEntry() {
+	NetworkLegendEntry entry;
+	entry.kind = NetworkLegendEntryKind::Signal;
+	entry.label = "Marker board (ETCS Level 2)";
+	entry.color = markerBoardColor();
+	entry.signalLook = NetworkLegendSignalLook::MarkerBoard;
+	return entry;
+}
+
 } // namespace
 
 NetworkLegendWidget::NetworkLegendWidget(QWidget* parent)
@@ -394,9 +407,12 @@ void NetworkLegendWidget::setCaseContent(const NetworkLegendContent& content) {
 		m_entries << signalEntry("Stop signal", 0)
 				  << signalEntry("Caution signal", 75)
 				  << signalEntry("Proceed signal", 180)
-				  << unavailableSignalEntry()
-				  << failedSignalEntry();
+				  << unavailableSignalEntry();
 	}
+	if (content.hasSignals || content.hasFailedSignals)
+		m_entries << failedSignalEntry();
+	if (content.hasMarkerBoards)
+		m_entries << markerBoardEntry();
 	if (content.hasPassengers) {
 		NetworkLegendEntry entry;
 		entry.kind = NetworkLegendEntryKind::Passenger;

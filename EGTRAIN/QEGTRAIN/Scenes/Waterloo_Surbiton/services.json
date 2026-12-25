@@ -1,0 +1,264 @@
+{
+    "services": [
+        {
+            "category": "Suburban",
+            "composition": "BR455",
+            "id": "F1-BR455",
+            "route": "route-A",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 300.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1210.0,
+                    "planned_departure_seconds": 1240.0,
+                    "platform": "Surbiton.A-front",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#0072B2"
+        },
+        {
+            "category": "Regional",
+            "composition": "BR450",
+            "id": "F2-BR450",
+            "route": "route-A",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 350.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1210.0,
+                    "planned_departure_seconds": 1240.0,
+                    "platform": "Surbiton.A-rear",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#E69F00"
+        },
+        {
+            "category": "Intercity",
+            "composition": "BR220",
+            "id": "F3-BR220",
+            "route": "route-B",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 400.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1240.0,
+                    "planned_departure_seconds": 1270.0,
+                    "platform": "Surbiton.B-front",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#009E73"
+        },
+        {
+            "category": "Regional",
+            "composition": "BR450",
+            "id": "F4-BR450",
+            "route": "route-B",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 450.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 1240.0,
+                    "planned_departure_seconds": 1270.0,
+                    "platform": "Surbiton.B-rear",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#CC79A7"
+        },
+        {
+            "category": "Suburban",
+            "composition": "BR455",
+            "id": "S1-BR455",
+            "route": "route-A",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 2100.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2460.0,
+                    "planned_departure_seconds": 2490.0,
+                    "platform": "Clapham_Junction.front",
+                    "station": "Clapham_Junction"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2770.0,
+                    "planned_departure_seconds": 2800.0,
+                    "platform": "Wimbledon.front",
+                    "station": "Wimbledon"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2940.0,
+                    "planned_departure_seconds": 2970.0,
+                    "platform": "Raynes_Park.front",
+                    "station": "Raynes_Park"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3250.0,
+                    "planned_departure_seconds": 3280.0,
+                    "platform": "Surbiton.A-front",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#0072B2"
+        },
+        {
+            "category": "Regional",
+            "composition": "BR450",
+            "id": "S2-BR450",
+            "route": "route-A",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 2150.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2460.0,
+                    "planned_departure_seconds": 2490.0,
+                    "platform": "Clapham_Junction.rear",
+                    "station": "Clapham_Junction"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2760.0,
+                    "planned_departure_seconds": 2790.0,
+                    "platform": "Wimbledon.rear",
+                    "station": "Wimbledon"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2940.0,
+                    "planned_departure_seconds": 2970.0,
+                    "platform": "Raynes_Park.rear",
+                    "station": "Raynes_Park"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3250.0,
+                    "planned_departure_seconds": 3280.0,
+                    "platform": "Surbiton.A-rear",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#E69F00"
+        },
+        {
+            "category": "Intercity",
+            "composition": "BR220",
+            "id": "S3-BR220",
+            "route": "route-B",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 2200.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2550.0,
+                    "planned_departure_seconds": 2580.0,
+                    "platform": "Clapham_Junction.front",
+                    "station": "Clapham_Junction"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2850.0,
+                    "planned_departure_seconds": 2880.0,
+                    "platform": "Wimbledon.front",
+                    "station": "Wimbledon"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3030.0,
+                    "planned_departure_seconds": 3060.0,
+                    "platform": "Raynes_Park.front",
+                    "station": "Raynes_Park"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3290.0,
+                    "planned_departure_seconds": 3320.0,
+                    "platform": "Surbiton.B-front",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#009E73"
+        },
+        {
+            "category": "Regional",
+            "composition": "BR450",
+            "id": "S4-BR450",
+            "route": "route-B",
+            "stops": [
+                {
+                    "dwell_seconds": 10.0,
+                    "planned_departure_seconds": 2250.0,
+                    "platform": "Waterloo.1",
+                    "station": "Waterloo"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2540.0,
+                    "planned_departure_seconds": 2570.0,
+                    "platform": "Clapham_Junction.rear",
+                    "station": "Clapham_Junction"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 2850.0,
+                    "planned_departure_seconds": 2880.0,
+                    "platform": "Wimbledon.rear",
+                    "station": "Wimbledon"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3020.0,
+                    "planned_departure_seconds": 3050.0,
+                    "platform": "Raynes_Park.rear",
+                    "station": "Raynes_Park"
+                },
+                {
+                    "dwell_seconds": 30.0,
+                    "planned_arrival_seconds": 3310.0,
+                    "planned_departure_seconds": 3340.0,
+                    "platform": "Surbiton.B-rear",
+                    "station": "Surbiton"
+                }
+            ],
+            "visualization_color": "#CC79A7"
+        }
+    ]
+}

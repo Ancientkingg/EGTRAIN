@@ -110,7 +110,9 @@ also carries the level and a failed flag for each signal
 (`simulation/GuiSimulationSnapshot.h`). A head whose section has no level, and a head
 that no route passes in its direction, is a grey ring with a short grey bar. The head of a
 failed signal is a red lamp with a white cross for as long as the failure
-lasts. The marks are drawn when a head is at least 6 pixels wide.
+lasts. The marks are drawn when a head is at least 6 pixels wide. No head stands
+where the section ahead has level 2, 3 or 4; see
+[Signals on the network view](#signals-on-the-network-view).
 
 A code changes what a following train does in four ways.
 
@@ -121,9 +123,10 @@ A code changes what a following train does in four ways.
    pass of the level sets the speed at the end of each section of that level.
    It is 0 when the next section has code 0. Otherwise it is the lower of the
    speed limit and the signal speed limit of the first arc of the next section.
-   A train looks at its own section and the eight after it
-   (`europeanVitalComputerWithListsImproved`) and brakes along a braking curve
-   so that it has the end speed at the end of each of them. A train that is
+   A train looks at its own section and the eight after it, and further where
+   these are shorter than its braking distance (`Train::lastSectionAhead`). It
+   brakes along a braking curve so that it has the end speed at the end of each
+   of them (`europeanVitalComputerWithListsImproved`). A train that is
    closer to a target than its braking distance cannot follow the curve. It
    brakes with full force from where it is, and its position never goes back.
 3. **Hold at a red state.** A train that stands within 4 m of the end of an arc
@@ -148,6 +151,36 @@ section and of the two before it to 270 (three before it at level 5), according
 to the level of the last section. Levels 3 and 4 and sections without a level get
 nothing more. Level 5 also sets all of its sections to clear at the start of
 every step and writes the aspects again (`applyFixedBlockAspects`).
+
+### Signals on the network view
+
+The network view draws a white tick across the track at each border between two
+block sections of a track, and at the tick one mark for each direction. The level
+of the section ahead decides which mark (`signalMarkOfLevel` in
+`graphics/VisualPolish.cpp`), before a run as well as in a run and its replay.
+Before a run the selected scenario counts: when it sets a level, the marks are
+those of that level.
+
+| Level of the section ahead | Mark |
+| --- | --- |
+| none, 0, 1 and 5 | A signal head on a post, which shows the code of the section. |
+| 2 | A marker board on the same post: a blue square with a yellow triangle that points at the track. It shows the place to stop and no code. |
+| 3 and 4 | None. The end of authority lies behind the train ahead, wherever that is, so the border says nothing to the driver. |
+
+Each direction protects another section, so where the level changes along the
+track the two directions at one border can have different marks.
+
+The bundled case [`Waterloo_Surbiton`](waterloo-surbiton-case.md) shows the difference
+between the levels. Its scenarios run the same trains, here at the same second:
+
+![The replay of the scenario ETCS Level 2 of Waterloo_Surbiton at 07:41:25, zoomed in to 17x on Clapham Junction. Each border of two block sections has a tick with two marker boards, blue squares with a yellow triangle, one for each direction. The map key has the row Marker board (ETCS Level 2). One train stands at the front platform, and the next one is still in the section behind it.](../images/signalling-levels-level-2.png)
+
+![The replay of the scenario ETCS Level 3, moving block at the same second and zoom. The borders have a tick and no marker board, and the map key has no row for one. The first two trains stand at the front and the rear platform of Clapham Junction, and the other two come up close behind them.](../images/signalling-levels-level-3.png)
+
+A signal failure stops trains at every level, so a failed signal has the red
+head with the white cross at every level. At levels 2, 3 and 4 the network view
+also shows that head before a run, for the signal failures of the selected
+scenario.
 
 ### Braking steps and published states
 
@@ -186,7 +219,18 @@ speeds. That fallback does not establish that the train can still reach the
 target. At levels 3 and 4, a train whose target is a stop behind a train
 ahead advances by its new speed in that fallback, as on its braking curve, and
 brakes rather than speed up to a state from which its full braking would end
-beyond that stop. The crossover regression checks live motion, immutable published
+beyond that stop.
+
+At every level a train also keeps the track that full braking to its own next
+stop needs (`ownStop`). That is the nearest planned stop or red aspect that full
+braking from the start of the step can still hold, so a signal that turns red too
+close ahead does not make the train pass the platform after it. Where a step
+would leave less track (`Train::overrunsOwnStop`), the train brakes instead of
+running on or following the train ahead, a plan for another target such as a
+speed limit just before the stop gives way to a plan for the stop, and the
+fallback advances by the new speed.
+
+The crossover regression checks live motion, immutable published
 positions and speeds, actual-start force bounds and B stop/arrival/dwell in
 both directions at levels 0, 1, 2 and 5. Its displacement check separately
 recognizes only the prescribed Eq5/Eq6 hold/release endpoints and their actual
@@ -296,8 +340,9 @@ each step:
   point the train is about to reach (`sf-retarget-level-0`).
 - On the first step after the incident has ended, the failed sections are handed
   to the release function.
-- The heads of a failed section show the failure, and its track is drawn as
-  blocked.
+- The heads of a failed section show the failure at every level, also where a
+  marker board or no signal stands otherwise. The colour of its track does not
+  change; **Details** gives its arcs the **Operational state** `Blocked`.
 
 Cases: `sf-forward-level-*` and `sf-reverse-level-*` for the levels 0 to 5 and
 none; `sf-adjacent-level-*`, `sf-staggered-level-*`, `sf-last-level-*` and
@@ -389,8 +434,8 @@ The cases use the default fixed safety margin of 50 m.
 - **Blocking times.** None (`blocktime n=0`).
 - **Single-track restriction.** No effect. Validation warns with
   `scene.single_track.no_effect`.
-- **Window.** The head shows green (code 270). A green head on a section
-  without a level does not mean that the line is clear; nothing separates trains.
+- **Window.** The heads are green before a run and grey rings in it, whatever the
+  code. Neither means that the line is clear; nothing separates trains.
 - Validation warns about route sections without a level with
   `scene.signalling.level.missing`.
 
@@ -426,7 +471,7 @@ The aspects of levels 1 and 2 are written by `applyFixedBlockAspects`, from two
 tables that differ in the level number only. Their speed pass and the release of
 the last section are shared with levels 0 and 5 (`applyBlockSpeedForLevel` and
 `releaseLastSections`). Trains move the same way at both levels. The levels
-differ in the blocking times only.
+differ in the blocking times and in what the window draws.
 
 - **Separation.** Fixed blocks. A train stops at the end of the block before the
   occupied one, as at level 0, with no speed limit.
@@ -442,10 +487,12 @@ differ in the blocking times only.
 - **Blocking times.** Level 1: none. Level 2: computed
   (`BlockingTimeMethod::Etcs2`). The approach of a section starts when the
   position of the train plus `v^2 / (2 a)` reaches the start of the section,
-  where `a` is the maximum deceleration.
+  where `a` is the maximum deceleration, lowered by the
+  [passengers on board](scene-schema.md#mass-of-the-passengers) at that moment.
 - **Single-track restriction.** Has an effect. In `single-track-level-1` and
   `single-track-level-2`, `R1` waits 161 s.
-- **Window.** Red, yellow, green, green, as at level 0.
+- **Window.** Level 1: the heads show red, yellow, green, green, as at level 0.
+  Level 2: a marker board in place of each head, which shows no code.
 - **Difference from level 0.** Levels 1 and 2 write no 11.111 m/s limit. They
   also write the chain onto a section without a level behind an occupied section
   of their level, which level 0 does not (see
@@ -464,7 +511,8 @@ differ in the blocking times only.
   default; levels 3 and 4 share it. It is the smallest safety margin; see
   **Safety margin** below. A train looks at the authorities of other
   trains on its own section and the eight after it, where those have level 3 or
-  4. While the tail has been inside its section for less than the margin, the
+  4, and further where these are shorter than its braking distance and the safety
+  margin. While the tail has been inside its section for less than the margin, the
   authority is at the start of that section instead. A train behind then takes
   the tail where the end ahead of that train shows it (`Train::unsnappedTail`),
   so it still keeps the margin behind the real tail. The authority is a stop
@@ -483,12 +531,50 @@ differ in the blocking times only.
   closes up to the train ahead. With **Relative braking** it grows
   by the braking distance that the train needs beyond that of the train ahead,
   plus its speed times **Delay (s)**, 0.5 s by default. Use it where trains with
-  weaker brakes follow trains with stronger brakes. The ends of authority that
+  weaker brakes follow trains with stronger brakes. **Dynamic (risk factors)**
+  has a margin of its own, described below. The ends of authority that
   the trains report, the distance to a train of the other direction and the
-  single-track restrictions keep the authority margin. A case with another
-  margin than **Fixed** is saved as schema version 3, which releases up to 1.2.0
-  refuse to open ([Versions](scene-schema.md#versions)). Cases:
+  single-track restrictions keep the authority margin. A case with **Time gap**
+  or **Relative braking** is saved as schema version 3, which releases up to
+  1.2.0 refuse to open, and one with **Dynamic (risk factors)** as version 5,
+  which releases up to 1.4.0 refuse ([Versions](scene-schema.md#versions)). Cases:
   `vc-time-gap-level-3` and `-4`, `vc-relative-braking-level-4`.
+- **Dynamic safety margin.** With **Dynamic (risk factors)** the margin is the
+  authority margin plus a part for each of four risk factors, after Quaglietta
+  et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>:
+  - *position errors*: for each of the two trains **Odometer error (m)**, 5 m by
+    default, plus **Odometer error (share of distance)**, 0.05, of the distance
+    that its head has run since the last signal, plus **GNSS error (m)**, 0 m.
+    The last signal is the start of the block section that its head is in, so
+    this part grows between two signals and drops at the next one;
+  - *communication*: what the train runs further than the train ahead in
+    **Communication delay (s)**, 1 s;
+  - *control*: what the train runs in its own control delay beyond what the train
+    ahead runs in that train's delay. **Control delay (s)**, 1 s, holds for the
+    rolling stock units without a control delay of their own;
+  - *emergency braking*: the braking distance of the train beyond that of the
+    train ahead in an emergency braking. The deceleration of that braking is
+    **Emergency deceleration (m/s²)** of the
+    [rolling stock unit](editing-a-case.md#signalling), 1.2 m/s² by default. A
+    train ahead with weaker brakes than the train counts with the brakes of the
+    train.
+
+  At level 3, and at level 4 for two trains that may not couple, the parts for
+  communication and emergency braking are left out, because the train keeps its
+  whole braking distance to the tail. The train takes the speed of the train
+  ahead into account and eases off early, so that it does not speed up into the
+  room behind a signal and brake again before the next one. With four trains of
+  three types, 50 s apart on a flat line of 20 km at 96 km/h, the head of the
+  fourth train follows the head of the first at 2074 m at level 3 and at 1410 m at
+  level 4, and at 689 m at level 4 with **Fixed**. Behind a standing train a train
+  stops at the authority margin plus the position errors of both. While both trains
+  brake at level 4, the train can be inside the whole margin for some seconds: by
+  up to 38 m on level track with the default settings, and by more with longer
+  delays or when it runs down a fall while the train ahead brakes on a rise. It
+  then brakes with full force, and it stops at the same distance as on level
+  track. The article counts the odometer error from the last balise in place of
+  the last signal. Cases: `vc-dynamic-margin-level-3` and `-4`,
+  `vc-dynamic-convoy-level-4`.
 - **Trains of the other direction.** The ends of a train that runs the other
   way are stop targets. A train that meets them waits the authority margin
   before the first section that shares track with a section that the other
@@ -502,9 +588,9 @@ differ in the blocking times only.
   `opposing-switch-level-3`, `opposing-junction-level-3` and
   `opposing-branch-level-3`, and the same cases at level 4.
 - **Codes.** `rbcSendsMasToRouteMixedSignalling` gives code 0 to an occupied
-  section of level 3 or 4 and writes nothing else. The section shows only 0 and
-  270, so the window shows red or green. The end speed of a section is 0 only if
-  the next section has code 0 and is not of level 3 or 4.
+  section of level 3 or 4 and writes nothing else, so a section has only the
+  codes 0 and 270. The end speed of a section is 0 only if the next section has
+  code 0 and is not of level 3 or 4.
 - **Platform and route entry.** A train enters when no other train has an
   authority at the start node of the first section, no train of the other
   direction reports an end anywhere on that section, and no train of the other
@@ -522,8 +608,9 @@ differ in the blocking times only.
   9880 m, 50 m behind the tail of `F1`.
 - **Blocking times.** Computed, but as records for the infrastructure elements
   of the route, not for the sections
-  (`ComputeBlockTime_ETCSLevel_3_ForSection`). `follow-level-3` lists none
-  (`blocktime n=0`).
+  (`ComputeBlockTime_ETCSLevel_3_ForSection`). They count the authority margin
+  of the case, without the parts of a safety margin that grow with speed.
+  `follow-level-3` lists none (`blocktime n=0`).
 - **Single-track restriction.** Has an effect. A train of level 3 or 4 does not
   follow aspects, so every route against the holder gets an end of authority at
   the end of the section before the stretch, for as long as the stretch is held
@@ -533,12 +620,19 @@ differ in the blocking times only.
   reports the end ahead of its head no further than that end of authority, so it
   claims nothing in the stretch and locks no switch there
   (`single-track-junction-level-3` and `-4`).
-- **Window.** Red on an occupied section, otherwise green.
+- **Window.** No signal, only the tick at each border. A failed signal shows its
+  red head while the failure lasts.
+- **Results.** The result view **Train separation** shows how far a train stayed
+  behind the train ahead, and the safety margin that it kept with its parts
+  ([Train separation](diagram-navigation.md#train-separation)). While the train
+  runs, that distance is much larger than the margin, because the train also
+  keeps its braking distance.
 
 ### Level 4 (`4 Virtual coupling`)
 
 Level 4 uses the same routines as level 3 for codes, authorities, entry and
-failures. It adds a following mode.
+failures, and the window draws the borders of its sections in the same way. It
+adds a following mode.
 
 - **Separation.** The end of authority of a train that goes the same way and
   has the same next section, or is at the end of its route, has the speed of
@@ -590,11 +684,13 @@ failures. It adds a following mode.
   (30 m by default) behind the authority, and it couples again once the
   conditions hold. This happens while both trains start after a stop, for
   longer when the follower accelerates more slowly than the leader
-  (`vc-weak-follower-level-4`). With a safety margin that grows with speed, a
+  (`vc-weak-follower-level-4`). With **Time gap** and **Relative braking**, a
   coupled train that speeds up with its leader cuts traction and coasts until
   the gap is as long as the margin, instead of braking; as the leader slows down
   and the margin shrinks, the follower decouples unintentionally for a while
-  (`vc-time-gap-level-4`, `vc-relative-braking-level-4`).
+  (`vc-time-gap-level-4`, `vc-relative-braking-level-4`). With **Dynamic (risk
+  factors)** the coupled train keeps the whole margin and speeds up more slowly
+  than its leader until it has it.
   The `vc-*` characterization cases record every coupling notice as `vc_notice`
   lines.
 - **Decoupling.** A coupled train decouples, with the notice **Decoupled**,
@@ -622,7 +718,10 @@ failures. It adds a following mode.
   **Fixed** and about 200 m with a time gap of 1 s (`vc-weak-brake-fixed-level-4`,
   `vc-weak-brake-time-gap-level-4`). **Relative braking** holds that difference
   in the margin itself, so such a follower couples, about 210 m behind the
-  leader at 72 km/h (`vc-relative-braking-level-4`).
+  leader at 72 km/h (`vc-relative-braking-level-4`). **Dynamic (risk factors)**
+  counts the emergency braking of the leader and the position errors, up to 210 m
+  on the blocks of 2 km of this line, so the same follower runs 420 to 530 m
+  behind the leader (`vc-dynamic-margin-level-4`).
 - **Blocking times.** Computed per infrastructure element, as at level 3
   (`ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved`).
   `follow-level-4` lists none.
@@ -669,6 +768,10 @@ failures. It adds a following mode.
   the block and runs on when the block is free (`vc-border-4-0-4`). A follower
   far enough behind finds the block free and runs on without stopping
   (`vc-border-4-0-4-free`).
+- **Results.** **Train separation** shows the distance to the train ahead and the
+  safety margin as at level 3
+  ([Train separation](diagram-navigation.md#train-separation)). For a coupled
+  train the two are of about the same size.
 
 A saved stopped authority holds the actual previous position only while its
 identity, direction, position and nonnegative distance below 4 m remain valid.
@@ -703,7 +806,7 @@ that the new target can still be respected.
 - **Blocking times.** None.
 - **Single-track restriction.** Has an effect. In `single-track-level-5`, `R1`
   waits 129 s.
-- **Window.** The head of the section behind the occupied one is grey (code
+- **Window.** The head of the section behind the occupied one is red as well (code
   751), then yellow, green, green.
 
 ## Sections of different levels on one route
@@ -747,9 +850,9 @@ level 4. No case has a border with level 5, or between levels 1 and 2.
   level 3 or 4. The exception is a train whose tail is still before the start of
   its route, on a route that has at least one section of level 3 or 4: it gets
   an authority on the first section of the route whatever the level of that
-  section (`ReportPositionToRBC`). A train of any level reads authorities on its own section and the
-  eight after it where the section has level 3 or 4, or where a signal failure
-  or single-track restriction has made one.
+  section (`ReportPositionToRBC`). A train of any level reads authorities on the sections that it looks at,
+  its own and at least the eight after it, where the section has level 3 or 4, or
+  where a signal failure or single-track restriction has made one.
 - The entry rule is the rule of the level of the first section of the route.
 - A release does not depend on the level.
 - The blocking times of a section follow its own level.
@@ -758,10 +861,9 @@ level 4. No case has a border with level 5, or between levels 1 and 2.
 
 A signalling area is `id`, `start_km`, `end_km`, `level` and an optional `track`
 (see the [scene schema](scene-schema.md)). The rule is in
-`analyzeSignallingAreas` (`scene/SectionInventory.cpp`), which the validator
-uses. The builder repeats it in `buildInfrastructureAndSignallingFromScene`
-(`simulation/builders/InfrastructureBuilder.cpp`); unit tests compare the two on
-small cases.
+`analyzeSignallingAreas` (`scene/SectionInventory.cpp`). The validator, the
+builder (`simulation/builders/InfrastructureBuilder.cpp`) and the network view
+before a run (`scene/TrackPreview.cpp`) all use it.
 
 The editor sets areas on the tab **Signalling System** of the dock **Signalling**
 ([Signalling](editing-a-case.md#signalling)). Its list **Signalling system of the
@@ -769,8 +871,16 @@ network** shows a level when every area has that level and every section lies in
 an area, and **Mixed** otherwise. Choosing a level there gives the whole network
 that level: it changes the level of the one network-wide area when that area
 covers every section, and otherwise replaces the areas by one network-wide area
-`network` over every section, after asking when the case has areas.
+`network` over every section, after asking when the case has areas. The network
+view draws the [marks at the borders](#signals-on-the-network-view) of the new
+levels with every edit, except while the selected scenario sets a level: it then
+keeps the marks of that level.
 
+- **Another level for a scenario.** A scenario with `signalling_level` runs the
+  areas at that level instead (`sceneAsRunByScenario` in `scene/SceneModel.cpp`),
+  and one with `safety_margin_kind` replaces the kind of safety margin. The run
+  then goes on as if the case had these values
+  ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)).
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
   first node of the track. The last block is cut at the last node, or extended
@@ -837,7 +947,9 @@ Checks on the areas themselves, in `scene/SceneValidator.cpp`:
 Tests: `tests/test_scenebuilder.cpp` (`routeSectionsCarrySectionLevels`,
 `areaLevelsOfLineSections`, `trackScopedAreaOverridesOwnTrack`,
 `reversedRouteKeepsSectionLevels` and `levelWarningAgreesWithBuild`),
-`tests/test_scenevalidator.cpp`, `tests/test_scenebundle.cpp`.
+`tests/test_scenevalidator.cpp`, `tests/test_scenebundle.cpp`,
+`tests/test_trackpreview.cpp` (`levelsPreviewSignals`) and
+`tests/test_runtimecanvas.cpp` (`bordersFollowTheLevelOfTheSectionAhead`).
 
 ## Signalling areas, block sections and capacity areas
 
@@ -862,14 +974,15 @@ analysis has no data for it.
 Older versions used one row of `TrackLines/AreasCaseStudy.txt` for both the
 signalling level and the statistics of an area (the removed `NetworkArea`
 class). No simulation code reads that file. The legacy export writes the
-signalling areas of the case to it, one row per area, and removes stale or
-copied TXT rows when the case has no areas. Original passthrough files stay
-untouched.
+signalling areas of the case to it, one row per area, with the level of the
+default scenario when it sets one, and removes stale or copied TXT rows when the
+case has no areas. Original passthrough files stay untouched.
 
 Every export also writes `TrackLines/EGTRAINSignallingAreas.json`, including
 an empty assignment. This sidecar has integer `format_version: 1` and a
 `signalling_areas` array with the native `id`, `start_km`, `end_km`, `level`
-and optional `track` fields. IDs, array order, bounds and levels are preserved;
+and optional `track` fields. IDs, array order, bounds and levels are preserved,
+except that every area has the level of the default scenario when it sets one;
 track scope uses the exported `B<n>` directory ID rather than the original
 canonical track ID. Import resolves that directory scope to its reconstructed
 numeric track ID. This legacy representation requires every candidate track
@@ -918,6 +1031,7 @@ section only to resolve signal failures. See the
 | `Paimpol` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 | `Amsterdam_Hilversum_Student` | one network-wide area, 0 to 64 km, level 0 | `0 ATB fixed block` |
 | `Paimpol_closure` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
+| `Waterloo_Surbiton` | one network-wide area, 0 to 21.5 km, level 2; three of its scenarios choose level 3 or 4 | `2 ETCS Level 2 fixed block`, `3 ETCS Level 3 moving block` or `4 Virtual coupling`, by scenario |
 
 The case descriptions of `Paimpol`, `Paimpol_closure`, `Milano_Brescia` and
 `Copenhagen` call their area a placeholder.
@@ -992,7 +1106,9 @@ source about a real system:
   real concept called virtual coupling; the default coupling distance of 30 m,
   speed tolerance of 0.278 m/s, margin of 50 m, time gap of 1 s and delay of
   0.5 s are values of the model, which a case can change in the group
-  **Virtual coupling** of the dock **Signalling**, not values taken from a source;
+  **Virtual coupling** of the dock **Signalling**, not values taken from a source.
+  The defaults of the kind **Dynamic (risk factors)** are those of the article
+  named under [level 3](#level-3-3-etcs-level-3-moving-block);
 - whether level 5 matches a real system, and its double red block;
 - whether the level 0 of `Netherlands` and `Assignment_Gvc_Gdg_Ut` matches the
   Dutch signalling. The project assigned it, with no line and no year, and the

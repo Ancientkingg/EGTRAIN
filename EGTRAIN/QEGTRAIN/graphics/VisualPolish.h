@@ -7,6 +7,7 @@
 #include <QPainterPath>
 #include <QPen>
 #include <QPointF>
+#include <QPolygonF>
 #include <QRectF>
 #include <QString>
 #include <string>
@@ -24,17 +25,21 @@ enum class TrainVisualKind { Passenger, ///< None of the substrings below.
 enum class TrainBadgeShape { Rounded, ///< Corners with a radius of 3 pixels.
 	Capsule,						  ///< Corners with a radius of 8 pixels.
 	Square /**< Square corners. */ };
-/// The state of a track line during a run. The inspector shows it; the canvas paints only the lines that a train
-/// occupies, in occupiedTrackColor().
+/// The state of a track line during a run. The inspector shows it; the canvas paints only the parts that trains
+/// occupy, in occupiedTrackColor().
 enum class TrackOperationalState { Free, ///< None of the states below.
 	Prepared,							 ///< A route through the section has a signal code other than 0.
-	Occupied,							 ///< A train occupies the arc.
+	Occupied,							 ///< A train occupies the arc or a part of it.
 	Blocked /**< A signal failure in the section is active. */ };
 /// The state that a signal head shows besides its colour.
 enum class SignalCueKind { Neutral, ///< Any other aspect code: the head is unavailable.
 	Stop,							///< Aspect codes 0 and 751.
 	Caution,						///< Aspect code 75.
 	Proceed /**< Aspect codes 180 and 270. */ };
+/// What stands at the border of a block section for one direction. The signalling level of the section ahead decides it.
+enum class SignalMark { Head, ///< A signal head, which shows an aspect.
+	MarkerBoard,			  ///< The marker board of ETCS Level 2, which shows the place to stop and no aspect.
+	None /**< Nothing: with moving block the border of a section says nothing to the driver. */ };
 /// The class of a station, which chooses its mark.
 enum class StationClass { Halt, ///< No platform.
 	Station,					///< At least one platform.
@@ -94,8 +99,7 @@ TrackVisual freeTrackVisual();
 /// The look of a track by its speed limit in m/s: blue and 4 pixels wide from 200 km/h, light grey and 3 pixels
 /// wide from 120 km/h, grey and 2 pixels wide below.
 TrackVisual classifyTrackSpeed(double speedLimitMetersPerSecond);
-/// The colour of a track line that a train occupies: red, RGB (255, 0, 0). The line keeps the width of its speed
-/// class.
+/// The colour of the track and the connections that trains occupy: red, RGB (255, 0, 0). Their lines keep their width.
 QColor occupiedTrackColor();
 /// The look of a track state. Free has a transparent colour, a width of 0 and no pen.
 TrackStateVisual classifyTrackState(TrackOperationalState state);
@@ -120,6 +124,23 @@ TrainBadgeShape classifyTrainBadgeShape(TrainVisualKind kind);
 SignalVisual classifySignalAspect(int code);
 /// The state of a signal head for an aspect code, as SignalCueKind lists it.
 SignalCueKind classifySignalCue(int code);
+/// The mark of a signalling level: a marker board at ETCS Level 2, nothing at the moving-block levels, and a signal head
+/// at every other level and without one.
+SignalMark signalMarkOfLevel(int level);
+/// The blue of a marker board, RGB (0, 108, 170): traffic blue made lighter until it has a contrast of 3:1 on the canvas.
+QColor markerBoardColor();
+/// The yellow of the triangle of a marker board, RGB (250, 210, 1), traffic yellow.
+QColor markerBoardTriangleColor();
+/// The corners of a marker board of side around centre, the two away from the track first. towardsTrack is the direction
+/// from the board to its track; a null one points down.
+QPolygonF markerBoardOutline(const QPointF& centre, qreal side, const QPointF& towardsTrack);
+/// Paints the marker board with these corners, as sign 227b of the Dutch railway signs in its form with a triangle: a blue
+/// square with a yellow triangle, whose base is the edge away from the track and whose apex touches the middle of the edge
+/// towards it. The two other sides of the triangle have a white edge of 0.05 of the side of the board. Without triangle,
+/// for a board that is too narrow to read it, the half away from the track is yellow.
+void paintMarkerBoard(QPainter* painter, const QPolygonF& outline, bool triangle = true);
+/// A marker board above its track at 16 and 32 pixels, for a menu.
+QIcon markerBoardIcon();
 /// The look of a station node: Major with three or more connections, Station with a platform id, Halt otherwise.
 StationVisual classifyStation(bool hasPlatformId = false, int connectionCount = 0);
 /// Paints the mark of a station class in style in frame, with a halo of haloWidth, in the units of the painter, around it.

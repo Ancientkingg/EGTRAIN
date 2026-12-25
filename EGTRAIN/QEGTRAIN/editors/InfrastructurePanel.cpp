@@ -9,25 +9,17 @@
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
 #include <QComboBox>
-#include <QCompleter>
-#include <QFontMetrics>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QKeyEvent>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
-#include <QPointer>
 #include <QPushButton>
 #include <QScopedValueRollback>
 #include <QSignalBlocker>
 #include <QSizePolicy>
 #include <QSplitter>
-#include <QStyle>
-#include <QStyleOption>
-#include <QStyledItemDelegate>
 #include <QVBoxLayout>
-#include <QWheelEvent>
 
 #include <algorithm>
 #include <cstddef>
@@ -35,6 +27,10 @@
 #include <string>
 
 namespace {
+// What opens a cell of the table. SelectedClicked is not among them: it waits for a double click first, and the table searches its
+// rows for what is typed meanwhile. The panel opens a clicked cell itself.
+constexpr QAbstractItemView::EditTriggers kEditTriggers =
+	QAbstractItemView::CurrentChanged | QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed;
 
 struct FacetEntry {
 	const char* key;
@@ -340,154 +336,24 @@ InfrastructurePanel::RowTarget canvasRow(const SceneModel& scene, const QString&
 	return {};
 }
 
-// The editor of a cell that refers to other entities. It ignores the mouse wheel, so the wheel scrolls the table behind it,
-// and the keys up and down without Alt or Ctrl, so they move to another row as from a text cell instead of choosing
-// another entity.
-class ReferenceComboBox : public QComboBox {
-public:
-	using QComboBox::QComboBox;
-
-protected:
-	void wheelEvent(QWheelEvent* event) override { event->ignore(); }
-	void keyPressEvent(QKeyEvent* event) override {
-		const int key = event->key();
-		const bool rowKey = key == Qt::Key_Up || key == Qt::Key_Down || key == Qt::Key_PageUp || key == Qt::Key_PageDown;
-		if (rowKey && !(event->modifiers() & (Qt::AltModifier | Qt::ControlModifier)))
-			event->ignore();
-		else
-			QComboBox::keyPressEvent(event);
-	}
-};
-
 } // namespace
 
-/// The delegate of the table. It knows the editor that it has open on a cell. The widgets that facets put in cells with
-/// setCellWidget are not its editors.
-class InfrastructurePanel::CellDelegate : public QStyledItemDelegate {
+/// The delegate of the table. The cells with choices are those that the chosen facet gives choices for
+/// (InfrastructureFacet::choices).
+class InfrastructurePanel::CellDelegate : public ChoiceCellDelegate {
 public:
 	/// The delegate of the table of `panel`; `parent` owns it.
-	CellDelegate(InfrastructurePanel& panel, QObject* parent) : QStyledItemDelegate(parent), m_panel(panel) {}
+	CellDelegate(InfrastructurePanel& panel, QObject* parent) : ChoiceCellDelegate(parent), m_panel(panel) {}
 
-	/// Makes the editor of a cell and keeps it as the open editor. A cell that refers to other entities
-	/// (InfrastructureFacet::choices) gets a combo of their labels, in which the user can also type, and which completes
-	/// what is typed from any part of a label, ignoring case. Choosing an entity in its list ends the edit, as Return does.
-	/// Another cell gets the editor of QStyledItemDelegate.
-	QWidget* createEditor(QWidget* parent, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
+protected:
+	/// The choices of the facet for the cell.
+	std::vector<Choice> choices(const QModelIndex& index) const override {
 		const InfrastructureFacet* facet = m_panel.currentFacet();
-		const std::vector<InfrastructureFacet::Choice> choices = facet ? facet->choices(m_panel, index.row(), index.column()) : std::vector<InfrastructureFacet::Choice>();
-		m_editor = choices.empty() ? QStyledItemDelegate::createEditor(parent, option, index) : referenceEditor(parent, index, choices);
-		return m_editor;
-	}
-
-	/// A combo of choices shows the item of the id in the cell, or the id itself when it offers no item for it.
-	void setEditorData(QWidget* editor, const QModelIndex& index) const override {
-		// The default editors of the text cells are line edits, so the only combo is one of choices.
-		auto* combo = qobject_cast<QComboBox*>(editor);
-		if (!combo) {
-			QStyledItemDelegate::setEditorData(editor, index);
-			return;
-		}
-		const QString id = index.data(Qt::EditRole).toString();
-		combo->setCurrentIndex(combo->findData(id));
-		if (combo->currentIndex() < 0)
-			combo->setEditText(id);
-		// All of the text is selected, with the cursor at its start, so that a narrow cell shows the id.
-		const int length = static_cast<int>(combo->currentText().size());
-		combo->lineEdit()->setSelection(length, -length);
-	}
-
-	/// A combo of choices is as wide as the label of the entity in the cell, also where the cell is narrower; it then covers
-	/// the cells to its right. The view also places the widgets that facets put in cells through this function; they keep the
-	/// size of their cell.
-	void updateEditorGeometry(QWidget* editor, const QStyleOptionViewItem& option, const QModelIndex& index) const override {
-		QStyledItemDelegate::updateEditorGeometry(editor, option, index);
-		auto* combo = editor == m_editor ? qobject_cast<QComboBox*>(editor) : nullptr;
-		if (!combo)
-			return;
-		const QString id = index.data(Qt::EditRole).toString();
-		const int item = combo->findData(id);
-		const QString label = item < 0 ? id : combo->itemText(item);
-		QStyleOptionComboBox box;
-		box.initFrom(combo);
-		box.editable = true;
-		const QFontMetrics metrics(combo->font());
-		const QSize text(metrics.horizontalAdvance(label) + metrics.averageCharWidth(), combo->height());
-		const int width = combo->style()->sizeFromContents(QStyle::CT_ComboBox, &box, text, combo).width();
-		combo->resize(std::max(combo->width(), width), combo->height());
-	}
-
-	/// A combo of choices gives the cell the id of the item whose label or id it shows, also in another case, or else the
-	/// text as it is typed.
-	void setModelData(QWidget* editor, QAbstractItemModel* model, const QModelIndex& index) const override {
-		auto* combo = qobject_cast<QComboBox*>(editor);
-		if (!combo) {
-			QStyledItemDelegate::setModelData(editor, model, index);
-			return;
-		}
-		const QString text = combo->currentText().trimmed();
-		int item = combo->findText(text, Qt::MatchExactly | Qt::MatchCaseSensitive);
-		if (item < 0)
-			item = combo->findText(text, Qt::MatchFixedString);
-		if (item < 0)
-			item = combo->findData(text, Qt::UserRole, Qt::MatchFixedString);
-		model->setData(index, item < 0 ? text : combo->itemData(item).toString(), Qt::EditRole);
-	}
-
-	/// Forgets the open editor when the view lets it go, and destroys it as QStyledItemDelegate does.
-	void destroyEditor(QWidget* editor, const QModelIndex& index) const override {
-		if (editor == m_editor)
-			m_editor = nullptr;
-		QStyledItemDelegate::destroyEditor(editor, index);
-	}
-
-	/// Takes the text of the open editor into its cell and closes the editor, as leaving it does: the view writes the text
-	/// with setModelData(), and the table tells itemChanged() when it differs. Does nothing without an open editor.
-	void commitOpenEditor() {
-		QWidget* editor = m_editor;
-		if (!editor)
-			return;
-		emit commitData(editor);
-		// A commit that fills the table again has closed the editor already.
-		if (editor == m_editor)
-			emit closeEditor(editor);
+		return facet ? facet->choices(m_panel, index.row(), index.column()) : std::vector<Choice>();
 	}
 
 private:
-	// The combo of the choices of the cell in `index`, with each id as the data of its label.
-	QComboBox* referenceEditor(QWidget* parent, const QModelIndex& index, const std::vector<InfrastructureFacet::Choice>& choices) const {
-		auto* combo = new ReferenceComboBox(parent);
-		combo->setObjectName(QStringLiteral("infrastructureReferenceEditor"));
-		if (const QTableWidgetItem* header = m_panel.table()->horizontalHeaderItem(index.column()))
-			combo->setAccessibleName(header->text());
-		combo->setEditable(true);
-		combo->setInsertPolicy(QComboBox::NoInsert);
-		const QFontMetrics metrics(combo->font());
-		int widest = 0;
-		for (const InfrastructureFacet::Choice& choice : choices) {
-			combo->addItem(choice.label, choice.id);
-			widest = std::max(widest, metrics.horizontalAdvance(choice.label));
-		}
-		QCompleter* completer = combo->completer();
-		completer->setCompletionMode(QCompleter::PopupCompletion);
-		completer->setFilterMode(Qt::MatchContains);
-		completer->setCaseSensitivity(Qt::CaseInsensitive);
-		// The lists show their labels in full, also under a narrow column.
-		const int listWidth = widest + combo->style()->pixelMetric(QStyle::PM_ScrollBarExtent) + 4 * metrics.averageCharWidth();
-		combo->view()->setMinimumWidth(listWidth);
-		completer->popup()->setMinimumWidth(listWidth);
-		// The edit ends after the combo has handled the choice.
-		auto* self = const_cast<CellDelegate*>(this);
-		const auto commitChoice = [self, editor = QPointer<QWidget>(combo)] {
-			if (editor && editor == self->m_editor)
-				self->commitOpenEditor();
-		};
-		QObject::connect(combo, &QComboBox::activated, self, commitChoice, Qt::QueuedConnection);
-		QObject::connect(completer, QOverload<const QModelIndex&>::of(&QCompleter::activated), self, commitChoice, Qt::QueuedConnection);
-		return combo;
-	}
-
 	InfrastructurePanel& m_panel;
-	mutable QPointer<QWidget> m_editor;
 };
 
 InfrastructurePanel::InfrastructurePanel(QWidget* parent) : InfrastructurePanel(facetKeys(), parent) {}
@@ -558,7 +424,7 @@ InfrastructurePanel::InfrastructurePanel(const QStringList& keys, QWidget* paren
 	m_table = new QTableWidget(tablePane);
 	m_table->setObjectName("infrastructureTable");
 	m_table->setAccessibleName("Infrastructure fields");
-	m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+	m_table->setEditTriggers(kEditTriggers);
 	m_cellDelegate = new CellDelegate(*this, m_table);
 	m_table->setItemDelegate(m_cellDelegate);
 	// Tab leaves the table and the arrow keys move between the cells.
@@ -662,6 +528,11 @@ InfrastructurePanel::InfrastructurePanel(const QStringList& keys, QWidget* paren
 	connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
 		if (item)
 			commitCell(item->row(), item->column());
+	});
+	connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int column) {
+		QTableWidgetItem* item = m_table->item(row, column);
+		if (!m_cellDelegate->openEditor() && item && item->isSelected() && item->flags().testFlag(Qt::ItemIsEditable))
+			m_table->editItem(item);
 	});
 	// The queued connection lets the mouse or key event end before a facet opens a dialog.
 	connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int column) {
@@ -837,7 +708,7 @@ void InfrastructurePanel::refreshTable(bool resetSelection) {
 			rowToSelect = m_table->isRowHidden(row) ? -1 : row;
 	}
 	m_table->setCurrentCell(rowToSelect, rowToSelect < 0 ? -1 : columnToSelect);
-	m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+	m_table->setEditTriggers(kEditTriggers);
 	updateSelection();
 
 	const bool trackFilter = capabilities.testFlag(InfrastructureFacet::TrackFilter);
@@ -977,7 +848,7 @@ bool InfrastructurePanel::selectRow(const std::function<RowTarget(const SceneMod
 			revealRow(row);
 			m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 			m_table->setCurrentCell(row, std::max(m_table->currentColumn(), 0));
-			m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+			m_table->setEditTriggers(kEditTriggers);
 			break;
 		}
 	} else {
@@ -1247,13 +1118,21 @@ void InfrastructurePanel::moveSection(int offset) {
 }
 
 bool InfrastructurePanel::edit(const QString& label, const std::function<void(SceneModel&)>& apply) {
-	if (!editInPlace(label, apply))
+	if (!editDocument(label, apply))
 		return false;
 	refreshTable();
 	return true;
 }
 
 bool InfrastructurePanel::editInPlace(const QString& label, const std::function<void(SceneModel&)>& apply) {
+	if (!editDocument(label, apply))
+		return false;
+	refreshMarkLabel();
+	emit editedInPlace();
+	return true;
+}
+
+bool InfrastructurePanel::editDocument(const QString& label, const std::function<void(SceneModel&)>& apply) {
 	const QScopedValueRollback<bool> editing(m_editing, true);
 	if (!m_document || !m_document->edit(SceneDocument::Infrastructure, label, apply))
 		return false;

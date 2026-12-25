@@ -269,7 +269,8 @@ static std::string mapLegacyBlockReference(const std::string& reference,
 	return mapped;
 }
 
-// TXT remains compatibility output. Only the versioned sidecar preserves canonical fields exactly.
+// Writes the areas of the scene as the default scenario runs it: with the level of that scenario when it sets one. TXT remains
+// compatibility output. Only the versioned sidecar preserves the ids, the order and the bounds of the areas exactly.
 static void synthesizeSignallingAreas(const SceneModel& scene, const std::unordered_map<std::string, std::string>& legacyTrackIds,
 	const std::string& outDir, SceneExportResult& result) {
 	const fs::path trackRoot = pathFromUtf8(outDir) / "TrackLines";
@@ -332,7 +333,34 @@ static void synthesizeSignallingAreas(const SceneModel& scene, const std::unorde
 
 // The legacy format has no file for the base time and the simulation settings, so they go in a sidecar with the keys of scene.json.
 static void writeInitialParameters(const SceneModel& scene, const std::string& outDir, SceneExportResult& result) {
-	const nlohmann::json metadata = encodeSceneMetadata(scene);
+	SceneModel imported;
+	imported.baseTime = scene.baseTime;
+	imported.settings = scene.settings;
+	// The ids of an import are the labels of the stations and the operating codes of the services, numbered where an earlier service has
+	// the same code, so the lists in the settings hold those. A service that the export leaves out keeps its id, for validation to name.
+	std::unordered_map<std::string, std::string> stationNames, serviceNames;
+	for (const SceneStation& station : scene.stations)
+		stationNames.emplace(station.id, sceneStationLabel(station));
+	std::unordered_set<std::string> usedNames;
+	for (const SceneService& service : scene.services) {
+		if (service.standby || sceneServiceIsVariant(service))
+			continue;
+		const std::string code = service.operatingCode.empty() ? service.id : service.operatingCode;
+		std::string name = code;
+		for (int suffix = 2; !usedNames.insert(name).second; ++suffix)
+			name = code + "_" + std::to_string(suffix);
+		serviceNames.emplace(service.id, name);
+	}
+	const auto rename = [](std::vector<std::string>& ids, const std::unordered_map<std::string, std::string>& names) {
+		for (std::string& id : ids)
+			if (const auto name = names.find(id); name != names.end())
+				id = name->second;
+	};
+	rename(imported.settings.dwellControlStations, stationNames);
+	rename(imported.settings.dwellControlServices, serviceNames);
+	rename(imported.settings.virtualCouplingServices, serviceNames);
+
+	const nlohmann::json metadata = encodeSceneMetadata(imported);
 	nlohmann::json parameters = {{"format_version", 1}};
 	for (const char* key : {"base_time", "simulation_settings"})
 		if (metadata.contains(key))
@@ -662,6 +690,16 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		d.file = "rolling_stock.json";
 		result.diagnostics.push_back(d);
 	}
+	if (std::any_of(scene.trainUnits.begin(), scene.trainUnits.end(), [](const SceneTrainUnit& unit) {
+			return unit.physical.emergency_deceleration_ms2 || unit.physical.control_delay_seconds;
+		})) {
+		SceneDiagnostic d;
+		d.severity = SceneSeverity::Warning;
+		d.code = "scene.export.compatibility";
+		d.message = "The legacy input has no emergency deceleration and no control delay for a rolling stock unit, so they were not exported";
+		d.file = "rolling_stock.json";
+		result.diagnostics.push_back(d);
+	}
 	if (!scene.passengerDemand.empty()) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
@@ -677,6 +715,7 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.passengerWalkingSecondsPerPlatform != kDefaultPassengerWalkingSeconds
 		|| settings.passengerLateThresholdSeconds != kDefaultPassengerLateThresholdSeconds
 		|| settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds
+		|| settings.passengerMassKg != kDefaultPassengerMassKg || settings.passengerBrakesAdaptToLoad
 		|| settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals
 		|| settings.passengerPlatformCapacityLimit
 		|| settings.passengerHistory != kDefaultPassengerHistory
@@ -690,15 +729,21 @@ static void synthesizeCanonicalCompatibility(const SceneModel& scene, const Expo
 		|| settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| settings.safetyMarginTimeGapSeconds != kDefaultSafetyMarginTimeGapSeconds
 		|| settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds
+		|| settings.safetyMarginCommunicationDelaySeconds != kDefaultSafetyMarginCommunicationDelaySeconds
+		|| settings.safetyMarginControlDelaySeconds != kDefaultSafetyMarginControlDelaySeconds
+		|| settings.safetyMarginOdometerErrorM != kDefaultSafetyMarginOdometerErrorM
+		|| settings.safetyMarginOdometerErrorShare != kDefaultSafetyMarginOdometerErrorShare
+		|| settings.safetyMarginGnssErrorM != kDefaultSafetyMarginGnssErrorM
 		|| settings.dwellControl
 		|| settings.dwellControlMinSeconds != kDefaultDwellControlMinSeconds
 		|| settings.dwellControlMaxHoldSeconds != kDefaultDwellControlMaxHoldSeconds
 		|| settings.dwellControlHeadwayFraction != kDefaultDwellControlHeadwayFraction
-		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds) {
+		|| settings.dwellControlLateThresholdSeconds != kDefaultDwellControlLateThresholdSeconds
+		|| !settings.dwellControlServices.empty() || !settings.dwellControlStations.empty()) {
 		SceneDiagnostic d;
 		d.severity = SceneSeverity::Warning;
 		d.code = "scene.export.compatibility";
-		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, "
+		d.message = "The original program ignores the passenger transfer limit, walking time, late threshold, wait with no train, mass on board, demand arrivals, platform capacity limit, passenger history, route choice, dwell model and dwell control settings, "
 					"the virtual coupling settings, the margin of the ends of authority and the safety margin in EGTRAINInitialParameters.json and uses its "
 					"built-in values; an import reads them back";
 		d.file = "scene.json";
@@ -1289,7 +1334,7 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		return result;
 	}
 
-	SceneLoadResult loadRes = loadScenePath(sceneDir);
+	const SceneLoadResult loadRes = loadScenePath(sceneDir);
 	if (hasErrors(loadRes.diagnostics)) {
 		result.diagnostics = loadRes.diagnostics;
 		return result;
@@ -1301,7 +1346,9 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 	}
 
-	const SceneModel& scene = loadRes.scene;
+	// The legacy files describe one run, that of the default scenario, so they get its signalling level and kind of safety margin.
+	const std::optional<SceneModel> scenarioScene = sceneAsRunByScenario(loadRes.scene, defaultScenario(loadRes.scene));
+	const SceneModel& scene = scenarioScene ? *scenarioScene : loadRes.scene;
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	const auto legacyTrackIds = buildLegacyTrackIds(scene);
 	const auto legacyBlockIds = buildLegacyBlockIds(scene, legacyTrackIds);
@@ -1535,6 +1582,18 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 
 		std::string ttPathRel = "TimeTable/" + fname;
+
+		// The timetable names only the station of a stop, so an import finds the platform only where the route reaches a single one.
+		const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&svc](const SceneRoute& r) { return r.id == svc.route; });
+		const std::vector<SceneStopResolution> stops =
+			resolveSceneServiceStops(scene, svc, buildSceneRouteTraversal(scene, *route, sectionInventory));
+		const auto lost = std::find_if(stops.begin(), stops.end(),
+			[](const SceneStopResolution& stop) { return stop.candidatePlatformIds.size() > 1; });
+		if (lost != stops.end())
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " loses its platform at " + svc.stops[static_cast<std::size_t>(lost - stops.begin())].stationId
+					+ ", where its route reaches more than one: the legacy timetable names only the station",
+				svc.id);
 
 		// Write unit files if not written
 		std::ofstream df(writeDir / pathFromUtf8(dataPathRel));

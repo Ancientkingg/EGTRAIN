@@ -11,6 +11,7 @@
 
 #include <cmath>
 #include <cstddef>
+#include <functional>
 #include <initializer_list>
 #include <limits>
 #include <string>
@@ -282,6 +283,7 @@ private slots:
 	void comparesPairWithMissingCall();
 	void separatesInputDelayFromSecondaryDelay();
 	void reportsEveryIncompatibility();
+	void saysWhatDiffersFromBaseline();
 	/// Scenario-only standby trains are listed without a baseline difference or incompatibility.
 	void comparesStandbyTrainOnlyInScenario();
 	/// A run with a timetable switch compares with a run of the old plan: the trains of the variant were not run in the baseline and
@@ -1004,6 +1006,31 @@ void TestDelayAnalysis::reportsEveryIncompatibility() {
 	// incompatible: diagnostic codes
 	QCOMPARE(std::string(delayDiagnosticCode(DelayDiagnosticKind::ScenarioIdsEqual)), "scenario_ids_equal");
 	QCOMPARE(std::string(delayDiagnosticCode(DelayDiagnosticKind::CallsDiffer)), "calls_differ");
+}
+
+// A run can be compared when it has an input that the baseline cannot have, or another signalling level or margin of its scenario.
+void TestDelayAnalysis::saysWhatDiffersFromBaseline() {
+	DelayRunSnapshot baseline = snapshot("baseline", {}, {});
+	QVERIFY(!differsFromBaseline(baseline, snapshot("copy", {}, {})));
+	const std::vector<std::pair<const char*, std::function<void(DelayRunSnapshot&)>>> inputs = {
+		{"incidents", [](DelayRunSnapshot& run) { run.hasIncidents = true; }},
+		{"entrance delays", [](DelayRunSnapshot& run) { run.hasEntranceDelays = true; }},
+		{"measures", [](DelayRunSnapshot& run) { run.hasMeasures = true; }},
+		{"a timetable switch", [](DelayRunSnapshot& run) { run.timetableSwitches.emplace_back(); }},
+		{"a signalling level", [](DelayRunSnapshot& run) { run.provenance.scenarioSignallingLevel = 0; }},
+		{"a safety margin", [](DelayRunSnapshot& run) { run.provenance.scenarioSafetyMarginKind = "time_gap"; }},
+	};
+	for (const auto& [name, change] : inputs) {
+		DelayRunSnapshot run = snapshot("other", {}, {});
+		change(run);
+		QVERIFY2(differsFromBaseline(baseline, run), name);
+	}
+	// The run of a scenario without a level differs from a baseline whose scenario has one.
+	baseline.provenance.scenarioSignallingLevel = 2;
+	QVERIFY(differsFromBaseline(baseline, snapshot("other", {}, {})));
+	DelayRunSnapshot sameLevel = snapshot("other", {}, {});
+	sameLevel.provenance.scenarioSignallingLevel = 2;
+	QVERIFY(!differsFromBaseline(baseline, sameLevel));
 }
 
 /// A started standby train keeps its own times and turnaround evidence without changing the comparable trains' totals.

@@ -34,7 +34,9 @@ case is reopened or replaced; Save As does not relocate or persist them.
 Parameter files contain exactly nine whitespace-separated finite values:
 traction-unit mass (kg), wagon mass (kg), wagon count, maximum speed (m/s),
 maximum deceleration (m/s²), frontal area (m²), resistance coefficient, jerk
-(m/s³), and length (m). Traction files contain up to 20 nonblank rows, each
+(m/s³), and length (m). The passenger capacity, the emergency deceleration and
+the control delay of a unit are not in the file, and a link leaves them as they
+are. Traction files contain up to 20 nonblank rows, each
 with five finite values: starting speed (m/s), ending speed (m/s), and the
 coefficients `a b c` for force in N, `a + b*v + c*v*v`. Speed intervals must
 have positive width, be ordered, and not overlap.
@@ -63,6 +65,16 @@ a Keep Edits/Reload decision, grouped for all units sharing the file. Updates
 observed during a run are offered after the run completes. Completed result
 charts do not change.
 
+## Signals on the network view
+
+A white tick across the track marks each border between two block sections. At the tick stands, for each direction, the signal that protects the section ahead. The [signalling level](signalling-levels.md#signals-on-the-network-view) of that section decides what it looks like:
+
+- without a level and at levels 0, 1 and 5 a signal head, whose colour and mark show the aspect during a run;
+- at ETCS Level 2 a marker board, a blue square with a yellow triangle that points at its track. It shows where a train has to stop and no aspect;
+- at levels 3 and 4, with moving block, no signal.
+
+The map key has the rows **Stop signal**, **Caution signal**, **Proceed signal**, **Unavailable signal** and **Failed signal** when the network has signal heads, and the row **Marker board (ETCS Level 2)** when it has marker boards. A failed signal shows its red head with a white cross at every level. The check box **Signals** in the dock **Case and Layers** hides the heads, the boards and the ticks together.
+
 ## Passengers on the network view
 
 With **Passengers** on in the dock **Case and Layers** (the same switch as **View > Passengers**), a run of a case with passengers shows them on the network view. The switch takes effect from the next run.
@@ -71,7 +83,7 @@ With **Passengers** on in the dock **Case and Layers** (the same switch as **Vie
 - **Waiting figures.** Zoomed in further, the number gives way to a row of figures, one for each waiting passenger up to the room along the bar and at most 50, with a chip such as `+184` for the rest, and a chip such as `+12 held` for the passengers held at the entrance. A figure of a passenger who planned again wears a badge: purple for left behind, yellow for a missed train and blue for a new route. A passenger with no train to its destination is grey with a red badge.
 - **Station count.** Zoomed out, a pill beside the pin of a station gives the total waiting there, in the colour of its most crowded platform.
 - **Train load.** A train shows its passengers on board and its capacity, such as `351 / 600`, above its speed.
-- **Station card.** A click on a station pin, its count pill or a platform bar opens a card with the passengers waiting, split by why they last planned, the totals of the station since the start, every final destination of the waiting passengers, which scrolls when the list is long, and the latest three calls of trains. **List passengers** lists the waiting passengers in the dock **Passenger Monitor**. The card also opens in the replay of a finished run.
+- **Station card.** A click on a station pin, its count pill or a platform bar opens a card with the number of passengers waiting and those whose first plan failed, every final destination of the waiting passengers, in a list that scrolls when it is long, and the latest three trains. Its tooltips give the numbers of each platform, the totals of the station since the start and the whole call of a train. **List passengers** lists the waiting passengers in the dock **Passenger Monitor**. The card also opens in the replay of a finished run.
 - **Passenger Monitor.** The dock of **View > Passenger Monitor** shows one passenger with its journey, its plan and its history, finds passengers by name, ID, station or state, pins up to seven to compare them, and follows one on the network view ([follow a passenger](how-to.md#follow-a-passenger)).
 
 The map key explains the colours in its row **Waiting passengers**, and the badges in the rows **Passenger with no train**, **Left behind**, **Missed train** and **New route**. While the view draws a track closure or a speed restriction, it also has the row **Closed track** or **Speed restriction**. [Read the passengers on the network](how-to.md#read-the-passengers-on-the-network) describes each of them and shows a station card.
