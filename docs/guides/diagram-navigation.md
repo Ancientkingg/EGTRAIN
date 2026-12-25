@@ -105,7 +105,7 @@ not removed or clamped by the plot.
 - The separation is the distance along the route from the front of the train to the rear of the train ahead, both at the same time. The train itself works with the position that the train ahead reported, which is older.
 - The safety margin is the distance that the simulation used in that step.
 
-The separation is a solid line in the colour of the train and the safety margin a dashed line. Both lines break where the train has no train ahead and where another train comes to be ahead. A train looks for the train ahead on its own section and the eight after it, so at that range the lines can start and stop a few times. With a safety margin that grows with speed it looks further where those sections do not cover its braking distance. The header names the run, the train and its trains ahead, such as `Line / baseline · C2-1 behind C1-1`.
+The separation is a solid line in the colour of the train and the safety margin a dashed line. Both lines break where the train has no train ahead and where another train comes to be ahead. A train looks for the train ahead on its own section and the eight after it, and further where those do not cover its braking distance and the safety margin. At that range the lines can start and stop a few times. The header names the run, the train and its trains ahead, such as `Line / baseline · C2-1 behind C1-1`.
 
 The section **Display** has these choices:
 

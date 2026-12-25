@@ -2272,35 +2272,6 @@ void TestOperationsBuilder::failedSampleAllocationIsReported() {
 	QVERIFY2(failure->message.find("for 1 train over the 2000000 s of -h.") != std::string::npos, failure->message.c_str());
 }
 
-void TestOperationsBuilder::reducedPerformanceDelaysCompletion() {
-	SceneModel trajectoryPerformance = trajectoryPerformanceScene(100.0);
-	const auto trajectoryFullInfrastructure = buildInfrastructureAndSignallingFromScene(defaultRun(), trajectoryPerformance);
-	const auto trajectoryFullOperations = buildOperationsFromScene(defaultRun(), trajectoryPerformance, "scenario.base");
-	// Runs the first train through the live movement step that the dispatch loop uses.
-	const auto simulateFirstTrainMovement = [&]() {
-		for (int t = 0; t < initial_variables.times; t++) {
-			defaultRun().trains[0].trajectoryComputationIncludingMovingBlock(t);
-			defaultRun().trains[0].recordEarliestActiveTrajectoryIndex(t);
-		}
-	};
-	int fullPerformanceEnd = -1;
-	if (!hasErrors(trajectoryFullInfrastructure) && !hasErrors(trajectoryFullOperations) && defaultRun().numTrains == 1) {
-		simulateFirstTrainMovement();
-		fullPerformanceEnd = defaultRun().trains[0].End_Time;
-	}
-	trajectoryPerformance.services[0].performancePercent = 50.0;
-	const auto trajectoryReducedInfrastructure = buildInfrastructureAndSignallingFromScene(defaultRun(), trajectoryPerformance);
-	const auto trajectoryReducedOperations = buildOperationsFromScene(defaultRun(), trajectoryPerformance, "scenario.base");
-	int reducedPerformanceEnd = -1;
-	if (!hasErrors(trajectoryReducedInfrastructure) && !hasErrors(trajectoryReducedOperations) && defaultRun().numTrains == 1) {
-		simulateFirstTrainMovement();
-		reducedPerformanceEnd = defaultRun().trains[0].End_Time;
-	}
-	// Reduced performance delays native route completion.
-	QVERIFY(fullPerformanceEnd >= 0);
-	QVERIFY(reducedPerformanceEnd > fullPerformanceEnd);
-}
-
 // Builds scene, sets the speeds at the ends of the arcs from the track speed limits as the signalling does in every step,
 // calls beforeRun, when given, and runs the train through the live movement step that the dispatch loop uses. False when
 // the build fails or makes more or fewer than one train.
@@ -2317,6 +2288,13 @@ static bool runOneTrain(const SceneModel& scene, const std::function<void(Simula
 		defaultRun().trains[0].recordEarliestActiveTrajectoryIndex(t);
 	}
 	return true;
+}
+
+void TestOperationsBuilder::reducedPerformanceDelaysCompletion() {
+	QVERIFY(runOneTrain(trajectoryPerformanceScene(100.0)));
+	const int fullPerformanceEnd = defaultRun().trains[0].End_Time;
+	QVERIFY(runOneTrain(trajectoryPerformanceScene(50.0)));
+	QCOMPARE_GT(defaultRun().trains[0].End_Time, fullPerformanceEnd);
 }
 
 // The lowest and highest of some speeds in m/s; infinity and 0 when there are none.
@@ -5240,12 +5218,13 @@ void TestOperationsBuilder::brakingPhase() {
 				QCOMPARE_EQ(live.instant_train_speed[1], speed);
 				QCOMPARE_EQ(live.BX[2], point);
 				QVERIFY(speed > arc.signalSpeedLimit);
-				// Equivalent rounded BX retains valid full-model cache; genuinely short current-limit state retains fallback.
+				// Equivalent rounded BX retains valid full-model cache; genuinely short current-limit state retains fallback, which
+				// keeps to the curve because the mean speed would take the train past the stop at its end.
 				if (shortOfPoint) {
 					QCOMPARE(live.stepBranch, 54);
 					QCOMPARE(live.counter, 0);
 					QCOMPARE_EQ(live.instant_train_speed[2], nextSpeed);
-					QVERIFY(near(live.instant_spatial_position[2], head + (speed + nextSpeed) / 2 * timestep));
+					QCOMPARE_EQ(live.instant_spatial_position[2], nextHead);
 				} else {
 					QCOMPARE(live.stepBranch, 52);
 					QCOMPARE(live.counter, 1);

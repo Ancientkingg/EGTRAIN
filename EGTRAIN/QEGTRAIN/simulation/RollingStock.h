@@ -654,8 +654,12 @@ public:
 	/// The largest positionErrorsAtNextSignals (m) with the train ahead since the train is in following mode; 0 outside it. It drops
 	/// where a longer block section ends, and that is not a lead that ends the coupling.
 	double coupledPositionErrorM = 0.0;
-	/// Route position (m) of the nearest place ahead where this train has to stop whatever the trains ahead do; 0 when there is none.
+	/// Route position (m) of the nearest place ahead where this train has to stop whatever the trains ahead do and still can, by full
+	/// braking from the start of the step; 0 when there is none.
 	double ownStop = 0.0;
+	/// The least deceleration (m/s2) that full braking gives this train, at any speed, on the sections where it looks for targets in
+	/// this step (lastSectionAhead); not above zero where a fall is steeper than its brakes hold.
+	double leastBraking = 0.0;
 	MovementAuthority Predicted_MA_To_CoupleAt; ///< Authority where the train is predicted to couple virtually to the train ahead.
 	MovementAuthority Last_Received_MA;			///< Last movement authority applied to the train.
 	MovementAuthority Last_MA_StoppedAt;		///< Last movement authority the train has stopped at.
@@ -1023,8 +1027,15 @@ public:
 	/// targetSpeed m/s), and that next step is feasible on arc; -1 otherwise.
 	int cachedBrakingSuccessor(int previousInstant, const Arc& arc, double target, double targetSpeed);
 
+	/// The index of the last of the Blocks sections of BS on which this train, with its head at head (m) on BS[section] and at speed
+	/// (m/s), looks for braking targets and ends of authority: eight sections further, and further still until the sections hold a
+	/// step at speed, the full braking after it and the safety margin behind a standing train. braking receives the least
+	/// deceleration (m/s2) that full braking gives the train on these sections (leastBraking).
+	int lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section, double* braking = nullptr);
+
 	/// The route position (m) where the train at S (m) and V (m/s) has to start braking for the most restrictive target ahead, or a very
-	/// large value when there is none. Sets Xobmin, Vobmin and ownStop; continueCached is true when the stored braking plan goes on.
+	/// large value when there is none. Sets Xobmin, Vobmin, ownStop and leastBraking; continueCached is true when the stored braking
+	/// plan goes on.
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
 
@@ -1128,11 +1139,6 @@ public:
 	/// largest on the way to its stop. Where the routes split ahead of a train that is not coupled, the train ahead does not run on.
 	AuthorityTarget authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed);
 
-	/// The index of the last of the Blocks sections of BS on which this train, with its head at head (m) on BS[section] and at speed
-	/// (m/s), looks for ends of authority: eight sections further, and with a safety margin that grows with speed at least as far as
-	/// the tail of a standing train for which it would have to brake in the next step.
-	int lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section);
-
 	/// The highest speed (m/s), between speed and candidateSpeed, that keeps head (m) outside the safety margin, which grows with
 	/// speed, of every level 4 same-direction tail authority on BS (Blocks sections) whose margin does not already cover head at
 	/// speed. Returns candidateSpeed with the fixed margin or when no such authority restricts the step. The dynamic margin counts at
@@ -1171,19 +1177,26 @@ public:
 	/// braking point. The train then brakes now instead of taking the step to that state.
 	bool overrunsTrainAhead(double head, double speed);
 
+	/// True when full braking from head (m) and speed (m/s) takes this train past stopAt (m), a stop among the targets of this step.
+	bool overrunsStop(double stopAt, double head, double speed);
+
+	/// True when full braking from head (m) and speed (m/s) takes this train past ownStop, so that a step to that state would give up
+	/// the stop. False when there is none.
+	bool overrunsOwnStop(double head, double speed) { return ownStop > 0 && overrunsStop(ownStop, head, speed); }
+
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
-	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan for a
-	/// margin that grows with speed gives way to one for ownStop where it ends beyond that. A train that brakes with full force for
-	/// the end of a train ahead (stopsForTrainAhead) advances by its new speed, as on its braking curve, not by the mean speed of
-	/// fullBrakingStep, so that it stops no further on than that curve from the same state.
+	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan whose first
+	/// step overruns ownStop gives way to one for that stop. A train that brakes with full force for the end of a train ahead
+	/// (stopsForTrainAhead) advances as on its braking curve, so that it stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
 	/// The deceleration is the one of the braking curve: the full braking force plus the resistances at the speed of the train and the gradient and
 	/// curvature of the arc As, divided by the mass with its mass factor. On a descent steeper than the braking force
 	/// holds it is negative and the train gains speed.
-	/// The new speed is not below zero and the train advances by the mean of the old and the new speed.
-	void fullBrakingStep(int time_seconds, const Arc& As);
+	/// The new speed is not below zero and the train advances by the mean of the old and the new speed. It advances by the new speed,
+	/// as on its braking curve, when onCurve is true or when the mean speed would make it overrun ownStop.
+	void fullBrakingStep(int time_seconds, const Arc& As, bool onCurve = false);
 
 	/// Writes Traj_Train_<trainDescription>.txt to the TEMP folder of the output: for every valid step the time (s), speed (m/s), head
 	/// and tail position (m), power (kW), braking point (m), energy (kWh) and section. A reversed route writes original coordinates.
