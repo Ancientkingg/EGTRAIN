@@ -193,7 +193,7 @@ The dock **Infrastructure** (**Editors > Infrastructure**) has a chooser above t
 | Connections | Join two nodes (`from`, `to`), with an optional speed limit; a connection makes a switch section for each pair of blocks that hold its two nodes ([how an area gives sections their level](signalling-levels.md#how-an-area-gives-sections-their-level)). | `infrastructure.json` |
 | Stations | `id`, `name`, an optional `position_km` and platforms. | `stations.json` |
 | Platforms | `id`, node IDs and an optional `length_m` and `width_m`, which set the passenger capacity ([stations.json](scene-schema.md#stationsjson) gives the defaults). | `stations.json` |
-| Signals | `id` and an optional `protected_section`, used to resolve the targets of signal failures; the heads on the canvas show the aspect of a section (see [Signal head](#signal-head)). | `signalling.json` |
+| Signals | `id` and an optional `protected_section`, used to resolve the targets of signal failures; what the canvas draws at the borders of the sections is a [signal head](#signal-head) or a [marker board](#marker-board). | `signalling.json` |
 | Signalling area | See [Signalling area](#signalling-area). | `signalling.json` |
 | Routes | `id` and `blocks` in authored order, an optional `corridor` and `reversed`; a service names a route by its ID. | `signalling.json` |
 | Block dependencies | A pair `block` and `depends_on`. | `signalling.json` |
@@ -246,7 +246,11 @@ The separation of a train is the distance along its route from its front to the 
 
 ### Signal head
 
-A signal head is the mark that the canvas draws for a signal. It shows what the simulation holds for the displayed time: the code that the program writes on the section ahead (a section has a code and a state, and each of its arcs has a signal speed limit). The **Map Key** (**View > Map Key**, in the dock **Case and Layers**) lists, when the case has signals, "Stop signal", "Caution signal", "Proceed signal", "Unavailable signal" and "Failed signal". A head is unavailable when its section has no level, and failed while a signal failure is active ([codes and what they do to a following train](signalling-levels.md#codes-and-what-they-do-to-a-following-train)).
+A signal head is the mark that the canvas draws for a signal, except where the section ahead has signalling level 2, 3 or 4 ([signals on the network view](signalling-levels.md#signals-on-the-network-view)). It shows what the simulation holds for the displayed time: the code that the program writes on the section ahead (a section has a code and a state, and each of its arcs has a signal speed limit). The **Map Key** (**View > Map Key**, in the dock **Case and Layers**) lists, when the network has signal heads, "Stop signal", "Caution signal", "Proceed signal", "Unavailable signal" and "Failed signal". A head is unavailable when its section has no level, and failed while a signal failure is active ([codes and what they do to a following train](signalling-levels.md#codes-and-what-they-do-to-a-following-train)). A failed signal shows its head at every level.
+
+### Marker board
+
+A marker board is the mark that the canvas draws in place of a [signal head](#signal-head) where the section ahead has signalling level 2. With ETCS Level 2 the driver reads the movement authority in the cab, and the board beside the track shows where the train has to stop. It is a blue square with a yellow triangle whose point shows the track that the board belongs to, and it shows no aspect. The **Map Key** lists it as "Marker board (ETCS Level 2)" when the network has one. The drawing follows the Dutch sign 227b, "Stopplaatsmarkering", of the Regeling spoorverkeer, bijlage 4 ([Staatscourant 2022, 28278](https://zoek.officielebekendmakingen.nl/stcrt-2022-28278.html)), in its form with a triangle.
 
 ## Delay, blocking time and capacity
 

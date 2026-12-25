@@ -458,13 +458,15 @@ The script also runs the signal head checks. `QEGTRAIN_E2E_SIGNAL_HEADS` names
 what the run must show: `levels` (heads take stop, caution and proceed and
 return to proceed), `failure` (the same, and failed heads exactly while a section
 is blocked), `none` (every head unavailable) or `any`. Every rendered snapshot is
-checked against the heads. `QEGTRAIN_E2E_PAUSE_STEPS` (for example `100,500,900`)
-pauses the run at those steps and checks that the canvas shows the last delivered
-snapshot; a run with pause steps waits 2 ms after every step, so that it cannot
+checked against the heads, and a head is hidden exactly where its signalling level
+shows no signal and its signal has not failed. `QEGTRAIN_E2E_PAUSE_STEPS`
+(for example `100,500,900`) pauses the run at those steps and checks that the
+canvas shows the last delivered snapshot; a run with pause steps waits 2 ms after every step, so that it cannot
 end before a pause takes effect. After the run the final frame and every replay second, backwards and
-forwards, are checked. The marker is `E2E_SIGNAL_HEADS_OK mode=<name>`. The script
-makes three line scenes from `tests/fixtures/scenes/line` (levels, failure,
-none) and also runs Paimpol and Assignment.
+forwards, are checked. The marker is `E2E_SIGNAL_HEADS_OK mode=<name>`, and its line
+ends with the number of marker boards. The script makes four line scenes from
+`tests/fixtures/scenes/line` (levels, failure, none, and mixed, which runs as
+`failure` with areas of levels 0, 2, 3 and 4) and also runs Paimpol and Assignment.
 
 The replay row is checked in the Assignment run of the script, in the same window code as
 the other replay checks. `E2E_REPLAY_ROW_WHOLE_OK`: the slider covers 0 to the last time, the

@@ -67,6 +67,10 @@ requests that made the change, or the issue where none did.
   head, every state except the gray ring, has the hairline outline of the
   reference; below 6 device pixels a lit or failed head is a disc in its lamp
   colour without an outline. Heads in the preview before a run stay green.
+- Signals by signalling level (#1653). The level of the section ahead decides
+  what stands at a border: a head without a level and at levels 0, 1 and 5, a
+  marker board at level 2, and only the white base across the track at levels 3
+  and 4. The reference painted a head at every level.
 - Presentation scale (#422). Symbol sizes, text and offsets are converted from
   the historical construction units by the factor `k` described under
   [Measured presentation units](#measured-presentation-units).

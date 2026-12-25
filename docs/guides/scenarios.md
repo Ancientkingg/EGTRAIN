@@ -373,6 +373,13 @@ inspector name the state, and the Map Key lists all five. The tooltip also names
 the direction and the place of the head, as in `Proceed, facing right` over
 `Track B0 at 0.23 km`.
 
+At ETCS Level 2 a blue marker board with a yellow triangle stands in place of a
+head and shows no state, and at levels 3 and 4 no signal stands at the borders of
+the sections ([signals on the network view](signalling-levels.md#signals-on-the-network-view)).
+A failed signal shows its red head there as well for as long as the incident is
+active. Before a run the network view already shows that head at levels 2, 3 and 4
+for the signal failures of the selected scenario.
+
 ## Delay baseline
 
 A completed run without incidents, entrance delays or measures can be frozen

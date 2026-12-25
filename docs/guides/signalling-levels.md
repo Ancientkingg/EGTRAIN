@@ -110,7 +110,9 @@ also carries the level and a failed flag for each signal
 (`simulation/GuiSimulationSnapshot.h`). A head whose section has no level, and a head
 that no route passes in its direction, is a grey ring with a short grey bar. The head of a
 failed signal is a red lamp with a white cross for as long as the failure
-lasts. The marks are drawn when a head is at least 6 pixels wide.
+lasts. The marks are drawn when a head is at least 6 pixels wide. No head stands
+where the section ahead has level 2, 3 or 4; see
+[Signals on the network view](#signals-on-the-network-view).
 
 A code changes what a following train does in four ways.
 
@@ -148,6 +150,27 @@ section and of the two before it to 270 (three before it at level 5), according
 to the level of the last section. Levels 3 and 4 and sections without a level get
 nothing more. Level 5 also sets all of its sections to clear at the start of
 every step and writes the aspects again (`applyFixedBlockAspects`).
+
+### Signals on the network view
+
+The network view draws a white tick across the track at each border between two
+block sections of a track, and at the tick one mark for each direction. The level
+of the section ahead decides which mark (`signalMarkOfLevel` in
+`graphics/VisualPolish.cpp`), before a run as well as in a run and its replay.
+
+| Level of the section ahead | Mark |
+| --- | --- |
+| none, 0, 1 and 5 | A signal head on a post, which shows the code of the section. |
+| 2 | A marker board on the same post: a blue square with a yellow triangle that points at the track. It shows the place to stop and no code. |
+| 3 and 4 | None. The end of authority lies behind the train ahead, wherever that is, so the border says nothing to the driver. |
+
+Each direction protects another section, so where the level changes along the
+track the two directions at one border can have different marks.
+
+A signal failure stops trains at every level, so a failed signal has the red
+head with the white cross at every level. At levels 2, 3 and 4 the network view
+also shows that head before a run, for the signal failures of the selected
+scenario.
 
 ### Braking steps and published states
 
@@ -296,8 +319,8 @@ each step:
   point the train is about to reach (`sf-retarget-level-0`).
 - On the first step after the incident has ended, the failed sections are handed
   to the release function.
-- The heads of a failed section show the failure, and its track is drawn as
-  blocked.
+- The heads of a failed section show the failure at every level, also where a
+  marker board or no signal stands otherwise, and its track is drawn as blocked.
 
 Cases: `sf-forward-level-*` and `sf-reverse-level-*` for the levels 0 to 5 and
 none; `sf-adjacent-level-*`, `sf-staggered-level-*`, `sf-last-level-*` and
@@ -389,8 +412,8 @@ The cases use the default fixed safety margin of 50 m.
 - **Blocking times.** None (`blocktime n=0`).
 - **Single-track restriction.** No effect. Validation warns with
   `scene.single_track.no_effect`.
-- **Window.** The head shows green (code 270). A green head on a section
-  without a level does not mean that the line is clear; nothing separates trains.
+- **Window.** The heads are green before a run and grey rings in it, whatever the
+  code. Neither means that the line is clear; nothing separates trains.
 - Validation warns about route sections without a level with
   `scene.signalling.level.missing`.
 
@@ -426,7 +449,7 @@ The aspects of levels 1 and 2 are written by `applyFixedBlockAspects`, from two
 tables that differ in the level number only. Their speed pass and the release of
 the last section are shared with levels 0 and 5 (`applyBlockSpeedForLevel` and
 `releaseLastSections`). Trains move the same way at both levels. The levels
-differ in the blocking times only.
+differ in the blocking times and in what the window draws.
 
 - **Separation.** Fixed blocks. A train stops at the end of the block before the
   occupied one, as at level 0, with no speed limit.
@@ -446,7 +469,8 @@ differ in the blocking times only.
   [passengers on board](scene-schema.md#mass-of-the-passengers) at that moment.
 - **Single-track restriction.** Has an effect. In `single-track-level-1` and
   `single-track-level-2`, `R1` waits 161 s.
-- **Window.** Red, yellow, green, green, as at level 0.
+- **Window.** Level 1: the heads show red, yellow, green, green, as at level 0.
+  Level 2: a marker board in place of each head, which shows no code.
 - **Difference from level 0.** Levels 1 and 2 write no 11.111 m/s limit. They
   also write the chain onto a section without a level behind an occupied section
   of their level, which level 0 does not (see
@@ -540,9 +564,9 @@ differ in the blocking times only.
   `opposing-switch-level-3`, `opposing-junction-level-3` and
   `opposing-branch-level-3`, and the same cases at level 4.
 - **Codes.** `rbcSendsMasToRouteMixedSignalling` gives code 0 to an occupied
-  section of level 3 or 4 and writes nothing else. The section shows only 0 and
-  270, so the window shows red or green. The end speed of a section is 0 only if
-  the next section has code 0 and is not of level 3 or 4.
+  section of level 3 or 4 and writes nothing else, so a section has only the
+  codes 0 and 270. The end speed of a section is 0 only if the next section has
+  code 0 and is not of level 3 or 4.
 - **Platform and route entry.** A train enters when no other train has an
   authority at the start node of the first section, no train of the other
   direction reports an end anywhere on that section, and no train of the other
@@ -572,7 +596,8 @@ differ in the blocking times only.
   reports the end ahead of its head no further than that end of authority, so it
   claims nothing in the stretch and locks no switch there
   (`single-track-junction-level-3` and `-4`).
-- **Window.** Red on an occupied section, otherwise green.
+- **Window.** No signal, only the tick at each border. A failed signal shows its
+  red head while the failure lasts.
 - **Results.** The result view **Train separation** shows how far a train stayed
   behind the train ahead, and the safety margin that it kept with its parts
   ([Train separation](diagram-navigation.md#train-separation)). While the train
@@ -582,7 +607,8 @@ differ in the blocking times only.
 ### Level 4 (`4 Virtual coupling`)
 
 Level 4 uses the same routines as level 3 for codes, authorities, entry and
-failures. It adds a following mode.
+failures, and the window draws the borders of its sections in the same way. It
+adds a following mode.
 
 - **Separation.** The end of authority of a train that goes the same way and
   has the same next section, or is at the end of its route, has the speed of
@@ -756,7 +782,7 @@ that the new target can still be respected.
 - **Blocking times.** None.
 - **Single-track restriction.** Has an effect. In `single-track-level-5`, `R1`
   waits 129 s.
-- **Window.** The head of the section behind the occupied one is grey (code
+- **Window.** The head of the section behind the occupied one is red as well (code
   751), then yellow, green, green.
 
 ## Sections of different levels on one route
@@ -811,10 +837,9 @@ level 4. No case has a border with level 5, or between levels 1 and 2.
 
 A signalling area is `id`, `start_km`, `end_km`, `level` and an optional `track`
 (see the [scene schema](scene-schema.md)). The rule is in
-`analyzeSignallingAreas` (`scene/SectionInventory.cpp`), which the validator
-uses. The builder repeats it in `buildInfrastructureAndSignallingFromScene`
-(`simulation/builders/InfrastructureBuilder.cpp`); unit tests compare the two on
-small cases.
+`analyzeSignallingAreas` (`scene/SectionInventory.cpp`). The validator, the
+builder (`simulation/builders/InfrastructureBuilder.cpp`) and the network view
+before a run (`scene/TrackPreview.cpp`) all use it.
 
 The editor sets areas on the tab **Signalling System** of the dock **Signalling**
 ([Signalling](editing-a-case.md#signalling)). Its list **Signalling system of the
@@ -822,7 +847,9 @@ network** shows a level when every area has that level and every section lies in
 an area, and **Mixed** otherwise. Choosing a level there gives the whole network
 that level: it changes the level of the one network-wide area when that area
 covers every section, and otherwise replaces the areas by one network-wide area
-`network` over every section, after asking when the case has areas.
+`network` over every section, after asking when the case has areas. The network
+view draws the [marks at the borders](#signals-on-the-network-view) of the new
+levels with every edit.
 
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
@@ -890,7 +917,9 @@ Checks on the areas themselves, in `scene/SceneValidator.cpp`:
 Tests: `tests/test_scenebuilder.cpp` (`routeSectionsCarrySectionLevels`,
 `areaLevelsOfLineSections`, `trackScopedAreaOverridesOwnTrack`,
 `reversedRouteKeepsSectionLevels` and `levelWarningAgreesWithBuild`),
-`tests/test_scenevalidator.cpp`, `tests/test_scenebundle.cpp`.
+`tests/test_scenevalidator.cpp`, `tests/test_scenebundle.cpp`,
+`tests/test_trackpreview.cpp` (`levelsPreviewSignals`) and
+`tests/test_runtimecanvas.cpp` (`bordersFollowTheLevelOfTheSectionAhead`).
 
 ## Signalling areas, block sections and capacity areas
 
