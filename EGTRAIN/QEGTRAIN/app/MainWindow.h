@@ -136,6 +136,10 @@ public:
 	/// Opens the scene folder or bundle at `dir` now, for the entry point of the program and the scene chooser.
 	/// Returns false, with the scene unchanged, when it cannot be opened.
 	bool openSceneDirectory(const QString& dir);
+	/// Selects the scenario `id` of the open scene, as a click on it in the Scenarios dock does. Returns the message of
+	/// sceneMissingScenarioMessage(), with the selection unchanged, when the scene has no such scenario; an empty id keeps
+	/// the default scenario.
+	std::string selectScenario(const std::string& id);
 
 	/// Shows the window maximized, at most eight ninths of the screen when restored, and fits the view.
 	void openGUI();

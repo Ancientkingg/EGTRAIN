@@ -591,6 +591,18 @@ std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& sce
 	return label + ")";
 }
 
+std::string sceneMissingScenarioMessage(const SceneModel& scene, const std::string& id) {
+	if (id.empty())
+		return std::string();
+	std::string known;
+	for (const SceneScenario& scenario : scene.scenarios) {
+		if (scenario.id == id)
+			return std::string();
+		known += (known.empty() ? "" : ", ") + scenario.id;
+	}
+	return "The case " + scene.name + " has no scenario \"" + id + "\". It has: " + known + ".";
+}
+
 std::vector<SceneIncident>& defaultScenarioIncidents(SceneModel& scene) {
 	return defaultScenario(scene)->incidents;
 }

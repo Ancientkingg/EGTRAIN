@@ -134,6 +134,7 @@ struct CommandLineOption {
 static const CommandLineOption commandLineOptions[] = {
 	{"-n", "ID", "1", "Bundled case number, 1 to 5"},
 	{"--scene", "PATH", "the bundled case of -n", "Case folder or .egscene file to load"},
+	{"--scenario", "ID", "the default scenario", "Scenario of the case to run, or to select in the window"},
 	{"-h", "SECONDS", "from the case", "Length of the run in seconds (not help: use --help)"},
 	{"-b", "SECONDS", "from the case", "Buffer time"},
 	{"-c", "PERCENT", "from the case", "Recovery time"},
@@ -360,17 +361,22 @@ struct LiveStreamGuard {
 	~LiveStreamGuard() { simulation.stopLive(); }
 };
 
-// Starts the live stream when --live was given. The endpoint file goes to the output folder. A stream that
-// cannot start is reported on standard error and, in a window launch that no script started, in a message box.
+// An error that ends the start is reported on standard error and, in a window launch that no script started, in a
+// message box.
+static void reportCannotStart(const std::string& message, bool showBox) {
+	std::cerr << "ERROR: " << message << '\n';
+	if (showBox && !updatesSuppressedByEnvironment())
+		QMessageBox::critical(nullptr, "Cannot Start EGTRAIN", QString::fromStdString(message));
+}
+
+// Starts the live stream when --live was given. The endpoint file goes to the output folder. A stream that cannot start is
+// reported.
 static bool startLiveStream(const std::string& outputFolder, bool showBox) {
 	if (initial_variables.livePort < 0)
 		return true;
 	std::string error;
 	if (!simulation.startLive(initial_variables.livePort, initial_variables.liveEvery, initial_variables.liveCommands, pathFromUtf8(outputFolder), &error)) {
-		const QString message = QStringLiteral("Cannot start the live stream: %1").arg(QString::fromStdString(error));
-		std::cerr << "ERROR: " << message.toStdString() << '\n';
-		if (showBox && !updatesSuppressedByEnvironment())
-			QMessageBox::critical(nullptr, "Cannot Start EGTRAIN", message);
+		reportCannotStart("Cannot start the live stream: " + error, showBox);
 		return false;
 	}
 	std::cerr << "Live stream on " << simulation.liveEndpoint() << "; the endpoints are in " << outputFolder << "/live-endpoint.json\n";
@@ -451,6 +457,11 @@ static SceneRequest readSceneRequest(bool sceneOption, bool showBox) {
 	return request;
 }
 
+// The id that --scenario gives, read as readSceneRequest reads --scene. Empty without the option.
+static std::string requestedScenario() {
+	return optionValue(QCoreApplication::arguments(), QStringLiteral("--scenario")).toStdString();
+}
+
 // The exit code of a run without a window that a stop ended before it completed.
 constexpr int kExitRunStopped = 3;
 
@@ -503,6 +514,12 @@ static int runMain(int argc, char* argv[]) {
 	const bool sceneOption = cmdOptionEntered(argv, argv + argc, "--scene");
 	if (sceneOption && (!sceneArgument || sceneArgument[0] == '-')) {
 		std::cerr << "ERROR: --scene requires a case folder or .egscene file.\n";
+		return 1;
+	}
+	const char* scenarioArgument = getCmdOption(argv, argv + argc, "--scenario");
+	if (cmdOptionEntered(argv, argv + argc, "--scenario")
+		&& (!scenarioArgument || scenarioArgument[0] == '-' || scenarioArgument[0] == '\0')) {
+		std::cerr << "ERROR: --scenario requires the id of a scenario.\n";
 		return 1;
 	}
 	if (startupTimingEnabled() && !sceneOption) {
@@ -625,6 +642,11 @@ static int runMain(int argc, char* argv[]) {
 				QStringLiteral("main"), true, true);
 		if (!window.openSceneDirectory(scenePath))
 			return 1;
+		const std::string missingScenario = window.selectScenario(requestedScenario());
+		if (!missingScenario.empty()) {
+			reportCannotStart(missingScenario, true);
+			return 1;
+		}
 		// The window connects to the relay when it first shows. Requests wait until the event loop runs.
 		OpenRequestRelay relay(&window);
 		window.openGUI();
@@ -656,12 +678,18 @@ static int runMain(int argc, char* argv[]) {
 		printSceneDiagnostics(loaded.diagnostics);
 		return 1;
 	}
+	const std::string scenarioId = requestedScenario();
+	const std::string missingScenario = sceneMissingScenarioMessage(loaded.scene, scenarioId);
+	if (!missingScenario.empty()) {
+		reportCannotStart(missingScenario, false);
+		return 1;
+	}
 	initial_variables.OutputMainFolder = resolveOutputDirectory(loaded.scene.name).toStdString();
 	initial_variables.InputMainFolder.clear();
 	if (!startLiveStream(initial_variables.OutputMainFolder, false))
 		return 2;
 	const LiveStreamGuard liveStream;
-	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(loaded.scene);
+	const std::vector<SceneDiagnostic> diagnostics = simulation.prepareScene(loaded.scene, scenarioId);
 	printSceneDiagnostics(diagnostics);
 	if (hasErrors(diagnostics))
 		return 1;

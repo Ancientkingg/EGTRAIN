@@ -1523,6 +1523,14 @@ bool MainWindow::openSceneDirectory(const QString& dir) {
 	return m_session->openSceneDirectory(dir);
 }
 
+std::string MainWindow::selectScenario(const std::string& id) {
+	const std::vector<SceneScenario>& scenarios = m_document->model().scenarios;
+	const auto found = std::find_if(scenarios.begin(), scenarios.end(), [&id](const SceneScenario& scenario) { return scenario.id == id; });
+	if (found != scenarios.end())
+		m_editorDocks.scenarioPanel()->selectScenario(static_cast<int>(found - scenarios.begin()));
+	return sceneMissingScenarioMessage(m_document->model(), id);
+}
+
 bool MainWindow::dialogsSuppressed() const {
 	return e2eDialogsSuppressed();
 }
