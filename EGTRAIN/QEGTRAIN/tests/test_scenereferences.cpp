@@ -229,6 +229,7 @@ private slots:
 	void findsSectionOfSignalFailure_data();
 	void findsSectionOfSignalFailure();
 	void findsTrainUnitById();
+	void givesSceneAsRunByScenario();
 	void tracksClosureReferences();
 };
 
@@ -849,6 +850,35 @@ void TestSceneReferences::findsTrainUnitById() {
 	QCOMPARE(sceneTrainUnitById(scene, "unit-2"), &scene.trainUnits[1]);
 	// An unknown train unit is not found.
 	QCOMPARE(sceneTrainUnitById(scene, "unit-9"), nullptr);
+}
+
+// The run of a scenario has the level of the scenario in every signalling area and its kind of safety margin. What the scenario
+// does not give is that of the case, and a scenario that gives neither runs the scene itself.
+void TestSceneReferences::givesSceneAsRunByScenario() {
+	SceneModel scene = referenceScene();
+	scene.signallingAreas.push_back(scene.signallingAreas[0]);
+	scene.signallingAreas[0].level = 1;
+	scene.signallingAreas[1].level = 2;
+	scene.settings.safetyMarginKind = "time_gap";
+	SceneScenario& scenario = scene.scenarios[1];
+	// The levels of the two areas and the kind of safety margin of the run; nothing when the run has the scene itself.
+	const auto asRun = [&scene, &scenario]() -> Names {
+		const std::optional<SceneModel> run = sceneAsRunByScenario(scene, &scenario);
+		if (!run)
+			return {};
+		return {std::to_string(run->signallingAreas[0].level), std::to_string(run->signallingAreas[1].level),
+			run->settings.safetyMarginKind};
+	};
+	QVERIFY(!sceneAsRunByScenario(scene, nullptr));
+	QCOMPARE(asRun(), Names());
+	scenario.signallingLevel = 0;
+	QCOMPARE(asRun(), Names({"0", "0", "time_gap"}));
+	scenario.safetyMarginKind = "relative_braking";
+	QCOMPARE(asRun(), Names({"0", "0", "relative_braking"}));
+	// The scene has kept its own levels and its own kind.
+	scenario.signallingLevel.reset();
+	QCOMPARE(asRun(), Names({"1", "2", "relative_braking"}));
+	QCOMPARE(scene.settings.safetyMarginKind, std::string("time_gap"));
 }
 
 void TestSceneReferences::tracksClosureReferences() {
