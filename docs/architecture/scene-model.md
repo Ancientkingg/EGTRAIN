@@ -138,10 +138,18 @@ writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the opt
 the writer leaves out while they are absent, and the optional settings of levels 3
 and 4: `virtual_coupling_distance_m`, `virtual_coupling_speed_tolerance_ms`,
 `end_of_authority_margin_m`, the list `virtual_coupling_services` and the safety
-margin keys `safety_margin_kind`, `safety_margin_time_gap_seconds` and
-`safety_margin_delay_seconds`, which the writer leaves out while they have their
-defaults (30 m, 0.278 m/s, 50 m, an empty list, `"fixed"`, 1 s and 0.5 s). The operations builder copies them into `InitialParameters`, so a run
-reads them from `SimulationRun::settings` and not from the scene. Legacy case
+margin keys `safety_margin_kind`, `safety_margin_time_gap_seconds`,
+`safety_margin_delay_seconds` and the five of the kind `"dynamic"`
+(`safety_margin_communication_delay_seconds`,
+`safety_margin_control_delay_seconds`, `safety_margin_odometer_error_m`,
+`safety_margin_odometer_error_share` and `safety_margin_gnss_error_m`), which the
+writer leaves out while they have their defaults (30 m, 0.278 m/s, 50 m, an empty
+list, `"fixed"`, 1 s, 0.5 s, 1 s, 1 s, 5 m, 0.05 and 0 m). The operations builder
+copies them into `InitialParameters`, so a run reads them from
+`SimulationRun::settings` and not from the scene. The control delay goes to each
+train instead (`Train::controlDelaySeconds`), because a train unit can have one of
+its own: `buildSceneComposition` takes the longest control delay and the lowest
+emergency deceleration of the units of a composition. Legacy case
 counts, GUI flags, output paths, and network feature flags are not scene-model
 settings.
 

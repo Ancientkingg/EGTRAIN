@@ -211,6 +211,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-time-gap-level-3
 	vc-time-gap-level-4
 	vc-relative-braking-level-4
+	vc-dynamic-margin-level-3
+	vc-dynamic-margin-level-4
+	vc-dynamic-convoy-level-4
 	vc-weak-brake-fixed-level-4
 	vc-weak-brake-time-gap-level-4
 	vc-service-dwell-level-4
@@ -430,6 +433,16 @@ set_property(TEST characterization_repeat_netherlands characterization_repeat_fi
 set_property(TEST characterization_repeat_paimpol characterization_repeat_milano_paimpol APPEND PROPERTY LABELS nightly)
 # It is the longest of these tests and starts first in a parallel run.
 set_tests_properties(characterization_repeat_netherlands PROPERTIES COST 40)
+
+# Every case above with a moving-block level once more, with the dynamic safety margin in place of its own. No expected file;
+# the checks are the invariants of the runs. It runs more than a hundred cases, so it has the time limit of the scene tests.
+add_test(NAME characterization_dynamic_margin
+	COMMAND test_characterization --fixture ${EGTRAIN_CHARACTERIZATION_FIXTURE} --dynamic-margin
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(characterization_dynamic_margin PROPERTIES
+	LABELS "characterization;unit"
+	TIMEOUT ${EGTRAIN_CHARACTERIZATION_SCENE_TIMEOUT}
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 
 # Two crossovers that follow each other directly, at the fixed block levels. A
 # separate executable: the harness above is tied to the line fixture.

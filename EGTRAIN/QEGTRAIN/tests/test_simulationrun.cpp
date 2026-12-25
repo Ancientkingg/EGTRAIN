@@ -106,7 +106,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
 		egtrainTime, romaTime, infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
@@ -120,6 +120,7 @@ Description describe(const SimulationRun& run) {
 		{"blocksOccupied", std::to_string(occupied.size())},
 		{"blocksConnected", std::to_string(connected.size())},
 		{"etcsMa", std::to_string(authorities.size())},
+		{"etcsMaStep", std::to_string(authorityStep)},
 		{"incidents", std::to_string(incidents.size())},
 		{"measures", std::to_string(measures.size())},
 		{"nextMeasure", std::to_string(nextMeasure)},
@@ -203,7 +204,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
 		infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys;
@@ -217,6 +218,7 @@ void fill(SimulationRun& run) {
 	occupied.push_back("1-B0");
 	connected.push_back("2-B0");
 	authorities.emplace_back();
+	authorityStep = 3;
 	incidents.emplace_back();
 	measures.emplace_back();
 	nextMeasure = 1;

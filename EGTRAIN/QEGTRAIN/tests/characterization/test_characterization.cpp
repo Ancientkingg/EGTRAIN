@@ -16,6 +16,7 @@
 //   test_characterization --repeat [--aspects SCENE[#CASE]]... SCENE[#CASE]...
 //   test_characterization --repeat-files [--aspects SCENE[#CASE]]... SCENE[#CASE]...
 //   test_characterization --single SCENE[#CASE] --output-dir DIR
+//   test_characterization --fixture DIR --dynamic-margin
 //
 // --pair runs two cases of the table in this process and compares the delays of
 // the second with those of the first, as the delay analysis does for a baseline
@@ -41,6 +42,9 @@
 //
 // --single runs one step in this process and keeps its files in DIR, which
 // must not exist yet. --repeat-files starts it for the fresh runs.
+//
+// --dynamic-margin runs every case of the table with a moving-block level once more with the dynamic safety margin in place of its
+// own, and checks the invariants of the run: no golden file.
 //
 // EGTRAIN_UPDATE_EXPECTATIONS=1 rewrites the golden file of --case or --pair instead
 // of comparing; it is refused when the CI environment variable is set.
@@ -235,6 +239,8 @@ constexpr double kMergeDelaySeconds = 80.0;
 // The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
 constexpr double kDownhillGradient = 0.03;
 constexpr double kGradientBreakKm = 4.0;
+// The largest gradient (rise per length) of the line of the convoy case.
+constexpr double kConvoyGradient = 0.015;
 // The end in seconds of the track closure of the closure-past-run-end cases.
 constexpr double kClosurePastRunEndSeconds = 700.0;
 
@@ -295,6 +301,8 @@ struct CaseSpec {
 	// Lead runs from A to N and stands at M; Oppose runs from C to A and brakes for E, just before the track on which Follow
 	// leaves the restriction; Follow runs from A to E behind Lead once Oppose dwells at E.
 	bool closureLift = false;
+	// The four trains of addConvoy on a line in blocks of 500 to 1500 m.
+	bool convoy = false;
 	// The line of addLoopLine, with a passing loop at L and three restrictions: East and West, whose routes run beyond their runs,
 	// cross at L while Wait stands at S.
 	bool loopCross = false;
@@ -323,11 +331,13 @@ struct CaseSpec {
 	double crowdingWeight = kDefaultPassengerCrowdingWeight;
 	// safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds of the case, and, when above 0, the
 	// braking deceleration in m/s2 of F2. A case with a kind other than "fixed", or with a deceleration of F2, slows F1 as
-	// vc-breakdown-slow does.
+	// vc-breakdown-slow does, except the convoy, which has no F1.
 	std::string safetyMarginKind = kDefaultSafetyMarginKind;
 	double timeGapSeconds = kDefaultSafetyMarginTimeGapSeconds;
 	double delaySeconds = kDefaultSafetyMarginDelaySeconds;
 	double followerDecelerationMs2 = 0.0;
+	// Runs the case with the dynamic safety margin in place of its own (--dynamic-margin).
+	bool replaceWithDynamicMargin = false;
 	// When below 1, the tractive effort of F2 is this share of that of the unit of the fixture.
 	double followerTractionShare = 1.0;
 	// When not 0, B0 falls at this gradient (rise per length) up to kGradientBreakKm and rises at it after that point.
@@ -764,6 +774,22 @@ std::vector<CaseSpec> buildCaseTable() {
 	relativeBraking.safetyMarginKind = "relative_braking";
 	relativeBraking.followerDecelerationMs2 = 0.5;
 	cases.push_back(relativeBraking);
+	// The same pair under the dynamic margin, at levels 3 and 4. At level 4 F2 counts on the emergency braking distance of F1 and runs
+	// closer behind it than at level 3.
+	for (int level = 3; level <= 4; ++level) {
+		CaseSpec dynamicMargin = relativeBraking;
+		dynamicMargin.name = "vc-dynamic-margin-level-" + std::to_string(level);
+		dynamicMargin.level = level;
+		dynamicMargin.safetyMarginKind = "dynamic";
+		cases.push_back(dynamicMargin);
+	}
+	// Four trains with the data of three train types close up behind a first train that runs at 65 km/h at first, and then run
+	// as a convoy over gradients of up to 1.5 %, under the dynamic margin.
+	CaseSpec convoy{"vc-dynamic-convoy-level-4", "baseline", {"V1", "V2", "V3", "V4"}, 4, ""};
+	convoy.couplingLines = true;
+	convoy.safetyMarginKind = "dynamic";
+	convoy.convoy = true;
+	cases.push_back(convoy);
 	// The same pair under the fixed margin and the time gap of 1 s: F2 predicts where F1 would stop with the braking of F1, which
 	// brakes harder, and keeps its braking distance to that point. Before, it predicted the stop with its own braking and ran
 	// into F1 when F1 braked.
@@ -1851,7 +1877,10 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 	std::vector<std::string> failures;
 	auto fail = [&failures](const std::string& message) { failures.push_back(message); };
 	const bool waived = !spec.knownWrong.empty();
-	const double gravity = 9.81 * std::fabs(spec.gradient);
+	const double gravity = 9.81 * (spec.convoy ? kConvoyGradient : std::fabs(spec.gradient));
+	// With the dynamic margin a train stands further back by the largest errors of the two positions.
+	const SafetyMarginRule& rule = simulation.run().settings.safetyMargin;
+	const double followMargin = kFollowMargin + (rule.kind == SafetyMarginKind::Dynamic ? 2 * rule.positionErrorM(kBlockLength) : 0.0);
 	for (const TrainTrack& track : tracks) {
 		if (track.first > track.last)
 			continue;
@@ -1899,12 +1928,12 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 					const std::vector<Route>& routes = simulation.run().infra.routes;
 					if (spec.runningThrough && routes[other.routeIndex].reversed_direction != routes[track.routeIndex].reversed_direction) {
 						const double opposingHead = kFixtureLengthKm * 1000 - (*other.position)[stop.first];
-						behindTrain = behindTrain || (opposingHead >= stop.position && opposingHead - stop.position <= kFollowMargin);
+						behindTrain = behindTrain || (opposingHead >= stop.position && opposingHead - stop.position <= followMargin);
 					}
 					continue;
 				}
 				const double rear = (*other.position)[stop.first] - other.length;
-				behindTrain = behindTrain || (rear >= stop.position - kStopTolerance && rear - stop.position <= kFollowMargin);
+				behindTrain = behindTrain || (rear >= stop.position - kStopTolerance && rear - stop.position <= followMargin);
 			}
 			// A breakdown stops a train wherever its braking ends.
 			const bool brokenDown = Incident_Holds_Train(simulation.run(), track.name, stop.first);
@@ -2220,10 +2249,10 @@ std::string kilometreNode(int km) {
 	return "B0.km." + std::to_string(km);
 }
 
-// Replaces the track of the fixture by the same track in blocks of 1 km, k-B0 from k km to k + 1 km between kilometreNode(k) and
+// Replaces the track of the fixture by the same track in blocks of the given lengths (km), block k-B0 between kilometreNode(k) and
 // kilometreNode(k + 1), and puts the platform of each station on the node at its position. The routes and services of the
-// fixture do not fit the shorter blocks, so it drops them and keeps only the baseline scenario, which names none of them.
-void useKilometreBlocks(SceneModel& scene) {
+// fixture do not fit these blocks, so it drops them and keeps only the baseline scenario, which names none of them.
+void useBlocks(SceneModel& scene, const std::vector<double>& lengthsKm) {
 	const SceneArc arc = scene.arcs.front();
 	scene.nodes.clear();
 	scene.arcs.clear();
@@ -2234,19 +2263,26 @@ void useKilometreBlocks(SceneModel& scene) {
 		return scenario.id != "baseline";
 	}),
 		scene.scenarios.end());
-	for (int km = 0; km <= static_cast<int>(kFixtureLengthKm); ++km) {
-		scene.nodes.push_back({kilometreNode(km), "B0", static_cast<double>(km), 0.0});
-		if (km == 0)
-			continue;
+	scene.nodes.push_back({kilometreNode(0), "B0", 0.0, 0.0});
+	for (int k = 1; k <= static_cast<int>(lengthsKm.size()); ++k) {
+		const double length = lengthsKm[static_cast<std::size_t>(k - 1)];
+		scene.nodes.push_back({kilometreNode(k), "B0", std::round((scene.nodes.back().xKm + length) * 1000) / 1000, 0.0});
 		SceneArc piece = arc;
-		piece.id = "B0.arc." + std::to_string(km);
-		piece.fromNodeId = kilometreNode(km - 1);
-		piece.toNodeId = kilometreNode(km);
+		piece.id = "B0.arc." + std::to_string(k);
+		piece.fromNodeId = kilometreNode(k - 1);
+		piece.toNodeId = kilometreNode(k);
 		scene.arcs.push_back(piece);
-		scene.blocks.push_back({std::to_string(km - 1) + "-B0", "B0", 1.0});
+		scene.blocks.push_back({std::to_string(k - 1) + "-B0", "B0", length});
 	}
 	for (SceneStation& station : scene.stations)
-		station.platforms.front().nodeIds = {kilometreNode(static_cast<int>(station.positionKm))};
+		for (const SceneNode& node : scene.nodes)
+			if (node.xKm == station.positionKm)
+				station.platforms.front().nodeIds = {node.id};
+}
+
+// The track of useBlocks in blocks of 1 km: block k-B0 runs from k km to k + 1 km.
+void useKilometreBlocks(SceneModel& scene) {
+	useBlocks(scene, std::vector<double>(static_cast<std::size_t>(kFixtureLengthKm), 1.0));
 }
 
 // Adds station id at km on the track of useKilometreBlocks, with its platform id.platform.1 on the node there.
@@ -2293,6 +2329,47 @@ void addPlainService(SceneModel& scene, const std::string& id, const std::string
 		made.stops.push_back(stop);
 	}
 	scene.services.push_back(made);
+}
+
+// The line and the trains of the convoy case (CaseSpec::convoy): the track of useBlocks in blocks of 500 to 1500 m, level up to 6.5
+// km and with gradients of up to kConvoyGradient after it, with a speed limit of 26.8 m/s. V1 to V4 leave A 50 s apart for C. They
+// are of three types, with the data of Quaglietta et al. (2022), Table 1, https://doi.org/10.1016/j.jrtpm.2022.100313, and
+// Spartalis (2021), MSc thesis, TU Delft, Appendix C: a suburban train, a regional train, an intercity train and a regional train.
+// Until 343 s V1 runs at no more than 65 km/h.
+void addConvoy(SceneModel& scene) {
+	useBlocks(scene, {0.6, 0.9, 1.2, 0.5, 0.8, 1.5, 1.0, 0.7, 0.8, 1.3, 0.5, 1.1, 0.9, 1.4, 0.6, 1.0, 1.2});
+	constexpr std::array<double, 10> kGradients = {0.005, -0.010, kConvoyGradient, -kConvoyGradient, 0.010, -0.005, kConvoyGradient, -kConvoyGradient, 0.012, -0.008};
+	for (std::size_t index = 0; index < kGradients.size(); ++index)
+		scene.arcs[scene.arcs.size() - kGradients.size() + index].gradientPercent = kGradients[index];
+	for (SceneArc& arc : scene.arcs)
+		arc.speedLimitMs = 26.8;
+	const auto addUnit = [&scene](const std::string& id, const SceneTrainPhysical& physical, const std::vector<std::array<double, 5>>& curve) {
+		SceneTrainUnit unit = scene.trainUnits.front();
+		unit.id = id;
+		unit.physical = physical;
+		unit.tractionCurve = curve;
+		scene.trainUnits.push_back(unit);
+		scene.compositions.push_back({id, {id}});
+	};
+	addUnit("suburban", {33988, 33988, 3, 33.61111, 0.6, 1.45, 0.004, 0.75, 161.84},
+		{{0, 4.828056, 94302, 0, 0}, {4.828056, 5.185556, 310572, -44794, 0}, {5.185556, 11.31, 78288, 0, 0},
+			{11.31, 24.58722, 243834, -17894, 351.22}, {24.58722, 33.61111, 75856, -3472.9, 42.479}});
+	addUnit("regional", {42500, 42500, 3, 44.72222, 0.7, 1.45, 0.004, 0.75, 163.2},
+		{{0, 4.1575, 199991, 0, 0}, {4.1575, 8.315, 362656, -47502, 2153.8}, {8.315, 22.21778, 187680, -11304, 222.94},
+			{22.21778, 44.72222, 93739, -2779, 26.762}});
+	addUnit("intercity", {46400, 46400, 3, 55.83333, 0.8, 1.45, 0.004, 0.75, 93.34},
+		{{0, 8.627778, 160002, 0, 0}, {8.627778, 24.98944, 266279, -14943, 278.07}, {24.98944, 55.83333, 121945, -2923, 22.651}});
+	addKilometreRoute(scene, "route0", 0, static_cast<int>(scene.blocks.size()));
+	double entry = 60.0;
+	for (const auto& [id, unit] : {std::pair{"V1", "suburban"}, std::pair{"V2", "regional"}, std::pair{"V3", "intercity"}, std::pair{"V4", "regional"}}) {
+		addPlainService(scene, id, "route0", entry, {{"A", -1.0, entry}, {"C", 1200.0, -1.0}});
+		scene.services.back().composition = unit;
+		entry += 50.0;
+	}
+	SceneIncident slow{"slow-v1", IncidentType::TrainBreakdown, "V1", 0.0, 343.0};
+	slow.hasReducedSpeed = true;
+	slow.reducedSpeedKmh = 65.0;
+	scene.scenarios[0].incidents.push_back(slow);
 }
 
 // The line of the loop-cross case (CaseSpec::loopCross): the track of useKilometreBlocks with a passing loop at station L (4 km),
@@ -3504,6 +3581,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	if (spec.loopCross)
 		addLoopLine(loaded.scene);
+	if (spec.convoy)
+		addConvoy(loaded.scene);
 	if (spec.passengers == "live-missed" || spec.passengers == "hold-connection" || spec.passengers == "hold-feeder-only"
 		|| spec.passengers == "hold-late-threshold" || spec.passengers == "hold-weighted")
 		loaded.scene.scenarios[0].incidents.push_back({"hold-q1", IncidentType::TrainBreakdown, "Q1", 250.0, 738.0});
@@ -3635,7 +3714,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 420.0, 540.0});
 	if (spec.name.find("vc-downhill-hold-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-f1", IncidentType::TrainBreakdown, "F1", 266.0, 326.0});
-	if (spec.name.find("vc-breakdown-slow-") == 0 || spec.safetyMarginKind != kDefaultSafetyMarginKind || spec.followerDecelerationMs2 > 0.0) {
+	if (spec.name.find("vc-breakdown-slow-") == 0 || (spec.safetyMarginKind != kDefaultSafetyMarginKind && !spec.convoy)
+		|| spec.followerDecelerationMs2 > 0.0) {
 		SceneIncident slow{"slow-f1", IncidentType::TrainBreakdown, "F1", 420.0, 600.0};
 		slow.hasReducedSpeed = true;
 		slow.reducedSpeedKmh = 40.0;
@@ -3744,7 +3824,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
 	if (!spec.virtualCouplingServices.empty())
 		loaded.scene.settings.virtualCouplingServices = spec.virtualCouplingServices;
-	loaded.scene.settings.safetyMarginKind = spec.safetyMarginKind;
+	loaded.scene.settings.safetyMarginKind = spec.replaceWithDynamicMargin ? "dynamic" : spec.safetyMarginKind;
 	loaded.scene.settings.safetyMarginTimeGapSeconds = spec.timeGapSeconds;
 	loaded.scene.settings.safetyMarginDelaySeconds = spec.delaySeconds;
 	if (spec.followerDecelerationMs2 > 0.0 || spec.followerTractionShare < 1.0) {
@@ -4860,6 +4940,24 @@ int runGoldenMode(const std::string& fixture, const std::string& expectDir, cons
 	return finishGolden(caseName, expectDir + "/" + caseName + ".txt", update, headerOf(*spec, outcome.steps), outcome.observation);
 }
 
+// Runs every case with a section at level 3 or 4 with the dynamic safety margin in place of its own and checks the invariants of the
+// run: at borders, splits, merges and joins, on reversed routes, and with incidents and measures.
+int runDynamicMarginMode(const std::string& fixture) {
+	int runs = 0;
+	int failed = 0;
+	for (CaseSpec spec : buildCaseTable()) {
+		if (!isMovingBlockLevel(spec.level) && !isMovingBlockLevel(spec.secondLevel) && spec.signallingLevelOverride == SignallingLevelOverride::None)
+			continue;
+		spec.replaceWithDynamicMargin = true;
+		RunOutcome outcome;
+		++runs;
+		if (!runCheckedCase(fixture, spec, outcome))
+			++failed;
+	}
+	std::cout << (failed == 0 ? "PASS " : "FAIL ") << runs << " cases with the dynamic margin, " << failed << " failed\n";
+	return failed == 0 ? 0 : 1;
+}
+
 DelayRunSnapshot delaySnapshotOf(const std::string& fixture, const CaseSpec& spec, const RunOutcome& outcome) {
 	DelayRunSnapshot snapshot;
 	snapshot.caseRevision = fixture;
@@ -5442,6 +5540,7 @@ int main(int argc, char** argv) {
 	bool repeat = false;
 	bool repeatFiles = false;
 	bool passengerEvents = false;
+	bool dynamicMargin = false;
 	for (int i = 1; i < argc; ++i) {
 		const std::string arg = argv[i];
 		auto value = [&]() -> std::string { return i + 1 < argc ? std::string(argv[++i]) : std::string(); };
@@ -5464,6 +5563,8 @@ int main(int argc, char** argv) {
 			repeatFiles = true;
 		else if (arg == "--passenger-events")
 			passengerEvents = true;
+		else if (arg == "--dynamic-margin")
+			dynamicMargin = true;
 		else if (arg == "--aspects")
 			aspectSteps.insert(value());
 		else if (repeat || repeatFiles)
@@ -5483,6 +5584,8 @@ int main(int argc, char** argv) {
 	}
 	if (passengerEvents && !fixture.empty())
 		return runPassengerEventsMode(fixture);
+	if (dynamicMargin && !fixture.empty())
+		return runDynamicMarginMode(fixture);
 	if (!singleStep.empty() && !outputDir.empty())
 		return runSingleMode(singleStep, outputDir);
 	if (!repeat && !repeatFiles && aspectSteps.empty() && !fixture.empty() && !expect.empty() && !caseName.empty())
@@ -5494,6 +5597,7 @@ int main(int argc, char** argv) {
 				 "       test_characterization --repeat [--aspects SCENE[#CASE]]... SCENE[#CASE]...\n"
 				 "       test_characterization --repeat-files [--aspects SCENE[#CASE]]... SCENE[#CASE]...\n"
 				 "       test_characterization --single SCENE[#CASE] --output-dir DIR\n"
-				 "       test_characterization --fixture DIR --passenger-events\n";
+				 "       test_characterization --fixture DIR --passenger-events\n"
+				 "       test_characterization --fixture DIR --dynamic-margin\n";
 	return 2;
 }

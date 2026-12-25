@@ -52,6 +52,8 @@ struct NativeTrainPlan {
 	std::string compositionId; // SceneService::composition
 	SceneTrainPhysical physical;
 	int passengerCapacity = -1; // SceneCompositionRuntime::passengerCapacity
+	double emergencyDecelerationMs2 = kDefaultEmergencyDecelerationMs2;
+	double controlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds;
 	std::vector<std::array<double, 5>> tractionCurve;
 	std::vector<NativeStopPlan> stops;
 	int occurrence = 1;
@@ -237,6 +239,8 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.MAX_OnBoard_Passengers = plan.passengerCapacity >= 0 ? plan.passengerCapacity : trainPassengerCapacity(train.number_of_wagons);
 	train.max_train_speed = plan.appliedMaximumSpeedMs;
 	train.max_train_decelaration = plan.physical.max_deceleration_ms2;
+	train.emergencyDeceleration = plan.emergencyDecelerationMs2;
+	train.controlDelaySeconds = plan.controlDelaySeconds;
 	train.frontal_wagon_area = plan.physical.frontal_area_m2;
 	train.resistanceCoefficient = plan.physical.resistance_coefficient;
 	train.Jerk = plan.physical.jerk_ms3;
@@ -457,6 +461,8 @@ SceneCompositionRuntime nativeServiceComposition(const SceneModel& scene, const 
 		|| !nativeFinite(composition.physical.resistance_coefficient)
 		|| !nativeFinite(composition.physical.jerk_ms3)
 		|| !nativeFinite(composition.physical.length_m)
+		|| !nativeFinite(composition.emergencyDecelerationMs2)
+		|| !nativeFinite(composition.controlDelaySeconds)
 		|| composition.physical.mass_of_traction_unit_kg < 0.0
 		|| composition.physical.mass_of_a_wagon_kg < 0.0
 		|| composition.physical.number_of_wagons < 0.0
@@ -465,6 +471,8 @@ SceneCompositionRuntime nativeServiceComposition(const SceneModel& scene, const 
 		|| composition.physical.frontal_area_m2 < 0.0
 		|| composition.physical.jerk_ms3 < 0.0
 		|| composition.physical.length_m < 0.0
+		|| composition.emergencyDecelerationMs2 < composition.physical.max_deceleration_ms2
+		|| composition.controlDelaySeconds < 0.0
 		|| composition.physical.mass_of_traction_unit_kg + composition.physical.mass_of_a_wagon_kg * composition.physical.number_of_wagons <= 0.0)
 		addNativeDiagnostic(diagnostics, "scene.native.train.physical", "Composition physical values are invalid or the train has no mass",
 			"trains.json", "service", service.id, "services[" + service.id + "].composition", service.composition);
@@ -620,6 +628,8 @@ NativeTrainPlan nativeTrainPlan(const SceneService& service, const SceneComposit
 	plan.compositionId = service.composition;
 	plan.physical = composition.physical;
 	plan.passengerCapacity = composition.passengerCapacity;
+	plan.emergencyDecelerationMs2 = composition.emergencyDecelerationMs2;
+	plan.controlDelaySeconds = composition.controlDelaySeconds;
 	plan.tractionCurve = composition.tractionCurve;
 	plan.occurrence = occurrence;
 	plan.routeIndex = routeIndex;
@@ -1092,7 +1102,11 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 		std::clamp(scene.settings.endOfAuthorityMarginM, kMinEndOfAuthorityMarginM, kMaxEndOfAuthorityMarginM);
 	stagedParameters.safetyMargin = {safetyMarginKindNamed(scene.settings.safetyMarginKind).value_or(SafetyMarginKind::Fixed),
 		limited(scene.settings.safetyMarginTimeGapSeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginTimeGapSeconds),
-		limited(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginDelaySeconds)};
+		limited(scene.settings.safetyMarginDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginDelaySeconds),
+		limited(scene.settings.safetyMarginCommunicationDelaySeconds, 0.0, kMaxSafetyMarginSeconds, kDefaultSafetyMarginCommunicationDelaySeconds),
+		limited(scene.settings.safetyMarginOdometerErrorM, 0.0, kMaxSafetyMarginErrorM, kDefaultSafetyMarginOdometerErrorM),
+		limited(scene.settings.safetyMarginOdometerErrorShare, 0.0, 1.0, kDefaultSafetyMarginOdometerErrorShare),
+		limited(scene.settings.safetyMarginGnssErrorM, 0.0, kMaxSafetyMarginErrorM, kDefaultSafetyMarginGnssErrorM)};
 	std::vector<std::string> couplingServices = scene.settings.virtualCouplingServices;
 	std::sort(couplingServices.begin(), couplingServices.end());
 	couplingServices.erase(std::unique(couplingServices.begin(), couplingServices.end()), couplingServices.end());

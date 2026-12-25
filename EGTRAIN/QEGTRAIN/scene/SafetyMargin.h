@@ -71,12 +71,19 @@ struct SafetyMarginTrain {
 	double positionErrorM = 0.0;	  ///< The largest error of its position (m), SafetyMarginRule::positionErrorM.
 };
 
+/// The braking distance (m) of leader that follower, behind it, may count on: that of its emergency braking, but no more than
+/// follower would need from the speed of leader. A leader with weaker brakes runs on for longer than follower, so the two are
+/// nearest while both still brake, at the moment when their speeds are equal, and not where they stand.
+inline double countedLeaderBrakingM(const SafetyMarginTrain& follower, const SafetyMarginTrain& leader) {
+	return std::min(safetyBrakingDistanceM(leader.speedMs, leader.decelerationMs2), safetyBrakingDistanceM(leader.speedMs, follower.decelerationMs2));
+}
+
 /// The parts of the margin of the dynamic kind, in metres.
 struct SafetyMarginParts {
 	double positionM = 0.0;		 ///< The errors of the positions of both trains.
 	double communicationM = 0.0; ///< What the follower runs further than the leader in the communication delay.
 	double controlM = 0.0;		 ///< What the follower runs in its control delay beyond what the leader runs in its own.
-	double emergencyM = 0.0;	 ///< The service braking distance of the follower beyond the emergency braking distance of the leader.
+	double emergencyM = 0.0;	 ///< The service braking distance of the follower beyond that of the leader (countedLeaderBrakingM).
 	double constantM = 0.0;		 ///< The minimum margin, which also two standing trains keep.
 
 	/// The margin, which is the sum of the parts.
@@ -112,8 +119,7 @@ struct SafetyMarginRule {
 		parts.controlM = std::max(0.0, follower.controlDelaySeconds * follower.speedMs - leader.controlDelaySeconds * leader.speedMs);
 		if (relativeBraking) {
 			parts.communicationM = std::max(0.0, communicationDelaySeconds * (follower.speedMs - leader.speedMs));
-			parts.emergencyM = std::max(0.0,
-				safetyBrakingDistanceM(follower.speedMs, follower.decelerationMs2) - safetyBrakingDistanceM(leader.speedMs, leader.decelerationMs2));
+			parts.emergencyM = std::max(0.0, safetyBrakingDistanceM(follower.speedMs, follower.decelerationMs2) - countedLeaderBrakingM(follower, leader));
 		}
 		return parts;
 	}
@@ -128,7 +134,7 @@ struct SafetyMarginRule {
 			return 0.0;
 		const double perSpeed = stepSeconds * (1.0 + odometerErrorShare);
 		const double communicationDelay = relativeBraking ? communicationDelaySeconds : 0.0;
-		const double leaderBraking = relativeBraking ? safetyBrakingDistanceM(leader.speedMs, leader.decelerationMs2) : 0.0;
+		const double leaderBraking = relativeBraking ? countedLeaderBrakingM(follower, leader) : 0.0;
 		const double leaderControl = leader.controlDelaySeconds * leader.speedMs;
 		const auto usedAt = [&](double speed) {
 			return speed * perSpeed + std::max(0.0, communicationDelay * (speed - leader.speedMs))

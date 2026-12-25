@@ -26,6 +26,8 @@ private slots:
 	void dynamicMarginAddsAPartForEachRiskFactor();
 	/// A train that is slower than its leader keeps no part for the delays or the emergency brake, never a negative one.
 	void dynamicPartsAreNeverNegative();
+	/// A leader with weaker brakes than its follower counts with the brakes of the follower.
+	void dynamicMarginBehindWeakerBrakes();
 	/// Two trains that keep the whole braking distance between them have no communication and no emergency part.
 	void dynamicMarginAtAnAbsoluteBrakingDistance();
 	/// The errors of the position of a train grow from the last signal.
@@ -202,6 +204,17 @@ void TestSafetyMargin::dynamicPartsAreNeverNegative() {
 	QCOMPARE_EQ(parts.controlM, 0.0);
 	QCOMPARE_EQ(parts.emergencyM, 0.0);
 	QCOMPARE_EQ(parts.totalM(), kMinimum + 10.0);
+}
+
+// A leader at 15 m/s that brakes at 0.5 m/s2 stops in 225 m, but counts for the 112.5 m that a follower with 1 m/s2 needs from 15 m/s.
+// So a faster follower has slowed down to 15 m/s where its margin ends, and nothing is left at equal speeds.
+void TestSafetyMargin::dynamicMarginBehindWeakerBrakes() {
+	const SafetyMarginRule margin = rule(SafetyMarginKind::Dynamic);
+	SafetyMarginTrain follower{20.0, 1.0, 1.0, 5.0};
+	const SafetyMarginTrain leader{15.0, 0.5, 1.0, 5.0};
+	QCOMPARE_EQ(margin.dynamicParts(kMinimum, follower, leader, true).emergencyM, 200.0 - 112.5);
+	follower.speedMs = 15.0;
+	QCOMPARE_EQ(margin.dynamicParts(kMinimum, follower, leader, true).emergencyM, 0.0);
 }
 
 void TestSafetyMargin::dynamicMarginAtAnAbsoluteBrakingDistance() {

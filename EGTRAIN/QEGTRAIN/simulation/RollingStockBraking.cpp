@@ -24,7 +24,8 @@ constexpr double kBrakingCurveEndMarginM = 0.002;
 /// How close (m) a reported tail has to lie to the start of its section to count as reported at that start: a tail within the
 /// safety margin of that start is reported there, and the route position of a report can differ from it by rounding.
 constexpr double kSnappedTailToleranceM = 1e-6;
-/// How many block sections beyond the one of its head a train looks ahead for braking targets and ends of authority in one step.
+/// How many block sections beyond the one of its head a train looks ahead for braking targets and ends of authority in one step. For
+/// the ends of authority a safety margin that grows with speed can ask for more (Train::lastSectionAhead).
 constexpr int kBrakingLookaheadSections = 8;
 
 // True when the two values have the same bits, so that 0.0 and -0.0 differ and a NaN matches itself.
@@ -39,7 +40,7 @@ bool sameQuery(const TrainStepCache::BrakingQuery& a, const TrainStepCache::Brak
 
 bool samePredictionQuery(const TrainStepCache::BrakingPredictionQuery& a, const TrainStepCache::BrakingPredictionQuery& b) {
 	return a.sections == b.sections && a.count == b.count && sameBits(a.head, b.head) && sameBits(a.speed, b.speed)
-		&& sameBits(a.targetSpeed, b.targetSpeed);
+		&& sameBits(a.targetSpeed, b.targetSpeed) && sameBits(a.deceleration, b.deceleration);
 }
 
 // True when the train of service serviceId may couple virtually to the train leader, whose description is its service ID and
@@ -395,7 +396,8 @@ bool Train::inverseBrakingStep(double nextHead, double nextSpeed, Section* secti
 }
 
 bool Train::predictBraking(double head, double speed, double targetSpeed, Section* sections, int count,
-	double& end, std::vector<double>* positions, std::vector<double>* speeds, const BrakingArcCursor* from) {
+	double& end, std::vector<double>* positions, std::vector<double>* speeds, const BrakingArcCursor* from, double deceleration) {
+	const double brakes = deceleration > 0 ? deceleration : max_train_decelaration;
 	BrakingArcCursor cursor = from ? *from : BrakingArcCursor{};
 	for (int step = 0; step < 1999; ++step) {
 		end = head; // An above-target route exit can reject a shooting bracket, never validate a plan.
@@ -412,7 +414,7 @@ bool Train::predictBraking(double head, double speed, double targetSpeed, Sectio
 		const Arc* arc = cursor.find(head, sections, count);
 		if (!arc)
 			return false;
-		speed = brakingCurveSpeed(speed, *arc);
+		speed = brakingCurveSpeed(speed, *arc, brakes);
 		head += speed * timestep;
 	}
 	return false;
@@ -968,8 +970,8 @@ double leaderFrontOnRouteAt(const Train& follower, LeaderTailLocation& loc, cons
 	return *loc.reportedFront + (reported - loc.ownReported);
 }
 
-double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, const MovementAuthority& tail, double raw, double reported,
-	Train& leader, double speed) {
+double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, double raw, double reported, Train& leader, double speed,
+	double acceleration, double deceleration) {
 	if (loc.tailIndex < 0)
 		return std::numeric_limits<double>::quiet_NaN();
 	const double head = reported - (raw - loc.ownReported) + follower.run_->settings.endOfAuthorityMarginM + leader.train_length;
@@ -985,21 +987,21 @@ double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, 
 			cursorReady = true;
 		}
 	};
-	const TrainStepCache::BrakingPredictionQuery firstQuery{loc.sections, loc.count, head, speed, 0.0};
+	const TrainStepCache::BrakingPredictionQuery firstQuery{loc.sections, loc.count, head, speed, 0.0, deceleration};
 	if (!leader.stepCache.findBrakingPrediction(firstQuery, complete, stopsAt)) {
 		ensureCursor();
-		complete = leader.predictBraking(head, speed, 0, loc.sections, loc.count, stopsAt, nullptr, nullptr, &fromHead);
+		complete = leader.predictBraking(head, speed, 0, loc.sections, loc.count, stopsAt, nullptr, nullptr, &fromHead, deceleration);
 		leader.stepCache.storeBrakingPrediction(firstQuery, complete, stopsAt);
 	}
 	if (!complete)
 		return std::numeric_limits<double>::quiet_NaN();
 	// Each braking step takes the gradient where it starts, so where the gradient changes ahead a leader that brakes one step later
 	// can stop shorter. This train sees that point only in the next step, when its braking curve may no longer reach it.
-	if (tail.TrainInfo.Acceleration >= 0) {
+	if (acceleration >= 0) {
 		const double nextHead = head + speed * timestep;
 		double later = 0;
 		bool laterComplete = false;
-		const TrainStepCache::BrakingPredictionQuery secondQuery{loc.sections, loc.count, nextHead, speed, 0.0};
+		const TrainStepCache::BrakingPredictionQuery secondQuery{loc.sections, loc.count, nextHead, speed, 0.0, deceleration};
 		if (leader.stepCache.findBrakingPrediction(secondQuery, laterComplete, later)) {
 			if (laterComplete)
 				stopsAt = std::min(stopsAt, later);
@@ -1010,7 +1012,7 @@ double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, 
 			const bool staysOnStartArc = startArc != nullptr && std::isfinite(stopsAt) && stopsAt >= head && speed >= 0.0
 				&& stopsAt + speed * timestep + 1e-6 < safeUpper;
 			if (!staysOnStartArc) {
-				laterComplete = leader.predictBraking(nextHead, speed, 0, loc.sections, loc.count, later, nullptr, nullptr, &fromHead);
+				laterComplete = leader.predictBraking(nextHead, speed, 0, loc.sections, loc.count, later, nullptr, nullptr, &fromHead, deceleration);
 				leader.stepCache.storeBrakingPrediction(secondQuery, laterComplete, later);
 				if (laterComplete)
 					stopsAt = std::min(stopsAt, later);
@@ -1018,6 +1020,201 @@ double leaderBrakingRunAt(const Train& follower, const LeaderTailLocation& loc, 
 		}
 	}
 	return std::max(stopsAt - head, 0.0);
+}
+
+// The room (m) between the head of a train and the end of its dynamic margin at speed 0 below which it stands still. A braking curve
+// ends kBrakingCurveEndMarginM short of its target, and without this limit the train would creep over what is left.
+constexpr double kStandingRoomM = 0.1;
+
+// The index of the section of BS, at or before section, that holds position (m).
+int sectionUnder(const Section* BS, int section, double position) {
+	while (section > 0 && BS[section].start_node.X * 1000 > position)
+		--section;
+	return section;
+}
+
+// The index of the section of the route of train that holds position (m), its head or tail at the end of step. The sample of a step
+// is the section that held the head one step earlier, so the search starts close to it.
+int sectionOnRoute(const Train& train, int step, double position) {
+	const Route& route = train.run_->infra.routes[train.indexOfRoute];
+	int section = std::max(train.instant_block_section_occupied[static_cast<std::size_t>(step)], 0);
+	while (section + 1 < route.N_Block_Sections && position >= route.sequence_of_block_sections[section].end_node.X * 1000)
+		++section;
+	return sectionUnder(route.sequence_of_block_sections.data(), section, position);
+}
+
+// The error (m) of the position of train just before the next signal ahead of its head at the end of step, where it is at its largest.
+double positionErrorAtNextSignal(const Train& train, int step) {
+	const Route& route = train.run_->infra.routes[train.indexOfRoute];
+	const Section& section = route.sequence_of_block_sections[sectionOnRoute(train, step, train.instant_spatial_position[static_cast<std::size_t>(step)])];
+	return train.run_->settings.safetyMargin.positionErrorM((section.end_node.X - section.start_node.X) * 1000);
+}
+
+// The step of leader that a train behind knows when it takes the step after reported: reported itself, and at level 4 with a
+// communication delay beyond one step so much earlier, but not before the first step of leader in the network.
+int knownLeaderStep(const SafetyMarginRule& rule, const Train& leader, int reported, bool virtualCoupling) {
+	const int first = std::clamp(leader.earliestActiveTrajectoryIndex, 0, std::max(reported, 0));
+	return std::max(first, reported - (virtualCoupling ? rule.communicationSteps(timestep) - 1 : 0));
+}
+
+// What train knows of leader, which reports the tail authority tail at reported (m, unsnappedTail), with the dynamic margin. A leader
+// without samples, as in a test, counts with what tail tells, at a signal.
+Train::KnownLeader knownLeader(const Train& train, const MovementAuthority& tail, const Train* leader, double reported, bool virtualCoupling) {
+	const SafetyMarginRule& rule = train.run_->settings.safetyMargin;
+	Train::KnownLeader known;
+	known.tail = reported;
+	known.acceleration = tail.TrainInfo.Acceleration;
+	known.relativeBraking = virtualCoupling;
+	known.train = {tail.TrainInfo.TrainSpeed, leader ? leader->emergencyDeceleration : kDefaultEmergencyDecelerationMs2,
+		leader ? leader->controlDelaySeconds : kDefaultSafetyMarginControlDelaySeconds, rule.positionErrorM(0.0)};
+	const int last = train.run_->etcsMaStep;
+	if (!leader || last < 0 || static_cast<std::size_t>(last) >= leader->instant_spatial_position.size())
+		return known;
+	const int step = knownLeaderStep(rule, *leader, last, virtualCoupling);
+	const auto at = static_cast<std::size_t>(step);
+	known.tail -= leader->instant_spatial_position[static_cast<std::size_t>(last)] - leader->instant_spatial_position[at];
+	known.acceleration = step > 0 ? (leader->instant_train_speed[at] - leader->instant_train_speed[at - 1]) / timestep : 0.0;
+	known.train = leader->safetyMarginState(step, leader->emergencyDeceleration);
+	known.step = step;
+	known.errorGrowthM = positionErrorAtNextSignal(*leader, step) - known.train.positionErrorM;
+	return known;
+}
+
+// True when train counts on the braking of the train leader, whose tail is reported on a section of its route at level: at level 4,
+// when the two trains may couple. Every other pair is separated as at level 3.
+bool countsOnLeaderBraking(const Train& train, const std::string& leader, int level) {
+	return level == levelValue(SignallingLevel::VirtualCoupling)
+		&& mayCouple(train.run_->settings.virtualCouplingServices, train.serviceId, leader);
+}
+
+// The room (m) that a train at head (m), on section BS[section], has left behind known at speed 0 with the dynamic margin.
+double standingRoomM(const SafetyMarginRule& rule, const Train::KnownLeader& known, const Section* BS, int section, double head) {
+	return known.tail - head - rule.positionErrorM(head - BS[section].start_node.X * 1000) - known.train.positionErrorM;
+}
+
+// The highest speed (m/s) for the next step of follower behind known, with room (m) left at speed 0 (standingRoomM), of which the
+// position errors of the two trains take growth (m) more before their next signals. At relative braking the margin holds at the end
+// of the step; at absolute braking the stop target does that (dynamicMarginTarget). A signal gives back the room that the errors took,
+// and they take it again before the next one. A train that sped up into it would have to brake for it, so behind a running train it
+// speeds up beyond the speed of that train only where the room holds for the errors at the next signals, and otherwise eases to coasting (m/s).
+double dynamicSpeedLimit(const SafetyMarginRule& rule, const SafetyMarginTrain& follower, const Train::KnownLeader& known, double room, double growth,
+	double coasting) {
+	const auto speedFor = [&](double left) {
+		return left <= kStandingRoomM ? 0.0 : rule.maxDynamicSpeedMs(left, timestep, follower, known.train, known.relativeBraking);
+	};
+	const double limit = known.relativeBraking ? speedFor(room) : std::numeric_limits<double>::infinity();
+	return known.train.speedMs > 0 ? std::min(limit, std::max({coasting, known.train.speedMs, speedFor(room - growth)})) : limit;
+}
+
+// The largest error (m) of the position of a train while its head runs from BS[section], one of Blocks sections, on to end (m). It is
+// at its largest just before a signal.
+double largestPositionError(const SafetyMarginRule& rule, const Section* BS, int Blocks, int section, double end) {
+	double largest = 0;
+	for (;; ++section) {
+		const double signal = BS[section].start_node.X * 1000, next = BS[section].end_node.X * 1000;
+		const bool last = end < next || section + 1 >= Blocks;
+		largest = std::max(largest, rule.positionErrorM(std::max(0.0, (last ? end : next) - signal)));
+		if (last)
+			return largest;
+	}
+}
+
+// largestPositionError of train while its head runs from position (m) on its route, near where it was at step, on to position + run (m).
+double positionErrorOver(const Train& train, int step, double position, double run = 0.0) {
+	const Route& route = train.run_->infra.routes[train.indexOfRoute];
+	return largestPositionError(train.run_->settings.safetyMargin, route.sequence_of_block_sections.data(), route.N_Block_Sections,
+		sectionOnRoute(train, step, position), position + run);
+}
+
+// The first route position (m) on the Blocks sections of BS from section on where the position of a train plus its error reaches
+// reach (m). The error starts again at each signal, so the place jumps over the signal once the error at the signal fits as well.
+double placeWithPositionError(const SafetyMarginRule& rule, const Section* BS, int Blocks, int section, double reach) {
+	double place = 0;
+	for (; section < Blocks; ++section) {
+		const double start = BS[section].start_node.X * 1000;
+		place = start + (reach - rule.positionErrorM(0.0) - start) / (1.0 + rule.odometerErrorShare);
+		if (place < BS[section].end_node.X * 1000)
+			break;
+	}
+	return place;
+}
+
+// Makes border (m), the start of a fixed-block section that the train ahead runs into, the stop target when it lies before target.
+void stopAtFixedBlockBorder(Train::AuthorityTarget& target, double border) {
+	const double reportedEnd = target.moved ? target.position - target.distance : target.position;
+	target.canCouple = false;
+	target.growingMargin = false;
+	target.position = target.speed > 0 ? border : std::min(target.position, border);
+	target.speed = 0;
+	target.moved = target.position != reportedEnd;
+	target.distance = target.moved ? target.position - reportedEnd : 0;
+}
+
+// authorityTargetFor for the tail of a train ahead at reported (m, unsnappedTail; raw as reported) beyond S, with the dynamic margin.
+Train::AuthorityTarget dynamicMarginTarget(Train& train, const MovementAuthority& authority, Train* leaderTrain, const LeaderTailLocation& loc,
+	Section* BS, int Blocks, int section, double raw, double reported, bool virtualCoupling, double S, double V, double speed) {
+	const SafetyMarginRule& rule = train.run_->settings.safetyMargin;
+	const Route& route = train.run_->infra.routes[train.indexOfRoute];
+	Train::AuthorityTarget target;
+	target.speed = 0;
+	target.leader = knownLeader(train, authority, leaderTrain, reported, virtualCoupling);
+	Train::KnownLeader& known = target.leader;
+	const int under = sectionUnder(BS, section, S);
+	target.position = S + kStopHoldbackM;
+	target.insideMargin = true;
+	if (standingRoomM(rule, known, BS, under, S) <= kStandingRoomM)
+		return target;
+	// Where the routes split ahead, a train that is not coupled keeps its whole braking distance, as at level 3.
+	const bool following = train.IsTrainInFollowingMode && !train.IsInUnintentionalDecoupling;
+	const std::string& leaderNext = authority.TrainInfo.NextSectionID;
+	known.relativeBraking = virtualCoupling
+		&& (isNoneId(leaderNext) || leaderNext == (section + 1 < route.N_Block_Sections ? BS[section + 1].ID : kNoneId)
+			|| (train.IsTrainInFollowingMode && authority.TrainInfo.trainDescription == train.LeadingTrainInFollowingMode));
+	// The train ahead stops at the earliest at the end of an emergency braking from its head over the track ahead of it.
+	double leaderRun = 0;
+	if (known.relativeBraking && known.train.speedMs > 0) {
+		leaderRun = std::numeric_limits<double>::quiet_NaN();
+		if (leaderTrain)
+			leaderRun = leaderBrakingRunAt(train, loc, raw, known.tail, *leaderTrain, known.train.speedMs, known.acceleration, known.train.decelerationMs2);
+		if (std::isnan(leaderRun))
+			leaderRun = safetyBrakingDistanceM(known.train.speedMs, known.train.decelerationMs2);
+	}
+	const double delays = rule.dynamicParts(0.0, {speed, train.max_train_decelaration, train.controlDelaySeconds, 0.0}, known.train, known.relativeBraking).delaysM();
+	// The error of each train counts at its largest on the way to its stop, because at equal speeds the two are as near to each other
+	// just before a signal that one of them passes as where they stand.
+	const double leaderError = leaderTrain && known.step >= 0
+		? positionErrorOver(*leaderTrain, known.step, leaderTrain->instant_spatial_position[static_cast<std::size_t>(known.step)], leaderRun)
+		: known.train.positionErrorM;
+	const double reach = known.tail - leaderError - delays;
+	const double marginPlace = placeWithPositionError(rule, BS, Blocks, under, reach);
+	// Behind a train that runs on for longer than this one would from its speed (countedLeaderBrakingM) only the own run counts.
+	if (leaderRun > 0) {
+		double ownEnd = 0;
+		leaderRun = std::min(leaderRun, train.predictBraking(marginPlace, known.train.speedMs, 0, BS, Blocks, ownEnd) ? ownEnd - marginPlace : safetyBrakingDistanceM(known.train.speedMs, train.max_train_decelaration));
+	}
+	double stop = placeWithPositionError(rule, BS, Blocks, under, reach + leaderRun);
+	// This train passes a signal before marginPlace without a further run of the train ahead, so the way counts from there.
+	const double ownError = largestPositionError(rule, BS, Blocks, sectionUnder(BS, section, marginPlace), stop);
+	stop = std::min({stop, reach + leaderRun - ownError, route.x_of_end_node * 1000});
+	if (stop <= target.position)
+		return target;
+	target.insideMargin = false;
+	target.position = stop;
+	target.moved = true;
+	target.distance = stop - marginPlace;
+	target.growingMargin = true;
+	target.extraMarginApplied = delays / (1.0 + rule.odometerErrorShare);
+	target.canCouple = known.relativeBraking && !following && known.train.speedMs > 0 && known.acceleration >= 0;
+	if (target.canCouple && leaderTrain)
+		target.couplingPosition = train.dynamicMarginEnd(*leaderTrain, reported);
+	if (virtualCoupling) {
+		const double border = fixedBlockBorderWithLeader(train, leaderTrain, firstFixedBlockAfter(BS, Blocks, section), BS, Blocks, S, V);
+		if (border < target.position)
+			stopAtFixedBlockBorder(target, border);
+		else if (!std::isnan(border))
+			target.canCouple = false;
+	}
+	return target;
 }
 
 Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V,
@@ -1040,9 +1237,13 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 	double speedPart = 0;
 	// Two trains that may not couple are separated as at level 3.
 	const int level = BS[section].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)
-			&& !mayCouple(train.run_->settings.virtualCouplingServices, train.serviceId, authority.TrainInfo.trainDescription)
+			&& !countsOnLeaderBraking(train, authority.TrainInfo.trainDescription, BS[section].SignallingLevel)
 		? levelValue(SignallingLevel::EtcsLevel3)
 		: BS[section].SignallingLevel;
+	const bool dynamicMargin = train.run_->settings.safetyMargin.kind == SafetyMarginKind::Dynamic;
+	if (dynamicMargin && isSameDirectionTail && isMovingBlockLevel(level) && reported > S && authority.TrainInfo.trainDescription != train.trainDescription)
+		return dynamicMarginTarget(train, authority, leaderTrain, leaderLoc, BS, Blocks, section, raw, reported,
+			level == levelValue(SignallingLevel::VirtualCoupling), S, V, speed);
 	if (isTrainEnd && !sameDirection)
 		target.position = std::min(target.position, opposingTrainHoldWithOther(train, leaderTrain, authority, BS, section, S));
 	else if (isTrainEnd && authority.typePart == AuthorityTrainEnd::Tale) {
@@ -1084,8 +1285,9 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 				}
 				return target;
 			}
-		} else if (!(coupled && level == levelValue(SignallingLevel::VirtualCoupling) && authority.TrainInfo.Acceleration >= 0
-					   && authority.TrainInfo.TrainSpeed > 0)
+		} else if ((dynamicMargin
+					   || !(coupled && level == levelValue(SignallingLevel::VirtualCoupling) && authority.TrainInfo.Acceleration >= 0
+						   && authority.TrainInfo.TrainSpeed > 0))
 			&& train.leaderTailAhead(target.position, S)) {
 			// The head has run past the end with the minimum margin, as when the braking curve came a step late or the point where
 			// the train ahead would stop was put too far. No other target stops it there, and at level 4 the train would run on behind
@@ -1180,7 +1382,7 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 					// NaN when that run leaves its route.
 					double leaderRun = std::numeric_limits<double>::quiet_NaN();
 					if (leaderTrain && LeaderBrakingStart >= 0 && leaderSpeed > 0)
-						leaderRun = leaderBrakingRunAt(train, leaderLoc, authority, raw, reported, *leaderTrain, leaderSpeed);
+						leaderRun = leaderBrakingRunAt(train, leaderLoc, raw, reported, *leaderTrain, leaderSpeed, authority.TrainInfo.Acceleration, 0.0);
 					// A leader that brakes harder than this train stops shorter than this train would from its speed. With the fixed margin
 					// and the time gap the leader then stops where its own braking curve ends, which the relative braking margin already
 					// takes into account. Without a braking distance of the leader it may stop at once.
@@ -1243,21 +1445,50 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 				const double border = borderIndex >= 0
 					? fixedBlockBorderWithLeader(train, leaderTrain, borderIndex, BS, Blocks, S, V)
 					: std::numeric_limits<double>::quiet_NaN();
-				if (!std::isnan(border)) {
-					const double reportedEnd = target.moved ? target.position - target.distance : target.position;
-					target.canCouple = false;
-					target.growingMargin = false;
-					target.position = target.speed > 0 ? border : std::min(target.position, border);
-					target.speed = 0;
-					target.moved = target.position != reportedEnd;
-					target.distance = target.moved ? target.position - reportedEnd : 0;
-				}
+				if (!std::isnan(border))
+					stopAtFixedBlockBorder(target, border);
 			}
 		}
 	}
 	return target;
 }
 } // namespace
+
+SafetyMarginTrain Train::safetyMarginState(int step, double deceleration) const {
+	const auto at = static_cast<std::size_t>(step);
+	return {instant_train_speed[at], deceleration, controlDelaySeconds, positionErrorOver(*this, step, instant_spatial_position[at])};
+}
+
+SafetyMarginParts Train::safetyMarginParts(const Train& leader, int step, int level, double minimumSpeed) const {
+	const SafetyMarginRule& rule = run_->settings.safetyMargin;
+	SafetyMarginParts parts;
+	parts.constantM = run_->settings.endOfAuthorityMarginM;
+	if (rule.kind != SafetyMarginKind::Dynamic || step < 1)
+		return parts;
+	const bool relativeBraking = countsOnLeaderBraking(*this, leader.trainDescription, level);
+	SafetyMarginTrain own = safetyMarginState(step, max_train_decelaration);
+	own.speedMs = std::max(own.speedMs, minimumSpeed);
+	return rule.dynamicParts(parts.constantM, own,
+		leader.safetyMarginState(knownLeaderStep(rule, leader, step - 1, relativeBraking), leader.emergencyDeceleration), relativeBraking);
+}
+
+double Train::dynamicMarginEnd(const Train& leader, double reported) const {
+	const int step = run_->etcsMaStep;
+	if (step < 1)
+		return std::numeric_limits<double>::quiet_NaN();
+	const auto at = static_cast<std::size_t>(step);
+	const auto known = static_cast<std::size_t>(knownLeaderStep(run_->settings.safetyMargin, leader, step - 1, true));
+	const SafetyMarginParts parts = safetyMarginParts(leader, step, levelValue(SignallingLevel::VirtualCoupling), leader.instant_train_speed[known]);
+	const double runSince = leader.instant_spatial_position[at] - leader.instant_spatial_position[known];
+	// The tail authority already lies the minimum margin behind the tail.
+	const double end = reported - runSince - (parts.totalM() - parts.constantM);
+	const double errors = std::max(coupledPositionErrorM, positionErrorsAtNextSignals(leader, step));
+	return std::clamp(instant_spatial_position[at], end - std::max(0.0, errors - parts.positionM), end);
+}
+
+double Train::positionErrorsAtNextSignals(const Train& leader, int step) const {
+	return positionErrorAtNextSignal(*this, step) + positionErrorAtNextSignal(leader, step);
+}
 
 double Train::unsnappedTail(const MovementAuthority& tail, double reported) const {
 	const Train* const leader = trainNamedIn(*run_, tail.TrainInfo.trainDescription);
@@ -1272,16 +1503,41 @@ double Train::leaderFrontOnRoute(const MovementAuthority& tail, double reported,
 
 double Train::leaderBrakingRun(const MovementAuthority& tail, double raw, double reported, Train& leader, double speed) const {
 	const LeaderTailLocation loc = resolveLeaderTailLocation(*this, &leader, tail);
-	return leaderBrakingRunAt(*this, loc, tail, raw, reported, leader, speed);
+	return leaderBrakingRunAt(*this, loc, raw, reported, leader, speed, tail.TrainInfo.Acceleration, 0.0);
 }
 
 Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority, Section* BS, int Blocks, int section, double S, double V, double speed) {
 	return authorityTargetFor(*this, authority, BS, Blocks, section, S, V, speed);
 }
 
-double Train::marginSafeSpeedLimit(double head, double speed, double candidateSpeed, const Section* BS, int Blocks) const {
+int Train::lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section) {
+	const int usual = std::min(Blocks - 1, section + kBrakingLookaheadSections);
 	const SafetyMarginRule& rule = run_->settings.safetyMargin;
-	if (rule.kind == SafetyMarginKind::Fixed || run_->etcsMa.empty() || candidateSpeed <= speed || Blocks <= 0)
+	if (rule.kind == SafetyMarginKind::Fixed || usual == Blocks - 1 || run_->etcsMa.empty())
+		return usual;
+	double stopsAt = 0;
+	if (!predictBraking(head, speed, 0, BS, Blocks, stopsAt))
+		return Blocks - 1;
+	// The margin counts with the braking distance on a level track, also where the train stops in less.
+	stopsAt = std::max(stopsAt, head + safetyBrakingDistanceM(speed, max_train_decelaration));
+	const bool dynamicMargin = rule.kind == SafetyMarginKind::Dynamic;
+	const double margin = run_->settings.endOfAuthorityMarginM + speed * timestep
+		+ (dynamicMargin ? (rule.communicationDelaySeconds + controlDelaySeconds) * speed : rule.speedMarginM(speed));
+	double errors = 0;
+	int last = section;
+	for (; last < Blocks - 1; ++last) {
+		if (dynamicMargin)
+			errors = std::max(errors, 2 * rule.positionErrorM((BS[last].end_node.X - BS[last].start_node.X) * 1000));
+		if (last >= usual && BS[last].end_node.X * 1000 >= stopsAt + margin + errors)
+			break;
+	}
+	return last;
+}
+
+double Train::marginSafeSpeedLimit(double head, double speed, double candidateSpeed, Section* BS, int Blocks, double coasting) {
+	const SafetyMarginRule& rule = run_->settings.safetyMargin;
+	const bool dynamicMargin = rule.kind == SafetyMarginKind::Dynamic;
+	if (rule.kind == SafetyMarginKind::Fixed || run_->etcsMa.empty() || (candidateSpeed <= speed && !dynamicMargin) || Blocks <= 0)
 		return candidateSpeed;
 	int blockPos = 0;
 	for (int h = 0; h < Blocks; ++h) {
@@ -1290,26 +1546,24 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 			break;
 		}
 	}
-	const int last = std::min(Blocks - 1, blockPos + kBrakingLookaheadSections);
-	bool hasVirtualCoupling = false;
-	for (int index = blockPos; index <= last; ++index)
-		if (BS[index].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)) {
-			hasVirtualCoupling = true;
-			break;
-		}
-	if (!hasVirtualCoupling)
+	const int last = lastSectionAhead(head, std::max(speed, candidateSpeed), BS, Blocks, blockPos);
+	const auto counts = [dynamicMargin](const Section& section) {
+		return dynamicMargin ? isMovingBlockLevel(section.SignallingLevel) : section.SignallingLevel == levelValue(SignallingLevel::VirtualCoupling);
+	};
+	if (std::none_of(BS + blockPos, BS + last + 1, counts))
 		return candidateSpeed;
 	const bool reversed = run_->infra.routes[indexOfRoute].reversed_direction;
 	double limit = candidateSpeed;
 	for (const MovementAuthority& authority : run_->etcsMa) {
 		if (authority.type != AuthorityKind::TrainEnd || authority.typePart != AuthorityTrainEnd::Tale
 			|| authority.ReversedDirection != reversed || authority.TrainInfo.trainDescription == trainDescription
-			|| !obeysAuthority(authority) || joinsBehind(authority)
-			|| !mayCouple(run_->settings.virtualCouplingServices, serviceId, authority.TrainInfo.trainDescription))
+			|| !obeysAuthority(authority) || joinsBehind(authority))
+			continue;
+		if (!dynamicMargin && !mayCouple(run_->settings.virtualCouplingServices, serviceId, authority.TrainInfo.trainDescription))
 			continue;
 		int section = -1;
 		for (int index = blockPos; index <= last; ++index)
-			if (BS[index].ID == authority.BSID && BS[index].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling)) {
+			if (BS[index].ID == authority.BSID && counts(BS[index])) {
 				section = index;
 				break;
 			}
@@ -1319,6 +1573,18 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 		LeaderTailLocation leaderLoc = resolveLeaderTailLocation(*this, leaderTrain, authority);
 		const double raw = authorityRoutePosition(authority, BS[section]);
 		const double reported = unsnappedTailAt(*this, leaderTrain, leaderLoc, authority, raw);
+		if (dynamicMargin) {
+			// The margin holds at the end of this step, at the speed that the train then has. Its position error counts at the head.
+			if (!leaderTailAhead(reported, head))
+				continue;
+			const KnownLeader known = knownLeader(*this, authority, leaderTrain, reported,
+				countsOnLeaderBraking(*this, authority.TrainInfo.trainDescription, BS[section].SignallingLevel));
+			const double room = standingRoomM(rule, known, BS, blockPos, head);
+			const double growth = rule.odometerErrorShare * std::max(0.0, BS[blockPos].end_node.X * 1000 - head) + known.errorGrowthM;
+			const SafetyMarginTrain own{0.0, max_train_decelaration, controlDelaySeconds, 0.0};
+			limit = std::min(limit, dynamicSpeedLimit(rule, own, known, room, growth, coasting));
+			continue;
+		}
 		const double available = reported - head;
 		if (available <= 0.0)
 			continue;
@@ -1400,9 +1666,10 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 				targetExtraMarginApplied = growingMarginTarget ? target.extraMarginApplied : 0.0;
 				targetSpeedMarginFloor = growingMarginTarget ? target.speedMarginFloor : 0.0;
 				targetBrakingMarginFloor = growingMarginTarget ? target.brakingMarginFloor : 0.0;
+				targetLeader = target.leader;
 
-				// if the train can link with a train ahead
-				closest.virtualCouplingNode = target.canCouple;
+				// if the train can link with a train ahead; a train couples only while its own head is at level 4
+				closest.virtualCouplingNode = target.canCouple && BS[first].SignallingLevel == levelValue(SignallingLevel::VirtualCoupling);
 				// Assigning the last received MA
 				this->Last_Received_MA = authority;
 				Last_Received_MA.RelativePosEoA = target.position; // Setting the Relative position of the EoA on the route of the train
@@ -1523,7 +1790,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	// The speed at the start of the step sets the safety margin; a train without a trajectory yet has only V.
 	const double startSpeed = PreviousInstant >= 0 && static_cast<std::size_t>(PreviousInstant) < instant_train_speed.size() ? instant_train_speed[PreviousInstant] : V;
 	bool insideMargin = false;
-	closestEndOfAuthority(S, V, startSpeed, BS, Blocks, BlockPos, BlockPos + Cons_Block, ClosestETCSBrakingPoint, TargetSpeedForMA, insideMargin);
+	closestEndOfAuthority(S, V, startSpeed, BS, Blocks, BlockPos, lastSectionAhead(S, V, BS, Blocks, BlockPos), ClosestETCSBrakingPoint, TargetSpeedForMA, insideMargin);
 	// if there is a Closest ETCS Braking point that has been assigned, then add it to the list of braking points
 	if (ClosestETCSBrakingPoint.X != 9999999999) {
 		BrakingPoints.push_back({&ClosestETCSBrakingPoint, false, ClosestETCSBrakingPoint.arcSpeedLimit});
@@ -1650,6 +1917,12 @@ bool Train::DrawBrakingCurve(double V1, double V2, double X0, Section* BS, int B
 double Train::planMarginShift(double firstSpeed) const {
 	if (!growingMarginTarget)
 		return 0.0;
+	const SafetyMarginRule& rule = run_->settings.safetyMargin;
+	if (rule.kind == SafetyMarginKind::Dynamic) {
+		const SafetyMarginTrain follower{firstSpeed, max_train_decelaration, controlDelaySeconds, 0.0};
+		return rule.dynamicParts(0.0, follower, targetLeader.train, targetLeader.relativeBraking).delaysM() / (1.0 + rule.odometerErrorShare)
+			- targetExtraMarginApplied;
+	}
 	return extraSafetyMargin(Last_Received_MA, std::max(firstSpeed, targetBrakingMarginFloor),
 			   std::max(firstSpeed, targetSpeedMarginFloor))
 		- targetExtraMarginApplied;
@@ -1665,6 +1938,9 @@ bool Train::planBraking(double head, double speed, const Arc& arc, Section* sect
 	const auto effectiveEnd = [&](double firstSpeed, double predictedEnd) {
 		return predictedEnd + planMarginShift(firstSpeed);
 	};
+	// Next to a change of gradient no first speed may end the plan at the anchor. The stop target of the dynamic margin moves on with
+	// the train ahead, so a plan that ends short of it does for this step, where full braking would cost speed and energy.
+	const bool mayEndShort = growingMarginTarget && run_->settings.safetyMargin.kind == SafetyMarginKind::Dynamic;
 	double end;
 	if (!std::isfinite(low) || !std::isfinite(high) || high < low
 		|| !predictBraking(head + low * timestep, low, Vobmin, sections, count, end) || effectiveEnd(low, end) > anchor + roundoff)
@@ -1672,7 +1948,9 @@ bool Train::planBraking(double head, double speed, const Arc& arc, Section* sect
 	if (std::fabs(effectiveEnd(low, end) - anchor) > roundoff) {
 		const bool completeUpper = predictBraking(head + high * timestep, high, Vobmin, sections, count, end);
 		const double upperEnd = effectiveEnd(high, end);
-		if ((!completeUpper && !(upperEnd > anchor)) || upperEnd < anchor)
+		if (mayEndShort && completeUpper && upperEnd < anchor)
+			low = high;
+		else if ((!completeUpper && !(upperEnd > anchor)) || upperEnd < anchor)
 			return false;
 		for (int iteration = 0; iteration < 64; ++iteration) {
 			const double middle = low + (high - low) / 2;
@@ -1691,7 +1969,7 @@ bool Train::planBraking(double head, double speed, const Arc& arc, Section* sect
 	if (!predictBraking(head + low * timestep, low, Vobmin, sections, count, end, &positions, &speeds))
 		return false;
 	// Roundoff only. A gap caused by an arc discontinuity is not a feasible stop.
-	if (Vobmin == 0 && std::fabs(effectiveEnd(low, end) - anchor) > roundoff)
+	if (Vobmin == 0 && std::fabs(effectiveEnd(low, end) - anchor) > roundoff && !(mayEndShort && effectiveEnd(low, end) < anchor))
 		return false;
 	if (positions.size() > Sbrak.size())
 		return false;

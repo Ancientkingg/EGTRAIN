@@ -175,6 +175,8 @@ A case is a scenario, a set of services and a level. The case table is in
 | `vc-breakdown-slow-level-3`, `-4` | the same trains with a breakdown of `F1` from 420 s to 600 s that caps its speed at 40 km/h; at level 4 `F2` stays coupled and runs at 40 km/h behind `F1` |
 | `vc-time-gap-level-3`, `-4` | the trains of `vc-breakdown-slow` with the `time_gap` safety margin of 3 s: `F2` runs 33 m further back at 40 km/h and 60 m further back at 72 km/h than with the fixed margin |
 | `vc-relative-braking-level-4` | the trains of `vc-breakdown-slow` with the `relative_braking` safety margin, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²: `F2` runs 46 m further back at 40 km/h and 142 m further back at 72 km/h than with the fixed margin |
+| `vc-dynamic-margin-level-3`, `-4` | the same pair with the `dynamic` safety margin and its default parameters: at level 4 `F2` couples at 331 s and runs 313 m behind `F1` at 40 km/h and about 450 m behind it at 72 km/h after the breakdown, at level 3 359 m and about 575 m |
+| `vc-dynamic-convoy-level-4` | trains `V1` to `V4` (`addConvoy`) leave A 50 s apart for C with the `dynamic` safety margin, on the line in blocks of 500 to 1500 m, level up to 6.5 km and with gradients of up to 1.5 % after it; they have the data of a suburban, a regional, an intercity and a regional train, and a breakdown caps `V1` at 65 km/h until 343 s. `V2` couples at 283 s, `V3` at 345 s and `V4` at 549 s, and each stays coupled until the train ahead reaches C |
 | `vc-weak-brake-fixed-level-4`, `vc-weak-brake-time-gap-level-4` | the trains of `vc-breakdown-slow` with the fixed margin or the `time_gap` margin of 1 s, and `F2` braking at 0.5 m/s² behind `F1` at 0.75 m/s²; `F2` predicts the stop of `F1` with the braking of `F1`, stays about 180 m (fixed) or 200 m (time gap) behind at 72 km/h and does not couple. The smallest gap is 72.6 m and 85.3 m, at the last stop of `F1`. Before, `F2` coupled 50 m behind and ran 43 m and 26 m into `F1` at its last stop |
 | `vc-signal-failure-level-3`, `-4` | the same trains with a signal failure on `5-B0` from 420 s to 600 s; `F1` stands at the end of `4-B0` from 582 s, at level 4 `F2` stands 50 m behind it coupled, decouples unintentionally after the restart at 627 s and couples again at 637 s |
 | `vc-services-leader-only-level-4`, `-override-3to4`, `-border-3-4` | `F1` at 72 km/h and faster `F2`, neither calling at B, with only `F1` in `virtual_coupling_services`; neither train may couple or produce a coupling notice |
@@ -532,7 +534,8 @@ re-recorded golden cannot hide them: speed never above the 36.11 m/s limit, no
 backward movement, acceleration and braking within what the rolling stock can do,
 no faster run to station B than the top speed allows (in a stub case only for a
 train that starts before B), planned dwell and departure times kept, stops only at a platform, a
-block boundary, behind another train or where a breakdown holds the train, no overlap of two trains, at level 3 and 4 no
+block boundary, behind another train or where a breakdown holds the train (behind another train with the `dynamic`
+safety margin up to the largest position errors further back), no overlap of two trains, at level 3 and 4 no
 train closer to the tail of the train ahead on its route than the safety margin (`end_of_authority_margin_m`), and in every
 station row of `stats` and `signed_stats` a `Total_Delay` and an `N_StopTrains`
 that equal the sum and the number of the arrival delays of its `result` lines
@@ -636,6 +639,28 @@ hold, 420 to 540 s, for the held leader. A window must contain no switch
 between traction and braking in which both steps change the speed by more than
 0.05 m/s; the coupled 3 s case behind the slowed leader permits one switch from
 traction to braking. These checks do not depend on golden files.
+
+With the `dynamic` margin it runs three more groups of pairs, also without
+golden files:
+
+- behind a leader that slows down, is held by a breakdown or dwells at B, at
+  levels 3 and 4, with weaker brakes, longer delays and larger errors: once the
+  follower has its margin, it is never inside it by more than what the margin
+  and the gap change in that step, and behind the leader at its speed it brakes
+  with no more than half its service deceleration;
+- on gradients, with a leader that stops near a change of gradient or before a
+  split: the follower never comes closer than the margin of two standing trains;
+- behind a leader at a constant speed, without the share of the distance in the
+  odometer error: a control delay of 6 s instead of 1 s adds 5 s to the headway
+  and a communication delay of 3 s instead of 1 s adds 2 s, and without errors
+  and delays, with emergency brakes as strong as the service brakes, the
+  follower stays within 2 m of the run with `relative_braking` and no delay.
+
+`characterization_dynamic_margin` (`test_characterization --fixture DIR
+--dynamic-margin`) runs every case of the table with a section at level 3 or 4
+once more with the `dynamic` margin in place of its own. It has no golden files:
+the invariants above must hold at borders, splits, merges and joins, on reversed
+routes, and with incidents and measures.
 
 ### Changing an expectation deliberately
 
