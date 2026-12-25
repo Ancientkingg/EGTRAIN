@@ -136,8 +136,8 @@ public:
 	std::list<Trip> Trips;							   ///< The legs in travel order.
 	/// True once the passenger has entered the network for this journey.
 	bool IsJourneyStarted, IsJourneyCompleted; ///< True once the passenger has reached the destination.
-	/// True once the legs after the first plan of the journey were replaced: the passenger missed a train, was refused boarding, was set down early by a train that ended its service, took a standing train that reaches the destination
-	/// directly in time, or left a late or slowed train for a plan that arrives earlier.
+	/// True once the journey planned again after its first attempt, also when it found no train: the passenger missed a train, was refused boarding, was set down early by a train that ended its service, took a standing train that reaches the destination
+	/// directly in time, left a late or slowed train for a plan that arrives earlier, or had no train at first.
 	bool IsReplanned = false;
 	JourneyOutcome Outcome = JourneyOutcome::InProgress; ///< Set when the journey completes or finds no route.
 	int LiveTripCount = 0;								 ///< Number of legs the passenger step planned for this journey; the IDs of its legs count it.

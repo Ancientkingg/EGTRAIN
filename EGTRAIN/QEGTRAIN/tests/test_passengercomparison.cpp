@@ -13,6 +13,7 @@
 
 #include <QApplication>
 #include <QDialog>
+#include <QDockWidget>
 #include <QFile>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -25,6 +26,7 @@
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
+#include <QSet>
 #include <QStringList>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -36,6 +38,7 @@
 #include <memory>
 #include <optional>
 #include <string>
+#include <utility>
 #include <vector>
 
 // Friend of RunController to populate completed runs and baselines directly without starting a simulation worker.
@@ -212,6 +215,22 @@ QJsonObject sidecarJson(const QString& path) {
 	return file.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(file.readAll()).object() : QJsonObject();
 }
 
+// The key figures that the dock shows, each as its value and its caption.
+QStringList figureTexts(const RunResultsDock& dock) {
+	QStringList texts;
+	for (const ResultFigure* figure : dock.figures()->findChildren<ResultFigure*>())
+		texts << figure->value() + ' ' + figure->caption();
+	return texts;
+}
+
+// The titles over the groups of key figures.
+QStringList figureGroupTitles(const RunResultsDock& dock) {
+	QStringList titles;
+	for (const QLabel* title : dock.figures()->findChildren<QLabel*>("runResultsFigureGroup"))
+		titles << title->text();
+	return titles;
+}
+
 // Clicks `button` and answers its save dialog with `path`, closing any message that follows. Returns the file name that the
 // dialog suggested.
 QString answerSave(QPushButton* button, const QString& path) {
@@ -249,6 +268,11 @@ class TestPassengerComparison : public QObject {
 
 private slots:
 	void summaryShownOnlyWhenRunHasPassengers();
+	/// Rounds a time to seconds, or to minutes from one hour on, with the exact value in the tooltip, and never calls a part of
+	/// the journeys all or none of them.
+	void keyFiguresAreRoundedToReadAtAGlance();
+	/// Sets the key figures side by side in a wide dock, and in a narrow one below each other with nothing past its edge.
+	void keyFiguresAndButtonsWrapInANarrowDock();
 	/// Shows dwell totals only for the completed run that used control.
 	void dwellTotalsFollowCompletedRun();
 	/// Shows the connections held, and the transferring passengers who made them only in a run with passengers.
@@ -272,13 +296,14 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	fixture.dock.refresh();
 	fixture.dock.updateAvailability(true);
 	QApplication::processEvents();
-	QVERIFY(!fixture.dock.passengerSummaryLabel()->isVisible());
-	QVERIFY(fixture.dock.passengerSummaryLabel()->text().isEmpty());
+	QVERIFY(!fixture.dock.figures()->isVisible());
+	QVERIFY(figureTexts(fixture.dock).isEmpty());
 	QVERIFY(!fixture.dock.exportPassengerCsvButton()->isVisible());
 	QVERIFY(!fixture.dock.comparePassengersButton()->isVisible());
 	QVERIFY(!fixture.dock.comparePassengersButton()->isEnabled());
 
-	// Run with passengers: summary and passenger buttons appear.
+	// Run with passengers: summary and passenger buttons appear. Each count has a value of its own, so that a figure that shows
+	// another one fails.
 	PassengerRunSummary summary;
 	summary.journeys = 12;
 	summary.completedJourneys = 9;
@@ -288,8 +313,8 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	summary.totalDelaySeconds = 450.0;
 	summary.meanDelaySeconds = 50.0;
 	summary.passengerHoursLost = 0.25;
-	summary.missedConnectionJourneys = 2;
-	summary.replannedJourneys = 3;
+	summary.missedConnectionJourneys = 5;
+	summary.replannedJourneys = 7;
 	summary.leftBehindEvents = 4;
 	summary.refusedPassengers = 3;
 	MainWindowTestAccess::setCompletedRun(*fixture.controller,
@@ -297,17 +322,93 @@ void TestPassengerComparison::summaryShownOnlyWhenRunHasPassengers() {
 	fixture.dock.refresh();
 	fixture.dock.updateAvailability(true);
 	QApplication::processEvents();
-	QVERIFY(fixture.dock.passengerSummaryLabel()->isVisible());
-	const QString text = fixture.dock.passengerSummaryLabel()->text();
-	QVERIFY2(text.contains("12 journeys (9 completed, 3 not reached: 2 no route after waiting 900 s in all, 450 s on average, 1 in progress)"),
-		qPrintable(text));
-	QVERIFY2(text.contains("Delay of the completed journeys: total +450 s, mean +50 s, 0.25 passenger-hours lost"), qPrintable(text));
-	QVERIFY2(text.contains("2 journeys with a missed connection, 3 planned again, 4 left behind (3 passengers)"), qPrintable(text));
+	QVERIFY(fixture.dock.figures()->isVisible());
+	QCOMPARE(figureGroupTitles(fixture.dock),
+		QStringList({"12 passenger journeys", "Delay of the completed journeys", "Disruption"}));
+	QCOMPARE(figureTexts(fixture.dock),
+		QStringList({"9 Completed (75%)", "1 In progress (8%)", "2 No route (17%)", "7 min 30 s Mean wait before giving up", "+50 s Mean delay",
+			"0.25 h Passenger-hours lost", "7 Planned again", "3 Left behind (4 times)", "5 Missed a connection"}));
 	QVERIFY(fixture.dock.exportPassengerCsvButton()->isVisible());
 	QVERIFY(fixture.dock.exportPassengerCsvButton()->isEnabled());
 	QVERIFY(fixture.dock.comparePassengersButton()->isVisible());
 	QVERIFY(!fixture.dock.comparePassengersButton()->isEnabled());
 	QCOMPARE(fixture.dock.comparePassengersButton()->toolTip(), QStringLiteral("Set a baseline first"));
+}
+
+void TestPassengerComparison::keyFiguresAreRoundedToReadAtAGlance() {
+	DockFixture fixture;
+	const auto show = [&fixture](const PassengerRunSummary& summary) {
+		MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(makeRunData("baseline", true, summary)));
+		fixture.dock.refresh();
+		return figureTexts(fixture.dock);
+	};
+	PassengerRunSummary summary;
+	summary.journeys = 5050;
+	summary.completedJourneys = 5047;
+	summary.inProgressJourneys = 1;
+	summary.noRouteJourneys = 2;
+	summary.noRouteWaitSeconds = 7919;
+	summary.meanDelaySeconds = -3929.6;
+	summary.totalDelaySeconds = -19832691;
+	summary.passengerHoursLost = 1088.779;
+	QCOMPARE(show(summary).mid(0, 6),
+		QStringList({"5047 Completed (over 99%)", "1 In progress (under 1%)", "2 No route (under 1%)", "1 h 6 min Mean wait before giving up",
+			"-1 h 5 min Mean delay", "1088.8 h Passenger-hours lost"}));
+	// The tooltips have the exact values.
+	const std::vector<std::pair<const char*, QString>> exactValues{{"runResultsNoRouteWait", "3959.5 s on average, 7919 s in all"},
+		{"runResultsMeanDelay", "-3929.6 s on average, -19832691 s in all"}, {"runResultsHoursLost", "1088.779 h"}};
+	for (const auto& [name, values] : exactValues) {
+		const auto* figure = fixture.dock.figures()->findChild<ResultFigure*>(name);
+		QVERIFY2(figure, name);
+		QVERIFY2(figure->toolTip().contains(values), qPrintable(figure->toolTip()));
+	}
+
+	const std::vector<std::pair<double, QString>> delays{{7199, "+2 h 0 min"}, {3959, "+1 h 6 min"}, {1047.35, "+17 min 27 s"},
+		{0.4, "0 s"}, {-0.4, "0 s"}};
+	for (const auto& [seconds, text] : delays) {
+		summary.meanDelaySeconds = seconds;
+		QCOMPARE(show(summary).at(4), text + QStringLiteral(" Mean delay"));
+	}
+
+	// A run that ended before anyone arrived has no delay.
+	summary = PassengerRunSummary();
+	summary.journeys = summary.inProgressJourneys = 1;
+	QCOMPARE(show(summary).mid(0, 5),
+		QStringList({"0 Completed", "1 In progress (100%)", "0 No route", "- Mean delay", "0 h Passenger-hours lost"}));
+	QCOMPARE(figureGroupTitles(fixture.dock).first(), QStringLiteral("1 passenger journey"));
+}
+
+void TestPassengerComparison::keyFiguresAndButtonsWrapInANarrowDock() {
+	DockFixture fixture;
+	PassengerRunSummary summary;
+	summary.journeys = 5050;
+	summary.completedJourneys = 3735;
+	summary.inProgressJourneys = 1103;
+	summary.noRouteJourneys = 212;
+	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(makeRunData("baseline", true, summary)));
+	fixture.dock.refresh();
+	fixture.dock.updateAvailability(true);
+	// The number of rows that the groups take.
+	const auto rows = [&fixture] {
+		QSet<int> tops;
+		for (const QLabel* title : fixture.dock.figures()->findChildren<QLabel*>("runResultsFigureGroup"))
+			tops << title->mapTo(fixture.dock.figures(), QPoint(0, 0)).y();
+		return tops.size();
+	};
+	fixture.window.resize(2000, 900);
+	QTRY_COMPARE(rows(), 1);
+	fixture.window.resize(340, 900);
+	QTRY_COMPARE(rows(), 3);
+	QCOMPARE(fixture.dock.dock()->width(), 340);
+	for (const char* name : {"runResultsViewsButton", "resultView_ExportCSV", "resultView_ExportPNG", "exportPassengerCsvButton",
+			 "setDelayBaselineButton", "compareDelayButton", "comparePassengersButton", "runResultsCompleted", "runResultsInProgress",
+			 "runResultsNoRoute", "runResultsNoRouteWait", "runResultsMeanDelay", "runResultsHoursLost", "runResultsPlannedAgain",
+			 "runResultsLeftBehind", "runResultsMissedConnection"}) {
+		const auto* widget = fixture.dock.dock()->findChild<QWidget*>(name);
+		QVERIFY2(widget && widget->isVisible(), name);
+		const int right = widget->mapTo(fixture.dock.dock(), QPoint(widget->width(), 0)).x();
+		QVERIFY2(right <= fixture.dock.dock()->width() && widget->width() >= widget->sizeHint().width(), name);
+	}
 }
 
 void TestPassengerComparison::dwellTotalsFollowCompletedRun() {
@@ -316,11 +417,13 @@ void TestPassengerComparison::dwellTotalsFollowCompletedRun() {
 	run.settings.dwellControl = true;
 	run.results.trains[0].dwellWonSeconds = run.results.totalDwellWonSeconds = 15;
 	run.results.trains[0].dwellAddedSeconds = run.results.totalDwellAddedSeconds = 40;
-	run.results.totalDwellShortenedStops = run.results.totalDwellExtendedStops = 1;
+	run.results.totalDwellShortenedStops = 2;
+	run.results.totalDwellExtendedStops = 1;
 	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(run));
 	fixture.dock.refresh();
-	QVERIFY(fixture.dock.dwellControlSummaryLabel()->isVisible());
-	QCOMPARE(fixture.dock.dwellControlSummaryLabel()->text(), QStringLiteral("Dwell control: 15 s won (1 stop), 40 s added (1 stop)"));
+	QVERIFY(fixture.dock.figures()->isVisible());
+	QCOMPARE(figureGroupTitles(fixture.dock), QStringList({"Dwell control"}));
+	QCOMPARE(figureTexts(fixture.dock), QStringList({"15 s Won (2 stops)", "40 s Added (1 stop)"}));
 	for (int row : {0, 1}) {
 		QCOMPARE(cell(fixture.dock.table(), row, 13), QStringLiteral("15"));
 		QCOMPARE(cell(fixture.dock.table(), row, 14), QStringLiteral("40"));
@@ -328,7 +431,7 @@ void TestPassengerComparison::dwellTotalsFollowCompletedRun() {
 
 	MainWindowTestAccess::setCompletedRun(*fixture.controller, std::make_shared<const CompletedRunData>(makeRunData("baseline", false)));
 	fixture.dock.refresh();
-	QVERIFY(!fixture.dock.dwellControlSummaryLabel()->isVisible());
+	QVERIFY(!fixture.dock.figures()->isVisible());
 	QCOMPARE(fixture.dock.table()->columnCount(), 13);
 }
 

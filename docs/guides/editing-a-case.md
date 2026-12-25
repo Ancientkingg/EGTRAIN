@@ -304,8 +304,8 @@ case that limits dwell control in this way is saved as schema version 5, which
 releases up to 1.4.0 refuse to open.
 Passengers who cannot board in a shortened dwell are left behind and plan again.
 With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
-added (s)** and a line with the totals, and `StationStops.txt` has the columns
-`DwellWon` and `DwellAdded`. The rules are in the
+added (s)** and, below the table, the group **Dwell control** with the totals, and
+`StationStops.txt` has the columns `DwellWon` and `DwellAdded`. The rules are in the
 [scene schema](scene-schema.md#simulation-settings), and [the dwell
 model](dwell-model.md#dwell-control-and-the-platform-capacity-limit) says how
 dwell control works with the dwell of the passengers.

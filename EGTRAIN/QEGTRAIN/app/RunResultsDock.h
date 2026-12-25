@@ -75,10 +75,9 @@ public:
 	QLabel* summaryLabel() const { return m_summaryLabel; }
 	/// The warning note naming any train lock-ups detected during the run; hidden when there were none.
 	QLabel* lockupsLabel() const { return m_lockupsLabel; }
-	/// The lines that summarise the passengers of the run; hidden when the run had no passengers.
-	QLabel* passengerSummaryLabel() const { return m_passengerSummaryLabel; }
-	/// The totals of dwell time won and added by dwell control; hidden when dwell control was off.
-	QLabel* dwellControlSummaryLabel() const { return m_dwellControlSummaryLabel; }
+	/// The key figures below the table (ResultFigure), in titled groups: the journeys, the delay and the disruption of the
+	/// passengers of a run with passengers, and the dwell time that dwell control won and added. Hidden without either.
+	QWidget* figures() const { return m_figures; }
 	/// The text about the delay baseline (RunController::DelayBaselineState::feedback).
 	QLabel* delayFeedbackLabel() const { return m_delayFeedbackLabel; }
 	/// The button that exports the passenger summary as CSV; hidden when the run had no passengers.
@@ -114,6 +113,9 @@ signals:
 	void saveMeasuresRequested();
 
 private:
+	/// Removes the key figures of the run that the dock showed.
+	void clearFigures();
+
 	QMainWindow* const m_window;
 	RunController* const m_runController;
 	Host& m_host;
@@ -123,9 +125,7 @@ private:
 	QLabel* m_summaryLabel = nullptr;
 	/// The note above the table describing lock-ups of the completed run.
 	QLabel* m_lockupsLabel = nullptr;
-	QLabel* m_passengerSummaryLabel = nullptr;
-	/// Network dwell totals for a completed run with dwell control.
-	QLabel* m_dwellControlSummaryLabel = nullptr;
+	QWidget* m_figures = nullptr;
 	QLabel* m_delayFeedbackLabel = nullptr;
 	QPushButton* m_exportPassengerCsvButton = nullptr;
 	QPushButton* m_setDelayBaselineButton = nullptr;
