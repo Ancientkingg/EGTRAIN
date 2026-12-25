@@ -626,7 +626,7 @@ void TestSceneReferences::listsDeleteConsumers() {
 	SceneModel coupling = referenceScene();
 	coupling.settings.virtualCouplingServices = {"service-2"};
 	// A service is used by the list of the services that couple.
-	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
+	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Signalling"}));
 	SceneModel controlled = referenceScene();
 	controlled.settings.dwellControlServices = {"service-2"};
 	controlled.settings.dwellControlStations = {"station-2"};

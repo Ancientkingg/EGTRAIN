@@ -3199,7 +3199,7 @@ void TestSceneValidator::fixWithoutAreasGivesNetworkRange() {
 	SceneModel noAreas = completeScene();
 	noAreas.signallingAreas.clear();
 	const auto stretchNone = findAll(validateRunnableScene(noAreas), "scene.signalling.level.missing");
-	const std::string stretchNoneFix = "In Infrastructure > Signalling areas add a network-wide area covering "
+	const std::string stretchNoneFix = "In Signalling > Signalling System add a network-wide area covering "
 									   "0.000000 to 2.000000 km, or a track-scoped area for each track listed";
 	// Without areas the fix gives the range of the network and no list of stretches.
 	QCOMPARE(stretchNone.size(), std::size_t(1));
@@ -3413,7 +3413,7 @@ void TestSceneValidator::areaWithoutSystemHasOwnMessage() {
 	QCOMPARE(unchosenSystemErrors[0].itemId, "area");
 	QCOMPARE(unchosenSystemErrors[0].path, "signalling_areas[0].level");
 	QCOMPARE(unchosenSystemErrors[0].relatedId, "track-1");
-	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Infrastructure > Signalling areas");
+	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Signalling > Signalling System");
 }
 
 void TestSceneValidator::otherInvalidLevelKeepsLevelMessage() {
@@ -3629,7 +3629,7 @@ void TestSceneValidator::warnsAboutRestrictionWithoutLevel() {
 		"(track-1 1.000 to 2.000 km)) has no effect, because these sections have no signalling system: start block-1 "
 		"(track-1 0.000 to 1.000 km), end block-2"));
 	QVERIFY(contains(unsignalledWarning->message, ", protected end block-2 (track-1 1.000 to 2.000 km)"));
-	QCOMPARE(unsignalledWarning->suggestedFix, "In Infrastructure > Signalling areas give these sections a signalling system");
+	QCOMPARE(unsignalledWarning->suggestedFix, "In Signalling > Signalling System give these sections a signalling system");
 	QVERIFY(!hasErrors(unsignalledDiagnostics));
 	QVERIFY(!hasCode(validateScene(restricted), noEffect));
 	QVERIFY(hasCode(unsignalledDiagnostics, "scene.signalling.level.missing"));

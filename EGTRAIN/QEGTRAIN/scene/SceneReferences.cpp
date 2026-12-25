@@ -229,7 +229,7 @@ std::vector<std::string> sceneDirectDeleteConsumers(const SceneModel& model, con
 				add("transfer connection " + quoted(connection.id));
 		const std::vector<std::string>& coupling = model.settings.virtualCouplingServices;
 		if (std::find(coupling.begin(), coupling.end(), id) != coupling.end())
-			add("the services that couple in Case Settings");
+			add("the services that couple in Signalling");
 		const std::vector<std::string>& controlled = model.settings.dwellControlServices;
 		if (std::find(controlled.begin(), controlled.end(), id) != controlled.end())
 			add("the services of dwell time control in Traffic Management");

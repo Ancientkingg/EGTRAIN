@@ -300,7 +300,7 @@ void reportUncoveredRouteSections(const SceneModel& scene, const SceneSectionInv
 		+ namedItems(sectionIds);
 	if (!trackIds.empty())
 		message += (trackIds.size() == 1 ? " (track " : " (tracks ") + namedItems(trackIds) + ")";
-	std::string fix = "In Infrastructure > Signalling areas add a network-wide area covering "
+	std::string fix = "In Signalling > Signalling System add a network-wide area covering "
 		+ coordinateText(minimumStart) + " to " + coordinateText(maximumEnd)
 		+ " km, or a track-scoped area for each track listed";
 	// Without any area every stretch is uncovered and the range above says it all.
@@ -437,7 +437,7 @@ void reportInactiveSingleTrackRestrictions(const SceneModel& scene, const SceneS
 				+ ") has no effect, because these sections have no signalling system: " + reasons,
 			"signalling.json", "single_track_restriction", restriction.startBlock,
 			"single_track_restrictions[" + std::to_string(index) + "]", firstReason,
-			"In Infrastructure > Signalling areas give these sections a signalling system");
+			"In Signalling > Signalling System give these sections a signalling system");
 	}
 }
 
@@ -1969,7 +1969,7 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 			diagnostics.error("scene.signalling_area.level",
 				"Signalling area " + name + " has no signalling system",
 				"signalling.json", "signalling_area", area.id, path + ".level", area.trackId,
-				"Choose a signalling system (level 0 to 5) for the area in Infrastructure > Signalling areas");
+				"Choose a signalling system (level 0 to 5) for the area in Signalling > Signalling System");
 		else if (!isValidSignallingLevel(area.level))
 			diagnostics.error("scene.signalling_area.level",
 				"Signalling area " + name + " has level " + std::to_string(area.level)
