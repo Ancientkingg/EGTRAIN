@@ -432,7 +432,10 @@ void TestServicePanel::leavesOccurrencesOut() {
 
 	// The preview: leave an occurrence out.
 	events.log.clear();
+	panel.occurrenceTable()->setCurrentCell(2, 0);
 	panel.occurrenceTable()->item(2, 0)->setCheckState(Qt::Unchecked);
+	// The table is filled again, as at the end of a run, and its row stays selected.
+	QCOMPARE(panel.occurrenceTable()->currentRow(), 2);
 	// Leaving an occurrence out is kept in the run selection and does not change the scene.
 	QVERIFY(selection.isExcluded(SceneServiceOccurrence{"s2", 2}));
 	QCOMPARE(selection.excluded().size(), std::size_t(1));
