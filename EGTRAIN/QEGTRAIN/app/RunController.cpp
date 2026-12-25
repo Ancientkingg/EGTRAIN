@@ -74,9 +74,11 @@ void releaseTrainSamples(SimulationRun& run) {
 	}
 }
 
-// The folder that the next run writes to: the one that the user chose, or else the one of the case.
-QString nextOutputFolder() {
+// The folder that the next run writes to: the one that the user chose, or else the one of the case under its present name.
+QString nextOutputFolder(const SceneDocument& document) {
 	const std::string& chosen = simulation.nextRunOutputFolder();
+	if (chosen.empty() && document.isLoaded())
+		return sceneOutputDirectory(document.model().name);
 	return QString::fromStdString(chosen.empty() ? initial_variables.OutputMainFolder : chosen);
 }
 
@@ -843,7 +845,7 @@ void RunController::finishRun() {
 // The choice is stored in the controller and applied when the next run is prepared, so the
 // folder of a run that is already active never changes.
 void RunController::chooseOutputFolder() {
-	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder", nextOutputFolder());
+	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder", nextOutputFolder(*m_document));
 	if (dir.isEmpty())
 		return;
 	QDir().mkpath(dir);
@@ -852,7 +854,7 @@ void RunController::chooseOutputFolder() {
 }
 
 void RunController::openOutputFolder() {
-	const QString folder = nextOutputFolder();
+	const QString folder = nextOutputFolder(*m_document);
 	const QString title = QStringLiteral("Cannot Open Output Folder");
 	if (!QDir(folder).exists())
 		showError(title, path_message::outputFolderMissing(folder));

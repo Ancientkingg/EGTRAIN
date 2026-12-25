@@ -99,7 +99,7 @@ constexpr double kDiagramRunSeconds = 600.0;
 
 } // namespace
 
-// The folder that a run writes to follows the scene that the window holds, and Open Output Folder opens it. It creates a
+// The folder that a run writes to follows the scene that the window holds and its name, and Open Output Folder opens it. It creates a
 // new case and opens a second scene in the window, renames that scene in Case Settings and runs it, then picks a folder as
 // Choose Output Folder does and opens a third scene, which must leave that folder in force. Then a run that an exception ends
 // must fail and leave the third scene open and editable, and a run whose TrainServicePathDiagram.txt cannot be written
@@ -200,6 +200,9 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 		finish();
 		return;
 	}
+	// Open Output Folder follows the name before the run too.
+	if (const QString wrong = openOutputFolderFailure(w.findChild<QAction*>(QStringLiteral("actionOpenOutputFolder")), renamedFolder); !wrong.isEmpty())
+		fail(QStringLiteral("after the rename ") + wrong);
 	w.m_runController->runScene();
 	if (!w.m_runController->m_worker) {
 		fail(QStringLiteral("the run of the renamed scene did not start"));
