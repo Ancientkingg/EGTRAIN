@@ -873,7 +873,7 @@ private slots:
 	void stationCalloutOpensFromClicksAndCloses();
 	void stationCountAndBarOpenTheMenuOfTheirStation();
 	void stationCalloutClosesWithTheStationLayer();
-	void stationCalloutShortensSubtitleThatIsTooWide();
+	void stationCalloutHasATooltipForEachPart();
 	void stationCalloutPlacesBelowAtTopOfView();
 	void stationCalloutStaysInSceneIndex();
 	void passengerMarkRingsTheFigureOrItsPlatform();
@@ -1875,9 +1875,7 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	QCOMPARE(card->scene(), &f.scene);
 	const StationCalloutContent& content = card->content();
 	QCOMPARE(content.title, "B");
-	QCOMPARE(content.subtitle, QString("15 waiting · capacity 40 on platform P1"));
-	QVERIFY(!content.nobodyWaiting);
-	QVERIFY(content.destinationHeader);
+	QCOMPARE(content.waiting, "15 waiting");
 	// every destination is listed, largest first and ties by name
 	QCOMPARE(content.destinations.size(), qsizetype(6));
 	const QStringList names{"A", "B", "C", "D", "E", "F"};
@@ -1886,17 +1884,17 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 		QCOMPARE(content.destinations[i].name, names[i]);
 		QCOMPARE(content.destinations[i].count, counts[i]);
 	}
-	// only the latest three calls, newest first, with the time of the clock, and the left behind in red
+	// only the latest three calls, newest first, with the time of the clock, a note on passengers left behind and the whole
+	// call in the tooltip
 	QCOMPARE(content.calls.size(), qsizetype(3));
 	QCOMPARE(content.calls[0].train, "IC 3");
-	QCOMPARE(content.calls[0].time, "08:05:00");
+	QCOMPARE(content.calls[0].time, "08:05");
 	QCOMPARE(content.calls[0].boarded, "12");
 	QCOMPARE(content.calls[0].alighted, "7");
-	QCOMPARE(content.calls[0].leftBehind, "0");
-	QCOMPARE(content.calls[0].load, "90");
-	QVERIFY(!content.calls[0].anyLeft);
+	QCOMPARE(content.calls[0].leftBehind, "");
+	QCOMPARE(content.calls[0].toolTip, "IC 3 arrived at 08:05:00: 12 boarded, 7 alighted, 0 left behind, 90 on board");
 	QCOMPARE(content.calls[1].train, "IC 2");
-	QVERIFY(content.calls[1].anyLeft);
+	QCOMPARE(content.calls[1].leftBehind, "2 left behind");
 	QCOMPARE(content.calls[2].train, "IC 1");
 
 	// the next step updates the open card
@@ -1904,33 +1902,35 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.stationCalls = {callOf("IC 4", 400, 0, 0, 0, 10, false)};
 	snapshot.timestep = 101;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("2 waiting · capacity 40 on platform P1"));
+	QCOMPARE(card->content().waiting, "2 waiting");
 	QCOMPARE(card->content().destinations.size(), qsizetype(2));
 	QCOMPARE(card->content().calls.size(), qsizetype(1));
 	// a call that a replay shows while the train stands has no counts
 	QCOMPARE(card->content().calls[0].boarded, "-");
-	QVERIFY(!card->content().calls[0].anyLeft);
+	QCOMPARE(card->content().calls[0].leftBehind, "");
+	QCOMPARE(card->content().calls[0].toolTip, "IC 4 arrived at 08:06:40. Its counts show once it has left.");
 
 	// more wait than the platform lists: the card shows the counts of all of them, not of the listed
 	snapshot.platforms[0].passengerCount = 269;
 	snapshot.platforms[0].destinations = {{"A", 200}, {"B", 60}, {"C", 9}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
-	QVERIFY(card->content().waitingGroups.isEmpty());
-	QVERIFY(card->content().totals.isEmpty());
-	// Under the count, the waiting passengers by why they last planned, without the empty groups, and the totals of the
-	// station since the start; the card grows by their lines.
+	QCOMPARE(card->content().waiting, "269 waiting");
+	QCOMPARE(card->content().toolTip, "Platform P1: 269 waiting (capacity 40)");
+	// Beside the count, the passengers whose first plan failed, by why and without the empty groups. The tooltip has the rest:
+	// the first plans and the totals of the station since the start.
 	const qreal plainHeight = card->fullHeight();
 	snapshot.platforms[0].waitingGroups = {250, 4, 2, 0, 13};
 	snapshot.stationPlanTotals = {{"A", {7, 7, 7}}, {"B", {10, 1, 25}}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
-	QCOMPARE(card->content().waitingGroups, QStringList({"250 first plan", "4 left behind", "2 missed train", "13 no service"}));
-	QCOMPARE(card->content().totals, QStringList({"10 left behind", "1 connection missed", "25 planned again"}));
-	QCOMPARE_GE(card->fullHeight(), plainHeight + 2 * 16.0);
+	QCOMPARE(card->content().waiting, QString("269 waiting (4\u00a0left behind, 2\u00a0missed their train, 13\u00a0with no train)"));
+	QCOMPARE(card->content().toolTip,
+		"Platform P1: 269 waiting (capacity 40)\n250 waiting for the train of their first plan\n"
+		"Since the start of the run: 10 left behind, 1 connection missed, 25 planned again");
+	// the line is wider than the card, so it wraps and the card grows by a line
+	QCOMPARE_GT(card->fullHeight(), plainHeight + 10.0);
 	snapshot.stationPlanTotals[1].totals.missedConnections = 2;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().totals[1], QString("2 connections missed"));
+	QVERIFY(card->content().toolTip.endsWith("10 left behind, 2 connections missed, 25 planned again"));
 	snapshot.platforms[0].waitingGroups = {};
 	snapshot.stationPlanTotals.clear();
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
@@ -1940,13 +1940,12 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].passengerCount = 40;
 	snapshot.platforms[0].heldCount = 12;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("40 waiting \u00b7 capacity 40 on platform P1"));
+	QCOMPARE(card->content().waiting, "40 waiting");
 	QCOMPARE(card->content().held, QString("12 held at the entrance"));
 	snapshot.platforms[0].heldCount = 0;
 	snapshot.platforms[0].passengerCount = 269;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QVERIFY(card->content().held.isEmpty());
-	QVERIFY(card->content().destinationHeader);
 	QCOMPARE(card->content().destinations.size(), qsizetype(3));
 	QCOMPARE(card->content().destinations[0].count, 200);
 	QCOMPARE(card->content().destinations[1].count, 60);
@@ -1955,17 +1954,17 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].destinations.clear();
 	snapshot.platforms[0].passengers.clear();
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QVERIFY(!card->content().destinationHeader);
-	QVERIFY(!card->content().nobodyWaiting);
+	QVERIFY(card->content().destinations.isEmpty());
+	QCOMPARE(card->content().waiting, "269 waiting");
 
-	// several cards stand at once, and a station with nobody and no calls opens one with its empty sections
+	// several cards stand at once, and a station with nobody and no calls opens one that says only that
 	presenter.openStationCallout("A", &snapshot);
 	StationCalloutItem* const second = presenter.stationCallout("A");
 	QVERIFY(second && second != card);
 	QVERIFY(card->isVisible() && second->isVisible());
-	QVERIFY(second->content().nobodyWaiting);
-	QCOMPARE(second->content().subtitle, "0 waiting");
-	QVERIFY(second->content().calls.isEmpty());
+	QCOMPARE(second->content().waiting, "Nobody waiting");
+	QVERIFY(second->content().destinations.isEmpty() && second->content().calls.isEmpty());
+	QCOMPARE_LT(second->fullHeight(), 60.0);
 
 	// the close control closes one card, the passenger layer all of them
 	card->onClose();
@@ -2102,25 +2101,55 @@ void TestRuntimeCanvas::stationCalloutClosesWithTheStationLayer() {
 	QVERIFY(!presenter.stationCallout("B"));
 }
 
-// The subtitle lists one capacity for each platform. One that is wider than the card ends in an ellipsis inside the card,
-// and one that fits is drawn whole.
-void TestRuntimeCanvas::stationCalloutShortensSubtitleThatIsTooWide() {
-	StationCalloutItem card;
+// Each part of the card has the tooltip with its numbers: the lines at the top that of the station, and a call its own, over its
+// row and the note on the passengers left behind. The pointer over the card brings the tooltip, and a hand over what a click works on.
+void TestRuntimeCanvas::stationCalloutHasATooltipForEachPart() {
+	RunFixture f;
+	auto* card = new StationCalloutItem;
+	f.scene.addItem(card);
+	card->onListPassengers = [] {};
 	StationCalloutContent content;
 	content.title = "B";
-	content.subtitle = QString("15 waiting · capacity 40 on platform P1");
-	card.setContent(content);
-	QCOMPARE(card.shownSubtitle(), content.subtitle);
+	content.waiting = "3 waiting";
+	content.toolTip = "station";
+	content.destinations = {{"A", 2}, {"C", 1}};
+	content.calls = {{"08:05", "IC 2", "5", "4", "2 left behind", "second"}, {"08:00", "IC 1", "1", "1", "", "first"}};
+	card->setContent(content);
+	card->setVisible(true);
+	const QRectF area = card->cardRect();
+	const auto tipAt = [&](qreal fromBottom) { return card->toolTipAt(QPointF(area.center().x(), area.bottom() - fromBottom)); };
+	QCOMPARE(card->toolTipAt(area.topLeft() + QPointF(20.0, 15.0)), "station");
+	QCOMPARE(card->toolTipAt(card->destinationsRect().center()), "");
+	QCOMPARE(card->toolTipAt(card->closeRect().center()), "");
+	// up from the bottom: 10 px of padding, the last call of 17 px and the call before it with its note, 32 px
+	QCOMPARE(tipAt(5.0), "");
+	QCOMPARE(tipAt(12.0), "first");
+	QCOMPARE(tipAt(30.0), "second");
+	QCOMPARE(tipAt(55.0), "second");
+	QCOMPARE(tipAt(65.0), "");
 
-	content.subtitle = QString("1500 waiting · capacity 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200");
-	card.setContent(content);
-	const QString shown = card.shownSubtitle();
-	QVERIFY2(shown != content.subtitle && shown.endsWith(QChar(0x2026)), qPrintable(shown));
-	QVERIFY(shown.startsWith("1500 waiting"));
-	QFont font;
-	font.setPixelSize(11);
-	// the card less its padding of 12 px on each side
-	QVERIFY2(QFontMetricsF(font).horizontalAdvance(shown) <= StationCalloutItem::CardWidth - 24.0, qPrintable(shown));
+	f.view.setScene(&f.scene);
+	f.view.resize(500, 400);
+	f.view.show();
+	f.view.centerOn(area.center());
+	const auto point = [&](const QPointF& pos) {
+		const QPoint at = f.view.mapFromScene(card->mapToScene(pos));
+		QMouseEvent move(QEvent::MouseMove, QPointF(at), QPointF(f.view.viewport()->mapToGlobal(at)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(f.view.viewport(), &move);
+	};
+	card->setPixelScale(std::abs(f.view.transform().m11()));
+	point(area.topLeft() + QPointF(20.0, 15.0));
+	QCOMPARE(card->toolTip(), "station");
+	QCOMPARE(card->cursor().shape(), Qt::ArrowCursor);
+	// the tooltip keeps up with the content under a pointer that rests
+	content.toolTip = "station, a step later";
+	card->setContent(content);
+	QCOMPARE(card->toolTip(), "station, a step later");
+	point(card->listRect().center());
+	QCOMPARE(card->toolTip(), "");
+	QCOMPARE(card->cursor().shape(), Qt::PointingHandCursor);
+	point(card->closeRect().center());
+	QCOMPARE(card->cursor().shape(), Qt::PointingHandCursor);
 }
 
 // The card stands above the mark, and below it where it would leave the top of the view.
@@ -2367,6 +2396,8 @@ void TestRuntimeCanvas::stationCalloutListsTwentyDestinationsAndScrolls() {
 	QVERIFY(card->canScroll());
 	QCOMPARE(card->scrollOffset(), 0.0);
 	QCOMPARE_GT(card->maxScrollOffset(), 0.0);
+	// the shortened list shows whole rows of 17 px
+	QCOMPARE(std::fmod(card->destinationsRect().height(), 17.0), 0.0);
 	QVERIFY(!card->scrollBarRect().isEmpty());
 	QVERIFY(!card->scrollThumbRect().isEmpty());
 

@@ -2107,8 +2107,9 @@ void TestPassengerJourneys::stationCardCountsMissesAndRefusals() {
 		platform.StationID = "B";
 		platform.ID = "B.platform.2";
 		StationCalloutContent card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, MissedChangeRun::kStep));
-		QCOMPARE(card.waitingGroups, QStringList({"2 missed train"}));
-		QCOMPARE(card.totals, QStringList({"0 left behind", "1 connection missed", "2 planned again"}));
+		const auto totals = [&card] { return card.toolTip.section(QLatin1Char('\n'), -1); };
+		QCOMPARE(card.waiting, QStringLiteral("2 waiting (2\u00a0missed their train)"));
+		QCOMPARE(totals(), QStringLiteral("Since the start of the run: 0 left behind, 1 connection missed, 2 planned again"));
 
 		Train& full = run.trains[2];
 		standAt(full, 0, 540);
@@ -2118,8 +2119,8 @@ void TestPassengerJourneys::stationCardCountsMissesAndRefusals() {
 		simulateTrainPassengerInteractions(run, 540);
 		QCOMPARE(run.passengerHistory.enabled(), history);
 		card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, 540));
-		QCOMPARE(card.waitingGroups, QStringList({"1 left behind", "1 missed train"}));
-		QCOMPARE(card.totals, QStringList({"1 left behind", "1 connection missed", "3 planned again"}));
+		QCOMPARE(card.waiting, QStringLiteral("2 waiting (1\u00a0left behind, 1\u00a0missed their train)"));
+		QCOMPARE(totals(), QStringLiteral("Since the start of the run: 1 left behind, 1 connection missed, 3 planned again"));
 		if (!history)
 			continue;
 		int refused = 0;

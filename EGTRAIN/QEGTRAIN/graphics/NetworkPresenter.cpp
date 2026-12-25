@@ -168,6 +168,20 @@ std::string platformWords(const std::string& platformId) {
 	return (parts.station.empty() ? std::string() : parts.station + ", ") + "platform " + parts.platform;
 }
 
+// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
+// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
+// when some of those on the platform have no train to their destination.
+QString platformCounterText(int waiting, int capacity, int held, int noService) {
+	QString text = QStringLiteral("%1 waiting").arg(waiting);
+	if (held > 0)
+		text += QStringLiteral(", %1 held at the entrance").arg(held);
+	if (capacity > 0)
+		text += QStringLiteral(" (capacity %1)").arg(capacity);
+	if (noService > 0)
+		text += QStringLiteral(", %1 with no service").arg(noService);
+	return text;
+}
+
 } // namespace
 
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot) {
@@ -176,8 +190,7 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 	int waiting = 0;
 	int held = 0;
 	PassengerWait::Counts groups{};
-	QStringList capacities;
-	QStringList platformNames;
+	QStringList numbers;
 	std::map<std::string, int> byDestination;
 	// A platform bound to several stop nodes has a state for each with the same passengers; the first stands for the platform.
 	std::set<std::string> counted;
@@ -188,57 +201,57 @@ StationCalloutContent stationCalloutContent(const std::string& station, const Gu
 		held += platform.heldCount;
 		for (std::size_t i = 0; i < groups.size(); ++i)
 			groups[i] += platform.waitingGroups[i];
-		if (platform.maxVolume > 0) {
-			capacities << QString::number(platform.maxVolume);
-			platformNames << platformShortName(platform.platformId);
-		}
+		numbers << QStringLiteral("Platform %1: %2").arg(platformShortName(platform.platformId), platformCounterText(platform.passengerCount, platform.maxVolume, platform.heldCount, 0));
 		for (const GuiDestinationCount& destination : platform.destinations)
 			byDestination[destination.destination] += destination.count;
 	}
-	QString subtitle = QStringLiteral("%1 waiting").arg(waiting);
-	if (capacities.size() == 1)
-		subtitle += QStringLiteral(" · capacity %1 on platform %2").arg(capacities.front(), platformNames.front());
-	else if (capacities.size() > 1)
-		subtitle += QStringLiteral(" · capacity ") + capacities.join(QStringLiteral(" · "));
-	content.subtitle = subtitle;
+	content.waiting = waiting > 0 || held > 0 ? QStringLiteral("%1 waiting").arg(waiting) : QStringLiteral("Nobody waiting");
 	if (held > 0)
 		content.held = QStringLiteral("%1 held at the entrance").arg(held);
-	// in the order of PassengerWait::Group
-	const char* const groupNames[] = {"first plan", "left behind", "missed train", "new route", "no service"};
-	for (std::size_t i = 0; i < groups.size(); ++i)
-		if (groups[i] > 0)
-			content.waitingGroups << QStringLiteral("%1 %2").arg(groups[i]).arg(QLatin1String(groupNames[i]));
+	// The card names the groups whose first plan failed. A line does not break between a count and its reason.
+	QStringList failed;
+	for (const auto& [group, reason] : {std::make_pair(PassengerWait::LeftBehind, "left behind"), std::make_pair(PassengerWait::MissedTrain, "missed their train"),
+			 std::make_pair(PassengerWait::NewRoute, "changed route"), std::make_pair(PassengerWait::NoService, "with no train")})
+		if (groups[group] > 0)
+			failed << QStringLiteral("%1\u00a0%2").arg(groups[group]).arg(QLatin1String(reason));
+	if (!failed.isEmpty())
+		content.waiting += QStringLiteral(" (%1)").arg(failed.join(QStringLiteral(", ")));
+
+	if (groups[PassengerWait::FirstPlan] > 0)
+		numbers << QStringLiteral("%1 waiting for the train of their first plan").arg(groups[PassengerWait::FirstPlan]);
 	const auto found = std::find_if(snapshot.stationPlanTotals.begin(), snapshot.stationPlanTotals.end(),
 		[&station](const GuiStationPlanTotals& value) { return value.station == station; });
 	if (found != snapshot.stationPlanTotals.end()) {
 		const StationPlanTotals& totals = found->totals;
-		content.totals = {QStringLiteral("%1 left behind").arg(totals.leftBehind),
-			(totals.missedConnections == 1 ? QStringLiteral("%1 connection missed") : QStringLiteral("%1 connections missed")).arg(totals.missedConnections),
-			QStringLiteral("%1 planned again").arg(totals.replanned)};
+		numbers << (totals.missedConnections == 1 ? QStringLiteral("Since the start of the run: %1 left behind, %2 connection missed, %3 planned again")
+												  : QStringLiteral("Since the start of the run: %1 left behind, %2 connections missed, %3 planned again"))
+					   .arg(totals.leftBehind)
+					   .arg(totals.missedConnections)
+					   .arg(totals.replanned);
 	}
+	content.toolTip = numbers.join(QLatin1Char('\n'));
 
-	content.nobodyWaiting = waiting <= 0 && held <= 0;
-	if (!content.nobodyWaiting && !byDestination.empty()) {
-		content.destinationHeader = true;
-		std::vector<std::pair<std::string, int>> ranked(byDestination.begin(), byDestination.end());
-		// the map is in the order of the names, which the stable sort keeps among equal counts
-		std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
-		for (const auto& entry : ranked)
-			content.destinations.push_back({StationOverlayItem::displayName(entry.first), entry.second});
-	}
+	std::vector<std::pair<std::string, int>> ranked(byDestination.begin(), byDestination.end());
+	// the map is in the order of the names, which the stable sort keeps among equal counts
+	std::stable_sort(ranked.begin(), ranked.end(), [](const auto& a, const auto& b) { return a.second > b.second; });
+	for (const auto& entry : ranked)
+		content.destinations.push_back({StationOverlayItem::displayName(entry.first), entry.second});
 
 	const auto cell = [](const GuiStationCall& call, int value) { return call.counted ? QString::number(value) : QStringLiteral("-"); };
 	for (const GuiStationCall& call : snapshot.stationCalls) {
 		if (call.station != station || content.calls.size() >= kGuiStationCallsListed)
 			continue;
+		const QString arrival = QString::fromStdString(formatClockSeconds(call.clock));
 		StationCalloutContent::Call row;
-		row.time = QString::fromStdString(formatClockSeconds(call.clock));
+		row.time = arrival.section(QLatin1Char(':'), 0, 1);
 		row.train = QString::fromStdString(call.train);
 		row.boarded = cell(call, call.boarded);
 		row.alighted = cell(call, call.alighted);
-		row.leftBehind = cell(call, call.leftBehind);
-		row.load = cell(call, call.load);
-		row.anyLeft = call.counted && call.leftBehind > 0;
+		if (call.counted && call.leftBehind > 0)
+			row.leftBehind = QStringLiteral("%1 left behind").arg(call.leftBehind);
+		row.toolTip = row.train
+			+ (call.counted ? QStringLiteral(" arrived at %1: %2 boarded, %3 alighted, %4 left behind, %5 on board").arg(arrival).arg(call.boarded).arg(call.alighted).arg(call.leftBehind).arg(call.load)
+							: QStringLiteral(" arrived at %1. Its counts show once it has left.").arg(arrival));
 		content.calls.push_back(row);
 	}
 	return content;
@@ -324,15 +337,6 @@ bool hasPlatformId(const std::string& platformId) {
 // as for the station overlays.
 bool hasPlatformBar(const std::string& stationName, const std::string& platformId) {
 	return hasPlatformId(platformId) && stationName.find("virtual") == std::string::npos;
-}
-
-// The counter of a platform: how many passengers wait on it and how many it holds, such as "3 waiting (capacity 99)",
-// "99 waiting, 12 held at the entrance (capacity 99)" when passengers wait at the entrance, and ", 4 with no service" after it
-// when some of those on the platform have no train to their destination.
-QString platformCounterText(int waiting, int capacity, int held, int noService) {
-	const QString text = held > 0 ? QStringLiteral("%1 waiting, %2 held at the entrance (capacity %3)").arg(waiting).arg(held).arg(capacity)
-								  : QStringLiteral("%1 waiting (capacity %2)").arg(waiting).arg(capacity);
-	return noService > 0 ? text + QStringLiteral(", %1 with no service").arg(noService) : text;
 }
 
 // The compact count shown above a platform gauge bar: waiting count, plus "+N" when N passengers are held at the entrance.

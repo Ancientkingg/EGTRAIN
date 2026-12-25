@@ -1,27 +1,29 @@
 #include "graphics/items/StationCalloutItem.h"
 
 #include "graphics/items/PassengerItem.h"
+#include <QCursor>
 #include <QFont>
 #include <QFontMetricsF>
+#include <QGraphicsSceneHoverEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsSceneWheelEvent>
 #include <QPainter>
 #include <QPainterPath>
 #include <algorithm>
+#include <cmath>
 
 namespace {
+constexpr qreal kCornerRadius = 5.0;
 constexpr qreal kPadding = 12.0;
 constexpr qreal kTopPadding = 10.0;
 constexpr qreal kBottomPadding = 10.0;
 constexpr qreal kTitleHeight = 18.0;
-constexpr qreal kSubtitleHeight = 16.0;
-constexpr qreal kHeaderGap = 6.0;
-constexpr qreal kSectionHeadingHeight = 18.0;
 constexpr qreal kSectionGap = 8.0;
 constexpr qreal kRowHeight = 17.0;
+constexpr qreal kNoteHeight = 15.0;
 constexpr qreal kBarHeight = 7.0;
-constexpr qreal kNameWidth = 108.0;
-constexpr qreal kBarWidth = 150.0;
+constexpr qreal kNameWidth = 132.0;
+constexpr qreal kBarWidth = 140.0;
 constexpr qreal kScrollBarWidth = 4.0;
 constexpr qreal kScrollBarInset = 4.0;
 constexpr qreal kMinThumbHeight = 16.0;
@@ -30,6 +32,10 @@ constexpr qreal kWheelRowsPerNotch = 3.0;
 const QColor kText(0xd7, 0xdd, 0xe4);
 const QColor kMuted(0x8b, 0x96, 0xa3);
 const QColor kLink(0x8f, 0xbc, 0xd4);
+// Passengers left behind or held at the entrance: the red of a full platform, lighter so that small text stands out from the card.
+const QColor kAlert(0xec, 0x72, 0x6b);
+// The bars are none of the colours that tell how crowded a platform is.
+const QColor kBar(0x5b, 0x71, 0x85);
 const QString kListText = QStringLiteral("List passengers");
 
 QFont pixelFont(int pixels, bool bold = false) {
@@ -39,36 +45,22 @@ QFont pixelFont(int pixels, bool bold = false) {
 	return font;
 }
 
-QFont sectionFont() {
-	QFont font = pixelFont(10);
-	font.setLetterSpacing(QFont::PercentageSpacing, 106.0);
-	return font;
+// The height of the line of the waiting passengers, which wraps at the width of the card.
+qreal waitingHeight(const QString& waiting) {
+	const QRectF room(0.0, 0.0, StationCalloutItem::CardWidth - 2.0 * kPadding, 1000.0);
+	return 2.0 + std::ceil(QFontMetricsF(pixelFont(12)).boundingRect(room, Qt::TextWordWrap, waiting).height());
 }
 
-// The items joined by " · " into lines no wider than the card, the first line led by `lead`.
-QStringList wrapped(const QStringList& items, const QString& lead) {
-	const QFontMetricsF metrics(pixelFont(11));
-	const qreal width = StationCalloutItem::CardWidth - 2.0 * kPadding;
-	QStringList lines;
-	QString line;
-	for (const QString& item : items) {
-		const QString longer = line.isEmpty() ? lead + item : line + QStringLiteral(" · ") + item;
-		if (!line.isEmpty() && metrics.horizontalAdvance(longer) > width) {
-			lines << line;
-			line = item;
-		} else {
-			line = longer;
-		}
-	}
-	if (!line.isEmpty())
-		lines << line;
-	return lines;
+// The height of a call: its row, and the note on the passengers left behind under it.
+qreal callHeight(const StationCalloutContent::Call& call) {
+	return kRowHeight + (call.leftBehind.isEmpty() ? 0.0 : kNoteHeight);
 }
 } // namespace
 
 StationCalloutItem::StationCalloutItem(QGraphicsItem* parent)
 	: QGraphicsItem(parent) {
 	setAcceptedMouseButtons(Qt::LeftButton);
+	setAcceptHoverEvents(true);
 	setZValue(CardZValue);
 	setVisible(false);
 	layout();
@@ -80,11 +72,10 @@ void StationCalloutItem::setContent(const StationCalloutContent& content) {
 	prepareGeometryChange();
 	const bool sameStation = content.title == m_content.title;
 	m_content = content;
-	m_groupLines = wrapped(content.waitingGroups, QString());
-	m_totalLines = wrapped(content.totals, QStringLiteral("Since start: "));
 	if (!sameStation)
 		m_scrollOffset = 0.0;
 	layout();
+	setToolTip(toolTipAt(m_pointer));
 	update();
 }
 
@@ -144,27 +135,24 @@ void StationCalloutItem::setScrollOffset(qreal offset) {
 	update();
 }
 
-// The title, the subtitle, the held line and the lines of the waiting groups and the totals, with the paddings around them.
+// The title, the waiting passengers and those held at the entrance, with the padding above them.
 qreal StationCalloutItem::headerHeight() const {
-	const qreal lines = 1.0 + (m_content.held.isEmpty() ? 0.0 : 1.0) + static_cast<qreal>(m_groupLines.size() + m_totalLines.size());
-	return kTopPadding + kTitleHeight + kSubtitleHeight * lines + kHeaderGap;
+	return kTopPadding + kTitleHeight + waitingHeight(m_content.waiting) + (m_content.held.isEmpty() ? 0.0 : kRowHeight);
 }
 
+// The height of the card without the rows of the destinations. A section without rows has no heading either.
 qreal StationCalloutItem::fixedHeight() const {
-	qreal height = headerHeight();
-	if (m_content.nobodyWaiting || m_content.destinationHeader) {
-		height += kSectionHeadingHeight;
-		if (m_content.nobodyWaiting)
-			height += kRowHeight;
-	}
-	height += kSectionGap + kSectionHeadingHeight;
-	height += m_content.calls.isEmpty() ? kRowHeight : kRowHeight * (1 + static_cast<qreal>(m_content.calls.size()));
-	return height + kBottomPadding;
+	qreal height = headerHeight() + kBottomPadding;
+	if (!m_content.destinations.isEmpty())
+		height += kSectionGap + kRowHeight;
+	if (!m_content.calls.isEmpty())
+		height += kSectionGap + kRowHeight;
+	for (const auto& call : m_content.calls)
+		height += callHeight(call);
+	return height;
 }
 
 qreal StationCalloutItem::fullDestinationsHeight() const {
-	if (m_content.nobodyWaiting || !m_content.destinationHeader)
-		return 0.0;
 	return kRowHeight * static_cast<qreal>(m_content.destinations.size());
 }
 
@@ -173,12 +161,12 @@ qreal StationCalloutItem::layoutDestinationsHeight() const {
 	if (fullDest <= 0.0)
 		return 0.0;
 	const qreal fixed = fixedHeight();
+	// whole rows, and at least one
 	if (m_maxHeight > 0.0 && fixed + fullDest > m_maxHeight)
-		return std::min(fullDest, std::max(kRowHeight, m_maxHeight - fixed));
+		return kRowHeight * std::max(1.0, std::floor((m_maxHeight - fixed) / kRowHeight));
 	return fullDest;
 }
 
-// The height of the card: the title and the subtitle, the waiting section and the calls section.
 void StationCalloutItem::layout() {
 	const qreal fixed = fixedHeight();
 	const qreal fullDest = fullDestinationsHeight();
@@ -198,7 +186,7 @@ QRectF StationCalloutItem::destinationsRect() const {
 	if (m_destinationsHeight <= 0.0)
 		return {};
 	const QRectF card = cardRect();
-	const qreal top = card.top() + headerHeight() + kSectionHeadingHeight;
+	const qreal top = card.top() + headerHeight() + kSectionGap + kRowHeight;
 	return QRectF(card.left(), top, CardWidth, m_destinationsHeight);
 }
 
@@ -238,22 +226,33 @@ void StationCalloutItem::scrollToThumbTop(qreal thumbTop) {
 	setScrollOffset(clamped / travel * m_maxScrollOffset);
 }
 
-QString StationCalloutItem::shownSubtitle() const {
-	return QFontMetricsF(pixelFont(11)).elidedText(m_content.subtitle, Qt::ElideRight, CardWidth - 2.0 * kPadding);
-}
-
 QRectF StationCalloutItem::closeRect() const {
 	const QRectF card = cardRect();
 	return QRectF(card.right() - 28.0, card.top() + 4.0, 24.0, 24.0);
 }
 
 QRectF StationCalloutItem::listRect() const {
-	if (!onListPassengers || m_content.nobodyWaiting || !m_content.destinationHeader)
+	if (!onListPassengers || m_content.destinations.isEmpty())
 		return {};
 	const QRectF card = cardRect();
-	const qreal top = card.top() + headerHeight();
-	const qreal width = QFontMetricsF(pixelFont(11)).horizontalAdvance(kListText) + 4.0;
-	return QRectF(card.right() - kPadding - width, top, width, kSectionHeadingHeight);
+	const qreal width = QFontMetricsF(pixelFont(12)).horizontalAdvance(kListText) + 4.0;
+	return QRectF(card.right() - kPadding - width, card.top() + headerHeight() + kSectionGap, width, kRowHeight);
+}
+
+QString StationCalloutItem::toolTipAt(const QPointF& pos) const {
+	const QRectF card = cardRect();
+	if (!card.contains(pos) || closeRect().contains(pos))
+		return {};
+	if (pos.y() < card.top() + headerHeight())
+		return m_content.toolTip;
+	// the calls end at the bottom of the card
+	qreal y = card.bottom() - kBottomPadding;
+	for (auto call = m_content.calls.crbegin(); call != m_content.calls.crend() && pos.y() < y; ++call) {
+		y -= callHeight(*call);
+		if (pos.y() >= y)
+			return call->toolTip;
+	}
+	return {};
 }
 
 QRectF StationCalloutItem::boundingRect() const {
@@ -262,7 +261,7 @@ QRectF StationCalloutItem::boundingRect() const {
 
 QPainterPath StationCalloutItem::shape() const {
 	QPainterPath path;
-	path.addRoundedRect(cardRect(), 8.0, 8.0);
+	path.addRoundedRect(cardRect(), kCornerRadius, kCornerRadius);
 	return path;
 }
 
@@ -280,83 +279,56 @@ void StationCalloutItem::paint(QPainter* painter, const QStyleOptionGraphicsItem
 	painter->setPen(QPen(edgeColour(), 1.0));
 	painter->setBrush(cardColour());
 	painter->drawPath(pointer);
-	painter->drawRoundedRect(card, 8.0, 8.0);
+	painter->drawRoundedRect(card, kCornerRadius, kCornerRadius);
 	// hide the line of the card where the pointer joins it
 	painter->setPen(Qt::NoPen);
 	painter->drawRect(QRectF(-5.0, edge + (m_below ? -0.5 : -1.0), 10.0, 1.5));
 
+	const QPointF cross = closeRect().center();
+	painter->setPen(QPen(kMuted, 1.5, Qt::SolidLine, Qt::RoundCap));
+	painter->drawLine(cross + QPointF(-3.5, -3.5), cross + QPointF(3.5, 3.5));
+	painter->drawLine(cross + QPointF(-3.5, 3.5), cross + QPointF(3.5, -3.5));
+
 	const qreal left = card.left() + kPadding;
 	const qreal right = card.right() - kPadding;
+	// one line of text, at the left or the right of the space between two places
+	const auto drawLine = [painter](qreal from, qreal to, qreal top, const QString& text, const QColor& colour, Qt::Alignment side = Qt::AlignLeft) {
+		painter->setPen(colour);
+		painter->drawText(QRectF(from, top, to - from, kRowHeight), Qt::AlignVCenter | side, text);
+	};
+
 	qreal y = card.top() + kTopPadding;
-
 	painter->setFont(pixelFont(13, true));
-	painter->setPen(Qt::white);
-	const QFontMetricsF titleMetrics(painter->font());
-	painter->drawText(QRectF(left, y, right - left - 22.0, kTitleHeight), Qt::AlignVCenter | Qt::AlignLeft,
-		titleMetrics.elidedText(m_content.title, Qt::ElideRight, right - left - 22.0));
-	painter->setFont(pixelFont(15));
-	painter->setPen(kMuted);
-	painter->drawText(closeRect(), Qt::AlignCenter, QString(QChar(0x00d7)));
+	const qreal titleRight = right - 22.0;
+	drawLine(left, titleRight, y, QFontMetricsF(painter->font()).elidedText(m_content.title, Qt::ElideRight, titleRight - left), Qt::white);
 	y += kTitleHeight;
-	painter->setFont(pixelFont(11));
-	painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, shownSubtitle());
-	y += kSubtitleHeight;
-	if (!m_content.held.isEmpty()) {
-		painter->setFont(pixelFont(11, true));
-		painter->setPen(PassengerItem::crowdingColour(PlatformCrowding::Over));
-		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, m_content.held);
-		y += kSubtitleHeight;
-	}
-	painter->setFont(pixelFont(11));
-	painter->setPen(kText);
-	for (const QString& line : std::as_const(m_groupLines)) {
-		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, line);
-		y += kSubtitleHeight;
-	}
-	painter->setPen(kMuted);
-	for (const QString& line : std::as_const(m_totalLines)) {
-		painter->drawText(QRectF(left, y, right - left, kSubtitleHeight), Qt::AlignVCenter | Qt::AlignLeft, line);
-		y += kSubtitleHeight;
-	}
-	y += kHeaderGap;
-
-	painter->setFont(sectionFont());
-	painter->setPen(kMuted);
-	if (m_content.nobodyWaiting || m_content.destinationHeader) {
-		painter->drawText(QRectF(left, y, right - left, kSectionHeadingHeight), Qt::AlignVCenter | Qt::AlignLeft,
-			QStringLiteral("Waiting, by destination").toUpper());
-		if (const QRectF link = listRect(); !link.isEmpty()) {
-			painter->setFont(pixelFont(11));
-			painter->setPen(kLink);
-			painter->drawText(link, Qt::AlignVCenter | Qt::AlignRight, kListText);
-		}
-		y += kSectionHeadingHeight;
-	}
 	painter->setFont(pixelFont(12));
-	if (m_content.nobodyWaiting) {
-		painter->setPen(kMuted);
-		painter->drawText(QRectF(left, y, right - left, kRowHeight), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("Nobody waiting"));
-		y += kRowHeight;
-	} else if (m_content.destinationHeader) {
-		int largest = 1;
-		for (const auto& destination : m_content.destinations)
-			largest = std::max(largest, destination.count);
-		const QFontMetricsF metrics(painter->font());
+	const QFontMetricsF metrics(painter->font());
+	painter->setPen(kText);
+	painter->drawText(QRectF(left, y + 1.0, right - left, waitingHeight(m_content.waiting)), Qt::TextWordWrap, m_content.waiting);
+	y += waitingHeight(m_content.waiting);
+	if (!m_content.held.isEmpty())
+		drawLine(left, right, y, m_content.held, kAlert);
+	y = card.top() + headerHeight();
+
+	if (!m_content.destinations.isEmpty()) {
+		y += kSectionGap;
+		drawLine(left, right, y, QStringLiteral("Destination"), kMuted);
+		if (const QRectF link = listRect(); !link.isEmpty())
+			drawLine(link.left(), link.right(), y, kListText, kLink, Qt::AlignRight);
 		const QRectF area = destinationsRect();
+		// the first destination is the largest
+		const int largest = std::max(1, m_content.destinations.first().count);
 		painter->save();
 		painter->setClipRect(area);
 		qreal rowY = area.top() - m_scrollOffset;
 		for (const auto& destination : m_content.destinations) {
-			if (rowY + kRowHeight >= area.top() && rowY <= area.bottom()) {
-				painter->setPen(kText);
-				painter->drawText(QRectF(left, rowY, kNameWidth, kRowHeight), Qt::AlignVCenter | Qt::AlignLeft,
-					metrics.elidedText(destination.name, Qt::ElideRight, kNameWidth - 4.0));
-				const qreal width = std::max(3.0, kBarWidth * destination.count / largest);
-				painter->setPen(Qt::NoPen);
-				painter->setBrush(PassengerItem::crowdingColour(PlatformCrowding::Normal));
-				painter->drawRoundedRect(QRectF(left + kNameWidth, rowY + (kRowHeight - kBarHeight) / 2.0, width, kBarHeight), 3.5, 3.5);
-				painter->setPen(kText);
-				painter->drawText(QRectF(left, rowY, right - left, kRowHeight), Qt::AlignVCenter | Qt::AlignRight, QString::number(destination.count));
+			if (rowY + kRowHeight > area.top() && rowY < area.bottom()) {
+				drawLine(left, left + kNameWidth, rowY, metrics.elidedText(destination.name, Qt::ElideRight, kNameWidth - 6.0), kText);
+				painter->fillRect(QRectF(left + kNameWidth, rowY + (kRowHeight - kBarHeight) / 2.0,
+									  std::max(1.0, kBarWidth * destination.count / largest), kBarHeight),
+					kBar);
+				drawLine(left, right, rowY, QString::number(destination.count), kText, Qt::AlignRight);
 			}
 			rowY += kRowHeight;
 		}
@@ -369,51 +341,34 @@ void StationCalloutItem::paint(QPainter* painter, const QStyleOptionGraphicsItem
 			painter->setBrush(m_draggingScrollBar ? kText : kMuted);
 			painter->drawRoundedRect(scrollThumbRect(), radius, radius);
 		}
-		y += m_destinationsHeight;
+		y = area.bottom();
 	}
 
-	y += kSectionGap;
-	painter->setFont(sectionFont());
-	painter->setPen(kMuted);
-	painter->drawText(QRectF(left, y, right - left, kSectionHeadingHeight), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("LATEST CALLS"));
-	y += kSectionHeadingHeight;
-	painter->setFont(pixelFont(12));
-	if (m_content.calls.isEmpty()) {
-		painter->drawText(QRectF(left, y, right - left, kRowHeight), Qt::AlignVCenter | Qt::AlignLeft, QStringLiteral("No calls yet"));
+	if (m_content.calls.isEmpty())
 		return;
-	}
-	// Time and Train are left aligned from their columns; the counts are right aligned to theirs.
-	const qreal trainLeft = left + 62.0;
-	const qreal onRight = left + 212.0;
-	const qreal offRight = left + 244.0;
-	const qreal leftRight = left + 276.0;
-	const auto cell = [&painter](qreal x, qreal width, qreal top, const QString& text, Qt::Alignment align) {
-		painter->drawText(QRectF(x, top, width, kRowHeight), Qt::AlignVCenter | align, text);
-	};
-	painter->setFont(pixelFont(10));
-	painter->setPen(kMuted);
-	cell(left, 60.0, y, QStringLiteral("Time"), Qt::AlignLeft);
-	cell(trainLeft, 60.0, y, QStringLiteral("Train"), Qt::AlignLeft);
-	cell(onRight - 30.0, 30.0, y, QStringLiteral("On"), Qt::AlignRight);
-	cell(offRight - 30.0, 30.0, y, QStringLiteral("Off"), Qt::AlignRight);
-	cell(leftRight - 30.0, 30.0, y, QStringLiteral("Left"), Qt::AlignRight);
-	cell(right - 36.0, 36.0, y, QStringLiteral("Load"), Qt::AlignRight);
+	const qreal trainLeft = left + 42.0;
+	const qreal onRight = right - 34.0;
+	const qreal trainRight = onRight - 34.0;
+	y += kSectionGap;
+	drawLine(left, right, y, QStringLiteral("Recent trains"), kMuted);
+	drawLine(left, onRight, y, QStringLiteral("On"), kMuted, Qt::AlignRight);
+	drawLine(left, right, y, QStringLiteral("Off"), kMuted, Qt::AlignRight);
 	y += kRowHeight;
-	painter->setFont(pixelFont(12));
-	const QFontMetricsF metrics(painter->font());
 	for (const auto& call : m_content.calls) {
-		painter->setPen(kText);
-		cell(left, 60.0, y, call.time, Qt::AlignLeft);
+		drawLine(left, trainLeft, y, call.time, kText);
 		// the middle of a long name goes, as the ends tell the trains of a line apart
-		cell(trainLeft, onRight - 30.0 - trainLeft - 4.0, y, metrics.elidedText(call.train, Qt::ElideMiddle, onRight - 30.0 - trainLeft - 4.0), Qt::AlignLeft);
-		cell(onRight - 30.0, 30.0, y, call.boarded, Qt::AlignRight);
-		cell(offRight - 30.0, 30.0, y, call.alighted, Qt::AlignRight);
-		painter->setPen(call.anyLeft ? leftBehindColour() : kText);
-		cell(leftRight - 30.0, 30.0, y, call.leftBehind, Qt::AlignRight);
-		painter->setPen(kText);
-		cell(right - 36.0, 36.0, y, call.load, Qt::AlignRight);
-		y += kRowHeight;
+		drawLine(trainLeft, trainRight, y, metrics.elidedText(call.train, Qt::ElideMiddle, trainRight - trainLeft), kText);
+		drawLine(left, onRight, y, call.boarded, kText, Qt::AlignRight);
+		drawLine(left, right, y, call.alighted, kText, Qt::AlignRight);
+		drawLine(trainLeft, right, y + kNoteHeight, call.leftBehind, kAlert);
+		y += callHeight(call);
 	}
+}
+
+void StationCalloutItem::hoverMoveEvent(QGraphicsSceneHoverEvent* event) {
+	m_pointer = event->pos();
+	setCursor(closeRect().contains(m_pointer) || listRect().contains(m_pointer) ? Qt::PointingHandCursor : Qt::ArrowCursor);
+	setToolTip(toolTipAt(m_pointer));
 }
 
 void StationCalloutItem::mousePressEvent(QGraphicsSceneMouseEvent* event) {
