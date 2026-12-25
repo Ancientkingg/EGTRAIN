@@ -505,6 +505,10 @@ private slots:
 	/// zone does not keep the join approach of JC closed: JC joins JB, and T runs on to C after JD.
 	void followerReservationLeavesTheApproachOpen_data();
 	void followerReservationLeavesTheApproachOpen();
+	/// At levels 3 and 4 a faster train T catches up with JC and follows it on one section before JC is committed to its join approach,
+	/// while JB stands at B or is still on its way there. T does not keep the approach closed: JC joins JB, and T runs on to C after JD.
+	void closeFollowerLeavesTheApproachOpen_data();
+	void closeFollowerLeavesTheApproachOpen();
 	/// JB continues as JD at B, in the same direction, after a dwell of 700 s, while T, which follows JB, waits at the signal of the
 	/// section of JB: JD enters through the handover, since T cannot pass the signal of the section that JB keeps occupied, and T
 	/// follows JD to C.
@@ -1469,6 +1473,43 @@ void TestSplitJoin::followerReservationLeavesTheApproachOpen() {
 	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::closeFollowerLeavesTheApproachOpen_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<double>("closingDeparture");
+	QTest::addColumn<double>("firstLimitKmh");
+	for (const int level : {3, 4}) {
+		QTest::addRow("level %d, JB stands", level) << level << 240.0 << 0.0;
+		QTest::addRow("level %d, JB runs", level) << level << 180.0 << 40.0;
+	}
+}
+
+void TestSplitJoin::closeFollowerLeavesTheApproachOpen() {
+	QFETCH(int, level);
+	QFETCH(double, closingDeparture);
+	QFETCH(double, firstLimitKmh);
+	SceneModel scene = splitJoinScene("join", level);
+	const auto limit = [&scene](const char* id, double kmh) {
+		SceneService& service = serviceOf(scene, id);
+		service.hasMaximumSpeed = kmh > 0.0;
+		service.maximumSpeedKmh = kmh;
+	};
+	limit("JB", firstLimitKmh);
+	limit("JC", 80.0);
+	serviceOf(scene, "JC").stops.front() = splitjoin::stop("A", -1, closingDeparture, 0);
+	scene.services.push_back(splitjoin::service("T", "route0", "SLT_Sprinter", -1.0,
+		{splitjoin::stop("A", -1, closingDeparture + 60.0, 0), splitjoin::stop("C", 1900, -1, 0)}));
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const RollingStockHandover& handover = simulation.run().handovers.front();
+	QVERIFY(handover.state == RollingStockHandover::State::Done);
+	const Train& first = trainOf("JB");
+	const auto before = static_cast<std::size_t>(handover.step - 1);
+	const double stood = first.instant_spatial_position[before] - first.train_length - trainOf("JC").instant_spatial_position[before];
+	QVERIFY2(stood >= kJoinGapM && stood < kJoinGapM + kAtStopM, std::to_string(stood).c_str());
+	QVERIFY(trainOf("JD").StationArrivals[1] >= 0.0);
+	QVERIFY(trainOf("T").StationArrivals[1] > trainOf("JD").StationArrivals[1]);
 }
 
 void TestSplitJoin::followerAtTheSignalLetsTheHandoverEnter() {
