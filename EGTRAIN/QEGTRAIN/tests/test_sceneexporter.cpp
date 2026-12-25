@@ -293,7 +293,7 @@ void TestSceneExporter::keepsSlashBlockReference() {
 	fs::path scene(sceneDir.dir);
 	std::ofstream(scene / "scene.json") << R"({"schema_version":1,"name":"Slash Block"})" << "\n";
 	std::ofstream(scene / "infrastructure.json") << R"({"nodes":[],"arcs":[]})" << "\n";
-	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[]}]})" << "\n";
+	std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Old Station","platforms":[]}]})" << "\n";
 	std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["Depot/1"]}]})" << "\n";
 	std::ofstream(scene / "rolling_stock.json")
 		<< R"({"train_units":[{"id":"unit","physical":{"mass_of_traction_unit_kg":1,"mass_of_a_wagon_kg":1,"number_of_wagons":0,"max_speed_ms":1,"max_deceleration_ms2":1,"frontal_area_m2":1,"resistance_coefficient":1,"jerk_ms3":1,"length_m":1},"traction_curve":[[0,1,1,0,0]]}],"compositions":[{"id":"comp","units":["unit"]}]})"
@@ -313,7 +313,8 @@ void TestSceneExporter::keepsSlashBlockReference() {
 	std::ifstream timetable(fs::path(outDir.dir) / "TimeTable" / "svc.txt");
 	std::getline(timetable, line);
 	// Nonempty stops export despite historical through flag, retaining absent arrival.
-	QCOMPARE(line, "st\t0\t-1\t0");
+	// The station has its name of Stations.txt, as one word.
+	QCOMPARE(line, "Old_Station\t0\t-1\t0");
 	// Zero stops export as an empty legacy timetable without a flag.
 	QVERIFY(fs::exists(fs::path(outDir.dir) / "TimeTable" / "empty.txt"));
 	QCOMPARE(fs::file_size(fs::path(outDir.dir) / "TimeTable" / "empty.txt"), std::uintmax_t(0));
@@ -1597,8 +1598,8 @@ void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
 	QVERIFY2(line.empty(), line.c_str());
 }
 
-// The legacy timetable names only the station of a stop: a service whose route reaches two platforms there gets a warning, and one
-// whose route reaches a single platform does not.
+// The legacy timetable names only the station of a stop, and an import makes a platform of each node of a station: a service whose route
+// reaches two of these nodes gets a warning, also when one platform has both, and one whose route reaches a single node does not.
 void TestSceneExporter::warnsAboutLostPlatforms() {
 	const auto warnings = [](const std::string& platforms) {
 		TempDir sceneDir, outDir;
@@ -1619,8 +1620,9 @@ void TestSceneExporter::warnsAboutLostPlatforms() {
 	};
 	const std::string rear = R"({"id":"rear","nodes":["n1"]})";
 	QCOMPARE(warnings(rear), std::vector<std::string>());
-	QCOMPARE(warnings(rear + R"(,{"id":"front","nodes":["n2"]})"),
-		std::vector<std::string>({"Service svc1 loses its platform at st, where its route reaches more than one: the legacy timetable names only the station"}));
+	const std::vector<std::string> lost = {"Service svc1 loses its platform at st, where an import finds more than one on its route: the legacy timetable names only the station"};
+	QCOMPARE(warnings(rear + R"(,{"id":"front","nodes":["n2"]})"), lost);
+	QCOMPARE(warnings(R"({"id":"rear","nodes":["n1","n2"]})"), lost);
 }
 
 void TestSceneExporter::leavesOutStandbyServices() {
