@@ -36,8 +36,8 @@ std::vector<std::string> platformsAt(const SceneRouteTraversal& visits, const st
 /// station that the stop has when it is not one of them. A stop that can choose none has "(missing station)" without an id.
 std::vector<ChoiceCellDelegate::Choice> stationChoices(const SceneModel& model, const SceneRouteTraversal& visits, const SceneStop& stop);
 /// The platforms that a stop with `visits` can choose at its station: "(no platform)" without an id, platformsAt(), and
-/// after them the platform that the stop has when it is not one of them, marked as not on the route.
-std::vector<ChoiceCellDelegate::Choice> platformChoices(const SceneRouteTraversal& visits, const SceneStop& stop);
+/// after them the platform that the stop has when it is not one of them. It is marked as not on the route when `visitsKnown`.
+std::vector<ChoiceCellDelegate::Choice> platformChoices(const SceneRouteTraversal& visits, const SceneStop& stop, bool visitsKnown);
 /// Whether two stops are the same in all that the scene keeps of them.
 bool sameStop(const SceneStop& one, const SceneStop& other);
 } // namespace TimetableStops

@@ -355,7 +355,7 @@ void TestStopInsertion::unresolvedNeighbour() {
 	SceneModel noStation = withStops(m_line, {stop("", "", 0.0, 0.0), lineStop('C', 200.0)});
 	const auto afterNoStation = sceneStopInsertionWindow(noStation, noStation.services[0], 1);
 	// A stop without a station is named without empty brackets.
-	QCOMPARE(afterNoStation.problem, std::string("Cannot insert after stop 1: it has no station. Fix that stop first."));
+	QCOMPARE(afterNoStation.problem, std::string("Cannot place a stop after stop 1: it has no station. Fix that stop first."));
 	SceneModel empty = withStops(m_line, {});
 	const auto newWithoutStation = insertSceneStop(empty, empty.services[0], 0, stop("", "", 0.0, 0.0));
 	// A new stop without a station is named without empty brackets.

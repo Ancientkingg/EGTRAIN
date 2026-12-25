@@ -326,6 +326,7 @@ private slots:
 	void downOpensCellBelow();
 	void refusesInvalidText_data();
 	void refusesInvalidText();
+	void namesStopThatBlocksLaterOnes();
 	void leavingCellTakesValidValue();
 	void messageGoesWithNextEdit_data();
 	void messageGoesWithNextEdit();
@@ -1223,6 +1224,23 @@ void TestTimetableStopsPanel::refusesInvalidText() {
 	QVERIFY(f.table->hasFocus());
 	QCOMPARE(f.table->item(1, column)->text(), stored);
 	QCOMPARE(f.message(), "");
+	QVERIFY(f.events.log.empty());
+}
+
+// The route is not known behind a stop that has no place on it, so a later stop names that stop instead of refusing the choice itself, and
+// its platform is not marked.
+void TestTimetableStopsPanel::namesStopThatBlocksLaterOnes() {
+	SceneModel scene = lineScene();
+	scene.services[0].stops[1].platformId = "platform-b";
+	scene.services[0].stops[1].stationId = "gone";
+	ShownStops f(scene);
+	f.open(2, 1);
+	QCOMPARE(itemTexts(f.combo()), QStringList({"(no platform)", "platform-c"}));
+	f.press(Qt::Key_Escape);
+	f.open(2, 0);
+	f.type("D");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.message(), "Cannot place a stop after stop 2 (gone): it uses a station that does not exist. Fix that stop first.");
 	QVERIFY(f.events.log.empty());
 }
 

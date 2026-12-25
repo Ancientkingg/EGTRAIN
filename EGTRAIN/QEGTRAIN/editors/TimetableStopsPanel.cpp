@@ -397,10 +397,13 @@ const SceneStop& TimetableStopsPanel::shownStop(const SceneService& service, int
 	return m_draft && m_draft->row == row ? m_draft->stop : service.stops[stopPosition(row)];
 }
 
-SceneRouteTraversal TimetableStopsPanel::stopVisits(const SceneModel& model, const SceneService& service, int row) const {
-	std::string problem;
-	return isNewRow(row) ? TimetableStops::insertionVisits(model, service, stopPosition(row), problem)
-						 : sceneRemainingStopTraversal(model, service, stopPosition(row));
+SceneRouteTraversal TimetableStopsPanel::stopVisits(const SceneModel& model, const SceneService& service, int row, std::string& problem) const {
+	if (isNewRow(row))
+		return TimetableStops::insertionVisits(model, service, stopPosition(row), problem);
+	SceneRouteTraversal visits = sceneRemainingStopTraversal(model, service, stopPosition(row));
+	if (visits.visits.empty())
+		problem = sceneStopInsertionWindow(model, service, stopPosition(row)).problem;
+	return visits;
 }
 
 std::vector<ChoiceCellDelegate::Choice> TimetableStopsPanel::cellChoices(int row, int column) const {
@@ -409,9 +412,11 @@ std::vector<ChoiceCellDelegate::Choice> TimetableStopsPanel::cellChoices(int row
 		return {};
 	const SceneModel& model = m_document->model();
 	const SceneService& service = model.services[static_cast<std::size_t>(serviceIndex)];
-	const SceneRouteTraversal visits = stopVisits(model, service, row);
+	std::string problem;
+	const SceneRouteTraversal visits = stopVisits(model, service, row, problem);
 	const SceneStop& stop = shownStop(service, row);
-	return column == StationColumn ? TimetableStops::stationChoices(model, visits, stop) : TimetableStops::platformChoices(visits, stop);
+	return column == StationColumn ? TimetableStops::stationChoices(model, visits, stop)
+								   : TimetableStops::platformChoices(visits, stop, problem.empty());
 }
 
 void TimetableStopsPanel::refresh() {
@@ -771,10 +776,15 @@ TimetableStopsPanel::Take TimetableStopsPanel::takeCell(int row, int column, con
 	const std::size_t position = stopPosition(row);
 	SceneStop stop = shownStop(service, row);
 	StopDraftFields fields = stopDraftFields(stop, m_clockMode, TimetableStops::baseTimeToSeconds(model.baseTime));
+	std::string problem;
 	if (!offered) {
-		refuse((column == StationColumn ? QStringLiteral("The route does not reach '%1' here. Choose a station from the list.")
-										: QStringLiteral("The route does not use platform '%1' here. Choose a platform from the list."))
-				.arg(value));
+		stopVisits(model, service, row, problem);
+		if (!problem.empty())
+			refuse(QString::fromStdString(problem));
+		else
+			refuse((column == StationColumn ? QStringLiteral("The route does not reach '%1' here. Choose a station from the list.")
+											: QStringLiteral("The route does not use platform '%1' here. Choose a platform from the list."))
+					.arg(value));
 		return Take::Refused;
 	}
 	switch (column) {
@@ -784,7 +794,7 @@ TimetableStopsPanel::Take TimetableStopsPanel::takeCell(int row, int column, con
 				break;
 			stop.stationId = station;
 			// The stop keeps its platform where the route reaches it at the new station too, and else takes the only one.
-			const std::vector<std::string> platforms = TimetableStops::platformsAt(stopVisits(model, service, row), station);
+			const std::vector<std::string> platforms = TimetableStops::platformsAt(stopVisits(model, service, row, problem), station);
 			if (std::find(platforms.begin(), platforms.end(), stop.platformId) == platforms.end())
 				stop.platformId = platforms.size() == 1 ? platforms.front() : std::string();
 			break;

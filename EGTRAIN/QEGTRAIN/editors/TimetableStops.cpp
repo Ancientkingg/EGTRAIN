@@ -144,13 +144,14 @@ std::vector<ChoiceCellDelegate::Choice> stationChoices(const SceneModel& model, 
 	return choices;
 }
 
-std::vector<ChoiceCellDelegate::Choice> platformChoices(const SceneRouteTraversal& visits, const SceneStop& stop) {
+std::vector<ChoiceCellDelegate::Choice> platformChoices(const SceneRouteTraversal& visits, const SceneStop& stop, bool visitsKnown) {
 	const std::vector<std::string> platforms = platformsAt(visits, stop.stationId);
 	std::vector<ChoiceCellDelegate::Choice> choices = {{QStringLiteral("(no platform)"), QString()}};
 	for (const std::string& platform : platforms)
 		choices.push_back({QString::fromStdString(platform), QString::fromStdString(platform)});
-	if (!stop.platformId.empty() && std::find(platforms.begin(), platforms.end(), stop.platformId) == platforms.end())
-		choices.push_back({QString("%1 (not on the route)").arg(QString::fromStdString(stop.platformId)), QString::fromStdString(stop.platformId)});
+	if (const QString platform = QString::fromStdString(stop.platformId);
+		!platform.isEmpty() && std::find(platforms.begin(), platforms.end(), stop.platformId) == platforms.end())
+		choices.push_back({visitsKnown ? platform + QStringLiteral(" (not on the route)") : platform, platform});
 	return choices;
 }
 

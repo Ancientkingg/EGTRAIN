@@ -97,7 +97,7 @@ SceneStopInsertionWindow sceneStopInsertionWindow(const SceneModel& model,
 	if (lower.blockingStop != SceneStopInsertionWindow::kNoStop) {
 		const SceneStopResolution& resolution = resolutions[lower.blockingStop];
 		return failedWindow(lower.blockingStop,
-			"Cannot insert after " + stopLabel(model, service, lower.blockingStop) + ": it "
+			"Cannot place a stop after " + stopLabel(model, service, lower.blockingStop) + ": it "
 				+ statusProblem(resolution.status, service.stops[lower.blockingStop].stationId)
 				+ ". Fix that stop first.");
 	}
