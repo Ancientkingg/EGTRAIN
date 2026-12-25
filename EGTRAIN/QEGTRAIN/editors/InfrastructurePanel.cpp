@@ -1247,13 +1247,21 @@ void InfrastructurePanel::moveSection(int offset) {
 }
 
 bool InfrastructurePanel::edit(const QString& label, const std::function<void(SceneModel&)>& apply) {
-	if (!editInPlace(label, apply))
+	if (!editDocument(label, apply))
 		return false;
 	refreshTable();
 	return true;
 }
 
 bool InfrastructurePanel::editInPlace(const QString& label, const std::function<void(SceneModel&)>& apply) {
+	if (!editDocument(label, apply))
+		return false;
+	refreshMarkLabel();
+	emit editedInPlace();
+	return true;
+}
+
+bool InfrastructurePanel::editDocument(const QString& label, const std::function<void(SceneModel&)>& apply) {
 	const QScopedValueRollback<bool> editing(m_editing, true);
 	if (!m_document || !m_document->edit(SceneDocument::Infrastructure, label, apply))
 		return false;

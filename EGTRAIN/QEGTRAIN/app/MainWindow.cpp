@@ -2425,8 +2425,8 @@ void MainWindow::infrastructureSelectionChanged() {
 	renderTrackPreview(m_document->model());
 }
 
-void MainWindow::infrastructureMarkingPanelChanged() {
-	// A preview that is older than the model is drawn again at the same view, as after an edit.
+void MainWindow::updateInfrastructureMark() {
+	// A preview that is older than the model is drawn again at the same view.
 	drawKeepingView([this] { infrastructureSelectionChanged(); });
 }
 

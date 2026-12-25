@@ -497,7 +497,7 @@ private:
 	// EditorDocks::Host: what the editor docks ask of the window. The other functions that it names are declared above and
 	// below, marked override.
 	void infrastructureSelectionChanged() override;
-	void infrastructureMarkingPanelChanged() override;
+	void updateInfrastructureMark() override;
 	void infrastructurePanelShown(bool shown) override;
 	void incidentClosureSelectionChanged() override;
 	void incidentDockShown(bool shown) override;
