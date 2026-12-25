@@ -103,10 +103,20 @@ The chart windows of **Diagrams**, such as **Speed / distance**, **Delays...**, 
 
 ## Editors
 
-In the table of stops on the tab **Timetable** of **Editors > Services**, Return or Enter opens **Edit Timetable Stop** for the selected row, as a click does.
+In the table of stops on the tab **Timetable** of **Editors > Services**, the arrow keys move between the cells, and moving to a cell opens it with its value. Return, Enter or F2 opens the selected cell, as a click does, and typing opens it with what you type. Tab leaves the table while no cell is open. An open cell takes these keys:
+
+| Key | Effect |
+| --- | --- |
+| Return, Enter | Keep the value and close the cell |
+| Tab, Shift+Tab | Keep the value and open the next or the previous cell, also in another row |
+| Up, Down | Keep the value and open the same cell of the stop above or below |
+| Alt+Down | Open the list of a station or platform cell |
+| Esc | Bring the old value back, or take away the row of a new stop that still needs a station or a platform |
+
+In an open list, Up and Down move to another item, and Return or Tab chooses it. A value that cannot be used keeps the cell open until you correct it or press Esc, and the line under the table says why. While a cell is open, Ctrl+Z takes back what you typed in it. Press Esc first to undo the last step of the case.
 
 In the traction curve on the tab **Traction** of **Editors > Rolling Stock Units**, the arrow keys move between the cells and change no number, and Tab leaves the table. Typing into a cell replaces its number; a double click or F2 (Return on macOS) opens the cell with its number. In an open cell, Return or Enter keeps the new number, Esc restores the old one, and Tab keeps the number and opens the next cell.
 
-The tables on the tabs **Run occurrences** and **Timetable** of **Editors > Services** and the table **Import results** of **Editors > Passengers** open no field in a cell: the arrow keys move in the table, and Tab leaves it. In the table of **Editors > Infrastructure**, the arrow keys move between the cells, and moving to a cell that can be changed opens its field. In a cell whose field is a list of tracks or nodes, such as **From node** of an arc, you can type in the list, and the keys up and down still move to another row. A check box opens no field; a click changes it. Tab leaves the table, but while a field is open, Tab keeps its value and moves to the next cell. Tab passes over an editor whose dock is behind the tab of another dock.
+The table on the tab **Run occurrences** of **Editors > Services** and the table **Import results** of **Editors > Passengers** open no field in a cell: the arrow keys move in the table, and Tab leaves it. In the table of **Editors > Infrastructure**, the arrow keys move between the cells, and moving to a cell that can be changed opens its field. In a cell whose field is a list of tracks or nodes, such as **From node** of an arc, you can type in the list, and the keys up and down still move to another row. A check box opens no field; a click changes it. Tab leaves the table, but while a field is open, Tab keeps its value and moves to the next cell. Tab passes over an editor whose dock is behind the tab of another dock.
 
 While the icon button **Pick** beside **Target** on the tab **Incidents** of **Editors > Scenarios** is on, the network view waits for a click on a signal head, a marker board or a train, and Esc turns the button off.

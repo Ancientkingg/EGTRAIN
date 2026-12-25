@@ -140,7 +140,7 @@ In the editor the headway is the time between the entries of consecutive occurre
 
 ### Timetable stop
 
-A timetable stop is one scheduled call of a service at a station: the station, an optional platform, **Planned arrival**, **Planned departure** and **Minimum dwell (s)** (the keys `station`, `platform`, `planned_arrival_seconds`, `planned_departure_seconds` and `dwell_seconds`). Arrival and departure are each optional, where blank means absent and 0 is the simulation zero, and both are planned input counted from the base time of the case, never results ([edit and validate](editing-a-case.md)). You meet stops in the table on the tab **Timetable** of the dock **Services** (columns **Station**, **Stop platform**, **Minimum dwell (s)**, **Planned arrival** and **Planned departure**). The dialog **Edit Timetable Stop** (**Add Timetable Stop** for a new stop) opens from **Add Stop**, **Insert After Selected** or a click on a row.
+A timetable stop is one scheduled call of a service at a station: the station, an optional platform, **Planned arrival**, **Planned departure** and **Minimum dwell (s)** (the keys `station`, `platform`, `planned_arrival_seconds`, `planned_departure_seconds` and `dwell_seconds`). Arrival and departure are each optional, where blank means absent and 0 is the simulation zero, and both are planned input counted from the base time of the case, never results ([edit and validate](editing-a-case.md)). You meet stops in the table on the tab **Timetable** of the dock **Services** (columns **Station**, **Stop platform**, **Minimum dwell (s)**, **Planned arrival** and **Planned departure**). The stops are edited in its cells, and **Add Stop** and **Insert After Selected** open a row for a new one.
 
 ### Dwell
 
@@ -148,7 +148,7 @@ The dwell is the time that has to pass before a train that has reached a stop ca
 
 ### Elapsed time and clock time
 
-Planned times and entry times count elapsed seconds from the base time of the case (the key `base_time`, the field **Base time**, written `HH:MM:SS`; the rules are in [edit and validate](editing-a-case.md)). Clock time is the base time plus the elapsed seconds: with the base time 08:00:00, 90 seconds is 08:01:30. **Planned time display** in the dock **Services** and in the stop dialog chooses **Elapsed offsets (s)** or **Clock time**, and switching changes the display only, not the stored seconds. A later day is written with the prefix `+1d`, and passenger windows count differently (see [Passenger](#passenger)).
+Planned times and entry times count elapsed seconds from the base time of the case (the key `base_time`, the field **Base time**, written `HH:MM:SS`; the rules are in [edit and validate](editing-a-case.md)). Clock time is the base time plus the elapsed seconds: with the base time 08:00:00, 90 seconds is 08:01:30. **Planned time display** in the dock **Services** chooses **Elapsed offsets (s)** or **Clock time**, and switching changes the display only, not the stored seconds. A later day is written with the prefix `+1d`, and passenger windows count differently (see [Passenger](#passenger)).
 
 ### Case settings
 
