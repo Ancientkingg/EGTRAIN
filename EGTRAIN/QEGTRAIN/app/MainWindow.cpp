@@ -3197,7 +3197,7 @@ SignalItem* MainWindow::resolveSignalItem(int track, double position, bool rever
 	for (auto* item : scene->items()) {
 		auto* signal = qgraphicsitem_cast<SignalItem*>(item);
 		if (signal && signal->scene() == scene && signal->trackID == track && signal->X == position
-			&& signal->reversedDirection == reversed && signal->shownMark() != SignalMark::None)
+			&& signal->reversedDirection == reversed)
 			return signal;
 	}
 	return nullptr;
@@ -3487,9 +3487,11 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		const bool reversed = signal->reversedDirection;
 		menu->setTitle(signalName(signal->levelMark()));
 		QAction* details = menu->addAction("Show details");
-		details->setIcon(signal->shownMark() == SignalMark::MarkerBoard
-				? markerBoardIcon()
-				: QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
+		// A signal that stays selected after its failure can have nothing at its border, and then the entry has no icon.
+		if (signal->shownMark() == SignalMark::MarkerBoard)
+			details->setIcon(markerBoardIcon());
+		else if (signal->shownMark() == SignalMark::Head)
+			details->setIcon(QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
 		connect(details, &QAction::triggered, this, [this, track, position, reversed]() {
 			if (auto* current = resolveSignalItem(track, position, reversed))
 				m_inspector->displaySignallingInfo(current);
@@ -4418,7 +4420,8 @@ bool MainWindow::trainAdded(int trainIndex, bool firstLiveTrain) {
 	return true;
 }
 
-// A head keeps its tooltip with its aspect, and an update does not move or hide it, so only the inspector follows.
+// A head keeps its tooltip with its aspect, and its ring follows when the end of a failure hides it, so only the inspector
+// needs telling.
 void MainWindow::signalsApplied() {
 	m_inspector->refreshInspectedSignal();
 }

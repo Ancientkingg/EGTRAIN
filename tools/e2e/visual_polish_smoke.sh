@@ -310,8 +310,10 @@ PY
 			"$APP" --scene "$SIGNAL_SCENE_DIR/${signal_case%:*}" -h 1500 -g 1 -pax 0 >"$signal_heads_out" 2>&1
 		grep -q "E2E_SIGNAL_HEADS_OK mode=${signal_case#*:}" "$signal_heads_out"
 	done
-	# Two of the eight blocks of the last scene are at level 2, and each has a marker board at both ends.
+	# Two of the eight blocks of the last scene are at level 2, and each has a marker board at both ends. Its signal at
+	# level 3 shows only while it fails, and its menu still works after the failure.
 	grep -q "E2E_SIGNAL_HEADS_OK .* boards=4$" "$signal_heads_out"
+	grep -q "E2E_SIGNAL_MENU_OK" "$signal_heads_out"
 	QT_QPA_PLATFORM=offscreen \
 	QEGTRAIN_AUTOSTART=1 \
 	QEGTRAIN_E2E_SIGNAL_HEADS=levels \

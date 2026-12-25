@@ -23,6 +23,7 @@
 #include "editors/ScenarioPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "graphics/FollowCamera.h"
+#include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/VisualPolish.h"
 #include "graphics/items/SignalItem.h"
@@ -45,6 +46,7 @@
 #include <QAction>
 #include <QApplication>
 #include <QCheckBox>
+#include <QClipboard>
 #include <QComboBox>
 #include <QColor>
 #include <QCoreApplication>
@@ -2107,6 +2109,44 @@ bool MainWindowTestAccess::checkReplayRow(MainWindow& w, int middle, QString& fa
 	return problem.isEmpty() ? true : fail(problem);
 }
 
+// A signal at a level without signals shows only while it fails. Selects one at a
+// second of its failure and goes on to the last second, when the failure has ended:
+// the signal has left the canvas but is still selected, so the entries of its menu
+// have to work, and none shows an aspect. Returns the entries that are wrong.
+QStringList MainWindowTestAccess::checkMenuAfterFailure(MainWindow& w, SignalItem* signal, int failedTime) {
+	w.seekReplay(failedTime);
+	w.scene->select(signal);
+	w.seekReplay(w.m_completedReplay.lastTime());
+	w.m_inspector->dock()->hide();
+	w.networkView->zoomBy(8.0);
+	w.scene->requestKeyboardContextMenu();
+	const QList<QAction*> menu = w.m_sceneContextMenu ? w.m_sceneContextMenu->actions() : QList<QAction*>();
+	QStringList wrong;
+	for (const QAction* entry : menu)
+		if (!entry->icon().isNull())
+			wrong << entry->text() + " (icon)";
+	const auto trigger = [&menu](const QString& name) {
+		for (QAction* entry : menu)
+			if (entry->text() == name)
+				entry->trigger();
+	};
+	trigger("Copy signal location");
+	if (QApplication::clipboard()->text() != signal->inspectionIdentity() + (signal->reversedDirection ? ", facing left" : ", facing right"))
+		wrong << "Copy signal location";
+	trigger("Copy section ID");
+	if (QApplication::clipboard()->text().toStdString() != signal->sectionAheadId)
+		wrong << "Copy section ID";
+	trigger("Center in view");
+	const QPoint place = w.networkView->mapFromScene(signal->sceneBoundingRect().center());
+	if (QLineF(place, w.networkView->viewport()->rect().center()).length() > 2.0)
+		wrong << "Center in view";
+	trigger("Show details");
+	if (!w.m_inspector->dock()->isVisible())
+		wrong << "Show details";
+	w.closeSceneContextMenu();
+	return wrong;
+}
+
 // Checks the signal heads against the frames of the replay once the run is
 // over: the final live frame, then every replay second backwards and forwards.
 // QEGTRAIN_E2E_SIGNAL_HEADS names what the run has to show: "levels" (heads take
@@ -2132,6 +2172,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 		return fail(QStringLiteral("heads do not show the final live frame"));
 	std::set<int> frames;
 	std::map<const SignalItem*, bool> restricted;
+	SignalItem* shownByFailure = nullptr;
+	int shownByFailureTime = 0;
 	long stops = 0, cautions = 0, proceeds = 0, unavailable = 0, failedHeads = 0;
 	int returned = 0, differFromFinal = 0, failedFrames = 0, blockedFrames = 0, seeks = 0;
 	for (const bool backwards : {true, false}) {
@@ -2160,8 +2202,12 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 			} else if (frames.insert(frame->timestep).second) {
 				failedFrames += anyFailed ? 1 : 0;
 				blockedFrames += anyBlocked ? 1 : 0;
-				for (const SignalItem* head : w.m_presenter->runSignals()) {
+				for (SignalItem* head : w.m_presenter->runSignals()) {
 					const SignalCueKind cue = classifySignalCue(head->aspectCode());
+					if (head->failed() && head->levelMark() == SignalMark::None) {
+						shownByFailure = head;
+						shownByFailureTime = time;
+					}
 					failedHeads += head->failed() ? 1 : 0;
 					stops += !head->failed() && cue == SignalCueKind::Stop;
 					cautions += !head->failed() && cue == SignalCueKind::Caution;
@@ -2204,6 +2250,12 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 								.arg(boards);
 	if (!problem.isEmpty())
 		return fail(problem + QLatin1Char(' ') + summary);
+	if (shownByFailure && !shownByFailure->failed()) {
+		const QStringList wrong = checkMenuAfterFailure(w, shownByFailure, shownByFailureTime);
+		if (!wrong.isEmpty())
+			return fail(QStringLiteral("after its failure the menu of the selected signal is wrong in: %1").arg(wrong.join(QStringLiteral(", "))));
+		std::fprintf(stdout, "E2E_SIGNAL_MENU_OK\n");
+	}
 	std::fprintf(stdout, "E2E_SIGNAL_HEADS_OK %s\n", qPrintable(summary));
 	std::fflush(stdout);
 	QCoreApplication::exit(0);

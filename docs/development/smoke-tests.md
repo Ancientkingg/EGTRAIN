@@ -464,7 +464,9 @@ shows no signal and its signal has not failed. `QEGTRAIN_E2E_PAUSE_STEPS`
 canvas shows the last delivered snapshot; a run with pause steps waits 2 ms after every step, so that it cannot
 end before a pause takes effect. After the run the final frame and every replay second, backwards and
 forwards, are checked. The marker is `E2E_SIGNAL_HEADS_OK mode=<name>`, and its line
-ends with the number of marker boards. The script makes four line scenes from
+ends with the number of marker boards. A signal that showed only while it failed is
+then selected during its failure, and at the last second the entries of its menu still
+have to work (`E2E_SIGNAL_MENU_OK`). The script makes four line scenes from
 `tests/fixtures/scenes/line` (levels, failure, none, and mixed, which runs as
 `failure` with areas of levels 0, 2, 3 and 4) and also runs Paimpol and Assignment.
 
