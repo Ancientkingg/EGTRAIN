@@ -39,7 +39,8 @@ description:
 
 Neither choice changes the signalling areas. While the selected scenario has one,
 a line under **Signalling system of the network** in the dock **Signalling** names
-the scenario with its level and margin.
+the scenario with its level and margin, and the network view draws the
+[signals of the scenario's level](signalling-levels.md#signals-on-the-network-view).
 
 To compare levels, make a scenario for each level, run one and choose **Set delay
 baseline**, then run another and choose **Compare delays**. The runs may have no

@@ -157,6 +157,8 @@ The network view draws a white tick across the track at each border between two
 block sections of a track, and at the tick one mark for each direction. The level
 of the section ahead decides which mark (`signalMarkOfLevel` in
 `graphics/VisualPolish.cpp`), before a run as well as in a run and its replay.
+Before a run the selected scenario counts: when it sets a level, the marks are
+those of that level.
 
 | Level of the section ahead | Mark |
 | --- | --- |

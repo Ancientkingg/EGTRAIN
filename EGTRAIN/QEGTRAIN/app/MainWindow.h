@@ -375,6 +375,8 @@ private:
 	int m_byHandMeasureCount = 0;
 	int m_replayRequestedTime = 0;
 	bool m_showingTrackPreview = true;
+	// scenarioSignallingLevel() when the preview was drawn.
+	std::optional<int> m_previewSignallingLevel;
 	bool m_incidentDockShown = false;
 	// True while an item of the preview selects its row in the Infrastructure panel (selectInfrastructureRow). The
 	// preview is not drawn again for that selection; m_canvasRowUnmarked then tells that it could not mark the row.
@@ -506,6 +508,9 @@ private:
 	void incidentClosureSelectionChanged() override;
 	void incidentDockShown(bool shown) override;
 	void updatePlannedIncidents();
+	void updatePreviewSignallingLevel() override;
+	// The signalling level that the selected scenario gives every signalling area, or none.
+	std::optional<int> scenarioSignallingLevel() const;
 	void renameTractionDiagrams(const QString& oldId, const QString& newId) override;
 	void setStartOffset(long long seconds) override;
 

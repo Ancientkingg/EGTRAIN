@@ -442,12 +442,16 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_scenarioPanel, &ScenarioPanel::headerTextChanged, scenarioHeaderLabel, showScenarioHeader);
 	QObject::connect(m_scenarioPanel, &ScenarioPanel::scenarioSelected, m_window, [this] {
 		m_host.invalidateRunResults();
+		m_host.updatePreviewSignallingLevel();
 		m_host.refreshIncidentPanel();
 		// The timetable switches of the scenario decide which occurrences of a timetable variant the run builds.
 		m_servicePanel->refreshOccurrencePreview();
 		m_networkSignallingPanel->updateScenarioNote();
 	});
-	QObject::connect(m_scenarioPanel, &ScenarioPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	QObject::connect(m_scenarioPanel, &ScenarioPanel::changed, m_window, [this] {
+		m_host.refreshValidationPanel();
+		m_host.updatePreviewSignallingLevel();
+	});
 	m_incidentPanel->setPrompts(prompts);
 	m_incidentPanel->setRunSelection(&runSelection);
 	m_incidentPanel->setOccurrenceDuration([this] { return m_host.serviceOccurrenceDuration(); });

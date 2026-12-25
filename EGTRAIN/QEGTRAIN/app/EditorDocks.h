@@ -94,6 +94,9 @@ public:
 		virtual void incidentDockShown(bool shown) { (void)shown; }
 		/// The selected scenario changed, so the results of the last run no longer match the next run.
 		virtual void invalidateRunResults() = 0;
+		/// The selected scenario changed or was edited: the track preview draws the signals of the signalling level that a run of it
+		/// has.
+		virtual void updatePreviewSignallingLevel() = 0;
 		/// The window shows the results of a completed run.
 		virtual bool hasRunResults() const = 0;
 		/// Shows the source files of the selected train unit and how they were read.

@@ -721,6 +721,22 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 										.arg(moved)
 										.arg(zoomed);
 					}
+					// The signalling level of a scenario shows while that scenario is selected.
+					choose(scenarioPanel(w)->signallingLevelCombo(), SignallingLevel::EtcsLevel2);
+					drawn = QStringList(borders());
+					scenarioPanel(w)->blankButton()->click();
+					drawn << borders();
+					scenarioPanel(w)->listWidget()->setCurrentRow(0);
+					drawn << borders();
+					for (int edits = 0; edits < 2; ++edits)
+						w.m_undoAction->trigger();
+					QApplication::processEvents();
+					drawn << borders();
+					if (drawn != QStringList({"boards", "heads", "boards", "heads"}) || w.m_document->isDirty()
+						|| QLineF(w.networkView->mapFromScene(centre), viewportCentre).length() > 2.0) {
+						ok = false;
+						failures << QStringLiteral("scene: the signalling level of a scenario drew %1").arg(drawn.join(", "));
+					}
 					signallingDock(w)->hide();
 				}
 				bool restored = w.openSceneDirectory(scenePath);

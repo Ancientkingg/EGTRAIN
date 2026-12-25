@@ -1872,7 +1872,10 @@ void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	// Only a preview of the document takes the mark of another row in place, until the document changes.
 	if (&sceneModel == &m_document->model())
 		options.modelGeneration = m_document->modelGeneration();
-	const NetworkPresenter::PreviewOutcome outcome = m_presenter->showPreview(sceneModel, options);
+	// The signals are those of a run of the selected scenario, which can give the areas another level.
+	m_previewSignallingLevel = scenarioSignallingLevel();
+	const std::optional<SceneModel> asRun = m_previewSignallingLevel ? sceneAsRunByScenario(sceneModel, selectedScenario()) : std::nullopt;
+	const NetworkPresenter::PreviewOutcome outcome = m_presenter->showPreview(asRun ? *asRun : sceneModel, options);
 	// The preview marks the selected row, which the line under the table names.
 	markingPanel->setMarkShown(true);
 	if (!outcome.available) {
@@ -2444,6 +2447,16 @@ void MainWindow::infrastructurePanelShown(bool shown) {
 	// The map key lists the mark of the selected row only while the preview shows it.
 	if (m_presenter->previewShown())
 		updateNetworkLegend();
+}
+
+std::optional<int> MainWindow::scenarioSignallingLevel() const {
+	const SceneScenario* scenario = selectedScenario();
+	return scenario ? scenario->signallingLevel : std::nullopt;
+}
+
+void MainWindow::updatePreviewSignallingLevel() {
+	if (m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_previewSignallingLevel != scenarioSignallingLevel())
+		drawKeepingView([this] { renderTrackPreview(m_document->model()); });
 }
 
 void MainWindow::incidentClosureSelectionChanged() {
