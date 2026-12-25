@@ -343,9 +343,10 @@ Click a track, connection, node, station, signal, train or passenger on the
 canvas to select it, in the preview as well as during a run. The matching
 inspector opens, or for a passenger a box of its details above it (below it when the passenger is near the top of the view), and a light
 blue ring marks the item. Its title names the item: `Node <id>`, `Station <id>`,
-`Arc <id>`, `Track <id>`, `Connection <id>` or `Signal <label>` in the preview, and
-`Node <id>`, `Station <name>`, `Arc <id>`, `Connection`, `Signal` or `Train <name>`
-during a run. A field that only a run fills reads `After a run` in the preview. A
+`Arc <id>`, `Track <id>`, `Connection <id>`, `Signal <label>` or, at ETCS Level 2,
+`Marker board <label>` in the preview, and `Node <id>`, `Station <name>`, `Arc <id>`,
+`Connection`, `Signal`, `Marker board` or `Train <name>` during a run. A field that
+only a run fills reads `After a run` in the preview. A
 signal of the preview is named by the label of its section, as in
 `Signal B0 0.230 to 0.310 km` in Paimpol. A signal that
 `signalling.json` lists for the section comes first: `sig1 (B0 0.230 to 0.310 km)`.
