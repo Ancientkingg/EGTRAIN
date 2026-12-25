@@ -248,10 +248,12 @@ capacity of each train, the section and direction of each signal, section ids,
 platforms, passenger ids) is stored once per run in a layout. What changes is stored as
 the difference to the second before, one record of 8 bytes (a slot and a new value) for
 each value that changed: signal codes, levels and failure flags, section flags, onboard
-passengers, whether a train has left, the occupied arcs of a train, the connection hold text
-of a train, the passengers on a platform and their groups, the states of a passenger and the totals of a station. Lists and strings are stored once, the lists in
-the table of their interval and the strings in a string table. An interval of 300
-simulated seconds starts with a keyframe, a copy of all values, so a seek applies the
+passengers, whether a train has left, the connection hold text of a train, the passengers on a
+platform and their groups, the states of a passenger and the totals of a station. The track that
+a train occupies is not stored, because the canvas finds it from the route, the position and the
+length of the train. Lists and strings are stored once, the lists in the table of their
+interval and the strings in a string table. An interval of 300 simulated seconds starts
+with a keyframe, a copy of all values, so a seek applies the
 changes of at most 299 seconds and an interval never refers to another one. `at` rebuilds
 an ordinary snapshot of the chosen second, so the window uses the same snapshot type as in a
 live run. It keeps the last rebuilt snapshot, and a snapshot that a caller still holds is

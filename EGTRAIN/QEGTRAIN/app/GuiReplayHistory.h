@@ -177,12 +177,9 @@ private:
 		std::vector<Change> changes;
 		// End in changes of second startTime + 1 + i.
 		std::vector<std::uint32_t> secondEnds;
-		// List number k holds [ends[k - 1], ends[k]) of the values, from 0 for k = 0.
-		std::vector<GuiOccupiedArc> arcs;
-		std::vector<std::uint32_t> arcEnds;
 		// The passengers that the platforms list, eight values each: the string numbers of id, status, waiting platform, next
 		// train, next destination and final destination, the waiting group and the string number of the name. List number k
-		// holds the entries [ends[k - 1], ends[k]) of the values, counted in values.
+		// holds the entries [ends[k - 1], ends[k]) of the values, counted in values, from 0 for k = 0.
 		std::vector<std::uint32_t> platformEntries;
 		std::vector<std::uint32_t> platformEnds;
 		// The destinations that the platforms list, two values each: string number and count. List number k holds the values
@@ -194,8 +191,8 @@ private:
 
 	// First slot of each group of values, in the order of the layout.
 	struct Slots {
-		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainArcs = 0,
-					trainHold = 0, platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformGroups = 0,
+		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainHold = 0,
+					platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformGroups = 0,
 					stationTotals = 0, total = 0;
 	};
 
@@ -214,7 +211,6 @@ private:
 	void recordPlanCounts(const GuiSimulationSnapshot& snapshot, bool keyframe);
 	void addChanges(const GuiSimulationSnapshot& snapshot);
 	void putValue(std::size_t slot, std::int32_t value);
-	std::int32_t addArcList(Interval& interval, const std::vector<GuiOccupiedArc>& arcs);
 	std::int32_t addPlatformList(Interval& interval, const std::vector<std::uint32_t>& entries);
 	std::size_t statePayload() const;
 	void refreshBytes();
@@ -232,7 +228,6 @@ private:
 	std::deque<Interval> intervals_;
 	// The values of the last recorded second, and the lists they stand for, which the next second is compared with.
 	std::vector<std::int32_t> current_;
-	std::vector<std::vector<GuiOccupiedArc>> currentArcs_;
 	std::vector<std::vector<std::uint32_t>> currentPlatforms_;
 	std::vector<std::vector<std::uint32_t>> currentDestinations_;
 	std::deque<std::string> strings_;

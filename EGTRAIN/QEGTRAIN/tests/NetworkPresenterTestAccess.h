@@ -28,9 +28,13 @@ public:
 	template <typename Presenter>
 	static auto& tracksBySectionId(Presenter& presenter) { return presenter.m_tracksBySectionId; }
 	template <typename Presenter>
-	static auto& tracksByOccupiedArc(Presenter& presenter) { return presenter.m_tracksByOccupiedArc; }
+	static auto& arcsByStart(Presenter& presenter) { return presenter.m_arcsByStart; }
+	template <typename Presenter>
+	static auto& connectionsByTracks(Presenter& presenter) { return presenter.m_connectionsByTracks; }
 	template <typename Presenter>
 	static auto& activeTrackItems(Presenter& presenter) { return presenter.m_activeTrackItems; }
+	template <typename Presenter>
+	static auto& occupiedConnections(Presenter& presenter) { return presenter.m_occupiedConnections; }
 	template <typename Presenter>
 	static auto& allPlatforms(Presenter& presenter) { return presenter.allPlatforms; }
 	template <typename Presenter>

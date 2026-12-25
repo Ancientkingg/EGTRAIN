@@ -41,6 +41,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsTextItem>
+#include <QGraphicsView>
 #include <QImage>
 #include <QLineF>
 #include <QLoggingCategory>
@@ -102,7 +103,9 @@ public:
 		m_sections[0].total_arcs = 0;
 		m_sections[1].total_arcs = 0;
 		m_sections[0].GeoXBegNode = 0.0;
+		m_sections[0].GeoXEndNode = 5000.0;
 		m_sections[1].GeoXBegNode = 5000.0;
+		m_sections[1].GeoXEndNode = 10000.0;
 
 		m_route.N_Block_Sections = 2;
 		m_route.sequence_of_block_sections = m_sections;
@@ -138,6 +141,7 @@ public:
 			made.length = (toKm - fromKm) * 1000.0;
 			made.total_arcs = 0;
 			made.GeoXBegNode = fromKm * 1000.0;
+			made.GeoXEndNode = toKm * 1000.0;
 		};
 		const std::string derived = "@1-s0@-4.000/@2-u1@-" + QString::number(secondKm, 'f', 3).toStdString();
 		section(0, "@1-s0@", 0, 0.0, 3.0);
@@ -225,10 +229,11 @@ private:
 	StationPlatform m_platformTwo;
 };
 
-// A train of one wagon that is 100 m long, with its head at 7.5 km and its tail at 7.4 km.
+// A train of one wagon that is 100 m long and in the network, with its head at headKm and its tail 0.1 km behind it.
 static GuiTrainState trainAt(double headKm) {
 	GuiTrainState train;
 	train.index = 0;
+	train.entered = true;
 	train.id = 1.0;
 	train.description = "T1";
 	train.routeIndex = 0;
@@ -440,6 +445,18 @@ private:
 	}
 
 	FollowCamera& m_camera;
+};
+
+// A track line that counts how often it is painted.
+class CountingTrack final : public TrackLineItem {
+public:
+	using TrackLineItem::TrackLineItem;
+	int paints = 0;
+
+	void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
+		++paints;
+		TrackLineItem::paint(painter, option, widget);
+	}
 };
 
 // Counts how often the scene announces a change, which it does when an item asks to be painted again.
@@ -659,7 +676,8 @@ static bool presenterEmpty(const NetworkPresenter& presenter) {
 	return presenter.runTrains().isEmpty() && PresenterAccess::trainBadges(presenter).isEmpty() && !presenter.trainsMoving()
 		&& presenter.runSignals().isEmpty() && PresenterAccess::signalsByAheadId(presenter).empty() && PresenterAccess::signalDecorations(presenter).isEmpty()
 		&& PresenterAccess::allArcs(presenter).isEmpty() && PresenterAccess::tracksBySectionId(presenter).empty()
-		&& PresenterAccess::tracksByOccupiedArc(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty() && PresenterAccess::allPlatforms(presenter).isEmpty()
+		&& PresenterAccess::arcsByStart(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty() && PresenterAccess::allPlatforms(presenter).isEmpty()
+		&& PresenterAccess::connectionsByTracks(presenter).empty() && PresenterAccess::occupiedConnections(presenter).empty()
 		&& presenter.stationOverlays().isEmpty() && PresenterAccess::stationDecorations(presenter).isEmpty() && PresenterAccess::stationLabels(presenter).isEmpty()
 		&& PresenterAccess::stationPictures(presenter).isEmpty() && PresenterAccess::vcMessageItems(presenter).isEmpty() && !PresenterAccess::inspectedSignal(presenter)
 		&& !presenter.selectedTrain() && !PresenterAccess::trainPaxInfoItem(presenter) && !PresenterAccess::paxIconItem(presenter) && !PresenterAccess::paxIconInfoItem(presenter)
@@ -688,6 +706,8 @@ struct LevelsFixture {
 	SceneModel model = loadScene(QFINDTESTDATA("fixtures/scenes/line").toStdString()).scene;
 	SimulationRun run;
 	NetworkScene scene{nullptr};
+	// Connected before anything is drawn: a scene whose view has not painted yet announces nothing to a later listener.
+	SceneChanges changes{scene};
 	NetworkView view;
 	NetworkPresenter presenter{&scene, &view};
 
@@ -736,6 +756,48 @@ struct LevelsFixture {
 	static QStringList marks() {
 		return {"2 km: head, head", "4 km: head, board", "6 km: board, board", "8 km: board, none", "10 km: none, none",
 			"12 km: none, none", "14 km: none, none"};
+	}
+};
+
+// A run on which a test places the trains by hand, to read which track they turn red.
+struct OccupiedFixture : LevelsFixture {
+	GuiSimulationSnapshot snapshot;
+
+	OccupiedFixture() { snapshot.timestep = 10; }
+
+	// A train of these metres on the route with this index, with its head at headKm along the route.
+	static GuiTrainState trainOn(int route, double headKm, double metres) {
+		GuiTrainState train = trainAt(headKm);
+		train.routeIndex = route;
+		train.length = metres;
+		return train;
+	}
+
+	// The red track after a step with these trains: the red parts of each arc as the track and the X in km, such as
+	// "B0 2-4", and then the red connections by their id.
+	QStringList redUnder(const std::vector<GuiTrainState>& trains, NetworkPresenter::Playback playback = NetworkPresenter::Playback::Replay) {
+		snapshot.trains = trains;
+		for (std::size_t index = 0; index < trains.size(); ++index)
+			snapshot.trains[index].index = static_cast<int>(index);
+		presenter.apply(snapshot, playback);
+		QStringList red;
+		for (const TrackLineItem* item : PresenterAccess::allArcs(presenter)) {
+			const double start = item->arc->startNode.X;
+			const double length = item->arc->endNode.X - start;
+			for (const auto& part : item->occupiedParts())
+				red << QStringLiteral("%1 %2-%3").arg(QString::fromStdString(presenter.sceneTrackId(item->track))).arg(start + part.first * length).arg(start + part.second * length);
+		}
+		for (const auto& entry : PresenterAccess::connectionsByTracks(presenter))
+			if (entry.second->isOccupied())
+				red << QString::fromStdString(entry.second->connection->ID);
+		return red;
+	}
+
+	// How often the scene announces a change when the step is shown again.
+	int changesOfSameStep() {
+		changes.take();
+		presenter.apply(snapshot, NetworkPresenter::Playback::Replay);
+		return changes.take();
 	}
 };
 
@@ -863,6 +925,10 @@ private slots:
 	void badgeShowsLoadWithPassengerLayer();
 	void headTooltipFollowsAspect();
 	void stepTouchesOnlyWhatItChanges();
+	void paintsOnlyTracksThatChangeState();
+	void sectionsUnderTrainsAreRed();
+	void onlyTrainsInTheNetworkTurnTrackRed();
+	void sectionsAtSwitchesAreRedWithTheirConnection();
 	void platformShowsBoundedIcons();
 	void platformBarShowsCrowdingGauge();
 	void zoomSwitchesCountAndFigures();
@@ -1057,14 +1123,13 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	qint64 now = 0;
 	presenter.setClock([&now]() { return now; });
 	SignalItem* const head = PresenterAccess::signalsByAheadId(presenter)["s0"].front();
-	TrackLineItem* const track = PresenterAccess::tracksByOccupiedArc(presenter).at({0, 0.0});
+	TrackLineItem* const track = PresenterAccess::arcsByStart(presenter).at({0, 5.0});
 	PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
 	const auto platformText = [platform]() { return platform->toolTip(); };
 
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = 10;
 	snapshot.trains = {trainAt(7.5)};
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 	snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2"})};
 
@@ -1081,7 +1146,7 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	QCOMPARE_NE(presenter.runSignals()[0], presenter.runSignals()[1]);
 	QCOMPARE((presenter.runSignals()[0] == head ? presenter.runSignals()[1] : presenter.runSignals()[0])->aspectCode(),
 		kGuiSignalUnavailable);
-	// The track of an occupied arc shows as occupied.
+	// The track of the section that the train stands in shows as occupied.
 	QCOMPARE(track->operationalState(), TrackOperationalState::Occupied);
 	// The platform shows its passengers.
 	QCOMPARE(platform->passengerIcons.size(), qsizetype(2));
@@ -1150,8 +1215,6 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	QCOMPARE(host.take(), Calls({"signals", "willUpdate 0", "placed 0", "trains moved"}));
 	// A head keeps no earlier aspect.
 	QCOMPARE(head->aspectCode(), kGuiSignalUnavailable);
-	// A track that is no longer occupied is free again.
-	QCOMPARE(track->operationalState(), TrackOperationalState::Free);
 	// The platform shows the passengers that are left.
 	QCOMPARE(platform->passengerIcons.size(), qsizetype(1));
 	QCOMPARE(platformText(), "1 waiting (capacity 40)");
@@ -1211,6 +1274,8 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	// A train that has left is hidden.
 	QCOMPARE(host.take(), Calls({"signals", "willUpdate 0", "hidden 0", "trains"}));
 	QVERIFY2(!presenter.runTrains()[0]->isVisible(), "the item of a train that has left is not shown");
+	// The track that is no longer occupied is free again.
+	QCOMPARE(track->operationalState(), TrackOperationalState::Free);
 
 	snapshot.trains = {trainAt(7.5)};
 	presenter.setFrameHost(nullptr);
@@ -1403,7 +1468,6 @@ void TestRuntimeCanvas::stepTouchesOnlyWhatItChanges() {
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = 10;
 	snapshot.trains = {trainAt(7.5)};
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 	SignalItem* const head = PresenterAccess::signalsByAheadId(presenter)["s0"].front();
 	snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 	// listed in the opposite order of the platforms on the canvas
@@ -1539,6 +1603,211 @@ void TestRuntimeCanvas::stepTouchesOnlyWhatItChanges() {
 	QCOMPARE(itemsNow.removed, 0);
 	presenter.clear();
 	QVERIFY2(scene.items().isEmpty(), "clear leaves nothing of the run");
+}
+
+// Only the track lines whose state or occupied part changes are painted again.
+void TestRuntimeCanvas::paintsOnlyTracksThatChangeState() {
+	RunFixture f;
+	QGraphicsScene& scene = f.scene;
+	NetworkPresenter& presenter = f.presenter;
+	// Track lines far apart, so that the painting of one does not reach another.
+	auto* prepared = new CountingTrack(QLineF(0, 0, 100, 0));
+	auto* occupied = new CountingTrack(QLineF(0, 200, 100, 200));
+	auto* blocked = new CountingTrack(QLineF(0, 400, 100, 400));
+	auto* bothStates = new CountingTrack(QLineF(0, 600, 100, 600));
+	const std::vector<CountingTrack*> tracks{prepared, occupied, blocked, bothStates};
+	for (CountingTrack* track : tracks) {
+		scene.addItem(track);
+		PresenterAccess::allArcs(presenter).push_back(track);
+	}
+	PresenterAccess::tracksBySectionId(presenter)["prepared"] = {prepared, bothStates};
+	PresenterAccess::tracksBySectionId(presenter)["blocked"] = {blocked};
+	// The two sections of route 0 lie on one of the track lines, and those of route 2 on another.
+	Arc arc;
+	arc.startNode.X = 0.0;
+	arc.endNode.X = 10.0;
+	bothStates->arc = &arc;
+	occupied->arc = &arc;
+	PresenterAccess::arcsByStart(presenter)[{0, 0.0}] = bothStates;
+	PresenterAccess::arcsByStart(presenter)[{2, 0.0}] = occupied;
+
+	QGraphicsView view(&scene);
+	view.resize(300, 400);
+	view.show();
+	QTest::qWait(200);
+	view.fitInView(scene.itemsBoundingRect(), Qt::KeepAspectRatio);
+	const auto resetPaints = [&tracks]() {
+		for (CountingTrack* track : tracks)
+			track->paints = 0;
+	};
+	const auto paintedTracks = [&tracks]() {
+		return std::count_if(tracks.cbegin(), tracks.cend(), [](const CountingTrack* track) { return track->paints > 0; });
+	};
+
+	const TrackLineItem::Parts firstHalf = {{0.0, 0.5}};
+	const TrackLineItem::Parts secondHalf = {{0.5, 1.0}};
+	GuiSimulationSnapshot snapshot;
+	snapshot.sectionStates = {GuiSectionState{"prepared", true, false}, GuiSectionState{"blocked", false, true}};
+	snapshot.trains = {trainAt(2.0), trainAt(2.0)};
+	snapshot.trains[1].index = 1;
+	snapshot.trains[1].routeIndex = 2;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	// A track line shows the state of its section or that a train occupies it, whichever ranks highest.
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Prepared);
+	QCOMPARE(occupied->operationalState(), TrackOperationalState::Occupied);
+	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Occupied);
+	// The track lines under the trains have the part that is occupied.
+	QVERIFY(occupied->occupiedParts() == firstHalf);
+	QVERIFY(bothStates->occupiedParts() == firstHalf);
+	QVERIFY(prepared->occupiedParts().empty());
+	QVERIFY(blocked->occupiedParts().empty());
+	// The track lines that show a state are the active ones.
+	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(4));
+	// The view paints the track lines that changed state.
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(4));
+	QTest::qWait(100);
+
+	resetPaints();
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QTest::qWait(300);
+	// A step that changes no state paints no track line.
+	QCOMPARE(paintedTracks(), std::ptrdiff_t(0));
+
+	// one train leaves and the section is blocked as well: only these track lines change
+	snapshot.trains[1].outOfSimulation = true;
+	snapshot.sectionStates[1].prepared = true;
+	snapshot.sectionStates[0].blocked = true;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	// A blocked section outranks the other states.
+	QCOMPARE(occupied->operationalState(), TrackOperationalState::Free);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
+	// A blocked track line that a train occupies stays occupied.
+	QVERIFY(bothStates->occupiedParts() == firstHalf);
+	QVERIFY(occupied->occupiedParts().empty());
+	// A track line that is free again is no longer active.
+	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(3));
+	QVERIFY(!PresenterAccess::activeTrackItems(presenter).count(occupied));
+	// Only the track lines that changed state are painted.
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(3));
+	QTest::qWait(100);
+	QCOMPARE(blocked->paints, 0);
+
+	// the other train runs into its next section, on the same track line: the state stays and the occupied part changes
+	resetPaints();
+	snapshot.trains[0].routeAxisPosition = 7000.0;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
+	QVERIFY(bothStates->occupiedParts() == secondHalf);
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(1));
+	QTest::qWait(100);
+	QCOMPARE_GT(bothStates->paints, 0);
+	QCOMPARE(paintedTracks(), std::ptrdiff_t(1));
+
+	presenter.clearOperationalTrackStates();
+	// Every track line is free after they are cleared.
+	QVERIFY(PresenterAccess::activeTrackItems(presenter).empty());
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Free);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Free);
+	QVERIFY(bothStates->occupiedParts().empty());
+	view.hide();
+	presenter.clear();
+}
+
+// The track of every section from the one under the rear of a train to the one under its head is red from border to
+// border, and nothing before or after it is.
+void TestRuntimeCanvas::sectionsUnderTrainsAreRed() {
+	OccupiedFixture f;
+	// One arc from each station to the next, so that the sections of 2 km begin and end inside the arcs of 8 km. The arcs
+	// meet where the metres of a border give an X that is a rounding error below that of the node.
+	f.model.nodes = {f.model.nodes[0], f.model.nodes[4], f.model.nodes[8]};
+	f.model.nodes[1].xKm = 7.9803;
+	f.model.blocks[3].lengthKm = 1.9803;
+	f.model.blocks[4].lengthKm = 2.0197;
+	f.model.arcs = {{"AB", "B0", "B0.node.1", "B0.node.5", 0.0, 0.0, 30.0}, {"BC", "B0", "B0.node.5", "B0.node.9", 0.0, 0.0, 30.0}};
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::allArcs(f.presenter).size(), qsizetype(2));
+	const auto there = [](double headKm) { return OccupiedFixture::trainOn(0, headKm, 200.0); };
+	// Route 1 runs from 16 km to 0.
+	const auto back = [](double headKm) { return OccupiedFixture::trainOn(1, headKm, 200.0); };
+
+	QCOMPARE(f.redUnder({there(3.0)}), QStringList({"B0 2-4"}));
+	// The head enters the next section on the border, and the rear leaves its section there.
+	QCOMPARE(f.redUnder({there(3.999)}), QStringList({"B0 2-4"}));
+	QCOMPARE(f.redUnder({there(4.0)}), QStringList({"B0 2-6"}));
+	QCOMPARE(f.redUnder({there(4.199)}), QStringList({"B0 2-6"}));
+	QCOMPARE(f.redUnder({there(4.2)}), QStringList({"B0 4-6"}));
+	// The two sections of a train lie on two arcs.
+	QCOMPARE(f.redUnder({there(8.1)}), QStringList({"B0 6-7.9803", "B0 7.9803-10"}));
+	QCOMPARE(f.redUnder({there(9.0)}), QStringList({"B0 7.9803-10"}));
+	// A train that is longer than a section occupies the sections under its middle too.
+	QCOMPARE(f.redUnder({OccupiedFixture::trainOn(0, 7.0, 4500.0)}), QStringList({"B0 2-7.9803"}));
+
+	// The places on a reversed route run against the X.
+	QCOMPARE(f.redUnder({back(3.0)}), QStringList({"B0 12-14"}));
+	QCOMPARE(f.redUnder({back(4.1)}), QStringList({"B0 10-14"}));
+
+	// Two trains occupy two parts of an arc, or one part where their sections meet or are the same.
+	QCOMPARE(f.redUnder({there(1.0), there(5.0)}), QStringList({"B0 0-2", "B0 4-6"}));
+	QCOMPARE(f.redUnder({there(5.0), there(1.0)}), QStringList({"B0 0-2", "B0 4-6"}));
+	QCOMPARE(f.redUnder({there(1.0), there(5.0), there(3.0)}), QStringList({"B0 0-6"}));
+	QCOMPARE(f.redUnder({there(3.0), back(13.0)}), QStringList({"B0 2-4"}));
+	QCOMPARE(f.redUnder({}), QStringList());
+}
+
+// Track is red under a train that has entered and has not left, in a live run and in a replay.
+void TestRuntimeCanvas::onlyTrainsInTheNetworkTurnTrackRed() {
+	OccupiedFixture f;
+	QVERIFY(f.showRun());
+	const GuiTrainState train = OccupiedFixture::trainOn(0, 3.0, 200.0);
+	GuiTrainState waiting = train;
+	waiting.entered = false;
+	GuiTrainState early = train;
+	early.departureTime = f.snapshot.timestep + 1;
+	GuiTrainState gone = train;
+	gone.outOfSimulation = true;
+	for (const auto playback : {NetworkPresenter::Playback::Live, NetworkPresenter::Playback::Replay}) {
+		QCOMPARE(f.redUnder({train}, playback), QStringList({"B0 2-4"}));
+		QCOMPARE(f.redUnder({waiting}, playback), QStringList());
+		QCOMPARE(f.redUnder({early}, playback), QStringList());
+		QCOMPARE(f.redUnder({gone}, playback), QStringList());
+	}
+}
+
+// In a section at a switch the first track is red up to the connection, then the connection, and then the second track.
+void TestRuntimeCanvas::sectionsAtSwitchesAreRedWithTheirConnection() {
+	OccupiedFixture f;
+	// The route runs over four switches that follow each other, on the tracks T0 to T4.
+	f.model = loadScene(QFINDTESTDATA("fixtures/scenes/crossovers").toStdString()).scene;
+	// A second connection between T0 and T1, which no route uses.
+	f.model.connections.push_back({"connection.5", "T0.node.9", "T1.node.1", false, 0.0});
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	QVERIFY(f.showRun());
+	const auto trainOn = &OccupiedFixture::trainOn;
+
+	QCOMPARE(f.redUnder({trainOn(0, 1.9, 70.0)}), QStringList({"T0 1.75-2"}));
+	QCOMPARE(f.redUnder({trainOn(0, 2.08, 70.0)}), QStringList({"T0 2-2.1", "T1 2.135-2.14", "connection.1"}));
+	// A step that changes nothing repaints nothing.
+	QCOMPARE(f.changesOfSameStep(), 0);
+	QCOMPARE(f.redUnder({trainOn(0, 2.2, 10.0)}), QStringList({"T2 2.167-2.175", "T3 2.21-2.215", "connection.3"}));
+	// Route 1 runs from 5 km to 0, over the same sections.
+	QCOMPARE(f.redUnder({trainOn(1, 2.81, 10.0)}), QStringList({"T2 2.167-2.175", "T3 2.21-2.215", "connection.3"}));
+	// The sections at two switches meet on the track between them.
+	QCOMPARE(f.redUnder({trainOn(0, 2.2, 70.0)}),
+		QStringList({"T0 2-2.1", "T1 2.135-2.145", "T2 2.159-2.175", "T3 2.21-2.215", "connection.1", "connection.2", "connection.3"}));
+	QCOMPARE(f.redUnder({trainOn(0, 3.2, 70.0)}), QStringList({"T4 3-3.5"}));
+
+	f.redUnder({trainOn(0, 2.08, 70.0)});
+	f.presenter.clearOperationalTrackStates();
+	// A connection is free after the states are cleared.
+	QVERIFY(PresenterAccess::occupiedConnections(f.presenter).empty());
+	for (const auto& entry : PresenterAccess::connectionsByTracks(f.presenter))
+		QVERIFY(!entry.second->isOccupied());
 }
 
 // The number of figures that fit along the bar of a platform, which is how many the platform can show.
@@ -3700,7 +3969,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		GuiSimulationSnapshot snapshot;
 		snapshot.timestep = 10;
 		snapshot.trains = {trainAt(7.5)};
-		snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 		snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 		snapshot.sectionStates = {GuiSectionState{"s1", true, true}};
 		if (source->passengers) {
@@ -3722,7 +3990,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		for (int step = 0; step < 4; ++step) {
 			snapshot.timestep = 11 + step;
 			snapshot.trains = {trainAt(8.0 + step * 0.5)};
-			snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 			snapshot.virtualCouplingMessages.clear();
 			if (step == 1)
 				snapshot.virtualCouplingMessages.push_back({12, "T1", "message"});
@@ -3738,7 +4005,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		for (const int time : {20, 15, 25, 10}) {
 			snapshot.timestep = time;
 			snapshot.trains = {trainAt(7.5 + (time - 10) * 0.1)};
-			snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 			if (source->passengers)
 				listPassengers(snapshot.platforms[0], time % 2 == 0 ? Ids({"p1", "p2"}) : Ids({"p2", "p1", "p6"}));
 			presenter.apply(snapshot, NetworkPresenter::Playback::Replay);

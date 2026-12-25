@@ -27,7 +27,7 @@ constexpr std::size_t kHandedOutLimit = 32;
 bool sameStatic(const GuiTrainState& a, const GuiTrainState& b) {
 	[[maybe_unused]] const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection,
 		wagonCount, length, departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers,
-		holdText, wagonHeadPositions, wagonTailPositions, occupiedArcs] = a;
+		holdText, wagonHeadPositions, wagonTailPositions] = a;
 	return index == b.index && id == b.id && type == b.type && description == b.description && operatingCode == b.operatingCode
 		&& serviceId == b.serviceId && occurrence == b.occurrence && routeIndex == b.routeIndex && reversedDirection == b.reversedDirection
 		&& wagonCount == b.wagonCount && length == b.length && departureTime == b.departureTime
@@ -73,7 +73,6 @@ void resetChanging(GuiTrainState& train) {
 	std::string().swap(train.holdText);
 	release(train.wagonHeadPositions);
 	release(train.wagonTailPositions);
-	release(train.occupiedArcs);
 }
 
 void resetChanging(GuiSignalState& signal) {
@@ -123,12 +122,6 @@ bool sameBits(double a, double b) {
 	std::memcpy(&x, &a, sizeof(x));
 	std::memcpy(&y, &b, sizeof(y));
 	return x == y;
-}
-
-bool sameArcs(const std::vector<GuiOccupiedArc>& a, const std::vector<GuiOccupiedArc>& b) {
-	return a.size() == b.size() && std::equal(a.begin(), a.end(), b.begin(), [](const GuiOccupiedArc& x, const GuiOccupiedArc& y) {
-		return x.trackId == y.trackId && sameBits(x.startX, y.startX);
-	});
 }
 
 // One series of a train from its vector `s` and the slice `v` of it that starts at sample `start`. The slice is used only
@@ -293,7 +286,6 @@ void GuiReplayHistory::resetRecording() {
 	layout_ = Layout();
 	slots_ = Slots();
 	release(current_);
-	release(currentArcs_);
 	release(currentPlatforms_);
 	release(currentDestinations_);
 	stringNumbers_.clear();
@@ -343,13 +335,12 @@ std::size_t GuiReplayHistory::layoutPayload(const Layout& layout) {
 
 std::size_t GuiReplayHistory::intervalPayload(const Interval& interval) {
 	return sizeof(interval) + arrayBytes(interval.keyframe) + arrayBytes(interval.changes) + arrayBytes(interval.secondEnds)
-		+ arrayBytes(interval.arcs) + arrayBytes(interval.arcEnds) + arrayBytes(interval.platformEntries) + arrayBytes(interval.platformEnds)
+		+ arrayBytes(interval.platformEntries) + arrayBytes(interval.platformEnds)
 		+ arrayBytes(interval.destinationEntries) + arrayBytes(interval.destinationEnds);
 }
 
 std::size_t GuiReplayHistory::statePayload() const {
-	std::size_t bytes = arrayBytes(current_) + arrayBytes(currentArcs_) + arrayBytes(currentPlatforms_) + arrayBytes(currentDestinations_);
-	for (const auto& arcs : currentArcs_) bytes += arrayBytes(arcs);
+	std::size_t bytes = arrayBytes(current_) + arrayBytes(currentPlatforms_) + arrayBytes(currentDestinations_);
 	for (const auto& ids : currentPlatforms_) bytes += arrayBytes(ids);
 	for (const auto& counts : currentDestinations_) bytes += arrayBytes(counts);
 	return bytes;
@@ -433,8 +424,7 @@ void GuiReplayHistory::makeLayout(const GuiSimulationSnapshot& snapshot) {
 	slots_.sectionFlags = slots_.signalFailed + signals;
 	slots_.trainOut = slots_.sectionFlags + layout_.sectionStates.size();
 	slots_.trainOnboard = slots_.trainOut + trains;
-	slots_.trainArcs = slots_.trainOnboard + trains;
-	slots_.trainHold = slots_.trainArcs + trains;
+	slots_.trainHold = slots_.trainOnboard + trains;
 	slots_.platformList = slots_.trainHold + trains;
 	slots_.platformCount = slots_.platformList + layout_.platforms.size();
 	slots_.platformHeld = slots_.platformCount + layout_.platforms.size();
@@ -442,12 +432,6 @@ void GuiReplayHistory::makeLayout(const GuiSimulationSnapshot& snapshot) {
 	slots_.platformGroups = slots_.platformDestinations + layout_.platforms.size();
 	slots_.stationTotals = slots_.platformGroups + PassengerWait::Counts{}.size() * layout_.platforms.size();
 	slots_.total = slots_.stationTotals + 3 * layout_.stations.size();
-}
-
-std::int32_t GuiReplayHistory::addArcList(Interval& interval, const std::vector<GuiOccupiedArc>& arcs) {
-	interval.arcs.insert(interval.arcs.end(), arcs.begin(), arcs.end());
-	interval.arcEnds.push_back(static_cast<std::uint32_t>(interval.arcs.size()));
-	return static_cast<std::int32_t>(interval.arcEnds.size() - 1);
 }
 
 std::int32_t GuiReplayHistory::addPlatformList(Interval& interval, const std::vector<std::uint32_t>& entries) {
@@ -470,8 +454,6 @@ void GuiReplayHistory::startInterval(const GuiSimulationSnapshot& snapshot) {
 		Interval& done = intervals_.back();
 		done.changes.shrink_to_fit();
 		done.secondEnds.shrink_to_fit();
-		done.arcs.shrink_to_fit();
-		done.arcEnds.shrink_to_fit();
 		done.platformEntries.shrink_to_fit();
 		done.platformEnds.shrink_to_fit();
 		done.destinationEntries.shrink_to_fit();
@@ -491,13 +473,10 @@ void GuiReplayHistory::startInterval(const GuiSimulationSnapshot& snapshot) {
 		const GuiSectionState& section = snapshot.sectionStates[i];
 		current_[slots_.sectionFlags + i] = (section.prepared ? kSectionPrepared : 0) | (section.blocked ? kSectionBlocked : 0);
 	}
-	currentArcs_.assign(snapshot.trains.size(), {});
 	for (std::size_t i = 0; i < snapshot.trains.size(); ++i) {
 		const GuiTrainState& train = snapshot.trains[i];
 		current_[slots_.trainOut + i] = (train.outOfSimulation ? kTrainOut : 0) | (train.entered ? kTrainEntered : 0);
 		current_[slots_.trainOnboard + i] = train.currentOnboardPassengers;
-		currentArcs_[i] = train.occupiedArcs;
-		current_[slots_.trainArcs + i] = addArcList(interval, currentArcs_[i]);
 		current_[slots_.trainHold + i] = static_cast<std::int32_t>(intern(train.holdText));
 	}
 	currentPlatforms_.assign(snapshot.platforms.size(), {});
@@ -560,10 +539,6 @@ void GuiReplayHistory::addChanges(const GuiSimulationSnapshot& snapshot) {
 		const GuiTrainState& train = snapshot.trains[i];
 		putValue(slots_.trainOut + i, (train.outOfSimulation ? kTrainOut : 0) | (train.entered ? kTrainEntered : 0));
 		putValue(slots_.trainOnboard + i, train.currentOnboardPassengers);
-		if (!sameArcs(currentArcs_[i], train.occupiedArcs)) {
-			currentArcs_[i] = train.occupiedArcs;
-			putValue(slots_.trainArcs + i, addArcList(interval, currentArcs_[i]));
-		}
 		putValue(slots_.trainHold + i, static_cast<std::int32_t>(intern(train.holdText)));
 	}
 	for (std::size_t i = 0; i < snapshot.platforms.size(); ++i) {
@@ -683,10 +658,6 @@ std::shared_ptr<const GuiSimulationSnapshot> GuiReplayHistory::expand(const Inte
 		train.outOfSimulation = (values[slots_.trainOut + i] & kTrainOut) != 0;
 		train.currentOnboardPassengers = values[slots_.trainOnboard + i];
 		train.holdText = strings_[static_cast<std::size_t>(values[slots_.trainHold + i])];
-		const auto list = static_cast<std::size_t>(values[slots_.trainArcs + i]);
-		const std::size_t from = list == 0 ? 0 : interval.arcEnds[list - 1];
-		train.occupiedArcs.assign(interval.arcs.begin() + static_cast<std::ptrdiff_t>(from),
-			interval.arcs.begin() + static_cast<std::ptrdiff_t>(interval.arcEnds[list]));
 	}
 	deriveTrains(*snapshot);
 
