@@ -12,9 +12,8 @@ The code is in `simulation/MacroscopicModel` (the computation, without globals
 and without Qt) and `simulation/MacroscopicModelFiles` (the conversion of a run,
 default interlocking areas and streaming CSV writers). `runSimulationPostprocessing`
 calls `writeMacroscopicModel` right after it writes `BlockingTimes.txt` and
-`TimetablePoints.txt`, so `Events.csv` and `Processes.csv` are written whenever
-those are. `Processes_And_Connected_Events_Overview.csv` is written only when
-`exportDetailedTrajectories` (`--detailed-trajectories`) is enabled.
+`TimetablePoints.txt`, so `Events.csv`, `Processes.csv` and
+`Processes_And_Connected_Events_Overview.csv` are written whenever those are.
 
 The pair headway core and resource matcher live in `util/BlockingTimeCore`
 (part of `egtrain_util`, which uses no Qt). `BlockingTimeResourceInterner`
@@ -110,7 +109,7 @@ exports of EGTRAIN end theirs with CRLF (`csv::kLineEnding`).
 | --- | --- | --- |
 | `Events.csv` | Always | `event_id`, `line_id`, `hourlyrunno`, `direction` (1 for a reversed route, else 0), `segmentno` (`1`), `station_abbr`, `farstation_abbr`, `event_type`, `time`, `track` (empty) |
 | `Processes.csv` | Always | `from_event_id`, `to_event_id`, `mindur`, `scheddur`, `maxdur`, `process_type` (`run`, `dwell`, `thru` or `infra`) |
-| `Processes_And_Connected_Events_Overview.csv` | Only with `--detailed-trajectories` | `Process_ID, Process_Type, Event_1_Type, Line1_ID, Direction_Line1, Station1_ID, Time_Event1, Event_2_Type, Line2_ID, Direction_Line2, Station2_ID, Time_Event2, MinDur, MaxDur, SchedDur` (exact header with spaces; 15 fields per row) |
+| `Processes_And_Connected_Events_Overview.csv` | Always | `Process_ID, Process_Type, Event_1_Type, Line1_ID, Direction_Line1, Station1_ID, Time_Event1, Event_2_Type, Line2_ID, Direction_Line2, Station2_ID, Time_Event2, MinDur, MaxDur, SchedDur` (exact header with spaces; 15 fields per row) |
 
 `line_id` is the unique description of the train, `hourlyrunno` its number in
 the timetable, which repeats for the occurrences of a service, and `segmentno`

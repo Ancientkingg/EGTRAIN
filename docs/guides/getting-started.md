@@ -110,7 +110,7 @@ A run also writes text files, such as the energy files and the delay statistics.
 | Windows | `%APPDATA%\EGTRAIN\EGTRAIN` | yes, on Windows 11 |
 | Linux | `~/.local/share/EGTRAIN/EGTRAIN` | yes, on Ubuntu 24.04 |
 
-The Windows entry follows the rule of Qt for the application data folder. **Simulation > Set Output Folder...** chooses another folder for the following runs of the session. [Command-line options](command-line.md#output-folder) explain the rule and `QEGTRAIN_OUTPUT_DIR`, and [Run output](run-output.md) lists the files.
+The Windows entry follows the rule of Qt for the application data folder. **Simulation > Open Output Folder** opens the folder, and **Simulation > Set Output Folder...** chooses another one for the following runs of the session. [Command-line options](command-line.md#output-folder) explain the rule and `QEGTRAIN_OUTPUT_DIR`, and [Run output](run-output.md) lists the files.
 
 ## If something goes wrong
 

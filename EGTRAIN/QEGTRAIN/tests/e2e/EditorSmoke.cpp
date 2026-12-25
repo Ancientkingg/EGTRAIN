@@ -562,7 +562,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			|| !w.m_toolBar->actions().contains(w.m_openCaseAction))
 			facetFailure(facetOk, "menus", "File > Open Case... is not the action of the toolbar button with the key of Open");
 		const QStringList simulationMenu = entries(w.ui->menuSimulation);
-		if (simulationMenu != QStringList{"Run", "Pause", "Stop", "-", "Set Output Folder..."})
+		if (simulationMenu != QStringList{"Run", "Pause", "Stop", "-", "Set Output Folder...", "Open Output Folder"})
 			facetFailure(facetOk, "menus", "the Simulation menu reads " + simulationMenu.join(" | "));
 		if (facetOk)
 			std::fprintf(stdout, "E2E_EDITOR_MENUS_OK\n");

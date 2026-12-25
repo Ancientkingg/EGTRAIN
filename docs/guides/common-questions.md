@@ -24,7 +24,7 @@ A run writes its text files, such as the energy files and the delay statistics, 
 | Windows | `%APPDATA%\EGTRAIN\EGTRAIN\Output\Paimpol` |
 | Linux | `~/.local/share/EGTRAIN/EGTRAIN/Output/Paimpol` |
 
-**Simulation > Set Output Folder...** chooses another folder for the next runs of the session. The exports of **Run Results** and of the result windows do not go there: each asks for its own path. [Run output](run-output.md) lists the files, and [Command-line options](command-line.md#output-folder) gives the rule and the variable `QEGTRAIN_OUTPUT_DIR`.
+**Simulation > Open Output Folder** opens the folder. **Simulation > Set Output Folder...** chooses another one for the next runs of the session. The exports of **Run Results** and of the result windows do not go there: each asks for its own path. [Run output](run-output.md) lists the files, and [Command-line options](command-line.md#output-folder) gives the rule and the variable `QEGTRAIN_OUTPUT_DIR`.
 
 ## How do I keep my changes to a bundled case?
 

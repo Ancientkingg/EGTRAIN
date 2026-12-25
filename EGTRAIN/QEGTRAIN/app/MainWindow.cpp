@@ -1225,12 +1225,13 @@ void MainWindow::setCommandBarTabOrder() {
 }
 
 void MainWindow::setupOutputFolderAction() {
-	// The folder of the next runs, below the run commands of the Simulation menu.
+	// The two entries for the folder of the next runs, below the run commands of the Simulation menu.
 	m_outputFolderAction = new QAction("Set Output Folder...", this);
 	m_outputFolderAction->setObjectName("actionSetOutputFolder");
 	connect(m_outputFolderAction, &QAction::triggered, m_runController, &RunController::chooseOutputFolder);
 	ui->menuSimulation->addSeparator();
 	ui->menuSimulation->addAction(m_outputFolderAction);
+	ui->menuSimulation->addAction("Open Output Folder", m_runController, &RunController::openOutputFolder)->setObjectName("actionOpenOutputFolder");
 }
 
 void MainWindow::setupLogPane() {

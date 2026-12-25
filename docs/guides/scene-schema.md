@@ -256,9 +256,9 @@ the case schema version 3; a minimum of 0 changes no run and leaves the version 
 
 A station can also have optional numeric `area_start_km` and `area_end_km`: the
 stretch of chainage, in km like `position_km`, whose blocks give its headways
-in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and,
-with `--detailed-trajectories`, `Processes_And_Connected_Events_Overview.csv`
-in `TrainTrajectories`). Give both keys or neither; one alone is the error
+in the macroscopic model that a run writes (`Events.csv`, `Processes.csv` and
+`Processes_And_Connected_Events_Overview.csv` in `TrainTrajectories`). Give both
+keys or neither; one alone is the error
 `scene.station.area.incomplete`. The start must lie below the end, or
 validation reports the error `scene.station.area.invalid`. A section of a
 train's blocking times counts when a stretch of it lies inside the area, an
