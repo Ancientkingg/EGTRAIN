@@ -1824,6 +1824,11 @@ void MainWindow::runEnded() {
 	// A completed run can be replayed, so a train that has left can be followed in it.
 	updateFollowAvailability();
 	runPanelsChanged();
+	// A save or an edit of the case settings during the run showed these panels while the run kept them from editing.
+	for (SceneEditorPanel* panel : std::initializer_list<SceneEditorPanel*>{m_editorDocks.servicePanel(), m_editorDocks.timetableStopsPanel(),
+			 m_editorDocks.timetableVariantPanel(), m_editorDocks.serviceConnectionPanel(), m_editorDocks.transferConnectionPanel(),
+			 m_editorDocks.passengerPanel(), m_editorDocks.demandPanel()})
+		panel->refresh();
 	updatePlannedIncidents();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
 	// A search that the run did not answer before it ended is done in the completed run.

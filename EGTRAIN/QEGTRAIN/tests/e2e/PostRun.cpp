@@ -20,7 +20,9 @@
 #include "diagrams/TrainColors.h"
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
+#include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "graphics/FollowCamera.h"
 #include "graphics/NetworkScene.h"
@@ -802,9 +804,9 @@ bool MainWindowTestAccess::runFinished(MainWindow& w) {
 	return false;
 }
 
-// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend of a
-// discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the
-// completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
+// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend and the
+// editors after a discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run
+// (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
 void MainWindowTestAccess::runSettled(MainWindow& w) {
 	if (w.m_runController->resultsAvailable() && !w.m_completedReplay.empty() && qEnvironmentVariableIsSet("QEGTRAIN_E2E_SIGNAL_HEADS"))
 		QTimer::singleShot(0, &w, [&w] { runReplaySignals(w); });
@@ -818,9 +820,15 @@ void MainWindowTestAccess::runSettled(MainWindow& w) {
 			&& labels.contains(QStringLiteral("Track 200+ km/h"))
 			&& !labels.contains(QStringLiteral("Permissive signalling"))
 			&& !labels.contains(QStringLiteral("Occupied section"));
-		std::fprintf(preview ? stdout : stderr, preview ? "E2E_OPERATIONAL_DISCARD_OK\n" : "E2E_OPERATIONAL_DISCARD_FAIL: preview legend\n");
-		std::fflush(preview ? stdout : stderr);
-		QCoreApplication::exit(preview ? 0 : 2);
+		// The edit showed the timetable and the passengers during the run, when they could not be edited.
+		const bool editable = timetableStopsPanel(w)->addButton()->isEnabled()
+			&& passengerPanel(w)->findChild<QPushButton*>(QStringLiteral("passengerAddButton"))->isEnabled();
+		if (preview && editable)
+			std::fprintf(stdout, "E2E_OPERATIONAL_DISCARD_OK\n");
+		else
+			std::fprintf(stderr, "E2E_OPERATIONAL_DISCARD_FAIL: %s\n", preview ? "editors" : "preview legend");
+		std::fflush(stdout);
+		QCoreApplication::exit(preview && editable ? 0 : 2);
 		return;
 	}
 

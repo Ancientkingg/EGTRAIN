@@ -11,7 +11,7 @@
 #                      Waterloo_Surbiton and Netherlands
 #   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other seven scenes together
 #   signals            the signal heads
-#   discard            the preview legend after a discarded run
+#   discard            the preview legend and the editors after a run whose case was edited
 #   stations           the station overlays
 #   scripts            scene_render_smoke.sh and legacy_import_smoke.sh, which CTest also runs as tests of their own
 # A run writes its logs and screenshots into a folder of its own below TMPDIR, so runs side by side share no file and CTest
@@ -340,7 +340,7 @@ phase_discard() {
 	QEGTRAIN_E2E_OPERATIONAL_DISCARD=1 \
 		"$APP" --scene "$SCENE_ROOT/Assignment_Gvc_Gdg_Ut" -h 600 -g 1 -pax 0 >"$discard_out" 2>&1
 	grep -q "E2E_OPERATIONAL_DISCARD_OK" "$discard_out"
-	echo "discarded-run preview legend e2e passed"
+	echo "discarded run e2e passed"
 }
 
 phase_stations() {
