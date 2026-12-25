@@ -35,6 +35,7 @@
 
 #include <array>
 #include <algorithm>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -200,6 +201,7 @@ private slots:
 	void focusDecidesPendingEdits();
 	void numberFieldsStopAtRanges();
 	void keepsCapacityBeyondRange();
+	void editsEmergencyDecelerationAndControlDelay();
 	void accessibilityStepsBySingleStep();
 	void keepsSelectionOfReorderedScene();
 	void forgetsDeletedDocument();
@@ -1020,6 +1022,60 @@ void TestTrainUnitPanel::keepsCapacityBeyondRange() {
 		QCOMPARE(document.model().trainUnits[0].passengerCapacity, 250);
 		QCOMPARE(document.revision(), revision + 1);
 	}
+}
+
+// The emergency deceleration and the control delay are on the Physical page and show Default for a unit without them. A number is
+// one edit, Default removes it, a delay of 0 is a value, and a stored value beyond the range stays until the user types one.
+void TestTrainUnitPanel::editsEmergencyDecelerationAndControlDelay() {
+	UnitFixture f;
+	TrainUnitPanel& panel = f.panel;
+	const auto physical = [&f] { return f.document.model().trainUnits[0].physical; };
+	QDoubleSpinBox* const emergency = panel.emergencyDecelerationEdit();
+	QDoubleSpinBox* const delay = panel.controlDelayEdit();
+	for (const QDoubleSpinBox* edit : {emergency, delay}) {
+		QVERIFY(panel.tabs()->widget(1)->isAncestorOf(edit));
+		QVERIFY(edit->isEnabled());
+		QCOMPARE(edit->text(), "Default");
+	}
+	const quint64 revision = f.document.revision();
+	emergency->setValue(1.4);
+	QCOMPARE(physical().emergency_deceleration_ms2, std::optional<double>(1.4));
+	delay->setValue(0.0);
+	QCOMPARE(physical().control_delay_seconds, std::optional<double>(0.0));
+	QCOMPARE(delay->text(), "0");
+	QCOMPARE(f.document.revision(), revision + 2);
+	// Another unit shows its own values.
+	panel.listWidget()->setCurrentRow(1);
+	QCOMPARE(emergency->text(), "Default");
+	panel.listWidget()->setCurrentRow(0);
+	QCOMPARE_EQ(emergency->value(), 1.4);
+	emergency->setValue(0.0);
+	QVERIFY(!physical().emergency_deceleration_ms2);
+	// A number below 0 that is not the minimum stands for none too, and the field then shows Default.
+	typeNumber(delay, "-0.5");
+	QVERIFY(!physical().control_delay_seconds);
+	QCOMPARE(delay->text(), "Default");
+	QCOMPARE(f.document.revision(), revision + 4);
+	typeNumber(delay, "-0.5");
+	QCOMPARE(delay->text(), "Default");
+	QCOMPARE(f.document.revision(), revision + 4);
+
+	SceneModel beyond = unitScene();
+	beyond.trainUnits[0].physical.control_delay_seconds = 90.0;
+	f.document.replace(beyond, false);
+	panel.show();
+	// The panel is hidden before it is destroyed, also when a check fails.
+	const auto hide = qScopeGuard([&panel] { panel.hide(); });
+	panel.activateWindow();
+	panel.tabs()->setCurrentIndex(1);
+	delay->setFocus();
+	QApplication::processEvents();
+	QVERIFY2(delay->hasFocus(), "the control delay field could not be given focus");
+	panel.commitPendingEditors();
+	QCOMPARE(physical().control_delay_seconds, std::optional<double>(90.0));
+	spinText(delay)->setText("2.5");
+	panel.commitPendingEditors();
+	QCOMPARE(physical().control_delay_seconds, std::optional<double>(2.5));
 }
 
 // Qt's accessibility performs an Increment, such as VO+Up of VoiceOver, by adding the step that a number field reports
