@@ -44,12 +44,14 @@ public:
 	/// The field of the kind of safety margin at levels 3 and 4: Fixed, Time gap, Relative braking or Dynamic (risk factors), with
 	/// the key of safety_margin_kind as the data of each entry.
 	QComboBox* safetyMarginKindCombo() const { return m_safetyMarginKindCombo; }
-	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only for the kind Time gap.
+	/// The field of the time gap of the safety margin in seconds, 0 to 60; enabled only while the case or a scenario has the
+	/// kind Time gap.
 	QDoubleSpinBox* safetyMarginTimeGapEdit() const { return m_safetyMarginTimeGapEdit; }
-	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only for the kind Relative braking.
+	/// The field of the delay of the safety margin in seconds, 0 to 60; enabled only while the case or a scenario has the kind
+	/// Relative braking.
 	QDoubleSpinBox* safetyMarginDelayEdit() const { return m_safetyMarginDelayEdit; }
-	/// The field of the communication delay in seconds, 0 to 60; this one and the four after it are enabled only for the kind
-	/// Dynamic (risk factors).
+	/// The field of the communication delay in seconds, 0 to 60; this one and the four after it are enabled only while the case or a
+	/// scenario has the kind Dynamic (risk factors).
 	QDoubleSpinBox* communicationDelayEdit() const { return m_communicationDelayEdit; }
 	/// The field of the control delay in seconds of the trains whose units give none, 0 to 60.
 	QDoubleSpinBox* controlDelayEdit() const { return m_controlDelayEdit; }
@@ -66,7 +68,8 @@ public:
 	QLabel* couplingServicesNote() const { return m_couplingServicesNote; }
 
 protected:
-	/// Shows the services of the case again in the list of services that couple when another panel has changed them.
+	/// Shows the services of the case again in the list of services that couple when another panel has changed them, and enables
+	/// the time gap and the delay again when the scenarios have changed.
 	void documentChanged(SceneDocument::ChangeKinds kinds) override;
 
 private:
@@ -82,7 +85,7 @@ private:
 	/// shows the model, so commit() and commitPendingEditors() never take it, and an edit of another panel, such as the
 	/// rename of a service, is not undone by the list.
 	void commitCouplingServices();
-	/// Enables the fields that only one kind of safety margin uses for the kind that the combo shows, when a scene is loaded.
+	/// Enables the fields that only one kind of safety margin uses while the combo or a scenario of the case has that kind.
 	void enableSafetyMarginFields();
 
 	/// The number fields, which commit their edit, commit the text being typed in them and let go of the panel first.

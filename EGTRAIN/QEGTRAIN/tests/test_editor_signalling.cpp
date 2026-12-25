@@ -225,7 +225,7 @@ private slots:
 	void cancelKeepsAreas();
 	void showsVirtualCouplingWithoutScene();
 	void editsVirtualCouplingNumbers();
-	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo.
+	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo, also for the kind of a scenario.
 	void editsSafetyMargin();
 	void editsDynamicSafetyMargin();
 	void editsVirtualCouplingServices();
@@ -744,6 +744,17 @@ void TestSignallingEditor::editsSafetyMargin() {
 	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
 	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
 	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
+
+	// A run of a scenario with a kind of its own takes the number of that kind from the case, so that field is enabled too.
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.emplace_back().safetyMarginKind = "time_gap"; }));
+	QCOMPARE(kind->currentText(), "Fixed");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.back().safetyMarginKind = "relative_braking"; }));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.
