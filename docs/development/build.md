@@ -220,7 +220,7 @@ The scene, simulation, utility and live frame and server code is built once as s
 libraries: `egtrain_scene`, `egtrain_sim`, `egtrain_util` and
 `egtrain_live`. The Qt code that several targets use is
 built once as well: `egtrain_graphics`, `egtrain_widgets`, `egtrain_http`, `egtrain_update`,
-`egtrain_sceneopen` (`SceneOpenRequest`), `egtrain_openrelay` (`OpenRequestRelay`), `egtrain_telemetry`, `egtrain_dispatch` (`DispatchController`,
+`egtrain_sceneopen` (`SceneOpenRequest`), `egtrain_openrelay` (`OpenRequestRelay`), `egtrain_mcp` (the server of `--mcp`), `egtrain_telemetry`, `egtrain_dispatch` (`DispatchController`,
 `SimulationWorker` and `RunControl`) and `egtrain_diagrams`. `QEGTRAIN`, `scene_tool` and the
 tests link them instead of listing their sources, so each file is compiled
 once. A test gets only the library members it references. `egtrain_recovery` holds

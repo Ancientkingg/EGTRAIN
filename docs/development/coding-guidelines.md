@@ -93,7 +93,7 @@ clang-tidy 23.1.3 over all analysed modules.
 target that links a library does not get them.
 
 - Strict targets build without a warning: `egtrain_util`, `egtrain_scene`, `egtrain_sim`, `egtrain_dispatch`, `egtrain_live`,
-  `egtrain_http`, `egtrain_update`, `egtrain_sceneopen`, `egtrain_openrelay`, `egtrain_recovery`, `egtrain_graphics`, `egtrain_widgets`,
+  `egtrain_http`, `egtrain_update`, `egtrain_sceneopen`, `egtrain_openrelay`, `egtrain_mcp`, `egtrain_recovery`, `egtrain_graphics`, `egtrain_widgets`,
   the `egtrain_telemetry` libraries, `egtrain_diagrams`,
   `scene_tool`, `egtrain_update_helper` and the test executables. When
   `EGTRAIN_WARNINGS_AS_ERRORS` is ON they also get `-Werror` (`/WX` with MSVC), so a new
@@ -141,7 +141,7 @@ convention. Use this table to decide where a new file goes. Paths are relative t
 
 | Folder | Put here |
 | --- | --- |
-| `app/` | Entry point, main window and the controller that prepares and runs a scene |
+| `app/` | Entry point, main window and the controller that prepares and runs a scene; `app/mcp/` holds the server of `--mcp` for other programs |
 | `simulation/` | The simulation engine and the builders that fill its runtime data from a `SceneModel` (legacy style) |
 | `scene/` | The canonical scene model: load, validate, write, import, export, bundle and migrate |
 | `graphics/` | The network canvas and view; `graphics/items/` holds the `QGraphicsItem` subclasses |

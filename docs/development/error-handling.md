@@ -23,6 +23,7 @@ How EGTRAIN handles failure: which exceptions are caught and which escape, the f
 | Telemetry | `telemetry/TelemetrySender.cpp` (`catch (...)` around every operation and the timer pump), `app/UpdateTelemetryController.cpp`, `app/RunController.cpp` | Fails closed and silently, by design. |
 | Recovery copies | `recovery/RecoveryController.cpp` (thread start and worker loop), `recovery/RecoveryStore.cpp` | Turned into a "Cannot write the recovery copy" outcome. |
 | Live stream | `io/LiveServer.cpp` (per operation and the thread body), `io/LiveCommand.cpp` (parses with exceptions off), `io/ExternalState.cpp` | Logged; the stream stops. |
+| MCP server | `McpServer::callTool` (`app/mcp/McpServer.cpp`) around each call of a tool, `McpRuns::finish` around the summary of a run | A `McpToolError`, which the caller can solve, becomes a result with `isError`; any other exception becomes the error -32603, and the server goes on. A run whose files cannot be read keeps its state and gets a message instead of a summary. |
 | Scene JSON | `json::parse` in `scene/SceneModel.cpp`, `SceneBundle.cpp`, `SceneWriter.cpp`, `SceneCompatibility.cpp`; typed reads through `SceneFieldReader` | Becomes a `SceneDiagnostic`. |
 | Number parsing | every `std::stoi`/`stod`/`stoll` is caught or its input is checked first | Becomes a diagnostic. |
 | `map::at` | every `std::map::at` and `unordered_map::at` follows a lookup or a validation | No throw expected. |

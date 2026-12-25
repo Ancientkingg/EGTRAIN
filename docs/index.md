@@ -20,6 +20,7 @@ guides/privacy-and-diagnostics
 guides/glossary
 guides/keyboard-shortcuts
 guides/command-line
+guides/automation
 guides/run-output
 guides/amsterdam-hilversum-student-case
 guides/delay-analysis
