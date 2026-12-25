@@ -731,7 +731,7 @@ void RunController::onSimulationFinished() {
 		m_afterRunAction = nullptr;
 		if (m_worker) {
 			clearSimulationWorker(false);
-			emit runPanelsChanged();
+			emit runEnded();
 		}
 		throw;
 	}

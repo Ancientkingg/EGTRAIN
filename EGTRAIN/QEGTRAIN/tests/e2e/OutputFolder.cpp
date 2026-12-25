@@ -2,6 +2,7 @@
 
 #include "app/DispatchController.h"
 #include "editors/CaseSettingsPanel.h"
+#include "editors/TimetableStopsPanel.h"
 #include "scene/SceneBundle.h"
 #include "simulation/SimulationWorker.h"
 #include "tests/support/StderrCapture.h"
@@ -15,6 +16,7 @@
 #include <QList>
 #include <QObject>
 #include <QOperatingSystemVersion>
+#include <QPushButton>
 #include <QScopeGuard>
 #include <QStatusBar>
 #include <QString>
@@ -322,20 +324,21 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 
 #ifndef Q_OS_MACOS
 		// A run whose finish throws after the capture still releases its worker. The exception passes on to the guard of
-		// the window, which reports it; on macOS it cannot leave the slot.
+		// the window, which reports it; on macOS it cannot leave the slot. The case is saved during the run, which shows the
+		// panels again while the run keeps them from editing.
 		const auto throwing = QObject::connect(w.m_runController, &RunController::runProgressEnded, w.m_runController, [inject] {
 			if (inject)
 				throw std::runtime_error("finish failed");
 		});
 		initial_variables.durationOverride = true;
 		w.m_runController->runScene();
-		const bool throwingRunStarted = w.m_runController->m_worker;
+		const bool throwingRunStarted = w.m_runController->m_worker && w.m_session->saveSceneToCurrentDir();
 		const bool throwingRunEnded = runEnded();
 		QObject::disconnect(throwing);
 		initial_variables.durationOverride = false;
 		if (!throwingRunStarted || !throwingRunEnded || !w.m_document->isEditable()
-			|| !w.findChild<QAction*>(QStringLiteral("actionRun"))->isEnabled())
-			fail(QStringLiteral("a run whose finish throws did not release its worker"));
+			|| !w.findChild<QAction*>(QStringLiteral("actionRun"))->isEnabled() || !timetableStopsPanel(w)->addButton()->isEnabled())
+			fail(QStringLiteral("a run whose finish throws did not release its worker and the editors"));
 #endif
 	};
 
