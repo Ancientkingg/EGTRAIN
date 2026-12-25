@@ -35,6 +35,7 @@ Train threeStops() {
 		train.StationArrivals[stop] = -1;
 		train.ScheduledArrivals[stop] = 100.0 * (stop + 1);
 		train.ScheduledDepartures[stop] = stop < 2 ? 100.0 * (stop + 1) + 30 : -1;
+		train.stationBlockSection[stop] = train.stationArc[stop] = 0;
 	}
 	train.StoppedForServiceStop = false;
 	train.OutOfSimulation = false;

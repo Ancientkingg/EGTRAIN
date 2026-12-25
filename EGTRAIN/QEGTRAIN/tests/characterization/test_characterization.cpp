@@ -301,7 +301,7 @@ struct CaseSpec {
 	// Adds station P at 4 km, where no train of the case calls, and a signal failure on 2-B0 from 150 s to 500 s.
 	bool passedStation = false;
 	// Adds Platform_4 of B at 6 km, before B.platform.1 where the trains call at B, and a signal failure on 3-B0 from 150 s to
-	// 500 s. The B stops have no planned arrival, as in the transfer cases.
+	// 500 s.
 	bool otherPlatform = false;
 	// When above 0, F1 and R1 run at no more than this speed in km/h, so that F2 or R2 catches up with them.
 	double leaderKmh = 0.0;
@@ -2697,9 +2697,9 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		|| set == "signal-failure-change";
 	// Q1 ends at B, so that a passenger from P reaches C only by changing to Q2 or Q3.
 	const bool shortQ1 = set == "live-transfer" || liveMissed || set == "signal-failure-change" || set == "noroute-opens";
-	// B.platform.1 has no platform number, so a change from or to it needs no walk. Platform_4 has its own node, which adds a second
-	// timetable point at B. live-missed also moves Q1 to Platform_1 on another node, so that the change to Platform_4 is a walk of
-	// 120 s that the plan and the run both use.
+	// B.platform.1 has no platform number, so a change from or to it needs no walk. Platform_4 is at 6 km, before B.platform.1 on the
+	// same track, which adds a second timetable point at B. live-missed also moves Q1 to Platform_1 at 10 km, so that the change to
+	// Platform_4 is a walk of 120 s that the plan and the run both use.
 	const bool numberedPlatforms = liveMissed;
 	const std::string platformB1 = numberedPlatforms ? "Platform_1" : "B.platform.1";
 	const std::string platformB2 = "Platform_4";
@@ -2722,7 +2722,6 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		train.stops.push_back({"A", "A.platform.1", false, true, 0, entry + 60, 0});
 		if (stopP)
 			train.stops.push_back({"P", "P.platform.1", true, true, 400, 460, 60});
-		// Only transfer cases omit B's arrival: results use its first node, before the standing stop.
 		const bool endsAtB = shortQ1 && id == "Q1";
 		train.stops.push_back({"B", platformB, !omitArrivalB, !endsAtB, arrivalB, endsAtB ? 0 : departureB, 60});
 		if (!endsAtB)
@@ -2904,11 +2903,10 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		scene.passengers.push_back({"s1", {journey("s1.1", 30, 1400, "B", "C", {})}});
 	} else if (set == "signal-failure-change") {
 		// As t1 of live-transfer, but without Q2: c1 rides Q1 from P to B and changes there to Q3 on Platform_4. A signal failure
-		// on 1-B0 from 560 to 800 s (see the incident of the case), after Q1 has passed, stops Q3 and Q4 in front of it at 2 km,
+		// on 1-B0 from 560 to 860 s (see the incident of the case), after Q1 has passed, stops Q3 and Q4 in front of it at 2 km,
 		// so Q3 reaches B after its planned departure; c1 keeps waiting for it and rides it. c2 appears at B after that planned
-		// departure, while Q3 is still on its way. The timetable of Q3 has B at the node of Platform_4, which its head passed
-		// before that departure, and Q3 is not due at C yet: it counts as on time and gone, and c2 plans Q4. When Q3 arrives, it
-		// reaches C before Q4 is planned to, and c2 takes it.
+		// departure, while Q3 is still on its way. Q3 is not as late as the late threshold: it counts as on time and gone, and c2
+		// plans Q4. When Q3 arrives, it reaches C before Q4 is planned to, and c2 takes it.
 		scene.passengers.push_back({"c1", {journey("c1.1", 150, 1450, "P", "C", {})}});
 		scene.passengers.push_back({"c2", {journey("c2.1", 980, 1450, "B", "C", {})}});
 	} else if (set == "live-transfer-penalty") {
@@ -3523,7 +3521,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 	}
 	// The failure on 1-B0 stops Q3 and Q4 at 2 km, before P. The sf-passed-station cases cover a train stopped at P itself.
 	if (spec.passengers == "signal-failure-change")
-		loaded.scene.scenarios[0].incidents.push_back({"fail-1", IncidentType::SignalFailure, "1-B0", 560.0, 800.0});
+		loaded.scene.scenarios[0].incidents.push_back({"fail-1", IncidentType::SignalFailure, "1-B0", 560.0, 860.0});
 	if (spec.name.find("stub-breakdown-") == 0)
 		loaded.scene.scenarios[0].incidents.push_back({"hold-owner", IncidentType::TrainBreakdown, "U1", 60.0, 120.0});
 	if (spec.passedStation) {
@@ -3534,11 +3532,6 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		for (SceneStation& station : loaded.scene.stations)
 			if (station.id == "B")
 				station.platforms.push_back({"Platform_4", {"B0.node.4"}});
-		// The result rows of B read its first timetable point, at Platform_4.
-		for (SceneService& service : loaded.scene.services)
-			for (SceneStop& stop : service.stops)
-				if (stop.stationId == "B")
-					stop.hasPlannedArrival = false;
 		loaded.scene.scenarios[0].incidents.push_back({"inc.other", IncidentType::SignalFailure, "3-B0", 150.0, 500.0});
 	}
 	if (spec.name.find("breakdown-line-speed-") == 0)
@@ -5090,7 +5083,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:16:01 replanned missed_train B - Q4-1:B>C 07:18:20-07:25:50",
 				"07:16:01 waiting - B Q4-1 -",
 				"07:17:25 boarded - B Q4-1 -",
-				"07:21:58 arrived - C Q4-1 -",
+				"07:23:49 arrived - C Q4-1 -",
 			}},
 		// The connection is held: the passenger walks to the held train and boards it. A hold adds no event of its own.
 		{"pax-hold-connection", "t1",
@@ -5102,7 +5095,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:15:55 changed - B Q1-1 -",
 				"07:15:55 waiting - B Q3-1 -",
 				"07:17:25 boarded - B Q3-1 -",
-				"07:21:03 arrived - C Q3-1 -",
+				"07:22:54 arrived - C Q3-1 -",
 			}},
 		// The held train passes the late threshold while the passenger still walks to it, and the passenger keeps the plan.
 		{"pax-hold-late-threshold", "t1",
@@ -5114,7 +5107,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:15:55 changed - B Q1-1 -",
 				"07:15:55 waiting - B Q3-1 -",
 				"07:17:25 boarded - B Q3-1 -",
-				"07:21:03 arrived - C Q3-1 -",
+				"07:22:54 arrived - C Q3-1 -",
 			}},
 		// The held train is late when the passenger alights from the feeder, and the passenger keeps the plan.
 		{"pax-hold-late-train", "t1",
@@ -5126,7 +5119,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:16:41 changed - B Q1-1 -",
 				"07:16:41 waiting - B Q3-1 -",
 				"07:18:11 boarded - B Q3-1 -",
-				"07:21:49 arrived - C Q3-1 -",
+				"07:23:40 arrived - C Q3-1 -",
 			}},
 		// As pax-hold-late-threshold, with a transfer penalty: the passenger keeps the plan by cost, whose connection the train may
 		// still hold, and then the held train, which is late.
@@ -5139,7 +5132,7 @@ int runPassengerEventsMode(const std::string& fixture) {
 				"07:15:55 changed - B Q1-1 -",
 				"07:15:55 waiting - B Q3-1 -",
 				"07:17:25 boarded - B Q3-1 -",
-				"07:21:03 arrived - C Q3-1 -",
+				"07:22:54 arrived - C Q3-1 -",
 			}},
 		// The plan by cost takes the direct train instead of the change that arrives first.
 		{"pax-live-transfer-penalty", "p1",

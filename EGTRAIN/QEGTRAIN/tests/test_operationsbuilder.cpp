@@ -2669,7 +2669,7 @@ void TestOperationsBuilder::stationStatisticsOfSmallPopulations() {
 	QCOMPARE_EQ(train.StationArrivals[0], -1.0);
 	train.TimetablePoints.clear();
 
-	// A station served twice takes the timetable points in the order of the calls.
+	// A station served twice has a timetable point at the place of each call.
 	const int singleStop = train.numStations;
 	train.numStations = 2;
 	train.StationArrivalNames[0] = train.StationArrivalNames[1] = "Probe";
@@ -2678,6 +2678,7 @@ void TestOperationsBuilder::stationStatisticsOfSmallPopulations() {
 	firstCall.Time = 94;
 	TrainEvent secondCall = firstCall;
 	secondCall.Time = 300;
+	secondCall.Position = train.stopRouteMetres(1);
 	train.TimetablePoints.push_back(firstCall);
 	train.TimetablePoints.push_back(secondCall);
 	train.StationArrivals[0] = train.StationArrivals[1] = -1;

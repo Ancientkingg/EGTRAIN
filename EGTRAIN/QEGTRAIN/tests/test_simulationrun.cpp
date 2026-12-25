@@ -512,6 +512,8 @@ private slots:
 	void secondRunFollowsRunOfProcess();
 	void stepsRunWithoutController();
 	void trainWithoutEntryTimeLeavesFirstStopOnTime();
+	void trainHaltsAtPlatformOfItsTimetable_data();
+	void trainHaltsAtPlatformOfItsTimetable();
 	void trainStartingAtStopWaitsForItsSections_data();
 	void trainStartingAtStopWaitsForItsSections();
 	void trainStartingAtStopWaitsForSingleTrack();
@@ -1150,6 +1152,55 @@ void TestSimulationRun::trainWithoutEntryTimeLeavesFirstStopOnTime() {
 		QFAIL("the section of the stop has no blocking time");
 	QVERIFY(ofStop->IsComplete);
 	QCOMPARE_EQ(ofStop->StartOccTime, 600.0);
+}
+
+void TestSimulationRun::trainHaltsAtPlatformOfItsTimetable_data() {
+	QTest::addColumn<bool>("reversed");
+	QTest::newRow("forward") << false;
+	QTest::newRow("reversed") << true;
+}
+
+// The route passes two platforms of B, at 6 and at 8 km. X calls at the one that it reaches last and Y, which follows it, at the
+// one before that. Each stands at its own platform, so that both are at B at the same time, one behind the other, and each has the
+// timetable point of its own platform.
+void TestSimulationRun::trainHaltsAtPlatformOfItsTimetable() {
+	QFETCH(bool, reversed);
+	SceneModel scene = movingBlockLine(m_line);
+	for (SceneStation& station : scene.stations)
+		if (station.id == "B")
+			station.platforms.push_back({"B.platform.2", {"B0.node.4"}});
+	SceneService service = scene.services[0];
+	service.id = service.operatingCode = "X";
+	service.stops[1].platformId = reversed ? "B.platform.2" : "B.platform.1";
+	if (reversed) {
+		service.route = "route1";
+		std::swap(service.stops[0].stationId, service.stops[2].stationId);
+		std::swap(service.stops[0].platformId, service.stops[2].platformId);
+	}
+	scene.services.push_back(service);
+	service.id = service.operatingCode = "Y";
+	service.stops[1].platformId = reversed ? "B.platform.1" : "B.platform.2";
+	service.entryTimeSeconds += 60.0;
+	service.stops[0].plannedDepartureSeconds += 60.0;
+	scene.services.push_back(service);
+
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"X", 1}, {"Y", 1}}, 1500);
+	if (run == nullptr || run->numTrains != 2)
+		QFAIL("the run is not built");
+	// X leaves B at 660 s. The positions are those along the route, which starts at 16 km when it is reversed.
+	const std::map<std::string, double> places = {{"X-1", reversed ? 10000.0 : 8000.0}, {"Y-1", reversed ? 8000.0 : 6000.0}};
+	for (Regional& train : run->trains) {
+		const double place = places.at(train.trainDescription);
+		QCOMPARE(train.instant_spatial_position[600], place - kStopHoldbackM);
+		QCOMPARE_GT(train.StationStandStarts[1], 0.0);
+		QCOMPARE_LT(train.StationStandStarts[1], 600.0);
+		train.ComputeTimetablingPoints();
+		const TrainEvent* call = train.timetablePointOfStop(1);
+		if (call == nullptr)
+			QFAIL("the stop at B has no timetable point");
+		QCOMPARE_EQ(call->Position, reversed ? 16000.0 - place : place);
+		QCOMPARE_LE(std::abs(call->Time - train.StationStandStarts[1]), 1.0);
+	}
 }
 
 void TestSimulationRun::trainStartingAtStopWaitsForItsSections_data() {

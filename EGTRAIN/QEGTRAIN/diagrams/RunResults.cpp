@@ -149,18 +149,6 @@ RunResultValue availableTimetableValue(double value) {
 	return std::isfinite(value) && value >= 0.0 ? RunResultValue{true, value} : RunResultValue{};
 }
 
-const TrainEvent* timetableEventForOccurrence(const Train& train, const std::string& stationId,
-	int occurrence) {
-	int seen = 0;
-	for (const TrainEvent& event : train.TimetablePoints) {
-		if (event.SuccessorID != stationId)
-			continue;
-		if (++seen == occurrence)
-			return &event;
-	}
-	return nullptr;
-}
-
 RunResultValue delayValue(const RunResultValue& planned, const RunResultValue& simulated) {
 	if (!planned.available || !simulated.available)
 		return {};
@@ -303,7 +291,7 @@ std::vector<TimetableResultRow> buildTimetableResults(const std::vector<const Tr
 			row.plannedArrivalSeconds = availableTimetableValue(train.ScheduledArrivals[stationIndex]);
 			row.plannedDepartureSeconds = availableTimetableValue(train.ScheduledDepartures[stationIndex]);
 
-			if (const TrainEvent* event = timetableEventForOccurrence(train, row.stationId, row.callIndex)) {
+			if (const TrainEvent* event = train.timetablePointOfStop(stationIndex)) {
 				row.simulatedArrivalSeconds = availableTimetableValue(event->Time);
 				row.simulatedDepartureSeconds = availableTimetableValue(event->Time2);
 			}
