@@ -756,38 +756,23 @@ bool nativeIncidentFieldsValid(const SceneIncident& incident, bool hasOccurrence
 	return valid;
 }
 
-// Adds to sectionIds the runtime section of a signal failure: the section that the target signal protects, or the target
-// section. False, with a diagnostic, when the target is ambiguous or resolves to no runtime section.
+// Adds to sectionIds the runtime section that a signal failure fails (sceneSignalFailureSection). False, with a diagnostic,
+// when the target is ambiguous or resolves to no runtime section.
 bool nativeSignalFailureSection(SimulationRun& run, const SceneModel& scene, const SceneSectionInventory& sectionInventory,
 	const SceneIncident& incident, std::vector<SceneDiagnostic>& diagnostics, std::vector<std::string>& sectionIds) {
-	bool valid = true;
-	const SceneSectionDescriptor* targetSection = nullptr;
-	const auto signal = std::find_if(scene.signals.begin(), scene.signals.end(),
-		[&incident](const SceneSignal& candidate) { return candidate.id == incident.target; });
-	const SceneSectionDescriptor* directSection = sectionInventory.resolve(incident.target);
-	const bool ambiguousTarget = signal != scene.signals.end() && directSection != nullptr;
-	if (ambiguousTarget) {
-		addNativeDiagnostic(diagnostics, "scene.native.incident.target.ambiguous",
-			"Signal failure target matches both a signal and a section",
-			"scenarios.json", "incident", incident.id,
-			"incidents[" + incident.id + "].target", incident.target);
-		valid = false;
-	} else if (signal != scene.signals.end()) {
-		if (!signal->protectedSection.empty())
-			targetSection = sectionInventory.resolve(signal->protectedSection);
-	} else {
-		targetSection = directSection;
-	}
+	const SceneSectionDescriptor* targetSection = sceneSignalFailureSection(scene, sectionInventory, incident.target);
 	const int sectionIndex = targetSection == nullptr ? -1
 													  : nativeResolveRuntimeSection(run, targetSection->id);
-	if (sectionIndex >= 0)
+	if (sectionIndex >= 0) {
 		sectionIds.push_back(run.infra.sections[sectionIndex].ID);
-	else if (!ambiguousTarget) {
-		addNativeDiagnostic(diagnostics, "scene.native.incident.target", "Signal failure target matches no built section",
-			"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
-		valid = false;
+		return true;
 	}
-	return valid;
+	// A target that names a section is refused only when a signal has the same id.
+	const bool ambiguousTarget = targetSection == nullptr && sectionInventory.resolve(incident.target) != nullptr;
+	addNativeDiagnostic(diagnostics, ambiguousTarget ? "scene.native.incident.target.ambiguous" : "scene.native.incident.target",
+		ambiguousTarget ? "Signal failure target matches both a signal and a section" : "Signal failure target matches no built section",
+		"scenarios.json", "incident", incident.id, "incidents[" + incident.id + "].target", incident.target);
+	return false;
 }
 
 // Adds to sectionIds the runtime sections a track closure closes, or a speed restriction restricts (resolveClosedTrackSections:
