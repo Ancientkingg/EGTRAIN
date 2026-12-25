@@ -209,16 +209,19 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
     `safety_margin_communication_delay_seconds`;
   - the control delay: max(0, kF vF - kL vL), where k is the control delay of a
     train;
-  - an emergency braking of the train ahead: max(0, dF - eL), where eL =
-    vL² / (2 a) is its braking distance with its emergency deceleration a.
+  - an emergency braking of the train ahead: max(0, dF - eL), where eL is the
+    smaller of vL² / (2 a), its braking distance with its emergency deceleration
+    a, and vL² / (2 bF), the distance that the train needs from the speed of the
+    train ahead.
 
   The control delay and the emergency deceleration come from the train units
   ([rolling stock](#rolling_stockjson)). At level 3, and at level 4 for two
   trains that may not couple, the communication and the emergency braking part
   are 0, because the train keeps its whole braking distance besides the margin.
   At level 4 the speed and the position of the train ahead are those that it had
-  the communication delay earlier. The formulas and the defaults are those of
-  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>.
+  the communication delay earlier. The defaults and the formulas are those of
+  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>, where
+  eL is always vL² / (2 a).
   [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) describes
   the parts and how trains run with them.
 
