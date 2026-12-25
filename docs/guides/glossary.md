@@ -82,7 +82,7 @@ A scenario is a named set of incidents, entrance delays, measures and timetable 
 
 ### Baseline
 
-The word baseline has two meanings. The baseline scenario has the ID `baseline` and the name "Baseline"; a new case starts with it, with no incidents and no entrance delays, and loading a case without `scenarios.json` creates a scenario with that ID and name. The delay baseline is a completed run without incidents, entrance delays or measures that you freeze with **Set delay baseline** in the dock **Run Results**, so that **Compare delays** can compare a later run with incidents, entrance delays or measures against it, and **Compare passengers** the passengers of a later run. An edit of the case, creating a case and opening another one clear the delay baseline, and selecting another scenario does not ([delay comparison against a baseline](delay-analysis.md#delay-comparison-against-a-baseline)).
+The word baseline has two meanings. The baseline scenario has the ID `baseline` and the name "Baseline"; a new case starts with it, with no incidents and no entrance delays, and loading a case without `scenarios.json` creates a scenario with that ID and name. The delay baseline is a completed run without incidents, entrance delays or measures that you freeze with **Set delay baseline** in the dock **Run Results**, so that **Compare delays** can compare a later run with incidents, entrance delays, measures, a timetable switch or other signalling against it, and **Compare passengers** the passengers of a later run. An edit of the case, creating a case and opening another one clear the delay baseline, and selecting another scenario does not ([delay comparison against a baseline](delay-analysis.md#delay-comparison-against-a-baseline)).
 
 ### Incident
 

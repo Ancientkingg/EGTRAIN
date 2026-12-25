@@ -269,7 +269,8 @@ static std::string mapLegacyBlockReference(const std::string& reference,
 	return mapped;
 }
 
-// TXT remains compatibility output. Only the versioned sidecar preserves canonical fields exactly.
+// Writes the areas of the scene as the default scenario runs it: with the level of that scenario when it sets one. TXT remains
+// compatibility output. Only the versioned sidecar preserves the ids, the order and the bounds of the areas exactly.
 static void synthesizeSignallingAreas(const SceneModel& scene, const std::unordered_map<std::string, std::string>& legacyTrackIds,
 	const std::string& outDir, SceneExportResult& result) {
 	const fs::path trackRoot = pathFromUtf8(outDir) / "TrackLines";

@@ -33,9 +33,11 @@ description:
   **As in the case** leaves the levels of the signalling areas as they are.
 - **Safety margin** replaces the kind of
   [safety margin](signalling-levels.md#level-3-3-etcs-level-3-moving-block) of the
-  case. The list is off while no section runs at level 3 or 4, because the margin
-  then has no effect. Its distances and times stay those of the case, in the group
-  **Virtual coupling** of the dock **Signalling**.
+  case. The list is off while no section runs at level 3 or 4 and the scenario has
+  no kind of its own, because the margin then has no effect. Its distances and
+  times stay those of the case, in the group **Virtual coupling** of the dock
+  **Signalling**. **Time gap (s)** and **Delay (s)** there are on while the case or a
+  scenario uses their kind.
 
 Neither choice changes the signalling areas. While the selected scenario has one,
 a line under **Signalling system of the network** in the dock **Signalling** names

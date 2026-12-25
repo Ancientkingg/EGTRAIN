@@ -39,6 +39,8 @@ The tab **Signalling System** starts with **Signalling system of the network**, 
 - A case without areas gets one area `network` for all tracks, from the lowest to the highest kilometre of the sections.
 - A case with other areas asks first whether to replace them by one area for the whole network. **Replace** does so; Cancel keeps the areas, and the list shows what it showed before.
 
+A line under the list names the selected scenario when that sets a level or a safety margin of its own, and while it sets a level, the view keeps the signals of that level ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)).
+
 Below the list is the table of signalling areas, with the columns **ID**, **Start km**, **End km**, **Signalling system** and **Track**. It works as the tables of the dock **Infrastructure** do. **Add** adds an area `signalling-area` over the blocks of the whole network, for all tracks and without a system: choose one in **Signalling system**, since an area without a system is an error. **Track** offers **(all tracks)** and each track with the kilometres of its blocks. [How an area gives sections their level](signalling-levels.md#how-an-area-gives-sections-their-level) gives the rules for areas that overlap or cut a section.
 
 The group **Virtual coupling** at the bottom of the tab holds the settings of levels 3 and 4, under the line "These settings apply at levels 3 and 4.": **Coupling distance (m)**, **Speed tolerance (m/s)**, **Authority margin, levels 3 and 4 (m)**, **Safety margin** (**Fixed**, **Time gap**, **Relative braking** or **Dynamic (risk factors)**) with the settings of these kinds, and **Services that couple**. **Time gap (s)** belongs to **Time gap**, **Delay (s)** to **Relative braking**, and **Communication delay (s)**, **Control delay (s)**, **Odometer error (m)**, **Odometer error (share of distance)** and **GNSS error (m)** to **Dynamic (risk factors)**; only the fields of the chosen kind are on. [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) and [level 4](signalling-levels.md#level-4-4-virtual-coupling) explain each of them.
@@ -532,15 +534,17 @@ timetables, and supported passenger CSVs from canonical data. It reports an
 error when a canonical passenger window cannot be represented by the legacy
 half-hour bucket format instead of silently changing it. The signalling areas of
 the case are exported to `TrackLines/AreasCaseStudy.txt`, with their exact
-values in `TrackLines/EGTRAINSignallingAreas.json`; an edit of those files does
-not flow back. The station and track layout goes to `GUI/StationsCoord.txt` and
+values in `TrackLines/EGTRAINSignallingAreas.json`, both with the level of the
+default scenario when it sets one; an edit of those files does not flow back. The
+station and track layout goes to `GUI/StationsCoord.txt` and
 `GUI/caseStudyTrackData.txt`, from `views.json` when the case has one and
 otherwise from the station positions. `GUI/unusedTracks.txt` lists the tracks
 that `views.json` hides, and is written only when it hides one. Route
 corridors, single-track restrictions and station boundaries go to
 `GUI/caseStudyRouteCorridors.txt`, `GUI/singleTrackLimits.txt` and
 `GUI/stationBoundarySections.txt` when the case has them. The base time and
-the simulation settings go to `EGTRAINInitialParameters.json`. A case without
+the simulation settings, with the kind of safety margin of the default scenario
+when it sets one, go to `EGTRAINInitialParameters.json`. A case without
 original legacy files prints the information `scene.export.info` that the legacy
 files were generated from the case. The export warns (`scene.export.compatibility`)
 about a station name with a tab or line break, about an empty corridor name or

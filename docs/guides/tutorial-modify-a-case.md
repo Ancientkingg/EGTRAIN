@@ -83,7 +83,7 @@ The other trains change too. Paimpol is a single-track line, and the trains that
 
 ## 7. Add an incident scenario and compare delays
 
-A comparison needs two runs of the same case: a baseline without incidents, entrance delays or measures, and a scenario that has them. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
+A comparison needs two runs of the same case: a baseline without incidents, entrance delays or measures, and a scenario that has one of them, a timetable switch or other signalling. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
 
 1. Open the dock **Scenarios** (**Editors > Scenarios**). The list **Scenarios** has one row, for the scenario `baseline` (named Baseline), with the marker `default`. With it selected, choose **Duplicate** (**New** makes an empty scenario instead). The new scenario `baseline_copy` is selected. Replace **Name** with `Express breakdown`.
 2. Open the tab **Incidents** of the dock and choose **Add Incident**. Set **Type** to `Train breakdown` and **Target** to `Guin-Paim-EXPRESS-1-1 (route route6, +10 s)`. Enter `900` in **Start (s)**. Leave **End (s)** ticked and enter `1200` in the field below it, leave **Reduced speed** unticked, and press Enter after each number. The train brakes to a stand from 900 s, stands until 1200 s and then runs on. For a signal failure, the icon button **Pick** beside **Target** takes the block of the signal head that you click on the network view.
