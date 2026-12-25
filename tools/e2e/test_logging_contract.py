@@ -63,9 +63,9 @@ ALLOWED = {
     #         scripts read.
     #   cerr: the errors of the options, the error of an unknown option, the
     #         diagnostics of a scene, the endpoint of the live stream, the problems that
-    #         installConsoleLogging returns and the reason that a run without a window failed
-    #         or was stopped.
-    "app/main.cpp": {"cout": 8, "cerr": 18},
+    #         installConsoleLogging returns, the reason that a run without a window failed
+    #         or was stopped and the reason that the server of --mcp cannot start.
+    "app/main.cpp": {"cout": 8, "cerr": 22},
     # Marker lines of the profiling switches and of scripted runs. Each starts with a fixed word,
     # so no logging rule may hide it and no level or category may come in front of it.
     #   QEGTRAIN_NATIVE_DETAIL: the stage times of the preparation of a scene, written with

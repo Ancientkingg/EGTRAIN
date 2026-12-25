@@ -928,8 +928,7 @@ json encodeSceneMetadata(const SceneModel& scene) {
 	return metadata;
 }
 
-// The content of a scene file that saveScene writes; an empty object for a file that it never writes.
-static json encodeSceneFile(const std::string& name, const SceneModel& scene) {
+json encodeSceneFile(const std::string& name, const SceneModel& scene) {
 	if (name == "scene.json")
 		return encodeSceneMetadata(scene);
 	if (name == "infrastructure.json")

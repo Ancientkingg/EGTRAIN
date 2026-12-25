@@ -6,6 +6,7 @@
 #include "app/GuardedApplication.h"
 #include "app/MainWindow.h"
 #include "app/OpenRequestRelay.h"
+#include "app/mcp/McpStdio.h"
 #include "app/SceneOpenRequest.h"
 #include "app/SceneOutputDirectory.h"
 #include "editors/EditorHelpers.h"
@@ -149,6 +150,7 @@ static const CommandLineOption commandLineOptions[] = {
 	{"--live-commands", nullptr, "off", "With --live: accepts pause, resume and stop commands"},
 	{"--seed", "N", "789350715", "Seed of the random draws, 1 to 2147483646"},
 	{"--signalling-level-override", "3to4|4to3", "off", "Runs every level 3 area at level 4, or every level 4 area at level 3"},
+	{"--mcp", "FOLDER", "off", "Lets another program run cases through the Model Context Protocol, with FOLDER for its files"},
 	{"--help", nullptr, "off", "Prints this list and exits"},
 };
 
@@ -175,8 +177,13 @@ static void printHelp() {
 	}
 }
 
+// macOS adds these options to some launches.
+static bool addedBySystem(const QString& argument) {
+	return argument.startsWith(QLatin1String("-psn_")) || argument.startsWith(QLatin1String("-NS"));
+}
+
 // Reports the first option that is not in the table and returns false. It reads argv after the application object
-// took its own options out. macOS adds -psn_* and -NS* to some launches.
+// took its own options out.
 static bool onlyKnownOptions(int argc, char* argv[]) {
 	bool skipValue = false;
 	for (int i = 1; i < argc; ++i) {
@@ -187,7 +194,7 @@ static bool onlyKnownOptions(int argc, char* argv[]) {
 			const CommandLineOption* option = findOption(argument);
 			if (option) {
 				skipValue = option->value != nullptr;
-			} else if (!argument.startsWith(QLatin1String("-psn_")) && !argument.startsWith(QLatin1String("-NS"))) {
+			} else if (!addedBySystem(argument)) {
 				std::cerr << "ERROR: Unknown option " << argument.toStdString() << ". Run QEGTRAIN --help to list the options.\n";
 				return false;
 			}
@@ -462,6 +469,37 @@ static std::string requestedScenario() {
 	return optionValue(QCoreApplication::arguments(), QStringLiteral("--scenario")).toStdString();
 }
 
+// Serves another program with --mcp and returns the exit code. The other options belong to one run or to the window, so
+// they are errors.
+static int runMcpServer(int argc, char* argv[]) {
+	const char* folder = getCmdOption(argv, argv + argc, "--mcp");
+	if (!folder || folder[0] == '-' || folder[0] == '\0') {
+		std::cerr << "ERROR: --mcp requires a folder for the copies of cases and the runs.\n";
+		return 1;
+	}
+	const int stream = takeMcpStream();
+	if (stream < 0) {
+		std::cerr << "ERROR: --mcp needs a program that writes to its standard input and reads its standard output.\n";
+		return 1;
+	}
+	const QCoreApplication application(argc, argv);
+	useCLocaleForNumbers();
+	QStringList others = QCoreApplication::arguments().mid(1);
+	const QString workFolder = optionValue(others, QStringLiteral("--mcp"));
+	others.remove(others.indexOf(QStringLiteral("--mcp")), 2);
+	others.removeIf(addedBySystem);
+	if (!others.isEmpty()) {
+		std::cerr << "ERROR: --mcp cannot be used together with " << others.join(QLatin1Char(' ')).toStdString()
+				  << ". The program that starts the server gives the options of each run.\n";
+		return 1;
+	}
+	const std::string error = serveMcp(stream, workFolder.toStdString());
+	if (error.empty())
+		return 0;
+	std::cerr << "ERROR: " << error << '\n';
+	return 1;
+}
+
 // The exit code of a run without a window that a stop ended before it completed.
 constexpr int kExitRunStopped = 3;
 
@@ -483,6 +521,9 @@ static int runMain(int argc, char* argv[]) {
 	QCoreApplication::setOrganizationName("EGTRAIN");
 	QCoreApplication::setApplicationName("EGTRAIN");
 	QCoreApplication::setApplicationVersion(QStringLiteral(EGTRAIN_APP_VERSION));
+	// Before anything is printed on standard output, which then belongs to the protocol.
+	if (cmdOptionEntered(argv, argv + argc, "--mcp"))
+		return runMcpServer(argc, argv);
 #if EGTRAIN_BUILD_TESTS
 	if (!e2e::configureProcess())
 		return 1;

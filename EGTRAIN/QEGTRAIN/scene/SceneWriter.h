@@ -61,5 +61,8 @@ nlohmann::json encodeScenarios(const SceneModel& scene);
 nlohmann::json encodeViews(const SceneModel& scene);
 /// The content of scene.json.
 nlohmann::json encodeSceneMetadata(const SceneModel& scene);
+/// The content of the scene file with this name in kSceneFiles, also when saveScene leaves the file out because the scene has
+/// nothing for it; an empty object for a file that it never writes.
+nlohmann::json encodeSceneFile(const std::string& name, const SceneModel& scene);
 
 #endif // SCENEWRITER_H
