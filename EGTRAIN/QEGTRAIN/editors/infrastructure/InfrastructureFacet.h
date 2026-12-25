@@ -12,6 +12,7 @@
 #include <string>
 #include <vector>
 
+#include "editors/ChoiceCellDelegate.h"
 #include "widgets/CompactDoubleSpinBox.h"
 
 class InfrastructurePanel;
@@ -69,13 +70,8 @@ public:
 	}
 	/// Whether the entity in `row` lies on the track `trackId`, for the filter of TrackRowFilter. The default is true.
 	virtual bool rowOnTrack(const InfrastructurePanel&, int /*row*/, const std::string& /*trackId*/) const { return true; }
-	/// An entity that a cell can refer to: the text that names it in a list, and the id that the cell takes.
-	struct Choice {
-		/// The text in the list, such as "B0.node.41 (B0)".
-		QString label;
-		/// The id that the cell takes when the entity is chosen.
-		QString id;
-	};
+	/// An entity that a cell can refer to.
+	using Choice = ChoiceCellDelegate::Choice;
 	/// The entities that the cell in `row` and `column` can refer to, in the order of the list. The editor of such a cell
 	/// is a combo of their labels in which the user can also type, and which completes what is typed from any part of a
 	/// label, ignoring case. The cell takes the id of the chosen entity, or the text when it is no label. The default, for

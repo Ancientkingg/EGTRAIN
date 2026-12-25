@@ -299,6 +299,7 @@ target_link_libraries(egtrain_widgets
 # The scene document and the panels of the scene editors. SceneEditorPanel.h has no source file, so it is listed here for moc.
 add_library(egtrain_editors STATIC
     ${SRC_DIR}/editors/CaseSettingsPanel.cpp
+    ${SRC_DIR}/editors/ChoiceCellDelegate.cpp
     ${SRC_DIR}/editors/CompositionPanel.cpp
     ${SRC_DIR}/editors/DwellModelPanel.cpp
     ${SRC_DIR}/editors/EditorRules.cpp
