@@ -462,6 +462,8 @@ infrastructure, the stations, the rolling stock (one Draisy unit of 46 m with
 600 places) and signalling level 0 are those of Paimpol. The demand is the
 origin-destination matrix of Paimpol, 4674 journeys, spread evenly over 07:00
 to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
+The passengers have no mass (`passenger_mass_kg` 0), because the planned times
+are those of empty trains.
 
 - **Corrected: running times.** The planned times are about 85 s too short for
   R-PG between Pontrieaux and Guingamp, and R-GP loses about 30 s between

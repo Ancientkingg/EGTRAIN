@@ -126,6 +126,10 @@ mass gives every unit the acceleration of the reference unit. Each defaulted qua
 `railml_default`, which has the reference values; when a formation or a vehicle of the file has that id, the unit gets
 the first free suffix, `railml_default.2`.
 
+A `bruttoWeight` already includes a load, and a run adds the mass of the passengers on board to that of the unit. A case
+with passengers therefore counts them twice, unless its `passenger_mass_kg` is 0
+([Mass of the passengers](../guides/scene-schema.md#mass-of-the-passengers)).
+
 ## Timetable
 
 - Operating period: `--operating-period <id>` (`RailmlImportOptions::operatingPeriod`), else the period that the most

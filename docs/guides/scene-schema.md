@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only or with the `safety_margin_kind` `"dynamic"` ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only, with the `safety_margin_kind` `"dynamic"` or with passengers whose mass settings are not the defaults ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, or `safety_margin_kind` is `"dynamic"`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, when `safety_margin_kind` is `"dynamic"`, or when the case has passengers or demand and `passenger_mass_kg` is not 75 or `passenger_brakes_adapt_to_load` is `true`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -64,8 +64,8 @@ of `scene.json`, and the legacy import reads that file.
 Every key of `simulation_settings` is optional. A key that is absent keeps its
 default. Validation reports a value out of range when the case loads, with the
 code in the last column. These keys are part of schema version 1, except
-`safety_margin_kind`, `dwell_control_services` and `dwell_control_stations`
-([Versions](#versions)).
+`safety_margin_kind`, `dwell_control_services`, `dwell_control_stations`,
+`passenger_mass_kg` and `passenger_brakes_adapt_to_load` ([Versions](#versions)).
 
 The writer leaves most keys out while they have their default. The exceptions:
 
@@ -84,6 +84,8 @@ The writer leaves most keys out while they have their default. The exceptions:
 | `passenger_walking_seconds_per_platform` | integer, 0 to 600 | 30 s | walking time at a transfer for each platform number of difference; no walk on the same platform or when a platform number is unknown | `scene.passenger.walking.invalid` |
 | `passenger_late_threshold_seconds` | integer, 0 to 3600 | 900 s | delay up to which passengers plan on the planned times of a train; a later train, or one under a speed cap, is planned on predicted times | `scene.passenger.late_threshold.invalid` |
 | `passenger_no_route_wait_seconds` | integer, 0 to 86400 | 3600 s | how long a passenger with no train to its destination waits before it leaves the network; 0 leaves at once | `scene.passenger.no_route_wait.invalid` |
+| `passenger_mass_kg` | number, 0 to 200 | 75 kg | average mass of a passenger, which a train carries for each passenger on board ([Mass of the passengers](#mass-of-the-passengers)); 0 leaves the passengers out of the mass | `scene.passenger.mass.invalid` |
+| `passenger_brakes_adapt_to_load` | boolean | `false` | when `true`, a train with passengers keeps the braking deceleration of its units; otherwise it keeps their brake force, so its braking distance grows with the load; the writer writes it only when `true` | |
 | `passenger_demand_arrivals` | `"even"` or `"random"` | `"even"` | how the passengers of a demand slice appear: evenly over the slice, or at independent random times drawn with the seed of the run | `scene.passenger.demand_arrivals.invalid` |
 | `passenger_platform_capacity_limit` | boolean | `false` | when `true`, a passenger who enters a station whose platform is full waits at the station entrance until there is room; the writer writes it only when `true` | |
 | `passenger_history` | `"on"` or `"off"` | `"on"` | whether a run records the events of each passenger and writes `PassengerEvents.txt` | `scene.passenger.history.invalid` |
@@ -193,7 +195,8 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
   `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
   of a train at its speed v with the braking deceleration b of its train unit
   (`max_deceleration_ms2`, of the composition as described under
-  [rolling stock](#rolling_stockjson)).
+  [rolling stock](#rolling_stockjson), and lower with
+  [passengers on board](#mass-of-the-passengers)).
 - `"dynamic"`: m = m0 plus a part for each of four risk factors:
   - the errors in the positions of the two trains, each
     `safety_margin_odometer_error_m`, plus
@@ -376,10 +379,11 @@ service uses. The braking limit of a composition is
 `mass_factor * max_deceleration_ms2 / g`, applied to descents. The starting
 limit is the tractive effort at 0 m/s divided by `g * total_train_mass`,
 applied to ascents; other resistances are ignored. Both limits are in the unit
-of `gradient_percent`. A route driven in reverse sees the opposite sign of each
-stored value. The warning names the steepest arcs with their stored values. A
-route whose direction cannot be resolved is compared by absolute value with the
-smaller limit.
+of `gradient_percent` and are those of the empty train: with
+[passengers on board](#mass-of-the-passengers) they are lower. A route driven in
+reverse sees the opposite sign of each stored value. The warning names the
+steepest arcs with their stored values. A route whose direction cannot be
+resolved is compared by absolute value with the smaller limit.
 
 Section references are resolved from the transient section inventory derived
 from the authored tracks, blocks, arcs, and connections. Route order is
@@ -507,6 +511,38 @@ A train carries the sum of the passenger capacities of its units when every
 unit has one. Otherwise it carries 300 plus 300 per wagon, and a composition
 whose units only partly have a capacity gets a warning. The legacy export has
 no field for the capacity and leaves it out with a warning.
+
+### Mass of the passengers
+
+The masses of a train unit are those of the empty unit. Each passenger on board
+adds `passenger_mass_kg` of the [simulation settings](#simulation-settings) to the
+train, from the moment the passenger boards until it alights. With T for the mass
+of the traction units, W for that of all wagons and P for that of the passengers
+on board, all in kg:
+
+- the mass in the resistance of gradients and curves is T + W + P;
+- the mass in the equation of motion is 1.09 T + 1.06 W + P. The factors 1.09 and
+  1.06 stand for the rotating parts, which do not change with the load;
+- the running resistance counts P with the wagons, or with the traction unit of a
+  train without wagons;
+- the braking deceleration is `max_deceleration_ms2` times
+  (1.09 T + 1.06 W) / (1.09 T + 1.06 W + P), because the brake force stays that of
+  the empty train. With `passenger_brakes_adapt_to_load` it stays
+  `max_deceleration_ms2`;
+- the emergency deceleration, which the `"dynamic"` safety margin assumes for the
+  train ahead, stays that of the unit. The train behind does not know the load of
+  the train ahead, and the lighter train stops sooner.
+
+A full train therefore accelerates slower, uses more energy and brakes over a
+longer distance than an empty one. A train whose braking deceleration drops below
+what a descent takes from it cannot hold its speed there, as an empty train cannot
+on a steeper descent.
+
+The default of 75 kg is an assumption of this program for an adult with hand
+luggage, not a value from a source. Enter the average mass that fits the passengers
+of the case, or 0 to leave them out. Enter 0 also when the masses of the units
+already include passengers, as those from the attribute `bruttoWeight` of a railML
+file do; otherwise the passengers count twice.
 
 ## `services.json`
 
@@ -1554,6 +1590,13 @@ A case with `dwell_control` on and `dwell_control_services` or
 reads versions 1 to 4 and would control the dwells of every train at every
 station and drop the lists when it saves, so it refuses the case as a newer one.
 With dwell control off the lists change nothing, and the case keeps its version.
+
+A case with passengers or demand and a `passenger_mass_kg` other than 75, or with
+`passenger_brakes_adapt_to_load` on, is also written as schema version 5. Release
+1.4 would run it without the mass of the passengers and drop the keys when it saves.
+A case with passengers and the defaults keeps its version, and release 1.4 runs it
+without the mass. Without passengers the keys change nothing, and the case keeps its
+version.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

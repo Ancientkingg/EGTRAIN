@@ -442,7 +442,8 @@ differ in the blocking times only.
 - **Blocking times.** Level 1: none. Level 2: computed
   (`BlockingTimeMethod::Etcs2`). The approach of a section starts when the
   position of the train plus `v^2 / (2 a)` reaches the start of the section,
-  where `a` is the maximum deceleration.
+  where `a` is the maximum deceleration, lowered by the
+  [passengers on board](scene-schema.md#mass-of-the-passengers) at that moment.
 - **Single-track restriction.** Has an effect. In `single-track-level-1` and
   `single-track-level-2`, `R1` waits 161 s.
 - **Window.** Red, yellow, green, green, as at level 0.

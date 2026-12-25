@@ -836,6 +836,10 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["passenger_late_threshold_seconds"] = scene.settings.passengerLateThresholdSeconds;
 	if (scene.settings.passengerNoRouteWaitSeconds != kDefaultPassengerNoRouteWaitSeconds)
 		settings["passenger_no_route_wait_seconds"] = scene.settings.passengerNoRouteWaitSeconds;
+	if (scene.settings.passengerMassKg != kDefaultPassengerMassKg)
+		settings["passenger_mass_kg"] = scene.settings.passengerMassKg;
+	if (scene.settings.passengerBrakesAdaptToLoad)
+		settings["passenger_brakes_adapt_to_load"] = true;
 	if (scene.settings.passengerDemandArrivals != kDefaultPassengerDemandArrivals)
 		settings["passenger_demand_arrivals"] = scene.settings.passengerDemandArrivals;
 	if (scene.settings.passengerPlatformCapacityLimit)

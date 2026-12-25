@@ -23,6 +23,12 @@ inline constexpr int kMaxPassengerLateThresholdSeconds = 3600;
 inline constexpr int kDefaultPassengerNoRouteWaitSeconds = 3600;
 /// The largest value of simulation_settings.passenger_no_route_wait_seconds.
 inline constexpr int kMaxPassengerNoRouteWaitSeconds = 86400;
+
+/// The average mass in kg of a passenger on board when the scene gives no value: an assumption for an adult with hand luggage.
+inline constexpr double kDefaultPassengerMassKg = 75.0;
+/// The largest value of simulation_settings.passenger_mass_kg.
+inline constexpr double kMaxPassengerMassKg = 200.0;
+
 /// The weight of a second on board of a train in the route choice of passengers when the scene gives no value.
 inline constexpr double kDefaultPassengerInVehicleWeight = 1.0;
 /// The weight of a second of waiting on a platform in the route choice of passengers when the scene gives no value.

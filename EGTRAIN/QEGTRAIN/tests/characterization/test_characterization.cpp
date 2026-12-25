@@ -386,6 +386,12 @@ bool isDwellControlSet(const std::string& set) {
 	return set.rfind("dwell-control-", 0) == 0;
 }
 
+// Whether the passengers of a set have their default mass. Those of the other sets have none, so that the runs of those sets do not
+// depend on how many passengers they need.
+bool isMassSet(const std::string& set) {
+	return set == "mass" || set == "mass-brakes-adapt";
+}
+
 std::vector<CaseSpec> buildCaseTable() {
 	std::vector<CaseSpec> cases;
 	cases.push_back({"single-train", "baseline", {"T1"}, kNoSignallingArea, ""});
@@ -626,6 +632,8 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"hold-weighted", {"Q1", "Q3", "Q4"}, 0},
 		{"live-transfer-penalty", {"Q1", "Q2"}, 0},
 		{"live-crowded", {"Q1", "Q2"}, 4},
+		{"mass", {"Q1"}, 0},
+		{"mass-brakes-adapt", {"Q1"}, 0},
 	};
 	for (const auto& live : livePassengers) {
 		const bool dwellCase = isDwellControlSet(live.set);
@@ -3007,6 +3015,22 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		for (const char* id : {"r1", "r2", "r3"})
 			scene.passengers.push_back({id, {journey(std::string(id) + ".1", 150, 1250, "P", "C", {"Q1"})}});
 		scene.passengers.push_back({"k1", {journey("k1.1", 600, 1400, "B", "C", {})}});
+	} else if (isMassSet(set)) {
+		// Q1 is a railcar of 19 t with a trailer of 19 t, which runs at 90 km/h and has the tractive effort per tonne of the unit of the
+		// fixture. m1 to m30, 2.25 t together, ride it from P to B, and it runs from B to C empty.
+		SceneTrainUnit& railcar = scene.trainUnits.front();
+		for (std::array<double, 5>& row : railcar.tractionCurve)
+			for (std::size_t coefficient = 2; coefficient < row.size(); ++coefficient)
+				row[coefficient] *= 38000.0 / railcar.physical.mass_of_traction_unit_kg;
+		railcar.physical.mass_of_traction_unit_kg = railcar.physical.mass_of_a_wagon_kg = 19000.0;
+		railcar.physical.number_of_wagons = 1.0;
+		railcar.physical.max_speed_ms = 25.0;
+		railcar.physical.max_deceleration_ms2 = 0.6;
+		scene.settings.passengerBrakesAdaptToLoad = set == "mass-brakes-adapt";
+		for (int i = 1; i <= 30; ++i) {
+			const std::string id = "m" + std::to_string(i);
+			scene.passengers.push_back({id, {journey(id + ".1", 150, 760, "P", "B", {"Q1"})}});
+		}
 	} else if (set == "live-transfer") {
 		// P to C is only possible by changing at B: Q1 to B, then Q2 on the same platform. t2 starts at B and takes Q2 direct.
 		scene.passengers.push_back({"t1", {journey("t1.1", 150, 1400, "P", "C", {})}});
@@ -3820,6 +3844,8 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
 	if (!spec.passengers.empty())
 		addPassengerSet(loaded.scene, spec.passengers);
+	if (!isMassSet(spec.passengers))
+		loaded.scene.settings.passengerMassKg = 0.0;
 	loaded.scene.settings.passengerTransferPenaltySeconds = spec.transferPenaltySeconds;
 	loaded.scene.settings.passengerCrowdingWeight = spec.crowdingWeight;
 	if (!spec.virtualCouplingServices.empty())

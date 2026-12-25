@@ -126,6 +126,8 @@ EGTRAIN refuses a file that uses one id for two elements of the same kind, that 
 
 What the file does not hold is filled in and reported. `import_report` in `scene.json` and the dock **Loaded Data** show, for each kind of railML element, how many elements the file has and how many were converted or skipped. The diagnostics name every default, such as speed limits, train masses and traction curves, every kind of element that has no counterpart, such as train detectors and distant signals, the signals generated for a network without signals, whether the layout is geographic or schematic, and the trains or stops that could not be imported.
 
+A train mass from the attribute `bruttoWeight` already includes a load. Before you add passengers to such a case, set **Average passenger mass (kg)** on the tab **General** of the dock **Passengers** to 0, or the passengers count twice ([Mass of the passengers](scene-schema.md#mass-of-the-passengers)).
+
 A network without station tracks, such as an FBS export, gets one block per stretch between stations. Trains of opposite directions on one single-track stretch cannot pass each other there and stop head to head; the import names these stretches. Add passing loops and single-track restrictions in the editor where trains cross.
 
 ## Run a case

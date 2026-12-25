@@ -372,6 +372,21 @@ train to its destination waits before it leaves the network. It takes 0 to 86400
 for a case that does not set it; 0 lets the passenger leave at once
 (`passenger_no_route_wait_seconds`).
 
+**Average passenger mass (kg)** is the mass that each passenger on board adds to its
+train, so that a full train accelerates slower, uses more energy and brakes over a
+longer distance than an empty one. It takes 0 to 200 and shows 75 for a case that
+does not set it. The 75 kg is an assumption for an adult with hand luggage, not a
+value from a source: enter the average that fits the passengers of the case, or 0 to
+leave them out of the mass. Enter 0 also when the masses of the rolling stock units
+already include passengers, as those from the attribute `bruttoWeight` of a railML
+file do (`passenger_mass_kg`).
+
+**Do the brakes adapt to the load?** shows **No** for a case that does not set it: the
+brake force of a train stays that of the empty train, so its deceleration drops as
+passengers board. **Yes** keeps the deceleration of its units whatever the load
+(`passenger_brakes_adapt_to_load`, `true` for **Yes**). The formulas are under
+[Mass of the passengers](scene-schema.md#mass-of-the-passengers).
+
 **Arrival times at origin platform** chooses whether the passengers of a demand
 slice arrive at their origin platform evenly spread over the period of their slice
 (**Deterministic**, the default) or at independent random times (**Random**),

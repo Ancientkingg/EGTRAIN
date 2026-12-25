@@ -569,6 +569,13 @@ void TrainStepCache::endStep() {
 	m_inStep = false;
 }
 
+void TrainStepCache::dropBrakingResults() {
+	m_brakingStarts.clear();
+	m_previousBrakingStarts.clear();
+	m_brakingPredictions.clear();
+	m_previousBrakingPredictions.clear();
+}
+
 bool TrainStepCache::findBrakingStart(const BrakingQuery& query, double& start) {
 	if (!m_inStep)
 		return false;

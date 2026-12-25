@@ -734,6 +734,7 @@ private slots:
 	void writesPassengerWalkingTimeOnlyWhenNotDefault();
 	void writesPassengerLateThresholdOnlyWhenNotDefault();
 	void writesPassengerNoRouteWaitOnlyWhenNotDefault();
+	void writesPassengerMassOnlyWhenNotDefault();
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
@@ -1071,6 +1072,40 @@ void TestSceneWriter::writesPassengerNoRouteWaitOnlyWhenNotDefault() {
 	QCOMPARE(written["simulation_settings"].value("passenger_no_route_wait_seconds", -1), 0);
 	QVERIFY(loadHasNoErrors(zeroPath, reloaded));
 	QCOMPARE(reloaded.settings.passengerNoRouteWaitSeconds, 0);
+}
+
+// The passenger mass and the brakes that adapt to the load are written only when they are not the default, and a scene without the
+// keys loads as the defaults.
+void TestSceneWriter::writesPassengerMassOnlyWhenNotDefault() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path defaultPath = temp.path / "default-passenger-mass";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with the default mass saves");
+	json written;
+	{
+		std::ifstream input(defaultPath / "scene.json");
+		input >> written;
+	}
+	QVERIFY2(!written["simulation_settings"].contains("passenger_mass_kg"), "the default is not written");
+	QVERIFY2(!written["simulation_settings"].contains("passenger_brakes_adapt_to_load"), "the default is not written");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(defaultPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerMassKg, kDefaultPassengerMassKg);
+	QVERIFY(!reloaded.settings.passengerBrakesAdaptToLoad);
+
+	scene.settings.passengerMassKg = 0.0;
+	scene.settings.passengerBrakesAdaptToLoad = true;
+	const fs::path zeroPath = temp.path / "zero-passenger-mass";
+	QVERIFY2(saveScene(scene, zeroPath.string()).success(), "scene with a mass of 0 saves");
+	{
+		std::ifstream input(zeroPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE_EQ(written["simulation_settings"].value("passenger_mass_kg", -1.0), 0.0);
+	QVERIFY(written["simulation_settings"].value("passenger_brakes_adapt_to_load", false));
+	QVERIFY(loadHasNoErrors(zeroPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerMassKg, 0.0);
+	QVERIFY(reloaded.settings.passengerBrakesAdaptToLoad);
 }
 
 // Demand arrivals are written only when not the default, and a scene without the key loads as the default.

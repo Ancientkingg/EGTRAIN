@@ -4,6 +4,7 @@
 #include "widgets/EditorLayout.h"
 
 #include <QComboBox>
+#include <QDoubleSpinBox>
 #include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -71,6 +72,17 @@ PassengerSettingsPanel::PassengerSettingsPanel(QWidget* parent) : SceneEditorPan
 		"network. It plans again whenever the network changes, and 0 leaves at once",
 		group);
 	form->addRow("Max waiting time with no journey option (s)", m_noRouteWaitEdit);
+	m_passengerMassEdit = rangedNumberEdit("passengerMassEdit", 0.0, kMaxPassengerMassKg, 5.0,
+		"The mass in kg that each passenger on board adds to the train, so that a full train accelerates slower and uses more "
+		"energy. The default of 75 kg is an assumption for an adult with hand luggage, and 0 leaves the passengers out of the mass",
+		group);
+	form->addRow("Average passenger mass (kg)", m_passengerMassEdit);
+	const QString brakesQuestion = QStringLiteral("Do the brakes adapt to the load?");
+	form->addRow(brakesQuestion,
+		yesNoRow(brakesQuestion, QStringLiteral("passengerBrakesAdapt"),
+			QStringLiteral("Yes: a train with passengers brakes with the deceleration of its units, like an empty one. No: its brake "
+						   "force stays that of the empty train, so its braking distance grows with the passengers on board"),
+			m_brakesAdaptYes, m_brakesAdaptNo, group));
 	m_demandArrivalsCombo = new QComboBox(group);
 	m_demandArrivalsCombo->setObjectName("passengerDemandArrivalsCombo");
 	m_demandArrivalsCombo->addItem("Deterministic", QStringLiteral("even"));
@@ -97,7 +109,7 @@ PassengerSettingsPanel::PassengerSettingsPanel(QWidget* parent) : SceneEditorPan
 		connectValueChanged(field, this, [this] { commit(); });
 	connect(m_demandArrivalsCombo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int) { commit(); });
 	// Yes toggles with every choice: it is checked or the other choice has taken its place.
-	for (QRadioButton* yes : {m_fullPlatformQueueYes, m_journeyDetailsYes})
+	for (QRadioButton* yes : {m_brakesAdaptYes, m_fullPlatformQueueYes, m_journeyDetailsYes})
 		connect(yes, &QRadioButton::toggled, this, [this](bool) { commit(); });
 	PassengerSettingsPanel::refresh();
 }
@@ -107,7 +119,8 @@ PassengerSettingsPanel::~PassengerSettingsPanel() {
 	// reports that editing finished.
 	for (QAbstractSpinBox* field : numberFields())
 		field->disconnect(this);
-	for (QObject* choice : std::initializer_list<QObject*>{m_demandArrivalsCombo, m_fullPlatformQueueYes, m_journeyDetailsYes})
+	for (QObject* choice :
+		std::initializer_list<QObject*>{m_brakesAdaptYes, m_demandArrivalsCombo, m_fullPlatformQueueYes, m_journeyDetailsYes})
 		choice->disconnect(this);
 }
 
@@ -118,6 +131,8 @@ void PassengerSettingsPanel::refresh() {
 	showSetting(m_walkingSecondsEdit, settings.passengerWalkingSecondsPerPlatform, loaded);
 	showSetting(m_lateThresholdEdit, settings.passengerLateThresholdSeconds, loaded);
 	showSetting(m_noRouteWaitEdit, settings.passengerNoRouteWaitSeconds, loaded);
+	showSetting(m_passengerMassEdit, settings.passengerMassKg, loaded);
+	showChoice(m_brakesAdaptYes, m_brakesAdaptNo, settings.passengerBrakesAdaptToLoad, loaded);
 	{
 		const QSignalBlocker blocker(m_demandArrivalsCombo);
 		m_demandArrivalsCombo->setCurrentIndex(settings.passengerDemandArrivals == "random" ? 1 : 0);
@@ -147,14 +162,18 @@ void PassengerSettingsPanel::commit() {
 	const bool lateThresholdEdited = shownValue(m_lateThresholdEdit, stored.passengerLateThresholdSeconds) != lateThreshold;
 	const int noRouteWait = m_noRouteWaitEdit->value();
 	const bool noRouteWaitEdited = shownValue(m_noRouteWaitEdit, stored.passengerNoRouteWaitSeconds) != noRouteWait;
+	const double passengerMass = m_passengerMassEdit->value();
+	const bool passengerMassEdited = shownValue(m_passengerMassEdit, stored.passengerMassKg) != passengerMass;
+	const bool brakesAdapt = m_brakesAdaptYes->isChecked();
+	const bool brakesAdaptEdited = stored.passengerBrakesAdaptToLoad != brakesAdapt;
 	const std::string demandArrivals = m_demandArrivalsCombo->currentData().toString().toStdString();
 	const bool demandArrivalsEdited = (stored.passengerDemandArrivals == "random" ? "random" : "even") != demandArrivals;
 	const bool platformCapacityLimit = m_fullPlatformQueueNo->isChecked();
 	const bool platformCapacityLimitEdited = stored.passengerPlatformCapacityLimit != platformCapacityLimit;
 	const std::string passengerHistory = m_journeyDetailsNo->isChecked() ? "off" : "on";
 	const bool passengerHistoryEdited = (stored.passengerHistory == "off" ? "off" : "on") != passengerHistory;
-	if (!walkingEdited && !lateThresholdEdited && !noRouteWaitEdited && !demandArrivalsEdited && !platformCapacityLimitEdited
-		&& !passengerHistoryEdited)
+	if (!walkingEdited && !lateThresholdEdited && !noRouteWaitEdited && !passengerMassEdited && !brakesAdaptEdited
+		&& !demandArrivalsEdited && !platformCapacityLimitEdited && !passengerHistoryEdited)
 		return;
 
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings", [&](SceneModel& edited) {
@@ -165,6 +184,10 @@ void PassengerSettingsPanel::commit() {
 				settings.passengerLateThresholdSeconds = lateThreshold;
 			if (noRouteWaitEdited)
 				settings.passengerNoRouteWaitSeconds = noRouteWait;
+			if (passengerMassEdited)
+				settings.passengerMassKg = passengerMass;
+			if (brakesAdaptEdited)
+				settings.passengerBrakesAdaptToLoad = brakesAdapt;
 			if (demandArrivalsEdited)
 				settings.passengerDemandArrivals = demandArrivals;
 			if (platformCapacityLimitEdited)
@@ -176,6 +199,6 @@ void PassengerSettingsPanel::commit() {
 	emit changed();
 }
 
-std::array<QAbstractSpinBox*, 3> PassengerSettingsPanel::numberFields() const {
-	return {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit};
+std::array<QAbstractSpinBox*, 4> PassengerSettingsPanel::numberFields() const {
+	return {m_walkingSecondsEdit, m_lateThresholdEdit, m_noRouteWaitEdit, m_passengerMassEdit};
 }

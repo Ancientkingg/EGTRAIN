@@ -210,6 +210,8 @@ struct MissedChangeRun {
 		run.trains.push_back(trainFromB("T3", 2, 540));
 		run.trains.push_back(trainFromB("T4", 2, 900));
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		const auto trip = [](const std::string& id, const std::string& journey, const std::string& from, const std::string& to,
 							  const std::string& train) {
@@ -323,6 +325,8 @@ struct StandingTrainRun {
 		run.trains.push_back(standing);
 		run.trains.push_back(trainFromB("T4", 2, 900));
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		Trip toB;
 		toB.TripID = "r.1";
@@ -449,6 +453,8 @@ struct ArrivingTrainRun {
 			run.trains.push_back(fourth);
 		}
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		Trip onward;
 		onward.TripID = "w.1";

@@ -1470,6 +1470,10 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene.json", "scene", "", std::string("simulation_settings.") + key, "", "Use a weight from 0 to 10");
 		}
 	};
+	if (outside(scene.settings.passengerMassKg, 0.0, kMaxPassengerMassKg)) {
+		diagnostics.error("scene.passenger.mass.invalid", "The average passenger mass must be from 0 to 200 kg", "scene.json",
+			"scene", "", "simulation_settings.passenger_mass_kg", "", "Use a mass from 0 to 200 kg");
+	}
 	checkWeight(scene.settings.passengerInVehicleWeight, "passenger_in_vehicle_weight");
 	checkWeight(scene.settings.passengerWaitingWeight, "passenger_waiting_weight");
 	checkWeight(scene.settings.passengerWalkingWeight, "passenger_walking_weight");

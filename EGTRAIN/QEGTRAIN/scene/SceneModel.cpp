@@ -640,8 +640,10 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	const bool massSettings = scene.settings.passengerMassKg != kDefaultPassengerMassKg || scene.settings.passengerBrakesAdaptToLoad;
 	if ((scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
-		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic)
+		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic
+		|| (massSettings && (!scene.passengers.empty() || !scene.passengerDemand.empty())))
 		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)

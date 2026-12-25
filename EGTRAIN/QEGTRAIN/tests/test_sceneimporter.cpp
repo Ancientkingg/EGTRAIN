@@ -1260,6 +1260,7 @@ void TestSceneImporter::keepsSettingsThroughExport() {
 	const json settings = json::parse(
 		R"({"duration_seconds":1234,"buffer_time_seconds":30,"recovery_time_percent":5,"passenger_max_transfers":4,)"
 		R"("passenger_walking_seconds_per_platform":45,"passenger_late_threshold_seconds":600,"passenger_no_route_wait_seconds":1800,)"
+		R"("passenger_mass_kg":80.5,"passenger_brakes_adapt_to_load":true,)"
 		R"("passenger_demand_arrivals":"random","passenger_platform_capacity_limit":true,"connection_hold_max_s":240,)"
 		R"("passenger_in_vehicle_weight":1.5,"passenger_waiting_weight":2,"passenger_walking_weight":0.5,)"
 		R"("passenger_transfer_penalty_seconds":300,"passenger_crowding_weight":2,)"

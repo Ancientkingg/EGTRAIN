@@ -233,21 +233,19 @@ void nativeCopyTrainPlan(SimulationRun& run, const NativeTrainPlan& plan, Train&
 	train.indexOfRoute = plan.routeIndex;
 	train.trainDescription = plan.trainDescription;
 	train.Start_Node_X = run.infra.routes[plan.routeIndex].x_of_start_node;
-	train.mass_of_traction_unit = plan.physical.mass_of_traction_unit_kg;
 	train.mass_of_a_wagon = plan.physical.mass_of_a_wagon_kg;
 	train.number_of_wagons = plan.physical.number_of_wagons;
+	train.emptyTrain = {plan.physical.mass_of_traction_unit_kg, train.mass_of_a_wagon * train.number_of_wagons,
+		sceneTrainMassFactor(plan.physical), plan.physical.max_deceleration_ms2};
+	train.setPassengerMass(0);
 	train.MAX_OnBoard_Passengers = plan.passengerCapacity >= 0 ? plan.passengerCapacity : trainPassengerCapacity(train.number_of_wagons);
 	train.max_train_speed = plan.appliedMaximumSpeedMs;
-	train.max_train_decelaration = plan.physical.max_deceleration_ms2;
 	train.emergencyDeceleration = plan.emergencyDecelerationMs2;
 	train.controlDelaySeconds = plan.controlDelaySeconds;
 	train.frontal_wagon_area = plan.physical.frontal_area_m2;
 	train.resistanceCoefficient = plan.physical.resistance_coefficient;
 	train.Jerk = plan.physical.jerk_ms3;
 	train.train_length = plan.physical.length_m;
-	train.massPerWagonAxle = train.mass_of_a_wagon * train.number_of_wagons;
-	train.total_train_mass = train.mass_of_traction_unit + train.massPerWagonAxle;
-	train.massFactor = sceneTrainMassFactor(plan.physical);
 	train.velocityIntervals = static_cast<int>(plan.tractionCurve.size());
 	for (int index = 0; index < train.velocityIntervals; ++index) {
 		train.Vlb[index] = plan.tractionCurve[index][0];
@@ -1072,11 +1070,13 @@ InitialParameters nativeStagedParameters(const SceneModel& scene, int baseTime, 
 	stagedParameters.passengerLateThresholdSeconds = std::clamp(scene.settings.passengerLateThresholdSeconds, 0, kMaxPassengerLateThresholdSeconds);
 	stagedParameters.passengerNoRouteWaitSeconds = std::clamp(scene.settings.passengerNoRouteWaitSeconds, 0, kMaxPassengerNoRouteWaitSeconds);
 	stagedParameters.passengerDemandArrivals = scene.settings.passengerDemandArrivals == "random" ? "random" : "even";
+	stagedParameters.passengerBrakesAdaptToLoad = scene.settings.passengerBrakesAdaptToLoad;
 	stagedParameters.passengerPlatformCapacityLimit = scene.settings.passengerPlatformCapacityLimit;
 	if (!stagedParameters.passengerHistoryOverride)
 		stagedParameters.passengerHistory = scene.settings.passengerHistory != "off";
 	// Not a number takes the default, as the validator refuses it.
 	const auto limited = [](double value, double low, double high, double fallback) { return std::isnan(value) ? fallback : std::clamp(value, low, high); };
+	stagedParameters.passengerMassKg = limited(scene.settings.passengerMassKg, 0.0, kMaxPassengerMassKg, kDefaultPassengerMassKg);
 	stagedParameters.passengerInVehicleWeight = limited(scene.settings.passengerInVehicleWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerInVehicleWeight);
 	stagedParameters.passengerWaitingWeight = limited(scene.settings.passengerWaitingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWaitingWeight);
 	stagedParameters.passengerWalkingWeight = limited(scene.settings.passengerWalkingWeight, 0.0, kMaxPassengerTimeWeight, kDefaultPassengerWalkingWeight);

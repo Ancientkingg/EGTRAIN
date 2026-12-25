@@ -42,9 +42,12 @@ public:
 		clearPassengerState();
 	}
 
-	/// Sets the trains, passengers and platforms that the test describes, with the indexes the application builds with them.
+	/// Sets the trains, passengers and platforms that the test describes, with the indexes the application builds with them. The
+	/// trains become part of the run.
 	void set(std::vector<Train> trains, std::list<Passenger> passengers, std::list<StationPlatform> platforms) {
 		m_run.trains = std::move(trains);
+		for (Train& train : m_run.trains)
+			train.run_ = &m_run;
 		m_run.numTrains = static_cast<int>(m_run.trains.size());
 		m_run.passengers = std::move(passengers);
 		m_run.numPassengers = static_cast<int>(m_run.passengers.size());
