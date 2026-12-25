@@ -492,6 +492,8 @@ private slots:
 	void stationsHaveMarksOfTheirOwn();
 	void nodeAndBlockMarkThatItem();
 	void otherKindsHaveMarks();
+	void signalRowMarksWhatProtectsItsSection();
+	void plannedFailuresShowWithoutLightSignals();
 	void anotherRowKeepsTheView();
 	void markInPlaceNeedsTheDrawnModel();
 	void hiddenMarkKeepsItsRowAndTheView();
@@ -561,7 +563,7 @@ void TestNetworkPresenter::previewCyclesDrawSameItems() {
 		// The preview fills the registries and keeps the preview it drew.
 		QVERIFY(!presenter.stationOverlays().isEmpty());
 		QVERIFY(!PresenterAccess::signalDecorations(presenter).isEmpty());
-		QVERIFY(presenter.previewHasSignals());
+		QVERIFY(presenter.signalMarks().heads);
 		QVERIFY(!presenter.previewFit().bounds.isEmpty());
 		QVERIFY(presenter.trackLine("B0"));
 		QVERIFY(!presenter.trackLine("none"));
@@ -770,8 +772,9 @@ void TestNetworkPresenter::modelWithoutTrackLinesDrawsNothing() {
 	QVERIFY(registriesEmpty(presenter));
 }
 
-// A head of the preview names its section by its label, after the authored signals that protect it, and the presenter
-// finds the signal of the preview by its track and section.
+// Each head of the preview names the section that it protects, the one that starts at the border for the head that faces
+// right and the one that ends there for the head that faces left, by its label and after the authored signals that protect
+// it. The presenter finds the signal of the preview by its track, section and direction.
 void TestNetworkPresenter::previewHeadNamesSection() {
 	QGraphicsScene scene;
 	NetworkPresenter presenter(&scene, nullptr);
@@ -781,20 +784,23 @@ void TestNetworkPresenter::previewHeadNamesSection() {
 	QStringList heads;
 	for (QGraphicsItem* item : PresenterAccess::signalDecorations(presenter))
 		if (const auto* head = qgraphicsitem_cast<SignalItem*>(item))
-			heads << head->inspectionIdentity() + " | " + QString::fromStdString(head->sectionAheadId + " | " + head->sectionAheadLabel);
-	heads.removeDuplicates();
+			heads << QString::fromLatin1(head->reversedDirection ? "left: " : "right: ") + head->inspectionIdentity() + " | "
+					+ QString::fromStdString(head->sectionAheadId + " | " + head->sectionAheadLabel);
 	heads.sort();
 	const QStringList expected{
-		"Track B0 at 28 km, section B0 28.000 to 64.000 km (signal sig1) | @B0.block.2@ | B0 28.000 to 64.000 km",
-		"Track B1 at 136 km, section B1 136.000 to 164.000 km | @B1.block.2@ | B1 136.000 to 164.000 km"};
+		"left: Track B0 at 28 km, section B0 0.000 to 28.000 km | @B0.block.1@ | B0 0.000 to 28.000 km",
+		"left: Track B1 at 136 km, section B1 100.000 to 136.000 km | @B1.block.1@ | B1 100.000 to 136.000 km",
+		"right: Track B0 at 28 km, section B0 28.000 to 64.000 km (signal sig1) | @B0.block.2@ | B0 28.000 to 64.000 km",
+		"right: Track B1 at 136 km, section B1 136.000 to 164.000 km | @B1.block.2@ | B1 136.000 to 164.000 km"};
 	// A head of the preview names its section by its label and keeps its id.
 	QCOMPARE(heads, expected);
-	const TrackPreviewSignal* head = presenter.previewSignal("B0", "@B0.block.2@");
-	// The signal of the preview is found by its track and its section.
+	const TrackPreviewSignal* head = presenter.previewSignal("B0", "@B0.block.2@", false);
+	// The signal of the preview is found by its track, its section and its direction.
 	if (head == nullptr)
 		QFAIL("the preview has no signal on track B0 for the section");
 	QCOMPARE(head->label, "sig1 (B0 28.000 to 64.000 km)");
-	QVERIFY(!presenter.previewSignal("B1", "@B0.block.2@"));
+	QVERIFY(!presenter.previewSignal("B1", "@B0.block.2@", false));
+	QVERIFY(!presenter.previewSignal("B0", "@B0.block.2@", true));
 	presenter.clear();
 }
 
@@ -1160,6 +1166,65 @@ void TestNetworkPresenter::otherKindsHaveMarks() {
 	QCOMPARE(f.marked(*mark, {"@36-B0@", "@38-B0@"}), QStringList({"@36-B0@", "@38-B0@"}));
 	QCOMPARE(f.touched(*mark, {"@37-B0@"}), QStringList());
 	QVERIFY2(!f.show("block_dependencies", "1"), "a row that does not exist has no mark");
+}
+
+// The row of a signal marks the marker boards that protect its section at ETCS Level 2. With moving block nothing stands at
+// the borders of the section, so the mark lies along the section.
+void TestNetworkPresenter::signalRowMarksWhatProtectsItsSection() {
+	PaimpolFixture f;
+	f.model.signallingAreas = {{"area", 0.0, 100.0, 2, ""}};
+	const NetworkMarkItem* mark = f.show("signals", "sig.36");
+	if (mark == nullptr)
+		QFAIL("a signal at ETCS Level 2 has a mark");
+	QCOMPARE(ringIds(*mark), QStringList({"@36-B0@", "@36-B0@"}));
+	QVERIFY(mark->stretches().isEmpty());
+	QVERIFY(std::all_of(mark->ringTargets().cbegin(), mark->ringTargets().cend(), [](const QGraphicsItem* target) {
+		const auto* signal = qgraphicsitem_cast<const SignalItem*>(target);
+		return signal && signal->shownMark() == SignalMark::MarkerBoard;
+	}));
+
+	f.model.signallingAreas.front().level = 3;
+	mark = f.show("signals", "sig.36");
+	if (mark == nullptr)
+		QFAIL("a signal at ETCS Level 3 has a mark");
+	QCOMPARE(ringIds(*mark), QStringList());
+	QCOMPARE(f.marked(*mark, {"@36-B0@"}), QStringList("@36-B0@"));
+	QCOMPARE(f.touched(*mark, {"@35-B0@", "@37-B0@"}), QStringList());
+}
+
+// The preview shows which signals a scenario fails where the level puts a marker board or nothing at the border: both
+// signals that protect the section show the head of a failed signal, whichever way the incident names it, until the
+// incident is gone. The signal heads of a level with light signals keep their look.
+void TestNetworkPresenter::plannedFailuresShowWithoutLightSignals() {
+	PaimpolFixture f;
+	const auto failedSections = [&f]() {
+		QStringList sections;
+		for (QGraphicsItem* item : PresenterAccess::signalDecorations(f.presenter))
+			if (const auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->failed() && signal->isVisible() && signal->post->isVisible())
+				sections << QString::fromStdString(signal->sectionAheadId);
+		return sections;
+	};
+	SceneIncident failure;
+	failure.type = IncidentType::SignalFailure;
+	SceneIncident delay;
+	delay.type = IncidentType::TrainBreakdown;
+	delay.target = "36-B0";
+	for (const int level : {0, 2, 3, 4}) {
+		f.model.signallingAreas = {{"area", 0.0, 100.0, level, ""}};
+		f.presenter.clear();
+		f.presenter.showPreview(f.model);
+		const QStringList expected = level == 0 ? QStringList() : QStringList({"@36-B0@", "@36-B0@"});
+		// The incident names a signal, a block or a section.
+		for (const char* const target : {"sig.36", "36-B0", "@36-B0@"}) {
+			failure.target = target;
+			f.presenter.showPlannedSignalFailures(f.model, {delay, failure});
+			QCOMPARE(failedSections(), expected);
+			QCOMPARE(f.presenter.signalMarks().failures, level != 0);
+		}
+		f.presenter.showPlannedSignalFailures(f.model, {delay});
+		QCOMPARE(failedSections(), QStringList());
+		QVERIFY(!f.presenter.signalMarks().failures);
+	}
 }
 
 // Choosing another row moves the mark and keeps the zoom and the position of the view; only a mark that is wholly outside

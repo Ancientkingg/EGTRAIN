@@ -422,12 +422,31 @@ TrackPreviewResult loadTrackPreview(const SceneModel& scene) {
 
 	const SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	const SceneSectionLabels sectionLabels = sceneSectionLabels(sectionInventory);
-	std::unordered_set<std::string> seenTracks;
+	const SceneSignallingAnalysis signalling = analyzeSignallingAreas(scene, sectionInventory);
+	std::unordered_map<const SceneSectionDescriptor*, std::string> authoredIds;
+	for (const SceneSignal& authored : scene.signals)
+		if (const SceneSectionDescriptor* section = sectionInventory.resolve(authored.protectedSection)) {
+			std::string& ids = authoredIds[section];
+			ids += (ids.empty() ? "" : ", ") + authored.id;
+		}
+	// Adds the signal that protects section at the border where next starts.
+	const auto addSignal = [&](const SceneSectionDescriptor& next, const SceneSectionDescriptor& section, bool reversed) {
+		std::string label = sectionLabels.label(section.id);
+		const auto ids = authoredIds.find(&section);
+		std::string name = ids == authoredIds.end() ? label : ids->second + " (" + label + ")";
+		// The analysis has an entry for every section of the inventory.
+		result.previewSignals.push_back({next.firstTrackId, section.id, next.startNodeId, next.startKm, std::move(label),
+			std::move(name), reversed, signalling.section(section.id)->level});
+	};
+	// The section before the current one on each track, which the reversed signal at the border protects.
+	std::unordered_map<std::string, const SceneSectionDescriptor*> previousSections;
 	std::unordered_map<std::string, std::pair<double, double>> virtualSwitches;
 	for (const auto& section : sectionInventory.sections) {
 		if (section.connectionDerived || section.firstTrackId.empty()
-			|| !visibleTrack(section.firstTrackId)
-			|| seenTracks.insert(section.firstTrackId).second)
+			|| !visibleTrack(section.firstTrackId))
+			continue;
+		const SceneSectionDescriptor* previous = std::exchange(previousSections[section.firstTrackId], &section);
+		if (previous == nullptr)
 			continue; // The first base section has no runtime signal.
 
 		double firstX = 0.0;
@@ -447,14 +466,8 @@ TrackPreviewResult loadTrackPreview(const SceneModel& scene) {
 					   / 2.0)
 				< kVirtualSwitchToleranceKm)
 			continue;
-		std::string authoredIds;
-		for (const SceneSignal& authored : scene.signals)
-			if (sectionInventory.resolve(authored.protectedSection) == &section)
-				authoredIds += (authoredIds.empty() ? "" : ", ") + authored.id;
-		std::string label = sectionLabels.label(section.id);
-		std::string name = authoredIds.empty() ? label : authoredIds + " (" + label + ")";
-		result.previewSignals.push_back({section.firstTrackId, section.id,
-			section.startNodeId, section.startKm, std::move(label), std::move(name)});
+		addSignal(section, *previous, true);
+		addSignal(section, section, false);
 	}
 
 	return result;

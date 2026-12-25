@@ -501,7 +501,7 @@ private:
 	void infrastructurePanelShown(bool shown) override;
 	void incidentClosureSelectionChanged() override;
 	void incidentDockShown(bool shown) override;
-	void updateSelectedClosureOverlay();
+	void updatePlannedIncidents();
 	void renameTractionDiagrams(const QString& oldId, const QString& newId) override;
 	void setStartOffset(long long seconds) override;
 
@@ -563,13 +563,13 @@ private:
 
 	// Shows the scenarios, the incidents and the entrance delays again.
 	void refreshIncidentPanel() override;
-	// The target that the selection on the network view gives an incident: a signal failure for a signal head, a breakdown
+	// The target that the selection on the network view gives an incident: a signal failure for a signal, a breakdown
 	// of its occurrence for a train. The type is empty when the selection gives none, and `why` then says why when it is
 	// given. `selected` names what is selected, "signal", "train" or "item", for when it gives no target or the incident
 	// panel does not offer it, and is empty when nothing is selected.
 	IncidentTarget selectedIncidentTarget(QString& selected, QString* why = nullptr) const;
 	// The target that an item of the network view gives an incident, as selectedIncidentTarget does for the selection: a
-	// signal head of the track preview by its kind and id, which give none for another kind, a signal of the run, or a
+	// signal of the track preview by its kind and id, which give none for another kind, a signal of the run, or a
 	// train of the run by its index. The type is empty when the item gives none, and `why` then says why when it is given.
 	IncidentTarget previewIncidentTarget(const QString& kind, const QString& id, QString* why = nullptr) const;
 	IncidentTarget signalIncidentTarget(const SignalItem& signal, QString* why = nullptr) const;
@@ -646,7 +646,7 @@ private:
 	bool trainAdded(int trainIndex, bool firstLiveTrain) override;
 	void signalsApplied() override;
 	void trainsApplied(bool anyAdded, bool cameraMoved) override;
-	void trackOverlaysChanged() override;
+	void legendChanged() override;
 
 	// These open a result view, for the scripted runs in tests/e2e.
 	void buildRouteDiagram(const std::shared_ptr<const CompletedRunData>& run, bool timetable, int referenceIndex);

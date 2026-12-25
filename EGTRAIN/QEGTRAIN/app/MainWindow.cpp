@@ -1816,7 +1816,7 @@ void MainWindow::runEnded() {
 	// A completed run can be replayed, so a train that has left can be followed in it.
 	updateFollowAvailability();
 	runPanelsChanged();
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
 	// A search that the run did not answer before it ended is done in the completed run.
 	if (m_pendingPassengerSearch) {
@@ -1873,7 +1873,7 @@ void MainWindow::renderTrackPreview(const SceneModel& sceneModel) {
 	}
 	if (outcome.fitted)
 		updateViewportOverlays();
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 	// A message about the case before the edit no longer holds.
 	statusBar()->clearMessage();
 }
@@ -2439,19 +2439,21 @@ void MainWindow::infrastructurePanelShown(bool shown) {
 }
 
 void MainWindow::incidentClosureSelectionChanged() {
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 }
 
 void MainWindow::incidentDockShown(bool shown) {
 	m_incidentDockShown = shown;
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 }
 
-void MainWindow::updateSelectedClosureOverlay() {
+// Shows on the track preview the track closure or speed restriction that is selected in the Scenarios dock, and the signals
+// that the selected scenario fails where no light signal stands.
+void MainWindow::updatePlannedIncidents() {
 	if (!m_presenter)
 		return;
 	const SceneIncident* closure = nullptr;
-	if (m_document && m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_incidentDockShown
+	if (m_document->isLoaded() && m_showingTrackPreview && !m_snapshot && m_incidentDockShown
 		&& m_runController && !m_runController->running() && m_editorDocks.incidentPanel()) {
 		const SceneIncident* selected = m_editorDocks.incidentPanel()->selectedIncident();
 		if (selected && isTrackIncident(selected->type))
@@ -2461,6 +2463,7 @@ void MainWindow::updateSelectedClosureOverlay() {
 		m_presenter->setSelectedClosureOverlay(m_document->model(), closure);
 	else
 		m_presenter->clearSelectedClosureOverlay();
+	m_presenter->showPlannedSignalFailures(m_document->model(), selectedScenarioIncidents());
 	updateNetworkLegend();
 }
 
@@ -2620,8 +2623,8 @@ QString viewIncidentText(const QString& what) {
 	return what == QLatin1String("signal") ? QStringLiteral("Add signal failure") : QStringLiteral("Add train breakdown");
 }
 
-// The signal failure of the section that a signal head protects, by its runtime or block id, or none with the reason. No
-// head stands at a switch section, so a section without a target is one that the scene does not have, or a block that
+// The signal failure of the section that a signal protects, by its runtime or block id, or none with the reason. No
+// signal stands at a switch section, so a section without a target is one that the scene does not have, or a block that
 // shares its id with a signal.
 IncidentTarget signalFailureOf(const SceneModel& model, const std::string& section, QString* why) {
 	const std::string target = sceneSignalFailureTarget(model, buildSceneSectionInventory(model), section);
@@ -3194,7 +3197,7 @@ SignalItem* MainWindow::resolveSignalItem(int track, double position, bool rever
 	for (auto* item : scene->items()) {
 		auto* signal = qgraphicsitem_cast<SignalItem*>(item);
 		if (signal && signal->scene() == scene && signal->trackID == track && signal->X == position
-			&& signal->reversedDirection == reversed)
+			&& signal->reversedDirection == reversed && signal->shownMark() != SignalMark::None)
 			return signal;
 	}
 	return nullptr;
@@ -3318,7 +3321,7 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		menu->setAttribute(Qt::WA_DeleteOnClose);
 		menu->setToolTipsVisible(true);
 		// A signal is named by the label of its section, as the inspector names it.
-		const TrackPreviewSignal* head = kind == "signal" ? m_presenter->previewSignal(track.toStdString(), id.toStdString()) : nullptr;
+		const TrackPreviewSignal* head = kind == "signal" ? m_presenter->previewSignal(track.toStdString(), id.toStdString(), reversed) : nullptr;
 		menu->setTitle("Preview: " + (head ? QString::fromStdString(head->label) : id));
 		const auto resolve = [this, kind, id, track, reversed, revision]() {
 			return m_inspector->resolvePreviewItem(kind, id, track, reversed, revision);
@@ -3482,9 +3485,11 @@ void MainWindow::showSceneContextMenu(QGraphicsItem* item, const QPointF& /*scen
 		const int track = signal->trackID;
 		const double position = signal->X;
 		const bool reversed = signal->reversedDirection;
-		menu->setTitle("Signal");
+		menu->setTitle(signalName(signal->levelMark()));
 		QAction* details = menu->addAction("Show details");
-		details->setIcon(QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
+		details->setIcon(signal->shownMark() == SignalMark::MarkerBoard
+				? markerBoardIcon()
+				: QIcon(classifySignalAspect(signal->failed() ? 0 : signal->aspectCode()).iconResource));
 		connect(details, &QAction::triggered, this, [this, track, position, reversed]() {
 			if (auto* current = resolveSignalItem(track, position, reversed))
 				m_inspector->displaySignallingInfo(current);
@@ -3618,7 +3623,7 @@ void MainWindow::setupGUI() {
 	if (!hasSharedPreview)
 		m_presenter->updateStationOverlayDegrees();
 	updateViewportOverlays();
-	updateSelectedClosureOverlay();
+	updatePlannedIncidents();
 
 	refreshFollowTrainChoices();
 }
@@ -4430,7 +4435,7 @@ void MainWindow::trainsApplied(bool anyAdded, bool cameraMoved) {
 	updateFollowAvailability();
 }
 
-void MainWindow::trackOverlaysChanged() {
+void MainWindow::legendChanged() {
 	updateNetworkLegend();
 }
 
@@ -4527,9 +4532,10 @@ void MainWindow::updateNetworkLegend() {
 		if (station)
 			content.stationVisuals << station->visual();
 	}
-	content.hasSignals = !preview && !m_presenter->runSignals().isEmpty();
-	if (preview)
-		content.hasSignals = m_presenter->previewHasSignals();
+	const NetworkPresenter::SignalMarks signalMarks = m_presenter->signalMarks();
+	content.hasSignals = signalMarks.heads;
+	content.hasMarkerBoards = signalMarks.markerBoards;
+	content.hasFailedSignals = signalMarks.failures;
 	content.hasPassengers = !preview && passengerGui() && m_presenter->passengerLayerVisible() && m_document->model().hasPassengers();
 	m_networkLegendWidget->setCaseContent(content);
 }

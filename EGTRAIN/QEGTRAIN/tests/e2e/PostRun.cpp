@@ -135,7 +135,8 @@ QList<QPointer<QWidget>> operationalCaseWindows;
 bool baselineBoxShown = false;
 
 // True when every head shows what the snapshot holds for it: the display code
-// and failed flag of its state, or unavailable when the snapshot has none.
+// and failed flag of its state, or unavailable when the snapshot has none, and
+// when the canvas hides exactly the ones that show nothing at their level.
 bool signalHeadsShow(const QList<SignalItem*>& heads, const GuiSimulationSnapshot& snapshot) {
 	std::map<std::pair<std::string, bool>, const GuiSignalState*> states;
 	for (const GuiSignalState& state : snapshot.signalStates)
@@ -144,7 +145,8 @@ bool signalHeadsShow(const QList<SignalItem*>& heads, const GuiSimulationSnapsho
 		const auto found = states.find({head->sectionAheadId, head->reversedDirection});
 		const bool known = found != states.end();
 		const int code = known ? guiSignalDisplayCode(*found->second) : kGuiSignalUnavailable;
-		if (head->aspectCode() != code || head->failed() != (known && found->second->failed))
+		if (head->aspectCode() != code || head->failed() != (known && found->second->failed)
+			|| head->isVisible() != (head->shownMark() != SignalMark::None))
 			return false;
 	}
 	return true;
@@ -1434,39 +1436,43 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 			signalSelection = signal;
 			break;
 		}
-	if (!signalSelection) {
+	// A run at level 3 or 4 shows no signals, so it has none to inspect.
+	const NetworkPresenter::SignalMarks marks = w.m_presenter->signalMarks();
+	if (!signalSelection && (marks.heads || marks.markerBoards)) {
 		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: no individual signal inspection fixture\n");
 		QCoreApplication::exit(2);
 		return;
 	}
-	w.m_inspector->displaySignallingInfo(signalSelection);
-	w.seekReplay(middle);
-	w.m_replayTimer->start();
-	const bool timerDelivered = QMetaObject::invokeMethod(w.m_replayTimer, "timeout");
-	w.m_replayTimer->stop();
-	const QString inspectedAspect = signalAspectLabel(signalSelection);
-	if (!timerDelivered || w.m_presenter->inspectedSignal() != signalSelection
-		|| !w.m_inspector->m_signallingInfoWidget->isVisible() || !signalSelection->graphicsEffect()
-		|| (initial_variables.PAX_GUI && (w.m_presenter->selectedTrain() || PresenterAccess::trainPaxInfoItem(*w.m_presenter)))
-		|| w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty()
-		|| w.m_inspector->m_signallingAspectText->text() != inspectedAspect
-		|| !coherent(w.m_completedReplay.at(w.m_replayRequestedTime))) {
-		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: signal inspection lost on seek/play (timer=%d selected=%d visible=%d effect=%d details=%d coherent=%d)\n",
-			timerDelivered, w.m_presenter->inspectedSignal() == signalSelection, w.m_inspector->m_signallingInfoWidget->isVisible(),
-			signalSelection->graphicsEffect() != nullptr, !w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty(),
-			coherent(w.m_completedReplay.at(w.m_replayRequestedTime)));
-		QCoreApplication::exit(2);
-		return;
-	}
-	w.m_inspector->m_signallingGroupDetails->selectAll();
-	const QString selectedDetails = w.m_inspector->m_signallingGroupDetails->textCursor().selectedText();
-	const int detailScroll = w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value();
-	w.updateSignalCues();
-	if (w.m_inspector->m_signallingGroupDetails->textCursor().selectedText() != selectedDetails
-		|| w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value() != detailScroll) {
-		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: unchanged signal refresh resets inspection selection\n");
-		QCoreApplication::exit(2);
-		return;
+	if (signalSelection) {
+		w.m_inspector->displaySignallingInfo(signalSelection);
+		w.seekReplay(middle);
+		w.m_replayTimer->start();
+		const bool timerDelivered = QMetaObject::invokeMethod(w.m_replayTimer, "timeout");
+		w.m_replayTimer->stop();
+		const QString inspectedAspect = signalAspectLabel(signalSelection);
+		if (!timerDelivered || w.m_presenter->inspectedSignal() != signalSelection
+			|| !w.m_inspector->m_signallingInfoWidget->isVisible() || !signalSelection->graphicsEffect()
+			|| (initial_variables.PAX_GUI && (w.m_presenter->selectedTrain() || PresenterAccess::trainPaxInfoItem(*w.m_presenter)))
+			|| w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty()
+			|| w.m_inspector->m_signallingAspectText->text() != inspectedAspect
+			|| !coherent(w.m_completedReplay.at(w.m_replayRequestedTime))) {
+			std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: signal inspection lost on seek/play (timer=%d selected=%d visible=%d effect=%d details=%d coherent=%d)\n",
+				timerDelivered, w.m_presenter->inspectedSignal() == signalSelection, w.m_inspector->m_signallingInfoWidget->isVisible(),
+				signalSelection->graphicsEffect() != nullptr, !w.m_inspector->m_signallingGroupDetails->toPlainText().isEmpty(),
+				coherent(w.m_completedReplay.at(w.m_replayRequestedTime)));
+			QCoreApplication::exit(2);
+			return;
+		}
+		w.m_inspector->m_signallingGroupDetails->selectAll();
+		const QString selectedDetails = w.m_inspector->m_signallingGroupDetails->textCursor().selectedText();
+		const int detailScroll = w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value();
+		w.updateSignalCues();
+		if (w.m_inspector->m_signallingGroupDetails->textCursor().selectedText() != selectedDetails
+			|| w.m_inspector->m_signallingGroupDetails->verticalScrollBar()->value() != detailScroll) {
+			std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: unchanged signal refresh resets inspection selection\n");
+			QCoreApplication::exit(2);
+			return;
+		}
 	}
 	const auto selectedFrame = w.m_snapshot;
 	QMetaObject::invokeMethod(&w, "waitForUpdates", Qt::QueuedConnection);
@@ -2165,6 +2171,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 			}
 		}
 	}
+	const auto boards = std::count_if(w.m_presenter->runSignals().cbegin(), w.m_presenter->runSignals().cend(),
+		[](const SignalItem* head) { return head->levelMark() == SignalMark::MarkerBoard; });
 	const bool moving = stops > 0 && cautions > 0 && proceeds > 0 && returned > 0 && differFromFinal > 0;
 	const bool nothing = stops + cautions + proceeds + failedHeads == 0 && unavailable > 0 && differFromFinal == 0;
 	const bool failing = failedFrames > 0 && failedFrames == blockedFrames && failedFrames < static_cast<int>(frames.size());
@@ -2176,7 +2184,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 	else if (expected == QLatin1String("none") && !nothing)
 		problem = QStringLiteral("a head shows more than unavailable in a scene without a signalling level");
 	const QString summary = QStringLiteral("mode=%1 seeks=%2 frames=%3 stop=%4 caution=%5 proceed=%6 unavailable=%7 failed=%8 returned=%9 "
-										   "differFromFinal=%10 failedFrames=%11 blockedFrames=%12 liveRenders=%13 liveFailedRenders=%14 pauses=%15")
+										   "differFromFinal=%10 failedFrames=%11 blockedFrames=%12 liveRenders=%13 liveFailedRenders=%14 pauses=%15 "
+										   "boards=%16")
 								.arg(expected)
 								.arg(seeks)
 								.arg(frames.size())
@@ -2191,7 +2200,8 @@ void MainWindowTestAccess::runReplaySignals(MainWindow& w) {
 								.arg(blockedFrames)
 								.arg(live.renders)
 								.arg(live.failedRenders)
-								.arg(live.pauseSteps.size());
+								.arg(live.pauseSteps.size())
+								.arg(boards);
 	if (!problem.isEmpty())
 		return fail(problem + QLatin1Char(' ') + summary);
 	std::fprintf(stdout, "E2E_SIGNAL_HEADS_OK %s\n", qPrintable(summary));

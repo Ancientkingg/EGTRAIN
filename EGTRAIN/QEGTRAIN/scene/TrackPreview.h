@@ -1,6 +1,8 @@
 #ifndef TRACKPREVIEW_H
 #define TRACKPREVIEW_H
 
+#include "scene/SignallingLevel.h"
+
 #include <string>
 #include <vector>
 
@@ -46,16 +48,20 @@ struct TrackPreviewStation {
 	std::string id;			  ///< The station.
 };
 
-/// A signal on the preview, at the start of a block section.
+/// A signal on the preview, at the border of two block sections. Every border has two, one for each direction.
 struct TrackPreviewSignal {
-	std::string trackId;	  ///< The track.
-	std::string sectionId;	  ///< Runtime id of the section that starts there.
-	std::string nodeId;		  ///< The node at the start of the section; empty when none lies there.
-	double rawX = 0.0;		  ///< Chainage in kilometres of the start of the section.
+	std::string trackId; ///< The track.
+	/// Runtime id of the section that the signal protects, the one ahead of it in its direction: the section that starts
+	/// at the border, or for a reversed signal the one that ends there.
+	std::string sectionId;
+	std::string nodeId;		  ///< The node at the border; empty when none lies there.
+	double rawX = 0.0;		  ///< Chainage in kilometres of the border.
 	std::string sectionLabel; ///< The label of the section, as sceneSectionLabels gives it.
 	/// What names the signal: the ids of the authored signals that protect the section with the label in parentheses,
 	/// "sig1 (B0 0.230 to 0.310 km)", or the label alone when no authored signal does.
 	std::string label;
+	bool reversed = false;			   ///< True for the signal of the reversed direction, which faces left.
+	int level = kSignallingLevelUnset; ///< The signalling level that the signalling areas give the section.
 };
 
 /// What the network preview draws of a scene.
@@ -68,7 +74,8 @@ struct TrackPreviewResult {
 	std::vector<TrackPreviewLine> lines;			 ///< The visible tracks with at least two nodes.
 	std::vector<TrackPreviewConnection> connections; ///< Connections between visible tracks.
 	std::vector<TrackPreviewStation> stations;		 ///< Stations on a visible track or with a position.
-	/// Block section starts of the visible tracks, without the first section of each track.
+	/// The signals at the borders of the block sections of the visible tracks, for each border the reversed one first.
+	/// The start of the first section of a track and the end of its last one have none.
 	std::vector<TrackPreviewSignal> previewSignals;
 };
 

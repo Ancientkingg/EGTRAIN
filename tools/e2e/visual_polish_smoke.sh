@@ -276,14 +276,16 @@ phase_replay_copenhagen() {
 }
 
 phase_signals() {
-	# Signal heads on three copies of the line fixture with two services: one with a
+	# Signal heads on four copies of the line fixture with two services: one with a
 	# level 0 signalling area (heads take stop, caution and proceed and return), one
-	# in which a signal fails from 400 s to 1000 s, and one without any signalling
-	# area (every head unavailable). Each run pauses at three steps, then seeks the
-	# replay. Paimpol has sections that several routes share.
+	# in which a signal fails from 400 s to 1000 s, one without any signalling area
+	# (every head unavailable), and one with areas of levels 0, 2, 3 and 4 along the
+	# track, in which the signal at level 3 fails. Each run pauses at three steps, then
+	# seeks the replay. Paimpol has sections that several routes share.
 	python3 - "$ROOT/EGTRAIN/QEGTRAIN/tests/fixtures/scenes/line" "$SIGNAL_SCENE_DIR" <<'PY'
 import json, shutil, sys
-for name, scenario, level in (("levels", "baseline", 0), ("failure", "signal-failure-forward", 0), ("none", "baseline", None)):
+for name, scenario, levels in (("levels", "baseline", [0]), ("failure", "signal-failure-forward", [0]), ("none", "baseline", []),
+                               ("mixed", "signal-failure-forward", [0, 2, 3, 4])):
     target = sys.argv[2] + "/" + name
     shutil.copytree(sys.argv[1], target)
     def edit(file, change):
@@ -294,18 +296,22 @@ for name, scenario, level in (("levels", "baseline", 0), ("failure", "signal-fai
             json.dump(data, handle, indent=2)
     edit("services.json", lambda data: data.update(services=[s for s in data["services"] if s["id"] in ("F1", "F2")]))
     edit("scenarios.json", lambda data: data.update(default_scenario_id=scenario))
-    if level is not None:
-        edit("signalling.json", lambda data: data.update(signalling_areas=[{"id": "area.all", "level": level, "start_km": 0.0, "end_km": 16.0}]))
+    if levels:
+        edit("signalling.json", lambda data: data.update(signalling_areas=[
+            {"id": f"area.{place}", "level": level, "start_km": 16.0 * place / len(levels), "end_km": 16.0 * (place + 1) / len(levels)}
+            for place, level in enumerate(levels)]))
 PY
-	local signal_heads_out="$WORK_DIR/qegtrain-signal-heads-e2e.log" signal_mode signal_case
-	for signal_mode in levels failure none; do
+	local signal_heads_out="$WORK_DIR/qegtrain-signal-heads-e2e.log" signal_case
+	for signal_case in levels:levels failure:failure none:none mixed:failure; do
 		QT_QPA_PLATFORM=offscreen \
 		QEGTRAIN_AUTOSTART=1 \
-		QEGTRAIN_E2E_SIGNAL_HEADS="$signal_mode" \
+		QEGTRAIN_E2E_SIGNAL_HEADS="${signal_case#*:}" \
 		QEGTRAIN_E2E_PAUSE_STEPS=100,500,900 \
-			"$APP" --scene "$SIGNAL_SCENE_DIR/$signal_mode" -h 1500 -g 1 -pax 0 >"$signal_heads_out" 2>&1
-		grep -q "E2E_SIGNAL_HEADS_OK mode=$signal_mode" "$signal_heads_out"
+			"$APP" --scene "$SIGNAL_SCENE_DIR/${signal_case%:*}" -h 1500 -g 1 -pax 0 >"$signal_heads_out" 2>&1
+		grep -q "E2E_SIGNAL_HEADS_OK mode=${signal_case#*:}" "$signal_heads_out"
 	done
+	# Two of the eight blocks of the last scene are at level 2, and each has a marker board at both ends.
+	grep -q "E2E_SIGNAL_HEADS_OK .* boards=4$" "$signal_heads_out"
 	QT_QPA_PLATFORM=offscreen \
 	QEGTRAIN_AUTOSTART=1 \
 	QEGTRAIN_E2E_SIGNAL_HEADS=levels \
