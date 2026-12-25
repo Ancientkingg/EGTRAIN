@@ -241,7 +241,9 @@ The legacy export writes the base time and all simulation settings to
 not know has a value other than its default, or when the case sets one of the
 four dwell model keys at all, also to its default value, the export warns
 (`scene.export.compatibility`) that the original program ignores it and uses its
-built-in values; an import reads the settings back.
+built-in values; an import reads the settings back. The lists of services and
+stations in the settings hold the ids that an import gives them: the operating code
+of a service and the name of a station.
 
 ## `infrastructure.json`
 
@@ -677,7 +679,9 @@ guide page [The dwell model](dwell-model.md) works through an example.
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
 actual stops, or an empty timetable for no calls; legacy import marks an empty
-timetable as through.
+timetable as through. The legacy timetable names only the station of a stop. Where
+the route reaches more than one of its platforms, the export warns with
+`scene.export.compatibility`, and after an import the platform has to be chosen again.
 
 Planned route events must be finite, non-negative, ordered and no earlier than
 explicit entry. Departure before arrival blocks Run. Inert off-route context

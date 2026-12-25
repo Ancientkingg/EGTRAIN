@@ -333,7 +333,34 @@ static void synthesizeSignallingAreas(const SceneModel& scene, const std::unorde
 
 // The legacy format has no file for the base time and the simulation settings, so they go in a sidecar with the keys of scene.json.
 static void writeInitialParameters(const SceneModel& scene, const std::string& outDir, SceneExportResult& result) {
-	const nlohmann::json metadata = encodeSceneMetadata(scene);
+	SceneModel imported;
+	imported.baseTime = scene.baseTime;
+	imported.settings = scene.settings;
+	// The ids of an import are the labels of the stations and the operating codes of the services, numbered where an earlier service has
+	// the same code, so the lists in the settings hold those. A service that the export leaves out keeps its id, for validation to name.
+	std::unordered_map<std::string, std::string> stationNames, serviceNames;
+	for (const SceneStation& station : scene.stations)
+		stationNames.emplace(station.id, sceneStationLabel(station));
+	std::unordered_set<std::string> usedNames;
+	for (const SceneService& service : scene.services) {
+		if (service.standby || sceneServiceIsVariant(service))
+			continue;
+		const std::string code = service.operatingCode.empty() ? service.id : service.operatingCode;
+		std::string name = code;
+		for (int suffix = 2; !usedNames.insert(name).second; ++suffix)
+			name = code + "_" + std::to_string(suffix);
+		serviceNames.emplace(service.id, name);
+	}
+	const auto rename = [](std::vector<std::string>& ids, const std::unordered_map<std::string, std::string>& names) {
+		for (std::string& id : ids)
+			if (const auto name = names.find(id); name != names.end())
+				id = name->second;
+	};
+	rename(imported.settings.dwellControlStations, stationNames);
+	rename(imported.settings.dwellControlServices, serviceNames);
+	rename(imported.settings.virtualCouplingServices, serviceNames);
+
+	const nlohmann::json metadata = encodeSceneMetadata(imported);
 	nlohmann::json parameters = {{"format_version", 1}};
 	for (const char* key : {"base_time", "simulation_settings"})
 		if (metadata.contains(key))
@@ -1555,6 +1582,18 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		}
 
 		std::string ttPathRel = "TimeTable/" + fname;
+
+		// The timetable names only the station of a stop, so an import finds the platform only where the route reaches a single one.
+		const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&svc](const SceneRoute& r) { return r.id == svc.route; });
+		const std::vector<SceneStopResolution> stops =
+			resolveSceneServiceStops(scene, svc, buildSceneRouteTraversal(scene, *route, sectionInventory));
+		const auto lost = std::find_if(stops.begin(), stops.end(),
+			[](const SceneStopResolution& stop) { return stop.candidatePlatformIds.size() > 1; });
+		if (lost != stops.end())
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " loses its platform at " + svc.stops[static_cast<std::size_t>(lost - stops.begin())].stationId
+					+ ", where its route reaches more than one: the legacy timetable names only the station",
+				svc.id);
 
 		// Write unit files if not written
 		std::ofstream df(writeDir / pathFromUtf8(dataPathRel));

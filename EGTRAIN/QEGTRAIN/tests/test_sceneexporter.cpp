@@ -157,6 +157,7 @@ private slots:
 	void warnsWhenExportFolderFlushFails();
 	void exportsTrackClosureAsSignalFailures();
 	void skipsSpeedRestrictionWithWarning();
+	void warnsAboutLostPlatforms();
 };
 
 // The minimal fixture scene does not export.
@@ -1594,6 +1595,32 @@ void TestSceneExporter::skipsSpeedRestrictionWithWarning() {
 	while (inf.good() && line.empty() && std::getline(inf, line)) {
 	}
 	QVERIFY2(line.empty(), line.c_str());
+}
+
+// The legacy timetable names only the station of a stop: a service whose route reaches two platforms there gets a warning, and one
+// whose route reaches a single platform does not.
+void TestSceneExporter::warnsAboutLostPlatforms() {
+	const auto warnings = [](const std::string& platforms) {
+		TempDir sceneDir, outDir;
+		const fs::path scene(sceneDir.dir);
+		writeTrackIncidentScene(scene, "");
+		std::ofstream(scene / "stations.json") << R"({"stations":[{"id":"st","name":"Station","platforms":[)" << platforms << "]}]}\n";
+		std::ofstream(scene / "signalling.json") << R"({"signals":[],"routes":[{"id":"route0","blocks":["b0","b1"]}]})" << "\n";
+		nlohmann::json services = nlohmann::json::parse(readText(scene / "services.json"));
+		services["services"][0]["stops"][0]["platform"] = "rear";
+		std::ofstream(scene / "services.json") << services.dump() << "\n";
+		const SceneExportResult res = exportLegacyScene(sceneDir.dir, outDir.dir);
+		printErrors(res.diagnostics, "Platform export");
+		std::vector<std::string> messages;
+		for (const SceneDiagnostic& diagnostic : res.diagnostics)
+			if (diagnostic.code == "scene.export.compatibility" && diagnostic.file == "svc1")
+				messages.push_back(diagnostic.message);
+		return res.success() ? messages : std::vector<std::string>({"the export failed"});
+	};
+	const std::string rear = R"({"id":"rear","nodes":["n1"]})";
+	QCOMPARE(warnings(rear), std::vector<std::string>());
+	QCOMPARE(warnings(rear + R"(,{"id":"front","nodes":["n2"]})"),
+		std::vector<std::string>({"Service svc1 loses its platform at st, where its route reaches more than one: the legacy timetable names only the station"}));
 }
 
 void TestSceneExporter::leavesOutStandbyServices() {
