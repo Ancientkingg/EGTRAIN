@@ -678,7 +678,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				}
 				// Another system of a signalling area draws its borders again at once and leaves a zoomed view where it is. A
 				// signal failure of the scenario shows where no signal stands, the combo of the whole network draws the borders
-				// again too, and Undo brings back the light signals.
+				// again too, and Undo brings back the light signals. The map key lists what stands at the borders each time.
 				{
 					w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(signallingAreasPanel(w)));
 					QApplication::processEvents();
@@ -688,8 +688,12 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 					const qreal scale = w.networkView->transform().m11();
 					const auto borders = [&w]() {
 						const NetworkPresenter::SignalMarks marks = w.m_presenter->signalMarks();
+						const QStringList listed = w.m_networkLegendWidget->entryLabels();
+						const bool keyAgrees = listed.contains("Proceed signal") == marks.heads
+							&& listed.contains("Marker board (ETCS Level 2)") == marks.markerBoards
+							&& listed.contains("Failed signal") == (marks.heads || marks.failures);
 						return (marks.heads ? QStringLiteral("heads") : QString()) + (marks.markerBoards ? QStringLiteral("boards") : QString())
-							+ (marks.failures ? QStringLiteral("+failure") : QString());
+							+ (marks.failures ? QStringLiteral("+failure") : QString()) + (keyAgrees ? QString() : QStringLiteral(" and another map key"));
 					};
 					const auto choose = [](QComboBox* combo, SignallingLevel level) { combo->setCurrentIndex(combo->findData(levelValue(level))); };
 					QStringList drawn(borders());
