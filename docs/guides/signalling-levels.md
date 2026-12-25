@@ -1009,6 +1009,7 @@ section only to resolve signal failures. See the
 | `Paimpol` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
 | `Amsterdam_Hilversum_Student` | one network-wide area, 0 to 64 km, level 0 | `0 ATB fixed block` |
 | `Paimpol_closure` | one network-wide area, 0 to 38 km, level 0 | `0 ATB fixed block` |
+| `Waterloo_Surbiton` | one network-wide area, 0 to 21.5 km, level 2; three of its scenarios choose level 3 or 4 | `2 ETCS Level 2 fixed block`, `3 ETCS Level 3 moving block` or `4 Virtual coupling`, by scenario |
 
 The case descriptions of `Paimpol`, `Paimpol_closure`, `Milano_Brescia` and
 `Copenhagen` call their area a placeholder.

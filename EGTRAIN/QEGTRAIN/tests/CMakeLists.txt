@@ -1136,6 +1136,15 @@ egtrain_add_test(test_paimpolclosure SIMULATION_HEADERS
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 	TIMEOUT 300)
 
+# Runs the four scenarios of the committed scene Waterloo_Surbiton in this process and compares how closely the trains follow.
+egtrain_add_test(test_waterloosurbiton SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_waterloosurbiton.cpp
+	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
+	DEFINITIONS EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
+	LABELS unit
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+	TIMEOUT 300)
+
 egtrain_add_test(test_simulationrun SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_simulationrun.cpp
 	LIBS egtrain_dispatch egtrain_sim Qt::Core Qt::Gui Qt::Widgets

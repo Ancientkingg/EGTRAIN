@@ -1,0 +1,1086 @@
+{
+    "arcs": [
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.00000",
+            "gradient_percent": 0.0,
+            "id": "main.00000-00200",
+            "speed_limit_ms": 26.8224,
+            "to": "main.00200",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.00200",
+            "gradient_percent": 0.0,
+            "id": "main.00200-00300",
+            "speed_limit_ms": 26.8224,
+            "to": "main.00300",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.00300",
+            "gradient_percent": 0.0,
+            "id": "main.00300-00900",
+            "speed_limit_ms": 26.8224,
+            "to": "main.00900",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.00900",
+            "gradient_percent": 0.0,
+            "id": "main.00900-01500",
+            "speed_limit_ms": 26.8224,
+            "to": "main.01500",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.01500",
+            "gradient_percent": 0.0,
+            "id": "main.01500-02200",
+            "speed_limit_ms": 26.8224,
+            "to": "main.02200",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.02200",
+            "gradient_percent": 0.0,
+            "id": "main.02200-03000",
+            "speed_limit_ms": 26.8224,
+            "to": "main.03000",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.03000",
+            "gradient_percent": 0.0,
+            "id": "main.03000-03800",
+            "speed_limit_ms": 26.8224,
+            "to": "main.03800",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.03800",
+            "gradient_percent": 0.0,
+            "id": "main.03800-04600",
+            "speed_limit_ms": 26.8224,
+            "to": "main.04600",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.04600",
+            "gradient_percent": 0.0,
+            "id": "main.04600-05300",
+            "speed_limit_ms": 26.8224,
+            "to": "main.05300",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.05300",
+            "gradient_percent": 0.0,
+            "id": "main.05300-05867",
+            "speed_limit_ms": 26.8224,
+            "to": "main.05867",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.05867",
+            "gradient_percent": 0.0,
+            "id": "main.05867-05900",
+            "speed_limit_ms": 26.8224,
+            "to": "main.05900",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.05900",
+            "gradient_percent": 0.0,
+            "id": "main.05900-06067",
+            "speed_limit_ms": 17.8816,
+            "to": "main.06067",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.06067",
+            "gradient_percent": 0.0,
+            "id": "main.06067-06117",
+            "speed_limit_ms": 17.8816,
+            "to": "main.06117",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.06117",
+            "gradient_percent": 0.0,
+            "id": "main.06117-06317",
+            "speed_limit_ms": 17.8816,
+            "to": "main.06317",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.06317",
+            "gradient_percent": 0.0,
+            "id": "main.06317-06500",
+            "speed_limit_ms": 17.8816,
+            "to": "main.06500",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.06500",
+            "gradient_percent": 0.0,
+            "id": "main.06500-06600",
+            "speed_limit_ms": 33.528,
+            "to": "main.06600",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.06600",
+            "gradient_percent": 0.0,
+            "id": "main.06600-07400",
+            "speed_limit_ms": 33.528,
+            "to": "main.07400",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.07400",
+            "gradient_percent": 0.0,
+            "id": "main.07400-08200",
+            "speed_limit_ms": 33.528,
+            "to": "main.08200",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.08200",
+            "gradient_percent": 0.0,
+            "id": "main.08200-09000",
+            "speed_limit_ms": 33.528,
+            "to": "main.09000",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.09000",
+            "gradient_percent": 0.0,
+            "id": "main.09000-09800",
+            "speed_limit_ms": 33.528,
+            "to": "main.09800",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.09800",
+            "gradient_percent": 0.0,
+            "id": "main.09800-10600",
+            "speed_limit_ms": 33.528,
+            "to": "main.10600",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.10600",
+            "gradient_percent": 0.0,
+            "id": "main.10600-11198",
+            "speed_limit_ms": 33.528,
+            "to": "main.11198",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.11198",
+            "gradient_percent": 0.0,
+            "id": "main.11198-11398",
+            "speed_limit_ms": 33.528,
+            "to": "main.11398",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.11398",
+            "gradient_percent": 0.0,
+            "id": "main.11398-11448",
+            "speed_limit_ms": 33.528,
+            "to": "main.11448",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.11448",
+            "gradient_percent": 0.0,
+            "id": "main.11448-11648",
+            "speed_limit_ms": 33.528,
+            "to": "main.11648",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.11648",
+            "gradient_percent": 0.0,
+            "id": "main.11648-12000",
+            "speed_limit_ms": 33.528,
+            "to": "main.12000",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.12000",
+            "gradient_percent": 0.0,
+            "id": "main.12000-12750",
+            "speed_limit_ms": 33.528,
+            "to": "main.12750",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.12750",
+            "gradient_percent": 0.0,
+            "id": "main.12750-13451",
+            "speed_limit_ms": 33.528,
+            "to": "main.13451",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.13451",
+            "gradient_percent": 0.0,
+            "id": "main.13451-13651",
+            "speed_limit_ms": 33.528,
+            "to": "main.13651",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.13651",
+            "gradient_percent": 0.0,
+            "id": "main.13651-13701",
+            "speed_limit_ms": 33.528,
+            "to": "main.13701",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.13701",
+            "gradient_percent": 0.0,
+            "id": "main.13701-13901",
+            "speed_limit_ms": 33.528,
+            "to": "main.13901",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.13901",
+            "gradient_percent": 0.0,
+            "id": "main.13901-14200",
+            "speed_limit_ms": 33.528,
+            "to": "main.14200",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.14200",
+            "gradient_percent": 0.0,
+            "id": "main.14200-15000",
+            "speed_limit_ms": 33.528,
+            "to": "main.15000",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.15000",
+            "gradient_percent": 0.0,
+            "id": "main.15000-15800",
+            "speed_limit_ms": 33.528,
+            "to": "main.15800",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.15800",
+            "gradient_percent": 0.0,
+            "id": "main.15800-16600",
+            "speed_limit_ms": 33.528,
+            "to": "main.16600",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.16600",
+            "gradient_percent": 0.0,
+            "id": "main.16600-17400",
+            "speed_limit_ms": 33.528,
+            "to": "main.17400",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.17400",
+            "gradient_percent": 0.0,
+            "id": "main.17400-18000",
+            "speed_limit_ms": 33.528,
+            "to": "main.18000",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.18000",
+            "gradient_percent": 0.0,
+            "id": "main.18000-18160",
+            "speed_limit_ms": 33.528,
+            "to": "main.18160",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.18160",
+            "gradient_percent": 0.0,
+            "id": "main.18160-18500",
+            "speed_limit_ms": 33.528,
+            "to": "main.18500",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.18500",
+            "gradient_percent": 0.0,
+            "id": "main.18500-18922",
+            "speed_limit_ms": 33.528,
+            "to": "main.18922",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.18922",
+            "gradient_percent": 0.0,
+            "id": "main.18922-19122",
+            "speed_limit_ms": 33.528,
+            "to": "main.19122",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.19122",
+            "gradient_percent": 0.0,
+            "id": "main.19122-19172",
+            "speed_limit_ms": 33.528,
+            "to": "main.19172",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.19172",
+            "gradient_percent": 0.0,
+            "id": "main.19172-19372",
+            "speed_limit_ms": 33.528,
+            "to": "main.19372",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.19372",
+            "gradient_percent": 0.0,
+            "id": "main.19372-19650",
+            "speed_limit_ms": 33.528,
+            "to": "main.19650",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.19650",
+            "gradient_percent": 0.0,
+            "id": "main.19650-20400",
+            "speed_limit_ms": 33.528,
+            "to": "main.20400",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.20400",
+            "gradient_percent": 0.0,
+            "id": "main.20400-20950",
+            "speed_limit_ms": 33.528,
+            "to": "main.20950",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "main.20950",
+            "gradient_percent": 0.0,
+            "id": "main.20950-21465",
+            "speed_limit_ms": 33.528,
+            "to": "main.21465",
+            "track": "main"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.18190",
+            "gradient_percent": 0.0,
+            "id": "route-b.18190-18500",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.18500",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.18500",
+            "gradient_percent": 0.0,
+            "id": "route-b.18500-18922",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.18922",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.18922",
+            "gradient_percent": 0.0,
+            "id": "route-b.18922-19122",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.19122",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.19122",
+            "gradient_percent": 0.0,
+            "id": "route-b.19122-19172",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.19172",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.19172",
+            "gradient_percent": 0.0,
+            "id": "route-b.19172-19372",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.19372",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.19372",
+            "gradient_percent": 0.0,
+            "id": "route-b.19372-19650",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.19650",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.19650",
+            "gradient_percent": 0.0,
+            "id": "route-b.19650-20400",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.20400",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.20400",
+            "gradient_percent": 0.0,
+            "id": "route-b.20400-20950",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.20950",
+            "track": "route-b"
+        },
+        {
+            "curvature_radius_m": 10000.0,
+            "from": "route-b.20950",
+            "gradient_percent": 0.0,
+            "id": "route-b.20950-21465",
+            "speed_limit_ms": 33.528,
+            "to": "route-b.21465",
+            "track": "route-b"
+        }
+    ],
+    "blocks": [
+        {
+            "id": "0-main",
+            "length_km": 0.3,
+            "track": "main"
+        },
+        {
+            "id": "1-main",
+            "length_km": 0.6,
+            "track": "main"
+        },
+        {
+            "id": "2-main",
+            "length_km": 0.6,
+            "track": "main"
+        },
+        {
+            "id": "3-main",
+            "length_km": 0.7,
+            "track": "main"
+        },
+        {
+            "id": "4-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "5-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "6-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "7-main",
+            "length_km": 0.7,
+            "track": "main"
+        },
+        {
+            "id": "8-main",
+            "length_km": 0.567,
+            "track": "main"
+        },
+        {
+            "id": "9-main",
+            "length_km": 0.25,
+            "track": "main"
+        },
+        {
+            "id": "10-main",
+            "length_km": 0.483,
+            "track": "main"
+        },
+        {
+            "id": "11-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "12-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "13-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "14-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "15-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "16-main",
+            "length_km": 0.598,
+            "track": "main"
+        },
+        {
+            "id": "17-main",
+            "length_km": 0.25,
+            "track": "main"
+        },
+        {
+            "id": "18-main",
+            "length_km": 0.552,
+            "track": "main"
+        },
+        {
+            "id": "19-main",
+            "length_km": 0.75,
+            "track": "main"
+        },
+        {
+            "id": "20-main",
+            "length_km": 0.701,
+            "track": "main"
+        },
+        {
+            "id": "21-main",
+            "length_km": 0.25,
+            "track": "main"
+        },
+        {
+            "id": "22-main",
+            "length_km": 0.499,
+            "track": "main"
+        },
+        {
+            "id": "23-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "24-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "25-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "26-main",
+            "length_km": 0.8,
+            "track": "main"
+        },
+        {
+            "id": "27-main",
+            "length_km": 0.6,
+            "track": "main"
+        },
+        {
+            "id": "28-main",
+            "length_km": 0.5,
+            "track": "main"
+        },
+        {
+            "id": "29-main",
+            "length_km": 0.422,
+            "track": "main"
+        },
+        {
+            "id": "30-main",
+            "length_km": 0.25,
+            "track": "main"
+        },
+        {
+            "id": "31-main",
+            "length_km": 0.478,
+            "track": "main"
+        },
+        {
+            "id": "32-main",
+            "length_km": 0.75,
+            "track": "main"
+        },
+        {
+            "id": "33-main",
+            "length_km": 0.55,
+            "track": "main"
+        },
+        {
+            "id": "34-main",
+            "length_km": 0.515,
+            "track": "main"
+        },
+        {
+            "id": "0-route-b",
+            "length_km": 0.31,
+            "track": "route-b"
+        },
+        {
+            "id": "1-route-b",
+            "length_km": 0.422,
+            "track": "route-b"
+        },
+        {
+            "id": "2-route-b",
+            "length_km": 0.25,
+            "track": "route-b"
+        },
+        {
+            "id": "3-route-b",
+            "length_km": 0.478,
+            "track": "route-b"
+        },
+        {
+            "id": "4-route-b",
+            "length_km": 0.75,
+            "track": "route-b"
+        },
+        {
+            "id": "5-route-b",
+            "length_km": 0.55,
+            "track": "route-b"
+        },
+        {
+            "id": "6-route-b",
+            "length_km": 0.515,
+            "track": "route-b"
+        }
+    ],
+    "connections": [
+        {
+            "from": "main.18160",
+            "id": "berrylands-junction",
+            "speed_limit_ms": 17.8816,
+            "to": "route-b.18190"
+        }
+    ],
+    "nodes": [
+        {
+            "id": "main.00000",
+            "track": "main",
+            "x_km": 0.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.00200",
+            "track": "main",
+            "x_km": 0.2,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.00300",
+            "track": "main",
+            "x_km": 0.3,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.00900",
+            "track": "main",
+            "x_km": 0.9,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.01500",
+            "track": "main",
+            "x_km": 1.5,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.02200",
+            "track": "main",
+            "x_km": 2.2,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.03000",
+            "track": "main",
+            "x_km": 3.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.03800",
+            "track": "main",
+            "x_km": 3.8,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.04600",
+            "track": "main",
+            "x_km": 4.6,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.05300",
+            "track": "main",
+            "x_km": 5.3,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.05867",
+            "track": "main",
+            "x_km": 5.867,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.05900",
+            "track": "main",
+            "x_km": 5.9,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.06067",
+            "track": "main",
+            "x_km": 6.067,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.06117",
+            "track": "main",
+            "x_km": 6.117,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.06317",
+            "track": "main",
+            "x_km": 6.317,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.06500",
+            "track": "main",
+            "x_km": 6.5,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.06600",
+            "track": "main",
+            "x_km": 6.6,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.07400",
+            "track": "main",
+            "x_km": 7.4,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.08200",
+            "track": "main",
+            "x_km": 8.2,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.09000",
+            "track": "main",
+            "x_km": 9.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.09800",
+            "track": "main",
+            "x_km": 9.8,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.10600",
+            "track": "main",
+            "x_km": 10.6,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.11198",
+            "track": "main",
+            "x_km": 11.198,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.11398",
+            "track": "main",
+            "x_km": 11.398,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.11448",
+            "track": "main",
+            "x_km": 11.448,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.11648",
+            "track": "main",
+            "x_km": 11.648,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.12000",
+            "track": "main",
+            "x_km": 12.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.12750",
+            "track": "main",
+            "x_km": 12.75,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.13451",
+            "track": "main",
+            "x_km": 13.451,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.13651",
+            "track": "main",
+            "x_km": 13.651,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.13701",
+            "track": "main",
+            "x_km": 13.701,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.13901",
+            "track": "main",
+            "x_km": 13.901,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.14200",
+            "track": "main",
+            "x_km": 14.2,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.15000",
+            "track": "main",
+            "x_km": 15.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.15800",
+            "track": "main",
+            "x_km": 15.8,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.16600",
+            "track": "main",
+            "x_km": 16.6,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.17400",
+            "track": "main",
+            "x_km": 17.4,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.18000",
+            "track": "main",
+            "x_km": 18.0,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.18160",
+            "track": "main",
+            "x_km": 18.16,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.18500",
+            "track": "main",
+            "x_km": 18.5,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.18922",
+            "track": "main",
+            "x_km": 18.922,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.19122",
+            "track": "main",
+            "x_km": 19.122,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.19172",
+            "track": "main",
+            "x_km": 19.172,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.19372",
+            "track": "main",
+            "x_km": 19.372,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.19650",
+            "track": "main",
+            "x_km": 19.65,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.20400",
+            "track": "main",
+            "x_km": 20.4,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.20950",
+            "track": "main",
+            "x_km": 20.95,
+            "y_km": 0.0
+        },
+        {
+            "id": "main.21465",
+            "track": "main",
+            "x_km": 21.465,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.18190",
+            "track": "route-b",
+            "x_km": 18.19,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.18500",
+            "track": "route-b",
+            "x_km": 18.5,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.18922",
+            "track": "route-b",
+            "x_km": 18.922,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.19122",
+            "track": "route-b",
+            "x_km": 19.122,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.19172",
+            "track": "route-b",
+            "x_km": 19.172,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.19372",
+            "track": "route-b",
+            "x_km": 19.372,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.19650",
+            "track": "route-b",
+            "x_km": 19.65,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.20400",
+            "track": "route-b",
+            "x_km": 20.4,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.20950",
+            "track": "route-b",
+            "x_km": 20.95,
+            "y_km": 0.0
+        },
+        {
+            "id": "route-b.21465",
+            "track": "route-b",
+            "x_km": 21.465,
+            "y_km": 0.0
+        }
+    ],
+    "tracks": [
+        {
+            "id": "main"
+        },
+        {
+            "id": "route-b"
+        }
+    ]
+}

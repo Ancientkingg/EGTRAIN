@@ -2349,7 +2349,7 @@ void buildSignals(Context& context) {
 		scene.signallingAreas.push_back(area);
 		reportDefault(context, "signalling",
 			"railML 2 has no signalling system for a track; the whole network gets signalling level 0, fixed block with "
-			"lineside signals, as the bundled cases have");
+			"lineside signals");
 	}
 }
 

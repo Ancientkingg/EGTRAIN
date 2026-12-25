@@ -7,9 +7,9 @@
 #   dpr2               the live run of Copenhagen at a device pixel ratio of 2
 #   completion         the Assignment run to its end, as it is and in a copy at level 3: the replay row, the Follow checks of the
 #                      replay and the release of what the trains recorded in each step
-#   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and
-#                      Netherlands
-#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other six scenes together
+#   replay             the whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student,
+#                      Waterloo_Surbiton and Netherlands
+#   replay-copenhagen  the whole-run replay of Copenhagen, which takes as long as the other seven scenes together
 #   signals            the signal heads
 #   discard            the preview legend after a discarded run
 #   stations           the station overlays
@@ -268,7 +268,7 @@ replay_whole_run() {
 }
 
 phase_replay() {
-	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Netherlands
+	replay_whole_run Assignment_Gvc_Gdg_Ut Paimpol Paimpol_closure Milano_Brescia Amsterdam_Hilversum_Student Waterloo_Surbiton Netherlands
 }
 
 phase_replay_copenhagen() {

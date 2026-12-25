@@ -137,7 +137,7 @@ tools/e2e/roundtrip_smoke.py
 ```
 
 The roundtrip smoke validates, exports, reimports, and compares high-value
-entity counts for the six committed scenes other than Paimpol_closure, then runs
+entity counts for the six committed scenes other than Paimpol_closure and Waterloo_Surbiton, then runs
 the small Assignment reimport. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
 and requires the ordered signalling areas, with their exported track scopes,
 to survive through `TrackLines/EGTRAINSignallingAreas.json`. The import report
@@ -453,9 +453,9 @@ tests that can run side by side, and `ctest --test-dir build -R test_visual_poli
 | | `color` | A copy of Copenhagen in which the first service has a colour |
 | | `dpr2` | The live run of Copenhagen at a device pixel ratio of 2 |
 | `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end, as it is and in a copy at level 3: the replay row, the playback (speeds, glide over a step, seek during Play), the Follow checks of the replay and the release of what the trains recorded in each step |
-| | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and Netherlands |
+| | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student, Waterloo_Surbiton and Netherlands |
 | | `discard` | The preview legend after a discarded run |
-| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other six scenes together |
+| `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other seven scenes together |
 | `test_visual_polish_smoke_signals` | `signals` | The signal head checks |
 | `test_visual_polish_smoke_stations` | `stations` | The station overlays of the five scenes, and of Copenhagen at a device pixel ratio of 2 |
 | none | `scripts` | `scene_render_smoke.sh` and `legacy_import_smoke.sh`, which are tests of their own |
@@ -510,7 +510,7 @@ to its end at its own horizon, applies the checks of `E2E_REPLAY_ROW_WHOLE_OK` t
 history of that run and exits, printing `E2E_REPLAY_WHOLE_RUN_OK` with `seconds` (the seconds
 the replay covers), `last` (its last time), `bytes` (the payload that the history owns), `shared` (the samples
 that it shares with the completed run), `budget` and `intervals`. The `replay` and `replay-copenhagen` phases of
-`visual_polish_smoke.sh` do so for all seven committed scenes, so a history that drops the first part of one of them, or
+`visual_polish_smoke.sh` do so for all eight committed scenes, so a history that drops the first part of one of them, or
 ends before the last timestep of the run, fails the script. No committed scene is larger
 than the budget at its own horizon, which is why the dropped row is built from a smaller
 budget in the Assignment run.

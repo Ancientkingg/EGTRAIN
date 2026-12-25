@@ -1,0 +1,105 @@
+{
+    "stations": [
+        {
+            "id": "Waterloo",
+            "name": "Waterloo",
+            "platforms": [
+                {
+                    "id": "Waterloo.1",
+                    "nodes": [
+                        "main.00200"
+                    ]
+                }
+            ],
+            "position_km": 0.2
+        },
+        {
+            "id": "Clapham_Junction",
+            "name": "Clapham Junction",
+            "platforms": [
+                {
+                    "id": "Clapham_Junction.front",
+                    "nodes": [
+                        "main.06317"
+                    ]
+                },
+                {
+                    "id": "Clapham_Junction.rear",
+                    "nodes": [
+                        "main.06067"
+                    ]
+                }
+            ],
+            "position_km": 6.317
+        },
+        {
+            "id": "Wimbledon",
+            "name": "Wimbledon",
+            "platforms": [
+                {
+                    "id": "Wimbledon.front",
+                    "nodes": [
+                        "main.11648"
+                    ]
+                },
+                {
+                    "id": "Wimbledon.rear",
+                    "nodes": [
+                        "main.11398"
+                    ]
+                }
+            ],
+            "position_km": 11.648
+        },
+        {
+            "id": "Raynes_Park",
+            "name": "Raynes Park",
+            "platforms": [
+                {
+                    "id": "Raynes_Park.front",
+                    "nodes": [
+                        "main.13901"
+                    ]
+                },
+                {
+                    "id": "Raynes_Park.rear",
+                    "nodes": [
+                        "main.13651"
+                    ]
+                }
+            ],
+            "position_km": 13.901
+        },
+        {
+            "id": "Surbiton",
+            "name": "Surbiton",
+            "platforms": [
+                {
+                    "id": "Surbiton.A-front",
+                    "nodes": [
+                        "main.19372"
+                    ]
+                },
+                {
+                    "id": "Surbiton.A-rear",
+                    "nodes": [
+                        "main.19122"
+                    ]
+                },
+                {
+                    "id": "Surbiton.B-front",
+                    "nodes": [
+                        "route-b.19372"
+                    ]
+                },
+                {
+                    "id": "Surbiton.B-rear",
+                    "nodes": [
+                        "route-b.19122"
+                    ]
+                }
+            ],
+            "position_km": 19.372
+        }
+    ]
+}
