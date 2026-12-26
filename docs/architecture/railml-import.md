@@ -90,7 +90,7 @@ With main signals in the file, the blocks of a track run between its main and co
 macroscopic file has no main signals: the blocks then run between the OCPs of each track, and the import generates two
 signals per block, `<block>.up` and `<block>.down` (`scene.import.railml.signals_generated` with the count). railML 2
 has no signalling system per track, so the whole network gets one signalling area `network` at level 0, fixed block
-with lineside signals, as the bundled cases have.
+with lineside signals.
 
 ## Arcs
 

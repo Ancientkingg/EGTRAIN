@@ -2,7 +2,7 @@
 
 The bundled cases in `EGTRAIN/QEGTRAIN/Scenes` have their own sources and terms, which this page records for each case that ships. Where something is not confirmed, it says so.
 
-Every case also has one network-wide signalling area (level 0), added by project decision. It is not repeated below.
+Every case but Waterloo_Surbiton also has one network-wide signalling area (level 0), added by project decision. It is not repeated below.
 
 The rolling stock library of **Add from Library...**, `EGTRAIN/QEGTRAIN/resources/rolling_stock_library.json`, is made from the rolling stock of these cases by `tools/rolling_stock_library.py`, so each unit in it has the source and terms that this page gives for the cases that the library names for it.
 
@@ -68,6 +68,23 @@ Terms: the timetable, the variant and the scenarios are released under CC0 1.0 U
 
 Changes for EGTRAIN: an hourly timetable each way from 07:00 to 13:00 replaces the eight services of Paimpol, and the 188 passenger records of Paimpol are left out. The demand of Paimpol, one hour from 07:10:40, is spread over the five hours from 07:00 to 12:00. Two routes for the shuttles, each a part of a route of Paimpol, are added, and the minimum dwell at Tregonneau_Squiffiec is 30 s. The scenario Closure Pontrieaux to Lancerf closes the track between the two stations from 08:10 to 11:00 and switches to shuttles on both sides. See [Run the Paimpol closure case](docs/guides/scenarios.md#run-the-paimpol-closure-case).
 
+## Waterloo_Surbiton
+
+Source: written by the maintainers of EGTRAIN after the case study of Quaglietta et al. (2022), section 5, and the thesis behind it, Spartalis (2021). From these two come the trains (mass, length, traction curve, braking rate and top speed), their order, the departures 50 s apart, the slow start of the first train, the junction at Berrylands, the stations at which the second convoy stops, the coupling thresholds and the margin.
+
+- The distances of the stations are those of the Wikipedia articles on the stations.
+- The line speed as far as Wimbledon is that of the SimSig manual for Waterloo, without the 15 mph that it gives for the station throat of Waterloo.
+- The block sections, the level track, the line speed from Wimbledon on, the speed over the junction, the dwell times and the planned times are assumptions of the maintainers.
+
+Terms: the paper is open access under CC BY 4.0, which asks for attribution. It gives the length, the top speed and the braking rates of the trains. Their masses, numbers of wagons, jerk, frontal area, resistance coefficient and traction curves, and the length of 93.34 m of the Class 220, come from the thesis alone. The TU Delft repository has no licence information for the thesis, so the terms of these values are not confirmed. The line, its signalling, the timetable and the scenarios are released under CC0 1.0 Universal. [The page on the case](docs/guides/waterloo-surbiton-case.md) lists the sources and the assumptions.
+
+Attribution: the two references below.
+
+- Quaglietta, E., Spartalis, P., Wang, M., Goverde, R. M. P., van Koningsbruggen, P. (2022). Modelling and analysis of Virtual Coupling with dynamic safety margin considering risk factors in railway operations. *Journal of Rail Transport Planning & Management*, 22, 100313. [doi:10.1016/j.jrtpm.2022.100313](https://doi.org/10.1016/j.jrtpm.2022.100313)
+- Spartalis, P. (2021). *Capacity benefits of Virtual Coupling over ETCS L3 Moving block in a realistic operational environment*. MSc thesis, Delft University of Technology. [TU Delft repository](https://repository.tudelft.nl/record/uuid:b41f4ac8-a0d1-4697-83e2-5830a3cfeccb)
+
 ## Citation
+
+The dataset of Copenhagen, Milano_Brescia and Paimpol:
 
 Quaglietta, E., Rigos, K., Busuttil, W. (2024). *SORTEDMOBILITY: Input data case studies for EGTRAIN rail traffic simulator*, version 1. 4TU.ResearchData. [doi:10.4121/e78d0dc2-3123-4510-a2c5-7ad017a02e33.v1](https://doi.org/10.4121/e78d0dc2-3123-4510-a2c5-7ad017a02e33.v1)

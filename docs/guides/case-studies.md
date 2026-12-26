@@ -1,6 +1,6 @@
 # Bundled cases
 
-The application packages contain seven bundled cases, and the release pages of the [EGTRAIN website](https://egtrain.samuelbruin.com/) offer them as `.egscene` files. This page lists them with their size.
+The application packages contain eight bundled cases, and the release pages of the [EGTRAIN website](https://egtrain.samuelbruin.com/) offer them as `.egscene` files. This page lists them with their size.
 
 | Case | Release file | Tracks | Stations | Services | Note |
 | --- | --- | ---: | ---: | ---: | --- |
@@ -11,6 +11,7 @@ The application packages contain seven bundled cases, and the release pages of t
 | Assignment Gvc-Gdg-Ut | `Assignment_Gvc_Gdg_Ut.egscene` | 2 | 3 | 4 | Synthetic two-track fixture. Sources and terms in [Data of the bundled cases](case-data.md). |
 | Amsterdam_Hilversum_Student | `Amsterdam_Hilversum_Student.egscene` | 268 | 41 | 1 | Fictional teaching timetable on the Netherlands network, added after release v1.0.2. See the [student case guide](amsterdam-hilversum-student-case.md). |
 | Paimpol_closure | `Paimpol_closure.egscene` | 6 | 10 | 6 | Added after release v1.3.1. The Paimpol line with an hourly train each way from 07:00 to 13:00. The one hour of Paimpol demand is spread over 07:00 to 12:00. Its scenario `Closure Pontrieaux to Lancerf` closes the track between the two stations from 08:10 to 11:00 and switches to a timetable of shuttles on both sides. Its passengers have no mass, because its timetable is planned for empty trains. See [Run the Paimpol closure case](scenarios.md#run-the-paimpol-closure-case). |
+| Waterloo_Surbiton | `Waterloo_Surbiton.egscene` | 2 | 5 | 8 | Added after release v1.4.0. London Waterloo to Surbiton with two convoys of four trains, after a published case study. Its scenarios run the same trains at ETCS Level 2, at ETCS Level 3 and with virtual coupling. See [Waterloo to Surbiton](waterloo-surbiton-case.md). |
 
 The counts are the numbers of entries in `infrastructure.json` (tracks), `stations.json` (stations) and `services.json` (services), so they can differ from the number of trains in a result window. The case folders are in the folder `Scenes` inside the application packages.
 

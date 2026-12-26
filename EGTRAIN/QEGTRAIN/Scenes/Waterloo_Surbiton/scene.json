@@ -1,0 +1,19 @@
+{
+    "base_time": "07:00:00",
+    "description": "London Waterloo to Surbiton, 19.2 km, after the case study of Quaglietta et al. (2022), doi:10.1016/j.jrtpm.2022.100313. Two convoys of four trains leave Waterloo 50 s apart: one without stops at 07:05 and one with stops at 07:35. The last two trains of each turn off at Berrylands Junction. The first train of each starts slowly, so that the others close up. Every station after Waterloo has a front and a rear platform, so that two trains can stand one behind the other. The scenarios run the same trains at ETCS Level 2, at ETCS Level 3 and with virtual coupling. Assumed: the block sections, level track, one direction, 75 mph from Wimbledon on, 40 mph over the junction, no lower speed in the station throat of Waterloo, and 30 s at each stop. Signalling: one network-wide area, level 2, an assumption of this case: the line has colour light signals. Sources and terms: DATA.md in the repository.",
+    "name": "Waterloo_Surbiton",
+    "saved_with_app_version": "1.5.0",
+    "schema_version": 5,
+    "simulation_settings": {
+        "buffer_time_seconds": 0.0,
+        "duration_seconds": 3600.0,
+        "recovery_time_percent": 0.0,
+        "virtual_coupling_distance_m": 100.0,
+        "virtual_coupling_speed_tolerance_ms": 1.0
+    },
+    "units": {
+        "distance": "m",
+        "speed": "m/s",
+        "time": "s"
+    }
+}

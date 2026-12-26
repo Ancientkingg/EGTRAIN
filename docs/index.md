@@ -23,6 +23,7 @@ guides/command-line
 guides/automation
 guides/run-output
 guides/amsterdam-hilversum-student-case
+guides/waterloo-surbiton-case
 guides/delay-analysis
 guides/capacity-analysis
 guides/diagram-navigation

@@ -470,7 +470,7 @@ A scenario is a named set of incidents, entrance delays, measures and timetable 
 
 1. Choose **Editors > Scenarios**. The list **Scenarios** holds each scenario. Click **New**, or select a scenario and click **Duplicate**, to create the scenario to test.
 2. Add the incidents and entrance delays to that scenario ([Add an incident or an entrance delay](#add-an-incident-or-an-entrance-delay)).
-3. Select the scenario without incidents and entrance delays (the bundled cases have one, `baseline`). Click **Run**, and **Run simulation**. When the run has ended, click **Set delay baseline** in the dock **Run Results**. The line under **Delay comparison** names the baseline.
+3. Select the scenario without incidents and entrance delays (the bundled cases have one, `baseline` or `regular`, except `Waterloo_Surbiton`). Click **Run**, and **Run simulation**. When the run has ended, click **Set delay baseline** in the dock **Run Results**. The line under **Delay comparison** names the baseline.
 4. Select the scenario with the incident in the list **Scenarios**. This keeps the baseline and discards the results. Run it.
 5. Click **Compare delays**. The window **Delay analysis** opens on the tab **Against baseline**.
 6. When both runs have passengers, click **Compare passengers**. The window **Passenger comparison** shows the passenger figures of the baseline and of this run with their difference, and under **Origin-destination pairs that changed most** up to 20 pairs that changed, ranked by the change in passenger-hours lost and then by the change in journeys not reached. When no pair changed, the table says so. **CSV...** saves `passenger_comparison.csv`.

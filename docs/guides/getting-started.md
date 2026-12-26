@@ -124,7 +124,7 @@ The Windows entry follows the rule of Qt for the application data folder. **Simu
 
 ## Known limits
 
-- No bundled case has signals. Each has one signalling area at level 0 over the whole network, so none of them shows the separation of trains by signals. See [The bundled cases](signalling-levels.md#the-bundled-cases).
+- Only one bundled case shows ETCS and virtual coupling: [`Waterloo_Surbiton`](waterloo-surbiton-case.md). Each of the others has one signalling area at level 0 over the whole network. See [The bundled cases](signalling-levels.md#the-bundled-cases).
 - The case `Assignment_Gvc_Gdg_Ut` is a synthetic fixture, not a case with source-backed railway data. See [Assignment workflow](assignment-workflow.md).
 - The Windows files are not code signed, and the macOS app is not notarized unless the release notes say so. [Installing EGTRAIN](install.md) says what the first start shows.
 - EGTRAIN keeps the newest 20 recovery copies of unsaved work.
