@@ -214,8 +214,9 @@ enum class TrajectoryBranch : int {
 };
 
 /// What one train reuses within the steps of a run: the results of Train::BrakDist_Block and Train::predictBraking of the current
-/// step and of the step before, and the route positions of its stops. A braking result depends on the arguments, on the rolling
-/// stock values of the train and on the arcs of the sections (their X, gradient and curvature), which only the builders write. A
+/// step and of the step before, and the route positions of its stops. A braking result depends on the arguments, on the arcs of the
+/// sections (their X, gradient and curvature), which only the builders write, and on the rolling stock values of the train, which
+/// change in a run only with the mass of its passengers: Train::updatePassengerMass then drops the braking results. A
 /// route position depends on the route index and the X of the stop, which are part of its key, and on the route, the stops and the
 /// stations of the run, which only the builders write. The cache answers only between beginStep and endStep, which
 /// runSimulationStep calls for every train around each step. It keeps the braking results of a step only for the step that follows
@@ -255,6 +256,8 @@ public:
 	void beginStep(int step);
 	/// Ends the step. Until the next beginStep the cache finds nothing and keeps nothing.
 	void endStep();
+	/// Drops the braking results of this step and of the step before. The step and the route positions stay.
+	void dropBrakingResults();
 	/// True when query was answered in this step or in the step before; start receives that answer.
 	bool findBrakingStart(const BrakingQuery& query, double& start);
 	/// Keeps start as the answer to query in this step. Does nothing outside a step.
@@ -301,15 +304,17 @@ public:
 	/// The run that the train is part of, which the operations builder sets. The train does not own it.
 	SimulationRun* run_ = nullptr;
 	double number_of_wagons = 0.0; ///< Number of wagons, without the traction unit.
-	double massFactor = 0.0;	   ///< Factor on the mass in the equation of motion (sceneTrainMassFactor).
-	/// Mass of the traction unit in kg.
+	/// Factor on total_train_mass in the equation of motion: sceneTrainMassFactor on the empty train and 1 on its passengers, who do
+	/// not rotate.
+	double massFactor = 0.0;
+	/// Mass of the traction unit in kg, with that of the passengers on board when the train has no wagons.
 	double mass_of_traction_unit = 0.0, mass_of_a_wagon = 0.0, total_train_mass = 0.0, max_train_decelaration = 0.0, max_train_speed = 0.0, g = 0.0, frontal_wagon_area = 0.0, massPerWagonAxle = 0.0, Jerk = 0.0, train_length = 0.0;
 	/// \var Train::mass_of_a_wagon
 	/// Mass of one wagon in kg.
 	/// \var Train::total_train_mass
-	/// Mass of the train in kg: the traction unit plus massPerWagonAxle.
+	/// Mass of the train in kg: the traction unit plus massPerWagonAxle, so with the passengers on board.
 	/// \var Train::max_train_decelaration
-	/// Deceleration of full braking in m/s2.
+	/// Deceleration of full braking in m/s2 with the passengers on board (setPassengerMass).
 	/// \var Train::max_train_speed
 	/// Speed limit of the train in m/s, appliedMaximumSpeedMs.
 	/// \var Train::g
@@ -317,13 +322,43 @@ public:
 	/// \var Train::frontal_wagon_area
 	/// Frontal area of a wagon in m2, used in the wagon resistance.
 	/// \var Train::massPerWagonAxle
-	/// Mass of all wagons together in kg (mass_of_a_wagon times number_of_wagons), not a mass per axle.
+	/// Mass of all wagons together in kg (mass_of_a_wagon times number_of_wagons), not a mass per axle, with that of the passengers on
+	/// board.
 	/// \var Train::Jerk
 	/// Rate at which the braking deceleration builds up, in m/s3.
 	/// \var Train::train_length
 	/// Length of the train in metres.
 
-	/// Deceleration of an emergency braking in m/s2, for the dynamic safety margin of the train behind (SafetyMarginParts).
+	/// The values of a train without passengers that the mass of its passengers changes.
+	struct EmptyTrain {
+		double tractionUnitMass = 0.0; ///< Mass of the traction unit in kg.
+		double wagonMass = 0.0;		   ///< Mass of all wagons together in kg.
+		double massFactor = 0.0;	   ///< Factor on the mass in the equation of motion (sceneTrainMassFactor).
+		double deceleration = 0.0;	   ///< Deceleration of full braking in m/s2.
+	};
+	EmptyTrain emptyTrain; ///< The values of this train without passengers, which the builder gives and the run keeps.
+	/// A number of passengers whose mass the train carries from a step on.
+	struct PassengerLoad {
+		int firstStep = 0;	///< The first step that the train moves with them.
+		int passengers = 0; ///< The passengers on board.
+	};
+	/// The changes of the passengers in the mass of the train during the run, in the order of their steps; the train starts empty.
+	std::vector<PassengerLoad> passengerLoads;
+	/// Sets the masses, massFactor and max_train_decelaration to those of emptyTrain with passengers on board, each of
+	/// InitialParameters::passengerMassKg. Nothing else writes them after the builder. The mass of the passengers counts with the
+	/// wagons, or with the traction unit of a train without wagons. The brake force stays that of the empty train, so that the
+	/// deceleration drops as the mass grows, unless the brakes adapt to the load (InitialParameters::passengerBrakesAdaptToLoad).
+	void setPassengerMass(int passengers);
+	/// Takes the passengers on board at the end of step into the mass of the train, from the movement of the next step on, and drops
+	/// what was worked out with the mass before: the braking results of stepCache, also those that the train behind asked for, and
+	/// the stored braking plan. Does nothing when they are as many as before or passengers have no mass.
+	void updatePassengerMass(int step);
+	/// Sets the masses and the deceleration to those with which the train moved in step, for a result that is worked out from the
+	/// trajectory after the run.
+	void recallPassengerMass(int step);
+
+	/// Deceleration of an emergency braking in m/s2, for the dynamic safety margin of the train behind (SafetyMarginParts). It is that
+	/// of the empty train, whatever the passengers on board: the train behind counts on the hardest braking of this one.
 	double emergencyDeceleration = kDefaultEmergencyDecelerationMs2;
 	/// Time in seconds from receiving data to a change of the traction or brakes, for the dynamic safety margin.
 	double controlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds;

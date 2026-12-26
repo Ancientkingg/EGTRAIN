@@ -132,6 +132,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.passenger.leg.order",
 		"scene.passenger.leg.standby",
 		"scene.passenger.leg.stop",
+		"scene.passenger.mass.invalid",
 		"scene.passenger.name",
 		"scene.passenger.no_route_wait.invalid",
 		"scene.passenger.occurrence.out_of_horizon",

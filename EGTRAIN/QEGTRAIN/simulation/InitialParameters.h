@@ -55,6 +55,12 @@ public:
 	/// The seconds that a passenger with no train to its destination waits on the platform before it leaves the network
 	/// (simulation_settings.passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once.
 	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
+	/// The average mass in kg of a passenger, which the mass of the train includes while the passenger is on board
+	/// (simulation_settings.passenger_mass_kg, 0 to 200); 0 leaves the passengers out.
+	double passengerMassKg = kDefaultPassengerMassKg;
+	/// Whether the brakes of the trains adapt to the load, so that a train with passengers keeps the braking deceleration of its
+	/// empty units instead of their brake force (simulation_settings.passenger_brakes_adapt_to_load).
+	bool passengerBrakesAdaptToLoad = false;
 	/// The arrival pattern of demand passengers (simulation_settings.passenger_demand_arrivals, "even" or "random").
 	std::string passengerDemandArrivals = "even";
 	/// Whether platform passenger capacity holds arriving passengers at the station entrance

@@ -835,6 +835,7 @@ private slots:
 	void limitsPassengerLateThreshold();
 	void limitsConnectionHoldSettings();
 	void limitsPassengerNoRouteWait();
+	void limitsPassengerMass();
 	void warnsAboutDemandWithoutService();
 	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
@@ -1903,6 +1904,21 @@ void TestSceneValidator::limitsPassengerNoRouteWait() {
 		SceneModel scene = completeScene();
 		scene.settings.passengerNoRouteWaitSeconds = refused;
 		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other waits are rejected");
+	}
+}
+
+void TestSceneValidator::limitsPassengerMass() {
+	const char* const code = "scene.passenger.mass.invalid";
+	const char* const path = "simulation_settings.passenger_mass_kg";
+	for (const double allowed : {0.0, 75.0, 200.0}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerMassKg = allowed;
+		QVERIFY2(!hasCodeAndPath(validateScene(scene), code, path), "0 to 200 kg are allowed");
+	}
+	for (const double refused : {-0.1, 200.1, std::numeric_limits<double>::quiet_NaN()}) {
+		SceneModel scene = completeScene();
+		scene.settings.passengerMassKg = refused;
+		QVERIFY2(hasCodeAndPath(validateScene(scene), code, path), "other masses are rejected");
 	}
 }
 

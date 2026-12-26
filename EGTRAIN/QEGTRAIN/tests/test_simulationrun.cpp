@@ -1267,6 +1267,7 @@ void TestSimulationRun::trainStartingAtStopWaitsForSingleTrack() {
 // loop, and every train reaches the end of its route, the last ones after the 9000 s of the case.
 void TestSimulationRun::paimpolTrainsCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 11000.0;
 	SceneRunSelection firstRuns;
 	for (const SceneService& service : scene.services)
@@ -1291,6 +1292,7 @@ void TestSimulationRun::paimpolTrainsCrossOnSingleTrack() {
 // still needed the switch section over it, and both stood there from about 2500 s to the end of the run.
 void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 11000.0;
 	auto shifted = [](const std::string& block, int by) {
 		const std::size_t dash = block.find('-');
@@ -1317,6 +1319,7 @@ void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 // Pontrieaux, behind the trains that waited on its loop and main track, from about 15000 s to the end of the run.
 void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 30000.0;
 	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
 	SceneRunSelection twoRuns;
@@ -1344,6 +1347,7 @@ void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack_data() {
 void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack() {
 	QFETCH(int, level);
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 30000.0;
 	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
 	for (SceneSignallingArea& area : scene.signallingAreas)

@@ -64,7 +64,8 @@ vF and that of the train ahead vL (m/s), the margin m is:
 - `relative_braking`: m = min + max(0, dF(vF) - dL(vL)) + vF *
   `safety_margin_delay_seconds` (0.5 s by default), where d(v) = v² / (2 b) and
   b is the service braking deceleration of that train (`max_deceleration_ms2` of
-  its rolling stock, `Train::max_train_decelaration`).
+  its rolling stock, lowered by the mass of the passengers on board unless its
+  brakes adapt to the load, `Train::max_train_decelaration`).
 - `dynamic`: m = min plus a part for each risk factor of the two trains, with
   rules of its own, described under [Dynamic safety margin](#dynamic-safety-margin).
   The rest of this section is about the other three.

@@ -560,6 +560,8 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 		settings.passengerLateThresholdSeconds, false);
 	reader.integerField(values, "passenger_no_route_wait_seconds", "simulation_settings",
 		settings.passengerNoRouteWaitSeconds, false);
+	reader.numberField(values, "passenger_mass_kg", "simulation_settings", settings.passengerMassKg, false);
+	reader.boolField(values, "passenger_brakes_adapt_to_load", "simulation_settings", settings.passengerBrakesAdaptToLoad);
 	reader.stringField(values, "passenger_demand_arrivals", "simulation_settings",
 		settings.passengerDemandArrivals, false);
 	reader.boolField(values, "passenger_platform_capacity_limit", "simulation_settings",

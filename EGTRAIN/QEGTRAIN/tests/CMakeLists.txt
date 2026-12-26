@@ -1068,6 +1068,12 @@ egtrain_add_test(test_stopdwell SIMULATION_HEADERS
 	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
 	LABELS scene-v1 unit)
 
+egtrain_add_test(test_passengermass SIMULATION_HEADERS
+	SOURCES ${SRC_DIR}/tests/test_passengermass.cpp
+	LIBS egtrain_sim
+	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
+	LABELS unit)
+
 egtrain_add_test(test_safetymargin
 	SOURCES ${SRC_DIR}/tests/test_safetymargin.cpp
 	LIBS egtrain_scene

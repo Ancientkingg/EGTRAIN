@@ -1068,10 +1068,16 @@ void simulateTrainPassengerInteractions(SimulationRun& run, int t) {
 	// The trains do not read them.
 	if (run.settings.PAX_GUI)
 		flow.refreshPlatformLists(run.platforms);
-	// The load of each train in service after this step, for the peak and average of the run results. It reads the counts
-	// of the passenger step above, which runs in every mode, and it changes nothing of the run.
-	if (!run.passengers.empty())
-		for (int n = 0; n < run.numTrains; n++)
-			if (run.trains[n].CanEnter && !run.trains[n].OutOfSimulation)
-				run.trains[n].recordOnBoardPassengers();
+	if (run.passengers.empty())
+		return;
+	for (int n = 0; n < run.numTrains; n++) {
+		Train& train = run.trains[n];
+		// Every change of the passengers on board happens above, while the train stands or after its run has ended, so this is the
+		// one place that takes them into its mass.
+		train.updatePassengerMass(t);
+		// The load of each train in service after this step, for the peak and average of the run results. It reads the counts
+		// of the passenger step above, which runs in every mode, and it changes nothing of the run.
+		if (train.CanEnter && !train.OutOfSimulation)
+			train.recordOnBoardPassengers();
+	}
 }

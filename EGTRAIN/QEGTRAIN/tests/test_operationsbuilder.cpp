@@ -180,6 +180,7 @@ private slots:
 	void passengerHistoryFollowsTheSceneUnlessOverridden();
 	void sceneDwellSettingsReachTheDwellModel();
 	void routeChoiceWeightsReachTheRunSettings();
+	void passengerMassReachesTheRunSettings();
 	void steppedOperatingCodesReachOccurrences();
 	void serviceCapAndPerformanceApplyPerTrain();
 	void occurrenceSelectionOmitsExcludedJourneys();
@@ -1517,6 +1518,27 @@ void TestOperationsBuilder::routeChoiceWeightsReachTheRunSettings() {
 	QCOMPARE_EQ(initial_variables.passengerWalkingWeight, 1.0);
 	QCOMPARE_EQ(initial_variables.passengerTransferPenaltySeconds, 0.0);
 	QCOMPARE_EQ(initial_variables.passengerCrowdingWeight, 1.0);
+}
+
+// The passenger mass and the brakes that adapt to the load reach the run settings; a build of a scene without them gives the defaults.
+void TestOperationsBuilder::passengerMassReachesTheRunSettings() {
+	const auto restoreSettings = qScopeGuard([] {
+		defaultRun().settings = InitialParameters(0);
+		defaultRun().numberGenerator = NumberGenerator(kDefaultRandomSeed);
+	});
+	const auto build = [](const SceneModel& scene) {
+		buildInfrastructureAndSignallingFromScene(defaultRun(), scene);
+		return buildOperationsFromScene(defaultRun(), scene, "scenario.selected");
+	};
+	SceneModel scene = completeScene();
+	scene.settings.passengerMassKg = 82.5;
+	scene.settings.passengerBrakesAdaptToLoad = true;
+	QVERIFY(!hasErrors(build(scene)));
+	QCOMPARE_EQ(initial_variables.passengerMassKg, 82.5);
+	QVERIFY(initial_variables.passengerBrakesAdaptToLoad);
+	QVERIFY(!hasErrors(build(completeScene())));
+	QCOMPARE_EQ(initial_variables.passengerMassKg, 75.0);
+	QVERIFY(!initial_variables.passengerBrakesAdaptToLoad);
 }
 
 void TestOperationsBuilder::sceneDwellSettingsReachTheDwellModel() {

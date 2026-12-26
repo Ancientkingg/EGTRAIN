@@ -362,6 +362,8 @@ private slots:
 	void timetableSwitchesRaiseTheSchema();
 	/// A case with dwell control for some services or stations is written as schema 5, which release 1.4 refuses.
 	void limitedDwellControlRaisesTheSchema();
+	/// A case with passengers and settings of their mass is written as schema 5, and one without passengers keeps its schema.
+	void passengerMassRaisesTheSchema();
 
 private:
 	TempDir m_temp;
@@ -680,6 +682,42 @@ void TestSceneVersions::limitedDwellControlRaisesTheSchema() {
 	const SceneLoadResult reloaded = loadScenePath(limited.u8string());
 	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
 	QVERIFY(reloaded.scene.settings.dwellControlStations == loaded.scene.settings.dwellControlStations);
+}
+
+// A case with passengers or demand whose settings of the passenger mass differ from the defaults is written with a schema that release
+// 1.4 does not read, so 1.4 refuses it as a newer case instead of dropping them when it saves. Without passengers they change nothing,
+// and the case keeps its schema.
+void TestSceneVersions::passengerMassRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(loaded.scene.passengers.empty() && loaded.scene.passengerDemand.empty(), "the fixture has no passengers");
+	QVERIFY2(loaded.scene.stations.size() >= 2, "the fixture has two stations to travel between");
+	SceneModel empty = loaded.scene;
+	empty.settings.passengerMassKg = 80.0;
+	empty.settings.passengerBrakesAdaptToLoad = true;
+	QCOMPARE(sceneSchemaVersionToWrite(empty), kOldestCurrentSceneSchemaVersion);
+
+	loaded.scene.passengerDemand.push_back({"demand", 0.0, 600.0, {{loaded.scene.stations[0].id, loaded.scene.stations[1].id, 10}}});
+	QCOMPARE(sceneSchemaVersionToWrite(loaded.scene), kOldestCurrentSceneSchemaVersion);
+
+	// Either key alone raises the schema, and passengers count as demand does.
+	SceneModel brakes = loaded.scene;
+	brakes.settings.passengerBrakesAdaptToLoad = true;
+	QCOMPARE(sceneSchemaVersionToWrite(brakes), kCurrentSceneSchemaVersion);
+	SceneModel listed = empty;
+	listed.passengers.push_back({});
+	QCOMPARE(sceneSchemaVersionToWrite(listed), kCurrentSceneSchemaVersion);
+	loaded.scene.settings.passengerMassKg = 0.0;
+	const fs::path weightless = m_temp.path / "passenger-mass";
+	QVERIFY2(saveScene(loaded.scene, weightless.u8string()).success(), "the case without passenger mass saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(weightless.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease14, "release 1.4 refuses the case as a newer case");
+	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
+	const SceneLoadResult reloaded = loadScenePath(weightless.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QCOMPARE_EQ(reloaded.scene.settings.passengerMassKg, 0.0);
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

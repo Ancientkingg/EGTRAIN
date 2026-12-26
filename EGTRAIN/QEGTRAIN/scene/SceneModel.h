@@ -15,7 +15,8 @@
 
 /// The newest schema_version of scene.json that this application reads and writes. Schema 5 is schema 4 with dwell control that
 /// acts only on some services or at some stations, which releases that read only schema 1 to 4 would run on every train at every
-/// station, and with the kind "dynamic" of safety margin, which they do not know and whose settings they would drop on a save.
+/// station, with the kind "dynamic" of safety margin, which they do not know and whose settings they would drop on a save, and with
+/// the settings of the passenger mass in a case with passengers, which they would drop without a message.
 inline constexpr int kCurrentSceneSchemaVersion = 5;
 /// The schema_version of a case with the keys of schema 4 and without those of schema 5. Schema 4 is schema 3 with the timetable
 /// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
@@ -114,6 +115,10 @@ struct SceneSimulationSettings {
 	/// Whether platform passenger capacity limits entry to a platform (passenger_platform_capacity_limit). Off by default;
 	/// the scene file holds it only when on.
 	bool passengerPlatformCapacityLimit = false;
+	/// Whether the brakes of the trains adapt to the load (passenger_brakes_adapt_to_load): a train then keeps the braking
+	/// deceleration of its units with passengers on board, and otherwise their brake force. Off by default; the scene file holds
+	/// it only when on.
+	bool passengerBrakesAdaptToLoad = false;
 	/// Whether automatic dwell control shortens dwells of late trains and extends dwells of bunched trains (dwell_control).
 	/// Off by default; the scene file holds it only when on. Its other settings follow virtualCouplingServices.
 	bool dwellControl = false;
@@ -124,6 +129,10 @@ struct SceneSimulationSettings {
 	/// (passenger_no_route_wait_seconds, 0 to 86400); 0 leaves at once. Always counts; the scene file holds it only when it
 	/// differs from the default.
 	int passengerNoRouteWaitSeconds = kDefaultPassengerNoRouteWaitSeconds;
+	/// The average mass in kg of a passenger, which the mass of a train includes while the passenger is on board
+	/// (passenger_mass_kg, 0 to 200); 0 leaves the passengers out. Always counts; the scene file holds it only when it differs from
+	/// the default.
+	double passengerMassKg = kDefaultPassengerMassKg;
 	/// The arrival pattern of demand passengers (passenger_demand_arrivals, "even" or "random"). Always counts; the
 	/// scene file holds it only when it differs from the default.
 	std::string passengerDemandArrivals = kDefaultPassengerDemandArrivals;

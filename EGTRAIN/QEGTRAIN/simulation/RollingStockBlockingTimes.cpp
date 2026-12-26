@@ -5,6 +5,7 @@
 
 #include <cmath>
 #include <iterator>
+#include <limits>
 #include <list>
 #include <optional>
 #include <string>
@@ -148,7 +149,8 @@ void Train::ComputeBlockingTimeForSingleLocation(int IndexCurrentBS, BlockingTim
 				}
 
 			} else if (method == BlockingTimeMethod::Etcs2) {
-				if (FoundApprTimeETCS2 == 0) {																															   // if the startApproach time of ETCS level 2 has not been fund yet
+				if (FoundApprTimeETCS2 == 0) { // if the startApproach time of ETCS level 2 has not been fund yet
+					recallPassengerMass(p);
 					double BrakingDistance = pow(instant_train_speed[p], 2) / (2 * max_train_decelaration);																   // Computing the braking curve from the speed instant_train_speed[p]
 					if (instant_spatial_position[p] + BrakingDistance > run_->infra.routes[indexOfRoute].sequence_of_block_sections[IndexCurrentBS].start_node.X * 1000) { // if at instant p the instant_spatial_position[p]+BrakingDistance overcomes the entry signal of block section signalling_block_sections[i] then the StartApproachTime is instant p-1
 						BlockTime[N_BlockSections].StartApproachTime = p - 1;
@@ -361,7 +363,8 @@ void Train::ComputeBlockTime_ETCSLevel_3_ForSection(int IndexCurrentBS, int Entr
 				}
 
 				if (N_BlockSections > 0) {
-					if (FoundApprTimeETCS3 == 0) {																																																																					  // if the startApproach time of ETCS level 3 has not been found yet
+					if (FoundApprTimeETCS3 == 0) { // if the startApproach time of ETCS level 3 has not been found yet
+						recallPassengerMass(p);
 						double BrakingDistance = this->BrakingDistanceFastComputation(instant_train_speed[p], 0, instant_spatial_position[p], BlockTime[N_BlockSections].PosStart, run_->infra.routes[this->indexOfRoute].sequence_of_block_sections.data(), run_->infra.routes[this->indexOfRoute].N_Block_Sections) + SafetyMargin; // Computing the braking curve from the speed instant_train_speed[p]
 						if (instant_spatial_position[p] + BrakingDistance > BlockTime[N_BlockSections].PosStart) {																																																					  // if at instant p the instant_spatial_position[p]+BrakingDistance overcomes the entry signal of block section signalling_block_sections[i] then the StartApproachTime is instant p-1
 							BlockTime[N_BlockSections].StartApproachTime = p - 1;
@@ -585,12 +588,14 @@ void Train::ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved(int Inde
 			// Find the speed of the current train at the safety margin before the Pos Start of the infra element we are computing the blocking time for
 			double V_At_SafetyMargin_From_Location = 0;
 			double S_At_SafetyMargin_FromLocation = 0;
-			if (N_BlockSections > 0) { // the speed of the train at the safety margin before the infra element is needed only to compute the approaching and coordination times for ETCS Level 4 in case this one it is a following train
-									   // for the first block section the start approaching time coincides with the start run time
+			int Step_At_SafetyMargin_From_Location = 0; // the step of that speed and position, for the mass of the train then
+			if (N_BlockSections > 0) {					// the speed of the train at the safety margin before the infra element is needed only to compute the approaching and coordination times for ETCS Level 4 in case this one it is a following train
+														// for the first block section the start approaching time coincides with the start run time
 				for (int t = EntryTime + 1; t < End_Time; t++) {
 					if (instant_spatial_position[t] + SafetyMargin > BlockTime[N_BlockSections].PosStart) {
 						V_At_SafetyMargin_From_Location = instant_train_speed[t - 1];
 						S_At_SafetyMargin_FromLocation = instant_spatial_position[t - 1];
+						Step_At_SafetyMargin_From_Location = t - 1;
 						break; // then break the for loop over time
 					}
 				}
@@ -640,11 +645,13 @@ void Train::ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved(int Inde
 						double ApproachingTimeInFollowingMode = 0;
 						// The if condition below means that an absolute braking distance is used if teh trains is the first train of a platoon or at junctions where the route diverges or converge with the route of the train ahead.
 						// This means that at switches that the train and the train ahead take in the same position a relative braking distance is used to compute the approaching time
-						if ((isNoneId(BlockTime[N_BlockSections].NamePreviousTrain)) || ((BlockTime[N_BlockSections].LocationWithSwitch == 1) && (BlockTime[N_BlockSections].InfraElementInPositionForTrain == 0))) {																												   // if the train is the first train to run over the section, that means that it is the leader and will travel under ETCS Level 3 with an absolute braking distance. It will also travel with an absolute braking distance over switches that are not in the right position for the train, because the previous train was using a different route.
+						if ((isNoneId(BlockTime[N_BlockSections].NamePreviousTrain)) || ((BlockTime[N_BlockSections].LocationWithSwitch == 1) && (BlockTime[N_BlockSections].InfraElementInPositionForTrain == 0))) { // if the train is the first train to run over the section, that means that it is the leader and will travel under ETCS Level 3 with an absolute braking distance. It will also travel with an absolute braking distance over switches that are not in the right position for the train, because the previous train was using a different route.
+							recallPassengerMass(p);
 							ApproachingDistance = this->BrakingDistanceFastComputation(instant_train_speed[p], 0, instant_spatial_position[p], BlockTime[N_BlockSections].PosStart, run_->infra.routes[this->indexOfRoute].sequence_of_block_sections.data(), run_->infra.routes[this->indexOfRoute].N_Block_Sections) + SafetyMargin; // Computing the braking curve from the speed instant_train_speed[p]
 						}
 
 						else { // if the train has instead other trains in front of it, it is a follower and will need to coordinate its speed with the one of the train leader
+							recallPassengerMass(Step_At_SafetyMargin_From_Location);
 							if (V_At_SafetyMargin_From_Location < (BlockTime[N_BlockSections].SpeedPreviousTrain - couplingSpeedTolerance)) {
 								// The train will accelerate to coordinate its speed with the train ahead only if also the next location is on the route shared by the two trains
 								if (BlockTime[N_BlockSections].NextBlockID == BlockTime[N_BlockSections].NextBlockIDPreviousTrain) {
@@ -880,5 +887,7 @@ void Train::ComputeBlockingTimesInMixedSignallingAreas(double SetupTime, double 
 		}
 		// Connecting blocking times of edges of switches in area where ETCS Level 3 or higher levels of signalling (e.g. ETCS Level 4- Virtual Coupling) are installed
 		this->ConnectBlockTimesOfSwitchesForTrainCentricSignalling();
+		// The approach times above take the mass of the step that they look at; the train keeps that of the end of its run.
+		recallPassengerMass(std::numeric_limits<int>::max());
 	}
 }
