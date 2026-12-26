@@ -3778,6 +3778,13 @@ void TestOperationsBuilder::dynamicMarginOfAPair() {
 	QVERIFY(stop.insideMargin);
 	QVERIFY(closeTo(stop.position, 4780.0 + kStopHoldbackM));
 	QCOMPARE_EQ(follower.marginSafeSpeedLimit(4780.0, 0.0, 1.0, sections, 4), 0.0);
+
+	// At level 3 the stop target slows the follower down. The limit only keeps it from speeding up beyond the speed at which the margin
+	// holds at the end of the step: v^2 + 2.05 v = 265 m of room.
+	useLevel(3);
+	const double highest = (-2.05 + std::sqrt(2.05 * 2.05 + 4 * 265.0)) / 2;
+	QVERIFY(closeTo(follower.marginSafeSpeedLimit(4500.0, 15.0, 16.0, sections, 4), highest));
+	QCOMPARE_EQ(follower.marginSafeSpeedLimit(4500.0, 16.0, 17.0, sections, 4), 16.0);
 }
 
 void TestOperationsBuilder::brakingPointSearch() {

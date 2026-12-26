@@ -3,6 +3,7 @@
 #include "app/mcp/McpServer.h"
 #include "scene/PassengerDemandCsv.h"
 #include "scene/SceneModel.h"
+#include "scene/SectionInventory.h"
 #include "scene/StagedDirectory.h"
 
 #include <algorithm>
@@ -37,6 +38,9 @@ struct TrainEvent {
 
 // The number of points of a station on the route of a train that were counted so far, by the names of the train and the station.
 using Visits = std::map<std::pair<std::string, std::string>, int>;
+
+// Planned arrivals (s) by the name of the station and the number of its point on the route, counted from 1.
+using PlannedArrivals = std::map<std::pair<std::string, int>, double>;
 
 // The arrival of a train at the first point that it reached.
 struct FirstArrival {
@@ -231,22 +235,49 @@ std::map<std::string, double> readTrainEnergy(const fs::path& output) {
 	return energy;
 }
 
+// The planned arrivals of the service. A stop belongs to the point where its train stands, as in Train::timetablePointOfStop: the last node
+// of its platform on the route. Of the stops at one node, the n-th belongs to the n-th point there.
+PlannedArrivals plannedArrivals(const SceneModel& scene, const SceneSectionInventory& inventory, const SceneService& service) {
+	PlannedArrivals planned;
+	const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&service](const SceneRoute& r) { return r.id == service.route; });
+	if (route == scene.routes.end())
+		return planned;
+	const SceneRouteTraversal traversal = buildSceneRouteTraversal(scene, *route, inventory);
+	std::vector<std::pair<const SceneRouteVisit*, std::pair<std::string, int>>> points; // each with its station and its number there
+	std::map<std::string, int> pointsOfStation;
+	for (const SceneRouteVisit& visit : traversal.visits) {
+		// No arc of the route ends at the start of the route or behind a region jump, so a train has no point there.
+		const SceneSectionDescriptor* const section = inventory.resolve(visit.sectionId);
+		if (!section || visit.nodeId == (traversal.direction > 0 ? section->startNodeId : section->endNodeId))
+			continue;
+		const std::string station = trimmedCsvField(sceneStationLabel(scene, visit.stationId));
+		points.push_back({&visit, {station, ++pointsOfStation[station]}});
+	}
+	std::map<std::string, int> callsAtNode;
+	const std::vector<SceneStopResolution> stops = resolveSceneServiceStops(scene, service, traversal);
+	for (std::size_t i = 0; i < stops.size(); ++i) {
+		if (stops[i].status != SceneStopResolutionStatus::Resolved)
+			continue;
+		const SceneRouteVisit& stop = traversal.visits[stops[i].visitIndex];
+		std::string node;
+		for (const auto& point : points)
+			if (point.first->stationId == stop.stationId && point.first->platformId == stop.platformId)
+				node = point.first->nodeId;
+		int call = ++callsAtNode[node];
+		for (const auto& point : points)
+			if (point.first->nodeId == node && --call == 0 && service.stops[i].hasPlannedArrival)
+				planned[point.second] = service.stops[i].plannedArrivalSeconds;
+	}
+	return planned;
+}
+
 // Adds the mean and the largest arrival delay to summary.
 void addDelays(json& summary, const std::vector<TrainEvent>& events, const SceneModel& scene) {
-	struct Planned {
-		double seconds;
-		double headway;
-	};
-	std::map<std::tuple<std::string, std::string, int>, Planned> planned; // by service, station and call
-	for (const SceneService& service : scene.services) {
-		std::map<std::string, int> visits;
-		for (const SceneStop& stop : service.stops) {
-			const std::string station = trimmedCsvField(sceneStationLabel(scene, stop.stationId));
-			const int visit = ++visits[station];
-			if (stop.hasPlannedArrival)
-				planned[{trimmedCsvField(service.id), station, visit}] = {stop.plannedArrivalSeconds, service.hasRepeat ? service.headwaySeconds : 0.0};
-		}
-	}
+	// The headway and the planned arrivals of each service by its id.
+	std::map<std::string, std::pair<double, PlannedArrivals>> services;
+	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
+	for (const SceneService& service : scene.services)
+		services[trimmedCsvField(service.id)] = {service.hasRepeat ? service.headwaySeconds : 0.0, plannedArrivals(scene, inventory, service)};
 	int arrivals = 0;
 	double total = 0.0;
 	double largest = 0.0;
@@ -255,13 +286,17 @@ void addDelays(json& summary, const std::vector<TrainEvent>& events, const Scene
 		const std::size_t dash = event.train.rfind('-');
 		if (!event.arrival || dash == std::string::npos)
 			continue;
-		const auto found = planned.find({trimmedCsvField(event.train.substr(0, dash)), event.station, event.visit});
-		if (found == planned.end())
+		const auto service = services.find(trimmedCsvField(event.train.substr(0, dash)));
+		if (service == services.end())
 			continue;
-		const double plannedArrival = found->second.seconds + (numberOf(event.train.substr(dash + 1)) - 1.0) * found->second.headway;
-		if (plannedArrival < 0.0) // the simulation takes it as no planned time
+		const auto& [headway, arrivalsOfService] = service->second;
+		const auto found = arrivalsOfService.find({event.station, event.visit});
+		if (found == arrivalsOfService.end())
 			continue;
-		const double delay = event.seconds - plannedArrival;
+		const double planned = found->second + (numberOf(event.train.substr(dash + 1)) - 1.0) * headway;
+		if (planned < 0.0) // the simulation takes a time below 0 as no planned time
+			continue;
+		const double delay = event.seconds - planned;
 		largest = arrivals == 0 ? delay : std::max(largest, delay);
 		total += delay;
 		++arrivals;
@@ -314,6 +349,20 @@ void addPassengers(json& summary, const fs::path& output) {
 	summary["passenger_mean_delay_seconds"] = mean(delay);
 }
 
+// Adds the number of lock-ups to summary. A run writes Lockups.txt only when it had one.
+void addLockups(json& summary, const fs::path& output) {
+	int lockups = 0;
+	const fs::path path = output / "Lockups.txt";
+	if (std::error_code ec; fs::exists(path, ec)) {
+		std::ifstream file = openResult(path);
+		std::string line;
+		nextLine(file, line); // the names of the columns
+		while (nextLine(file, line))
+			++lockups;
+	}
+	summary["lockups"] = lockups;
+}
+
 // The two values of a figure and their difference, which is null when one of them is.
 json difference(const json& base, const json& other) {
 	const bool both = base.is_number() && other.is_number();
@@ -346,6 +395,7 @@ json runSummary(const fs::path& output, const SceneModel& scene) {
 	addDelays(summary, readEvents(output), scene);
 	addEnergy(summary, output);
 	addPassengers(summary, output);
+	addLockups(summary, output);
 	return summary;
 }
 

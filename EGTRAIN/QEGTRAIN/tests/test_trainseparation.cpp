@@ -6,7 +6,6 @@
 
 #include "app/DispatchController.h"
 #include "scene/SceneModel.h"
-#include "scene/SignallingLevel.h"
 #include "simulation/InitialParameters.h"
 #include "simulation/RollingStock.h"
 #include "simulation/Signalling.h"
@@ -169,6 +168,7 @@ private slots:
 	void overASectionBorder();
 	void onAReversedRoute();
 	void overASwitchIntoAnotherRoute();
+	void overASwitchFromAnotherRoute();
 	void acrossAJumpInTheCoordinates();
 	void afterAChangeOfTheTrainAheadAndAGap();
 	void whileTheTrainAheadEntersAndLeaves();
@@ -196,6 +196,8 @@ void TestTrainSeparation::initTestCase() {
 	addRoute(m_line, "fromB", {"4-B0", "5-B0", "6-B0", "7-B0"});
 	addRoute(m_line, "reversedFromB", {"3-B0", "2-B0", "1-B0", "0-B0"});
 	addRoute(m_crossovers, "straight", {"0-T0", "1-T0", "2-T0", "3-T0", "4-T0", "5-T0", "6-T0", "7-T0", "8-T0"});
+	addRoute(m_crossovers, "track4", {"0-T4", "1-T4", "2-T4"});
+	addRoute(m_crossovers, "track0Back", {"8-T0", "7-T0", "6-T0"});
 }
 
 // Both trains cross a border between two blocks in step 5.
@@ -231,6 +233,27 @@ void TestTrainSeparation::overASwitchIntoAnotherRoute() {
 	}
 }
 
+// The track T4 begins before the switch at 2250 m where route0 comes onto it, and T0 begins, for a train that runs back on it, before
+// the switch at 2100 m where route1 does. The rear of the train ahead is at the switch or runs over it.
+void TestTrainSeparation::overASwitchFromAnotherRoute() {
+	struct Pair {
+		const char* own;
+		double ownM;
+		const char* other;
+		double otherM;
+		double separationM;
+	};
+	// Route route1 counts from the end of T4 at 5 km and track0Back from the end of T0 at 2.25 km.
+	for (const Pair& pair : {Pair{"track4", 2050, "route0", 2350, 200}, Pair{"route0", 2150, "track4", 2350, 100}, Pair{"track0Back", 20, "route1", 2990, 120}}) {
+		const std::unique_ptr<SimulationRun> run = runWithoutTrains(m_crossovers);
+		QVERIFY(run != nullptr);
+		addTrain(*run, "follower", pair.own, pair.ownM);
+		addTrain(*run, "leader", pair.other, pair.otherM);
+		recordAhead(*run, 1);
+		compareSeparations(*run, pair.separationM);
+	}
+}
+
 // The positions of one route jump by 5 km between the fourth and the fifth block, as they do between two regions of a line.
 void TestTrainSeparation::acrossAJumpInTheCoordinates() {
 	for (const bool followerJumps : {false, true}) {
@@ -247,6 +270,17 @@ void TestTrainSeparation::acrossAJumpInTheCoordinates() {
 		addTrain(*run, "leader", followerJumps ? "route0" : "jump", followerJumps ? 10150 : 15150);
 		recordAhead(*run, 1);
 		compareSeparations(*run, 1050);
+
+		if (followerJumps)
+			continue;
+		// The rear of the train ahead passes the jump in step 5.
+		run->trains.clear();
+		addTrain(*run, "follower", "route0", 7000);
+		addTrain(*run, "leader", "jump", 8050);
+		for (std::size_t step = 5; step < kSteps; ++step)
+			run->trains.back().instant_spatial_position[step] += 5000;
+		recordAhead(*run, 1);
+		compareSeparations(*run, 950);
 	}
 }
 
@@ -509,15 +543,24 @@ void TestTrainSeparation::takesTheNearerRearEnd() {
 void TestTrainSeparation::writesNoFileWithoutATrainAhead_data() {
 	QTest::addColumn<int>("level");
 	QTest::addColumn<int>("trains");
-	QTest::newRow("two trains at level 0") << 0 << 2;
-	QTest::newRow("one train at level 3") << 3 << 1;
+	QTest::addColumn<bool>("meetsAnother");
+	QTest::newRow("two trains at level 0") << 0 << 2 << false;
+	QTest::newRow("one train at level 3") << 3 << 1 << false;
+	QTest::newRow("two trains towards each other at level 3") << 3 << 1 << true;
 }
 
 void TestTrainSeparation::writesNoFileWithoutATrainAhead() {
 	QFETCH(int, level);
 	QFETCH(int, trains);
-	const std::unique_ptr<SimulationRun> run = preparedRun(convoyScene(m_line, "F1", trains, level, "dynamic"));
+	QFETCH(bool, meetsAnother);
+	SceneModel scene = convoyScene(m_line, "F1", trains, level, "dynamic");
+	if (meetsAnother) {
+		scene.services.push_back(convoyScene(m_line, "R1", 1, level, "dynamic").services.front());
+		scene.services.back().id = scene.services.back().operatingCode = "towards";
+	}
+	const std::unique_ptr<SimulationRun> run = preparedRun(scene);
 	QVERIFY(run != nullptr);
+	QCOMPARE(run->trains.size(), scene.services.size());
 	runSteps(*run, static_cast<int>(run->settings.times));
 	for (const Train& train : run->trains)
 		QCOMPARE(train.separationSamples.capacity(), std::size_t(0));

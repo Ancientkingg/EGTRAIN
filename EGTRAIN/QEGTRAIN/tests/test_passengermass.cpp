@@ -9,7 +9,6 @@
 #include "scene/SceneModel.h"
 #include "simulation/Infrastructure.h"
 #include "simulation/InitialParameters.h"
-#include "simulation/Passengers.h"
 #include "simulation/RollingStock.h"
 #include "simulation/Signalling.h"
 #include "simulation/Simulation.h"

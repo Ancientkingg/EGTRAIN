@@ -115,7 +115,7 @@ The section **Display** has these choices:
 
 | Part, from the top | What it covers | Kinds of **Safety margin** |
 | --- | --- | --- |
-| Braking part | The braking distance of the train beyond that of the train ahead | **Relative braking**, **Dynamic (risk factors)** |
+| Braking part | The braking distance of the train beyond that of the train ahead. With **Relative braking** both count at no more than the speed of the train ahead | **Relative braking**, **Dynamic (risk factors)** |
 | Speed-dependent part | What the train runs in the time gap or in the delay of the case | **Time gap**, **Relative braking** |
 | Control delay part | What the train runs before its traction or brakes react, beyond what the train ahead runs in that time of its own | **Dynamic (risk factors)** |
 | Communication delay part | What the train runs beyond the train ahead while the data of that train are on their way | **Dynamic (risk factors)** |

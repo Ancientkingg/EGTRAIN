@@ -13,7 +13,6 @@
 #include "scene/SceneModel.h"
 #include "simulation/InitialParameters.h"
 #include "support/ConvoyScene.h"
-#include "widgets/LightPalette.h"
 #ifdef signals
 #undef signals
 #endif
@@ -22,12 +21,10 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QFile>
-#include <QFileInfo>
 #include <QGraphicsObject>
 #include <QImage>
 #include <QLabel>
 #include <QMouseEvent>
-#include <QPalette>
 #include <QRadioButton>
 #include <QTemporaryDir>
 #include <QTest>
@@ -38,8 +35,6 @@
 #include <QtCharts/QLineSeries>
 #include <QtCharts/QValueAxis>
 
-#include <algorithm>
-#include <cmath>
 #include <iostream>
 #include <limits>
 #include <memory>
@@ -548,48 +543,6 @@ void TestSeparationChart::showsAConvoy() {
 	const std::unique_ptr<DiagramWindow> window = windowOf(run, 1);
 	QCOMPARE(contextOf(*window), QStringLiteral("Line / baseline \u00b7 C2-1 behind C1-1"));
 	QVERIFY(!window->exportedFigure().isNull());
-
-	// Pictures for a look at the window, in the folder that the variable names: with the style sheet of the application, which is light
-	// only, and in dark colours without it.
-	const QString pictures = qEnvironmentVariable("EGTRAIN_SAVE_SEPARATION_PNG");
-	if (pictures.isEmpty())
-		return;
-	auto* time = window->findChild<QRadioButton*>("separationAxis_time");
-	auto* distance = window->findChild<QRadioButton*>("separationAxis_distance");
-	auto* parts = window->findChild<QCheckBox*>("separationParts");
-	QVERIFY(time && distance && parts);
-	QFile sheet(QStringLiteral(EGTRAIN_DIALOG_QSS));
-	QVERIFY2(sheet.open(QIODevice::ReadOnly), qPrintable("cannot read " + sheet.fileName()));
-	// The test program has no Qt resources, so the style sheet reads the icons from their files.
-	const QString styleSheet =
-		QString::fromUtf8(sheet.readAll()).replace(QStringLiteral(":/icons/"), QFileInfo(sheet).absolutePath() + QStringLiteral("/../icons/"));
-	const QPalette light = lightFusionPalette();
-	QPalette dark = light;
-	dark.setColor(QPalette::Base, QColor(0x1e, 0x1e, 0x1e));
-	dark.setColor(QPalette::Window, QColor(0x25, 0x25, 0x26));
-	dark.setColor(QPalette::WindowText, QColor(0xeb, 0xeb, 0xeb));
-	dark.setColor(QPalette::Text, QColor(0xeb, 0xeb, 0xeb));
-	dark.setColor(QPalette::Button, QColor(0x3a, 0x3a, 0x3c));
-	dark.setColor(QPalette::ButtonText, QColor(0xeb, 0xeb, 0xeb));
-	for (const bool darkWindow : {false, true}) {
-		window->setStyleSheet(darkWindow ? QString() : styleSheet);
-		window->setPalette(darkWindow ? dark : light);
-		QTest::qWait(20);
-		for (const bool withParts : {false, true}) {
-			parts->setChecked(withParts);
-			for (QRadioButton* axis : {time, distance}) {
-				axis->click();
-				QTest::qWait(20);
-				const QString name = QStringLiteral("%1/level%2_%3_%4_%5_%6.png")
-										 .arg(pictures)
-										 .arg(level)
-										 .arg(kind, axis == time ? QStringLiteral("time") : QStringLiteral("distance"),
-											 withParts ? QStringLiteral("parts") : QStringLiteral("margin"),
-											 darkWindow ? QStringLiteral("dark") : QStringLiteral("light"));
-				QVERIFY(window->grab().save(name));
-			}
-		}
-	}
 }
 
 QTEST_MAIN(TestSeparationChart)

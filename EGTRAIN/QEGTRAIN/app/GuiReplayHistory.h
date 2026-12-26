@@ -191,7 +191,7 @@ private:
 
 	// First slot of each group of values, in the order of the layout.
 	struct Slots {
-		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainHold = 0,
+		std::size_t signalCode = 0, signalLevel = 0, signalFailed = 0, sectionFlags = 0, trainOut = 0, trainOnboard = 0, trainDeparture = 0, trainHold = 0,
 					platformList = 0, platformCount = 0, platformHeld = 0, platformDestinations = 0, platformGroups = 0,
 					stationTotals = 0, total = 0;
 	};

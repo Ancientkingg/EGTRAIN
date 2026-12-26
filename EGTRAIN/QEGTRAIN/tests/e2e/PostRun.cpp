@@ -20,7 +20,9 @@
 #include "diagrams/TrainColors.h"
 #include "diagrams/TrainKeyList.h"
 #include "editors/CaseSettingsPanel.h"
+#include "editors/PassengerPanel.h"
 #include "editors/ScenarioPanel.h"
+#include "editors/TimetableStopsPanel.h"
 #include "editors/TrainUnitSourceLinker.h"
 #include "graphics/FollowCamera.h"
 #include "graphics/NetworkScene.h"
@@ -432,7 +434,7 @@ void MainWindowTestAccess::autostart(MainWindow& w) {
 		w.m_speedSlider->setValue(kMaxStepDelayMs - 2);
 }
 
-// QEGTRAIN_E2E_OPERATIONAL_DISCARD edits the case while the run goes on, so that its results are discarded. The first live
+// QEGTRAIN_E2E_OPERATIONAL_DISCARD edits and saves the case while the run goes on, so that its results are discarded. The first live
 // snapshot of an autostarted run prints a marker, and QEGTRAIN_E2E_CLOSE_DURING_RUN closes the window then. Until a train
 // is drawn, each snapshot keeps the middle of the view and whether it is at Fit for snapshotDrawn.
 void MainWindowTestAccess::snapshotDelivered(MainWindow& w) {
@@ -445,6 +447,7 @@ void MainWindowTestAccess::snapshotDelivered(MainWindow& w) {
 		caseSettingsPanel(w)->descriptionEdit()->setText(QStringLiteral("discarded operational run"));
 		w.commitCaseSettings();
 		sceneEditedDuringRun = w.m_runController->m_sceneChangedDuringRun;
+		w.sceneSaved();
 	}
 	if (!autostartProgressReported && qEnvironmentVariableIsSet("QEGTRAIN_AUTOSTART")) {
 		// fprintf so the marker reaches the real stdout; std::cout is captured
@@ -802,9 +805,9 @@ bool MainWindowTestAccess::runFinished(MainWindow& w) {
 	return false;
 }
 
-// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend of a
-// discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the
-// completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
+// The checks that follow the end of a run: the signal heads against the replay (QEGTRAIN_E2E_SIGNAL_HEADS), the legend and the
+// editors after a discarded run (QEGTRAIN_E2E_OPERATIONAL_DISCARD), the replay row of a whole run
+// (QEGTRAIN_E2E_REPLAY_WHOLE_RUN) and the completion with its rerun (QEGTRAIN_E2E_OPERATIONAL_COMPLETION).
 void MainWindowTestAccess::runSettled(MainWindow& w) {
 	if (w.m_runController->resultsAvailable() && !w.m_completedReplay.empty() && qEnvironmentVariableIsSet("QEGTRAIN_E2E_SIGNAL_HEADS"))
 		QTimer::singleShot(0, &w, [&w] { runReplaySignals(w); });
@@ -818,9 +821,19 @@ void MainWindowTestAccess::runSettled(MainWindow& w) {
 			&& labels.contains(QStringLiteral("Track 200+ km/h"))
 			&& !labels.contains(QStringLiteral("Permissive signalling"))
 			&& !labels.contains(QStringLiteral("Occupied section"));
-		std::fprintf(preview ? stdout : stderr, preview ? "E2E_OPERATIONAL_DISCARD_OK\n" : "E2E_OPERATIONAL_DISCARD_FAIL: preview legend\n");
-		std::fflush(preview ? stdout : stderr);
-		QCoreApplication::exit(preview ? 0 : 2);
+		// The edit and the save showed these editors during the run, when they could not be used.
+		bool editable = timetableStopsPanel(w)->addButton()->isEnabled();
+		for (const char* const name :
+			{"addServiceButton", "serviceConnectionAddButton", "transferConnectionAddButton", "passengerAddButton", "demandAddButton"}) {
+			const auto* button = w.findChild<QPushButton*>(QLatin1String(name));
+			editable = editable && button && button->isEnabled();
+		}
+		if (preview && editable)
+			std::fprintf(stdout, "E2E_OPERATIONAL_DISCARD_OK\n");
+		else
+			std::fprintf(stderr, "E2E_OPERATIONAL_DISCARD_FAIL: %s\n", preview ? "editors" : "preview legend");
+		std::fflush(stdout);
+		QCoreApplication::exit(preview && editable ? 0 : 2);
 		return;
 	}
 

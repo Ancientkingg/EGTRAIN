@@ -135,8 +135,9 @@ private:
 	std::size_t stopPosition(int row) const;
 	// The stop that a row shows: the draft or a stop of the service.
 	const SceneStop& shownStop(const SceneService& service, int row) const;
-	// The visits of the route that the stop in a row can choose from.
-	SceneRouteTraversal stopVisits(const SceneModel& model, const SceneService& service, int row) const;
+	// The visits of the route that the stop in a row can choose from. In `problem` why they are not known, as after a stop that has
+	// no place itself, and for a new stop also why there are none.
+	SceneRouteTraversal stopVisits(const SceneModel& model, const SceneService& service, int row, std::string& problem) const;
 	// The stations or the platforms that a cell can choose from; none in the columns of text.
 	std::vector<ChoiceCellDelegate::Choice> cellChoices(int row, int column) const;
 	// Fills the cells of a row.

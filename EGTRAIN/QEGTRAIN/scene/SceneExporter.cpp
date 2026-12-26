@@ -333,7 +333,34 @@ static void synthesizeSignallingAreas(const SceneModel& scene, const std::unorde
 
 // The legacy format has no file for the base time and the simulation settings, so they go in a sidecar with the keys of scene.json.
 static void writeInitialParameters(const SceneModel& scene, const std::string& outDir, SceneExportResult& result) {
-	const nlohmann::json metadata = encodeSceneMetadata(scene);
+	SceneModel imported;
+	imported.baseTime = scene.baseTime;
+	imported.settings = scene.settings;
+	// The ids of an import are the labels of the stations and the operating codes of the services, numbered where an earlier service has
+	// the same code, so the lists in the settings hold those. A service that the export leaves out keeps its id, for validation to name.
+	std::unordered_map<std::string, std::string> stationNames, serviceNames;
+	for (const SceneStation& station : scene.stations)
+		stationNames.emplace(station.id, sceneStationLabel(station));
+	std::unordered_set<std::string> usedNames;
+	for (const SceneService& service : scene.services) {
+		if (service.standby || sceneServiceIsVariant(service))
+			continue;
+		const std::string code = service.operatingCode.empty() ? service.id : service.operatingCode;
+		std::string name = code;
+		for (int suffix = 2; !usedNames.insert(name).second; ++suffix)
+			name = code + "_" + std::to_string(suffix);
+		serviceNames.emplace(service.id, name);
+	}
+	const auto rename = [](std::vector<std::string>& ids, const std::unordered_map<std::string, std::string>& names) {
+		for (std::string& id : ids)
+			if (const auto name = names.find(id); name != names.end())
+				id = name->second;
+	};
+	rename(imported.settings.dwellControlStations, stationNames);
+	rename(imported.settings.dwellControlServices, serviceNames);
+	rename(imported.settings.virtualCouplingServices, serviceNames);
+
+	const nlohmann::json metadata = encodeSceneMetadata(imported);
 	nlohmann::json parameters = {{"format_version", 1}};
 	for (const char* key : {"base_time", "simulation_settings"})
 		if (metadata.contains(key))
@@ -360,6 +387,35 @@ static void writeInitialParameters(const SceneModel& scene, const std::string& o
 		result.diagnostics.push_back(diagnostic);
 		result.wroteAll = false;
 	}
+}
+
+// The positions (km) of station in Stations.txt, from low to high: those of the nodes of its platforms, or its own when it has none.
+static std::vector<double> legacyStationPositions(const SceneModel& scene, const SceneStation& station) {
+	std::set<double> positions;
+	for (const ScenePlatform& platform : station.platforms)
+		for (const SceneNode& node : scene.nodes)
+			if (std::find(platform.nodeIds.begin(), platform.nodeIds.end(), node.id) != platform.nodeIds.end())
+				positions.insert(node.xKm);
+	if (positions.empty() && station.hasPosition && std::isfinite(station.positionKm))
+		positions.insert(station.positionKm);
+	return {positions.begin(), positions.end()};
+}
+
+// The scene with its stations as an import makes them from Stations.txt: a platform for each node at a position of the station, whatever
+// the track of the node.
+static SceneModel withImportedStations(SceneModel scene) {
+	for (SceneStation& station : scene.stations) {
+		const std::vector<double> positions = legacyStationPositions(scene, station);
+		station.platforms.clear();
+		for (const SceneNode& node : scene.nodes)
+			if (std::binary_search(positions.begin(), positions.end(), node.xKm)) {
+				ScenePlatform platform;
+				platform.id = node.id;
+				platform.nodeIds = {node.id};
+				station.platforms.push_back(std::move(platform));
+			}
+	}
+	return scene;
 }
 
 static void synthesizeCanonicalInfrastructure(const SceneModel& scene, const ExportFolders& folders,
@@ -522,23 +578,9 @@ static void synthesizeCanonicalInfrastructure(const SceneModel& scene, const Exp
 				result.wroteAll = false;
 			} else {
 				std::vector<std::pair<double, std::string>> rows;
-				for (const auto& station : scene.stations) {
-					const std::string name = sceneStationLabel(station);
-					std::vector<double> positions;
-					for (const auto& platform : station.platforms) {
-						for (const auto& nodeId : platform.nodeIds) {
-							const auto node = nodes.find(nodeId);
-							if (node != nodes.end())
-								positions.push_back(node->second.x);
-						}
-					}
-					if (positions.empty() && station.hasPosition && std::isfinite(station.positionKm))
-						positions.push_back(station.positionKm);
-					std::sort(positions.begin(), positions.end());
-					positions.erase(std::unique(positions.begin(), positions.end()), positions.end());
-					for (const double position : positions)
-						rows.emplace_back(position, name);
-				}
+				for (const auto& station : scene.stations)
+					for (const double position : legacyStationPositions(scene, station))
+						rows.emplace_back(position, sceneStationLabel(station));
 				std::sort(rows.begin(), rows.end());
 				for (const auto& [position, name] : rows)
 					out << formatNumber(position) << "\t" << name << "\n";
@@ -1471,6 +1513,7 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 	}
 
 	// Process Services
+	const SceneModel imported = withImportedStations(scene);
 	std::vector<std::string> trainFiles;
 	for (const auto& svc : scene.services) {
 		if (svc.standby) {
@@ -1556,6 +1599,21 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 
 		std::string ttPathRel = "TimeTable/" + fname;
 
+		// The timetable names only the station of a stop, so an import finds the platform only where the route reaches a single one.
+		const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&svc](const SceneRoute& r) { return r.id == svc.route; });
+		SceneService named = svc;
+		for (SceneStop& stop : named.stops)
+			stop.platformId.clear();
+		const std::vector<SceneStopResolution> stops =
+			resolveSceneServiceStops(imported, named, buildSceneRouteTraversal(imported, *route, sectionInventory));
+		const auto lost = std::find_if(stops.begin(), stops.end(),
+			[](const SceneStopResolution& stop) { return stop.status == SceneStopResolutionStatus::AmbiguousPlatform; });
+		if (lost != stops.end())
+			addDiag(SceneSeverity::Warning, "scene.export.compatibility",
+				"Service " + svc.id + " loses its platform at " + svc.stops[static_cast<std::size_t>(lost - stops.begin())].stationId
+					+ ", where an import finds more than one on its route: the legacy timetable names only the station",
+				svc.id);
+
 		// Write unit files if not written
 		std::ofstream df(writeDir / pathFromUtf8(dataPathRel));
 		if (df) {
@@ -1590,18 +1648,16 @@ SceneExportResult exportLegacyScene(const std::string& sceneDir, const std::stri
 		std::ofstream ttf(writeDir / pathFromUtf8(ttPathRel));
 		if (ttf) {
 			for (const auto& stop : svc.stops) {
-				if (stop.stationId.find_first_of(" \t\r\n") != std::string::npos) {
-					addDiag(SceneSeverity::Error, "scene.export.unsupported", "Station ID contains whitespace: " + stop.stationId, svc.id);
-					result.wroteAll = false;
-				}
-				std::string stId = stop.stationId;
+				// As in Stations.txt. A row ends its words at a space, and an import reads "_" as one.
+				std::string name = sceneStationLabel(scene, stop.stationId);
+				std::replace_if(name.begin(), name.end(), [](unsigned char c) { return std::isspace(c) != 0; }, '_');
 				std::string arr = stop.hasPlannedArrival ? formatNumber(stop.plannedArrivalSeconds) : "-1";
 				std::string dep = stop.hasPlannedDeparture ? formatNumber(stop.plannedDepartureSeconds) : "-1";
 				// The original program has no minimum dwell of a station, so the stop carries it.
 				const auto station = std::find_if(scene.stations.begin(), scene.stations.end(),
 					[&stop](const SceneStation& candidate) { return candidate.id == stop.stationId; });
 				const double dwell = station == scene.stations.end() ? stop.dwellSeconds : sceneStopDwellSeconds(*station, svc.id, stop);
-				ttf << stId << "\t" << formatNumber(dwell) << "\t" << arr << "\t" << dep << "\n";
+				ttf << name << "\t" << formatNumber(dwell) << "\t" << arr << "\t" << dep << "\n";
 			}
 		} else {
 			addDiag(SceneSeverity::Error, "scene.export.write", "Failed to write timetable file", ttPathRel);

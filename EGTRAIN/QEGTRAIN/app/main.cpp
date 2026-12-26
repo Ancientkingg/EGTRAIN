@@ -464,9 +464,14 @@ static SceneRequest readSceneRequest(bool sceneOption, bool showBox) {
 	return request;
 }
 
-// The id that --scenario gives, read as readSceneRequest reads --scene. Empty without the option.
-static std::string requestedScenario() {
-	return optionValue(QCoreApplication::arguments(), QStringLiteral("--scenario")).toStdString();
+// The id that --scenario gives, as the scene writes it, or as it was given when the scene has no such scenario. Empty without the
+// option. On macOS QProcess takes the letters and the accents of an argument apart, so the ids are compared in one form.
+static std::string requestedScenario(const SceneModel& scene) {
+	const QString id = optionValue(QCoreApplication::arguments(), QStringLiteral("--scenario"));
+	for (const SceneScenario& scenario : scene.scenarios)
+		if (QString::fromStdString(scenario.id).normalized(QString::NormalizationForm_C) == id.normalized(QString::NormalizationForm_C))
+			return scenario.id;
+	return id.toStdString();
 }
 
 // Serves another program with --mcp and returns the exit code. The other options belong to one run or to the window, so
@@ -683,7 +688,7 @@ static int runMain(int argc, char* argv[]) {
 				QStringLiteral("main"), true, true);
 		if (!window.openSceneDirectory(scenePath))
 			return 1;
-		const std::string missingScenario = window.selectScenario(requestedScenario());
+		const std::string missingScenario = window.selectScenario(requestedScenario(loaded.scene));
 		if (!missingScenario.empty()) {
 			reportCannotStart(missingScenario, true);
 			return 1;
@@ -719,7 +724,7 @@ static int runMain(int argc, char* argv[]) {
 		printSceneDiagnostics(loaded.diagnostics);
 		return 1;
 	}
-	const std::string scenarioId = requestedScenario();
+	const std::string scenarioId = requestedScenario(loaded.scene);
 	const std::string missingScenario = sceneMissingScenarioMessage(loaded.scene, scenarioId);
 	if (!missingScenario.empty()) {
 		reportCannotStart(missingScenario, false);

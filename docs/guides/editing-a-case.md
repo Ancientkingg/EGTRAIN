@@ -43,7 +43,7 @@ A line under the list names the selected scenario when that sets a level or a sa
 
 Below the list is the table of signalling areas, with the columns **ID**, **Start km**, **End km**, **Signalling system** and **Track**. It works as the tables of the dock **Infrastructure** do. **Add** adds an area `signalling-area` over the blocks of the whole network, for all tracks and without a system: choose one in **Signalling system**, since an area without a system is an error. **Track** offers **(all tracks)** and each track with the kilometres of its blocks. [How an area gives sections their level](signalling-levels.md#how-an-area-gives-sections-their-level) gives the rules for areas that overlap or cut a section.
 
-The group **Virtual coupling** at the bottom of the tab holds the settings of levels 3 and 4, under the line "These settings apply at levels 3 and 4.": **Coupling distance (m)**, **Speed tolerance (m/s)**, **Authority margin, levels 3 and 4 (m)**, **Safety margin** (**Fixed**, **Time gap**, **Relative braking** or **Dynamic (risk factors)**) with the settings of these kinds, and **Services that couple**. **Time gap (s)** belongs to **Time gap**, **Delay (s)** to **Relative braking**, and **Communication delay (s)**, **Control delay (s)**, **Odometer error (m)**, **Odometer error (share of distance)** and **GNSS error (m)** to **Dynamic (risk factors)**; only the fields of the chosen kind are on. [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) and [level 4](signalling-levels.md#level-4-4-virtual-coupling) explain each of them.
+The group **Virtual coupling** at the bottom of the tab holds the settings of levels 3 and 4, under the line "These settings apply at levels 3 and 4.": **Coupling distance (m)**, **Speed tolerance (m/s)**, **Authority margin, levels 3 and 4 (m)**, **Safety margin** (**Fixed**, **Time gap**, **Relative braking** or **Dynamic (risk factors)**) with the settings of these kinds, and **Services that couple**. **Time gap (s)** belongs to **Time gap**, **Delay (s)** to **Relative braking**, and **Communication delay (s)**, **Control delay (s)**, **Odometer error (m)**, **Odometer error (share of distance)** and **GNSS error (m)** to **Dynamic (risk factors)**. The fields of a kind are on while the case or one of its scenarios uses that kind. [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) and [level 4](signalling-levels.md#level-4-4-virtual-coupling) explain each of them.
 
 **Dynamic (risk factors)** also uses two values of the train, at the bottom of the tab **Physical** of the dock **Rolling Stock Units**: **Emergency deceleration (m/s²)** and **Control delay (s)**. Their lowest value reads **Default**, which means the unit sets none: its emergency deceleration is then 1.2 m/s², or its maximum deceleration when that is higher, and its control delay is that of the case. A train of several units takes the lowest emergency deceleration and the longest control delay of them. An emergency deceleration below the maximum deceleration is an error in Case Validation.
 
@@ -573,7 +573,10 @@ one with a comma, tab or line break, and about the tracks that `views.json` draw
 as double switches, because the text files cannot hold them. It also warns
 about a service without an entry time: the legacy files cannot start its train
 at its first stop, so they give it the planned departure of that stop as its
-entry time at the start of its route. It warns when a simulation setting that the original program
+entry time at the start of its route. A service gets a warning as well when an
+import would find more than one platform for one of its stops: the legacy timetable
+names only the station, and an import makes a platform of each node at a position
+of the station. It warns when a simulation setting that the original program
 does not know has a value other than its default, or when the case sets one of
 the four dwell model keys at all: the original program ignores
 it in `EGTRAINInitialParameters.json` and uses its built-in values, and an import

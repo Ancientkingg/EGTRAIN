@@ -49,14 +49,14 @@ What to look at:
 
 | | Level 2 | Level 3 | Dynamic margin | Constant margin |
 | --- | ---: | ---: | ---: | ---: |
-| Convoy without stops: from the head of the first to the head of the fourth train at a steady speed | 3485 m | 1765 m | 1323 m | 746 m |
-| Convoy without stops: headways at Berrylands Junction | 46, 49, 48 s | 26, 25, 24 s | 20, 20, 19 s | 11, 17, 11 s |
-| Convoy without stops: from the first to the last arrival at Surbiton | 134 s | 66 s | 51 s | 33 s |
-| Convoy with stops: from the first to the last arrival at Surbiton | 169 s | 78 s | 71 s | 55 s |
+| Convoy without stops: from the head of the first to the head of the fourth train at a steady speed | 3485 m | 1765 m | 1327 m | 746 m |
+| Convoy without stops: headways at Berrylands Junction | 46, 48, 48 s | 26, 24, 24 s | 20, 20, 18 s | 11, 17, 11 s |
+| Convoy without stops: from the first to the last arrival at Surbiton | 134 s | 66 s | 50 s | 33 s |
+| Convoy with stops: from the first to the last arrival at Surbiton | 169 s | 78 s | 72 s | 55 s |
 
 At Level 2 a train waits for whole block sections, so the distance changes from section to section, between 3.4 and 3.8 km. At Level 3 each train keeps its braking distance and the margin behind the train ahead. With virtual coupling it keeps the margin, and the distance by which it brakes less well than the train ahead.
 
-With the constant margin the convoy is 58 % shorter than at Level 3, and with the dynamic margin 25 %. The paper has 59 % and 34 %, but its trains keep more than the constant margin at Level 3: the thesis counts the errors in their positions and the delays there too. The dynamic margin at Level 3 counts the position errors and the control delay. With it the convoy of this case is 1951 m long, and virtual coupling makes it 62 % shorter with the constant margin and 32 % shorter with the dynamic one. To run Level 3 with that margin, choose **Dynamic (risk factors)** under **Safety margin** in the scenario `ETCS Level 3, moving block`.
+With the constant margin the convoy is 58 % shorter than at Level 3, and with the dynamic margin 25 %. The paper has 59 % and 34 %, but its trains keep more than the constant margin at Level 3: the thesis counts the errors in their positions and the delays there too. The dynamic margin at Level 3 counts the position errors and the control delay. With it the convoy of this case is 1985 m long, and virtual coupling makes it 62 % shorter with the constant margin and 33 % shorter with the dynamic one. To run Level 3 with that margin, choose **Dynamic (risk factors)** under **Safety margin** in the scenario `ETCS Level 3, moving block`.
 
 The distances of the paper are longer: 2515 m at Level 3, 1044 m with the constant and 1671 m with the dynamic margin. For the first two, one reason is that the thesis adds the position errors and the delays to the constant margin. The paper also names neither its block sections nor its line speeds, and gives the gradients only in a drawing, so this case cannot repeat its distances.
 

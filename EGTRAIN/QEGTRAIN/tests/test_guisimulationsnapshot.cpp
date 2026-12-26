@@ -104,7 +104,8 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		train.reversedDirection = n % 2 == 1;
 		train.wagonCount = 3 + n % 12;
 		train.length = 75.25 * (n + 1);
-		train.departureTime = 10 * n;
+		// the entry time of a train moves when the train that it continues arrives later, as at a turnaround
+		train.departureTime = 10 * n + (n % 3 == 1 && t >= 140 ? 45 : 0);
 		train.outOfSimulation = n % 3 == 2 && t >= 300;
 		train.entered = t >= 20 + n;
 		train.speedKmh = 0.25 * t + n;
@@ -245,7 +246,6 @@ const StaticChange kStaticChanges[] = {
 	{"train direction", [](GuiSimulationSnapshot& s) { s.trains[1].reversedDirection = !s.trains[1].reversedDirection; }},
 	{"train wagon count", [](GuiSimulationSnapshot& s) { s.trains[1].wagonCount += 1; }},
 	{"train length", [](GuiSimulationSnapshot& s) { s.trains[1].length += 1.0; }},
-	{"train departure time", [](GuiSimulationSnapshot& s) { s.trains[1].departureTime += 1; }},
 	{"train capacity", [](GuiSimulationSnapshot& s) { s.trains[1].maxOnboardPassengers += 1; }},
 	{"signal section", [](GuiSimulationSnapshot& s) { s.signalStates[2].sectionId += "x"; }},
 	{"signal direction", [](GuiSimulationSnapshot& s) { s.signalStates[2].reversedDirection = !s.signalStates[2].reversedDirection; }},
@@ -594,6 +594,7 @@ void TestGuiSimulationSnapshot::valueChangesBackWithinFiveSeconds() {
 			snapshot.platforms[0].passengerCount += 1;
 			snapshot.platforms[1].passengers[0].status = "boarding";
 			snapshot.trains[1].currentOnboardPassengers += 17;
+			snapshot.trains[2].departureTime += 90;
 		}
 		return snapshot;
 	};
