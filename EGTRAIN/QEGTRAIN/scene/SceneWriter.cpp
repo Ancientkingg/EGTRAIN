@@ -276,6 +276,10 @@ static json writePhysical(const SceneTrainPhysical& physical) {
 	json value = json::object();
 	for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
 		value[field.key] = physical.*field.member;
+	if (physical.emergency_deceleration_ms2)
+		value["emergency_deceleration_ms2"] = *physical.emergency_deceleration_ms2;
+	if (physical.control_delay_seconds)
+		value["control_delay_seconds"] = *physical.control_delay_seconds;
 	return value;
 }
 
@@ -876,6 +880,16 @@ json encodeSceneMetadata(const SceneModel& scene) {
 		settings["safety_margin_time_gap_seconds"] = scene.settings.safetyMarginTimeGapSeconds;
 	if (scene.settings.safetyMarginDelaySeconds != kDefaultSafetyMarginDelaySeconds)
 		settings["safety_margin_delay_seconds"] = scene.settings.safetyMarginDelaySeconds;
+	if (scene.settings.safetyMarginCommunicationDelaySeconds != kDefaultSafetyMarginCommunicationDelaySeconds)
+		settings["safety_margin_communication_delay_seconds"] = scene.settings.safetyMarginCommunicationDelaySeconds;
+	if (scene.settings.safetyMarginControlDelaySeconds != kDefaultSafetyMarginControlDelaySeconds)
+		settings["safety_margin_control_delay_seconds"] = scene.settings.safetyMarginControlDelaySeconds;
+	if (scene.settings.safetyMarginOdometerErrorM != kDefaultSafetyMarginOdometerErrorM)
+		settings["safety_margin_odometer_error_m"] = scene.settings.safetyMarginOdometerErrorM;
+	if (scene.settings.safetyMarginOdometerErrorShare != kDefaultSafetyMarginOdometerErrorShare)
+		settings["safety_margin_odometer_error_share"] = scene.settings.safetyMarginOdometerErrorShare;
+	if (scene.settings.safetyMarginGnssErrorM != kDefaultSafetyMarginGnssErrorM)
+		settings["safety_margin_gnss_error_m"] = scene.settings.safetyMarginGnssErrorM;
 	if (!scene.settings.virtualCouplingServices.empty())
 		settings["virtual_coupling_services"] = scene.settings.virtualCouplingServices;
 	if (scene.settings.dwellControl)

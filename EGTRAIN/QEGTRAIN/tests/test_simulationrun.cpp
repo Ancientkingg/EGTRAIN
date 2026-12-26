@@ -106,7 +106,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
 		egtrainTime, romaTime, infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
@@ -120,6 +120,7 @@ Description describe(const SimulationRun& run) {
 		{"blocksOccupied", std::to_string(occupied.size())},
 		{"blocksConnected", std::to_string(connected.size())},
 		{"etcsMa", std::to_string(authorities.size())},
+		{"etcsMaStep", std::to_string(authorityStep)},
 		{"incidents", std::to_string(incidents.size())},
 		{"measures", std::to_string(measures.size())},
 		{"nextMeasure", std::to_string(nextMeasure)},
@@ -203,7 +204,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
 		infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys;
@@ -217,6 +218,7 @@ void fill(SimulationRun& run) {
 	occupied.push_back("1-B0");
 	connected.push_back("2-B0");
 	authorities.emplace_back();
+	authorityStep = 3;
 	incidents.emplace_back();
 	measures.emplace_back();
 	nextMeasure = 1;
@@ -526,6 +528,8 @@ private slots:
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
 	void trainStartingAtStopBlocksSectionsUnderIt();
+	void blockingTimesTakeAuthorityMarginOfCase_data();
+	void blockingTimesTakeAuthorityMarginOfCase();
 	void entryWaitsForTrainThatCannotStop_data();
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
@@ -1442,6 +1446,48 @@ void TestSimulationRun::trainStartingAtStopBlocksSectionsUnderIt() {
 	}
 	QCOMPARE_EQ(under, sectionsUnder);
 	QVERIFY(train.N_BlockTimeComplete == 5 + sectionsUnder);
+}
+
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase_data() {
+	QTest::addColumn<int>("level");
+	QTest::newRow("level 3") << 3;
+	QTest::newRow("level 4") << 4;
+}
+
+// A train that runs alone runs in the same way whatever the authority margin of the case is. With a larger margin it has to brake
+// earlier for the points and platforms ahead, so their blocking times start earlier and none starts later.
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase() {
+	QFETCH(int, level);
+	SceneModel scene = m_passengers;
+	for (SceneSignallingArea& area : scene.signallingAreas)
+		area.level = level;
+	std::vector<std::vector<double>> starts;
+	for (const double margin : {50.0, 450.0}) {
+		scene.settings.endOfAuthorityMarginM = margin;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"Guin-Paim-ALL-STOPS-1", 1}}, 3000);
+		if (run == nullptr || run->numTrains != 1)
+			QFAIL("the run is not built");
+		QTemporaryDir output;
+		const std::filesystem::path outputFolder = output.path().toStdString();
+		std::filesystem::create_directories(outputFolder / "TrainTrajectories");
+		std::filesystem::create_directories(outputFolder / "PassengerStatus");
+		run->settings.OutputMainFolder = outputFolder.string();
+		CoutSilencer silencer;
+		QVERIFY(runSimulationPostprocessing(*run, [] { return false; }));
+		const Regional& train = run->trains[0];
+		starts.emplace_back();
+		for (int index = 0; index < train.N_BlockSections; ++index)
+			if (train.BlockTime[index].IsComplete)
+				starts.back().push_back(train.BlockTime[index].StartOccTime);
+	}
+	QCOMPARE_GT(starts[0].size(), std::size_t(1));
+	QCOMPARE(starts[1].size(), starts[0].size());
+	int earlier = 0;
+	for (std::size_t index = 0; index < starts[0].size(); ++index) {
+		QCOMPARE_LE(starts[1][index], starts[0][index]);
+		earlier += starts[1][index] < starts[0][index] ? 1 : 0;
+	}
+	QCOMPARE_GT(earlier, 0);
 }
 
 // The first step in which the two trains overlap, or -1 when they never do.

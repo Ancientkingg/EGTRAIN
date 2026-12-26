@@ -483,12 +483,49 @@ differ in the blocking times only.
   closes up to the train ahead. With **Relative braking** it grows
   by the braking distance that the train needs beyond that of the train ahead,
   plus its speed times **Delay (s)**, 0.5 s by default. Use it where trains with
-  weaker brakes follow trains with stronger brakes. The ends of authority that
+  weaker brakes follow trains with stronger brakes. **Dynamic (risk factors)**
+  has a margin of its own, described below. The ends of authority that
   the trains report, the distance to a train of the other direction and the
-  single-track restrictions keep the authority margin. A case with another
-  margin than **Fixed** is saved as schema version 3, which releases up to 1.2.0
-  refuse to open ([Versions](scene-schema.md#versions)). Cases:
+  single-track restrictions keep the authority margin. A case with **Time gap**
+  or **Relative braking** is saved as schema version 3, which releases up to
+  1.2.0 refuse to open, and one with **Dynamic (risk factors)** as version 5,
+  which releases up to 1.4.0 refuse ([Versions](scene-schema.md#versions)). Cases:
   `vc-time-gap-level-3` and `-4`, `vc-relative-braking-level-4`.
+- **Dynamic safety margin.** With **Dynamic (risk factors)** the margin is the
+  authority margin plus a part for each of four risk factors, after Quaglietta
+  et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>:
+  - *position errors*: for each of the two trains **Odometer error (m)**, 5 m by
+    default, plus **Odometer error (share of distance)**, 0.05, of the distance
+    that its head has run since the last signal, plus **GNSS error (m)**, 0 m.
+    The last signal is the start of the block section that its head is in, so
+    this part grows between two signals and drops at the next one;
+  - *communication*: what the train runs further than the train ahead in
+    **Communication delay (s)**, 1 s;
+  - *control*: what the train runs in its own control delay beyond what the train
+    ahead runs in that train's delay. **Control delay (s)**, 1 s, holds for the
+    rolling stock units without a control delay of their own;
+  - *emergency braking*: the braking distance of the train beyond that of the
+    train ahead in an emergency braking. The deceleration of that braking is
+    **Emergency deceleration (m/s²)** of the
+    [rolling stock unit](editing-a-case.md#signalling), 1.2 m/s² by default. A
+    train ahead with weaker brakes than the train counts with the brakes of the
+    train.
+
+  At level 3, and at level 4 for two trains that may not couple, the parts for
+  communication and emergency braking are left out, because the train keeps its
+  whole braking distance to the tail. The train takes the speed of the train
+  ahead into account and eases off early, so that it does not speed up into the
+  room behind a signal and brake again before the next one. With four trains of
+  three types, 50 s apart on a flat line of 20 km at 96 km/h, the head of the
+  fourth train follows the head of the first at 2074 m at level 3 and at 1410 m at
+  level 4, and at 689 m at level 4 with **Fixed**. Behind a standing train a train
+  stops at the authority margin plus the position errors of both. While both trains
+  brake at level 4, the train can be inside the whole margin for some seconds: by
+  up to 38 m on level track, and by more when it runs down a fall while the train
+  ahead brakes on a rise. It then brakes with full force, and it stops at the same
+  distance as on level track. The article counts the odometer error from the last
+  balise in place of the last signal. Cases: `vc-dynamic-margin-level-3` and `-4`,
+  `vc-dynamic-convoy-level-4`.
 - **Trains of the other direction.** The ends of a train that runs the other
   way are stop targets. A train that meets them waits the authority margin
   before the first section that shares track with a section that the other
@@ -522,8 +559,9 @@ differ in the blocking times only.
   9880 m, 50 m behind the tail of `F1`.
 - **Blocking times.** Computed, but as records for the infrastructure elements
   of the route, not for the sections
-  (`ComputeBlockTime_ETCSLevel_3_ForSection`). `follow-level-3` lists none
-  (`blocktime n=0`).
+  (`ComputeBlockTime_ETCSLevel_3_ForSection`). They count the authority margin
+  of the case, without the parts of a safety margin that grow with speed.
+  `follow-level-3` lists none (`blocktime n=0`).
 - **Single-track restriction.** Has an effect. A train of level 3 or 4 does not
   follow aspects, so every route against the holder gets an end of authority at
   the end of the section before the stretch, for as long as the stretch is held
@@ -590,11 +628,13 @@ failures. It adds a following mode.
   (30 m by default) behind the authority, and it couples again once the
   conditions hold. This happens while both trains start after a stop, for
   longer when the follower accelerates more slowly than the leader
-  (`vc-weak-follower-level-4`). With a safety margin that grows with speed, a
+  (`vc-weak-follower-level-4`). With **Time gap** and **Relative braking**, a
   coupled train that speeds up with its leader cuts traction and coasts until
   the gap is as long as the margin, instead of braking; as the leader slows down
   and the margin shrinks, the follower decouples unintentionally for a while
-  (`vc-time-gap-level-4`, `vc-relative-braking-level-4`).
+  (`vc-time-gap-level-4`, `vc-relative-braking-level-4`). With **Dynamic (risk
+  factors)** the coupled train keeps the whole margin and speeds up more slowly
+  than its leader until it has it.
   The `vc-*` characterization cases record every coupling notice as `vc_notice`
   lines.
 - **Decoupling.** A coupled train decouples, with the notice **Decoupled**,
@@ -622,7 +662,10 @@ failures. It adds a following mode.
   **Fixed** and about 200 m with a time gap of 1 s (`vc-weak-brake-fixed-level-4`,
   `vc-weak-brake-time-gap-level-4`). **Relative braking** holds that difference
   in the margin itself, so such a follower couples, about 210 m behind the
-  leader at 72 km/h (`vc-relative-braking-level-4`).
+  leader at 72 km/h (`vc-relative-braking-level-4`). **Dynamic (risk factors)**
+  counts the emergency braking of the leader and the position errors, up to 210 m
+  on the blocks of 2 km of this line, so the same follower runs 440 to 520 m
+  behind the leader (`vc-dynamic-margin-level-4`).
 - **Blocking times.** Computed per infrastructure element, as at level 3
   (`ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved`).
   `follow-level-4` lists none.
@@ -992,7 +1035,9 @@ source about a real system:
   real concept called virtual coupling; the default coupling distance of 30 m,
   speed tolerance of 0.278 m/s, margin of 50 m, time gap of 1 s and delay of
   0.5 s are values of the model, which a case can change in the group
-  **Virtual coupling** of the dock **Signalling**, not values taken from a source;
+  **Virtual coupling** of the dock **Signalling**, not values taken from a source.
+  The defaults of the kind **Dynamic (risk factors)** are those of the article
+  named under [level 3](#level-3-3-etcs-level-3-moving-block);
 - whether level 5 matches a real system, and its double red block;
 - whether the level 0 of `Netherlands` and `Assignment_Gvc_Gdg_Ut` matches the
   Dutch signalling. The project assigned it, with no line and no year, and the

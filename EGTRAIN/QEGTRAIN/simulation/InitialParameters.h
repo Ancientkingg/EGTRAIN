@@ -98,7 +98,8 @@ public:
 	/// (simulation_settings.end_of_authority_margin_m).
 	double endOfAuthorityMarginM = 50;
 	/// The safety margin that a train at level 3 or 4 keeps behind the tail of the train ahead, with endOfAuthorityMarginM as its
-	/// minimum (simulation_settings.safety_margin_kind, safety_margin_time_gap_seconds and safety_margin_delay_seconds).
+	/// minimum (simulation_settings.safety_margin_kind and the other keys that start with safety_margin). The control delay is a
+	/// value of each train (Train::controlDelaySeconds).
 	SafetyMarginRule safetyMargin;
 	/// The services whose trains may couple virtually, sorted and without repeats (simulation_settings.virtual_coupling_services).
 	/// Empty lets every train couple.

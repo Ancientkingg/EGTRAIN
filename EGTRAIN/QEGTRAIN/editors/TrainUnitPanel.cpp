@@ -109,7 +109,10 @@ bool sameValues(const SceneTrainUnit& a, const SceneTrainUnit& b) {
 	if (a.hasPhysical != b.hasPhysical || a.tractionCurve != b.tractionCurve || a.sourceDataFile != b.sourceDataFile
 		|| a.sourceTractionFile != b.sourceTractionFile)
 		return false;
-	return !a.hasPhysical || std::all_of(kSceneTrainPhysicalFields.begin(), kSceneTrainPhysicalFields.end(), [&a, &b](const SceneTrainPhysicalField& field) { return a.physical.*field.member == b.physical.*field.member; });
+	return !a.hasPhysical
+		|| (a.physical.emergency_deceleration_ms2 == b.physical.emergency_deceleration_ms2
+			&& a.physical.control_delay_seconds == b.physical.control_delay_seconds
+			&& std::all_of(kSceneTrainPhysicalFields.begin(), kSceneTrainPhysicalFields.end(), [&a, &b](const SceneTrainPhysicalField& field) { return a.physical.*field.member == b.physical.*field.member; }));
 }
 
 // The path as the person reads it on this system, with a zero-width space after each separator and underscore so
@@ -254,6 +257,22 @@ TrainUnitPanel::TrainUnitPanel(QWidget* parent) : SceneEditorPanel(parent) {
 		m_physicalEdits[static_cast<std::size_t>(i)] = edit;
 		physicalLayout->addRow(physicalLabels[i], edit);
 	}
+	m_emergencyDecelerationEdit = rangedNumberEdit("trainUnitEmergencyDecelerationEdit", kEmergencyDecelerationRange.min,
+		kEmergencyDecelerationRange.max, 0.1,
+		"The deceleration of an emergency braking, which the safety margin Dynamic (risk factors) counts for the train ahead. "
+		"Default stands for 1.2 m/s², or for the maximum deceleration when that is higher",
+		physicalPage);
+	physicalLayout->addRow("Emergency deceleration (m/s²)", m_emergencyDecelerationEdit);
+	m_controlDelayEdit = rangedNumberEdit("trainUnitControlDelayEdit", -1.0, kMaxSafetyMarginSeconds, 1.0,
+		"The time in which the train changes its traction or brakes after it receives data, for the safety margin Dynamic (risk "
+		"factors). Default stands for the control delay of the case",
+		physicalPage);
+	physicalLayout->addRow("Control delay (s)", m_controlDelayEdit);
+	for (const OptionalPhysicalField& field : optionalPhysicalFields()) {
+		field.edit->setSpecialValueText("Default");
+		connect(field.edit, QOverload<double>::of(&QDoubleSpinBox::valueChanged), this,
+			[this, field](double) { commitOptionalPhysical(field); });
+	}
 	m_passengerCapacityEdit = new QSpinBox(physicalPage);
 	m_passengerCapacityEdit->setObjectName("trainUnitPassengerCapacityEdit");
 	m_passengerCapacityEdit->setRange(-1, 100000);
@@ -369,6 +388,8 @@ void TrainUnitPanel::updateDetail() {
 		m_physicalEdits[index]->setValue(values[index]);
 		m_physicalEdits[index]->setEnabled(hasSelection);
 	}
+	for (const OptionalPhysicalField& field : optionalPhysicalFields())
+		showSetting(field.edit, unit ? (unit->physical.*field.value).value_or(field.edit->minimum()) : field.edit->minimum(), hasSelection);
 	{
 		const QSignalBlocker blocker(m_passengerCapacityEdit);
 		m_passengerCapacityEdit->setValue(unit && unit->hasPassengerCapacity ? unit->passengerCapacity : -1);
@@ -462,6 +483,12 @@ void TrainUnitPanel::commitPendingEditors() {
 		if (hasEditorFocus(edit)) {
 			edit->interpretText();
 			commitPhysical(static_cast<int>(index));
+		}
+	}
+	for (const OptionalPhysicalField& field : optionalPhysicalFields()) {
+		if (hasEditorFocus(field.edit)) {
+			field.edit->interpretText();
+			commitOptionalPhysical(field);
 		}
 	}
 	if (hasEditorFocus(m_passengerCapacityEdit)) {
@@ -668,6 +695,36 @@ void TrainUnitPanel::commitPhysical(int fieldIndex) {
 		}))
 		return;
 
+	emit changed();
+}
+
+std::array<TrainUnitPanel::OptionalPhysicalField, 2> TrainUnitPanel::optionalPhysicalFields() const {
+	return {{{m_emergencyDecelerationEdit, &SceneTrainPhysical::emergency_deceleration_ms2},
+		{m_controlDelayEdit, &SceneTrainPhysical::control_delay_seconds}}};
+}
+
+void TrainUnitPanel::commitOptionalPhysical(const OptionalPhysicalField& field) {
+	const int row = selectedRow();
+	if (row < 0)
+		return;
+	const std::optional<double>& stored = m_document->model().trainUnits[static_cast<std::size_t>(row)].physical.*field.value;
+	const double minimum = field.edit->minimum();
+	std::optional<double> value = field.edit->value();
+	// The field shows a stored value outside its range at the nearest limit, which is not an edit.
+	if (*value == (stored ? shownValue(field.edit, *stored) : minimum))
+		return;
+	if (*value <= minimum || *value < 0.0) {
+		value.reset();
+		showSetting(field.edit, minimum, true);
+		if (!stored)
+			return;
+	}
+	if (!m_document->edit(SceneDocument::TrainUnits, "Edit rolling stock unit", [row, &field, &value](SceneModel& model) {
+			SceneTrainUnit& edited = model.trainUnits[static_cast<std::size_t>(row)];
+			edited.physical.*field.value = value;
+			edited.hasPhysical = true;
+		}))
+		return;
 	emit changed();
 }
 

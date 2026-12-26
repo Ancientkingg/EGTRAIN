@@ -74,8 +74,8 @@ bool Train::inJoinApproach(double routeMetres) const {
 }
 
 bool Train::joinsBehind(const MovementAuthority& authority) const {
-	return joinPartner >= 0 && joinApproachClear
-		&& authority.TrainInfo.trainDescription == run_->trains[static_cast<std::size_t>(joinPartner)].trainDescription;
+	const Train* const other = joinApproachClear ? run_->trainNamed(authority.TrainInfo.trainDescription) : nullptr;
+	return other && joinsOnto(static_cast<int>(other - run_->trains.data()));
 }
 
 void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainEvent& PassingPoint) {

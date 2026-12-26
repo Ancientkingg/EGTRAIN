@@ -1266,6 +1266,9 @@ void TestSceneImporter::keepsSettingsThroughExport() {
 		R"("passenger_history":"off","passenger_dwell_coefficients":[6,0.5,2,0.6,5,3,0.1,0.7],"passenger_platform_crowding_threshold":0.5,)"
 		R"("passenger_onboard_crowding_threshold":0.6,"passenger_car_boarding_threshold":12,"virtual_coupling_distance_m":60,)"
 		R"("virtual_coupling_speed_tolerance_ms":0.5,"end_of_authority_margin_m":40,"virtual_coupling_services":["Service"],)"
+		R"("safety_margin_kind":"dynamic","safety_margin_time_gap_seconds":2,"safety_margin_delay_seconds":0.75,)"
+		R"("safety_margin_communication_delay_seconds":3,"safety_margin_control_delay_seconds":2.5,"safety_margin_odometer_error_m":4,)"
+		R"("safety_margin_odometer_error_share":0.02,"safety_margin_gnss_error_m":12,)"
 		R"("dwell_control":true,"dwell_control_min_s":15,"dwell_control_max_hold_s":90,"dwell_control_headway_fraction":0.75,"dwell_control_late_threshold_s":45})");
 	json scene;
 	QVERIFY(readJson(fs::path(output.dir) / "scene.json", scene));

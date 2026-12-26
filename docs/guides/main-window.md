@@ -34,7 +34,9 @@ case is reopened or replaced; Save As does not relocate or persist them.
 Parameter files contain exactly nine whitespace-separated finite values:
 traction-unit mass (kg), wagon mass (kg), wagon count, maximum speed (m/s),
 maximum deceleration (m/s²), frontal area (m²), resistance coefficient, jerk
-(m/s³), and length (m). Traction files contain up to 20 nonblank rows, each
+(m/s³), and length (m). The passenger capacity, the emergency deceleration and
+the control delay of a unit are not in the file, and a link leaves them as they
+are. Traction files contain up to 20 nonblank rows, each
 with five finite values: starting speed (m/s), ending speed (m/s), and the
 coefficients `a b c` for force in N, `a + b*v + c*v*v`. Speed intervals must
 have positive width, be ordered, and not overlap.

@@ -1427,13 +1427,19 @@ void TestSplitJoin::joinApproachKeepsTheTrackLimit() {
 
 void TestSplitJoin::joinsThreeTrains_data() {
 	QTest::addColumn<int>("level");
+	QTest::addColumn<QString>("margin");
 	for (const int level : {0, 4})
-		QTest::addRow("level %d", level) << level;
+		QTest::addRow("level %d", level) << level << QStringLiteral("fixed");
+	// The dynamic margin to JB, which stands ahead of JC, reaches back past the place of JE.
+	for (const int level : {3, 4})
+		QTest::addRow("level %d, dynamic margin", level) << level << QStringLiteral("dynamic");
 }
 
 void TestSplitJoin::joinsThreeTrains() {
 	QFETCH(int, level);
+	QFETCH(QString, margin);
 	SceneModel scene = splitJoinScene("join", level);
+	scene.settings.safetyMarginKind = margin.toStdString();
 	scene.settings.durationSeconds = 3000.0;
 	scene.compositions.push_back({"SLT_Sprinter_x3", {"SLT_Sprinter", "SLT_Sprinter", "SLT_Sprinter"}});
 	SceneService& joined = serviceOf(scene, "JD");

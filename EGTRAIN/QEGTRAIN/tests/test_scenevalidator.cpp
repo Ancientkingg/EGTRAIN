@@ -25,6 +25,7 @@
 #include <initializer_list>
 #include <iterator>
 #include <limits>
+#include <optional>
 #include <set>
 #include <string>
 #include <utility>
@@ -837,8 +838,10 @@ private slots:
 	void warnsAboutDemandWithoutService();
 	void limitsRouteChoiceWeights();
 	void validatesPassengerDemandArrivals();
-	/// The kind of safety margin is one of its three keys, and its time gap and delay are from 0 to 60 s.
+	/// The kind of safety margin is one of its four keys, and each number of a kind stays within its range.
 	void validatesSafetyMargin();
+	/// The emergency deceleration of a unit is not below its service deceleration, and its control delay is from 0 to 60 s.
+	void validatesEmergencyDecelerationAndControlDelay();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -2120,7 +2123,7 @@ void TestSceneValidator::rejectsUnknownDwellControlIds() {
 void TestSceneValidator::validatesSafetyMargin() {
 	const char* const kindCode = "scene.safety_margin.kind.invalid";
 	const char* const kindPath = "simulation_settings.safety_margin_kind";
-	for (const char* const allowed : {"fixed", "time_gap", "relative_braking"}) {
+	for (const char* const allowed : {"fixed", "time_gap", "relative_braking", "dynamic"}) {
 		SceneModel scene = completeScene();
 		scene.settings.safetyMarginKind = allowed;
 		QVERIFY2(!hasErrors(validateScene(scene)), allowed);
@@ -2134,19 +2137,30 @@ void TestSceneValidator::validatesSafetyMargin() {
 		double SceneSimulationSettings::* field;
 		const char* code;
 		const char* path;
+		double maximum;
 	} numbers[] = {
 		{&SceneSimulationSettings::safetyMarginTimeGapSeconds, "scene.safety_margin.time_gap.invalid",
-			"simulation_settings.safety_margin_time_gap_seconds"},
+			"simulation_settings.safety_margin_time_gap_seconds", 60.0},
 		{&SceneSimulationSettings::safetyMarginDelaySeconds, "scene.safety_margin.delay.invalid",
-			"simulation_settings.safety_margin_delay_seconds"},
+			"simulation_settings.safety_margin_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginCommunicationDelaySeconds, "scene.safety_margin.communication_delay.invalid",
+			"simulation_settings.safety_margin_communication_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginControlDelaySeconds, "scene.safety_margin.control_delay.invalid",
+			"simulation_settings.safety_margin_control_delay_seconds", 60.0},
+		{&SceneSimulationSettings::safetyMarginOdometerErrorM, "scene.safety_margin.odometer_error.invalid",
+			"simulation_settings.safety_margin_odometer_error_m", 100.0},
+		{&SceneSimulationSettings::safetyMarginOdometerErrorShare, "scene.safety_margin.odometer_error_share.invalid",
+			"simulation_settings.safety_margin_odometer_error_share", 1.0},
+		{&SceneSimulationSettings::safetyMarginGnssErrorM, "scene.safety_margin.gnss_error.invalid",
+			"simulation_settings.safety_margin_gnss_error_m", 100.0},
 	};
 	for (const auto& number : numbers) {
-		for (const double allowed : {0.0, 2.5, 60.0}) {
+		for (const double allowed : {0.0, 0.25, number.maximum}) {
 			SceneModel scene = completeScene();
 			scene.settings.*number.field = allowed;
 			QVERIFY2(!hasErrors(validateScene(scene)), number.path);
 		}
-		for (const double refused : {-0.1, 60.5, std::numeric_limits<double>::quiet_NaN()}) {
+		for (const double refused : {-0.1, number.maximum + 0.5, std::numeric_limits<double>::quiet_NaN()}) {
 			SceneModel scene = completeScene();
 			scene.settings.*number.field = refused;
 			QVERIFY2(hasCodeAndPath(validateScene(scene), number.code, number.path), number.path);
@@ -2223,6 +2237,38 @@ void TestSceneValidator::checksPassengerDwellSettings() {
 	negativeCar.settings.passengerCarBoardingThreshold = -1;
 	QVERIFY2(hasCodeAndPath(validateScene(negativeCar), thresholdCode, "simulation_settings.passenger_car_boarding_threshold"),
 		"a negative car threshold is rejected");
+}
+
+// The optional values of a unit for the dynamic safety margin: an emergency braking is not weaker than the service braking of the
+// fixture, 0.9 m/s2, and a value beyond what trains reach gives a warning.
+void TestSceneValidator::validatesEmergencyDecelerationAndControlDelay() {
+	const auto severityOf = [](const std::optional<double>& emergency, const std::optional<double>& controlDelay, const char* code, const char* path) {
+		SceneModel scene = completeScene();
+		scene.trainUnits[0].physical.max_deceleration_ms2 = 0.9;
+		scene.trainUnits[0].physical.emergency_deceleration_ms2 = emergency;
+		scene.trainUnits[0].physical.control_delay_seconds = controlDelay;
+		for (const SceneDiagnostic& diagnostic : validateScene(scene))
+			if (diagnostic.code == code && diagnostic.path == path)
+				return diagnostic.severity == SceneSeverity::Error ? 2 : 1;
+		return 0;
+	};
+	const char* const decelerationPath = "train_units[0].physical.emergency_deceleration_ms2";
+	const char* const delayPath = "train_units[0].physical.control_delay_seconds";
+	const double nan = std::numeric_limits<double>::quiet_NaN();
+	const auto deceleration = [&](const std::optional<double>& value, const char* code) { return severityOf(value, std::nullopt, code, decelerationPath); };
+	for (const std::optional<double>& allowed : {std::optional<double>(), std::optional<double>(0.9), std::optional<double>(1.2)}) {
+		QCOMPARE(deceleration(allowed, "scene.train.emergency_deceleration"), 0);
+		QCOMPARE(deceleration(allowed, "scene.train.value.implausible"), 0);
+	}
+	for (const double refused : {0.89, 0.0, -1.0, nan})
+		QCOMPARE(deceleration(refused, "scene.train.emergency_deceleration"), 2);
+	QCOMPARE(deceleration(4.0, "scene.train.value.implausible"), 1);
+
+	const auto delay = [&](const std::optional<double>& value) { return severityOf(std::nullopt, value, "scene.train.control_delay", delayPath); };
+	for (const std::optional<double>& allowed : {std::optional<double>(), std::optional<double>(0.0), std::optional<double>(60.0)})
+		QCOMPARE(delay(allowed), 0);
+	for (const double refused : {-0.1, 60.5, nan})
+		QCOMPARE(delay(refused), 2);
 }
 
 void TestSceneValidator::limitsPassengerCapacity() {

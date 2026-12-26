@@ -226,6 +226,7 @@ private slots:
 	void editsVirtualCouplingNumbers();
 	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo.
 	void editsSafetyMargin();
+	void editsDynamicSafetyMargin();
 	void editsVirtualCouplingServices();
 	void keepsRenamedCouplingService_data();
 	void keepsRenamedCouplingService();
@@ -568,6 +569,62 @@ void TestSignallingEditor::editsVirtualCouplingNumbers() {
 	QVERIFY(!f.document.isDirty());
 }
 
+// The five numbers of the kind Dynamic (risk factors) show their defaults and ranges, are enabled only for that kind, and each edit
+// is one Undo step of its own setting.
+void TestSignallingEditor::editsDynamicSafetyMargin() {
+	CouplingFixture f(couplingScene());
+	RunSelection selection;
+	EditHistory history(f.document, selection, f.panel);
+	// A number field of the kind, its setting, default value, largest value and a value to edit it to.
+	struct Field {
+		QDoubleSpinBox* edit;
+		double SceneSimulationSettings::* setting;
+		double initial;
+		double maximum;
+		double edited;
+	};
+	const std::vector<Field> fields = {
+		{f.panel.communicationDelayEdit(), &SceneSimulationSettings::safetyMarginCommunicationDelaySeconds, 1.0, 60.0, 2.0},
+		{f.panel.controlDelayEdit(), &SceneSimulationSettings::safetyMarginControlDelaySeconds, 1.0, 60.0, 1.5},
+		{f.panel.odometerErrorEdit(), &SceneSimulationSettings::safetyMarginOdometerErrorM, 5.0, 100.0, 7.0},
+		{f.panel.odometerErrorShareEdit(), &SceneSimulationSettings::safetyMarginOdometerErrorShare, 0.05, 1.0, 0.02},
+		{f.panel.gnssErrorEdit(), &SceneSimulationSettings::safetyMarginGnssErrorM, 0.0, 100.0, 12.5},
+	};
+	const QGroupBox* group = f.panel.findChild<QGroupBox*>("virtualCouplingGroup");
+	if (group == nullptr)
+		QFAIL("the panel has no group Virtual coupling");
+	QComboBox* const kind = f.panel.safetyMarginKindCombo();
+	const int dynamic = kind->findData(QStringLiteral("dynamic"));
+	QCOMPARE(kind->itemText(dynamic), "Dynamic (risk factors)");
+	for (const Field& field : fields) {
+		QVERIFY(group->isAncestorOf(field.edit));
+		QCOMPARE_EQ(field.edit->value(), field.initial);
+		QCOMPARE_EQ(field.edit->minimum(), 0.0);
+		QCOMPARE_EQ(field.edit->maximum(), field.maximum);
+		QVERIFY(!field.edit->isEnabled());
+	}
+
+	kind->setCurrentIndex(dynamic);
+	QCOMPARE(f.document.model().settings.safetyMarginKind, std::string("dynamic"));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	for (const Field& field : fields) {
+		QVERIFY(field.edit->isEnabled());
+		const quint64 revision = f.document.revision();
+		field.edit->setValue(field.edited);
+		QCOMPARE_EQ(f.document.model().settings.*field.setting, field.edited);
+		QCOMPARE(f.document.revision(), revision + 1);
+	}
+	for (auto field = fields.rbegin(); field != fields.rend(); ++field) {
+		QVERIFY(history.undo());
+		QCOMPARE_EQ(f.document.model().settings.*field->setting, field->initial);
+		QCOMPARE_EQ(field->edit->value(), field->initial);
+	}
+	kind->setCurrentIndex(kind->findData(QStringLiteral("relative_braking")));
+	for (const Field& field : fields)
+		QVERIFY(!field.edit->isEnabled());
+}
+
 // The kind of safety margin is in the group "Virtual coupling" and starts at Fixed. The time gap is enabled only for the kind Time
 // gap and the delay only for Relative braking. Each edit is one Undo step, and Undo and Redo show the restored values.
 void TestSignallingEditor::editsSafetyMargin() {
@@ -582,7 +639,7 @@ void TestSignallingEditor::editsSafetyMargin() {
 	QVERIFY(group->isAncestorOf(f.panel.safetyMarginTimeGapEdit()));
 	QVERIFY(group->isAncestorOf(f.panel.safetyMarginDelayEdit()));
 	QCOMPARE(kind->currentText(), "Fixed");
-	QCOMPARE(kind->count(), 3);
+	QCOMPARE(kind->count(), 4);
 	QCOMPARE_EQ(f.panel.safetyMarginTimeGapEdit()->value(), kDefaultSafetyMarginTimeGapSeconds);
 	QCOMPARE_EQ(f.panel.safetyMarginDelayEdit()->value(), kDefaultSafetyMarginDelaySeconds);
 	for (const QDoubleSpinBox* edit : {f.panel.safetyMarginTimeGapEdit(), f.panel.safetyMarginDelayEdit()}) {
