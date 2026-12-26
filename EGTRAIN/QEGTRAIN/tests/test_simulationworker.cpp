@@ -784,11 +784,11 @@ void TestSimulationWorker::blockedResultFileFailsRun_data() {
 	for (const char* const file : {"EnergyConsumptionPerTrain.txt", "TotalEnergyConsumption.txt", "PassengerStatus/PassengerStatus.txt",
 			 "PassengerStatus/JourneyDelays.txt", "TrainTrajectories/Stats_Stations.txt", "TrainTrajectories/Pos&Neg_Stats_Stations.txt",
 			 "TrainTrajectories/Computing_Times.txt", "TrainTrajectories/BlockingTimes.txt", "TrainTrajectories/TimetablePoints.txt",
-			 "TrainTrajectories/Events.csv", "TrainTrajectories/Processes.csv"})
+			 "TrainTrajectories/Events.csv", "TrainTrajectories/Processes.csv",
+			 "TrainTrajectories/Processes_And_Connected_Events_Overview.csv"})
 		QTest::newRow(file) << QString::fromUtf8(file) << false;
-	for (const char* const file :
-		{"TrainTrajectories/TrainPathDiagram.txt", "TrainTrajectories/Processes_And_Connected_Events_Overview.csv"})
-		QTest::newRow(file) << QString::fromUtf8(file) << true;
+	const char* const detailedFile = "TrainTrajectories/TrainPathDiagram.txt";
+	QTest::newRow(detailedFile) << QString::fromUtf8(detailedFile) << true;
 }
 
 // A result file that cannot be written, here because a folder has its name, fails the run with the path of the file.

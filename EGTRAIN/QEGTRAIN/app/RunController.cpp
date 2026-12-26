@@ -24,6 +24,7 @@
 #include "widgets/UserPrompts.h"
 #include <QApplication>
 #include <QCoreApplication>
+#include <QDesktopServices>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QDir>
@@ -37,6 +38,7 @@
 #include <QStandardPaths>
 #include <QStatusBar>
 #include <QToolButton>
+#include <QUrl>
 #include <QVBoxLayout>
 // SceneSession.h holds a pointer to a QMenu that has to be complete.
 #include "app/SceneSession.h"
@@ -67,6 +69,12 @@ void releaseTrainSamples(SimulationRun& run) {
 		release(train.instant_train_energy_consumption);
 		release(train.BX);
 	}
+}
+
+// The folder that the next run writes to: the one that the user chose, or else the one of the case.
+QString nextOutputFolder() {
+	const std::string& chosen = simulation.nextRunOutputFolder();
+	return QString::fromStdString(chosen.empty() ? initial_variables.OutputMainFolder : chosen);
 }
 
 } // namespace
@@ -822,14 +830,21 @@ void RunController::finishRun() {
 // The choice is stored in the controller and applied when the next run is prepared, so the
 // folder of a run that is already active never changes.
 void RunController::chooseOutputFolder() {
-	const std::string& chosen = simulation.nextRunOutputFolder();
-	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder",
-		QString::fromStdString(chosen.empty() ? initial_variables.OutputMainFolder : chosen));
+	QString dir = QFileDialog::getExistingDirectory(m_window, "Set Output Folder", nextOutputFolder());
 	if (dir.isEmpty())
 		return;
 	QDir().mkpath(dir);
 	simulation.setNextRunOutputFolder(dir.toStdString());
 	m_window->statusBar()->showMessage(path_message::outputFolder(dir), 4000);
+}
+
+void RunController::openOutputFolder() {
+	const QString folder = nextOutputFolder();
+	const QString title = QStringLiteral("Cannot Open Output Folder");
+	if (!QDir(folder).exists())
+		showError(title, path_message::outputFolderMissing(folder));
+	else if (!QDesktopServices::openUrl(QUrl::fromLocalFile(folder)))
+		showError(title, path_message::outputFolderNotOpened(folder));
 }
 
 void RunController::runScene() {

@@ -347,8 +347,7 @@ std::vector<MacroscopicStationArea> macroscopicStationAreas(const RunInfrastruct
 	return areas;
 }
 
-void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, const MacroscopicModel& model,
-	const std::string& folder, bool writeOverview) {
+void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, const MacroscopicModel& model, const std::string& folder) {
 	std::vector<std::string> row;
 
 	{
@@ -392,9 +391,6 @@ void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, con
 		closeRunOutputFile(file, path);
 	}
 
-	if (!writeOverview)
-		return;
-
 	{
 		const std::string path = folder + "/Processes_And_Connected_Events_Overview.csv";
 		std::ofstream file = openRunOutputFile(path, std::ios::binary);
@@ -435,5 +431,5 @@ void writeMacroscopicModel(const SimulationRun& run, const std::string& folder) 
 	for (int index = 0; index < run.numTrains; ++index)
 		trains.push_back(macroscopicTrain(run, run.trains[static_cast<std::size_t>(index)]));
 	const std::vector<MacroscopicStationArea> areas = macroscopicStationAreas(run.infra);
-	writeMacroscopicModelFiles(trains, computeMacroscopicModel(trains, areas), folder, run.settings.exportDetailedTrajectories);
+	writeMacroscopicModelFiles(trains, computeMacroscopicModel(trains, areas), folder);
 }

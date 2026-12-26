@@ -277,6 +277,9 @@ public slots:
 	void runScene();
 	/// Asks for the folder that the next runs write to. A run that is going on keeps its folder.
 	void chooseOutputFolder();
+	/// Opens the folder that the next run writes to in the file manager of the system. Shows a message when no run has made
+	/// the folder yet or the system cannot open it.
+	void openOutputFolder();
 	/// Makes the completed run the delay baseline. It has to have no incidents and no entrance delays, and no measure that changed a train.
 	void setDelayBaseline();
 

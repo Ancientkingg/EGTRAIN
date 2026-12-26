@@ -38,7 +38,7 @@ Provenance names two things. Each export of results (**Export CSV...**, **Export
 
 ### Output folder
 
-The output folder is the folder where a run writes its text output. **Simulation > Set Output Folder...** chooses it for the next run. [Output folder](command-line.md#output-folder) gives the default and the environment variable that replaces it. [Run output files](run-output.md) lists the files of a run. The exports (**Export CSV...**, **Export PNG...**) ask for their own path and are not written there.
+The output folder is the folder where a run writes its text output. **Simulation > Set Output Folder...** chooses it for the next run, and **Simulation > Open Output Folder** opens it. [Output folder](command-line.md#output-folder) gives the default and the environment variable that replaces it. [Run output files](run-output.md) lists the files of a run. The exports (**Export CSV...**, **Export PNG...**) ask for their own path and are not written there.
 
 ## Checking, running and results
 

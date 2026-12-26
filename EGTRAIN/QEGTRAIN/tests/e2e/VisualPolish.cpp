@@ -441,12 +441,12 @@ void MainWindowTestAccess::runVisualPolish(MainWindow& w) {
 			failures << "the Simulation menu has a Start Time entry";
 		}
 	}
-	// Set Output Folder... is the last entry of the Simulation menu, below a separator after the run commands.
+	// The two entries for the output folder end the Simulation menu, below a separator after the run commands.
 	const QList<QAction*> simulationActions = w.ui->menuSimulation->actions();
-	if (simulationActions.size() < 2 || simulationActions.last() != w.m_outputFolderAction
-		|| !simulationActions.at(simulationActions.size() - 2)->isSeparator()) {
+	if (simulationActions.size() < 3 || simulationActions.at(simulationActions.size() - 2) != w.m_outputFolderAction
+		|| !simulationActions.at(simulationActions.size() - 3)->isSeparator()) {
 		ok = false;
-		failures << "Simulation > Set Output Folder... is not below a separator at the end of the menu";
+		failures << "Simulation > Set Output Folder... is not below a separator near the end of the menu";
 	}
 	// Each menu of the menu bar has an Alt mnemonic of its own.
 	// QKeySequence::mnemonic() is empty on macOS, so the letter after the & is read here.
