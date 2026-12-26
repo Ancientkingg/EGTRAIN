@@ -82,6 +82,7 @@ Train::Train() {
 		StationDelay[i] = -1;
 		StationConsecDelay[i] = -1;
 		StationDisturbance[i] = 0;
+		stationBlockSection[i] = stationArc[i] = -1;
 	}
 }
 

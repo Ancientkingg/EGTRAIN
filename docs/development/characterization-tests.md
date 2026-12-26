@@ -74,9 +74,8 @@ due at 600 s.
 The passenger cases add station `P`, services `Q1` to `Q4` and passengers in the
 test, and set the late threshold to 300 s. Transfer cases also add `Platform_4`
 on B: its numeric label reaches the walking time calculation, while
-`B.platform.1` reads as 0. Only transfer cases
-and `sf-other-platform-level-none` have this platform, because its node adds a
-second timetable point named B. Their B stops have no planned arrival.
+`B.platform.1` reads as 0. Only transfer cases and `sf-other-platform-level-none`
+have this platform, whose node at 6 km adds a second timetable point named B.
 `pax-live-onboard` also adds station `M` at 12 km, the edge between `5-B0` and
 `6-B0`, where `Q1` calls and `Q2` does not. The
 passenger cases set `PAX_GUI` directly with the window off; the
@@ -110,7 +109,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `sf-late-level-none`, `-0`, `-3` | train `F1` alone with a failure on `2-B0` from 188 s to 600 s; at 188 s `F1` is 316 m before the failed section at top speed, closer than its braking distance of 767 m, so it brakes with full force and its position never goes back; it passes the authority and runs through the failed section |
 | `sf-retarget-level-0` | train `F1` alone with a failure on `6-B0` from 600 s and one on `5-B0` from 752 s to 1200 s; `F1` brakes to 11.1 m/s at the end of `4-B0` for the first failure, and 23 m before that point the second failure makes the end of `4-B0` a stop target, which `F1` cannot reach; it brakes with full force, its position never goes back, it passes the authority and stops at the end of `5-B0` for the failure on `6-B0` |
 | `sf-passed-station-level-none`, `-0` | trains `F1` and `F2` with station `P` at 4 km, where neither calls, and a failure on `2-B0` from 150 s to 500 s; `F1` stops at the platform of `P`, at the end of authority without a level and at the red signal at level 0, and leaves at 502 s, after the failure; without a level `F2` stops there too and leaves with `F1`, at level 0 it waits at A and enters at 514 s |
-| `sf-other-platform-level-none` | trains `F1` and `F2` with `Platform_4` of B at 6 km, before `B.platform.1` where they call at B, and a failure on `3-B0` from 150 s to 500 s; both stop at `Platform_4`, leave at 502 s, after the failure, and call at `B.platform.1`; the result rows of B read the timetable point at `Platform_4` |
+| `sf-other-platform-level-none` | trains `F1` and `F2` with `Platform_4` of B at 6 km, before `B.platform.1` where they call at B, and a failure on `3-B0` from 150 s to 500 s; both stop at `Platform_4`, leave at 502 s, after the failure, and call at `B.platform.1`, whose timetable point the result rows of B read |
 | `late-leader-level-3`, `-4` | trains `L1` and `F2`; `L1` is `F1` with a dwell of 100 s at C, so `F2` is held behind it there |
 | `catch-up-level-3`, `-4` | trains `F1` and `F2` with `F1` limited to 90 km/h; `F2` waits 50 m behind the tail of `F1` at B and calls at B after `F1` has left, which at level 4 ends its coupling; `F2` then catches up with `F1` at line speed and brakes behind it when `F1` brakes for C, keeping the 50 m margin |
 | `skip-stop-level-0` | trains `F2` and `E1`; `E1` enters first and runs through B at line speed while `F2`, which moves before it in every step, stops there |
@@ -144,7 +143,7 @@ A case is a scenario, a set of services and a level. The case table is in
 | `pax-live-onboard` | a breakdown caps `Q1` at 40 km/h from 470 s, after it has left P with `o1`, `o2` (P to C) and `o3` (P to M) on board, who planned it direct; `Q1` comes to a stand at B at 834 s, slowed and predicted at C long after `Q2`, which stands there, so `o1` and `o2` alight at B, count among its alighting passengers and take `Q2`, and their journeys count as planned again; `Q2` does not call at M, so `o3` stays on board of the slowed `Q1` and alights at M |
 | `pax-breakdown-wait` | a breakdown holds `Q1` at P from 400 s to 800 s; `w1` and `w2` (B to C) plan `Q1` before it is late enough to lose to `Q2`, wait for it, and at 761 s, when `Q1` has stood at P 301 s past its planned departure, take `Q2`, which stands on their platform; `w3` appears after `Q1` left P 339 s late, more than the late threshold, and takes `Q2` |
 | `pax-breakdown-terminate` | a breakdown with `terminate_at_destination` holds `Q1` at B from 700 s to 1100 s; `Q1` still runs to C, where its run is marked as ended, `e1` (P to C) stays on board, and `e2` appears at B during the hold and boards `Q1`, which is predicted to leave at once |
-| `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 800 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
+| `pax-signal-failure-change` | a signal failure on `1-B0` from 560 s to 860 s holds `Q3` and `Q4` at 2 km; `c1` (P to C) changes at B from `Q1` to `Q3` and waits for it, and `c2` appears at B after the planned departure of `Q3`, plans `Q4` and takes `Q3` when it arrives |
 | `pax-closure-at-b` | the passengers of `pax-live-direct` with a track closure of `4-B0` and `5-B0` from 500 s to 1000 s; `Q1` stops at the end of authority of the closure, at B, from 622 s, where `d1` alights and `d3` boards, and leaves at 1001 s; the stop at B has its arrival and departure in the results and in `StationStops.txt` |
 | `pax-cancel-from-b` | a measure cancels `Q1` from B at 500 s, while it runs from P to B; `Q1` dwells at B from 622 s and leaves the network there at 683 s. `x2` (B to C) waits for `Q1` and boards `Q2`, which stands at B, when the measure takes effect; `x3` appears at B while `Q1` dwells there and takes `Q2` at once; `x1` (P to C) is set down at B when `Q1` leaves and takes `Q2`; `x4` (P to B) rides `Q1` as planned |
 | `pax-cancel-complete` | a measure cancels `Q1` completely at 300 s, while it stands at P after its dwell, so it ends its run there at once; `z1` (P to B), who boarded at P, is set down there with no trip ridden and finds no route, as `Q2` does not call there, so it waits on `P.platform.1` with no train until the end of the run, and `z2` (B to C) takes `Q2` instead of `Q1` |
@@ -505,8 +504,8 @@ At a transfer the passenger waits on the platform where the next train stops
 and can board it once the walking time has passed. With `PAX_GUI` off the persistent platform lists stay empty. The snapshot
 part for passengers who just left never matches when the base time is at or
 above the horizon. A station with platforms on two nodes of one route has one
-timetable point per node; result rows and statistics for a stop at that station
-read the first point. See [Delay analysis](../guides/delay-analysis.md#limits).
+timetable point per node; result rows and statistics read the one of the platform
+where the train calls.
 
 Both station statistics files take the arrival of a stop from its timetable
 point, the arrival that `TimetablePoints.txt`, the timetable results, the

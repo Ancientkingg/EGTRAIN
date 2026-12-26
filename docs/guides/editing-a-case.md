@@ -87,7 +87,10 @@ case folder and case file saves, but not legacy export.
 The route chooser shows endpoints and direction. Its tooltip lists stations
 passed by the route, not stopping calls. Add Stop chooses a remaining station
 visit and its unique reachable platform; if several platforms are reachable,
-choose one explicitly. Moving stops or changing routes can leave invalid
+choose one explicitly, and the train halts at that one. A platform that holds two
+trains can therefore be entered as two platforms on one track, such as 5a and 5b,
+each at its own node. Two trains then stand at the station one behind the other.
+Moving stops or changing routes can leave invalid
 assignments: the editor keeps them for repair and explains the problem. These
 drafts can be saved, but incompatible stop instructions cannot run. Historical
 blank-platform rows outside the route remain schedule context, not simulated

@@ -513,9 +513,9 @@ public:
 	/// Clamps a served-station count to kMaxTimetableStations and logs a warning when it does.
 	static int clampStationCount(int requested, const std::string& trainId);
 	/// Index on the route of the section of each stop; -1 when the stop is not on the route.
-	int stationBlockSection[kMaxTimetableStations] = {};
+	int stationBlockSection[kMaxTimetableStations];
 	/// Index of the arc of each stop within its section; -1 when not on the route.
-	int stationArc[kMaxTimetableStations] = {};
+	int stationArc[kMaxTimetableStations];
 	/// platformNumber of the platform of each stop, which the operations builder sets.
 	int stationPlatformNumber[kMaxTimetableStations] = {};
 	bool StoppedForServiceStop = false; ///< True while the train stands at a stop for its dwell.
@@ -629,8 +629,9 @@ public:
 	/// Sets the default values. The vectors stay empty until setTrainVectorSizesFromInput.
 	Train();
 	/// Fills stationBlockSection and stationArc: for each stop, the index of the route section and of the arc whose end node is the
-	/// stop's station (or its resolved scene node at a handover stop), or -1. Called after Stations, handover endpoints, or the route
-	/// change, so that a step does not search the route for the stations.
+	/// stop's platform (the station when the stop has no platform, and the resolved scene node at a handover stop), or -1. The last
+	/// such node counts, the far end of a platform with a stop node for each direction. Called after Stations, handover endpoints,
+	/// or the route change, so that a step does not search the route for the stations.
 	void cacheStationPositions();
 	/// True when the end node of arc arc of route section section is a stop of this train (stationBlockSection and stationArc).
 	/// The route is shared by the trains that run on it, so a stop is a property of the train and not of the route. False when
@@ -1138,6 +1139,8 @@ public:
 	/// Time and Time2 (s), with Position in the coordinates of the original direction. Nothing is written when the train never gets
 	/// there, and Time2 is left when it does not leave.
 	void computeArrivalAndDepartureAtLocation(double LocationPosition, TrainEvent& PassingPoint);
+	/// A route position (m) in the coordinates of the original direction.
+	double absoluteMetres(double routeMetres) const;
 
 	/// Fills TimetablePoints, when it is empty, with the arrival and departure at every arc end node of the route that has a station
 	/// name (stations and junctions), in route order. The first node of the route is not included.
@@ -1192,8 +1195,8 @@ public:
 	/// End_Time, RunStartTime keeps its value.
 	double Det_Run_Start_Time();
 
-	/// The timetable point of a stop of this train, or nullptr if there is none. A station served more than
-	/// once has one timetable point per call, in the order of the stops.
+	/// The timetable point of a stop of this train, or nullptr if there is none: the one at the place where the train stands
+	/// (stopRouteMetres). Calls at one place, and those of a stop without a place, have their points in the order of the stops.
 	const TrainEvent* timetablePointOfStop(int stopIndex) const;
 
 	/// Sets the station arrivals from the arrivals at the timetable points.

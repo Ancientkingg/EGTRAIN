@@ -36,12 +36,19 @@ void Train::cacheStationPositions() {
 		stationArc[s] = -1;
 	}
 	for (int s = 0; s < numStations; s++) {
-		const bool matchNode = !Stations[s].sceneNodeId.empty()
+		const Node& stopNode = Stations[s];
+		const bool matchNode = !stopNode.sceneNodeId.empty()
 			&& ((continuesIn >= 0 && s == runEndStop) || (formedIn >= 0 && s == runStartStop));
+		// The route can pass more than one platform of a station, and the stop is at one of them.
+		const bool matchPlatform = !stopNode.stationPlatformId.empty() && !isNoneId(stopNode.stationPlatformId);
+		const auto isStop = [&stopNode, matchNode, matchPlatform](const Node& node) {
+			if (matchNode)
+				return node.sceneNodeId == stopNode.sceneNodeId;
+			return node.stationName == stopNode.stationName && (!matchPlatform || node.stationPlatformId == stopNode.stationPlatformId);
+		};
 		for (int h = 0; h < run_->infra.routes[indexOfRoute].N_Block_Sections; h++) {
 			for (int k = 0; k < run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].total_arcs; k++) {
-				const Node& node = run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].arcs_in_signalling_block_section[k].endNode;
-				if (matchNode ? node.sceneNodeId == Stations[s].sceneNodeId : node.stationName == Stations[s].stationName) {
+				if (isStop(run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].arcs_in_signalling_block_section[k].endNode)) {
 					stationBlockSection[s] = h;
 					stationArc[s] = k;
 				}
@@ -108,13 +115,13 @@ void Train::computeArrivalAndDepartureAtLocation(double LocationPosition, TrainE
 		if (IsDepartureFound == 1)
 			PassingPoint.Time2 = DepartureTime;
 	}
-	// The position is the absolute position in metres, also for a location the train does not reach, so a reversed route
-	// needs a conversion.
-	if (run_->infra.routes[indexOfRoute].reversed_direction == 1) {
-		PassingPoint.Position = run_->infra.routes[indexOfRoute].OriginalRefReversedRoute - LocationPosition;
-	} else {
-		PassingPoint.Position = LocationPosition;
-	}
+	// Also for a location that the train does not reach.
+	PassingPoint.Position = absoluteMetres(LocationPosition);
+}
+
+double Train::absoluteMetres(double routeMetres) const {
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+	return route.reversed_direction == 1 ? route.OriginalRefReversedRoute - routeMetres : routeMetres;
 }
 
 void Train::ComputeTimetablingPoints() {
@@ -159,14 +166,16 @@ string Train::stationNameForArrivalStats(int stationIndex) const {
 
 const TrainEvent* Train::timetablePointOfStop(int stopIndex) const {
 	const string stationName = stationNameForArrivalStats(stopIndex);
+	// A station has a point at each of its platforms on the route, and the stop has the one where the train stands.
+	const double place = stopRouteMetres(stopIndex);
 	int call = 1;
 	for (int previous = 0; previous < stopIndex; previous++) {
-		if (stationNameForArrivalStats(previous) == stationName)
+		if (stationNameForArrivalStats(previous) == stationName && stopRouteMetres(previous) == place)
 			call++;
 	}
 	int seen = 0;
 	for (const TrainEvent& event : TimetablePoints) {
-		if (event.SuccessorID == stationName && ++seen == call)
+		if (event.SuccessorID == stationName && (place < 0 || event.Position == absoluteMetres(place)) && ++seen == call)
 			return &event;
 	}
 	return nullptr;
