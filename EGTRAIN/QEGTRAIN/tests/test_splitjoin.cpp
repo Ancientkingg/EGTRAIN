@@ -902,6 +902,11 @@ private slots:
 	/// start there toward it: V starts once T has passed.
 	void trainBeforeItsSwitchKeepsTheStartingTrainOut_data();
 	void trainBeforeItsSwitchKeepsTheStartingTrainOut();
+	/// T comes over a switch at levels 3 and 4 to R, right beyond it on the main track. U, which is due to start at R with its own tail
+	/// before the switch, stays out while T stands there with its tail over the switch, and once T can no longer stop before it. A train
+	/// that runs on the main track at level 0 stops before T as well.
+	void trainOverTheSwitchKeepsOthersFromItsTrack_data();
+	void trainOverTheSwitchKeepsOthersFromItsTrack();
 	/// T1 comes from D and stands at B with its tail over the switch. T2 comes from C, stops at the switch, and runs on when T1 has left.
 	void trainStopsAtAnOccupiedSwitch_data();
 	void trainStopsAtAnOccupiedSwitch();
@@ -3171,6 +3176,55 @@ void TestSplitJoin::trainBeforeItsSwitchKeepsTheStartingTrainOut() {
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 	QCOMPARE_GT(trainOf("V").earliestActiveTrajectoryIndex, 1000);
+}
+
+void TestSplitJoin::trainOverTheSwitchKeepsOthersFromItsTrack_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("reversed");
+	QTest::addColumn<bool>("calls");
+	QTest::addColumn<bool>("starts");
+	for (const int level : {3, 4})
+		for (const bool reversed : {false, true}) {
+			const char* const direction = reversed ? "against" : "with";
+			QTest::addRow("level %d, %s the kilometres, U starts beside T", level, direction) << level << reversed << true << true;
+			QTest::addRow("level %d, %s the kilometres, U starts before T", level, direction) << level << reversed << false << true;
+			QTest::addRow("level %d, %s the kilometres, U comes at level 0", level, direction) << level << reversed << true << false;
+		}
+}
+
+void TestSplitJoin::trainOverTheSwitchKeepsOthersFromItsTrack() {
+	QFETCH(int, level);
+	QFETCH(bool, reversed);
+	QFETCH(bool, calls);
+	QFETCH(bool, starts);
+	SceneModel scene = twoSwitchScene("split", level, 7.50, 7.00, "routeWE", 120);
+	scene.services.clear();
+	scene.rollingStockConnections.clear();
+	addReversedRoute(scene, "routeCA", "route0");
+	addReversedRoute(scene, "routeEA", "routeAE");
+	const double platformKm = reversed ? 7.49 : 6.46; // 10 m beyond the switch
+	addNodeOnMainTrack(scene, "B0.node.r", platformKm);
+	addStation(scene, "R", "B0.node.r", platformKm);
+	if (!starts) {
+		SceneSignallingArea side = scene.signallingAreas.front();
+		side.id = "area.side";
+		side.trackId = reversed ? "B2" : "B1";
+		scene.signallingAreas.front().level = 0;
+		scene.signallingAreas.push_back(side);
+	}
+	const char* const first = reversed ? "C" : "A";
+	const char* const last = reversed ? "A" : "C";
+	std::vector<SceneStop> stops{splitjoin::stop(reversed ? "E" : "W", -1, 60, 0), splitjoin::stop(last, 2300, -1, 0)};
+	if (calls)
+		stops.insert(stops.begin() + 1, splitjoin::stop("R", 260, 1000, 30));
+	const double passes = reversed ? 320 : 263; // when T reaches the switch without a call
+	scene.services = {splitjoin::service("T", reversed ? "routeEA" : "routeWC", "SLT_Sprinter", -1.0, stops),
+		splitjoin::service("U", reversed ? "routeCA" : "route0", "SLT_Sprinter", -1.0,
+			{splitjoin::stop(starts ? "R" : first, -1, calls ? 400 : passes - 5, 0), splitjoin::stop(last, 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }
 
 void TestSplitJoin::trainStopsAtAnOccupiedSwitch_data() {

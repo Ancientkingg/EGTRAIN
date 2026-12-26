@@ -459,10 +459,10 @@ void releaseDoubleSwitch(SimulationRun& run, const Section& section, const Secti
 /// docs/guides/signalling-levels.md.
 void unlockDoubleSwitches(SimulationRun& run);
 
-/// For a train with its tail at route position S (m) on the level 3 or 4 section BS with a diverging switch: puts the block sections
-/// named in the ID of BS in run.blocksOccupied: the first while S is before the switch, both while it is on the switch, and the second
-/// after it, when both also go to run.blocksConnected. A train on a reversed route comes to the second one first.
-void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double S);
+/// For a train from tail to head (m) on its route, on the level 3 or 4 section BS with a diverging switch: puts the block sections
+/// named in the ID of BS in run.blocksOccupied: the first while the head is before the switch, both while the train is over it, and the
+/// second once the tail has left it, when both also go to run.blocksConnected. A train on a reversed route comes to the second one first.
+void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double tail, double head);
 
 /// The fixed-block form of activateBlocksWithSwitchesDiv: both block sections named in the ID of BS go to run.blocksOccupied and
 /// run.blocksConnected.

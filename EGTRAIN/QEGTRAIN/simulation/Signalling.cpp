@@ -1994,7 +1994,7 @@ void unlockDoubleSwitches(SimulationRun& run) {
 }
 
 // Function to Activate blocks connected with block sections having switches in diverging position
-void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double S) {
+void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double tail, double head) {
 	ConnectedSectionIdentity fallback;
 	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
 	if (!identity)
@@ -2010,8 +2010,8 @@ void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool r
 	for (int i = 0; i < 2; i++) {
 		IsInBlocksOccupied[i] = IsInBlocksConnected[i] = false;
 	}
-	// if the S of the train has not passed the initial point of the diverging switch only BlockID1 will result as occupied while BlocksID2 is still free
-	if (S < BS.XStartSwitch * 1000) {
+	// while the head of the train has not reached the initial point of the diverging switch only BlockID1 will result as occupied while BlocksID2 is still free
+	if (head < BS.XStartSwitch * 1000) {
 		for (list<string>::iterator it = run.blocksOccupied.begin(); it != run.blocksOccupied.end(); it++) {
 			if (*it == IDToAdd[0])
 				IsInBlocksOccupied[0] = true;
@@ -2020,8 +2020,8 @@ void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool r
 			run.blocksOccupied.push_back(IDToAdd[0]);
 
 	}
-	// if the S of the Train is before the XEndSwitch and after its XStartSwitch all the Block Sections are occupied: Block1 and Block2 and of course the one with the Switch diverging
-	else if ((S >= BS.XStartSwitch * 1000) && (S < BS.XEndSwitch * 1000)) {
+	// until its tail has passed the XEndSwitch all the Block Sections are occupied: Block1 and Block2 and of course the one with the Switch diverging
+	else if (tail < BS.XEndSwitch * 1000) {
 		for (int h = 0; h < 2; h++) {
 			for (list<string>::iterator it = run.blocksOccupied.begin(); it != run.blocksOccupied.end(); it++) {
 				if (*it == IDToAdd[h])

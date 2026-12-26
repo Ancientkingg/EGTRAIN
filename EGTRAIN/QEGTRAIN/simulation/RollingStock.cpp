@@ -258,8 +258,15 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 		std::optional<double> behind;
 		if (met)
 			behind = met->start_node.X * 1000 + tail - BS[own].start_node.X * 1000;
-		else if (movingBlock) // another switch section can lead over the same track
-			behind = placeOnRoute(run_->infra.routes[indexOfRoute], route, tail);
+		else if (movingBlock) { // another switch section can lead over the same track
+			const Route& ownRoute = run_->infra.routes[indexOfRoute];
+			behind = placeOnRoute(ownRoute, route, tail);
+			// or, over a switch under this train, to the track under its front part
+			for (int section = under; section <= entrySection; ++section)
+				for (int a = 0; a < BS[section].total_arcs && !behind; ++a)
+					if (const double start = BS[section].arcs_in_signalling_block_section[a].startNode.X * 1000; start > tail && start < head)
+						behind = placeOnRoute(ownRoute, route, start);
+		}
 		if (!behind)
 			continue;
 		const int previous = step - 1;
