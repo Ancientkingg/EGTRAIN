@@ -631,11 +631,13 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	if (scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
+		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
 			[](const SceneScenario& scenario) { return !scenario.timetableSwitches.empty(); }))
-		return kCurrentSceneSchemaVersion;
+		return kTimetableVariantsSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {

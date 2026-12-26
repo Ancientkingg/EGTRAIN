@@ -292,6 +292,12 @@ after the train ahead of it, for at most **Maximum hold (s)** after the model dw
 **Minimum dwell (s)**, **Maximum hold (s)** and **Late threshold (s)** take 0 to
 3600 s and show 20, 60 and 60 s for a case that does not set them, and **Target
 headway fraction** takes 0 to 1 and shows 0.8.
+The lists **Services** and **Stations** limit dwell control to the trains of the
+checked services and to the checked stations. A list with nothing checked stands
+for all of them, and the line under the lists says what the two lists come to. A
+checked service or station cannot be deleted until its check box is cleared. A
+case that limits dwell control in this way is saved as schema version 5, which
+releases up to 1.4.0 refuse to open.
 Passengers who cannot board in a shortened dwell are left behind and plan again.
 With dwell control on, Run Results has the columns **Dwell won (s)** and **Dwell
 added (s)** and a line with the totals, and `StationStops.txt` has the columns

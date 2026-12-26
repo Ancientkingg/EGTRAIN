@@ -2204,6 +2204,17 @@ std::vector<SceneDiagnostic> validateCore(const SceneModel& scene, bool runnable
 				"scene", "", "simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]", id,
 				"Add service " + id + " or remove it from the services that couple");
 	}
+	// A misspelt service or station would leave its trains or its calls without dwell control, without a word.
+	const auto checkDwellControlIds = [&diagnostics](const std::vector<std::string>& ids, const std::unordered_set<std::string>& known,
+										  const char* code, const std::string& kind) {
+		for (std::size_t index = 0; index < ids.size(); ++index)
+			if (!hasId(known, ids[index]))
+				diagnostics.error(code, "Dwell control lists unknown " + kind + " " + ids[index], "scene.json", "scene", "",
+					"simulation_settings.dwell_control_" + kind + "s[" + std::to_string(index) + "]", ids[index],
+					"Add " + kind + " " + ids[index] + " or remove it from the " + kind + "s of dwell control");
+	};
+	checkDwellControlIds(scene.settings.dwellControlServices, serviceIds, "scene.dwell_control.service.unknown", "service");
+	checkDwellControlIds(scene.settings.dwellControlStations, stationIds, "scene.dwell_control.station.unknown", "station");
 	// A misspelt exception would give that service the minimum dwell without a word.
 	for (std::size_t index = 0; index < scene.stations.size(); ++index) {
 		const SceneStation& station = scene.stations[index];

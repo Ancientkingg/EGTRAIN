@@ -252,6 +252,8 @@ void TestSceneExporter::warnsAboutPassengerDwellSettings() {
 	QCOMPARE(warningCount(R"({"dwell_control":false,"dwell_control_min_s":20,"dwell_control_max_hold_s":60,"dwell_control_headway_fraction":0.8,"dwell_control_late_threshold_s":60})"), 0);
 	QCOMPARE(warningCount(R"({"dwell_control":true})"), 1);
 	QCOMPARE(warningCount(R"({"dwell_control_min_s":15})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_services":["svc"]})"), 1);
+	QCOMPARE(warningCount(R"({"dwell_control_stations":["st"]})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"fixed","safety_margin_time_gap_seconds":1,"safety_margin_delay_seconds":0.5})"), 0);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"time_gap"})"), 1);
 	QCOMPARE(warningCount(R"({"safety_margin_kind":"relative_braking"})"), 1);

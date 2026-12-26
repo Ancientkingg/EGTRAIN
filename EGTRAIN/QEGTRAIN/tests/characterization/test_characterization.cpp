@@ -370,6 +370,12 @@ std::string knownWrongMarker(const std::string& name) {
 	return found == kKnownWrong.end() ? "" : found->second;
 }
 
+// Whether a passenger set runs D1 to D4: with dwell control "off", "on", or on with lists, which name two of the services and one
+// station in "scope", every service and station in "all" and none of the four services in "none".
+bool isDwellControlSet(const std::string& set) {
+	return set.rfind("dwell-control-", 0) == 0;
+}
+
 std::vector<CaseSpec> buildCaseTable() {
 	std::vector<CaseSpec> cases;
 	cases.push_back({"single-train", "baseline", {"T1"}, kNoSignallingArea, ""});
@@ -606,12 +612,13 @@ std::vector<CaseSpec> buildCaseTable() {
 		{"breakdown-end-at-b", {"Q1", "Q2"}, 0},
 		{"dwell-control-off", {"D1", "D2", "D3", "D4"}, 0},
 		{"dwell-control-on", {"D1", "D2", "D3", "D4"}, 0},
+		{"dwell-control-scope", {"D1", "D2", "D3", "D4"}, 0},
 		{"hold-weighted", {"Q1", "Q3", "Q4"}, 0},
 		{"live-transfer-penalty", {"Q1", "Q2"}, 0},
 		{"live-crowded", {"Q1", "Q2"}, 4},
 	};
 	for (const auto& live : livePassengers) {
-		const bool dwellCase = std::string(live.set) == "dwell-control-off" || std::string(live.set) == "dwell-control-on";
+		const bool dwellCase = isDwellControlSet(live.set);
 		CaseSpec spec{std::string("pax-") + live.set, "baseline", live.services, dwellCase ? 0 : kNoSignallingArea, ""};
 		spec.passengers = live.set;
 		spec.capacity = live.capacity;
@@ -2965,9 +2972,18 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 		// has no route. r1 waits there with no train until the limit ends. Q1 is then not late, so its prediction is the
 		// timetable again, r1 plans again, rides Q1 to B and changes to Q2.
 		scene.passengers.push_back({"r1", {journey("r1.1", 150, 1400, "P", "C", {})}});
-	} else if (set == "dwell-control-off" || set == "dwell-control-on") {
+	} else if (isDwellControlSet(set)) {
 		scene.settings.durationSeconds = 2200.0;
-		scene.settings.dwellControl = set == "dwell-control-on";
+		scene.settings.dwellControl = set != "dwell-control-off";
+		if (set == "dwell-control-scope") {
+			// Dwell control acts on D2 and D4, and only at P. D1, the train ahead of D2, is not listed. The list of stations holds
+			// the id of P and not its name.
+			scene.settings.dwellControlServices = {"D4", "D2"};
+			scene.settings.dwellControlStations = {"P"};
+			for (SceneStation& station : scene.stations)
+				if (station.id == "P")
+					station.name = "Pier";
+		}
 		// Boarding takes 2 s per passenger instead of 0.815 s, so that the late D1 needs more than its planned dwell at B.
 		std::vector<double> coefficients(kDefaultPassengerDwellCoefficients.begin(), kDefaultPassengerDwellCoefficients.end());
 		coefficients[2] = 2.0;
@@ -2985,6 +3001,14 @@ void addPassengerSet(SceneModel& scene, const std::string& set) {
 			train.stops.push_back({"B", "B.platform.1", true, true, 400.0 + offset, 420.0 + offset, 20.0});
 			train.stops.push_back({"C", "C.platform.1", true, false, 700.0 + offset, 0.0, 20.0});
 			scene.services.push_back(std::move(train));
+		}
+		if (set == "dwell-control-all") {
+			for (const SceneService& listed : scene.services)
+				scene.settings.dwellControlServices.push_back(listed.id);
+			for (const SceneStation& station : scene.stations)
+				scene.settings.dwellControlStations.push_back(station.id);
+		} else if (set == "dwell-control-none") {
+			scene.settings.dwellControlServices = {"F1"};
 		}
 		int paxIndex = 0;
 		const auto addPax = [&](int entrySec) {
@@ -3710,7 +3734,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 		loaded.scene.scenarios[0].incidents.push_back({"end-f1", IncidentType::TrainBreakdown, "F1", 200.0, 1300.0});
 		loaded.scene.scenarios[0].incidents.back().endAtStation = kEndAtNextStation;
 	}
-	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on")
+	if (isDwellControlSet(spec.passengers))
 		loaded.scene.scenarios[0].incidents.push_back({"hold-d1", IncidentType::TrainBreakdown, "D1", 230.0, 370.0});
 	if (spec.singleTrack && !spec.loopCross)
 		loaded.scene.singleTrackRestrictions = {{spec.restriction[0], spec.restriction[1], spec.restriction[2], spec.restriction[3]}};
@@ -4067,7 +4091,7 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 				resultField("arr_delay", row.arrivalDelaySeconds),
 				resultField("dep_delay", row.departureDelaySeconds)});
 
-	if (spec.passengers == "dwell-control-off" || spec.passengers == "dwell-control-on") {
+	if (isDwellControlSet(spec.passengers)) {
 		std::vector<double> gaps;
 		for (size_t i = 1; i < trains.size(); ++i)
 			gaps.push_back(trains[i]->StationDepartures[2] - trains[i - 1]->StationDepartures[2]);
@@ -4394,6 +4418,25 @@ RunOutcome runCase(const std::string& sceneDir, const CaseSpec& spec, bool check
 					outcome.error = "the refused measure changed: " + renderLine(measured[line]) + "\n";
 					break;
 				}
+	}
+	// Dwell control with lists of every service and station runs as with empty lists. With a list that names no train of the run it
+	// runs as if it were off, except for the last two columns of StationStops.txt.
+	if (checkInvariants && (spec.passengers == "dwell-control-on" || spec.passengers == "dwell-control-off")) {
+		CaseSpec listedSpec = spec;
+		listedSpec.passengers = spec.passengers == "dwell-control-on" ? "dwell-control-all" : "dwell-control-none";
+		RunOutcome listed = runCase(sceneDir, listedSpec, true);
+		if (listedSpec.passengers == "dwell-control-none")
+			for (Line& line : listed.observation)
+				if (line.key == "file StationStops.txt" && line.fields.size() > 2)
+					line.fields.resize(line.fields.size() - 2);
+		const auto changed = std::mismatch(outcome.observation.begin(), outcome.observation.end(), listed.observation.begin(),
+			listed.observation.end(), [](const Line& one, const Line& other) { return renderLine(one) == renderLine(other); });
+		if (!listed.error.empty() || !listed.invariantFailures.empty())
+			outcome.error = "the run of " + listedSpec.passengers + " failed: " + listed.error + "\n";
+		else if (changed.second != listed.observation.end())
+			outcome.error = "the lists of " + listedSpec.passengers + " changed: " + renderLine(*changed.second) + "\n";
+		else if (changed.first != outcome.observation.end())
+			outcome.error = "the lists of " + listedSpec.passengers + " removed: " + renderLine(*changed.first) + "\n";
 	}
 	return outcome;
 }

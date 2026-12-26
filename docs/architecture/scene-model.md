@@ -127,9 +127,10 @@ transfer connection time, which the writer leaves out at its default of 180 s
 cases are read and dropped, see Transfer connections below), the optional dwell
 control settings (`dwell_control`, `dwell_control_min_s`,
 `dwell_control_max_hold_s`, `dwell_control_headway_fraction`,
-`dwell_control_late_threshold_s`), which the writer leaves out while they have
-their defaults (off, 20 s, 60 s, 0.8 and 60 s), the optional weights of the
-route choice of passengers (`passenger_in_vehicle_weight`,
+`dwell_control_late_threshold_s`, `dwell_control_services` and
+`dwell_control_stations`), which the writer leaves out while they have their
+defaults (off, 20 s, 60 s, 0.8, 60 s and two empty lists), the optional weights
+of the route choice of passengers (`passenger_in_vehicle_weight`,
 `passenger_waiting_weight`, `passenger_walking_weight`,
 `passenger_transfer_penalty_seconds` and `passenger_crowding_weight`, which the
 writer leaves out while they have their defaults of 1, 1, 1, 0 s and 1), the optional passenger dwell keys
@@ -498,26 +499,31 @@ bundle, and its loader accepted no other value (`loadScene` in `SceneModel.cpp`,
 `loadSceneBundle` in `SceneBundle.cpp`), so no older version number exists.
 From 1.2 a case with a dispatching measure in any scenario, or with a breakdown
 that ends the run of a train at a station (`end_at_station`), is written as
-`schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that
-has `minimum_dwell_seconds` above 0, with a rolling stock connection
-(`rolling_stock_connections` in `services.json`), with a
-`safety_margin_kind` other than `"fixed"`, with a standby service, or with a `short_turn` measure, is
-written as `schema_version` 3. A case with a timetable variant (`timetables`
-in `services.json`, or a service with `timetable`) or a transfer connection
-(`transfer_connections` in `services.json`) is written as `schema_version` 4,
-whatever else it holds. Every other case is
-still written as `schema_version` 1 or 2. The loader
-reads 1 to 4 as current, with no migration, and the bundle version stays 1. The older scenes that exist differ from today's in
-layout, not in number. The format has grown only by optional keys and optional
-files, such as `views.json`, `saved_with_app_version`, `signalling_areas` in
-`signalling.json`, the service keys `category` and `visualization_color`, and
-`double_switch` in the track views of `views.json`. None of them changed a
-number. The `measures` list of a scenario, the `end_at_station` key of a breakdown,
-the `minimum_dwell_seconds` key of a station, the `rolling_stock_connections`
-and `transfer_connections` lists and service `standby` flag of `services.json`, the `timetables` list and
-service `timetable` key of `services.json`, the `timetable_switches` list of a scenario, and the `safety_margin_kind` of `simulation_settings`
-are the only optional keys that did, together with the `short_turn` measure
-type, for the reason given after the table.
+`schema_version` 2 (`sceneSchemaVersionToWrite`). A case with a station that has
+`minimum_dwell_seconds` above 0, with a rolling stock connection
+(`rolling_stock_connections` in `services.json`), with a `safety_margin_kind`
+other than `"fixed"`, with a standby service, or with a `short_turn` measure, is
+written as `schema_version` 3. A case with a timetable variant (`timetables` in
+`services.json`, or a service with `timetable`) or a transfer connection
+(`transfer_connections` in `services.json`) is written as `schema_version` 4. A
+case with dwell control on for some services or stations only
+(`dwell_control_services` or `dwell_control_stations`) is written as
+`schema_version` 5, whatever else it holds. Every other case is still written as
+`schema_version` 1 or 2. The loader reads 1 to 5 as current, with no migration,
+and the bundle version stays 1. The older scenes that exist differ from today's
+in layout, not in number. The format has grown only by optional keys and
+optional files, such as `views.json`, `saved_with_app_version`,
+`signalling_areas` in `signalling.json`, the service keys `category` and
+`visualization_color`, and `double_switch` in the track views of `views.json`.
+None of them changed a number. The `measures` list of a scenario, the
+`end_at_station` key of a breakdown, the `minimum_dwell_seconds` key of a
+station, the `rolling_stock_connections` and `transfer_connections` lists and
+service `standby` flag of `services.json`, the `timetables` list and service
+`timetable` key of `services.json`, the `timetable_switches` list of a scenario,
+and the `safety_margin_kind`, `dwell_control_services` and
+`dwell_control_stations` of `simulation_settings` are the only optional keys
+that did, together with the `short_turn` measure type, for the reason given
+after the table.
 
 The probe reads `scene.json` (directory) or the bundle manifest, and, only
 when `scene.json` has a `legacy_source` key, `infrastructure.json`. A scene
@@ -546,12 +552,12 @@ window start first shows "Cannot Start EGTRAIN".
 
 | Class | How it is recognised | What the application does |
 | --- | --- | --- |
-| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, or 4 for a case with timetable variants, timetable switches or transfer connections, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 4 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
+| Current layout | Directory: `schema_version` 1, 2 for a case with measures or with a breakdown that ends a run at a station, 3 for a case with a station minimum dwell, with rolling stock connections or with a safety margin kind other than fixed, 4 for a case with timetable variants, timetable switches or transfer connections, or 5 for a case with dwell control for some services or stations only, in `scene.json`, with the railway in `infrastructure.json` (nodes, arcs and the other sections of the [Scene Schema Reference](../guides/scene-schema.md)), written by build main-81.1 or later. Bundle: `format` `"egscene"`, `bundle_version` 1 and `schema_version` 1 to 5 in the manifest, written by build main-82.1 or later. The Paimpol scene of main-81.1 and the released Paimpol bundles of main-82.1, production-107.1 and v1.0.2 have these numbers and pass `scene_tool validate` without errors. Builds main-78.1 to main-80.1 wrote the keys of this layout but shipped their case studies in the draft layout; no scene saved by them was checked, so they are in neither class. | Supported. Opens directly, with no copy and no compatibility dialog. The loader also accepts the historical aliases listed in [Scene Schema Reference](../guides/scene-schema.md#historical-compatibility-aliases). |
 | Draft layout | Saved by builds before the canonical model of 2026-08-08 (main-77.1 and earlier). A `scene.json` with a `legacy_source` key and an `infrastructure.json` with no nodes and no arcs; the simulator read the railway from a `legacy/` text tree. `schema_version` is 1, like today's, so the number does not separate these scenes. Neither sign identifies the layout alone: a current scene may carry a `legacy_source` key, and an empty `infrastructure.json` alone is left to the loader. | Deliberately unsupported: these scenes are not converted and no migration is provided, also when one is registered for the number. The probe classes the scene as unsupported with the diagnostic `scene.compatibility.draft`, which names the draft layout and the date and says to import the original legacy case again. The dialog "Older Case Not Supported" says `This case is too old for this version of EGTRAIN to upgrade.` and then gives that message, and `--scene` and `scene_tool` exit with code 1 and print it. Use the current case studies, or convert the original legacy input folder again with **File > Import Legacy Case...** or `scene_tool import`. The Paimpol scene of main-77.1 is stored as a fixture. |
 | Number below 1 | `schema_version` below 1 in `scene.json`; in a bundle, `schema_version` or `bundle_version` below 1. | Deliberately unsupported. The scene is not opened and the dialog is titled "Older Case Not Supported". It says `This case is too old for this version of EGTRAIN to upgrade.` and then gives the diagnostic `scene.compatibility.older` with the numbers of the scene and of this version. |
-| Newer | `schema_version` above 4 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
+| Newer | `schema_version` above 5 (directory or bundle), or `bundle_version` above 1 (bundle). | Never downgraded. The scene is not opened; the dialog is "Newer Case", which says `This case was saved by a newer version of EGTRAIN.` and `Update EGTRAIN to open it.`, gives the scene schema and, for a bundle, the bundle layout against those of this version in its details, and offers **Check for Updates...** and **Cancel**. `--scene` and `scene_tool` print the diagnostic `scene.compatibility.newer` with the numbers of the scene and of this version. |
 | Unreadable | `schema_version` (in a bundle also `bundle_version`) missing, not an integer, or outside the integer range; a `saved_with_app_version` that is not a string; a directory without a readable `scene.json`; in a bundle also a `format` other than `"egscene"`, a bad manifest, a missing `scene.json`, an unsafe archive, and, for `bundle_version` 1, an entry that is not part of the format or another missing required entry. | The scene is not opened. The dialog is "Cannot Open Case". Its text gives the file name and a sentence that the file is damaged or is not an EGTRAIN case (for a folder, that the folder holds no EGTRAIN case or that its `scene.json` is damaged), then the message and fix of each of the first three errors, with the file that it is about when the message does not name it and the path in that file, and "1 more error" or "N more errors" for the rest (`diagnosticsDialogText` in `editors/EditorHelpers.h`). The same title and text are used when a scene passes the probe and the loader then reports errors, so the title alone does not mean that a version is unreadable. A window start with a file name shows the same message. |
-| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has schema 1 to 4, all read as current; neither a migration nor a no-op migration is registered. |
+| Upgradable | A number below the current one for which the registry holds a migration path. No such number exists today: the production registry is empty. | The dialog is "Older Case": it says `<file> was saved by an older version of EGTRAIN.` and `Upgrade a copy to open it. The original stays as it is.`, gives the numbers in its details and offers **Upgrade a Copy...** and **Cancel**; the upgrade writes a copy and leaves the original unchanged. The registry is empty because every scene written so far has schema 1 to 5, all read as current; neither a migration nor a no-op migration is registered. |
 
 A scene with one number above the newest it reads and the other below 1 is
 treated as newer.
@@ -1018,11 +1024,15 @@ not a queued measure. Each dwell that it shortens or extends is recorded in the
 same list, with the source `MeasureSource::DwellControl` and the outcome
 `DwellShortened` or `DwellExtended`, and in `Train::StationDwellControlSeconds`,
 from which `StationStops.txt` and the Run Results take the time won or added
-per stop and per train. It does not act at the stop where a measure or a
-breakdown ends the run of the train. When the run ends at the stop where dwell
-control holds the train, the hold ends: the train leaves once the dwell without
-the hold is over, and the added time and its record keep only the seconds it was
-already held.
+per stop and per train. `Train::stationDwellControlled` says whether it acts on
+a stop: the service of the train and the station have to be in
+`dwell_control_services` and `dwell_control_stations`, where an empty list holds
+everything. `OperationsBuilder` sets it from the ids of the scene, because the
+run knows a station by its name, which another station may have too. Dwell
+control does not act at the stop where a measure or a breakdown ends the run of
+the train. When the run ends at the stop where dwell control holds the train,
+the hold ends: the train leaves once the dwell without the hold is over, and the
+added time and its record keep only the seconds it was already held.
 
 Each native [`Train`] carries operating code,
 service ID, occurrence, performance, configured cap, composition maximum, and

@@ -12,18 +12,11 @@
 #include <QSignalBlocker>
 #include <QVBoxLayout>
 
-#include <algorithm>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
-// The ids sorted and without repeats, so that two lists of the same services compare equal.
-std::vector<std::string> serviceSet(std::vector<std::string> ids) {
-	std::sort(ids.begin(), ids.end());
-	ids.erase(std::unique(ids.begin(), ids.end()), ids.end());
-	return ids;
-}
-
 // The line under the list of the services that couple, for a list with no service or with some.
 QString couplingNoteText(bool none) {
 	return none ? QStringLiteral("No service is checked, so every train in a level 4 area can couple.")
@@ -126,26 +119,13 @@ void VirtualCouplingPanel::refresh() {
 	showSetting(m_safetyMarginTimeGapEdit, settings.safetyMarginTimeGapSeconds, false);
 	showSetting(m_safetyMarginDelayEdit, settings.safetyMarginDelaySeconds, false);
 	enableSafetyMarginFields();
-	const std::vector<std::string>& listed = settings.virtualCouplingServices;
-	{
-		const QSignalBlocker blocker(m_couplingServiceList);
-		m_couplingServiceList->clear();
-		std::vector<std::string> ids;
-		if (loaded)
-			for (const SceneService& service : m_document->model().services)
-				ids.push_back(service.id);
-		for (const std::string& id : listed) {
-			if (std::find(ids.begin(), ids.end(), id) == ids.end())
-				ids.push_back(id);
-		}
-		for (const std::string& id : ids) {
-			auto* item = new QListWidgetItem(QString::fromStdString(id), m_couplingServiceList);
-			item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
-			item->setCheckState(std::find(listed.begin(), listed.end(), id) != listed.end() ? Qt::Checked : Qt::Unchecked);
-		}
-		m_couplingServiceList->setEnabled(loaded);
-	}
-	m_couplingServicesNote->setText(couplingNoteText(listed.empty()));
+	std::vector<std::pair<std::string, QString>> services;
+	if (loaded)
+		for (const SceneService& service : m_document->model().services)
+			services.emplace_back(service.id, QString::fromStdString(service.id));
+	showIdChecks(m_couplingServiceList, std::move(services), settings.virtualCouplingServices);
+	m_couplingServiceList->setEnabled(loaded);
+	m_couplingServicesNote->setText(couplingNoteText(settings.virtualCouplingServices.empty()));
 }
 
 void VirtualCouplingPanel::documentChanged(SceneDocument::ChangeKinds kinds) {
@@ -215,14 +195,8 @@ void VirtualCouplingPanel::enableSafetyMarginFields() {
 void VirtualCouplingPanel::commitCouplingServices() {
 	if (!hasScene())
 		return;
-	std::vector<std::string> services;
-	for (int row = 0; row < m_couplingServiceList->count(); ++row) {
-		const QListWidgetItem* item = m_couplingServiceList->item(row);
-		if (item->checkState() == Qt::Checked)
-			services.push_back(item->text().toStdString());
-	}
-	// The order of the list in the file is not an edit.
-	if (serviceSet(services) == serviceSet(m_document->model().settings.virtualCouplingServices))
+	const std::vector<std::string> services = checkedIds(m_couplingServiceList);
+	if (sameIds(services, m_document->model().settings.virtualCouplingServices))
 		return;
 	if (!m_document->edit(SceneDocument::CaseSettings, "Edit case settings",
 			[&services](SceneModel& edited) { edited.settings.virtualCouplingServices = services; }))

@@ -538,6 +538,8 @@ private slots:
 	void callStandsStationMinimumDwell();
 	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
 	void dwellControlKeepsStationMinimumDwell();
+	/// The list of stations goes by their ids: it can name one of two stations with the same name.
+	void dwellControlTellsStationsOfOneNameApart();
 	/// The levels and restriction of the stub terminal runs.
 	void stubTerminalLockup_data();
 	/// Reports the unprotected stub at levels 0 to 2, and nothing at level 5 or with a restriction.
@@ -1590,6 +1592,28 @@ void TestSimulationRun::dwellControlKeepsStationMinimumDwell() {
 	QVERIFY(run->settings.dwellControl);
 	QCOMPARE_GT(trainOf(*run, "T1-1").StationStandStarts[1] - stop.plannedArrivalSeconds, 60.0);
 	QCOMPARE_GE(standAtB(*run), 300.0);
+}
+
+// F2 is ready to leave B 60 s after T1, less than the 160 s that dwell control keeps of the 200 s planned between them. With B in
+// the list it is held there for the longest hold of 60 s, which its planned departure does not cover because it is late. With C in
+// the list, which has the same name as B, it is not held at B.
+void TestSimulationRun::dwellControlTellsStationsOfOneNameApart() {
+	SceneModel scene = m_line;
+	scene.settings.dwellControl = true;
+	scene.stations[1].name = scene.stations[2].name = "Central";
+	SceneStop& ahead = scene.services[0].stops[1];
+	ahead.plannedArrivalSeconds = 140.0;
+	ahead.plannedDepartureSeconds = 200.0;
+	SceneStop& behind = scene.services[2].stops[1];
+	behind.plannedArrivalSeconds = 340.0;
+	behind.plannedDepartureSeconds = 400.0;
+	const auto heldAtB = [&scene](const char* station) {
+		scene.settings.dwellControlStations = {station};
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"F2", 1}}, 1000);
+		return run == nullptr ? -1.0 : trainOf(*run, "F2-1").StationDwellControlSeconds[1];
+	};
+	QCOMPARE_EQ(heldAtB("B"), 60.0);
+	QCOMPARE_EQ(heldAtB("C"), 0.0);
 }
 
 QTEST_GUILESS_MAIN(TestSimulationRun)

@@ -423,6 +423,11 @@ void TestSceneReferences::renamesStation() {
 	// A station rename reaches the station of transfer connections there.
 	QCOMPARE(transfer.transferConnections[0].stationId, "station-x");
 	QCOMPARE(transfer.transferConnections[1].stationId, "station-2");
+	SceneModel dwell = referenceScene();
+	dwell.settings.dwellControlStations = {"station-2", "station-1"};
+	sceneRewriteStationReferences(dwell, "station-1", "station-x");
+	// A station rename reaches the stations of dwell control and keeps the others.
+	QVERIFY(dwell.settings.dwellControlStations == std::vector<std::string>({"station-2", "station-x"}));
 }
 
 void TestSceneReferences::renamesAndMovesPlatform() {
@@ -494,6 +499,11 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(coupling, "service-1", "service-x");
 	// A service rename reaches the services that couple and keeps the others.
 	QVERIFY(coupling.settings.virtualCouplingServices == std::vector<std::string>({"service-2", "service-x"}));
+	SceneModel controlled = referenceScene();
+	controlled.settings.dwellControlServices = {"service-2", "service-1"};
+	sceneRewriteServiceReferences(controlled, "service-1", "service-x");
+	// A service rename reaches the services of dwell control and keeps the others.
+	QVERIFY(controlled.settings.dwellControlServices == std::vector<std::string>({"service-2", "service-x"}));
 	SceneModel dwell = referenceScene();
 	dwell.stations[1].minimumDwellExceptServices = {"service-2", "service-1"};
 	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
@@ -615,6 +625,14 @@ void TestSceneReferences::listsDeleteConsumers() {
 	coupling.settings.virtualCouplingServices = {"service-2"};
 	// A service is used by the list of the services that couple.
 	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
+	SceneModel controlled = referenceScene();
+	controlled.settings.dwellControlServices = {"service-2"};
+	controlled.settings.dwellControlStations = {"station-2"};
+	// Dwell control uses the services and the stations of its lists, so none of them can be deleted while listed. Without its last
+	// entry a list would stand for all.
+	QCOMPARE(consumers(controlled, "service", "service-2"), Names({"the services of dwell time control in Traffic Management"}));
+	const Names controlledUses = consumers(controlled, "stations", "station-2");
+	QVERIFY(std::find(controlledUses.begin(), controlledUses.end(), "the stations of dwell time control in Traffic Management") != controlledUses.end());
 	SceneModel dwell = referenceScene();
 	dwell.stations[1].minimumDwellExceptServices = {"service-2"};
 	// A service is used by the minimum dwell exceptions of a station, so it cannot be deleted while a station lists it.

@@ -263,6 +263,22 @@ void decodeDwellSettings(const SceneFieldReader& reader, const json& settings, S
 		output.passengerCarBoardingThreshold = carThreshold;
 }
 
+// Reads the optional list of ids `key` of simulation_settings into `ids`. An entry that is not a string is reported, with `entry` as
+// what it stands for, and left out.
+void decodeSettingsIds(const SceneFieldReader& reader, const json& settings, const std::string& key, const std::string& entry,
+	std::vector<std::string>& ids) {
+	if (!reader.arraySection(settings, key.c_str(), "simulation_settings", false))
+		return;
+	const json& values = settings[key];
+	for (std::size_t index = 0; index < values.size(); ++index) {
+		if (values[index].is_string())
+			ids.push_back(values[index].get<std::string>());
+		else
+			reader.report("scene.field.missing", entry + " reference must be a string",
+				"simulation_settings." + key + "[" + std::to_string(index) + "]");
+	}
+}
+
 // Reads the optional virtual coupling keys, the margin of the ends of authority and the safety margin keys of simulation_settings.
 // A key that is absent keeps its default, and a service that is not a string is reported and left out. The validator checks the
 // values.
@@ -273,17 +289,7 @@ void decodeVirtualCouplingSettings(const SceneFieldReader& reader, const json& s
 	reader.stringField(settings, "safety_margin_kind", "simulation_settings", output.safetyMarginKind, false);
 	reader.numberField(settings, "safety_margin_time_gap_seconds", "simulation_settings", output.safetyMarginTimeGapSeconds, false);
 	reader.numberField(settings, "safety_margin_delay_seconds", "simulation_settings", output.safetyMarginDelaySeconds, false);
-	if (!reader.arraySection(settings, "virtual_coupling_services", "simulation_settings", false))
-		return;
-	const json& services = settings["virtual_coupling_services"];
-	for (std::size_t index = 0; index < services.size(); ++index) {
-		if (!services[index].is_string()) {
-			reader.report("scene.field.missing", "Virtual coupling service reference must be a string",
-				"simulation_settings.virtual_coupling_services[" + std::to_string(index) + "]");
-			continue;
-		}
-		output.virtualCouplingServices.push_back(services[index].get<std::string>());
-	}
+	decodeSettingsIds(reader, settings, "virtual_coupling_services", "Virtual coupling service", output.virtualCouplingServices);
 }
 
 } // namespace
@@ -565,6 +571,8 @@ void decodeSimulationSettings(const SceneFieldReader& reader, const json& root, 
 	reader.numberField(values, "dwell_control_max_hold_s", "simulation_settings", settings.dwellControlMaxHoldSeconds, false);
 	reader.numberField(values, "dwell_control_headway_fraction", "simulation_settings", settings.dwellControlHeadwayFraction, false);
 	reader.numberField(values, "dwell_control_late_threshold_s", "simulation_settings", settings.dwellControlLateThresholdSeconds, false);
+	decodeSettingsIds(reader, values, "dwell_control_services", "Dwell control service", settings.dwellControlServices);
+	decodeSettingsIds(reader, values, "dwell_control_stations", "Dwell control station", settings.dwellControlStations);
 	reader.numberField(values, "passenger_in_vehicle_weight", "simulation_settings", settings.passengerInVehicleWeight, false);
 	reader.numberField(values, "passenger_waiting_weight", "simulation_settings", settings.passengerWaitingWeight, false);
 	reader.numberField(values, "passenger_walking_weight", "simulation_settings", settings.passengerWalkingWeight, false);

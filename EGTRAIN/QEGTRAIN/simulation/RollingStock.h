@@ -544,6 +544,9 @@ public:
 	/// there is none.
 	double StationConsecDelay[kMaxTimetableStations];
 	double StationDisturbance[kMaxTimetableStations]; ///< Disturbance of the dwell at each stop in seconds; 0, since nothing sets it.
+	/// Whether dwell control acts on the call at each stop, which the operations builder sets: it is on, and its lists hold the id of
+	/// the service and the id of the station. An empty list stands for all.
+	bool stationDwellControlled[kMaxTimetableStations] = {};
 	/// Dwell change applied by dwell control at each stop in seconds: negative when shortened (won), positive when extended (added), 0 when unchanged.
 	double StationDwellControlSeconds[kMaxTimetableStations] = {};
 	double ScheduledArrivals[kMaxTimetableStations] = {}; ///< Planned arrival at each stop in seconds from the start of the run; -1 when the stop has none.

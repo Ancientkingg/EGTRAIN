@@ -85,6 +85,8 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.dwell_control.late_threshold.invalid",
 		"scene.dwell_control.max_hold.invalid",
 		"scene.dwell_control.min.invalid",
+		"scene.dwell_control.service.unknown",
+		"scene.dwell_control.station.unknown",
 		"scene.entrance.conflict",
 		"scene.entrance.occurrence.out_of_horizon",
 		"scene.entrance.station",
