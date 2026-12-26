@@ -1,7 +1,7 @@
 // The geo X of the routes of the committed scenes in EGTRAIN_SCENES_DIR, as the blocking-time diagrams read it: every
-// section has finite geo X at both ends, a route is reversed exactly when it runs against the geo X coordinate, its geo X
-// keeps one direction, and the jumps of the position scale are those of the scenes. Only the infrastructure is built;
-// nothing runs. Each scene prints its counts.
+// section has finite geo X at both ends and holds its diverging switch, the infrastructure elements follow one another on the
+// route, a route is reversed exactly when it runs against the geo X coordinate, its geo X keeps one direction, and the jumps of
+// the position scale are those of the scenes. Only the infrastructure is built; nothing runs. Each scene prints its counts.
 
 #include "scene/SceneModel.h"
 #include "simulation/Signalling.h"
@@ -105,6 +105,11 @@ bool turnsBack(const std::vector<BlockSectionExtent>& extents) {
 	return false;
 }
 
+bool switchIsAnArc(const Section& section) {
+	return std::any_of(section.arcs_in_signalling_block_section.begin(), section.arcs_in_signalling_block_section.end(),
+		[&section](const Arc& arc) { return arc.startNode.X == section.XStartSwitch && arc.endNode.X == section.XEndSwitch; });
+}
+
 } // namespace
 
 void TestRouteGeo::findsCommittedScenes() {
@@ -134,6 +139,16 @@ void TestRouteGeo::routesFollowGeoX() {
 			QVERIFY2(std::isfinite(input.geoStartKm), (section + ": finite geo X at both ends").c_str());
 			QVERIFY2(std::isfinite(input.geoEndKm), (section + ": finite geo X at both ends").c_str());
 			QVERIFY2(input.geoStartKm != 0.0 || input.geoEndKm != 0.0, (section + ": geo X is set").c_str());
+		}
+		// Also after a jump between two kilometre references, where the sections move onto the reference before it.
+		for (const Section& section : route.sequence_of_block_sections)
+			QVERIFY2(!section.withSwitchDiv || switchIsAnArc(section),
+				(name + " " + route.ID + " " + section.ID + ": the switch is an arc of its section").c_str());
+		double last = route.x_of_start_node * 1000;
+		for (const InfraElement& element : route.InfrastructureElements) {
+			QVERIFY2(element.XCoordinate >= last && element.XCoordinate <= route.x_of_end_node * 1000,
+				(name + " " + route.ID + " " + element.ID + ": the elements follow one another on the route").c_str());
+			last = element.XCoordinate;
 		}
 		sections += static_cast<int>(inputs.size());
 		const std::vector<BlockSectionExtent> extents = buildBlockSectionExtents(inputs);

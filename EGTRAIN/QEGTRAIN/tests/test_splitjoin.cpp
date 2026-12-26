@@ -434,6 +434,20 @@ SceneModel splitOverSwitchScene(int level) {
 	return scene;
 }
 
+/// The Netherlands case with one run of each of the given services, at signalling level.
+SceneModel netherlandsScene(int level, const std::vector<std::string>& services) {
+	SceneModel scene = loadScene(EGTRAIN_SCENES_DIR "/Netherlands").scene;
+	scene.settings.durationSeconds = 1800.0;
+	scene.scenarios.front().signallingLevel = level;
+	std::vector<SceneService> kept;
+	for (const std::string& id : services) {
+		kept.push_back(serviceOf(scene, id.c_str()));
+		kept.back().hasRepeat = kept.back().hasRepeatCount = false;
+	}
+	scene.services = kept;
+	return scene;
+}
+
 /// JB and JC arrive from C and join at B as JD, which returns toward D over the branch beyond switchKm.
 SceneModel reversingJoinAcrossSwitch(double switchKm, int level = 0) {
 	SceneModel scene = splitJoinScene("join", level);
@@ -727,6 +741,15 @@ private slots:
 	/// tail when it is due to leave, and lets U go first.
 	void trainThatWaitsBesideAnotherLetsItGoFirst_data();
 	void trainThatWaitsBesideAnotherLetsItGoFirst();
+	/// SPR_1 and SPR_4 of the Netherlands case come together before Hilversum, one right after the other. The kilometres of the route of
+	/// SPR_1 jump on the way and those of SPR_4 do not. At levels 3 and 4 each sees the ends that the other reports and the switches that
+	/// it locks.
+	void trainsKeepApartWhereOneRouteHasAKilometreJump_data();
+	void trainsKeepApartWhereOneRouteHasAKilometreJump();
+	/// A signal failure on a section after that jump, which only routes with the jump come to over the section before it, holds SPR_1 until
+	/// it ends, at a fixed-block and a moving-block level.
+	void signalFailureAfterAKilometreJumpHoldsTheTrain_data();
+	void signalFailureAfterAKilometreJumpHoldsTheTrain();
 	/// T and U come slowly to their switches in one block at about the same time at levels 3 and 4, and each stops for the other. Then
 	/// only one of them locks the switch, and goes first.
 	void trainsThatReachASwitchTogetherGoOneAfterTheOther_data();
@@ -2322,6 +2345,43 @@ void TestSplitJoin::trainThatWaitsBesideAnotherLetsItGoFirst() {
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 	QVERIFY(trainOf("U").End_Time < trainOf("T").End_Time);
+}
+
+void TestSplitJoin::trainsKeepApartWhereOneRouteHasAKilometreJump_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<double>("later");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d, SPR_4 first", level) << level << 500.0;
+}
+
+void TestSplitJoin::trainsKeepApartWhereOneRouteHasAKilometreJump() {
+	QFETCH(int, level);
+	QFETCH(double, later);
+	SceneModel scene = netherlandsScene(level, {"SPR_1", "SPR_4"});
+	serviceOf(scene, "SPR_4").entryTimeSeconds += later;
+	const CheckedRun checked = runChecked(scene, scene.scenarios.front().id);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::signalFailureAfterAKilometreJumpHoldsTheTrain_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {0, 3})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::signalFailureAfterAKilometreJumpHoldsTheTrain() {
+	QFETCH(int, level);
+	SceneModel scene = netherlandsScene(level, {"SPR_1"});
+	SceneIncident failure{"failure", IncidentType::SignalFailure, overSwitch("2-B62", 30.616, "0-B66", 30.621), 900.0, 1400.0};
+	failure.hasEndSeconds = true;
+	scene.scenarios.front().incidents = {failure};
+	const CheckedRun checked = runChecked(scene, scene.scenarios.front().id);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QCOMPARE_GT(trainOf("SPR_1").End_Time, 1400.0);
 }
 
 void TestSplitJoin::trainsThatReachASwitchTogetherGoOneAfterTheOther_data() {

@@ -1656,15 +1656,31 @@ void Route::adjustRouteAcrossDiffRegions() {
 			}
 
 			// adjust section to common km reference
-			sequence_of_block_sections[i].start_node.X = sequence_of_block_sections[i - 1].end_node.X;
-			sequence_of_block_sections[i].end_node.X = sequence_of_block_sections[i].start_node.X + sequence_of_block_sections[i].length;
-			// Each arc starts where the one before it ends, the first at the start of the section.
-			for (int j = 0; j < sequence_of_block_sections[i].total_arcs; j++) {
-				Arc& arc = sequence_of_block_sections[i].arcs_in_signalling_block_section[j];
-				arc.startNode.X = j == 0 ? sequence_of_block_sections[i].start_node.X : sequence_of_block_sections[i].arcs_in_signalling_block_section[j - 1].endNode.X;
+			Section& section = sequence_of_block_sections[i];
+			const double switchStart = section.XStartSwitch, switchEnd = section.XEndSwitch;
+			section.start_node.X = sequence_of_block_sections[i - 1].end_node.X;
+			section.end_node.X = section.start_node.X + section.length;
+			// Each arc starts where the one before it ends, the first at the start of the section. The diverging switch is one of them.
+			for (int j = 0; j < section.total_arcs; j++) {
+				Arc& arc = section.arcs_in_signalling_block_section[j];
+				const bool startsSwitch = section.withSwitchDiv && arc.startNode.X == switchStart;
+				const bool endsSwitch = section.withSwitchDiv && arc.endNode.X == switchEnd;
+				arc.startNode.X = j == 0 ? section.start_node.X : section.arcs_in_signalling_block_section[j - 1].endNode.X;
 				arc.endNode.X = arc.startNode.X + arc.length;
+				if (startsSwitch)
+					section.XStartSwitch = arc.startNode.X;
+				if (endsSwitch)
+					section.XEndSwitch = arc.endNode.X;
 			}
 		}
+	}
+
+	// The infrastructure elements lie at the nodes that moved.
+	if (diffRegionsJumpX.first != 0) {
+		InfrastructureElements.clear();
+		for (int i = 0; i < N_Block_Sections; i++)
+			setListInfrastructureElementsForRoute(sequence_of_block_sections[i]);
+		identifyEndingEdgeOfDivSwitchesWhichAreStartingOfADivSwitch(InfrastructureElements);
 	}
 
 	// The first section does not move, so only the end of the route follows the sections that did.
@@ -2292,7 +2308,7 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 
 		else {
 			MA.BSID = BLS.ID;
-			MA.AbsPosEoA = S_i;
+			MA.AbsPosEoA = S_i - BLS.movedMetres();
 			MA.EoA_Dist_From_BSID_Beg = S_i - BLS.start_node.X * 1000;
 		}
 		MA.TrainInfo.trainDescription = trainDescription;
@@ -2454,7 +2470,7 @@ void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, dou
 		return;
 	// A place on the route (km) as a place in the scene (m).
 	const auto inScene = [&](double km) {
-		return TrainRoute.reversed_direction ? BLS.GeoXBegNode - (km - BLS.start_node.X) * 1000 : km * 1000;
+		return TrainRoute.reversed_direction ? BLS.GeoXBegNode - (km - BLS.start_node.X) * 1000 : km * 1000 - BLS.movedMetres();
 	};
 
 	// The other switches on the two blocks from the rear end of the train to its front end, as for a train on a plain block. A train on
@@ -3255,11 +3271,8 @@ static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& rout
 	MA.typePart = AuthorityTrainEnd::Front;
 	MA.ReversedDirection = route.reversed_direction;
 	MA.EoA_Dist_From_BSID_Beg = anchorDist;
-	// The EVC maps a reversed-route EoA back through GeoXBegNode,
-	// so store the value that resolves to the entry of section b.
-	MA.AbsPosEoA = route.reversed_direction
-		? anchor.GeoXBegNode - anchorDist
-		: anchor.start_node.X * 1000 + anchorDist;
+	// The place in the scene of the entry of section b, which every train maps back onto its own route.
+	MA.AbsPosEoA = anchor.GeoXBegNode + (route.reversed_direction ? -anchorDist : anchorDist);
 	MA.TrainInfo.trainDescription = description;
 	MA.TrainInfo.Position = MA.AbsPosEoA;
 	MA.TrainInfo.TrainSpeed = 0;

@@ -270,6 +270,10 @@ public:
 
 	/// Makes this section the reverse of the section passed as blockSets, with X measured back from RouteLength in kilometres.
 	void reverseBlockSection(const Section& blockSets, double RouteLength);
+
+	/// How far (m) a route in the original direction has moved this section from its place in the scene, because the kilometre reference
+	/// jumps on that route (Route::adjustRouteAcrossDiffRegions); 0 on other routes.
+	double movedMetres() const { return start_node.X * 1000 - GeoXBegNode; }
 };
 
 /// When N1 lies before N2, makes BS3 the section over a switch: BS1 up to node N1, a switch arc from N1 to N2 with the speed limit of
@@ -374,8 +378,8 @@ public:
 	/// route, and 0 reverses it when the first section lies after the last.
 	void createRouteFromBlockIds(SimulationRun& run, const std::vector<std::string>& blockIds, int direction = 0);
 
-	/// Moves the sections after a jump between display regions onto the kilometre reference of the sections before it and
-	/// records the jump in diffRegionsJumpX.
+	/// Moves the sections after a jump between display regions, with their switches and infrastructure elements, onto the kilometre
+	/// reference of the sections before it and records the jump in diffRegionsJumpX.
 	void adjustRouteAcrossDiffRegions();
 };
 

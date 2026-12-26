@@ -276,7 +276,7 @@ inline bool Train::isInTheWay(const MovementAuthority& authority) const {
 inline double Train::authorityRoutePosition(const MovementAuthority& authority, const Section& section) const {
 	return run_->infra.routes[indexOfRoute].reversed_direction
 		? section.GeoXBegNode - authority.AbsPosEoA + section.start_node.X * 1000
-		: authority.AbsPosEoA;
+		: authority.AbsPosEoA + section.movedMetres();
 }
 
 #endif // SIMULATIONRUN_H
