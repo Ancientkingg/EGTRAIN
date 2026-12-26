@@ -478,11 +478,12 @@ public:
 	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
 	/// and 4.
 	double joinCapFromMetres = 0.0;
-	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way, and
-	/// nothing but the partner closes it.
+	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way or closing
+	/// up to that partner, and nothing but the partner closes it.
 	bool joinApproachClear = false;
-	/// True once this train could no longer stop before joinCapFromMetres while its approach was clear: it then stays clear while
-	/// joinPartner is in the network, so that the train does not lose it when it can no longer stop for a zero aspect.
+	/// True once this train, on a clear approach, could pass in its next step the last point where it can still stop before
+	/// joinCapFromMetres (mayPassStopPoint). The approach then stays clear while joinPartner is in the network, so that the train does
+	/// not lose it when it can no longer stop for a zero aspect.
 	bool joinApproachLatched = false;
 	/// True when the join approach of this train is clear and routeMetres is not beyond the tail of joinPartner, so that a zero
 	/// aspect there does not stop it.

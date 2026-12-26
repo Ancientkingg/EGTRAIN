@@ -981,19 +981,20 @@ double unsnappedTailAt(const Train& follower, const Train* leader, LeaderTailLoc
 	return reported + std::clamp(front - 2 * margin - leader->train_length, loc.ownReported - margin, loc.ownReported) - loc.ownReported;
 }
 
-// The route position (m) of follower of the rear end of the train that reports the tail authority tail at reported (m), at the end of
-// the step that it reports; reported when that train is not known. It tells which of two trains is nearer, also when both report the
-// start of a section because their rear ends lie within the margin of it (ReportPositionToRBC).
-double rearEndAt(const Train& follower, const MovementAuthority& tail, double reported) {
-	const Train* const leader = follower.run_->trainNamed(tail.TrainInfo.trainDescription);
-	const LeaderTailLocation loc = resolveLeaderTailLocation(follower, leader, tail);
+// The route position (m) of follower of the end of a train itself, its rear end for a tail authority and its head for a front one, that
+// this train reports as the authority end at reported (m), at the end of the step that it reports; reported when that train is not
+// known. It tells which of two trains is nearer, also when both report the start of a section because their rear ends lie within the
+// margin of it (ReportPositionToRBC).
+double trainEndAt(const Train& follower, const MovementAuthority& end, double reported) {
+	const Train* const other = follower.run_->trainNamed(end.TrainInfo.trainDescription);
+	const LeaderTailLocation loc = resolveLeaderTailLocation(follower, other, end);
 	const int step = follower.run_->etcsMaStep;
-	if (!leader || loc.tailIndex < 0 || step < 0 || static_cast<std::size_t>(step) >= leader->instant_spatial_position.size())
+	if (!other || loc.tailIndex < 0 || step < 0 || static_cast<std::size_t>(step) >= other->instant_spatial_position.size())
 		return reported;
+	const double head = other->instant_spatial_position[static_cast<std::size_t>(step)];
 	// The part of a train that has not entered yet is not on the track.
-	const double rear =
-		std::max(leader->instant_spatial_position[static_cast<std::size_t>(step)] - leader->train_length, loc.sections[0].start_node.X * 1000);
-	return reported - loc.ownReported + rear;
+	const double place = end.typePart == AuthorityTrainEnd::Front ? head : std::max(head - other->train_length, loc.sections[0].start_node.X * 1000);
+	return reported - loc.ownReported + place;
 }
 
 double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
@@ -1368,6 +1369,11 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 		// a failed signal or a held single-track section is a stop target at every signalling level
 		target.speed = 0;
 	} else if (level == levelValue(SignallingLevel::EtcsLevel3)) {
+		// The front of a train is reported the margin ahead of its head, which can be ahead of this train although the other one is
+		// behind it: the rear part of a split stands so close behind a front part shorter than the margin.
+		if (isTrainEnd && sameDirection && authority.typePart == AuthorityTrainEnd::Front && target.position > S
+			&& trainEndAt(train, authority, target.position) <= S)
+			return target;
 		target.speed = 0;
 
 	} else if (level == levelValue(SignallingLevel::VirtualCoupling)) {
@@ -1707,7 +1713,7 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 		if (authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale && authority.ReversedDirection == reversed
 			&& isMovingBlockLevel(BS[match.section].SignallingLevel)) {
 			const bool leads = IsTrainInFollowingMode && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode;
-			const double rear = rearEndAt(*this, authority, authorityRoutePosition(authority, BS[match.section]));
+			const double rear = trainEndAt(*this, authority, authorityRoutePosition(authority, BS[match.section]));
 			// A tail that sets no target speed, or that lies behind the head, is no end of authority of this train. The tail of its
 			// leader always is one: a coupled train can run inside a margin that grew with speed.
 			if (rear < nearestRear && (leads || (target.speed > -1 && target.position >= S))) {
