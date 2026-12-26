@@ -1269,7 +1269,7 @@ public:
 	/// over the resistances, its speed capped at V_lim (m/s); candidateSpeed and candidateHead receive them.
 	void accelerationCandidate(int time_seconds, const Arc& As, double V_lim, double& candidateSpeed, double& candidateHead);
 
-	/// Releases the sections under the train (relLastSectionMixedSignalling), whose head is at head (m), as it leaves the network.
+	/// Releases the sections under the train (releaseSectionLeft), whose head is at head (m), as it leaves the network.
 	void releaseSectionsUnder(double head);
 	/// Takes the train off its route in step time_seconds, once its head was at the end of the route in the step before: sets
 	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the sections under it.
@@ -1315,7 +1315,7 @@ public:
 	void ComputeTimetablingPoints();
 
 	/// Adds the sections that the train covers from tail to head in step i to run.blocksOccupied, with its double switches and
-	/// diverging switches, and releases its last section when it has left the route. BS holds the Blocks sections of its route.
+	/// diverging switches, and releases the sections that its tail left in this step. BS holds the Blocks sections of its route.
 	void Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks);
 
 	/// Adds the ends of authority of the train in step i on the level 3 and 4 sections of its route to run.etcsMa: the tail less

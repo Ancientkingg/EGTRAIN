@@ -850,7 +850,7 @@ void Train::releaseSectionsUnder(double head) {
 		const Section& section = route.sequence_of_block_sections[h];
 		// A train without a length at the end of its route is on the last section.
 		if (section.start_node.X * 1000 <= head && (section.end_node.X * 1000 > head - train_length || h + 1 == route.N_Block_Sections))
-			relLastSectionMixedSignalling(*run_, section.ID);
+			releaseSectionLeft(*run_, route.sequence_of_block_sections.data(), route.N_Block_Sections, h);
 	}
 }
 

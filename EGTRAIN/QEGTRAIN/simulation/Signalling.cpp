@@ -2143,6 +2143,15 @@ void releaseLastBlockAndConnected(SimulationRun& run, const Section& BLS) {
 	}
 }
 
+void releaseSectionLeft(SimulationRun& run, const Section* sections, int count, int index) {
+	const Section& section = sections[index];
+	releaseLastBlockAndConnected(run, section);
+	if (index > 0 && section.start_node.virtualSignal)
+		releaseDoubleSwitch(run, section, sections[index - 1]);
+	if (index + 1 < count && section.end_node.virtualSignal)
+		releaseDoubleSwitch(run, sections[index + 1], section);
+}
+
 // Function to generate MA on Connected Block Sections when a train crosses a connected Node on a block section,
 void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BS, const string& CurrentSectionID, const string& NextSectionID, const string& trainDescription, bool IsRouteReversed, const string& IDSectionToExclude) {
 	// the parameter IDSectionToExclude is something that we put to exclude the connection with a particular block section. If we put IDSectionToExclude = "None", that means that we consider all connected block sections with signalling_block_sections. If IDSectionToExclude  is different from "None" then we will take all the connected blocks of signalling_block_sections apart from the one that we have excluded. In this way we limit listing redundant MAs if MAs relative to IDSectionToExclude have been already provided and/or listed somewhere else
@@ -2822,26 +2831,6 @@ void releaseMixedSignallingSystem(SimulationRun& run) {
 		releaseBlocksMixedSignalling(run.infra.routes[t].sequence_of_block_sections.data(), run.infra.routes[t].N_Block_Sections, connected.data());
 	}
 }
-
-// Function to Release the last block section in mixed signalling
-void relLastSectionMixedSignalling(SimulationRun& run, const string& blockID) {
-	// check all routes
-	for (int r = 0; r < run.infra.numRoutes; r++) {
-		for (int b = 0; b < run.infra.routes[r].N_Block_Sections; b++) {
-			// check if route contains this signalling_block_sections
-			if (run.infra.routes[r].sequence_of_block_sections[b].ID == blockID) {
-				// The sections behind only clear for a section in BlocksConnected, where a train puts the section it leaves when it
-				// enters the next one. A train that leaves the route enters no next section. The codes stay as they are until the end
-				// of the step, since another train can hold the section too (activateMixedSignallingSystem).
-				releaseLastBlockAndConnected(run, run.infra.routes[r].sequence_of_block_sections[b]);
-
-				// proceed to next route
-				break;
-			}
-		}
-	}
-}
-
 
 // function to set mid-signals of double switches as virtual signals
 void setVirtualSignals(SimulationRun& run) {

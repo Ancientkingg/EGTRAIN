@@ -465,6 +465,12 @@ void activateBlocksWithSwitchesDivFixedBlock(SimulationRun& run, const Section& 
 /// run.blocksConnected, so that releaseMixedSignallingSystem clears them.
 void releaseLastBlockAndConnected(SimulationRun& run, const Section& BLS);
 
+/// Puts what a train held on section index of its route, which it has left, in run.blocksConnected: the section with those connected to
+/// it (releaseLastBlockAndConnected) and, for half of a double switch, the other branches of that switch (releaseDoubleSwitch). The end
+/// of the step clears the ones that no other train holds. See "Codes and what they do to a following train" in
+/// docs/guides/signalling-levels.md. sections holds the count sections of the route.
+void releaseSectionLeft(SimulationRun& run, const Section* sections, int count, int index);
+
 /// While the train spans a switch node of BS (FrontEndPos at or past it and BackEndPos at or before it, m), adds to run.etcsMa
 /// "DivergingSwitchOccupied" ends of authority at the switch on BS and at both edges of every section over that switch, except
 /// IDSectionToExclude ("None" excludes nothing). V_i (m/s) and Acc_i (m/s2) are the speed and acceleration of the train.
@@ -519,12 +525,6 @@ void activateMixedSignallingSystem(SimulationRun& run, double redSpeed1, double 
 /// Clears every route behind the sections in run.blocksConnected (releaseBlocksMixedSignalling), so that the activation can write the
 /// aspects again.
 void releaseMixedSignallingSystem(SimulationRun& run);
-
-/// Puts section blockID, which a train that leaves the network stands on, and the sections connected to it in run.blocksConnected
-/// (releaseLastBlockAndConnected), so that the end of the step clears those that no other train holds. See "Codes and what they do to
-/// a following train" in docs/guides/signalling-levels.md.
-void relLastSectionMixedSignalling(SimulationRun& run, const std::string& blockID);
-
 
 /// Marks the middle of each double switch as a virtual signal: in a track line of three arcs that is 30 m long, the section that
 /// starts at the start of the track line gets a virtual signal at its end node, any other at its start node, and so do the sections

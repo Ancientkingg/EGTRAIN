@@ -39,10 +39,10 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 				}
 			}
 
-			// release double switch when train leaves it (its first half is the section before the one that starts with the virtual signal)
-			if (hTail > 1 && BS[hTail - 1].start_node.virtualSignal) {
-				releaseDoubleSwitch(*run_, BS[hTail - 1], BS[hTail - 2]);
-			}
+			// release every section that the tail left in this step; a fast train can pass a whole short section in one step
+			const double tailBefore = instant_spatial_position[delayedIndex - 1] - train_length;
+			for (int h = hTail - 1; h >= 0 && BS[h].end_node.X * 1000 > tailBefore; h--)
+				releaseSectionLeft(*run_, BS, Blocks, h);
 			// The lock of a double switch does not hold the section after it, which this train enters next: when the lock alone puts it in
 			// BlocksOccupied, it is taken out again.
 			auto lockDoubleSwitch = [this](const Section& current, const Section& previous, const Section* ahead) {
@@ -80,11 +80,6 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 					}
 				}
 			}
-		}
-		// Release signalling system when train exits simulation(this operation must be done without signalling delay because the train dies as soon as it overcomes the last Node of its route)
-		if ((i > 0) && (instant_spatial_position[i - 1] >= run_->infra.routes[indexOfRoute].x_of_end_node * 1000)) {
-			releaseLastBlockAndConnected(*run_, Bs);
-			OutOfSimulation = true;
 		}
 	}
 }
