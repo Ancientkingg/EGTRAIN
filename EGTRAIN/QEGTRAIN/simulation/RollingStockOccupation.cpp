@@ -75,7 +75,7 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 
 				if (BS[h].withSwitchDiv == true) {
 					if (isMovingBlockLevel(BS[h].SignallingLevel)) {
-						activateBlocksWithSwitchesDiv(*run_, BS[h], BS[Prev_Block].trackLineId, (instant_spatial_position[i - (int)(run_->signallingDelay / timestep)] - train_length));
+						activateBlocksWithSwitchesDiv(*run_, BS[h], run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction, (instant_spatial_position[i - (int)(run_->signallingDelay / timestep)] - train_length));
 					} else {
 						activateBlocksWithSwitchesDivFixedBlock(*run_, BS[h], BS[Prev_Block].trackLineId);
 					}

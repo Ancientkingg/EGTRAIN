@@ -37,7 +37,7 @@ separation R1-1>R2-1 min_gap_t=884 min_gap=95.785218
 aspect route1 @7-B0@ 0:270 60:0 172:270
 aspect route1 @6-B0@ 0:270 169:0 272:270
 aspect route1 @5-B0@ 0:270 269:0 372:270
-aspect route1 @4-B0@ 0:270 337:0 472:270
+aspect route1 @4-B0@ 0:270 369:0 491:270
 aspect route1 @3-B0@ 0:270 469:0 591:270
 aspect route1 @2-B0@ 0:270 569:0 691:270
 aspect route1 @1-B0@ 0:270 669:0 791:270

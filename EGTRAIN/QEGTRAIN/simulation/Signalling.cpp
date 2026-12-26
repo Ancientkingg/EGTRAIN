@@ -1994,21 +1994,13 @@ void unlockDoubleSwitches(SimulationRun& run) {
 }
 
 // Function to Activate blocks connected with block sections having switches in diverging position
-void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int TrackLineIDPrevBS, double S) {
+void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double S) {
 	ConnectedSectionIdentity fallback;
 	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
 	if (!identity)
 		return;
-	string BlockID1 = identity->firstBlockId;
-	string BlockID2 = identity->secondBlockId;
-
-	// if TrackLineIDPrevBS is -1 or is equal to the trackLineId of the previous block section leave everything as it is otherwise
-	if (BS.SecondConnectedTrackLineID == TrackLineIDPrevBS) { // if the trackLineId of the second block section is equal to the one of the previous block section then invert BlockID1 and BlockID2
-		string TEMPBlockID;
-		TEMPBlockID = BlockID2;
-		BlockID2 = BlockID1;
-		BlockID1 = TEMPBlockID;
-	}
+	const string& BlockID1 = reversed ? identity->secondBlockId : identity->firstBlockId;
+	const string& BlockID2 = reversed ? identity->firstBlockId : identity->secondBlockId;
 
 	// Adding ID of Connected Block Sections to the lists BlocksOccupied and BlocksConnected
 	string IDToAdd[2];
