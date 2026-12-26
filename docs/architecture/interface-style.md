@@ -56,8 +56,8 @@ Contrast ratios follow the WCAG formula for the pair named in the last column.
 | Border | `#c9d3db` | borders and rules of lists and tables outside dialogs, docks, tabs, separators, status labels, disabled fields, the rules of the panel of a result window and its left edge | |
 | Control border | `#7b8b96` | border of push buttons, toolbar buttons, the header buttons of a result window and fields, and of the lists and tables of a dialog; slider groove | 3.5:1 on field, 3.4:1 on surface, 3.1:1 on window |
 | Control hover | `#5b6871` | border of a push button, toolbar button or field under the pointer; the secondary text colour | 5.7:1 on field, 5.5:1 on surface |
-| Warning | `#f5eadc`, border `#d8b98e`, text `#74451c` | warning status label | 6.8:1 |
-| Error | `#f7e8e6`, border `#c98f88`, text `#81352d` | error status label | 7.1:1 |
+| Warning | `#f5eadc`, border `#d8b98e`, text `#74451c` | warning status label, row of a stop with a warning in the stops table | 6.8:1 |
+| Error | `#f7e8e6`, border `#c98f88`, text `#81352d` | error status label, row of a stop with an error in the stops table | 7.1:1 |
 | Blocking | `#965c22` | case readiness when the case cannot run | 4.8:1 on window |
 | Delay late | `#81352d` above 60 s, `#74451c` above 0 s | timetable results | 8.0:1 or more on field, 7.5:1 or more on alternate row |
 | Delay not late | `#006400` | timetable results, 0 s or early | 7.4:1 on field, 6.9:1 on alternate row |
@@ -85,7 +85,7 @@ The other values of the sheet are state shades of these roles: `#dce6eb` for Ope
 - In a dialog a table has the control border, a 6 px radius and 2 px of padding, so that the header stays inside the rounded corners.
 - Numeric columns are aligned to the right: the times, orders and delays of the timetable results, and the columns that `DelayAnalysisWindow` and `AreaCapacityWindow` name as numeric, and the headways, references, shifts and gaps of the Capacity window. Names, ids, codes and statuses are aligned to the left. The style sheet cannot turn on tabular figures, so digits line up only as far as the platform font has equal digit widths.
 - Delays in the timetable results are signed and coloured with the delay tokens.
-- The stops table of the Services dock shares the width of the dock among its columns and can cut a header when the dock is narrow; each header has its full text as a tooltip.
+- The stops table of the Services dock shares the width of the dock among its columns and can cut a header when the dock is narrow; each header has its full text as a tooltip. A stop with a problem on its route has the warning or error tokens in its row; the selected row keeps the selection colours, and the status label under the table names its problem.
 
 ## Dialogs
 

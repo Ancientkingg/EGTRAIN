@@ -921,7 +921,7 @@ void TestTopologyFacets::editsReferencesInCombos() {
 	if (track == nullptr)
 		QFAIL("the track of a node has no combo");
 	// The combo lists the tracks, shows the track of the node, and can be typed in.
-	QCOMPARE(track->objectName(), "infrastructureReferenceEditor");
+	QCOMPARE(track->objectName(), "choiceCellEditor");
 	QCOMPARE(track->accessibleName(), "Track ID");
 	QCOMPARE(labels(track), QStringList({"track-a", "track-b"}));
 	QCOMPARE(track->currentText(), "track-a");

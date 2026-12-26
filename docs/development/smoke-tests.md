@@ -346,8 +346,8 @@ step (the bytes that Save writes, the editors, the validation, the unsaved mark
 and the run results) and keep the zoom and the centre of the network view, that an
 edit in a replay closes the inspector of a train that is selected in it, that an edit
 after a run replaces the message that the run is complete and gives the focus that was in the
-Run Results dock to the network view, that a stop dialog that is accepted is one step and one
-that is cancelled is none, that Save keeps the history, and that a new edit after
+Run Results dock to the network view, that a stop cell that is accepted is one step and one
+that is left with Escape is none, that Save keeps the history, and that a new edit after
 Undo, a failed open, an open and a new scene change the history as
 [Window flow](../architecture/scene-editor-flow.md#window-flow) describes. It
 then names a folder for recovery copies of its own and checks autosave on a

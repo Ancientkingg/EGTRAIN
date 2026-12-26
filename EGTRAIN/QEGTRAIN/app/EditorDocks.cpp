@@ -194,14 +194,16 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	// an open cell of the infrastructure table. The comparison with the file reads only the units.
 	QObject::connect(m_trainUnitSourceLinker, &TrainUnitSourceLinker::commitPendingEditsRequested, m_trainUnitPanel,
 		&TrainUnitPanel::commitPendingEditors);
-	// The question about a changed file takes the focus, which would take the text of the focused field. The window does
-	// not validate the edits that its own commit makes, so the scene is validated here when that text changed it.
-	QObject::connect(m_trainUnitSourceLinker, &TrainUnitSourceLinker::commitAllPendingEditsRequested, m_window, [this] {
+	// Takes the text that is still being typed in the panels. The window does not validate the edits that its own commit
+	// makes, so the scene is validated here when that text changed it.
+	const auto takePendingText = [this] {
 		const quint64 revision = m_document->revision();
 		m_host.commitPendingEditorValues();
 		if (m_document->revision() != revision)
 			m_host.refreshValidationPanel();
-	});
+	};
+	// The question about a changed file takes the focus, which would take the text of the focused field.
+	QObject::connect(m_trainUnitSourceLinker, &TrainUnitSourceLinker::commitAllPendingEditsRequested, m_window, takePendingText);
 	QObject::connect(m_trainUnitSourceLinker, &TrainUnitSourceLinker::statusMessage, m_window,
 		[this](const QString& message, int milliseconds) { m_window->statusBar()->showMessage(message, milliseconds); });
 	QObject::connect(m_trainUnitSourceLinker, &TrainUnitSourceLinker::linksCleared, m_window, [this] {
@@ -582,21 +584,14 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 	QObject::connect(m_demandPanel, &PassengerDemandPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 
 	m_servicePanel->setPrompts(prompts);
-	m_timetableStopsPanel->setPrompts(prompts);
 	m_servicePanel->setRunSelection(&runSelection);
 	m_servicePanel->setOccurrenceDuration([this] { return m_host.serviceOccurrenceDuration(); });
 	QObject::connect(m_servicePanel, &ServicePanel::selectedServiceChanged, m_timetableStopsPanel,
 		&TimetableStopsPanel::setServiceId);
 	QObject::connect(m_timetableStopsPanel, &TimetableStopsPanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
-	// The window does not validate the edits that its own commit makes. When the text that it took changed the scene, the
-	// scene is validated here, so that the validation is current also when the dialog is cancelled.
-	QObject::connect(m_timetableStopsPanel, &TimetableStopsPanel::commitPendingEditsRequested, m_window, [this] {
-		const quint64 revision = m_document->revision();
-		m_host.commitPendingEditorValues();
-		if (m_document->revision() != revision)
-			m_host.refreshValidationPanel();
-	});
+	QObject::connect(m_timetableStopsPanel, &TimetableStopsPanel::commitPendingEditsRequested, m_window, takePendingText);
 	QObject::connect(m_servicePanel, &ServicePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
+	QObject::connect(m_servicePanel, &ServicePanel::commitPendingEditsRequested, m_window, takePendingText);
 	m_servicePanel->setDocument(m_document);
 	m_timetableVariantPanel->setPrompts(prompts);
 	m_timetableVariantPanel->setDocument(m_document);

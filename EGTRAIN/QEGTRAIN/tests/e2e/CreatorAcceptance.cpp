@@ -1,4 +1,5 @@
 #include "tests/e2e/MainWindowTestAccess.h"
+#include "tests/e2e/StopCells.h"
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "app/MainWindowSupport.h"
@@ -176,23 +177,6 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 	auto next = [&w]() {
 		++creatorAcceptance.phase;
 		pollAgain(w, 75);
-	};
-	auto editStopDialog = [&w](int row, const std::function<void(QDialog*)>& edit) {
-		bool accepted = false;
-		QTimer timer;
-		timer.setSingleShot(true);
-		QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-			auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-			if (!dialog) return;
-			edit(dialog);
-			dialog->findChild<QPushButton*>("stopEditorAcceptButton")->click();
-			accepted = dialog->result() == QDialog::Accepted;
-			if (!accepted) dialog->reject();
-		});
-		timer.start(0);
-		if (row < 0) timetableStopsPanel(w)->addButton()->click();
-		else timetableStopsPanel(w)->editStop(row);
-		return accepted;
 	};
 	auto process = []() { QApplication::processEvents(); };
 	// The header of a result chart names its run. Every creator run applies a scenario (baseline, level, entrance or
@@ -1122,27 +1106,22 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("service operating-code increment did not commit"));
 			return;
 		}
-		const auto configureStop = [&](const QString& station, const QString& platform,
-									   double arrival, double departure, double dwell) {
-			bool choices = true;
-			const bool accepted = editStopDialog(-1, [&](QDialog* dialog) {
-				choices = choose(dialog->findChild<QComboBox*>("stopEditorStationCombo"), station)
-					&& choose(dialog->findChild<QComboBox*>("stopEditorPlatformCombo"), platform);
-				dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-				dialog->findChild<QCheckBox*>("stopEditorDeparturePresent")->setChecked(true);
-				dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText(QString::number(arrival));
-				dialog->findChild<QLineEdit*>("stopEditorDepartureEdit")->setText(QString::number(departure));
-				dialog->findChild<QLineEdit*>("stopEditorDwellEdit")->setText(QString::number(dwell));
-			});
-			return choices && accepted;
+		const auto addStop = [&w](const char* station, const char* platform, double arrival, double departure) {
+			SceneStop stop;
+			stop.stationId = station;
+			stop.platformId = platform;
+			stop.hasPlannedArrival = true;
+			stop.plannedArrivalSeconds = arrival;
+			stop.hasPlannedDeparture = true;
+			stop.plannedDepartureSeconds = departure;
+			stop.dwellSeconds = 60.0;
+			return StopCells::add(*timetableStopsPanel(w), *timetableStopsPanel(w)->addButton(), stop) >= 0;
 		};
-		if (!configureStop(QStringLiteral("creator-station-a"), QStringLiteral("creator-platform-a"),
-				180.0, 240.0, 60.0)) {
+		if (!addStop("creator-station-a", "creator-platform-a", 180.0, 240.0)) {
 			fail(QStringLiteral("first service stop did not commit station/platform timetable"));
 			return;
 		}
-		if (!configureStop(QStringLiteral("creator-station-b"), QStringLiteral("creator-platform-b"),
-				480.0, 540.0, 60.0)) {
+		if (!addStop("creator-station-b", "creator-platform-b", 480.0, 540.0)) {
 			fail(QStringLiteral("second service stop did not commit station/platform timetable"));
 			return;
 		}

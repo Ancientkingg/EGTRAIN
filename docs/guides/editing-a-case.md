@@ -89,16 +89,12 @@ results and replay like any other service edit. It survives duplication and
 case folder and case file saves, but not legacy export.
 
 The route chooser shows endpoints and direction. Its tooltip lists stations
-passed by the route, not stopping calls. Add Stop chooses a remaining station
-visit and its unique reachable platform; if several platforms are reachable,
-choose one explicitly, and the train halts at that one. A platform that holds two
-trains can therefore be entered as two platforms on one track, such as 5a and 5b,
-each at its own node. Two trains then stand at the station one behind the other.
-Moving stops or changing routes can leave invalid
-assignments: the editor keeps them for repair and explains the problem. These
-drafts can be saved, but incompatible stop instructions cannot run. Historical
-blank-platform rows outside the route remain schedule context, not simulated
-stops.
+passed by the route, not stopping calls, which are on the tab **Timetable**
+([timetable stops](#timetable-stops)). Moving stops or changing routes can leave
+invalid assignments: the editor keeps them for repair and explains the problem.
+These drafts can be saved, but incompatible stop instructions cannot run.
+Historical blank-platform rows outside the route remain schedule context, not
+simulated stops.
 
 ## Timetable variants
 
@@ -239,24 +235,49 @@ the connections out, with a warning.
 
 ## Timetable stops
 
-Click a timetable row to edit its station, platform, dwell, arrival and departure.
-When the minimum dwell of the station is longer than the dwell of a stop, the
-cell **Minimum dwell (s)** shows both, such as `30 → 300`, and its tooltip names
-the minimum of the station and its reason.
-OK applies the fields together; Cancel leaves the row unchanged. Add Stop
-uses the same dialog with an Insert position chooser: "At the start of the
-timetable" or "After stop k" for each stop, so a station that occurs twice has two
-entries. The station and platform choices are the route visits between the
-neighbouring stops of that position. Add Stop opens after the last stop, or at the
-last position that has choices when the destination is already in the timetable.
-Insert After Selected needs a selected row and opens the dialog after it. When no
-position has a station visit, Add Stop shows a message and opens no dialog. A
-position whose neighbouring stops leave no station visit, or follow a stop that
-does not resolve, shows the reason and blocks OK. OK inserts only when the
-new stop resolves and no other stop changes its route visit; otherwise the dialog
-stays open with the reason and the timetable is unchanged. Existing stops keep
-their times, and the new stop gets the times entered in the dialog. Removing every
-row gives a service with no scheduled calls.
+The table on the tab **Timetable** has a row for each stop of the selected
+service, and the stops are edited in its cells: **Station**, **Stop platform**,
+**Minimum dwell (s)**, **Planned arrival** and **Planned departure**. A click opens a
+cell with its value selected, so what you type replaces it. Return keeps the new
+value and closes the cell, and Return or F2 opens it again. Tab keeps the value
+and opens the next cell. The Down key keeps it and opens the same cell of the
+next stop, so you can type a column of times from top to bottom. Esc brings the
+old value back. A click elsewhere keeps the new value.
+
+Each new value is one step of **Edit > Undo**. A value that cannot be used, such
+as `abc` for a dwell, does not enter the case: the cell stays open, and the line
+under the table says what is expected. A click elsewhere then brings the old
+value back, and the line keeps the reason until the next edit.
+
+A **Station** or **Stop platform** cell has a list too. Type a part of the name and
+choose one of the matches, or open the whole list with the arrow in the cell. The
+stations are the ones that the route visits after the stop before it, and the
+platforms the ones that the route uses at the station. At another station the stop
+keeps its platform when the route uses it there, and otherwise gets the only
+platform. When the route uses several, the list of platforms opens, and the stop
+moves to the new station once you choose one of them.
+
+The train halts at the platform of the stop. A platform that holds two trains can
+therefore be entered as two platforms on one track, such as 5a and 5b, each at its
+own node. Two trains then stand at the station one behind the other.
+
+**Add Stop** opens a row for a new stop after the last one. When the last station
+of the route is in the table already, the row opens at the last place where the
+route visits another station. **Insert After Selected** opens a row after the
+selected stop. Choose the station in the list, and a platform when the route uses
+several there. The stop is then in the timetable, and its dwell opens; Tab goes on
+to its times. Esc before that takes the row away. When the route visits no other
+station at that place, no row opens and the line under the table says so. To put a
+stop before the first one, add a stop at any station, bring it to the top with
+**Move Up** and then change its station; the other stops keep their values. A
+service without stops has no scheduled calls.
+
+A stop that does not fit its route has an orange or a red row, and the line under
+the table says what is wrong when the stop is selected. When the minimum dwell of
+the station is longer than the dwell of a stop, the cell **Minimum dwell (s)**
+shows both, such as `30 → 300`, and its tooltip names the minimum of the station
+and its reason. The open cell holds the dwell of the stop only.
+
 Blank planned times are absent, while `0` is simulation zero. Use Elapsed for
 seconds from zero or Clock for case-base time: with base `08:00:00`, `90` seconds
 is `08:01:30`. Enter `+1d 00:00:00` for next midnight. Merely switching mode or

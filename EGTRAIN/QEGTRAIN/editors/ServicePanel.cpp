@@ -808,6 +808,7 @@ void ServicePanel::addService() {
 }
 
 void ServicePanel::duplicateService() {
+	emit commitPendingEditsRequested();
 	const int row = selectedRow();
 	if (row < 0)
 		return;

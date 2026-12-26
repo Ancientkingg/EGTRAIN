@@ -1,34 +1,33 @@
 #include "editors/TimetableStopsPanel.h"
 
-#include "editors/StopEditorDialog.h"
 #include "scene/StopInsertion.h"
-#include "support/FakePrompts.h"
+#include "support/EditHistory.h"
 #include "util/TimeFormat.h"
-#include "widgets/ChoiceComboBox.h"
 
-#include <QAbstractEventDispatcher>
 #include <QAbstractItemDelegate>
 #include <QAbstractItemView>
 #include <QApplication>
-#include <QCheckBox>
+#include <QBrush>
+#include <QColor>
 #include <QComboBox>
-#include <QDialog>
-#include <QEventLoop>
+#include <QCompleter>
 #include <QFont>
 #include <QFontMetrics>
-#include <QFormLayout>
 #include <QHeaderView>
+#include <QItemSelectionModel>
+#include <QKeySequence>
 #include <QLabel>
 #include <QLineEdit>
-#include <QMessageBox>
+#include <QList>
+#include <QMargins>
+#include <QModelIndex>
 #include <QPoint>
 #include <QProxyStyle>
 #include <QPushButton>
 #include <QRect>
 #include <QScopeGuard>
-#include <QScreen>
-#include <QScrollArea>
 #include <QScrollBar>
+#include <QShortcut>
 #include <QString>
 #include <QStringList>
 #include <QStyle>
@@ -36,7 +35,7 @@
 #include <QStyleOptionViewItem>
 #include <QTableWidget>
 #include <QTest>
-#include <QTimer>
+#include <QWindow>
 
 #include <algorithm>
 #include <functional>
@@ -44,17 +43,6 @@
 #include <string>
 #include <utility>
 #include <vector>
-
-// The macOS style, where a form keeps each field at its size hint.
-class MacFormStyle : public QProxyStyle {
-public:
-	MacFormStyle() : QProxyStyle(QStringLiteral("Fusion")) {}
-	int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* returnData) const override {
-		if (hint == SH_FormLayoutFieldGrowthPolicy)
-			return QFormLayout::FieldsStayAtSizeHint;
-		return QProxyStyle::styleHint(hint, option, widget, returnData);
-	}
-};
 
 static SceneStop stop(const std::string& stationId, const std::string& platformId, double arrival, double departure) {
 	SceneStop result;
@@ -147,111 +135,7 @@ static QStringList itemTexts(const QComboBox* combo) {
 	return result;
 }
 
-// Closes each message box that opens while `action` runs, and returns how many did.
-static int messageBoxesDuring(const std::function<void()>& action) {
-	int shown = 0;
-	QTimer timer;
-	QObject::connect(&timer, &QTimer::timeout, [&shown] {
-		if (auto* box = qobject_cast<QMessageBox*>(QApplication::activeModalWidget())) {
-			++shown;
-			box->accept();
-		}
-	});
-	timer.start(0);
-	action();
-	return shown;
-}
-
-// What the test did to the stop dialog.
-struct DialogRun {
-	bool opened = false;
-	bool accepted = false;
-};
-
-// Opens the stop dialog with `opener`, runs `driver` on it as soon as it is shown, and closes it with Cancel when `driver`
-// has not accepted it. A watchdog closes a dialog that `driver` never reaches, so a failed test cannot hang.
-static DialogRun runDialog(TimetableStopsPanel& panel, const std::function<void(QDialog&)>& driver, const std::function<void()>& opener) {
-	DialogRun run;
-	QTimer shown;
-	shown.setSingleShot(true);
-	QObject::connect(&shown, &QTimer::timeout, &panel, [&] {
-		auto* dialog = panel.findChild<QDialog*>("stopEditorDialog");
-		if (!dialog)
-			return;
-		run.opened = true;
-		QApplication::processEvents();
-		driver(*dialog);
-		run.accepted = dialog->result() == QDialog::Accepted;
-		if (dialog->isVisible())
-			dialog->reject();
-	});
-	QTimer watchdog;
-	watchdog.setSingleShot(true);
-	QObject::connect(&watchdog, &QTimer::timeout, &panel, [&panel] {
-		if (auto* dialog = panel.findChild<QDialog*>("stopEditorDialog"))
-			dialog->reject();
-	});
-	shown.start(0);
-	watchdog.start(5000);
-	opener();
-	return run;
-}
-
-static void click(QDialog& dialog, const char* name) {
-	dialog.findChild<QPushButton*>(name)->click();
-}
-
-static QComboBox* combo(QDialog& dialog, const char* name) {
-	return dialog.findChild<QComboBox*>(name);
-}
-
-static QLineEdit* edit(QDialog& dialog, const char* name) {
-	return dialog.findChild<QLineEdit*>(name);
-}
-
-static QLabel* label(QDialog& dialog, const char* name) {
-	return dialog.findChild<QLabel*>(name);
-}
-
-// The role that a dialog label has: "help", or the value of its status property, which is "neutral", "warning" or "error".
-static QString role(const QLabel* message) {
-	return message->property("dialogHelp").toBool() ? QStringLiteral("help") : message->property("dialogStatus").toString();
-}
-
-// A combo box that adjusts to its contents resizes itself to its size hint from a 20 ms timer of its popup after its
-// items change, and its layout gives it back its width in the next turn of the event loop. Waits until no combo box of
-// the dialog has that timer running, then lets the layout requests that it queued run.
-static void settleCombos(const QDialog& dialog) {
-	const auto adjusting = [&dialog] {
-		for (const QComboBox* box : dialog.findChildren<QComboBox*>())
-			if (!QAbstractEventDispatcher::instance()->registeredTimers(box->view()->parentWidget()).isEmpty())
-				return true;
-		return false;
-	};
-	while (adjusting())
-		QApplication::processEvents(QEventLoop::WaitForMoreEvents);
-	QApplication::processEvents();
-}
-
-// Lets the events that a change has posted take effect, including the timers that fire at once.
-static void settle() {
-	QEventLoop loop;
-	QTimer::singleShot(30, &loop, &QEventLoop::quit);
-	loop.exec();
-}
-
-// Whether the message is whole inside the part of the dialog body that is in view.
-static bool inView(QDialog& dialog, const QLabel* message) {
-	const auto* scroll = dialog.findChild<QScrollArea*>("dialogBodyScroll");
-	return scroll && scroll->viewport()->rect().contains(QRect(message->mapTo(scroll->viewport(), QPoint(0, 0)), message->size()));
-}
-
 static const Log editLog({"documentChanged", "refreshed", "panelChanged"});
-
-// Whether the log names this event.
-static bool logged(const Log& log, const std::string& event) {
-	return std::find(log.begin(), log.end(), event) != log.end();
-}
 
 // lineScene() with a second platform at station B on the node of station C, so that a stop at B without a platform is
 // ambiguous.
@@ -261,30 +145,148 @@ static SceneModel twoPlatformScene() {
 	return scene;
 }
 
-// What the fields of the stop dialog hold when it opens on `entry`, with the planned times as seconds after the base time
-// of lineScene().
+// The fields of the draft check for `entry`, with the planned times as seconds after the base time of lineScene().
 static StopDraftFields fieldsOf(const SceneStop& entry) {
-	StopDraftFields fields;
-	fields.hasArrival = entry.hasPlannedArrival;
-	fields.arrivalText = entry.hasPlannedArrival ? QString::number(entry.plannedArrivalSeconds) : QString();
-	fields.hasDeparture = entry.hasPlannedDeparture;
-	fields.departureText = entry.hasPlannedDeparture ? QString::number(entry.plannedDepartureSeconds) : QString();
-	fields.dwellText = QString::number(entry.dwellSeconds);
-	fields.baseOffsetSeconds = 8 * 3600;
-	return fields;
+	return stopDraftFields(entry, false, 8 * 3600);
 }
 
-// A panel on a document that shows lineScene(), and the events of both from the opening of the scene on.
+// A panel on a document that shows `scene`, and the events of both from the opening of the scene on.
 struct StopsFixture {
 	SceneDocument document;
 	TimetableStopsPanel panel;
 	Events events{panel, document};
 
-	StopsFixture() {
+	explicit StopsFixture(const SceneModel& scene = lineScene()) {
 		panel.setDocument(&document);
 		events.log.clear();
-		document.replace(lineScene(), false);
+		document.replace(scene, false);
 	}
+};
+
+// The macOS style, which flashes the item that is chosen in the list of a combo box before it closes the list.
+class MacListStyle : public QProxyStyle {
+public:
+	MacListStyle() : QProxyStyle(QStringLiteral("Fusion")) {}
+	int styleHint(StyleHint hint, const QStyleOption* option, const QWidget* widget, QStyleHintReturn* returnData) const override {
+		return hint == SH_Menu_FlashTriggeredItem ? 1 : QProxyStyle::styleHint(hint, option, widget, returnData);
+	}
+};
+
+// The widget that gets the keys of the user: the open list, or else the widget with the focus.
+static QWidget* keyTarget() {
+	if (QWidget* list = QApplication::activePopupWidget())
+		return list->focusWidget() ? list->focusWidget() : list;
+	return QApplication::focusWidget();
+}
+
+// The panel on the screen with the stops of a service, the edit history of the window, and what the user does in the table.
+struct ShownStops : StopsFixture {
+	RunSelection selection;
+	EditHistory history{document, selection, panel};
+	QTableWidget* table = panel.table();
+
+	explicit ShownStops(const SceneModel& scene = lineScene(), const QString& serviceId = QStringLiteral("service-1"))
+		: StopsFixture(scene), m_service(serviceId == "service-1" ? 0 : 1) {
+		panel.setServiceId(serviceId);
+		panel.resize(520, 480);
+		panel.show();
+		panel.activateWindow();
+		if (!QTest::qWaitForWindowActive(&panel))
+			QTest::qFail("the panel does not become the active window", __FILE__, __LINE__);
+		table->setFocus();
+		events.log.clear();
+	}
+
+	// The stops of the service that the panel was opened on.
+	const std::vector<SceneStop>& stops() const { return document.model().services[m_service].stops; }
+	// The column and the row of the current cell.
+	QPoint cell() const { return {table->currentColumn(), table->currentRow()}; }
+	// The editor that is open on the current cell, or null, with its text and its choices.
+	QWidget* editor() const { return table->indexWidget(table->currentIndex()); }
+	QComboBox* combo() const { return qobject_cast<QComboBox*>(editor()); }
+	QLineEdit* field() const { return combo() ? combo()->lineEdit() : qobject_cast<QLineEdit*>(editor()); }
+	// The line under the table; empty while it is hidden. The panel updates it after the event that changes it.
+	QString message() {
+		settle();
+		return panel.statusLabel()->isHidden() ? QString() : panel.statusLabel()->text();
+	}
+	QString messageRole() const { return panel.statusLabel()->property("dialogStatus").toString(); }
+
+	// The highlighted rows. The buttons work on the stop of the current cell, so it is only the row of that one.
+	QList<int> highlightedRows() const {
+		QList<int> rows;
+		for (const QModelIndex& index : table->selectionModel()->selectedRows())
+			rows << index.row();
+		return rows;
+	}
+
+	QPoint center(int row, int column) const { return table->visualItemRect(table->item(row, column)).center(); }
+	// Lets the application handle the last key or click. A window stays active while it has a popup open and after that,
+	// but the offscreen platform activates the popup instead.
+	void settle() {
+		QApplication::processEvents();
+		if (QApplication::activeWindow() != &panel) {
+			panel.activateWindow();
+			QApplication::processEvents();
+		}
+	}
+	void click(int row, int column) {
+		QTest::mouseClick(table->viewport(), Qt::LeftButton, Qt::NoModifier, center(row, column));
+		settle();
+	}
+	void click(QPushButton* button) {
+		QTest::mouseClick(button, Qt::LeftButton);
+		settle();
+	}
+	// Clicks a point of the table or of another widget as a hand does, twice for a double click: the pointer moves by `slip`,
+	// and the application handles its events between the press and the release.
+	void clickByHand(const QPoint& point, int clicks = 1, QWidget* target = nullptr, const QPoint& slip = QPoint(1, 0)) {
+		QWindow* window = panel.windowHandle();
+		const QPoint at = (target ? target : table->viewport())->mapTo(&panel, point);
+		for (int index = 1; index <= clicks; ++index) {
+			QTest::mousePress(window, Qt::LeftButton, Qt::NoModifier, at, 10);
+			settle();
+			QTest::mouseMove(window, at + slip, 10);
+			// After a release without a delay the next click is not a part of this double click.
+			QTest::mouseRelease(window, Qt::LeftButton, Qt::NoModifier, at + slip, index < clicks ? 10 : -1);
+			settle();
+		}
+	}
+	void press(Qt::Key key, Qt::KeyboardModifiers modifiers = Qt::NoModifier) {
+		QTest::keyClick(keyTarget(), key, modifiers);
+		settle();
+	}
+	void type(const QString& text) {
+		// The list of completions opens while a name is being typed, and then gets the keys.
+		for (const QChar character : text) {
+			QTest::keyClick(keyTarget(), character.toLatin1());
+			settle();
+		}
+	}
+	void openList() { press(Qt::Key_Down, Qt::AltModifier); }
+	void closeList() {
+		combo()->hidePopup();
+		settle();
+	}
+	// Opens a cell with a click, or with Return when it is the current one.
+	void open(int row, int column) {
+		if (cell() == QPoint(column, row)) {
+			table->setFocus();
+			press(Qt::Key_Return);
+		} else {
+			click(row, column);
+		}
+	}
+	// Makes the table exactly as high as some of its rows.
+	void showRows(int rows) {
+		const int height = rows * table->rowHeight(0);
+		panel.resize(panel.width(), panel.height() - (table->viewport()->height() - height));
+		settle();
+		QCOMPARE(table->viewport()->height(), height);
+	}
+
+private:
+	std::size_t m_service = 0;
 };
 
 class TestTimetableStopsPanel : public QObject {
@@ -307,30 +309,72 @@ private slots:
 	void removesStopsAndFollowsService();
 	void closesWhileRunUsesScene();
 	void detachedPanelIgnoresDocument();
-	void addStopWithoutReachableStationSaysSo();
-	void editsStopInDialog();
-	void cancelsStopDialog();
-	void addsStopAtChosenPosition();
-	void insertsStopsAfterSelected();
-	void messageRoleFollowsResolution();
 	void showsDashForMissingValues();
-	void showsLongNames();
 	void checksDraftInOrder();
 	void refusesPlannedTimesThatDoNotParse();
 	void refusesDwellThatIsNotZeroOrMore();
 	void refusesAmbiguousPlatformOnlyWhenAssigned();
 	void refusesStopThatInsertionRefuses();
 	void takesDraftWithAbsentPlannedTime();
-	void dialogGivesStopWithoutExec();
-	void editAppliesNothingToReplacedScene();
-	void editAppliesNothingWhileClosedForEdits();
-	void addAppliesNothingToReplacedScene();
-	void editAppliesNothingWhenServiceChanged();
-	void editAppliesAfterChangeOutsideServices();
-	void takesPendingTextBeforeCopyingService();
-	void addTakesPendingTextBeforeCopyingService();
-	void addAppliesNothingWhenStopNoLongerFits();
-	void leavesNoEmptyBandInFormOfMacOs();
+	void keepsWhatStopHasAlready();
+	void opensCell_data();
+	void opensCell();
+	void typingFollowsClickAtOnce();
+	void typingOpensStationCell();
+	void editsEachColumn();
+	void tabOpensNextCell();
+	void downOpensCellBelow();
+	void refusesInvalidText_data();
+	void refusesInvalidText();
+	void leavingCellTakesValidValue();
+	void messageGoesWithNextEdit_data();
+	void messageGoesWithNextEdit();
+	void clickOpensCellUnderPointer_data();
+	void clickOpensCellUnderPointer();
+	void doubleClickBesideCellsOpensCell_data();
+	void doubleClickBesideCellsOpensCell();
+	void releaseOverOtherRowKeepsStop();
+	void clickOnOpenCellStaysInIt();
+	void emptyTimeIsRemoved();
+	void unchangedValueMakesNoStep();
+	void editsClockTimes();
+	void fieldShowsWholeTime();
+	void fieldStaysOnItsCell();
+	void keysBringCellIntoView();
+	void stationKeepsOrTakesPlatform();
+	void stationAsksForPlatform();
+	void platformLeftOpenKeepsStop_data();
+	void platformLeftOpenKeepsStop();
+	void addsStop();
+	void insertsStopAfterSelected();
+	void partOfNameFindsStations();
+	void mouseChoosesFromList();
+	void tableHasKeysAfterList_data();
+	void tableHasKeysAfterList();
+	void listOpensAtItsCell_data();
+	void listOpensAtItsCell();
+	void addsStopBeforeFirst();
+	void choosesNameWithSpace();
+	void newStopAsksForPlatform();
+	void newStopWithoutStationLeavesNoRow_data();
+	void newStopWithoutStationLeavesNoRow();
+	void saysWhyNoStopCanBeAdded();
+	void undoKeepsSelectedCell();
+	void takesPendingTextFirst_data();
+	void takesPendingTextFirst();
+	void takesPendingTextWhenInfrastructureChanges();
+	void refusedPendingTextIsTold();
+	void windowTakesTextDuringEdit();
+	void keepsTypedTextThroughRefresh();
+	void newSceneDropsOpenCell();
+	void opensNoCellWhileRunUsesScene();
+	void takesTextOfOtherPanelsBeforeRowOpens();
+	void typingKeepsShortcutsOut();
+	void marksStopsWithProblems();
+	void messageKeepsCellInView();
+	void messageHasRoomAroundText();
+	void showsLongNames();
+	void destroyedWithOpenCellEditsNothing();
 };
 
 // The planned times follow the base time of the case.
@@ -383,7 +427,7 @@ void TestTimetableStopsPanel::showsNothingWithoutScene() {
 	panel.addStop();
 	panel.removeStop();
 	panel.moveStopUp();
-	panel.editStop(0);
+	panel.insertStopAfterSelected();
 	// A panel stays disabled while its document holds no scene, and its actions change nothing.
 	QVERIFY(!panel.addButton()->isEnabled());
 	QCOMPARE(document.revision(), quint64(0));
@@ -618,13 +662,11 @@ void TestTimetableStopsPanel::showsStopsOfService() {
 	QVERIFY(panel.removeButton()->isEnabled());
 	QVERIFY(!panel.moveUpButton()->isEnabled());
 	QVERIFY(panel.moveDownButton()->isEnabled());
-	// The table says how a stop resolves on the route and keeps the ids of its stop.
+	// A stop on the route needs no message, and its station cell names the id of the station.
 	QCOMPARE(panel.timeBaseLabel()->text(), "Seconds after 08:00:00");
 	QVERIFY(!panel.timeBaseLabel()->isHidden());
 	QCOMPARE(panel.table()->item(0, 0)->toolTip(), "Station A [station-a]");
-	QCOMPARE(panel.table()->item(1, 2)->data(Qt::UserRole).toString(), "station-b");
-	QCOMPARE(panel.table()->item(1, 2)->data(Qt::UserRole + 1).toString(), "platform-b");
-	QCOMPARE(panel.table()->item(1, 2)->data(Qt::UserRole + 2).toInt(), 1);
+	QVERIFY(panel.statusLabel()->isHidden());
 	QVERIFY2(f.events.log == Log({"refreshed", "refreshed"}), "showing a service only shows it");
 	// Showing a service does not change the document.
 	QVERIFY(!f.document.isDirty());
@@ -771,11 +813,11 @@ void TestTimetableStopsPanel::closesWhileRunUsesScene() {
 	panel.moveStopDown();
 	panel.moveStopUp();
 	panel.addStop();
-	panel.editStop(0);
+	panel.insertStopAfterSelected();
 	// No stop can be edited while a run uses the scene.
 	QVERIFY(f.events.log.empty());
 	QCOMPARE(document.model().services[1].stops.size(), std::size_t(2));
-	QVERIFY(!panel.findChild<QDialog*>("stopEditorDialog"));
+	QCOMPARE(panel.table()->rowCount(), 2);
 }
 
 void TestTimetableStopsPanel::detachedPanelIgnoresDocument() {
@@ -790,363 +832,6 @@ void TestTimetableStopsPanel::detachedPanelIgnoresDocument() {
 	// A detached panel does not follow the document.
 	QCOMPARE(f.panel.table()->rowCount(), 0);
 	QCOMPARE(f.document.revision(), revisionDetached + 1);
-}
-
-// A service whose route cannot be followed has no position with a station to add.
-void TestTimetableStopsPanel::addStopWithoutReachableStationSaysSo() {
-	SceneDocument document;
-	TimetableStopsPanel panel;
-	FakePrompts prompts;
-	panel.setPrompts(&prompts);
-	panel.setDocument(&document);
-	SceneModel scene = lineScene();
-	scene.services[0].route = "route-missing";
-	document.replace(scene, false);
-	panel.setServiceId("service-1");
-	const quint64 revision = document.revision();
-	const int boxes = messageBoxesDuring([&] { panel.addStop(); });
-	// Add Stop without a reachable station says so through the prompts of the panel.
-	QCOMPARE(prompts.infoCount, 1);
-	QCOMPARE(prompts.infoTitle, "No Reachable Stop");
-	QCOMPARE(prompts.infoMessage, "No station on the route is left to stop at. Check the route and the stop order.");
-	// Add Stop without a reachable station opens no box and no dialog and changes nothing.
-	QCOMPARE(boxes, 0);
-	QVERIFY(!panel.findChild<QDialog*>("stopEditorDialog"));
-	QCOMPARE(document.revision(), revision);
-}
-
-// The stop dialog: an edit, then planned times as clock times, which see the arrival of that edit.
-void TestTimetableStopsPanel::editsStopInDialog() {
-	StopsFixture f;
-	SceneDocument& document = f.document;
-	TimetableStopsPanel& panel = f.panel;
-	Events& events = f.events;
-	panel.setServiceId("service-1");
-
-	// Edit.
-	events.log.clear();
-	DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			// Editing a stop has no position to choose.
-			QCOMPARE(dialog.windowTitle(), "Edit Timetable Stop");
-			QVERIFY(!combo(dialog, "stopEditorPositionCombo"));
-			// The dialog shows the stop that is edited, with no line for a stop that is on the route and no context line.
-			QCOMPARE(combo(dialog, "stopEditorStationCombo")->currentData().toString(), "station-b");
-			QCOMPARE(combo(dialog, "stopEditorPlatformCombo")->currentData().toString(), "platform-b");
-			QCOMPARE(edit(dialog, "stopEditorDwellEdit")->text(), "30");
-			QCOMPARE(edit(dialog, "stopEditorArrivalEdit")->text(), "60");
-			QCOMPARE(edit(dialog, "stopEditorDepartureEdit")->text(), "90");
-			QVERIFY(label(dialog, "stopEditorEligibilityLabel")->text().isEmpty());
-			QVERIFY(label(dialog, "stopEditorEligibilityLabel")->isHidden());
-			QVERIFY(!dialog.findChild<QLabel*>("dialogContext"));
-			const auto* form = dialog.findChild<QFormLayout*>();
-			QWidget* arrivalEdit = edit(dialog, "stopEditorArrivalEdit");
-			QWidget* departureEdit = edit(dialog, "stopEditorDepartureEdit");
-			QWidget* dwellEdit = edit(dialog, "stopEditorDwellEdit");
-			const auto* arrivalPresent = dialog.findChild<QCheckBox*>("stopEditorArrivalPresent");
-			const auto* departurePresent = dialog.findChild<QCheckBox*>("stopEditorDeparturePresent");
-			// The two boxes of the planned times line up, whichever side the labels of the form are aligned to.
-			if (arrivalPresent == nullptr)
-				QFAIL("the stop dialog has no box for the planned arrival");
-			if (departurePresent == nullptr)
-				QFAIL("the stop dialog has no box for the planned departure");
-			QCOMPARE(arrivalPresent->width(), departurePresent->width());
-			QCOMPARE(arrivalPresent->x(), departurePresent->x());
-			// The box of a planned time is the label of its field, and the time fields line up with the other fields.
-			if (form == nullptr)
-				QFAIL("the stop dialog has no form");
-			QVERIFY(form->labelForField(arrivalEdit) == dialog.findChild<QCheckBox*>("stopEditorArrivalPresent"));
-			QVERIFY(form->labelForField(departureEdit) == dialog.findChild<QCheckBox*>("stopEditorDeparturePresent"));
-			QCOMPARE(arrivalEdit->mapTo(&dialog, QPoint()).x(), dwellEdit->mapTo(&dialog, QPoint()).x());
-			QCOMPARE(departureEdit->mapTo(&dialog, QPoint()).x(), dwellEdit->mapTo(&dialog, QPoint()).x());
-			QLabel* error = label(dialog, "stopEditorErrorLabel");
-			// A reachable stop and the base time are help, and the error label is hidden and takes its look from the
-			// stylesheet.
-			QCOMPARE(role(label(dialog, "stopEditorEligibilityLabel")), "help");
-			QCOMPARE(role(label(dialog, "stopEditorBaseTimeLabel")), "help");
-			QCOMPARE(label(dialog, "stopEditorBaseTimeLabel")->text(), "Seconds after 08:00:00");
-			QVERIFY(!error->isVisible());
-			QVERIFY(error->styleSheet().isEmpty());
-			const QSize openSize = dialog.size();
-			const auto* openScroll = dialog.findChild<QScrollArea*>("dialogBodyScroll");
-			const QWidget* dwell = edit(dialog, "stopEditorDwellEdit");
-			// A screen that is too small for the content caps the height, and the body then scrolls.
-			// The dialog opens at the height its content needs, with the dwell field in view and no vertical scroll range.
-			if (openScroll == nullptr)
-				QFAIL("the body of the stop dialog does not scroll");
-			QVERIFY(dialog.height() == dialog.maximumHeight() || openScroll->verticalScrollBar()->maximum() == 0);
-			QVERIFY(dialog.height() == dialog.maximumHeight()
-				|| openScroll->viewport()->rect().contains(QRect(dwell->mapTo(openScroll->viewport(), QPoint(0, 0)), dwell->size())));
-			edit(dialog, "stopEditorDwellEdit")->setText("-1");
-			click(dialog, "stopEditorAcceptButton");
-			settle();
-			// A negative dwell is refused with a message and the dialog stays open.
-			QVERIFY(dialog.isVisible());
-			QVERIFY(error->text().startsWith("Minimum dwell must be"));
-			// The message is an error callout in view, and the dialog does not get narrower or shorter when it appears.
-			QVERIFY(error->isVisible());
-			QCOMPARE(role(error), "error");
-			QCOMPARE(dialog.width(), openSize.width());
-			QCOMPARE_GE(dialog.height(), openSize.height());
-			QVERIFY(inView(dialog, error));
-			auto* bodyScroll = dialog.findChild<QScrollArea*>("dialogBodyScroll");
-			// The dialog grows for the message up to its height limit; only a dialog at that limit scrolls the message into view.
-			// The first rows stay in view when the message appears and the dialog has room to grow.
-			if (bodyScroll == nullptr)
-				QFAIL("the body of the stop dialog does not scroll");
-			QVERIFY(bodyScroll->verticalScrollBar()->value() == 0 || dialog.height() == dialog.maximumHeight());
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			edit(dialog, "stopEditorArrivalEdit")->setText("no time");
-			click(dialog, "stopEditorAcceptButton");
-			// A planned time that does not parse is refused with a message and the dialog stays open.
-			QVERIFY(dialog.isVisible());
-			QCOMPARE(label(dialog, "stopEditorErrorLabel")->text(), "Planned arrival must be seconds after the base time, such as 120.");
-			edit(dialog, "stopEditorArrivalEdit")->setText("70");
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { panel.editStop(1); });
-	if (QTest::currentTestFailed())
-		return;
-	const SceneStop& changedStop = document.model().services[0].stops[1];
-	// An accepted dialog writes the stop to the document.
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(changedStop.dwellSeconds, 45.0);
-	QCOMPARE_EQ(changedStop.plannedArrivalSeconds, 70.0);
-	QCOMPARE_EQ(changedStop.plannedDepartureSeconds, 90.0);
-	QCOMPARE(changedStop.stationId, "station-b");
-	QCOMPARE(document.model().services[0].stops.size(), std::size_t(3));
-	// An edited stop is shown again and selected, and the document is marked changed once.
-	QCOMPARE(events.log, editLog);
-	QCOMPARE(document.lastChangeLabel(), "Edit timetable stop");
-	QCOMPARE(panel.table()->currentRow(), 1);
-	QCOMPARE(panel.table()->item(1, 3)->text(), "70");
-	QCOMPARE(panel.table()->item(1, 2)->text(), "45");
-
-	// The planned times in the dialog follow the time display.
-	run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			combo(dialog, "stopEditorTimeModeCombo")->setCurrentIndex(1);
-			// The dialog converts the planned times when it shows clock times.
-			QCOMPARE(edit(dialog, "stopEditorArrivalEdit")->text(), "08:01:10");
-			QCOMPARE(edit(dialog, "stopEditorDepartureEdit")->text(), "08:01:30");
-			// Clock times need no line for the base time.
-			QVERIFY(label(dialog, "stopEditorBaseTimeLabel")->text().isEmpty());
-			QVERIFY(label(dialog, "stopEditorBaseTimeLabel")->isHidden());
-			edit(dialog, "stopEditorArrivalEdit")->setText("eight");
-			click(dialog, "stopEditorAcceptButton");
-			// A clock time that does not parse is refused with an example of a clock time.
-			QVERIFY(dialog.isVisible());
-			QCOMPARE(label(dialog, "stopEditorErrorLabel")->text(), "Planned arrival must be a time such as 08:15:00, or +1d 00:10:00 for the next day.");
-			edit(dialog, "stopEditorArrivalEdit")->setText("08:01:20");
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { panel.editStop(1); });
-	if (QTest::currentTestFailed())
-		return;
-	// A planned time typed as a clock time is stored as seconds from the case base.
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(document.model().services[0].stops[1].plannedArrivalSeconds, 80.0);
-	QCOMPARE_EQ(document.model().services[0].stops[1].plannedDepartureSeconds, 90.0);
-}
-
-// Cancel, and the dialog of a clicked row.
-void TestTimetableStopsPanel::cancelsStopDialog() {
-	StopsFixture f;
-	SceneDocument& document = f.document;
-	TimetableStopsPanel& panel = f.panel;
-	panel.setServiceId("service-1");
-	f.events.log.clear();
-	const SceneStop beforeCancel = document.model().services[0].stops[1];
-	DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			edit(dialog, "stopEditorDwellEdit")->setText("99");
-			click(dialog, "stopEditorCancelButton");
-		},
-		[&] { panel.editStop(1); });
-	// Cancelling the dialog changes nothing.
-	QVERIFY(run.opened);
-	QVERIFY(!run.accepted);
-	QCOMPARE_EQ(document.model().services[0].stops[1].dwellSeconds, beforeCancel.dwellSeconds);
-	QVERIFY(f.events.log.empty());
-	run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			QComboBox* station = combo(dialog, "stopEditorStationCombo");
-			QVERIFY2(station->currentData().toString() == "station-c", "clicking a row edits that stop");
-			QVERIFY2(dialog.focusWidget() == station, "the stop dialog opened from a row does not focus its first field");
-			// The second click of a double click on the row lands on the dialog that the first click opened, here on the
-			// label of its station field.
-			const QLabel* stationLabel = nullptr;
-			for (const QLabel* candidate : dialog.findChildren<QLabel*>())
-				if (candidate->buddy() == station)
-					stationLabel = candidate;
-			if (stationLabel == nullptr)
-				QFAIL("the station field has a label");
-			const QPoint point = stationLabel->mapTo(&dialog, stationLabel->rect().center());
-			// qt_handleMouseEvent, which <QTest> declares, delivers a mouse event as the window system does, so that a click gives
-			// the focus as a click of the user does.
-			int clickTime = 1000000;
-			for (const QEvent::Type type : {QEvent::MouseButtonPress, QEvent::MouseButtonRelease})
-				qt_handleMouseEvent(dialog.windowHandle(), point, dialog.mapToGlobal(point),
-					type == QEvent::MouseButtonPress ? Qt::LeftButton : Qt::NoButton, Qt::LeftButton, type, Qt::NoModifier, ++clickTime);
-			QVERIFY2(dialog.focusWidget() == station, "a click on the body of the stop dialog takes the focus from its first field");
-			click(dialog, "stopEditorCancelButton");
-		},
-		[&] { emit panel.table()->cellClicked(2, 0); });
-	if (QTest::currentTestFailed())
-		return;
-	// Clicking a row of the table opens the dialog of the stop.
-	QVERIFY(run.opened);
-	QVERIFY(!run.accepted);
-}
-
-// Add: the position defaults to the last place that offers a station.
-void TestTimetableStopsPanel::addsStopAtChosenPosition() {
-	StopsFixture f;
-	SceneDocument& document = f.document;
-	TimetableStopsPanel& panel = f.panel;
-	panel.setServiceId("service-1");
-	f.events.log.clear();
-	const DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			// Adding a stop offers every position and starts at the last one that has a station.
-			QCOMPARE(dialog.windowTitle(), "Add Timetable Stop");
-			QCOMPARE(itemTexts(combo(dialog, "stopEditorPositionCombo")),
-				QStringList({"At the start of the timetable", "After stop 1: A [platform-a]", "After stop 2: B [platform-b]",
-					"After stop 3: C [platform-c]"}));
-			QCOMPARE(combo(dialog, "stopEditorPositionCombo")->currentIndex(), 3);
-			// Only the stations that the route reaches after the neighbouring stop are offered, and a single platform is chosen.
-			QCOMPARE(itemTexts(combo(dialog, "stopEditorStationCombo")), QStringList({"D"}));
-			QCOMPARE(combo(dialog, "stopEditorPlatformCombo")->currentData().toString(), "platform-d");
-			QVERIFY(label(dialog, "stopEditorEligibilityLabel")->text().isEmpty());
-			combo(dialog, "stopEditorPositionCombo")->setCurrentIndex(1);
-			// A position between stops with no station between them offers none and says why.
-			QVERIFY(!combo(dialog, "stopEditorStationCombo")->isEnabled());
-			QCOMPARE(combo(dialog, "stopEditorStationCombo")->currentText(), "(no reachable station here)");
-			QCOMPARE(label(dialog, "stopEditorEligibilityLabel")->text(), "The route has no station here between the stops before and after.");
-			click(dialog, "stopEditorAcceptButton");
-			// A position with no station cannot be accepted.
-			QVERIFY(dialog.isVisible());
-			QCOMPARE(label(dialog, "stopEditorErrorLabel")->text(), "The route has no station here between the stops before and after.");
-			// A position with no station is shown as an error.
-			QCOMPARE(role(label(dialog, "stopEditorEligibilityLabel")), "error");
-			QCOMPARE(role(label(dialog, "stopEditorErrorLabel")), "error");
-			combo(dialog, "stopEditorPositionCombo")->setCurrentIndex(3);
-			// Choosing a position again offers its stations and clears and hides the message.
-			QVERIFY(label(dialog, "stopEditorErrorLabel")->text().isEmpty());
-			QVERIFY(!label(dialog, "stopEditorErrorLabel")->isVisible());
-			QCOMPARE(role(label(dialog, "stopEditorEligibilityLabel")), "help");
-			QCOMPARE(combo(dialog, "stopEditorStationCombo")->currentText(), "D");
-			QVERIFY2(combo(dialog, "stopEditorPlatformCombo")->currentData().toString().isEmpty(),
-				"a platform that was chosen before the position changed is not kept");
-			QComboBox* platform = combo(dialog, "stopEditorPlatformCombo");
-			platform->setCurrentIndex(platform->findData("platform-d"));
-			edit(dialog, "stopEditorDwellEdit")->setText("20");
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { panel.addStop(); });
-	if (QTest::currentTestFailed())
-		return;
-	// An added stop enters the timetable at the chosen position and is selected.
-	QVERIFY(run.accepted);
-	QCOMPARE(stationsOf(document.model().services[0]), std::vector<std::string>({"station-a", "station-b", "station-c", "station-d"}));
-	QCOMPARE(document.model().services[0].stops[3].platformId, "platform-d");
-	QCOMPARE_EQ(document.model().services[0].stops[3].dwellSeconds, 20.0);
-	QVERIFY(!document.model().services[0].stops[3].hasPlannedArrival);
-	QCOMPARE(panel.table()->currentRow(), 3);
-	QCOMPARE(f.events.log, editLog);
-	QCOMPARE(document.lastChangeLabel(), "Add timetable stop");
-}
-
-// Insert after the selected stop of another service.
-void TestTimetableStopsPanel::insertsStopsAfterSelected() {
-	StopsFixture f;
-	SceneDocument& document = f.document;
-	TimetableStopsPanel& panel = f.panel;
-	panel.setServiceId("service-2");
-	panel.table()->setCurrentCell(0, 0);
-	DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			// Inserting after a stop starts after it and offers the stations between it and the next stop.
-			QCOMPARE(combo(dialog, "stopEditorPositionCombo")->currentIndex(), 1);
-			QCOMPARE(itemTexts(combo(dialog, "stopEditorStationCombo")), QStringList({"B", "C"}));
-			combo(dialog, "stopEditorStationCombo")->setCurrentIndex(1);
-			// Choosing another station offers its platforms and drops the platform of the first.
-			QVERIFY(combo(dialog, "stopEditorPlatformCombo")->currentData().toString().isEmpty());
-			QCOMPARE(itemTexts(combo(dialog, "stopEditorPlatformCombo")), QStringList({"(no platform)", "platform-c"}));
-			combo(dialog, "stopEditorPlatformCombo")->setCurrentIndex(1);
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { panel.insertStopAfterSelected(); });
-	if (QTest::currentTestFailed())
-		return;
-	// A stop inserted after the selected one lands right behind it.
-	QVERIFY(run.accepted);
-	QCOMPARE(stationsOf(document.model().services[1]), std::vector<std::string>({"station-a", "station-c", "station-d"}));
-	QCOMPARE(document.model().services[1].stops[1].platformId, "platform-c");
-	QCOMPARE(panel.table()->currentRow(), 1);
-	panel.table()->setCurrentCell(0, 0);
-	run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			QVERIFY2(itemTexts(combo(dialog, "stopEditorStationCombo")) == QStringList({"B"}), "the stations between the new neighbours are offered");
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { panel.insertStopAfterSelected(); });
-	if (QTest::currentTestFailed())
-		return;
-	// Stops inserted one after the other keep the order of the route.
-	QVERIFY(run.accepted);
-	QCOMPARE(stationsOf(document.model().services[1]), std::vector<std::string>({"station-a", "station-b", "station-c", "station-d"}));
-	QCOMPARE(panel.table()->currentRow(), 1);
-}
-
-// How a stop resolves decides the role of its message.
-void TestTimetableStopsPanel::messageRoleFollowsResolution() {
-	SceneModel scene = lineScene();
-	// Station B gets a second platform on the route, so a stop there without a platform is ambiguous. Station E has no platform node on the route.
-	scene.stations[1].platforms.push_back({"platform-b2", {"node-3"}});
-	SceneStation off;
-	off.id = "station-e";
-	off.name = "E";
-	off.platforms = {{"platform-e", {}}};
-	scene.stations.push_back(off);
-	const std::vector<std::pair<std::string, std::vector<SceneStop>>> cases = {
-		{"resolved", {stop("station-a", "platform-a", 0.0, 30.0)}},
-		{"ambiguous", {stop("station-b", "", 0.0, 30.0)}},
-		{"off-route", {stop("station-e", "", 0.0, 30.0)}},
-		{"invalid-platform", {stop("station-a", "platform-x", 0.0, 30.0)}},
-		{"unknown-station", {stop("station-z", "", 0.0, 30.0)}},
-		{"out-of-order", {stop("station-c", "platform-c", 0.0, 30.0), stop("station-b", "platform-b", 60.0, 90.0)}},
-	};
-	for (const auto& entry : cases) {
-		SceneService service;
-		service.id = entry.first;
-		service.route = "route-1";
-		service.stops = entry.second;
-		scene.services.push_back(service);
-	}
-	SceneDocument document;
-	TimetableStopsPanel panel;
-	panel.setDocument(&document);
-	document.replace(scene, false);
-	QStringList roles;
-	for (const auto& entry : cases) {
-		panel.setServiceId(QString::fromStdString(entry.first));
-		runDialog(
-			panel,
-			[&](QDialog& dialog) { roles << role(label(dialog, "stopEditorEligibilityLabel")); },
-			[&] { panel.editStop(static_cast<int>(entry.second.size()) - 1); });
-	}
-	// A stop on the route is help, an ambiguous or off-route stop or an invalid platform is a warning, and a missing
-	// station or a stop out of order is an error.
-	QCOMPARE(roles, QStringList({"help", "warning", "warning", "warning", "error", "error"}));
 }
 
 // A stop without a platform or planned times.
@@ -1165,67 +850,6 @@ void TestTimetableStopsPanel::showsDashForMissingValues() {
 	QCOMPARE(panel.table()->item(0, 3)->text(), "-");
 	QCOMPARE(panel.table()->item(0, 4)->text(), "-");
 	QCOMPARE(panel.table()->item(1, 3)->text(), "60");
-}
-
-// Long names of stations and platforms.
-void TestTimetableStopsPanel::showsLongNames() {
-	SceneModel scene = lineScene();
-	scene.stations[0].name = longName(95).toStdString();
-	scene.stations[1].name = longName(31).toStdString();
-	scene.stations[1].platforms[0].id = longName(95).toStdString();
-	scene.services[0].stops[1].platformId = scene.stations[1].platforms[0].id;
-	scene.services[0].stops.pop_back();
-	SceneDocument document;
-	TimetableStopsPanel panel;
-	panel.setDocument(&document);
-	document.replace(scene, false);
-	panel.setServiceId("service-1");
-	// The table holds the whole name of a long station and platform.
-	QCOMPARE(panel.table()->item(0, 0)->text(), longName(95));
-	QCOMPARE(panel.table()->item(1, 1)->text(), longName(95));
-
-	DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			settleCombos(dialog);
-			auto* station = static_cast<ChoiceComboBox*>(combo(dialog, "stopEditorStationCombo"));
-			auto* platform = static_cast<ChoiceComboBox*>(combo(dialog, "stopEditorPlatformCombo"));
-			const QRect screen = dialog.screen()->availableGeometry();
-			// The dialog selects the station and the platform of the stop.
-			QCOMPARE(station->currentText(), longName(31));
-			QCOMPARE(platform->currentText(), longName(95));
-			// A platform name wider than its field is drawn elided and the field can shrink.
-			QVERIFY(platform->displayText() != platform->currentText());
-			QCOMPARE_LT(platform->minimumSizeHint().width(), platform->sizeHint().width());
-			QVERIFY2(dialog.width() <= screen.width() * 9 / 10, "the dialog stays within the width of the screen");
-			bool scrolls = false;
-			for (QScrollArea* area : dialog.findChildren<QScrollArea*>())
-				scrolls = scrolls || area->horizontalScrollBar()->isVisible();
-			QVERIFY2(!scrolls, "the form of the dialog needs no horizontal scroll bar");
-			click(dialog, "stopEditorCancelButton");
-		},
-		[&] { panel.editStop(1); });
-	if (QTest::currentTestFailed())
-		return;
-	QVERIFY2(run.opened, "the dialog opens for a stop with long names");
-
-	run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			QApplication::processEvents();
-			auto* position = static_cast<ChoiceComboBox*>(combo(dialog, "stopEditorPositionCombo"));
-			// The positions name the stops with their whole station name.
-			QVERIFY(position->itemText(1).startsWith("After stop 1: "));
-			QVERIFY(position->itemText(1).endsWith(" [platform-a]"));
-			QVERIFY(position->itemText(1).contains(longName(95)));
-			QVERIFY2(dialog.width() <= dialog.screen()->availableGeometry().width() * 9 / 10,
-				"the dialog of an added stop stays within the width of the screen");
-			click(dialog, "stopEditorCancelButton");
-		},
-		[&] { panel.addStop(); });
-	if (QTest::currentTestFailed())
-		return;
-	QVERIFY2(run.opened, "the dialog opens to add a stop after long names");
 }
 
 // The checks of a stop come in a fixed order, and the first problem is reported with the field that it belongs to.
@@ -1266,7 +890,6 @@ void TestTimetableStopsPanel::checksDraftInOrder() {
 
 	// A position that offers no station comes before every field.
 	StopDraftFields bad;
-	bad.hasArrival = true;
 	bad.arrivalText = "soon";
 	bad.dwellText = "-1";
 	check = validateStopDraft(scene, service, 1, true, SceneStop(), bad);
@@ -1275,7 +898,7 @@ void TestTimetableStopsPanel::checksDraftInOrder() {
 	QVERIFY(check.field == StopDraftField::Position);
 }
 
-// A planned time whose box is checked must parse as seconds after the base time or as a clock time, as the display shows.
+// A planned time must parse as seconds after the base time or as a clock time, as the display shows.
 void TestTimetableStopsPanel::refusesPlannedTimesThatDoNotParse() {
 	const SceneModel scene = lineScene();
 	const SceneService& service = scene.services[0];
@@ -1318,7 +941,7 @@ void TestTimetableStopsPanel::refusesDwellThatIsNotZeroOrMore() {
 }
 
 // A platform that the route reaches more than once is refused for a new stop and for a stop whose station or platform
-// changed, and kept for a stop that the dialog does not move.
+// changed, and kept for a stop that has the station and the platform already.
 void TestTimetableStopsPanel::refusesAmbiguousPlatformOnlyWhenAssigned() {
 	SceneModel scene = twoPlatformScene();
 	SceneStop atB = scene.services[0].stops[1];
@@ -1354,15 +977,15 @@ void TestTimetableStopsPanel::refusesStopThatInsertionRefuses() {
 	QCOMPARE(stationsOf(service), std::vector<std::string>({"station-a", "station-b", "station-c"}));
 }
 
-// A planned time without a checked box or without text is absent, and a time whose text still shows the stored value
-// keeps that value exactly. The clock time read back from that text would differ from it in the last digits.
+// A planned time without text is absent, and a time whose text still shows the stored value keeps that value exactly. The
+// clock time read back from that text would differ from it in the last digits.
 void TestTimetableStopsPanel::takesDraftWithAbsentPlannedTime() {
 	SceneModel scene = lineScene();
 	scene.services[0].stops[1].plannedDepartureSeconds = 90.123456789;
 	const SceneService& service = scene.services[0];
 	StopDraftFields fields = fieldsOf(service.stops[1]);
 	fields.clockMode = true;
-	fields.hasArrival = false;
+	fields.arrivalText.clear();
 	fields.departureText = QString::fromStdString(formatPlannedTime(90.123456789, true, 8 * 3600));
 	fields.dwellText = " 35 ";
 	StopDraftCheck check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
@@ -1375,317 +998,1411 @@ void TestTimetableStopsPanel::takesDraftWithAbsentPlannedTime() {
 	QCOMPARE_EQ(check.stop.dwellSeconds, 35.0);
 	QCOMPARE(check.stop.stationId, "station-b");
 	QCOMPARE(check.stop.platformId, "platform-b");
-	fields.hasArrival = true;
 	fields.arrivalText = "  ";
 	check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 	QVERIFY(check.ok);
 	QVERIFY(!check.stop.hasPlannedArrival);
 }
 
-// The dialog can be driven without being shown: it gives the stop and the position that OK accepted.
-void TestTimetableStopsPanel::dialogGivesStopWithoutExec() {
-	const SceneModel scene = lineScene();
-	StopEditorDialog editDialog(scene, scene.services[0], 1, false, false);
-	edit(editDialog, "stopEditorDwellEdit")->setText("-1");
-	click(editDialog, "stopEditorAcceptButton");
-	// A refused stop leaves the dialog open with the message.
-	QCOMPARE(editDialog.result(), int(QDialog::Rejected));
-	QCOMPARE(label(editDialog, "stopEditorErrorLabel")->text(), "Minimum dwell must be 0 or more seconds.");
-	edit(editDialog, "stopEditorDwellEdit")->setText("45");
-	edit(editDialog, "stopEditorArrivalEdit")->setText("70");
-	click(editDialog, "stopEditorAcceptButton");
-	QCOMPARE(editDialog.result(), int(QDialog::Accepted));
-	QCOMPARE(editDialog.position(), std::size_t(1));
-	QCOMPARE(editDialog.stop().stationId, "station-b");
-	QCOMPARE_EQ(editDialog.stop().dwellSeconds, 45.0);
-	QCOMPARE_EQ(editDialog.stop().plannedArrivalSeconds, 70.0);
-	QCOMPARE_EQ(editDialog.stop().plannedDepartureSeconds, 90.0);
-
-	// An added stop takes the position chosen in the dialog.
-	StopEditorDialog addDialog(scene, scene.services[0], 1, true, false);
-	QVERIFY(!combo(addDialog, "stopEditorStationCombo")->isEnabled());
-	combo(addDialog, "stopEditorPositionCombo")->setCurrentIndex(3);
-	QCOMPARE(combo(addDialog, "stopEditorStationCombo")->currentData().toString(), "station-d");
-	QComboBox* platform = combo(addDialog, "stopEditorPlatformCombo");
-	platform->setCurrentIndex(platform->findData("platform-d"));
-	edit(addDialog, "stopEditorDwellEdit")->setText("20");
-	click(addDialog, "stopEditorAcceptButton");
-	QCOMPARE(addDialog.result(), int(QDialog::Accepted));
-	QCOMPARE(addDialog.position(), std::size_t(3));
-	QCOMPARE(addDialog.stop().stationId, "station-d");
-	QCOMPARE(addDialog.stop().platformId, "platform-d");
-	QCOMPARE_EQ(addDialog.stop().dwellSeconds, 20.0);
+// What was wrong with a stop before does not keep another value out: a dwell, a station and a platform that the stop has
+// already are not checked again.
+void TestTimetableStopsPanel::keepsWhatStopHasAlready() {
+	SceneModel scene = lineScene();
+	SceneStop& stored = scene.services[0].stops[1];
+	stored.dwellSeconds = -5.0;
+	stored.stationId.clear();
+	const SceneService& service = scene.services[0];
+	StopDraftFields fields = fieldsOf(stored);
+	fields.arrivalText = "65";
+	StopDraftCheck check = validateStopDraft(scene, service, 1, false, stored, fields);
+	QVERIFY2(check.ok, qPrintable(check.message));
+	QCOMPARE_EQ(check.stop.plannedArrivalSeconds, 65.0);
+	QCOMPARE_EQ(check.stop.dwellSeconds, -5.0);
+	SceneStop draft = stored;
+	draft.stationId = "station-b";
+	check = validateStopDraft(scene, service, 1, false, draft, fieldsOf(stored));
+	QVERIFY2(check.ok, qPrintable(check.message));
+	QCOMPARE(check.stop.stationId, "station-b");
 }
 
-// A scene that replaces the open one while the dialog is open, with a service of that id that differs from the copy that
-// the dialog started from, keeps its stops when the dialog is accepted. A service equal to the copy would take the stop.
-void TestTimetableStopsPanel::editAppliesNothingToReplacedScene() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	SceneModel replacement = lineScene();
-	replacement.services[0].stops[0].dwellSeconds = 50.0;
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			f.document.replace(replacement, false);
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.editStop(1); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(f.document.model().services[0].stops[0].dwellSeconds, 50.0);
-	QCOMPARE_EQ(f.document.model().services[0].stops[1].dwellSeconds, 30.0);
-	QVERIFY(!f.document.isDirty());
-	QVERIFY(!logged(f.events.log, "documentChanged"));
-	QVERIFY(!logged(f.events.log, "panelChanged"));
+// A click, Return, Enter, F2, a double click and typing open the selected cell. Typing replaces its value.
+void TestTimetableStopsPanel::opensCell_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<QString>("text");
+	const auto row = [](const char* name, const char* text, const std::function<void(ShownStops&)>& action) {
+		QTest::newRow(name) << action << QString(text);
+	};
+	row("Return", "60", [](ShownStops& f) { f.press(Qt::Key_Return); });
+	row("Enter", "60", [](ShownStops& f) { f.press(Qt::Key_Enter, Qt::KeypadModifier); });
+	row("F2", "60", [](ShownStops& f) { f.press(Qt::Key_F2); });
+	row("click", "60", [](ShownStops& f) { f.click(1, 3); });
+	row("double click", "60", [](ShownStops& f) {
+		// The first click opens the cell, so its field gets the second one.
+		f.click(1, 3);
+		QVERIFY(f.editor());
+		QTest::mouseDClick(f.editor(), Qt::LeftButton);
+	});
+	row("typing", "7", [](ShownStops& f) { f.type("7"); });
 }
 
-// A scene that a run closes for edits while the dialog is open takes nothing from it.
-void TestTimetableStopsPanel::editAppliesNothingWhileClosedForEdits() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	f.events.log.clear();
-	const quint64 revision = f.document.revision();
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			f.document.setEditable(false);
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.editStop(1); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(f.document.model().services[0].stops[1].dwellSeconds, 30.0);
-	QCOMPARE(f.document.revision(), revision);
-	QVERIFY(!f.document.isDirty());
+void TestTimetableStopsPanel::opensCell() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(QString, text);
+	ShownStops f;
+	f.open(1, 3);
+	f.press(Qt::Key_Escape);
+	QVERIFY(!f.editor());
+	QVERIFY(f.table->hasFocus());
+	action(f);
+	QVERIFY(f.editor());
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QCOMPARE(keyTarget(), f.field());
+	QCOMPARE(f.field()->text(), text);
+	QCOMPARE(f.editor()->accessibleName(), "Planned arrival");
+	f.press(Qt::Key_Escape);
+	QVERIFY(!f.editor());
 	QVERIFY(f.events.log.empty());
 }
 
-// An added stop does not enter a scene that replaced the open one while the dialog was open.
-void TestTimetableStopsPanel::addAppliesNothingToReplacedScene() {
-	StopsFixture f;
-	f.panel.setServiceId("service-2");
-	f.panel.table()->setCurrentCell(0, 0);
-	SceneModel replacement = lineScene();
-	replacement.services[1].stops[0].dwellSeconds = 50.0;
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			QCOMPARE(combo(dialog, "stopEditorStationCombo")->currentData().toString(), "station-b");
-			f.document.replace(replacement, false);
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.insertStopAfterSelected(); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE(stationsOf(f.document.model().services[1]), std::vector<std::string>({"station-a", "station-d"}));
-	QCOMPARE_EQ(f.document.model().services[1].stops[0].dwellSeconds, 50.0);
-	QVERIFY(!f.document.isDirty());
-	QVERIFY(!logged(f.events.log, "documentChanged"));
-	QVERIFY(!logged(f.events.log, "panelChanged"));
+// A click on the selected cell opens it at once, so what is typed right after the click enters that cell. The table would
+// search its rows for a key that comes before the cell is open.
+void TestTimetableStopsPanel::typingFollowsClickAtOnce() {
+	ShownStops f;
+	f.open(1, 3);
+	f.press(Qt::Key_Escape);
+	f.click(1, 3);
+	f.type("125");
+	f.press(Qt::Key_Return);
+	QCOMPARE(column(f.table, 3), QStringList({"0", "125", "120"}));
+	QCOMPARE(f.cell(), QPoint(3, 1));
 }
 
-// A service that changed while the dialog was open does not take the stop of the dialog, which was checked against the
-// service as it was, and keeps the other change.
-void TestTimetableStopsPanel::editAppliesNothingWhenServiceChanged() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	quint64 revision = 0;
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			QVERIFY(f.document.edit(SceneDocument::Services, "Edit timetable stop", [](SceneModel& model) { model.services[0].stops[0].dwellSeconds = 50.0; }));
-			revision = f.document.revision();
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.editStop(1); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(f.document.model().services[0].stops[0].dwellSeconds, 50.0);
-	QCOMPARE_EQ(f.document.model().services[0].stops[1].dwellSeconds, 30.0);
-	QCOMPARE(f.document.revision(), revision);
-	QVERIFY(!logged(f.events.log, "documentChanged"));
-	QVERIFY(!logged(f.events.log, "panelChanged"));
+// Typing on a closed station cell looks for a station.
+void TestTimetableStopsPanel::typingOpensStationCell() {
+	ShownStops f;
+	f.open(1, 0);
+	f.press(Qt::Key_Escape);
+	QVERIFY(!f.editor());
+	f.type("d");
+	QVERIFY(f.combo());
+	QCOMPARE(f.field()->text(), "d");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.stops()[1].stationId, "station-d");
+	QCOMPARE(f.stops()[1].platformId, "platform-d");
 }
 
-// A change outside the services while the dialog is open, as a reload of a linked rolling stock file makes, does not keep
-// the stop of the dialog out.
-void TestTimetableStopsPanel::editAppliesAfterChangeOutsideServices() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			QVERIFY(f.document.edit(SceneDocument::TrainUnits, "Reload linked source", [](SceneModel& model) {
-				SceneTrainUnit unit;
-				unit.id = "unit-1";
-				model.trainUnits.push_back(unit);
-			}));
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.editStop(1); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE_EQ(f.document.model().services[0].stops[1].dwellSeconds, 45.0);
-	QCOMPARE(f.document.model().trainUnits.size(), std::size_t(1));
-	QCOMPARE(f.events.log, editLog);
-	QCOMPARE(f.document.lastChangeLabel(), "Edit timetable stop");
-	QCOMPARE(f.panel.table()->currentRow(), 1);
-}
-
-// The text that another panel still holds is taken before the dialog copies the service. Here it renames the
-// composition of the service, as the composition panel does with a typed id. Without the request the field would give
-// its text up only when the dialog takes the focus, and that change of the service would keep the stop of the dialog out.
-void TestTimetableStopsPanel::takesPendingTextBeforeCopyingService() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	bool pending = true;
-	const auto takePendingText = [&f, &pending] {
-		if (!pending)
-			return;
-		pending = false;
-		QVERIFY(f.document.edit(SceneDocument::Compositions | SceneDocument::Services, "Rename composition",
-			[](SceneModel& model) { model.services[0].composition = "composition-2"; }));
+// Each column is edited in its cell. Return stores the value as one undo step and stays on the cell.
+void TestTimetableStopsPanel::editsEachColumn() {
+	ShownStops f;
+	const auto edit = [&f](int row, int column, const QString& text, const QString& shown) {
+		f.open(row, column);
+		f.type(text);
+		f.press(Qt::Key_Return);
+		QVERIFY(!f.editor());
+		QVERIFY(f.table->hasFocus());
+		QCOMPARE(f.cell(), QPoint(column, row));
+		QCOMPARE(f.table->item(row, column)->text(), shown);
+		QCOMPARE(f.events.log, editLog);
+		QCOMPARE(f.events.kinds, SceneDocument::ChangeKinds(SceneDocument::Services));
+		QCOMPARE(f.document.lastChangeLabel(), "Edit timetable stop");
+		f.events.log.clear();
 	};
-	int requests = 0;
-	QObject::connect(&f.panel, &TimetableStopsPanel::commitPendingEditsRequested, &f.panel, [&] {
-		++requests;
-		takePendingText();
-	});
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			// The field that kept the focus loses it to the dialog.
-			takePendingText();
-			edit(dialog, "stopEditorDwellEdit")->setText("45");
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.editStop(1); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE(f.document.model().services[0].composition, "composition-2");
-	QCOMPARE_EQ(f.document.model().services[0].stops[1].dwellSeconds, 45.0);
-	QCOMPARE(f.events.log, editLog);
-	QCOMPARE(f.document.lastChangeLabel(), "Edit timetable stop");
-	QCOMPARE(requests, 1);
-}
-
-// The same for Add Stop, which is where text is still pending in the window: a click on a row moves the focus to the
-// table first, but on macOS a button does not take the focus. The added stop enters the service that the taken text
-// changed.
-void TestTimetableStopsPanel::addTakesPendingTextBeforeCopyingService() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	bool pending = true;
-	const auto takePendingText = [&f, &pending] {
-		if (!pending)
-			return;
-		pending = false;
-		QVERIFY(f.document.edit(SceneDocument::Compositions | SceneDocument::Services, "Rename composition",
-			[](SceneModel& model) { model.services[0].composition = "composition-2"; }));
-	};
-	int requests = 0;
-	QObject::connect(&f.panel, &TimetableStopsPanel::commitPendingEditsRequested, &f.panel, [&] {
-		++requests;
-		takePendingText();
-	});
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			// The field that kept the focus loses it to the dialog.
-			takePendingText();
-			QComboBox* platform = combo(dialog, "stopEditorPlatformCombo");
-			platform->setCurrentIndex(platform->findData("platform-d"));
-			edit(dialog, "stopEditorDwellEdit")->setText("20");
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.addStop(); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE(f.document.model().services[0].composition, "composition-2");
-	QCOMPARE(stationsOf(f.document.model().services[0]), std::vector<std::string>({"station-a", "station-b", "station-c", "station-d"}));
-	QCOMPARE_EQ(f.document.model().services[0].stops[3].dwellSeconds, 20.0);
-	QCOMPARE(f.events.log, editLog);
-	QCOMPARE(f.document.lastChangeLabel(), "Add timetable stop");
-	QCOMPARE(requests, 1);
-}
-
-// An added stop that the infrastructure no longer takes after a change while the dialog was open stays out of the
-// service, although the service is the one that the dialog opened on.
-void TestTimetableStopsPanel::addAppliesNothingWhenStopNoLongerFits() {
-	StopsFixture f;
-	f.panel.setServiceId("service-1");
-	quint64 revision = 0;
-	const DialogRun run = runDialog(
-		f.panel,
-		[&](QDialog& dialog) {
-			QCOMPARE(combo(dialog, "stopEditorStationCombo")->currentData().toString(), "station-d");
-			QComboBox* platform = combo(dialog, "stopEditorPlatformCombo");
-			platform->setCurrentIndex(platform->findData("platform-d"));
-			edit(dialog, "stopEditorDwellEdit")->setText("20");
-			QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Delete station", [](SceneModel& model) { model.stations.pop_back(); }));
-			f.document.markSaved();
-			revision = f.document.revision();
-			f.events.log.clear();
-			click(dialog, "stopEditorAcceptButton");
-		},
-		[&] { f.panel.addStop(); });
-	QVERIFY(run.opened);
-	QVERIFY(run.accepted);
-	QCOMPARE(stationsOf(f.document.model().services[0]), std::vector<std::string>({"station-a", "station-b", "station-c"}));
-	QCOMPARE(f.document.revision(), revision);
-	QVERIFY(!f.document.isDirty());
-	QVERIFY(f.events.log.empty());
-}
-
-// With the form of macOS the messages of the stop dialog still take the width of their column, so that no row of the
-// form is an empty band. The application style stays changed after this slot, so it comes last.
-void TestTimetableStopsPanel::leavesNoEmptyBandInFormOfMacOs() {
-	QApplication::setStyle(new MacFormStyle);
-	SceneDocument document;
-	TimetableStopsPanel panel;
-	panel.setDocument(&document);
-	document.replace(lineScene(), false);
-	panel.setServiceId("service-1");
-	const DialogRun run = runDialog(
-		panel,
-		[&](QDialog& dialog) {
-			const auto* form = dialog.findChild<QFormLayout*>();
-			// No empty band taller than the spacing sits between the rows of the stop dialog.
-			if (form == nullptr)
-				QFAIL("the stop dialog has no form");
-			int previousBottom = -1;
-			int widestGap = 0;
-			for (int row = 0; row < form->rowCount(); ++row) {
-				QRect drawn;
-				for (const auto role : {QFormLayout::LabelRole, QFormLayout::FieldRole}) {
-					const QLayoutItem* item = form->itemAt(row, role);
-					if (item && !item->isEmpty() && !item->geometry().isEmpty())
-						drawn |= item->geometry();
-				}
-				if (drawn.isEmpty())
-					continue;
-				if (previousBottom >= 0)
-					widestGap = std::max(widestGap, drawn.top() - previousBottom - 1);
-				previousBottom = drawn.bottom();
-			}
-			QCOMPARE_GE(previousBottom, 0);
-			QCOMPARE_LE(widestGap, dialog.layout()->spacing());
-		},
-		[&] { panel.editStop(1); });
+	f.open(2, 0);
+	// The route reaches C and D after the stop before.
+	QCOMPARE(itemTexts(f.combo()), QStringList({"C", "D"}));
+	f.press(Qt::Key_Escape);
+	edit(2, 0, "D", "D");
+	edit(2, 1, "(no platform)", "-");
+	edit(2, 2, "45", "45");
+	edit(2, 3, "210", "210");
+	edit(2, 4, "255.5", "255.5");
 	if (QTest::currentTestFailed())
 		return;
-	QVERIFY2(run.opened, "the stop dialog opens with the form of macOS");
+	const SceneStop edited = f.stops()[2];
+	QCOMPARE(edited.stationId, "station-d");
+	QCOMPARE(edited.platformId, "");
+	QCOMPARE_EQ(edited.dwellSeconds, 45.0);
+	QVERIFY(edited.hasPlannedArrival && edited.hasPlannedDeparture);
+	QCOMPARE_EQ(edited.plannedArrivalSeconds, 210.0);
+	QCOMPARE_EQ(edited.plannedDepartureSeconds, 255.5);
+	int steps = 0;
+	while (f.history.undo())
+		++steps;
+	QCOMPARE(steps, 5);
+	QVERIFY(TimetableStops::sameStop(f.stops()[2], lineScene().services[0].stops[2]));
+}
+
+// Tab and Shift+Tab take the value and open the next and the previous cell, also in another row.
+void TestTimetableStopsPanel::tabOpensNextCell() {
+	ShownStops f;
+	f.open(0, 3);
+	f.type("5");
+	f.press(Qt::Key_Tab);
+	QCOMPARE(f.cell(), QPoint(4, 0));
+	QCOMPARE(f.field()->selectedText(), "30");
+	f.type("35");
+	f.press(Qt::Key_Tab);
+	QCOMPARE(f.cell(), QPoint(0, 1));
+	QVERIFY(f.combo());
+	QCOMPARE(f.field()->selectedText(), "B");
+	f.press(Qt::Key_Backtab, Qt::ShiftModifier);
+	QCOMPARE(f.cell(), QPoint(4, 0));
+	QCOMPARE(f.field()->text(), "35");
+	QCOMPARE_EQ(f.stops()[0].plannedArrivalSeconds, 5.0);
+	QCOMPARE_EQ(f.stops()[0].plannedDepartureSeconds, 35.0);
+	// The unchanged station of the second row was no edit.
+	Log twice = editLog;
+	twice.insert(twice.end(), editLog.begin(), editLog.end());
+	QCOMPARE(f.events.log, twice);
+}
+
+// A column is typed from top to bottom with Down, which takes the value and opens the cell below.
+void TestTimetableStopsPanel::downOpensCellBelow() {
+	ShownStops f;
+	f.open(0, 3);
+	for (const char* const time : {"5", "65", "125"}) {
+		f.type(time);
+		f.press(Qt::Key_Down);
+	}
+	QCOMPARE(column(f.table, 3), QStringList({"5", "65", "125"}));
+	// There is no row below the last one, so its cell stays open with the value selected.
+	QCOMPARE(f.cell(), QPoint(3, 2));
+	QCOMPARE(f.field()->text(), "125");
+	QCOMPARE(f.field()->selectedText(), "125");
+	f.press(Qt::Key_Up);
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QCOMPARE(f.field()->selectedText(), "65");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.events.log.size(), 3 * editLog.size());
+}
+
+void TestTimetableStopsPanel::refusesInvalidText_data() {
+	QTest::addColumn<int>("key");
+	QTest::addColumn<int>("column");
+	QTest::addColumn<QString>("text");
+	QTest::addColumn<QString>("message");
+	const QString arrival = "Planned arrival must be seconds after the base time, such as 120.";
+	QTest::newRow("Return") << int(Qt::Key_Return) << 3 << "no time" << arrival;
+	QTest::newRow("Enter") << int(Qt::Key_Enter) << 3 << "-5" << arrival;
+	QTest::newRow("Tab") << int(Qt::Key_Tab) << 4 << "08:15:00" << "Planned departure must be seconds after the base time, such as 120.";
+	QTest::newRow("Shift+Tab") << int(Qt::Key_Backtab) << 2 << "-1" << "Minimum dwell must be 0 or more seconds.";
+	QTest::newRow("Down") << int(Qt::Key_Down) << 3 << "7,5" << arrival;
+	QTest::newRow("Up") << int(Qt::Key_Up) << 3 << "soon" << arrival;
+	QTest::newRow("station") << int(Qt::Key_Down) << 0 << "Elsewhere" << "The route does not reach 'Elsewhere' here. Choose a station from the list.";
+	QTest::newRow("station that the route passes earlier") << int(Qt::Key_Return) << 0 << "A" << "The route does not reach 'A' here. Choose a station from the list.";
+	QTest::newRow("platform") << int(Qt::Key_Tab) << 1 << "platform-c" << "The route does not use platform 'platform-c' here. Choose a platform from the list.";
+}
+
+// A key takes no value that is not valid: the cell stays open with its text selected, and the line under the table says
+// what is wrong until something else is typed.
+void TestTimetableStopsPanel::refusesInvalidText() {
+	QFETCH(int, key);
+	QFETCH(int, column);
+	QFETCH(QString, text);
+	QFETCH(QString, message);
+	ShownStops f;
+	f.open(1, column);
+	const QString stored = f.table->item(1, column)->text();
+	f.type(text);
+	f.press(static_cast<Qt::Key>(key));
+	QCOMPARE(f.cell(), QPoint(column, 1));
+	QVERIFY(f.editor());
+	QCOMPARE(f.field()->text(), text);
+	QCOMPARE(f.field()->selectedText(), text);
+	QCOMPARE(f.message(), message);
+	QCOMPARE(f.messageRole(), "error");
+	f.type("x");
+	QCOMPARE(f.field()->text(), "x");
+	QCOMPARE(f.message(), "");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.message().isEmpty());
+	f.press(Qt::Key_Escape);
+	// Escape brings the stored value back and takes the message away.
+	QVERIFY(!f.editor());
+	QVERIFY(f.table->hasFocus());
+	QCOMPARE(f.table->item(1, column)->text(), stored);
+	QCOMPARE(f.message(), "");
+	QVERIFY(f.events.log.empty());
+}
+
+// A cell that is left with the mouse takes a valid value. An invalid one gives way to the stored value, and the message
+// stays until the next edit.
+void TestTimetableStopsPanel::leavingCellTakesValidValue() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("65");
+	f.click(2, 2);
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 65.0);
+	QCOMPARE(f.events.log, editLog);
+	QCOMPARE(f.cell(), QPoint(2, 2));
+	f.type("-1");
+	f.click(1, 4);
+	QCOMPARE(column(f.table, 2), QStringList({"30", "30", "30"}));
+	QCOMPARE(f.events.log, editLog);
+	QCOMPARE(f.cell(), QPoint(4, 1));
+	QVERIFY(f.editor());
+	QCOMPARE(f.message(), "Minimum dwell must be 0 or more seconds.");
+	QCOMPARE(f.messageRole(), "error");
+	f.type("9");
+	QCOMPARE(f.message(), "");
+	// The focus can also go to another widget, as a button takes it with the mouse on Windows.
+	f.type("x");
+	f.panel.addButton()->setFocus();
+	QVERIFY(!f.editor());
+	QCOMPARE(f.table->item(1, 4)->text(), "90");
+	QCOMPARE(f.message(), "Planned departure must be seconds after the base time, such as 120.");
+	QCOMPARE(f.events.log, editLog);
+}
+
+void TestTimetableStopsPanel::messageGoesWithNextEdit_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<QString>("message");
+	const auto row = [](const char* name, const char* message, const std::function<void(ShownStops&)>& action) {
+		QTest::newRow(name) << action << QString(message);
+	};
+	const char* const problem = "Choose a platform: the route reaches more than one here.";
+	row("Move Up", problem, [](ShownStops& f) { f.panel.moveUpButton()->click(); });
+	row("undo", problem, [](ShownStops& f) { QVERIFY(f.history.undo()); });
+	row("another panel", problem, [](ShownStops& f) {
+		QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Rename station", [](SceneModel& model) { model.stations[3].name = "Dee"; }));
+	});
+	row("other service", problem, [](ShownStops& f) { f.panel.setServiceId("service-2"); });
+	row("time display", problem, [](ShownStops& f) { f.panel.timeModeCombo()->setCurrentIndex(1); });
+	row("Add Stop", "", [](ShownStops& f) { f.panel.addButton()->click(); });
+	row("Insert After Selected", "", [](ShownStops& f) {
+		f.click(0, 2);
+		f.panel.insertAfterButton()->click();
+	});
+}
+
+// The reason why a value was refused stays under the table until the next edit, another service or display, or the row of a
+// new stop. The line then says what is wrong with the selected stop.
+void TestTimetableStopsPanel::messageGoesWithNextEdit() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(QString, message);
+	SceneModel scene = twoPlatformScene();
+	scene.services[0].stops[1].platformId.clear();
+	scene.services[1].stops[1] = stop("station-b", "", 200.0, 230.0);
+	ShownStops f(scene);
+	f.open(2, 2);
+	f.type("40");
+	f.press(Qt::Key_Return);
+	f.open(0, 3);
+	f.type("soon");
+	f.clickByHand(f.center(1, 2));
+	QCOMPARE(f.message(), "Planned arrival must be seconds after the base time, such as 120.");
+	// The next edit is one after the click.
+	QTest::qWait(150);
+	QCOMPARE(f.message(), "Planned arrival must be seconds after the base time, such as 120.");
+	action(f);
+	QCOMPARE(f.message(), message);
+}
+
+void TestTimetableStopsPanel::clickOpensCellUnderPointer_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<QPoint>("cell");
+	QTest::addColumn<QString>("message");
+	const auto row = [](const char* name, const QPoint& cell, const char* message, const std::function<void(ShownStops&)>& action) {
+		QTest::newRow(name) << action << cell << QString(message);
+	};
+	const char* const refusal = "Minimum dwell must be 0 or more seconds.";
+	row("the table scrolls to the cell that is left", QPoint(3, 0), refusal, [](ShownStops& f) {
+		f.open(2, 2);
+		f.type("x");
+		f.click(0, 3);
+	});
+	row("the table scrolls between the clicks of a double click", QPoint(3, 2), refusal, [](ShownStops& f) {
+		f.open(0, 2);
+		f.type("x");
+		// The place under the pointer is still in the table when the line under it has appeared.
+		const QRect clicked = f.table->visualItemRect(f.table->item(2, 3));
+		f.clickByHand(QPoint(clicked.center().x(), clicked.top() + 2), 2);
+	});
+	row("the station column gets narrower", QPoint(0, 1), "", [](ShownStops& f) {
+		f.panel.timeModeCombo()->setCurrentIndex(1);
+		f.open(0, 3);
+		f.type("+1d 00:10:00");
+		const QRect clicked = f.table->visualItemRect(f.table->item(1, 0));
+		f.clickByHand(QPoint(clicked.right() - 2, clicked.center().y()));
+	});
+	// On macOS a click beside a list only closes the list. The cell is the one of the last click before that.
+	row("a double click closes a list", QPoint(3, 1), "", [](ShownStops& f) {
+		f.open(1, 3);
+		for (int step = 0; step < 3; ++step)
+			f.press(Qt::Key_Backtab, Qt::ShiftModifier);
+		f.openList();
+		f.combo()->view()->window()->setAttribute(Qt::WA_NoMouseReplay);
+		f.clickByHand(f.center(1, 3), 2);
+	});
+}
+
+// A click first takes the value of the open cell, which can move the other cells: the line under the table makes the table
+// lower, and a long time makes its column wider. The cell that opens is still the one under the pointer when the click began.
+void TestTimetableStopsPanel::clickOpensCellUnderPointer() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(QPoint, cell);
+	QFETCH(QString, message);
+	SceneModel scene = lineScene();
+	scene.services[0].stops.push_back(stop("station-d", "platform-d", 200.0, 230.0));
+	ShownStops f(scene);
+	f.showRows(3);
+	action(f);
+	QCOMPARE(f.message(), message);
+	QCOMPARE(f.cell(), cell);
+	QCOMPARE(f.highlightedRows(), QList<int>({cell.y()}));
+	QVERIFY(f.editor());
+}
+
+void TestTimetableStopsPanel::doubleClickBesideCellsOpensCell_data() {
+	QTest::addColumn<bool>("onScrollBar");
+	QTest::newRow("on the frame") << false;
+	QTest::newRow("on the scroll bar") << true;
+}
+
+// When the first press of a double click makes the line under the table appear, the second one can land on the frame of the
+// table, which is lower by then, or on its new scroll bar. The cell of the first press is still the one that is open.
+void TestTimetableStopsPanel::doubleClickBesideCellsOpensCell() {
+	QFETCH(bool, onScrollBar);
+	SceneModel scene = lineScene();
+	std::vector<SceneStop>& stops = scene.services[0].stops;
+	stops.push_back(stop("station-d", "platform-d", 200.0, 230.0));
+	for (std::size_t index = 1; index < stops.size(); ++index)
+		stops[index].platformId = "not-on-the-route";
+	ShownStops f(scene);
+	f.showRows(4);
+	// The line is there while a stop with a problem is selected.
+	f.open(2, 2);
+	QVERIFY(!f.message().isEmpty());
+	QWidget* beside = onScrollBar ? static_cast<QWidget*>(f.table->verticalScrollBar()) : f.table;
+	const QPoint inPanel = beside->mapTo(&f.panel, QPoint(beside->width() / 2, beside->height() - (onScrollBar ? 10 : 1)));
+	QCOMPARE(f.panel.childAt(inPanel), beside);
+	f.open(0, 2);
+	QCOMPARE(f.message(), "");
+	QTRY_VERIFY(!f.table->verticalScrollBar()->isVisible());
+	const QPoint point = f.table->viewport()->mapFrom(&f.panel, inPanel);
+	const QModelIndex clicked = f.table->indexAt(point);
+	QCOMPARE_GT(clicked.row(), 0);
+	f.clickByHand(point, 2);
+	QVERIFY(!f.message().isEmpty());
+	QCOMPARE(f.cell(), QPoint(clicked.column(), clicked.row()));
+	QVERIFY(f.editor());
+	QVERIFY(f.table->viewport()->rect().contains(f.editor()->geometry()));
+}
+
+// The press selects a stop. It stays the highlighted one, on which the buttons work, when the mouse is released over another.
+void TestTimetableStopsPanel::releaseOverOtherRowKeepsStop() {
+	ShownStops f;
+	f.open(1, 3);
+	f.press(Qt::Key_Escape);
+	f.clickByHand(f.center(1, 3), 1, nullptr, f.center(2, 3) - f.center(1, 3));
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QCOMPARE(f.highlightedRows(), QList<int>({1}));
+	QVERIFY(f.editor());
+	f.click(f.panel.removeButton());
+	QCOMPARE(stationsOf(f.document.model().services[0]), std::vector<std::string>({"station-a", "station-c"}));
+}
+
+// The table gets no click on an open cell, also where the editor has no use for it: on the edge of a list, or with the right
+// button on a time. What is typed stays, and a cell behind a wide editor does not open.
+void TestTimetableStopsPanel::clickOnOpenCellStaysInIt() {
+	SceneModel scene = lineScene();
+	scene.stations[1].name = longName(80).toStdString();
+	scene.stations[1].platforms[0].id = scene.stations[1].name;
+	scene.services[0].stops[1].platformId = scene.stations[1].name;
+	ShownStops f(scene);
+	for (const int index : {0, 1}) {
+		f.open(1, index);
+		QCOMPARE_GT(f.editor()->width(), f.table->columnWidth(index));
+		f.type("Elsewhere");
+		for (const int x : {1, f.editor()->width() - 2}) {
+			for (const int clicks : {1, 2}) {
+				f.clickByHand(QPoint(x, f.editor()->height() / 2), clicks, f.editor());
+				QCOMPARE(f.cell(), QPoint(index, 1));
+				QVERIFY(f.combo());
+				QCOMPARE(f.field()->text(), "Elsewhere");
+			}
+		}
+		f.press(Qt::Key_Escape);
+	}
+	f.panel.timeModeCombo()->setCurrentIndex(1);
+	f.open(1, 3);
+	f.type("+1d 00:10:00");
+	QCOMPARE_GT(f.editor()->width(), f.table->columnWidth(3));
+	QTest::mouseClick(f.editor(), Qt::RightButton, Qt::NoModifier, f.editor()->rect().bottomRight() - QPoint(2, 2));
+	f.settle();
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QVERIFY(f.editor());
+	QCOMPARE(f.field()->text(), "+1d 00:10:00");
+	QCOMPARE(f.message(), "");
+}
+
+// A time without text is removed. A dwell has no such state.
+void TestTimetableStopsPanel::emptyTimeIsRemoved() {
+	ShownStops f;
+	f.open(1, 3);
+	f.press(Qt::Key_Delete);
+	f.press(Qt::Key_Tab);
+	QVERIFY(!f.stops()[1].hasPlannedArrival);
+	QVERIFY(f.stops()[1].hasPlannedDeparture);
+	QCOMPARE(f.table->item(1, 3)->text(), "-");
+	QCOMPARE(f.events.log, editLog);
+	f.open(1, 3);
+	QCOMPARE(f.field()->text(), "");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.events.log, editLog);
+	f.open(1, 2);
+	f.press(Qt::Key_Delete);
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.message(), "Minimum dwell must be 0 or more seconds.");
+	QCOMPARE_EQ(f.stops()[1].dwellSeconds, 30.0);
+}
+
+// Going through every cell without a change makes no undo step, whatever the stops hold: a raised dwell, a time that its
+// clock time does not show in full, a missing platform or time, and values that are not valid.
+void TestTimetableStopsPanel::unchangedValueMakesNoStep() {
+	SceneModel scene = twoPlatformScene();
+	scene.stations[0].hasMinimumDwell = true;
+	scene.stations[0].minimumDwellSeconds = 300;
+	std::vector<SceneStop>& stops = scene.services[0].stops;
+	stops[0].hasPlannedArrival = false;
+	stops[0].plannedDepartureSeconds = 30.123456789;
+	stops[1].platformId.clear();
+	stops[1].dwellSeconds = -5.0;
+	stops[2].stationId = "station-z";
+	stops[2].hasPlannedDeparture = false;
+	ShownStops f(scene);
+	const quint64 revision = f.document.revision();
+	QCOMPARE(f.table->item(0, 2)->text(), QStringLiteral("30 \u2192 300"));
+	for (const int mode : {0, 1}) {
+		f.panel.timeModeCombo()->setCurrentIndex(mode);
+		f.open(0, 0);
+		for (int index = 0; index < 15; ++index) {
+			QCOMPARE(f.cell(), QPoint(index % 5, index / 5));
+			QVERIFY(f.editor());
+			if (index == 2)
+				QCOMPARE(f.field()->text(), "30");
+			f.press(Qt::Key_Tab);
+		}
+		f.press(Qt::Key_Escape);
+	}
+	f.open(2, 3);
+	f.type("08:02:00.0");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.document.revision(), revision);
+	QCOMPARE(f.message(), "This station does not exist.");
+}
+
+// Clock times are typed with the day as they are shown.
+void TestTimetableStopsPanel::editsClockTimes() {
+	ShownStops f;
+	f.panel.timeModeCombo()->setCurrentIndex(1);
+	f.open(2, 3);
+	QCOMPARE(f.field()->text(), "08:02:00");
+	f.type("+1d 00:10:00");
+	f.press(Qt::Key_Tab);
+	QCOMPARE_EQ(f.stops()[2].plannedArrivalSeconds, 86400.0 + 600.0 - 8 * 3600.0);
+	QCOMPARE(f.table->item(2, 3)->text(), "+1d 00:10:00");
+	f.type("150");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.message(), "Planned departure must be a time such as 08:15:00, or +1d 00:10:00 for the next day.");
+	f.type("+1d 00:11:30");
+	f.press(Qt::Key_Return);
+	QCOMPARE_EQ(f.stops()[2].plannedDepartureSeconds, 86400.0 + 690.0 - 8 * 3600.0);
+	QCOMPARE(f.message(), "");
+}
+
+// The field of a time shows all of a long time, also in the last column, where it grows to the left, and has the width of
+// its cell for a short one.
+void TestTimetableStopsPanel::fieldShowsWholeTime() {
+	ShownStops f;
+	f.panel.timeModeCombo()->setCurrentIndex(1);
+	const auto fieldAfter = [&f](const QString& text) {
+		f.press(Qt::Key_A, Qt::ControlModifier);
+		f.type(text);
+		return f.editor()->geometry();
+	};
+	for (const int index : {3, 4}) {
+		f.open(1, index);
+		const QRect cell = fieldAfter("9");
+		QVERIFY(cell.contains(f.center(1, index)));
+		QCOMPARE_LE(cell.width(), f.table->columnWidth(index));
+		const QRect grown = fieldAfter("+1d 00:10:00.25");
+		QCOMPARE_GT(grown.width(), QFontMetrics(f.editor()->font()).horizontalAdvance("+1d 00:10:00.25"));
+		QCOMPARE_GT(grown.width(), cell.width());
+		QVERIFY(grown.contains(cell));
+		QVERIFY(f.table->viewport()->rect().contains(grown));
+		QCOMPARE(fieldAfter("9"), cell);
+		f.press(Qt::Key_Escape);
+	}
+}
+
+// What is typed in an open field leaves the field on its cell, also when the table has scrolled or a column has another width
+// since the cell was opened.
+void TestTimetableStopsPanel::fieldStaysOnItsCell() {
+	SceneModel scene = lineScene();
+	scene.services[0].stops.push_back(stop("station-d", "platform-d", 200.0, 230.0));
+	ShownStops f(scene);
+	f.showRows(3);
+	f.open(2, 3);
+	const auto cellPlace = [&f] { return f.table->visualItemRect(f.table->currentItem()).topLeft(); };
+	const QPoint opened = cellPlace();
+	f.table->verticalScrollBar()->setValue(f.table->verticalScrollBar()->maximum());
+	f.type("75");
+	QCOMPARE_LT(cellPlace().y(), opened.y());
+	QCOMPARE(f.editor()->pos(), cellPlace());
+	f.table->setColumnWidth(0, f.table->columnWidth(0) - 20);
+	// The view gives the field its new place later.
+	QTest::keyClick(f.editor(), Qt::Key_5);
+	QCOMPARE_LT(cellPlace().x(), opened.x());
+	QCOMPARE(f.editor()->pos(), cellPlace());
+	QCOMPARE(f.field()->text(), "755");
+}
+
+// The table can be scrolled away from the current cell. A key that types in the cell or opens it brings it back into view.
+void TestTimetableStopsPanel::keysBringCellIntoView() {
+	ShownStops f;
+	f.showRows(2);
+	const auto cellInView = [&f] { return f.table->viewport()->rect().contains(f.table->visualItemRect(f.table->currentItem())); };
+	const auto scrollAway = [&f] { f.table->verticalScrollBar()->setValue(f.table->verticalScrollBar()->maximum()); };
+	f.open(0, 2);
+	scrollAway();
+	QVERIFY(!cellInView());
+	f.type("45");
+	QVERIFY(cellInView());
+	f.press(Qt::Key_Escape);
+	scrollAway();
+	QVERIFY(!cellInView());
+	f.press(Qt::Key_Return);
+	QVERIFY(f.editor());
+	QVERIFY(cellInView());
+}
+
+// Another station keeps the platform when the route reaches it there too, and takes the only platform otherwise.
+void TestTimetableStopsPanel::stationKeepsOrTakesPlatform() {
+	SceneModel scene = lineScene();
+	scene.stations[1].platforms = {{"1", {"node-2"}}};
+	scene.stations[2].platforms = {{"1", {"node-3"}}, {"2", {"node-3"}}};
+	scene.services[1].stops[0].platformId = "platform-a";
+	scene.services[1].stops[1] = stop("station-b", "1", 200.0, 230.0);
+	ShownStops f(scene, "service-2");
+	f.open(1, 0);
+	QCOMPARE(itemTexts(f.combo()), QStringList({"B", "C", "D"}));
+	f.type("C");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.stops()[1].stationId, "station-c");
+	QCOMPARE(f.stops()[1].platformId, "1");
+	f.open(1, 0);
+	// An item of the list ends the edit as Return does.
+	f.openList();
+	QVERIFY(f.combo()->view()->isVisible());
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.stops()[1].stationId, "station-d");
+	QCOMPARE(f.stops()[1].platformId, "platform-d");
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 200.0);
+	QCOMPARE(f.events.log.size(), 2 * editLog.size());
+}
+
+// A station at which the route reaches several platforms asks for one: the edit goes on in the platform cell, and station
+// and platform enter the service together.
+void TestTimetableStopsPanel::stationAsksForPlatform() {
+	ShownStops f(twoPlatformScene(), "service-2");
+	f.open(1, 0);
+	f.type("B");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	QVERIFY(f.combo());
+	QVERIFY(f.combo()->view()->isVisible());
+	QCOMPARE(itemTexts(f.combo()), QStringList({"(no platform)", "platform-b", "platform-b2"}));
+	QCOMPARE(f.table->item(1, 0)->text(), "B");
+	QCOMPARE(f.message(), "Choose a platform: the route reaches more than one here.");
+	QCOMPARE(f.messageRole(), "warning");
+	QVERIFY(f.events.log.size() == 1 && f.events.log.front() == "refreshed");
+	f.events.log.clear();
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	QCOMPARE(f.stops()[1].stationId, "station-b");
+	QCOMPARE(f.stops()[1].platformId, "platform-b2");
+	QCOMPARE(f.events.log, editLog);
+	QCOMPARE(f.message(), "");
+	QVERIFY(f.history.undo());
+	QCOMPARE(f.stops()[1].stationId, "station-d");
+	QVERIFY(!f.history.undo());
+}
+
+void TestTimetableStopsPanel::platformLeftOpenKeepsStop_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<bool>("told");
+	const auto row = [](const char* name, bool told, const std::function<void(ShownStops&)>& action) { QTest::newRow(name) << action << told; };
+	row("Escape in the list", false, [](ShownStops& f) { f.press(Qt::Key_Escape); });
+	row("Escape in the cell", false, [](ShownStops& f) {
+		f.closeList();
+		f.press(Qt::Key_Escape);
+	});
+	row("click in the row", true, [](ShownStops& f) {
+		f.closeList();
+		f.click(1, 3);
+	});
+	row("click in another row", true, [](ShownStops& f) {
+		f.closeList();
+		f.click(0, 2);
+	});
+	row("other widget", true, [](ShownStops& f) {
+		f.closeList();
+		f.panel.timeModeCombo()->setFocus();
+	});
+	row("pending edits", true, [](ShownStops& f) { f.panel.commitPendingEditors(); });
+}
+
+// A stop whose new station still needs a platform stays as it was when the choice is left open, and the line under the
+// table says so unless the user cancelled it.
+void TestTimetableStopsPanel::platformLeftOpenKeepsStop() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(bool, told);
+	ShownStops f(twoPlatformScene(), "service-2");
+	const quint64 revision = f.document.revision();
+	f.open(1, 0);
+	f.type("B");
+	f.press(Qt::Key_Return);
+	// No platform is no answer.
+	f.closeList();
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	QVERIFY(f.editor());
+	QCOMPARE(f.messageRole(), "error");
+	f.openList();
+	action(f);
+	f.settle();
+	QCOMPARE(column(f.table, 0), QStringList({"A", "D"}));
+	QCOMPARE(column(f.table, 1), QStringList({"platform-a", "platform-d"}));
+	QCOMPARE(f.document.revision(), revision);
+	QCOMPARE(f.message(), told ? "Choose a platform: the route reaches more than one here." : "");
+	// The row can be edited again.
+	f.open(1, 4);
+	f.type("240");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.stops()[1].stationId, "station-d");
+	QCOMPARE_EQ(f.stops()[1].plannedDepartureSeconds, 240.0);
+}
+
+// Add Stop opens a row at the last place with a station. The stop enters the service with its station, and the edit goes
+// on in the row.
+void TestTimetableStopsPanel::addsStop() {
+	ShownStops f;
+	f.click(f.panel.addButton());
+	QCOMPARE(f.table->rowCount(), 4);
+	QCOMPARE(f.cell(), QPoint(0, 3));
+	QVERIFY(f.combo());
+	QVERIFY(f.combo()->view()->isVisible());
+	QCOMPARE(itemTexts(f.combo()), QStringList({"D"}));
+	QCOMPARE(f.combo()->currentText(), "");
+	QCOMPARE(f.stops().size(), std::size_t(3));
+	QVERIFY(!f.document.isDirty());
+	// The new stop is not one that can be removed, moved or inserted after yet.
+	QVERIFY(f.panel.addButton()->isEnabled());
+	QVERIFY(!f.panel.insertAfterButton()->isEnabled());
+	QVERIFY(!f.panel.removeButton()->isEnabled());
+	QVERIFY(!f.panel.moveUpButton()->isEnabled());
+	f.events.log.clear();
+	// Without a station there is no stop.
+	f.closeList();
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.table->rowCount(), 4);
+	QVERIFY(f.editor());
+	QCOMPARE(f.message(), "Choose a station for this timetable stop.");
+	QVERIFY(f.events.log.empty());
+	f.openList();
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.message(), "");
+	QCOMPARE(stationsOf(f.document.model().services[0]), std::vector<std::string>({"station-a", "station-b", "station-c", "station-d"}));
+	QCOMPARE(f.stops()[3].platformId, "platform-d");
+	QCOMPARE(f.events.log, editLog);
+	QCOMPARE(f.document.lastChangeLabel(), "Add timetable stop");
+	QVERIFY(f.panel.removeButton()->isEnabled());
+	QCOMPARE(f.cell(), QPoint(2, 3));
+	QCOMPARE(f.field()->selectedText(), "0");
+	f.type("20");
+	f.press(Qt::Key_Tab);
+	f.type("200");
+	f.press(Qt::Key_Tab);
+	f.type("220");
+	f.press(Qt::Key_Return);
+	QVERIFY(TimetableStops::sameStop(f.stops()[3], stop("station-d", "platform-d", 200.0, 220.0)));
+	// The stop is one step of its own.
+	for (int step = 0; step < 3; ++step)
+		QVERIFY(f.history.undo());
+	QCOMPARE(f.stops().size(), std::size_t(4));
+	QVERIFY(f.history.undo());
+	QCOMPARE(f.stops().size(), std::size_t(3));
+	QVERIFY(!f.history.undo());
+}
+
+// Insert After Selected offers the stations between the selected stop and the next one, and a typed name chooses one too.
+void TestTimetableStopsPanel::insertsStopAfterSelected() {
+	ShownStops f(lineScene(), "service-2");
+	f.click(f.panel.insertAfterButton());
+	QCOMPARE(f.cell(), QPoint(0, 1));
+	QCOMPARE(itemTexts(f.combo()), QStringList({"B", "C"}));
+	QCOMPARE(column(f.table, 1), QStringList({"platform-a", "-", "platform-d"}));
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QCOMPARE(stationsOf(f.document.model().services[1]), std::vector<std::string>({"station-a", "station-c", "station-d"}));
+	QCOMPARE(f.stops()[1].platformId, "platform-c");
+	QCOMPARE(f.cell(), QPoint(2, 1));
+	f.click(0, 4);
+	f.click(f.panel.insertAfterButton());
+	QCOMPARE(itemTexts(f.combo()), QStringList({"B"}));
+	f.closeList();
+	f.type("b");
+	f.press(Qt::Key_Return);
+	QCOMPARE(stationsOf(f.document.model().services[1]), std::vector<std::string>({"station-a", "station-b", "station-c", "station-d"}));
+	QCOMPARE(f.cell(), QPoint(2, 1));
+	QVERIFY(f.editor());
+}
+
+// A part of a name opens the list of the stations that have it, in which Down and Return choose one. The part alone is no
+// station.
+void TestTimetableStopsPanel::partOfNameFindsStations() {
+	SceneModel scene = lineScene();
+	scene.stations[1].name = "North Hill";
+	scene.stations[2].name = "Hill Park";
+	ShownStops f(scene, "service-2");
+	f.open(1, 0);
+	f.type("hill");
+	const QAbstractItemView* matches = f.combo()->completer()->popup();
+	QVERIFY(matches->isVisible());
+	QCOMPARE(matches->model()->rowCount(), 2);
+	f.press(Qt::Key_Return);
+	QVERIFY(!matches->isVisible());
+	QCOMPARE(f.message(), "The route does not reach 'hill' here. Choose a station from the list.");
+	QCOMPARE(f.field()->selectedText(), "hill");
+	f.type("hill");
+	QCOMPARE(f.message(), "");
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.stops()[1].stationId, "station-c");
+}
+
+// A click in the list chooses as Return does, for the station and for the platform.
+void TestTimetableStopsPanel::mouseChoosesFromList() {
+	ShownStops f(twoPlatformScene(), "service-2");
+	const auto choose = [&f](const QString& label) {
+		QAbstractItemView* list = f.combo()->view();
+		QVERIFY(list->isVisible());
+		const QPoint item = list->visualRect(list->model()->index(f.combo()->findText(label), 0)).center();
+		QTest::mouseMove(list->viewport(), item);
+		QTest::mouseClick(list->viewport(), Qt::LeftButton, Qt::NoModifier, item);
+		f.settle();
+	};
+	f.click(f.panel.insertAfterButton());
+	choose("B");
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	QCOMPARE(f.stops().size(), std::size_t(2));
+	choose("platform-b2");
+	QCOMPARE(f.stops().size(), std::size_t(3));
+	QCOMPARE(f.stops()[1].stationId, "station-b");
+	QCOMPARE(f.stops()[1].platformId, "platform-b2");
+	QCOMPARE(f.cell(), QPoint(2, 1));
+	QVERIFY(f.editor());
+}
+
+void TestTimetableStopsPanel::tableHasKeysAfterList_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<QStringList>("cells");
+	const auto row = [](const char* name, const QStringList& cells, const std::function<void(ShownStops&)>& action) {
+		QTest::newRow(name) << action << cells;
+	};
+	row("platform", {"D", "-"}, [](ShownStops& f) {
+		f.open(1, 1);
+		f.openList();
+		f.press(Qt::Key_Up);
+		f.press(Qt::Key_Return);
+	});
+	row("station", {"C", "platform-c"}, [](ShownStops& f) {
+		f.open(1, 0);
+		f.openList();
+		f.press(Qt::Key_Up);
+		f.press(Qt::Key_Return);
+	});
+	row("station and platform", {"B", "platform-b"}, [](ShownStops& f) {
+		f.open(1, 0);
+		f.openList();
+		f.press(Qt::Key_Home);
+		f.press(Qt::Key_Return);
+		f.press(Qt::Key_Return);
+	});
+	row("Escape in the stations of a new stop", {"D", "platform-d"}, [](ShownStops& f) {
+		f.click(f.panel.addButton());
+		f.press(Qt::Key_Escape);
+	});
+	row("Escape in the platforms of a new stop", {"D", "platform-d"}, [](ShownStops& f) {
+		f.click(f.panel.insertAfterButton());
+		f.press(Qt::Key_Return);
+		f.press(Qt::Key_Escape);
+	});
+}
+
+// Once a choice in a list, or Escape in the list of a new stop, has closed the cell, the table has the keys again. The macOS
+// style keeps the list open for a moment after a choice.
+void TestTimetableStopsPanel::tableHasKeysAfterList() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(QStringList, cells);
+	const QString styleName = QApplication::style()->name();
+	const auto restoreStyle = qScopeGuard([&styleName] { QApplication::setStyle(styleName); });
+	QApplication::setStyle(new MacListStyle);
+	ShownStops f(twoPlatformScene(), "service-2");
+	action(f);
+	QCOMPARE(f.table->rowCount(), 2);
+	QCOMPARE(QStringList({f.table->item(1, 0)->text(), f.table->item(1, 1)->text()}), cells);
+	QVERIFY(!f.editor());
+	QVERIFY(f.table->hasFocus());
+	f.press(Qt::Key_F2);
+	QVERIFY(f.editor());
+}
+
+void TestTimetableStopsPanel::listOpensAtItsCell_data() {
+	QTest::addColumn<QString>("platform");
+	QTest::newRow("the line under the table appears") << "platform-c";
+	// The line tells of the problem already, and the longest name of the column goes with the station.
+	QTest::newRow("the column gets narrower") << "not-on-the-route";
+}
+
+// The list of platforms opens at its cell, also when the cells move because of the station that was chosen before.
+void TestTimetableStopsPanel::listOpensAtItsCell() {
+	QFETCH(QString, platform);
+	SceneModel scene = lineScene();
+	scene.stations[3].platforms.push_back({"platform-d2", {"node-4"}});
+	scene.services[0].stops[2].platformId = platform.toStdString();
+	scene.services[0].stops.push_back(stop("station-d", "platform-d", 200.0, 230.0));
+	ShownStops f(scene);
+	f.showRows(3);
+	f.open(2, 0);
+	f.type("D");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.cell(), QPoint(1, 2));
+	const auto listPlace = [&f] { return f.combo()->view()->window()->pos() - f.combo()->mapToGlobal(QPoint(0, 0)); };
+	QVERIFY(f.combo()->view()->isVisible());
+	QVERIFY(f.table->viewport()->rect().contains(f.combo()->geometry()));
+	const QPoint place = listPlace();
+	f.closeList();
+	f.openList();
+	QVERIFY(f.combo()->view()->isVisible());
+	QCOMPARE(place, listPlace());
+}
+
+// A stop comes before the first one as a new stop that is moved to the top and gets its station there. The other stops keep
+// their values.
+void TestTimetableStopsPanel::addsStopBeforeFirst() {
+	SceneModel scene = lineScene();
+	scene.services[1].stops = {stop("station-b", "platform-b", 60.0, 90.0), stop("station-d", "platform-d", 200.0, 230.0)};
+	scene.services[1].stops[0].dwellSeconds = 25.0;
+	ShownStops f(scene, "service-2");
+	f.click(f.panel.addButton());
+	f.press(Qt::Key_Return);
+	f.click(f.panel.moveUpButton());
+	f.open(0, 0);
+	f.type("A");
+	f.press(Qt::Key_Return);
+	QCOMPARE(column(f.table, 0), QStringList({"A", "B", "D"}));
+	QCOMPARE(column(f.table, 1), QStringList({"platform-a", "platform-b", "platform-d"}));
+	QCOMPARE(column(f.table, 2), QStringList({"0", "25", "30"}));
+	QCOMPARE(column(f.table, 3), QStringList({"-", "60", "200"}));
+	QCOMPARE(column(f.table, 4), QStringList({"-", "90", "230"}));
+	QCOMPARE(f.message(), "");
+}
+
+// A station whose name ends with a space can be kept and chosen like any other.
+void TestTimetableStopsPanel::choosesNameWithSpace() {
+	SceneModel scene = lineScene();
+	scene.stations[2].name = "C ";
+	scene.stations[3].name = "D ";
+	ShownStops f(scene);
+	f.open(2, 0);
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.message(), "");
+	QVERIFY(f.events.log.empty());
+	f.open(2, 0);
+	f.openList();
+	f.press(Qt::Key_Down);
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.stops()[2].stationId, "station-d");
+}
+
+// A new stop at a station with several platforms enters the service once its platform is chosen, as one step.
+void TestTimetableStopsPanel::newStopAsksForPlatform() {
+	ShownStops f(twoPlatformScene(), "service-2");
+	f.click(f.panel.insertAfterButton());
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	QVERIFY(f.combo()->view()->isVisible());
+	QCOMPARE(itemTexts(f.combo()), QStringList({"(no platform)", "platform-b", "platform-b2"}));
+	QCOMPARE(f.stops().size(), std::size_t(2));
+	// Without a platform there is no stop, and its row goes.
+	f.press(Qt::Key_Escape);
+	QCOMPARE(f.table->rowCount(), 2);
+	QCOMPARE(f.cell(), QPoint(0, 0));
+	QVERIFY(!f.document.isDirty());
+	QCOMPARE(f.message(), "");
+	f.click(f.panel.insertAfterButton());
+	// Tab in the list takes the marked item along.
+	f.press(Qt::Key_Tab);
+	QCOMPARE(f.cell(), QPoint(1, 1));
+	f.press(Qt::Key_Tab);
+	QCOMPARE(stationsOf(f.document.model().services[1]), std::vector<std::string>({"station-a", "station-b", "station-d"}));
+	QCOMPARE(f.stops()[1].platformId, "platform-b");
+	QCOMPARE(f.cell(), QPoint(2, 1));
+	QVERIFY(f.editor());
+	QVERIFY(f.history.undo());
+	QVERIFY(!f.history.undo());
+}
+
+void TestTimetableStopsPanel::newStopWithoutStationLeavesNoRow_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<QPoint>("cell");
+	QTest::addColumn<QString>("message");
+	const auto row = [](const char* name, const QPoint& cell, const char* message, const std::function<void(ShownStops&)>& action) {
+		QTest::newRow(name) << action << cell << QString(message);
+	};
+	// Without another choice of the user the cell that was selected before is selected again.
+	const QPoint before(3, 0);
+	row("Escape in the list", before, "", [](ShownStops& f) { f.press(Qt::Key_Escape); });
+	row("Escape in the cell", before, "", [](ShownStops& f) {
+		f.closeList();
+		f.press(Qt::Key_Escape);
+	});
+	row("other widget", before, "", [](ShownStops& f) {
+		f.closeList();
+		f.panel.timeModeCombo()->setFocus();
+	});
+	row("pending edits", before, "", [](ShownStops& f) { f.panel.commitPendingEditors(); });
+	row("click in the row", before, "", [](ShownStops& f) {
+		f.closeList();
+		f.click(1, 3);
+	});
+	row("click in the row by hand", before, "", [](ShownStops& f) {
+		f.closeList();
+		f.clickByHand(f.center(1, 3));
+	});
+	row("double click in the row", before, "", [](ShownStops& f) {
+		f.closeList();
+		f.clickByHand(f.center(1, 3), 2);
+	});
+	// The stop below is one row further down while the row of the new stop is there.
+	row("click below", QPoint(4, 1), "", [](ShownStops& f) {
+		f.closeList();
+		f.click(2, 4);
+	});
+	row("click below by hand", QPoint(4, 1), "", [](ShownStops& f) {
+		f.closeList();
+		f.clickByHand(f.center(2, 4));
+	});
+	row("double click below", QPoint(4, 1), "", [](ShownStops& f) {
+		f.closeList();
+		f.clickByHand(f.center(2, 4), 2);
+	});
+	// On macOS a click beside a list only closes the list.
+	row("double click below that closes the list", QPoint(4, 1), "", [](ShownStops& f) {
+		f.combo()->view()->window()->setAttribute(Qt::WA_NoMouseReplay);
+		f.clickByHand(f.center(2, 4), 2);
+	});
+	row("unknown station", QPoint(4, 1), "The route does not reach 'Elsewhere' here. Choose a station from the list.", [](ShownStops& f) {
+		f.closeList();
+		f.type("Elsewhere");
+		f.click(2, 4);
+	});
+}
+
+// The row of a new stop goes again when no station is chosen in it.
+void TestTimetableStopsPanel::newStopWithoutStationLeavesNoRow() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(QPoint, cell);
+	QFETCH(QString, message);
+	SceneModel scene = lineScene();
+	scene.services[1].stops.insert(scene.services[1].stops.begin() + 1, stop("station-c", "platform-c", 120.0, 150.0));
+	ShownStops f(scene, "service-2");
+	f.open(0, 3);
+	f.press(Qt::Key_Escape);
+	f.click(f.panel.insertAfterButton());
+	QCOMPARE(f.table->rowCount(), 4);
+	action(f);
+	QTRY_COMPARE(f.table->rowCount(), 3);
+	QCOMPARE(f.cell(), cell);
+	QCOMPARE(f.highlightedRows(), QList<int>({cell.y()}));
+	QCOMPARE(f.message(), message);
+	QVERIFY(!f.document.isDirty());
+	QVERIFY(f.panel.removeButton()->isEnabled());
+	// A cell that the user clicked is open, and its value goes to its own stop.
+	QCOMPARE(f.editor() != nullptr, cell.y() == 1);
+	f.open(1, 4);
+	f.type("240");
+	f.press(Qt::Key_Backtab, Qt::ShiftModifier);
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QVERIFY(f.editor());
+	QCOMPARE_EQ(f.stops()[1].plannedDepartureSeconds, 240.0);
+	QCOMPARE(f.stops().size(), std::size_t(3));
+}
+
+// Where the route has no station for a new stop, the line under the table says so and no row opens.
+void TestTimetableStopsPanel::saysWhyNoStopCanBeAdded() {
+	{
+		ShownStops f;
+		f.click(f.panel.insertAfterButton());
+		QCOMPARE(f.table->rowCount(), 3);
+		QCOMPARE(f.message(), "The route has no station here between the stops before and after.");
+		QCOMPARE(f.messageRole(), "error");
+		// It goes when a row opens at another place.
+		f.click(2, 0);
+		f.click(f.panel.insertAfterButton());
+		QCOMPARE(f.table->rowCount(), 4);
+		QCOMPARE(f.message(), "");
+	}
+	SceneModel scene = lineScene();
+	scene.services[0].route = "route-missing";
+	ShownStops f(scene);
+	f.click(f.panel.addButton());
+	QCOMPARE(f.table->rowCount(), 3);
+	QVERIFY(!f.editor());
+	QCOMPARE(f.message(), "No station on the route is left to stop at. Check the route and the stop order.");
+	QCOMPARE(f.messageRole(), "error");
+	QVERIFY(!f.document.isDirty());
+}
+
+// Undo and Redo show the stop where it is, with the same cell selected as far as it still exists.
+void TestTimetableStopsPanel::undoKeepsSelectedCell() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	f.press(Qt::Key_Return);
+	QVERIFY(f.history.undo());
+	QCOMPARE(f.table->item(1, 3)->text(), "60");
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QVERIFY(!f.editor());
+	QVERIFY(f.history.redo());
+	QCOMPARE(f.table->item(1, 3)->text(), "70");
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	f.click(f.panel.addButton());
+	f.press(Qt::Key_Return);
+	f.press(Qt::Key_Escape);
+	QCOMPARE(f.cell(), QPoint(2, 3));
+	QVERIFY(f.history.undo());
+	QCOMPARE(f.cell(), QPoint(2, 2));
+	QVERIFY(!f.editor());
+}
+
+void TestTimetableStopsPanel::takesPendingTextFirst_data() {
+	QTest::addColumn<std::function<void(ShownStops&)>>("action");
+	QTest::addColumn<int>("steps");
+	// A button is clicked without the focus, as on macOS, so the cell is still open.
+	const auto row = [](const char* name, int steps, const std::function<void(ShownStops&)>& action) { QTest::newRow(name) << action << steps; };
+	row("Remove Stop", 1, [](ShownStops& f) { f.panel.removeButton()->click(); });
+	row("Move Up", 1, [](ShownStops& f) { f.panel.moveUpButton()->click(); });
+	row("Move Down", 1, [](ShownStops& f) { f.panel.moveDownButton()->click(); });
+	row("Add Stop", 0, [](ShownStops& f) { f.panel.addButton()->click(); });
+	row("Insert After Selected", 0, [](ShownStops& f) { f.panel.insertAfterButton()->click(); });
+	row("time display", 0, [](ShownStops& f) { f.panel.timeModeCombo()->setCurrentIndex(1); });
+	row("save or run", 0, [](ShownStops& f) { f.panel.commitPendingEditors(); });
+	row("other service", 0, [](ShownStops& f) { f.panel.setServiceId("service-2"); });
+	row("same service", 0, [](ShownStops& f) { f.panel.setServiceId("service-1"); });
+}
+
+// What is typed in the open cell enters the service before a button, the window or another panel does its part.
+void TestTimetableStopsPanel::takesPendingTextFirst() {
+	QFETCH(std::function<void(ShownStops&)>, action);
+	QFETCH(int, steps);
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	action(f);
+	f.settle();
+	// Without the steps that follow the typed value, its stop is back where it was.
+	for (int step = 0; step < steps; ++step)
+		QVERIFY(f.history.undo());
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 70.0);
+	QCOMPARE(f.stops()[1].stationId, "station-b");
+	QVERIFY(f.history.undo());
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 60.0);
+}
+
+// Another panel can change what the route reaches while a time is being typed. The time is kept.
+void TestTimetableStopsPanel::takesPendingTextWhenInfrastructureChanges() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Rename station", [](SceneModel& model) { model.stations[1].name = "Bee"; }));
+	QVERIFY(!f.editor());
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 70.0);
+	QCOMPARE(f.table->item(1, 0)->text(), "Bee");
+	// The window hears of the change of the infrastructure from the panel that made it.
+	QCOMPARE(std::count(f.events.log.begin(), f.events.log.end(), "panelChanged"), 0);
+}
+
+// A value that is refused on the way does not stop the button, and its message stays. It does not matter whether the button
+// or the list of services takes the focus from the cell first.
+void TestTimetableStopsPanel::refusedPendingTextIsTold() {
+	const QString message = "Planned arrival must be seconds after the base time, such as 120.";
+	ShownStops f;
+	f.open(1, 3);
+	f.type("soon");
+	f.panel.moveUpButton()->click();
+	QCOMPARE(column(f.table, 0), QStringList({"B", "A", "C"}));
+	QCOMPARE(column(f.table, 3), QStringList({"60", "0", "120"}));
+	QCOMPARE(f.message(), message);
+	f.open(1, 3);
+	f.type("soon");
+	QPushButton* button = f.panel.moveDownButton();
+	f.clickByHand(button->rect().center(), 1, button);
+	QCOMPARE(column(f.table, 0), QStringList({"B", "C", "A"}));
+	QCOMPARE(f.message(), message);
+	f.open(1, 3);
+	f.type("soon");
+	f.panel.setServiceId("service-2");
+	QCOMPARE(f.message(), message);
+	f.open(1, 3);
+	f.type("soon");
+	f.panel.addButton()->setFocus();
+	QVERIFY(!f.editor());
+	f.panel.setServiceId("service-1");
+	QCOMPARE(f.message(), message);
+}
+
+// The window answers changed() by taking the text of every panel, also of the one that tells its own edit.
+void TestTimetableStopsPanel::windowTakesTextDuringEdit() {
+	ShownStops f;
+	QObject::connect(&f.panel, &TimetableStopsPanel::changed, &f.panel, [&f] { f.panel.commitPendingEditors(); });
+	f.open(1, 3);
+	f.type("70");
+	f.press(Qt::Key_Tab);
+	QCOMPARE(f.cell(), QPoint(4, 1));
+	QCOMPARE(f.field()->text(), "90");
+	QCOMPARE(f.events.log, editLog);
+	f.press(Qt::Key_Escape);
+	f.click(f.panel.addButton());
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.stops().size(), std::size_t(4));
+	QCOMPARE(f.cell(), QPoint(2, 3));
+	QVERIFY(f.editor());
+}
+
+// Changes that come from elsewhere and do not concern the stops leave an open cell and what is typed in it alone.
+void TestTimetableStopsPanel::keepsTypedTextThroughRefresh() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	QVERIFY(f.document.edit(SceneDocument::TrainUnits, "Reload linked source", [](SceneModel& model) { model.trainUnits.emplace_back(); }));
+	f.panel.refresh();
+	QVERIFY(f.editor());
+	QCOMPARE(f.field()->text(), "70");
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 60.0);
+	f.press(Qt::Key_Return);
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 70.0);
+}
+
+// Another scene starts without the open cell and the message of the one before.
+void TestTimetableStopsPanel::newSceneDropsOpenCell() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	f.document.replace(lineScene(), false);
+	QVERIFY(!f.editor());
+	QCOMPARE_EQ(f.stops()[1].plannedArrivalSeconds, 60.0);
+	f.open(1, 3);
+	f.type("soon");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.message().isEmpty());
+	f.document.replace(lineScene(), false);
+	QCOMPARE(f.message(), "");
+	QVERIFY(!f.document.isDirty());
+}
+
+// No cell opens while a run uses the scene, and one that is open closes without an edit.
+void TestTimetableStopsPanel::opensNoCellWhileRunUsesScene() {
+	ShownStops f;
+	f.open(1, 3);
+	f.type("70");
+	f.document.setEditable(false);
+	f.panel.refresh();
+	QVERIFY(!f.editor());
+	f.clickByHand(f.center(2, 3), 2);
+	QCOMPARE(f.cell(), QPoint(3, 1));
+	QVERIFY(!f.editor());
+	f.table->setCurrentCell(0, 2);
+	f.table->editItem(f.table->item(0, 2));
+	QVERIFY(!f.editor());
+	QVERIFY(!f.document.isDirty());
+	f.document.setEditable(true);
+	f.panel.refresh();
+	f.open(1, 3);
+	QCOMPARE(f.field()->text(), "60");
+}
+
+// The text of the other panels is taken before the row of a new stop opens. Here it renames the service.
+void TestTimetableStopsPanel::takesTextOfOtherPanelsBeforeRowOpens() {
+	ShownStops f;
+	int rows = 0;
+	QObject::connect(&f.panel, &TimetableStopsPanel::commitPendingEditsRequested, &f.panel, [&f, &rows] {
+		rows = f.table->rowCount();
+		if (f.document.model().services[0].id == "renamed")
+			return;
+		QVERIFY(f.document.edit(SceneDocument::Services, "Edit service", [](SceneModel& model) { model.services[0].id = "renamed"; }));
+		f.panel.setServiceId("renamed");
+	});
+	f.click(f.panel.addButton());
+	QCOMPARE(rows, 3);
+	QCOMPARE(f.table->rowCount(), 4);
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.stops().size(), std::size_t(4));
+	f.press(Qt::Key_Escape);
+	f.open(0, 0);
+	f.panel.insertAfterButton()->click();
+	QCOMPARE(rows, 4);
+}
+
+// The keys that are typed in a cell or in its list do not reach the shortcuts of the window.
+void TestTimetableStopsPanel::typingKeepsShortcutsOut() {
+	ShownStops f(lineScene(), "service-2");
+	int fired = 0;
+	for (const QKeySequence& keys : {QKeySequence(Qt::Key_Space), QKeySequence(Qt::Key_C), QKeySequence(Qt::Key_7), QKeySequence(QKeySequence::Undo)}) {
+		auto* shortcut = new QShortcut(keys, &f.panel);
+		QObject::connect(shortcut, &QShortcut::activated, &f.panel, [&fired] { ++fired; });
+		QObject::connect(shortcut, &QShortcut::activatedAmbiguously, &f.panel, [&fired] { ++fired; });
+	}
+	f.open(0, 3);
+	f.type("7 c");
+	QCOMPARE(f.field()->text(), "7 c");
+	// Undo takes back what is typed.
+	f.press(Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(f.field()->text(), "0");
+	QCOMPARE(fired, 0);
+	f.press(Qt::Key_Escape);
+	f.press(Qt::Key_Z, Qt::ControlModifier);
+	QCOMPARE(std::exchange(fired, 0), 1);
+	f.click(f.panel.insertAfterButton());
+	QVERIFY(f.combo() && f.combo()->view()->isVisible());
+	f.type("c");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.stops()[1].stationId, "station-c");
+	QCOMPARE(fired, 0);
+}
+
+// A stop with a problem on its route shows it in the table: its cells have the colours of a warning or an error, and the
+// line under the table says what is wrong when the stop is selected.
+void TestTimetableStopsPanel::marksStopsWithProblems() {
+	SceneModel scene = twoPlatformScene();
+	// Station E has no platform node on the route.
+	SceneStation off;
+	off.id = "station-e";
+	off.name = "E";
+	off.platforms = {{"platform-e", {}}};
+	scene.stations.push_back(off);
+	const SceneStop first = stop("station-c", "platform-c", 0.0, 30.0);
+	const std::vector<std::pair<std::string, SceneStop>> cases = {
+		{"resolved", stop("station-d", "platform-d", 60.0, 90.0)},
+		{"ambiguous", stop("station-b", "", 60.0, 90.0)},
+		{"off-route", stop("station-e", "", 60.0, 90.0)},
+		{"invalid-platform", stop("station-d", "platform-x", 60.0, 90.0)},
+		{"unknown-station", stop("station-z", "", 60.0, 90.0)},
+		{"out-of-order", stop("station-b", "platform-b", 60.0, 90.0)},
+	};
+	for (const auto& [id, entry] : cases) {
+		SceneService service;
+		service.id = id;
+		service.route = "route-1";
+		service.stops = id == "ambiguous" ? std::vector<SceneStop>{stop("station-a", "platform-a", 0.0, 30.0), entry} : std::vector<SceneStop>{first, entry};
+		scene.services.push_back(service);
+	}
+	ShownStops f(scene);
+	QStringList roles;
+	QStringList colours;
+	for (const auto& entry : cases) {
+		f.panel.setServiceId(QString::fromStdString(entry.first));
+		const QTableWidgetItem* cell = f.table->item(1, 2);
+		colours << (cell->background().style() == Qt::NoBrush ? QString() : cell->background().color().name());
+		f.table->setCurrentCell(0, 0);
+		QCOMPARE(f.message(), "");
+		f.table->setCurrentCell(1, 0);
+		roles << (f.message().isEmpty() ? QString() : f.messageRole());
+		QCOMPARE(cell->data(Qt::AccessibleDescriptionRole).toString(), f.message());
+		QVERIFY(cell->toolTip().startsWith(f.message()));
+		f.press(Qt::Key_Escape);
+	}
+	QCOMPARE(roles, QStringList({"", "warning", "warning", "warning", "error", "error"}));
+	QCOMPARE(colours, QStringList({"", "#f5eadc", "#f5eadc", "#f5eadc", "#f7e8e6", "#f7e8e6"}));
+}
+
+// The line under the table makes the table lower. The cell that it speaks of stays in view.
+void TestTimetableStopsPanel::messageKeepsCellInView() {
+	ShownStops f;
+	f.showRows(3);
+	const int height = f.table->viewport()->height();
+	f.open(2, 3);
+	f.type("soon");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.message().isEmpty());
+	QCOMPARE_LT(f.table->viewport()->height(), height);
+	QVERIFY(f.table->viewport()->rect().contains(f.editor()->geometry()));
+}
+
+// The line under the table is a callout of the style sheet, with room around its text.
+void TestTimetableStopsPanel::messageHasRoomAroundText() {
+	qApp->setStyleSheet("QLabel[dialogStatus] { padding: 8px; }");
+	const auto clearStyleSheet = qScopeGuard([] { qApp->setStyleSheet(QString()); });
+	ShownStops f;
+	f.open(1, 3);
+	f.type("soon");
+	f.press(Qt::Key_Return);
+	QVERIFY(!f.message().isEmpty());
+	QCOMPARE(f.panel.statusLabel()->contentsMargins(), QMargins(8, 8, 8, 8));
+}
+
+// In a narrow dock the list of a cell is wide enough for a long name, and the open cell stays inside the table.
+void TestTimetableStopsPanel::showsLongNames() {
+	SceneModel scene = lineScene();
+	scene.stations[2].name = longName(95).toStdString();
+	scene.stations[2].platforms[0].id = longName(95).toStdString();
+	scene.services[0].stops[2].platformId = scene.stations[2].platforms[0].id;
+	ShownStops f(scene);
+	f.table->setFixedWidth(320);
+	QApplication::processEvents();
+	for (const int index : {0, 1}) {
+		QCOMPARE(f.table->item(2, index)->text(), longName(95));
+		f.open(2, index);
+		f.press(Qt::Key_Down, Qt::AltModifier);
+		const QAbstractItemView* list = f.combo()->view();
+		QVERIFY(list->isVisible());
+		QCOMPARE_GE(list->viewport()->width(), QFontMetrics(list->font()).horizontalAdvance(longName(95)));
+		QVERIFY(f.table->viewport()->rect().contains(f.editor()->geometry()));
+		f.press(Qt::Key_Escape);
+		f.press(Qt::Key_Escape);
+		QVERIFY(!f.editor());
+	}
+}
+
+// A panel that is destroyed with an open cell edits nothing.
+void TestTimetableStopsPanel::destroyedWithOpenCellEditsNothing() {
+	SceneDocument document;
+	document.replace(lineScene(), false);
+	{
+		TimetableStopsPanel panel;
+		panel.setDocument(&document);
+		panel.setServiceId("service-1");
+		panel.show();
+		QVERIFY(QTest::qWaitForWindowActive(&panel));
+		panel.table()->setCurrentCell(1, 3);
+		auto* editor = qobject_cast<QLineEdit*>(panel.table()->indexWidget(panel.table()->currentIndex()));
+		QVERIFY(editor);
+		editor->setText("70");
+	}
+	QVERIFY(!document.isDirty());
 }
 
 QTEST_MAIN(TestTimetableStopsPanel)

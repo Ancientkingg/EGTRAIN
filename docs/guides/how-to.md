@@ -264,11 +264,11 @@ Closing the window, **New Case...**, the open commands and **Import Legacy Case.
 You need an open case that you have copied ([Copy and save a case](#copy-and-save-a-case)) and no active run. The contents of the dock **Services** are disabled during a run; the menu entry still opens it.
 
 1. Choose **Editors > Services** and select the service in the list at the top of the tab **Services**. Below the list are the tabs **Service**, **Timetable** and **Run occurrences**. Open the tab **Timetable**.
-2. In the table of stops, click the row of the stop. The dialog **Edit Timetable Stop** opens with the station, the platform, **Minimum dwell (s)**, **Planned arrival** and **Planned departure**.
-3. Change the field. **Planned time display** switches the dialog between **Elapsed offsets (s)** (seconds from the base time of the case) and **Clock time**. Blank means the time is absent, and `0` is the start of the simulation.
-4. Click **OK** to apply the fields together, or **Cancel** to leave the stop as it was.
+2. In the table of stops, click the cell to change: **Station**, **Stop platform**, **Minimum dwell (s)**, **Planned arrival** or **Planned departure**. The cell opens with its value selected.
+3. Type the new value, or choose a station or a platform from the list of the cell. **Planned time display** above the table switches the times between **Elapsed offsets (s)** (seconds from the base time of the case) and **Clock time**. Blank means the time is absent, and `0` is the start of the simulation.
+4. Press Return to keep the value, or Esc to leave the stop as it was. Tab keeps the value and opens the next cell, and the Down key opens the same cell of the next stop. When a value cannot be used, the cell stays open and the line under the table says why.
 
-The buttons **Add Stop**, **Insert After Selected**, **Remove Stop**, **Move Up** and **Move Down** change the list of stops. After an edit the validation runs again, and the results, the replay and the delay baseline are discarded. Run again to see the effect. **Edit > Undo** reverts the edit. The rules for the times, the platforms and the insert positions are in [Edit and validate](editing-a-case.md).
+The buttons **Add Stop**, **Insert After Selected**, **Remove Stop**, **Move Up** and **Move Down** change the list of stops. After an edit the validation runs again, and the results, the replay and the delay baseline are discarded. Run again to see the effect. **Edit > Undo** reverts the edit. The rules for the times, the platforms and new stops are in [Edit and validate](editing-a-case.md#timetable-stops).
 
 For the whole exercise of changing a copy, saving it, opening it again, validating it and running it while the original stays as it was, follow the [tutorial](tutorial-modify-a-case.md).
 
@@ -297,7 +297,7 @@ You need an open case that you have copied, with a composition and a route for t
 
 1. Choose **Editors > Services** and click **Add Service**. The service `new_service` is added at the end of the list and selected. Until it has a composition and a route, **Case Validation** names what is missing, such as `Service new_service has no composition`.
 2. On the tab **Service**, choose the **Composition** and the **Route**. The list **Route** names each route by its first and last station and its ID, such as `Guingamp → Paimpol [route6]`. Without **Entry time (s)**, the train starts at its first stop and leaves it at the planned departure.
-3. Open the tab **Timetable** and click **Add Stop** for each stop, in the order of the route. In the dialog **Add Timetable Stop**, choose the **Station** and the **Compatible platform**, tick **Planned departure** or **Planned arrival**, type the time in seconds after the base time of the case and click **OK**. Give the first stop a departure and the last stop an arrival.
+3. Open the tab **Timetable** and click **Add Stop** for each stop, in the order of the route. Choose the station from the list in the new row, and a platform when a list of platforms opens. Then type the times of the stop in **Planned arrival** and **Planned departure**, in seconds after the base time of the case. Give the first stop a departure and the last stop an arrival.
 4. Choose **View > Case Validation** and fix what it lists ([Fix validation errors](#fix-validation-errors)). Then run the case.
 
    ![The dock Services of Paimpol on the first of its four tabs Services, Timetable variants, Rolling stock connections and Transfer connections, and on the tab Service for new_service, the last service in the list: Composition Draisy, Route Guingamp → Paimpol [route6], Timetable Regular, the check box Standby: runs only as the return of a short turn unticked, Entry time (s) and Repeat every (s) unticked, Repeat count dimmed, and Performance (%) 100.](../images/how-to-add-a-service.png)
@@ -348,7 +348,7 @@ To add a platform to a station:
 1. Choose **Platforms** and click **Add**. The new platform, `platform`, goes to the first station of the case and has no node yet, so **Case Validation** reports `Platform has no bound nodes`.
 2. In its row, set **Station ID** to the station, such as `Gourland` on Paimpol. The platform moves to that station.
 3. Choose **Choose Nodes...** under the table, or double-click the **Nodes** cell of the platform. **Platform Nodes** lists the nodes of the case as `<node> (<track>, <x> km)`, with a filter field; check the node of the platform, or several, such as `B0.node.42`, the node at 2.581 km next to `B0.node.41` of `Gourland.platform.1`, and click **OK**. A node of another platform or station shows that name and cannot be checked.
-4. Read **Case Validation**. A service that stops at the station without a platform now gives the error `Stop has no platform and the route reaches more than one here`, and its **Fix** names one of the platforms. On Paimpol this is the stop of `Guin-Paim-ALL-STOPS-1` at Gourland. Open that stop on the tab **Timetable** of **Services** ([Edit a timetable stop](#edit-a-timetable-stop)), choose a **Compatible platform** and click **OK**.
+4. Read **Case Validation**. A service that stops at the station without a platform now gives the error `Stop has no platform and the route reaches more than one here`, and its **Fix** names one of the platforms. On Paimpol this is the stop of `Guin-Paim-ALL-STOPS-1` at Gourland. On the tab **Timetable** of **Services**, choose a platform in the cell **Stop platform** of that stop ([Edit a timetable stop](#edit-a-timetable-stop)).
 
 With a platform for that stop, the case validates and runs again. Save the copy to keep the change.
 
