@@ -591,7 +591,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance)
 				|| overrunsTrainAhead(candidateHead, candidateSpeed)
 				|| overrunsOwnStop(candidateHead, candidateSpeed)
-				|| givesUpLimit(time_seconds, candidateHead, candidateSpeed);
+				// Before a fall that its brakes cannot hold every start gives up a lower limit there: a standing train starts all the same.
+				|| (speed > 0 && givesUpLimit(time_seconds, candidateHead, candidateSpeed));
 			// Check only non-braking candidates; an active plan keeps its own force-bounded step.
 			const bool infeasibleCandidate = !mustBrake && speed > 0 && candidateSpeed < brakingCurveSpeed(speed, As);
 			// Acceleration phase

@@ -550,7 +550,9 @@ private slots:
 	void trainsLookPastShortSections();
 	void trainStandsAtSignalBehindShortSection();
 	void trainMeetsLowerLimitAtItsStart();
+	void trainLeavesStopBeforeFallThatItsBrakesCannotHold();
 	void trainStopsBehindLowerLimitAtMovingBlock();
+	void trainStopsBehindTrainAheadInDip();
 	void trainStopsAtFailedSignal();
 	void copenhagenTrainsStandAtOsterport();
 	void trainStartingAtStopWaitsForItsSections_data();
@@ -580,6 +582,7 @@ private slots:
 	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
 	void speedRestrictionHoldsFromHeadToTail();
 	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
+	void speedRestrictionStartingBeforeStopBrakesTrainAsUsual();
 	void lowestSpeedRestrictionIsRecorded();
 	void callStandsStationMinimumDwell();
 	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
@@ -1643,6 +1646,24 @@ void TestSimulationRun::trainMeetsLowerLimitAtItsStart() {
 	QVERIFY2(faults.empty(), faults.c_str());
 }
 
+// Just after each stop begins a fall that is too steep for the brakes, with a lower speed limit on it. T1 cannot keep to that limit, but
+// it leaves every stop and stands at the next one.
+void TestSimulationRun::trainLeavesStopBeforeFallThatItsBrakesCannotHold() {
+	std::string missed;
+	for (const auto& [braking, metres, shift] :
+		{std::array{0.30, 560.0, 3.0}, std::array{0.30, 590.0, 7.0}, std::array{0.32, 560.0, 7.0}, std::array{0.32, 620.0, 3.0}}) {
+		SceneModel scene = lineWithApproach(m_line, {"", -0.02, 36.0, 0.0, 5.556, metres, shift, {{-0.045, 36.0, 536.0}, {-0.045, 5.556, 780.0}}});
+		scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 2000);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const std::string stops = missedStops(*run);
+		if (!stops.empty())
+			missed += "\n" + std::to_string(braking) + " m/s2, level track from " + std::to_string(metres) + " m before the stop:" + stops;
+	}
+	QVERIFY2(missed.empty(), missed.c_str());
+}
+
 // At levels 3 and 4 a train stops at the end of its authority just behind the start of a lower speed limit, whether that end lies
 // at a failed signal or at the margin behind a standing train, which can grow with speed.
 void TestSimulationRun::trainStopsBehindLowerLimitAtMovingBlock() {
@@ -1678,6 +1699,34 @@ void TestSimulationRun::trainStopsBehindLowerLimitAtMovingBlock() {
 						+ " m before the end at " + std::to_string(end) + " m, time gap " + std::to_string(timeGap) + " s: head at "
 						+ std::to_string(head) + " m";
 			}
+		}
+	QVERIFY2(passed.empty(), passed.c_str());
+}
+
+// X runs at its speed limit through a dip behind which T1 stands at B. The first step of its braking plan speeds it up on the fall and is
+// cut to the limit, so that X stays on the fall for longer. It stops at the margin behind T1 all the same.
+void TestSimulationRun::trainStopsBehindTrainAheadInDip() {
+	std::string passed;
+	for (const auto& [braking, gradient, margin, metres] :
+		{std::array{0.6, 0.0236, 50.0, 121.0}, std::array{0.6, 0.03, 50.0, 177.0}, std::array{0.6, 0.03, 100.0, 135.0}, std::array{0.816, 0.02, 100.0, 156.0}})
+		for (const int level : {3, 4}) {
+			const double end = 7930.0 - margin;
+			SceneModel scene = lineWithApproach(m_line, {"", -gradient, 22.017, gradient, 22.017, 8000.0 - end + metres, 0.0});
+			scene.signallingAreas[0].level = level;
+			scene.settings.endOfAuthorityMarginM = margin;
+			scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+			std::vector<SceneStop>& calls = scene.services[0].stops;
+			calls = {calls[0], calls[4], calls[8]};
+			calls[1].dwellSeconds = 900.0;
+			scene.services[1].stops = {calls[0], calls[2]};
+			scene.services[1].entryTimeSeconds += 60.0;
+			const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 780);
+			if (run == nullptr)
+				QFAIL("the run is not built");
+			const double head = trainOf(*run, "X-1").instant_spatial_position[779];
+			if (head < end - 0.1 || head > end)
+				passed += "\nlevel " + std::to_string(level) + ", " + std::to_string(braking) + " m/s2, rise from " + std::to_string(metres)
+					+ " m before the end at " + std::to_string(end) + " m: head at " + std::to_string(head) + " m";
 		}
 	QVERIFY2(passed.empty(), passed.c_str());
 }
@@ -2609,6 +2658,32 @@ void TestSimulationRun::speedRestrictionStartingAheadOfTrainBrakesItAsUsual() {
 	}
 	QVERIFY2(reached, "T1 reaches the limit before its tail leaves the section");
 	QVERIFY(train.instant_train_speed[start + 5] < baseline.instant_train_speed[start + 5] - 2.0);
+}
+
+// A restriction starts on the last 300 m before B while T1 brakes for B, too late to run in at 28 km/h. T1 brakes no harder than its
+// brakes allow, also in the step in which it comes into the section and brakes for B again, and stands at B.
+void TestSimulationRun::speedRestrictionStartingBeforeStopBrakesTrainAsUsual() {
+	SceneModel scene = lineWithSpeedRestriction(m_line, 300.0, 600.0);
+	scene.services = {scene.services[0]};
+	scene.blocks[3].lengthKm = 1.7;
+	scene.blocks[4].lengthKm = 2.3;
+	SceneIncident& restriction = scene.scenarios.front().incidents.front();
+	restriction.sections = {"4-B0"};
+	restriction.maxSpeedKmh = 28.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 400);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	const int start = 300;
+	double fastestInside = 0.0;
+	for (int t = start; t < 400; ++t) {
+		if (train.instant_spatial_position[t] > 7700.0)
+			fastestInside = std::max(fastestInside, train.instant_train_speed[t]);
+		QVERIFY2(train.instant_train_speed[t - 1] - train.instant_train_speed[t] <= 1.0, ("T1 brakes too hard at t=" + std::to_string(t)).c_str());
+	}
+	QCOMPARE_LT(train.instant_spatial_position[start], 7700.0);
+	QCOMPARE_GT(fastestInside, 28.0 / 3.6 + 1.0);
+	QVERIFY(train.StationStandStarts[1] > 0.0);
 }
 
 // Two restrictions on 6-B0, of 80 km/h and then 40 km/h: the lower one governs T1 and is its only direct incident, in either order.
