@@ -704,7 +704,6 @@ void ServicePanel::refreshOccurrencePreview() {
 	const double durationSeconds = occurrenceDuration();
 	m_runSelection->pruneExcluded(model, durationSeconds);
 	m_updatingOccurrencePreview = true;
-	m_occurrenceTable->clearContents();
 
 	// The occurrences that a run of the selected scenario builds: of a service of a timetable variant, only those that a timetable
 	// switch of the scenario covers.

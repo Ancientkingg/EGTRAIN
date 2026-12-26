@@ -326,6 +326,7 @@ private slots:
 	void downOpensCellBelow();
 	void refusesInvalidText_data();
 	void refusesInvalidText();
+	void namesStopThatBlocksLaterOnes();
 	void leavingCellTakesValidValue();
 	void messageGoesWithNextEdit_data();
 	void messageGoesWithNextEdit();
@@ -852,7 +853,7 @@ void TestTimetableStopsPanel::showsDashForMissingValues() {
 	QCOMPARE(panel.table()->item(1, 3)->text(), "60");
 }
 
-// The checks of a stop come in a fixed order, and the first problem is reported with the field that it belongs to.
+// The checks of a stop come in a fixed order, and the first problem is reported.
 void TestTimetableStopsPanel::checksDraftInOrder() {
 	const SceneModel scene = twoPlatformScene();
 	const SceneService& service = scene.services[0];
@@ -866,23 +867,19 @@ void TestTimetableStopsPanel::checksDraftInOrder() {
 	StopDraftCheck check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "Planned arrival must be seconds after the base time, such as 120.");
-	QVERIFY(check.field == StopDraftField::PlannedArrival);
 	fields.arrivalText = "60";
 	check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QCOMPARE(check.message, "Planned departure must be seconds after the base time, such as 120.");
-	QVERIFY(check.field == StopDraftField::PlannedDeparture);
 	fields.departureText = "90";
 	check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QCOMPARE(check.message, "Minimum dwell must be 0 or more seconds.");
-	QVERIFY(check.field == StopDraftField::Dwell);
 	fields.dwellText = "30";
 	check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QCOMPARE(check.message, "Choose a station for this timetable stop.");
-	QVERIFY(check.field == StopDraftField::Station);
 	draft.stationId = "station-b";
 	check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QCOMPARE(check.message, "Choose a platform: the route reaches more than one here.");
-	QVERIFY(check.field == StopDraftField::Platform);
+	QVERIFY(check.needsPlatform);
 	draft.platformId = "platform-b";
 	check = validateStopDraft(scene, service, 1, false, draft, fields);
 	QVERIFY(check.ok);
@@ -895,7 +892,6 @@ void TestTimetableStopsPanel::checksDraftInOrder() {
 	check = validateStopDraft(scene, service, 1, true, SceneStop(), bad);
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "The route has no station here between the stops before and after.");
-	QVERIFY(check.field == StopDraftField::Position);
 }
 
 // A planned time must parse as seconds after the base time or as a clock time, as the display shows.
@@ -907,14 +903,12 @@ void TestTimetableStopsPanel::refusesPlannedTimesThatDoNotParse() {
 	StopDraftCheck check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "Planned arrival must be seconds after the base time, such as 120.");
-	QVERIFY(check.field == StopDraftField::PlannedArrival);
 	fields.clockMode = true;
 	fields.arrivalText = "08:01:00";
 	fields.departureText = "eight";
 	check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "Planned departure must be a time such as 08:15:00, or +1d 00:10:00 for the next day.");
-	QVERIFY(check.field == StopDraftField::PlannedDeparture);
 	fields.departureText = "08:01:30";
 	check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 	QVERIFY(check.ok);
@@ -932,7 +926,6 @@ void TestTimetableStopsPanel::refusesDwellThatIsNotZeroOrMore() {
 		const StopDraftCheck check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 		QVERIFY2(!check.ok, dwell);
 		QCOMPARE(check.message, "Minimum dwell must be 0 or more seconds.");
-		QVERIFY(check.field == StopDraftField::Dwell);
 	}
 	fields.dwellText = " 0 ";
 	const StopDraftCheck check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
@@ -949,11 +942,11 @@ void TestTimetableStopsPanel::refusesAmbiguousPlatformOnlyWhenAssigned() {
 	StopDraftCheck check = validateStopDraft(scene, scene.services[1], 1, true, atB, fieldsOf(atB));
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "Choose a platform: the route reaches more than one here.");
-	QVERIFY(check.field == StopDraftField::Platform);
+	QVERIFY(check.needsPlatform);
 	check = validateStopDraft(scene, scene.services[0], 1, false, atB, fieldsOf(atB));
 	QVERIFY(!check.ok);
 	QCOMPARE(check.message, "Choose a platform: the route reaches more than one here.");
-	QVERIFY(check.field == StopDraftField::Platform);
+	QVERIFY(check.needsPlatform);
 	scene.services[0].stops[1].platformId.clear();
 	check = validateStopDraft(scene, scene.services[0], 1, false, atB, fieldsOf(atB));
 	QVERIFY2(check.ok, qPrintable(check.message));
@@ -973,7 +966,6 @@ void TestTimetableStopsPanel::refusesStopThatInsertionRefuses() {
 	QVERIFY(!check.ok);
 	QVERIFY(!check.message.isEmpty());
 	QCOMPARE(check.message, QString::fromStdString(refusal.error));
-	QVERIFY(check.field == StopDraftField::None);
 	QCOMPARE(stationsOf(service), std::vector<std::string>({"station-a", "station-b", "station-c"}));
 }
 
@@ -991,7 +983,6 @@ void TestTimetableStopsPanel::takesDraftWithAbsentPlannedTime() {
 	StopDraftCheck check = validateStopDraft(scene, service, 1, false, service.stops[1], fields);
 	QVERIFY(check.ok);
 	QVERIFY(check.message.isEmpty());
-	QVERIFY(check.field == StopDraftField::None);
 	QVERIFY(!check.stop.hasPlannedArrival);
 	QVERIFY(check.stop.hasPlannedDeparture);
 	QCOMPARE_EQ(check.stop.plannedDepartureSeconds, 90.123456789);
@@ -1223,6 +1214,23 @@ void TestTimetableStopsPanel::refusesInvalidText() {
 	QVERIFY(f.table->hasFocus());
 	QCOMPARE(f.table->item(1, column)->text(), stored);
 	QCOMPARE(f.message(), "");
+	QVERIFY(f.events.log.empty());
+}
+
+// The route is not known behind a stop that has no place on it, so a later stop names that stop instead of refusing the choice itself, and
+// its platform is not marked.
+void TestTimetableStopsPanel::namesStopThatBlocksLaterOnes() {
+	SceneModel scene = lineScene();
+	scene.services[0].stops[1].platformId = "platform-b";
+	scene.services[0].stops[1].stationId = "gone";
+	ShownStops f(scene);
+	f.open(2, 1);
+	QCOMPARE(itemTexts(f.combo()), QStringList({"(no platform)", "platform-c"}));
+	f.press(Qt::Key_Escape);
+	f.open(2, 0);
+	f.type("D");
+	f.press(Qt::Key_Return);
+	QCOMPARE(f.message(), "Stop 2 (gone) uses a station that does not exist. Fix that stop first.");
 	QVERIFY(f.events.log.empty());
 }
 

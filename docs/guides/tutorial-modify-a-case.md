@@ -128,14 +128,14 @@ APP=/Applications/QEGTRAIN.app/Contents/MacOS
 "$APP/QEGTRAIN" --scene paimpol-practice.egscene -g 0
 ```
 
-The first command prints the diagnostics and exits with 0 when there is no error. The second runs the default scenario, `baseline`, without a window, and writes the [run output](run-output.md) to the folder named `Paimpol practice`. To run the scenario `baseline_copy` this way, make it the default scenario in `scenarios.json` of a folder saved with **Case Folder...** of **Save As...**, as in the next section.
+The first command prints the diagnostics and exits with 0 when there is no error. The second runs the default scenario, `baseline`, without a window, and writes the [run output](run-output.md) to the folder named `Paimpol practice`. With `--scenario baseline_copy` after the name of the case file, the same command runs that scenario.
 
 ## Limits and the JSON route
 
 - The editors are tables, lists and dialogs. When the view shows no run, a click on an item of the network view selects its row in the dock **Infrastructure**. The network view can give an incident its target, with **Pick** beside **Target**, and add one with **Add signal failure** in the context menu of a signal head or **Add train breakdown** in that of a train after a run. You set the other fields of the incident in the dock.
 - This tutorial changes one value at a time. For many changes at once, save the case with **File > Save As...** and **Case Folder...**, and edit the JSON files, then validate with `scene_tool validate`. The keys are in [editing examples](scene-schema.md#editing-examples) and the [schema reference](scene-schema.md).
 - The same two edits in `services.json` are `"performance_percent": 80` on the service and `"dwell_seconds": 180` on its second stop.
-- The same scenario is the object below in the list `scenarios` of `scenarios.json`. It has the incident id that the editor proposes (`new_incident`) and the scenario id that **Duplicate** proposes. The key `default_scenario_id` in that file names the scenario that a run without a window uses; set it to `baseline_copy` for that run.
+- The same scenario is the object below in the list `scenarios` of `scenarios.json`. It has the incident id that the editor proposes (`new_incident`) and the scenario id that **Duplicate** proposes. The key `default_scenario_id` in that file names the scenario that a run without a window uses when the command has no `--scenario`.
 
 ```json
 {

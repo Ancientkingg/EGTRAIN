@@ -630,6 +630,7 @@ void NetworkPresenter::setFrameHost(FrameHost* host) {
 
 void NetworkPresenter::clear() {
 	m_inspectedSignal = nullptr;
+	m_inspectedTrack = nullptr;
 	// The motion of a train points to its items, which the scene is about to delete.
 	stopTrainAnimations();
 	m_runModel = nullptr;

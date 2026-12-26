@@ -561,10 +561,11 @@ differ in the blocking times and in what the window draws.
   level 4, and at 689 m at level 4 with **Fixed**. Behind a standing train a train
   stops at the authority margin plus the position errors of both. While both trains
   brake at level 4, the train can be inside the whole margin for some seconds: by
-  up to 38 m on level track, and by more when it runs down a fall while the train
-  ahead brakes on a rise. It then brakes with full force, and it stops at the same
-  distance as on level track. The article counts the odometer error from the last
-  balise in place of the last signal. Cases: `vc-dynamic-margin-level-3` and `-4`,
+  up to 38 m on level track with the default settings, and by more with longer
+  delays or when it runs down a fall while the train ahead brakes on a rise. It
+  then brakes with full force, and it stops at the same distance as on level
+  track. The article counts the odometer error from the last balise in place of
+  the last signal. Cases: `vc-dynamic-margin-level-3` and `-4`,
   `vc-dynamic-convoy-level-4`.
 - **Trains of the other direction.** The ends of a train that runs the other
   way are stop targets. A train that meets them waits the authority margin
@@ -711,7 +712,7 @@ adds a following mode.
   in the margin itself, so such a follower couples, about 210 m behind the
   leader at 72 km/h (`vc-relative-braking-level-4`). **Dynamic (risk factors)**
   counts the emergency braking of the leader and the position errors, up to 210 m
-  on the blocks of 2 km of this line, so the same follower runs 440 to 520 m
+  on the blocks of 2 km of this line, so the same follower runs 420 to 530 m
   behind the leader (`vc-dynamic-margin-level-4`).
 - **Blocking times.** Computed per infrastructure element, as at level 3
   (`ComputeBlockTime_ETCSLevel4_ForSection_MaxCapacity_Improved`).

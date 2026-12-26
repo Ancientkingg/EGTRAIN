@@ -283,16 +283,20 @@ an emergency braking from its head over the track ahead of it, but no further on
 than the follower would from the speed of that train. At level 3 it counts as
 standing at its tail. The braking curve to the target takes the gradient of every
 arc, which the formula leaves out. The planner counts the communication and the
-control part at the first speed of its plan (`planMarginShift`). At level 3 this
-target alone keeps the margin.
+control part at the first speed of its plan (`planMarginShift`).
 
-The error of the follower counts where it stops. That of the train ahead counts
-at its largest on the way to its stop (`positionErrorOver`), which is just before
-a signal that it still passes: two trains that brake alike from the same speed are
-as near to each other there as where they stand. Behind a standing train a
-follower stops at the minimum plus the two errors. A train that stands with at
-most 0.1 m to spare, or closer, stays where it is
-(`AuthorityTarget::insideMargin`) and starts when the train ahead has moved on.
+At level 3 this target slows the follower down. The error of the follower starts
+again at a signal, so just before one the target jumps over the signal once the
+follower is slow enough. There the speed limit keeps the follower from speeding
+up beyond the speed at which it still has the margin.
+
+The error of each train counts at its largest on the way to its stop
+(`positionErrorOver`, `largestPositionError`), which is just before a signal that
+it still passes: two trains that brake alike from the same speed are as near to
+each other there as where they stand. Behind a standing train a follower stops at
+the minimum plus the two errors. A train that stands with at most 0.1 m to spare,
+or closer, stays where it is (`AuthorityTarget::insideMargin`) and starts when the
+train ahead has moved on.
 
 A coupled follower keeps to the same two rules, with the whole margin as a
 target. The other kinds let it coast back for the time gap or the delay

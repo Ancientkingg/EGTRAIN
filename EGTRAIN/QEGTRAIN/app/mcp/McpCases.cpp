@@ -67,9 +67,14 @@ json outlineOf(const json& value) {
 	return value.is_string() && value.get_ref<const std::string&>().size() > kMostTextCharacters ? json("a long text") : value;
 }
 
+// The number of characters of value as JSON. The text of a diagnostic can hold bytes of a damaged file that are not UTF-8.
+std::size_t charactersOf(const json& value) {
+	return value.dump(-1, ' ', false, json::error_handler_t::replace).size();
+}
+
 // Value itself, or when that is too large for a page, an object that says what its parts are.
 json fitting(const json& value) {
-	if (!value.is_structured() || value.dump().size() <= kMcpPageCharacters)
+	if (!value.is_structured() || charactersOf(value) <= kMcpPageCharacters)
 		return value;
 	json parts = json::object();
 	for (const auto& part : value.items())
@@ -222,7 +227,7 @@ json pageOf(const std::string& key, const json& list, std::size_t offset, std::s
 	std::size_t next = std::min(offset, list.size());
 	for (; next < list.size() && items.size() < limit; ++next) {
 		json item = fitting(list[next]);
-		characters += item.dump().size();
+		characters += charactersOf(item);
 		if (!items.empty() && characters > kMcpPageCharacters)
 			break;
 		items.push_back(std::move(item));

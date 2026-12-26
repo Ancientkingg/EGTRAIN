@@ -788,7 +788,7 @@ void MainWindow::connectUiActions() {
 			// Stop is a lifecycle boundary for transient playback overlays. The
 			// worker may still publish one queued snapshot while it exits; the
 			// delivery guard below drops it instead of repainting these states.
-			m_presenter->clearOperationalTrackStates();
+			clearTrackStates();
 			m_followCamera->stop();
 		}
 	});
@@ -1694,7 +1694,7 @@ void MainWindow::connectRunController() {
 	connect(m_runController, &RunController::runStarting, this, &MainWindow::runStarting);
 	connect(m_runController, &RunController::runPhaseChanged, this, &MainWindow::runPhaseChanged);
 	connect(m_runController, &RunController::runPanelsChanged, this, &MainWindow::runPanelsChanged);
-	connect(m_runController, &RunController::playbackEnded, this, [this] { m_presenter->clearOperationalTrackStates(); });
+	connect(m_runController, &RunController::playbackEnded, this, &MainWindow::clearTrackStates);
 	connect(m_runController, &RunController::resultsKept, this, &MainWindow::refreshRunResults);
 	connect(m_runController, &RunController::resultsDiscarded, this, &MainWindow::resultsDiscarded);
 	connect(m_runController, &RunController::runProgressEnded, this, [this] { progressBar->hide(); });
@@ -1824,6 +1824,11 @@ void MainWindow::runEnded() {
 	// A completed run can be replayed, so a train that has left can be followed in it.
 	updateFollowAvailability();
 	runPanelsChanged();
+	// A save or an edit of the case settings during the run showed these panels while the run kept them from editing.
+	for (SceneEditorPanel* panel : std::initializer_list<SceneEditorPanel*>{m_editorDocks.servicePanel(), m_editorDocks.timetableStopsPanel(),
+			 m_editorDocks.timetableVariantPanel(), m_editorDocks.serviceConnectionPanel(), m_editorDocks.transferConnectionPanel(),
+			 m_editorDocks.passengerPanel(), m_editorDocks.demandPanel()})
+		panel->refresh();
 	updatePlannedIncidents();
 	m_editorDocks.trainUnitSourceLinker()->processChanges();
 	// A search that the run did not answer before it ended is done in the completed run.
@@ -4447,8 +4452,14 @@ void MainWindow::signalsApplied() {
 	m_inspector->refreshInspectedSignal();
 }
 
+void MainWindow::clearTrackStates() {
+	m_presenter->clearOperationalTrackStates();
+	m_inspector->refreshInspectedTrack();
+}
+
 void MainWindow::trainsApplied(bool anyAdded, bool cameraMoved) {
 	m_inspector->refreshTrainHold();
+	m_inspector->refreshInspectedTrack();
 	if (anyAdded)
 		updateNetworkLegend();
 	// A move of the camera does not refresh the overlays. A pan changes neither the overlays nor their names, which

@@ -73,9 +73,11 @@ The headways at a station are computed in its area:
   switches on its own side.
 
 Every call of a train at the station takes part, not only its first call there,
-with unique event ids. When a train calls at the same station more than once,
-each blocking time is assigned to the nearest visit in time so later visits do
-not constrain earlier ones. Valid blocking times (the ones the Capacity window
+with unique event ids. When a train visits the same station more than once, each
+blocking time is assigned to the nearest visit in time so later visits do not
+constrain earlier ones. Platforms of the station that follow each other on the
+route, such as 5a and 5b, make one visit with a call at each, and every call
+takes the blocking times in its own area. Valid blocking times (the ones the Capacity window
 uses) whose section has a stretch inside the area belong to it, and an element
 of levels 3 and 4 when it lies inside. They are split at the position of the
 train's timetable point: a section that reaches below the point is on the side

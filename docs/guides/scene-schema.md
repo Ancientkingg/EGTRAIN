@@ -193,7 +193,8 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
 - `"time_gap"`: m = m0 + vF times `safety_margin_time_gap_seconds`.
 - `"relative_braking"`: m = m0 + max(0, dF - dL) + vF times
   `safety_margin_delay_seconds`, where d = v² / (2 b) is the braking distance
-  of a train at its speed v with the braking deceleration b of its train unit
+  of a train at the speed v, its own or that of the train ahead when that is
+  lower, with the braking deceleration b of its train unit
   (`max_deceleration_ms2`, of the composition as described under
   [rolling stock](#rolling_stockjson), and lower with
   [passengers on board](#mass-of-the-passengers)).
@@ -208,16 +209,19 @@ follower and vL of the train ahead, and with m0 for `end_of_authority_margin_m`:
     `safety_margin_communication_delay_seconds`;
   - the control delay: max(0, kF vF - kL vL), where k is the control delay of a
     train;
-  - an emergency braking of the train ahead: max(0, dF - eL), where eL =
-    vL² / (2 a) is its braking distance with its emergency deceleration a.
+  - an emergency braking of the train ahead: max(0, dF - eL), where eL is the
+    smaller of vL² / (2 a), its braking distance with its emergency deceleration
+    a, and vL² / (2 bF), the distance that the train needs from the speed of the
+    train ahead.
 
   The control delay and the emergency deceleration come from the train units
   ([rolling stock](#rolling_stockjson)). At level 3, and at level 4 for two
   trains that may not couple, the communication and the emergency braking part
   are 0, because the train keeps its whole braking distance besides the margin.
   At level 4 the speed and the position of the train ahead are those that it had
-  the communication delay earlier. The formulas and the defaults are those of
-  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>.
+  the communication delay earlier. The defaults and the formulas are those of
+  Quaglietta et al. (2022), <https://doi.org/10.1016/j.jrtpm.2022.100313>, where
+  eL is always vL² / (2 a).
   [Level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block) describes
   the parts and how trains run with them.
 
@@ -241,7 +245,9 @@ The legacy export writes the base time and all simulation settings to
 not know has a value other than its default, or when the case sets one of the
 four dwell model keys at all, also to its default value, the export warns
 (`scene.export.compatibility`) that the original program ignores it and uses its
-built-in values; an import reads the settings back.
+built-in values; an import reads the settings back. The lists of services and
+stations in the settings hold the ids that an import gives them: the operating code
+of a service and the name of a station.
 
 ## `infrastructure.json`
 
@@ -677,7 +683,10 @@ guide page [The dwell model](dwell-model.md) works through an example.
 An empty `stops` array means no scheduled calls without requiring `through`.
 Nonempty stops take precedence over `through: true`. Legacy export writes the
 actual stops, or an empty timetable for no calls; legacy import marks an empty
-timetable as through.
+timetable as through. The legacy timetable names only the station of a stop, and an
+import makes a platform of each node at a position of the station. Where the route
+then reaches more than one, the export warns with `scene.export.compatibility`, and
+after an import the platform has to be chosen again.
 
 Planned route events must be finite, non-negative, ordered and no earlier than
 explicit entry. Departure before arrival blocks Run. Inert off-route context
@@ -1630,6 +1639,11 @@ version.
 A case with a scenario that has `signalling_level` or `safety_margin_kind` is
 written as schema version 5 as well, because release 1.4 would run the scenario
 with the signalling of the case and drop the keys when it saves.
+
+Without `passenger_late_threshold_seconds` a case runs with 900 s, and in releases
+up to 1.4.0 with 300 s. Every release leaves out its own default when it saves, so
+300 s is lost when release 1.4 saves the case and 900 s from release 1.4 is lost
+when this release saves it. The key does not raise the version.
 
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic

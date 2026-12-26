@@ -1398,6 +1398,15 @@ void checkDynamicMargin(const std::string& fixture, std::vector<std::string>& fa
 		wideErrors.odometerErrorShare = 0.2;
 		cases.push_back({std::string(what) + ", odometer error of 20 %", wideErrors});
 	}
+	// The follower slows down to the end of its margin just before the signal at 5.5 km. Its error starts again there, so its stop target
+	// jumps over the signal once it is slow enough, and it must not speed up into the margin for that.
+	Variant beforeSignal = held;
+	beforeSignal.controlDelaySeconds = 6.0;
+	beforeSignal.followerDecelerationMs2 = 0.8;
+	beforeSignal.leaderHeldFromSeconds = 350.0;
+	beforeSignal.leaderHeldToSeconds = 470.0;
+	beforeSignal.change = [](SceneModel& scene) { layBlocks(scene, {2.0, 5.5, 10.0, 11.0, 12.0, 13.0, 14.0, 16.0}); };
+	cases.push_back({"leader held by a breakdown, follower at a signal at the end of its margin", beforeSignal});
 	for (const int level : {3, 4})
 		for (const Case& item : cases) {
 			const std::string assertion = "level " + std::to_string(level) + ", dynamic margin, " + item.what;
@@ -1632,22 +1641,29 @@ void checkCouplingPastBorder(const std::string& fixture, std::vector<std::string
 }
 
 // Blocks of 100 m and a follower that brakes at 0.5 m/s2, whose braking distance from full speed is longer than the eight blocks after
-// the one of its head. It stops in time behind a leader that a breakdown holds, with every kind of margin.
+// the one of its head. It stops in time behind a leader that a breakdown holds, with every kind of margin. With the largest errors of
+// the positions that a case can have, the dynamic margin alone is longer than four blocks, and the follower keeps it in every step.
 void checkShortBlocks(const std::string& fixture, std::vector<std::string>& failures) {
+	const std::pair<const char*, double> margins[] = {{"fixed", 0.0}, {"time_gap", 0.0}, {"relative_braking", 0.0}, {"dynamic", 0.0}, {"dynamic", 100.0}};
 	for (const int level : {3, 4})
-		for (const char* const kind : {"fixed", "time_gap", "relative_braking", "dynamic"}) {
+		for (const auto& [kind, errorM] : margins) {
 			Variant variant;
 			variant.safetyMarginKind = kind;
+			const double error = errorM;
 			variant.followerDecelerationMs2 = 0.5;
 			variant.leaderHeldFromSeconds = 260.0;
 			variant.leaderHeldToSeconds = 500.0;
-			variant.change = [](SceneModel& scene) {
+			if (error > 0.0)
+				variant.odometerErrorM = error;
+			variant.change = [error](SceneModel& scene) {
+				scene.settings.safetyMarginGnssErrorM = error;
 				std::vector<double> blockEnds;
 				for (int block = 1; block <= 160; ++block)
 					blockEnds.push_back(block / 10.0);
 				layBlocks(scene, blockEnds);
 			};
-			const std::string assertion = "level " + std::to_string(level) + ", " + kind + " margin, blocks of 100 m";
+			const std::string assertion = "level " + std::to_string(level) + ", " + kind + " margin, blocks of 100 m"
+				+ (error > 0.0 ? ", position errors of " + number(error) + " m" : "");
 			const Outcome outcome = runScenario(fixture, level, kWindowLeaderKmh, variant);
 			for (const std::string& problem : outcome.problems)
 				failures.push_back(assertion + ": " + problem);
@@ -1656,6 +1672,12 @@ void checkShortBlocks(const std::string& fixture, std::vector<std::string>& fail
 			const auto [gap, step] = smallestGap(outcome);
 			if (gap < outcome.authorityMargin)
 				failures.push_back(assertion + ": smallest gap " + number(gap) + " m at step " + std::to_string(step));
+			for (int t = outcome.bothFirst; error > 0.0 && t <= outcome.bothLast; ++t)
+				if (gapAt(outcome, t) < formulaMargin(outcome, t) - kEndMarginToleranceM) {
+					failures.push_back(assertion + ": the follower is " + number(formulaMargin(outcome, t) - gapAt(outcome, t)) + " m inside its margin at step "
+						+ std::to_string(t));
+					break;
+				}
 			std::cout << assertion << ": smallest gap " << number(gap) << " m at step " << step << "\n";
 		}
 }

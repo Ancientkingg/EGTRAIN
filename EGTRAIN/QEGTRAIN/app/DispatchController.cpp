@@ -188,15 +188,20 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 				snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs, incident.maxSpeedKmh});
 			continue;
 		}
-		if (!sectionIncidentActive(incident, step))
+		if (incident.type != IncidentType::SignalFailure && incident.type != IncidentType::TrackClosure)
 			continue;
-		if (incident.type == IncidentType::TrackClosure)
+		const bool active = sectionIncidentActive(incident, step);
+		if (active && incident.type == IncidentType::TrackClosure)
 			snapshot.trackClosures.push_back({incident.id, incident.startSeconds, incident.endSeconds, incident.resolvedSectionIDs});
 		for (const std::string& id : incident.resolvedSectionIDs) {
 			if (id.empty())
 				continue;
+			// Routes use some sections only as a part of a section at a switch. Such a section is listed at every step, not only
+			// during the incident, because a replay keeps the list of the sections once for the whole run.
 			auto& state = sectionStates[id];
 			state.sectionId = id;
+			if (!active)
+				continue;
 			state.blocked = true;
 			if (incident.type == IncidentType::SignalFailure)
 				signalStates.fail(id);

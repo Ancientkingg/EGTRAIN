@@ -137,8 +137,9 @@ tools/e2e/roundtrip_smoke.py
 ```
 
 The roundtrip smoke validates, exports, reimports, and compares high-value
-entity counts for the six committed scenes other than Paimpol_closure and Waterloo_Surbiton, then runs
-the small Assignment reimport. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
+entity counts for six committed scenes, then runs the small Assignment reimport. The
+legacy files hold neither the timetable variant of Paimpol_closure nor the platforms of
+the stops of Waterloo_Surbiton, so the smoke leaves these two scenes out. It checks the compatibility rows in `TrackLines/AreasCaseStudy.txt`
 and requires the ordered signalling areas, with their exported track scopes,
 to survive through `TrackLines/EGTRAINSignallingAreas.json`. The import report
 must account for every area. The importer warns about historical area files

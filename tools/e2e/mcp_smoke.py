@@ -7,8 +7,9 @@ Starts the server as a client does and talks to it over standard input and outpu
 protocol. The name of the work folder has a space and a letter outside ASCII.
 
   * a client that starts with initialize lists and describes cases, copies one with a change, runs both and compares them. The files
-    of a run are those of the same run from the command line, for every option, and the case itself does not change. The delays of a
-    run count every arrival that has a planned time, and the last request before the end of standard input has its answer;
+    of a run are those of the same run from the command line, for every option, also for a scenario whose id has a letter outside
+    ASCII, and the case itself does not change. The delays of a run count every arrival that has a planned time, a run whose trains
+    lock up says so, and the last request before the end of standard input has its answer;
   * a client of version 2026-07-28, which has no handshake: a case that cannot run, a run that fails, a run that is stopped while
     another call waits for it, and as many runs at once as the server allows;
   * the end of standard input while runs go on: the server and the runs end, and the next server on the folder says that they were
@@ -34,6 +35,8 @@ ROOT = Path(__file__).resolve().parents[2]
 LINE = ROOT / "EGTRAIN" / "QEGTRAIN" / "tests" / "fixtures" / "scenes" / "line"
 TOOLS = ["list_cases", "describe_case", "read_case", "validate_case", "copy_case", "run_case", "get_run", "list_runs", "stop_run", "read_result", "compare_runs"]
 HORIZON = 1500
+# Long enough for the trains of Paimpol to stand 300 s in a lock-up.
+LOCKUP_HORIZON = 3600
 # A run of Paimpol that takes several seconds, so that it still goes on when the test ends it.
 LONG_HORIZON = 36000
 FIRST_DEPARTURE = "/services/Guin-Paim-EXPRESS-1/stops/0/planned_departure_seconds"
@@ -247,7 +250,8 @@ def handshake_client(app: Path, temp: Path) -> None:
     before = files_of(Path(described["path"]))
     departure = server.succeed("read_case", case="Paimpol", file="services.json", path=FIRST_DEPARTURE)["value"]
 
-    copy = server.succeed("copy_case", case="Paimpol", name="Paimpol later", changes=[{"file": "services.json", "path": FIRST_DEPARTURE, "value": departure + 300}])
+    copy = server.succeed("copy_case", case="Paimpol", name="Paimpol later", changes=[{"file": "services.json", "path": FIRST_DEPARTURE, "value": departure + 300},
+                                                                                      {"file": "scenarios.json", "path": "/scenarios/-", "value": {"id": "Störung", "name": "Störung", "incidents": [], "entrance_delays": []}}])
     expect(copy["can_run"] and Path(copy["path"]) == server.work / "cases" / "Paimpol later", "copy_case: %s" % copy)
     expect(server.succeed("validate_case", case="Paimpol later")["can_run"], "the copy cannot run")
     expect(server.succeed("read_case", case="Paimpol later", file="services.json", path=FIRST_DEPARTURE)["value"] == departure + 300, "the copy does not have the change")
@@ -259,9 +263,9 @@ def handshake_client(app: Path, temp: Path) -> None:
         expect_command_line_results(app, temp, record, ["-h", str(HORIZON)])
     log = (server.work / "runs" / base["run"] / "log.txt").read_text(encoding="utf-8")
     expect("End of Simulation" in log, "log.txt does not have what the run printed: %s" % log)
-    all_options = server.succeed("run_case", case="Paimpol later", scenario="baseline", duration_seconds=HORIZON, buffer_time_seconds=30, recovery_time_percent=7.5, seed=7,
+    all_options = server.succeed("run_case", case="Paimpol later", scenario="Störung", duration_seconds=HORIZON, buffer_time_seconds=30, recovery_time_percent=7.5, seed=7,
                                  signalling_level_override="4to3", passenger_history="off", detailed_trajectories=True, wait_seconds=600)
-    expect_command_line_results(app, temp, all_options, ["--scenario", "baseline", "-h", str(HORIZON), "-b", "30", "-c", "7.5", "--seed", "7", "--signalling-level-override", "4to3",
+    expect_command_line_results(app, temp, all_options, ["--scenario", "Störung", "-h", str(HORIZON), "-b", "30", "-c", "7.5", "--seed", "7", "--signalling-level-override", "4to3",
                                                          "--passenger-history", "off", "--detailed-trajectories"])
 
     events = "TrainTrajectories/Events.csv"
@@ -283,6 +287,11 @@ def handshake_client(app: Path, temp: Path) -> None:
     planned = sum("planned_arrival_seconds" in stop for service in services for stop in service["stops"])
     summary = server.succeed("run_case", case=str(LINE), wait_seconds=600)["summary"]
     expect(summary["arrivals_with_plan"] == planned, "%d arrivals are planned: %s" % (planned, summary))
+
+    # Without these restrictions two trains meet on the single track.
+    server.succeed("copy_case", case="Paimpol", name="lock-up", changes=[{"file": "signalling.json", "path": "/single_track_restrictions", "remove": True}])
+    record = server.succeed("run_case", case="lock-up", duration_seconds=LOCKUP_HORIZON, wait_seconds=600)
+    expect(record["state"] == "completed" and record["messages"][0].startswith("Lock-up from ") and record["summary"]["lockups"] == 1, "a run with a lock-up: %s" % record)
 
     last = server.send("ping")
     server.close()

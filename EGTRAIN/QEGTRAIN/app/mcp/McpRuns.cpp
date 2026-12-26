@@ -161,8 +161,8 @@ struct McpRuns::Running : public QObject {
 	std::string errors;						///< The last line of standard error, until its end.
 	int simulated = 0;						///< The time that the run has reached, in seconds after its start.
 	std::vector<std::string> warnings;		///< The first warnings on standard error, at most kMostMessages.
-	std::vector<std::string> otherMessages; ///< The same for its other lines. The reasons why a run fails are among these.
-	std::size_t messageCount = 0;			///< The number of all lines on standard error.
+	std::vector<std::string> otherMessages; ///< The same for its other lines, such as why the run failed, and for the lock-ups on standard output.
+	std::size_t messageCount = 0;			///< The number of all lines that addMessage() got.
 	std::string endedAs;					///< The state of the run after the server killed its process, empty until then.
 	std::vector<McpReply> waiting;			///< The calls that get the record at the end. Some have an answer by then.
 
@@ -173,7 +173,7 @@ struct McpRuns::Running : public QObject {
 			simulated = std::max(simulated, std::atoi(line.c_str() + found + sizeof(kProgress) - 1));
 	}
 
-	/// Counts a line of standard error and keeps it when there is room for it.
+	/// Counts a message of the run and keeps it when there is room for it.
 	void addMessage(const std::string& line) {
 		++messageCount;
 		std::vector<std::string>& messages = line.rfind("warning ", 0) == 0 ? warnings : otherMessages;
@@ -272,6 +272,9 @@ void McpRuns::readOutput(Running& running) {
 	running.output += running.process.readAllStandardOutput().toStdString();
 	for (const std::string& line : takeLines(running.output)) {
 		running.readProgress(line);
+		// The end of a run reports the lock-ups on standard output, among the other lines of the simulation.
+		if (line.rfind("Lock-up from ", 0) == 0)
+			running.addMessage(line);
 		running.log << line << '\n';
 	}
 	// The line of the progress ends only when the next one begins.

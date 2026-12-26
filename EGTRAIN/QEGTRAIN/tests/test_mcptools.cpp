@@ -7,6 +7,7 @@
 #include "app/mcp/McpResults.h"
 #include "app/mcp/McpRuns.h"
 #include "app/mcp/McpTools.h"
+#include "scene/SceneModel.h"
 #include "scene/Utf8Path.h"
 
 #include <QByteArray>
@@ -17,11 +18,13 @@
 #include <QTemporaryDir>
 #include <QTest>
 
+#include <algorithm>
 #include <filesystem>
 #include <fstream>
 #include <iterator>
 #include <map>
 #include <string>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -70,6 +73,47 @@ json removal(const char* file, const std::string& path) {
 // The lines of a train in TimetablePoints.txt, with the names and times of its points as the run writes them.
 std::string pointLines(const std::string& service, const char* occurrence, const std::string& stations, const std::string& arrivals, const std::string& departures) {
 	return service + "-" + occurrence + " " + service + "\n" + stations + " \n0 \n0 \n" + arrivals + " \n" + departures + " \n";
+}
+
+// The case "line" with stations of these names at the nodes of its route0 in turn, each node a platform of its own. An empty name is for a
+// node without a station.
+SceneModel lineWithStations(const std::vector<std::string>& names) {
+	SceneModel scene = loadScene(std::string(kScenes) + "/line").scene;
+	scene.stations.clear();
+	scene.services.clear();
+	for (std::size_t i = 0; i < names.size(); ++i) {
+		if (names[i].empty())
+			continue;
+		auto station = std::find_if(scene.stations.begin(), scene.stations.end(), [&names, i](const SceneStation& known) { return known.name == names[i]; });
+		if (station == scene.stations.end()) {
+			station = scene.stations.insert(station, SceneStation());
+			station->id = "id of " + names[i];
+			station->name = names[i];
+		}
+		ScenePlatform platform;
+		platform.id = scene.nodes[i].id;
+		platform.nodeIds = {scene.nodes[i].id};
+		station->platforms.push_back(platform);
+	}
+	return scene;
+}
+
+// Adds a service on route0 that calls at the platforms of these nodes, counted from 0, with the planned arrivals.
+SceneService& addService(SceneModel& scene, const std::string& id, const std::vector<std::pair<std::size_t, double>>& calls) {
+	SceneService& service = scene.services.emplace_back();
+	service.id = id;
+	service.route = "route0";
+	for (const auto& [node, planned] : calls)
+		for (const SceneStation& station : scene.stations)
+			for (const ScenePlatform& platform : station.platforms)
+				if (platform.id == scene.nodes[node].id) {
+					SceneStop& stop = service.stops.emplace_back();
+					stop.stationId = station.id;
+					stop.platformId = platform.id;
+					stop.hasPlannedArrival = true;
+					stop.plannedArrivalSeconds = planned;
+				}
+	return service;
 }
 
 // A server whose bundled cases are the ones of the tests. The name of the work folder has a space and a letter outside ASCII.
@@ -136,8 +180,10 @@ private slots:
 	void listsRuns();
 	void readsResults();
 	void comparesRuns();
+	void listsDiagnosticOfDamagedText();
 	void summarizesRun();
 	void countsCallsFromStartOfRoute();
+	void takesPointAtPlatformOfStop();
 	void matchesNamesWithSpaceAtEnd_data();
 	void matchesNamesWithSpaceAtEnd();
 };
@@ -154,6 +200,8 @@ void TestMcpTools::listsCases() {
 	// The copy wins over the bundled case with its name.
 	QCOMPARE(cases, QStringList({R"(["crossovers","bundled","Crossover Chain",1500.0])", R"(["minimal","bundled","Minimal Test Scene",null])", R"(["broken","copy",null,null])", R"(["line","copy","line",1500.0])"}));
 	QCOMPARE(shown(session.value("line", "scene.json", "/name")), QString("\"line\""));
+	const QString refusal = session.problem("read_case", {{"case", "broken"}, {"file", "scene.json"}});
+	QVERIFY2(refusal.startsWith("The case broken does not load."), qPrintable(refusal));
 }
 
 void TestMcpTools::describesCase() {
@@ -287,7 +335,8 @@ void TestMcpTools::copiesWithChanges() {
 		change("services.json", "/services/T1/stops/1/dwell_seconds", 90), // by id and by position
 		change("services.json", "/services/L1/id", "L/1"),
 		change("services.json", "/services/L~11/operating_code", "after the change before"),
-		change("services.json", "/services/-", added), // a new item at the end
+		change("services.json", "/services/L~11/stops/0", {{"station", "A"}, {"platform", "A.platform.1"}, {"planned_departure_seconds", 130}, {"dwell_seconds", 0}}), // a whole item
+		change("services.json", "/services/-", added),																												   // a new item at the end
 		change("services.json", "/services/N1/stops/0/planned_departure_seconds", 130),
 		removal("services.json", "/services/R1"),
 		change("scene.json", "/description", "A new key"),
@@ -306,6 +355,8 @@ void TestMcpTools::copiesWithChanges() {
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/T1/stops/2")), QString(R"({"dwell_seconds":0.0,"planned_arrival_seconds":1100.0,"station":"C"})"));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/2/operating_code")), QString("\"F2\""));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/operating_code")), QString("\"after the change before\""));
+	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/stops/0")), QString(R"({"dwell_seconds":0.0,"planned_departure_seconds":130.0,"platform":"A.platform.1","station":"A"})"));
+	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/stops/1/planned_departure_seconds")), QString("660.0"));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/6/stops/0/planned_departure_seconds")), QString("130.0"));
 	QVERIFY(session.problem("read_case", {{"case", copy}, {"file", "services.json"}, {"path", "/services/R1"}}).startsWith("services.json has no \"R1\""));
 	QCOMPARE(shown(session.value(copy, "scene.json", "/description")), QString("\"A new key\""));
@@ -483,6 +534,16 @@ void TestMcpTools::comparesRuns() {
 	QCOMPARE(shown({events.at("rows").front().at("difference"), events.at("rows").back().at("difference")}), QString("[160.0,11.0]"));
 }
 
+void TestMcpTools::listsDiagnosticOfDamagedText() {
+	// The name of a file in an archive can hold a byte that is not UTF-8.
+	SceneDiagnostic diagnostic;
+	diagnostic.severity = SceneSeverity::Error;
+	diagnostic.file = "notes\xe9.txt";
+	const json result = diagnosticsResult({diagnostic});
+	QCOMPARE(shown(result.at("errors")), QString("1"));
+	QCOMPARE(result.at("diagnostics").size(), std::size_t(1));
+}
+
 void TestMcpTools::summarizesRun() {
 	Session session;
 	const fs::path output = session.work / "output";
@@ -490,27 +551,11 @@ void TestMcpTools::summarizesRun() {
 	// simulated. The first train is at its last stop, the second one is still at S 1, and the third one has not entered. The train of the
 	// service M starts at S 2, in the middle of the same route. No other file has the name S 9 of the station at the end of the route, so
 	// it is not clear how the words in TimetablePoints.txt make the names of the route.
-	SceneModel scene;
-	scene.stations.resize(3);
-	SceneService service;
-	service.id = "IC 1";
+	SceneModel scene = lineWithStations({"S 0", "S 1", "S 2", "S 1", "S 9"});
+	SceneService& service = addService(scene, "IC 1", {{0, 0.0}, {1, 100.0}, {2, 200.0}, {3, 300.0}});
 	service.hasRepeat = true;
 	service.headwaySeconds = 600.0;
-	service.stops.resize(4);
-	for (std::size_t i = 0; i < scene.stations.size(); ++i) {
-		scene.stations[i].id = "s" + std::to_string(i);
-		scene.stations[i].name = "S " + std::to_string(i);
-	}
-	for (std::size_t i = 0; i < service.stops.size(); ++i) {
-		service.stops[i].stationId = i == 3 ? "s1" : "s" + std::to_string(i);
-		service.stops[i].hasPlannedArrival = true;
-		service.stops[i].plannedArrivalSeconds = 100.0 * static_cast<double>(i);
-	}
-	scene.services.push_back(service);
-	service.id = "M";
-	service.hasRepeat = false;
-	service.stops.erase(service.stops.begin(), service.stops.begin() + 2);
-	scene.services.push_back(service);
+	addService(scene, "M", {{2, 200.0}, {3, 300.0}});
 	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,IC 1-1,1,0,1,S 1,S 2,0-dep,95,\n2,IC 1-1,1,0,1,S 2,S 1,3-arr,230,\n3,IC 1-1,1,0,1,S 2,S 1,0-dep,240,\n4,IC 1-1,1,0,1,S 1,S 2,3-arr,301,\n5,M-1,1,0,1,S 2,S 1,0-dep,250,\n");
 	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("IC 1", "1", "S 1 S 2 S 1 S 9", "90 230 301 -10000", "95 240 -10000 -10000") + pointLines("IC 1", "2", "S 1 S 2 S 1 S 9", "705 -10000 -10000 -10000", "-10000 -10000 -10000 -10000") + pointLines("IC 1", "3", "S 1 S 2 S 1 S 9", "-10000 -10000 -10000 -10000", "-10000 -10000 -10000 -10000") + pointLines("M", "1", "S 1 S 2 S 1 S 9", "-10000 214 -10000 -10000", "-10000 250 -10000 -10000") + pointLines("X", "1", "S 2", "999", "1000"));
 	write(output / "PassengerStatus" / "StationStops.txt", "Train\tStation\tPlatform\nIC 1-1\tS 1\t1\nIC 1-1\tS 2\t1\nIC 1-1\tS 1\t1\nIC 1-2\tS 1\t1\nM-1\tS 2\t1\nX-1\tS 2\t1\n");
@@ -518,11 +563,12 @@ void TestMcpTools::summarizesRun() {
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n3.25 2 4 2.5\n");
 	write(output / "PassengerStatus" / "ODSummary.txt", "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n"
 														"S1\tS2\t4\t1\t2\t10.000\t10\t100.000\t5.000\t0\t-\nS2\tS1\t3\t3\t0\t20.000\t20\t200.000\t1.000\t0\t-\nS2\tS2\t1\t0\t1\t-\t-\t-\t-\t0\t-\n");
+	write(output / "Lockups.txt", "StartTime\tStartStep[s]\tTrains\tWaiting\tHint\n07:53:05\t3185\tIC 1-1, IC 1-2\t-\t-\n08:10:00\t4200\tM-1, X-1\t-\t-\n");
 	// Delays of -10, 30 and 1 s for the first train, 5 s for the second one and 14 s for the one of the service M.
 	QCOMPARE(shown(runSummary(output, scene)), shown(json::parse(R"({"trains": 5, "arrivals_with_plan": 5, "mean_arrival_delay_seconds": 8.0, "largest_arrival_delay_seconds": 30.0,
 		"energy_kwh": 3.25, "energy_with_regeneration_kwh": 2.0, "substation_energy_kwh": 4.0, "substation_energy_with_regeneration_kwh": 2.5,
 		"passenger_journeys": 8, "passenger_journeys_completed": 4, "passenger_journeys_without_route": 3,
-		"passenger_mean_wait_seconds": 17.5, "passenger_mean_travel_seconds": 175.0, "passenger_mean_delay_seconds": 2.0})")));
+		"passenger_mean_wait_seconds": 17.5, "passenger_mean_travel_seconds": 175.0, "passenger_mean_delay_seconds": 2.0, "lockups": 2})")));
 }
 
 void TestMcpTools::countsCallsFromStartOfRoute() {
@@ -543,19 +589,29 @@ void TestMcpTools::countsCallsFromStartOfRoute() {
 	const json events = session.call("compare_runs", {{"base", "run-1"}, {"other", "run-2"}}).at("events");
 	QCOMPARE(shown({events.at("compared"), events.at("changed"), events.at("only_in_base"), events.at("only_in_other")}), QString("[2,0,3,0]"));
 
-	SceneModel scene;
-	SceneService service;
-	service.id = "R";
-	for (const char* const station : {"E 1", "B", "E 1"}) {
-		SceneStop stop;
-		stop.stationId = station;
-		stop.hasPlannedArrival = true;
-		stop.plannedArrivalSeconds = 100.0 * static_cast<double>(service.stops.size());
-		service.stops.push_back(stop);
-	}
-	scene.services.push_back(service);
+	SceneModel scene = lineWithStations({"", "E 1", "B", "E 1", "F 1"});
+	addService(scene, "R", {{1, 0.0}, {2, 100.0}, {3, 200.0}});
 	const json summary = runSummary(part, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds")}), QString("[1,130.0]"));
+}
+
+// The train calls at both platforms of S, of which the second stop does not name its one. It stands at the second node of the platform of T,
+// and passes the first platform of U before its stop at the second one.
+void TestMcpTools::takesPointAtPlatformOfStop() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,0,1,S,S,0-dep,110,\n2,R-1,1,0,1,S,S,3-arr,200,\n3,R-1,1,0,1,S,T,0-dep,210,\n4,R-1,1,0,1,T,S,2-arrthru,290,\n5,R-1,1,0,1,T,T,1-depthru,290,\n6,R-1,1,0,1,T,T,3-arr,310,\n7,R-1,1,0,1,T,U,0-dep,320,\n8,R-1,1,0,1,U,T,2-arrthru,390,\n9,R-1,1,0,1,U,U,1-depthru,390,\n10,R-1,1,0,1,U,U,3-arr,400,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "S S T T U U", "100 200 290 310 390 400", "110 210 290 320 390 -10000"));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = lineWithStations({"", "S", "S", "T", "T", "U", "U"});
+	addService(scene, "R", {{1, 90.0}, {2, 180.0}, {3, 280.0}, {6, 360.0}}).stops[1].platformId.clear();
+	std::vector<ScenePlatform>& platforms = scene.stations[1].platforms;
+	platforms[0].nodeIds.push_back(platforms[1].id);
+	platforms.pop_back();
+	// 10 s and 20 s late at S, 30 s at T and 40 s at U
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[4,25.0,40.0]"));
 }
 
 void TestMcpTools::matchesNamesWithSpaceAtEnd_data() {
@@ -580,19 +636,10 @@ void TestMcpTools::matchesNamesWithSpaceAtEnd() {
 	write(output / "PassengerStatus" / "StationStops.txt", "Train\tStation\tPlatform\n" + service + "-1\t" + station + "\t1\n" + service + "-1\tC\t1\n" + service + "-2\t" + station + "\t1\n");
 	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + service + "-1 1 1 1 1\n" + service + "-2 1 1 1 1\n");
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
-	SceneModel scene;
-	SceneService planned;
-	planned.id = service;
+	SceneModel scene = lineWithStations({"", station, "C"});
+	SceneService& planned = addService(scene, service, {{1, 200.0}, {2, 300.0}});
 	planned.hasRepeat = true;
 	planned.headwaySeconds = 600.0;
-	for (const std::string& label : {station, std::string("C")}) {
-		SceneStop stop;
-		stop.stationId = label;
-		stop.hasPlannedArrival = true;
-		stop.plannedArrivalSeconds = planned.stops.empty() ? 200.0 : 300.0;
-		planned.stops.push_back(stop);
-	}
-	scene.services.push_back(planned);
 	const json summary = runSummary(output, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[3,18.333,30.0]"));
 }

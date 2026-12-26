@@ -273,8 +273,9 @@ std::vector<McpTool> mcpTools(const McpCases& cases, McpRuns& runs) {
 			[&cases, &runs](const json& arguments, const McpReply& reply) { runs.answerAtEnd(startRun(cases, runs, arguments), arguments.at("wait_seconds").get<int>(), reply); },
 			false},
 		{"get_run",
-			"Gives the record of a run: its state (running, completed, failed, stopped or interrupted), the simulated seconds and the horizon, the errors and warnings that it printed, its "
-			"exit code and output folder and, when it has completed, a summary of the trains, arrival delays, energy and passengers.",
+			"Gives the record of a run: its state (running, completed, failed, stopped or interrupted), the simulated seconds and the horizon, messages with its errors, the warnings about the "
+			"case and the lock-ups, its exit code and output folder and, when it has completed, a summary of the trains, arrival delays, energy, passengers and lock-ups. Its log.txt has the other "
+			"warnings of the simulation.",
 			argumentsOf({{"run", runArgument()}, {"wait_seconds", waitArgument()}}, {"run"}),
 			[&runs](const json& arguments, const McpReply& reply) { runs.answerAtEnd(textOf(arguments, "run"), arguments.at("wait_seconds").get<int>(), reply); }},
 		{"list_runs",
