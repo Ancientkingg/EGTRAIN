@@ -15,7 +15,7 @@
 #include <unordered_map>
 #include <vector>
 
-/// An arc of the block section that a train occupies.
+/// An arc of a block section that a train occupies.
 struct GuiOccupiedArc {
 	int trackId = -1;	 ///< The track line of the section, or -1.
 	double startX = 0.0; ///< The X coordinate of the start node of the arc, in kilometres.
@@ -57,7 +57,8 @@ struct GuiTrainState {
 	std::vector<double> wagonHeadPositions;
 	/// The X coordinate of the rear of each vehicle, in the order and units of wagonHeadPositions.
 	std::vector<double> wagonTailPositions;
-	/// The arcs of the block section that the train occupies. Empty once the train has left the simulation.
+	/// The arcs of every block section from the rear of the train to its head. Empty before the train enters the network
+	/// and once it has left the simulation.
 	std::vector<GuiOccupiedArc> occupiedArcs;
 };
 

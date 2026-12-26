@@ -550,6 +550,8 @@ private slots:
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
 	void platformCountsWaitingWithoutPassengerGui();
+	/// The snapshot of a step has the track of every section from the rear of a train to its head.
+	void snapshotListsSectionsUnderTrain();
 	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
 	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
 	void speedRestrictionHoldsFromHeadToTail();
@@ -1863,6 +1865,49 @@ void TestSimulationRun::platformCountsWaitingWithoutPassengerGui() {
 	const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, 10);
 	QCOMPARE(snapshot.platforms.size(), std::size_t(1));
 	QCOMPARE(snapshot.platforms[0].passengerCount, 7);
+}
+
+void TestSimulationRun::snapshotListsSectionsUnderTrain() {
+	const std::unique_ptr<SimulationRun> run = steppedRun(m_line, {{"T1", 1}}, 1500);
+	if (run == nullptr || run->numTrains != 1)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	const std::vector<Section>& sections = run->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].sequence_of_block_sections;
+	std::size_t behind = 0;
+	while (behind < sections.size() && sections[behind].ID != "@6-B0@")
+		++behind;
+	QVERIFY(behind + 1 < sections.size());
+
+	const auto trackOf = [&sections](std::size_t first, std::size_t last) {
+		std::vector<std::pair<int, double>> track;
+		for (std::size_t index = first; index <= last; ++index)
+			for (const Arc& arc : sections[index].arcs_in_signalling_block_section)
+				track.emplace_back(sections[index].trackLineId, arc.startNode.X);
+		return track;
+	};
+	// What the window gets when a run has just reached the step.
+	const auto listedAt = [this](int step) {
+		const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*steppedRun(m_line, {{"T1", 1}}, step + 1), step);
+		std::vector<std::pair<int, double>> track;
+		for (const GuiOccupiedArc& arc : snapshot.trains[0].occupiedArcs)
+			track.emplace_back(arc.trackId, arc.startX);
+		return track;
+	};
+	const auto firstStepAt = [&train](double position) {
+		int step = 661; // T1 leaves B
+		while (step < 1499 && train.instant_spatial_position[static_cast<std::size_t>(step)] < position)
+			++step;
+		return step;
+	};
+	const double border = sections[behind].end_node.X * 1000;
+	const int headPasses = firstStepAt(border);
+	const int rearPasses = firstStepAt(border + train.train_length);
+	QVERIFY(headPasses > 661 && headPasses + 1 < rearPasses && rearPasses < 1499);
+	QVERIFY(listedAt(0).empty()); // the train enters later
+	QVERIFY(listedAt(headPasses - 1) == trackOf(behind, behind));
+	QVERIFY(listedAt(headPasses) == trackOf(behind, behind + 1));
+	QVERIFY(listedAt(rearPasses - 1) == trackOf(behind, behind + 1));
+	QVERIFY(listedAt(rearPasses) == trackOf(behind + 1, behind + 1));
 }
 
 // Closing plain block 8-T0 at level 4 must also close the switch section over it so a train on route0
