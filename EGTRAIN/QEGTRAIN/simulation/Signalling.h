@@ -520,8 +520,9 @@ void activateMixedSignallingSystem(SimulationRun& run, double redSpeed1, double 
 /// aspects again.
 void releaseMixedSignallingSystem(SimulationRun& run);
 
-/// Releases section blockID when a train leaves its route there; see "Codes and what they do to a following train" in
-/// docs/guides/signalling-levels.md.
+/// Puts section blockID, which a train that leaves the network stands on, and the sections connected to it in run.blocksConnected
+/// (releaseLastBlockAndConnected), so that the end of the step clears those that no other train holds. See "Codes and what they do to
+/// a following train" in docs/guides/signalling-levels.md.
 void relLastSectionMixedSignalling(SimulationRun& run, const std::string& blockID);
 
 

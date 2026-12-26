@@ -545,6 +545,7 @@ private slots:
 	void trainStartingAtStopWaitsForItsSections();
 	void trainsWaitForOccupiedSectionWhileAnotherLeaves_data();
 	void trainsWaitForOccupiedSectionWhileAnotherLeaves();
+	void trainThatLeavesFreesTheSectionsUnderIt_data();
 	void trainThatLeavesFreesTheSectionsUnderIt();
 	void trainStartingAtStopWaitsForSingleTrack();
 	void paimpolTrainsCrossOnSingleTrack();
@@ -1680,16 +1681,33 @@ void TestSimulationRun::trainsWaitForOccupiedSectionWhileAnotherLeaves() {
 			("X starts on the sections of " + train->trainDescription).c_str());
 }
 
-// S1 ends its route at B with its tail on the section before that of B. Once it has left the network both sections are free, also
-// on a route that ends at the first of them.
+// S1 ends its route at B with its tail on the section before that of B, or runs on from B and at full speed over the end of its route,
+// whose last section is 100 m long. Once it has left the network all sections are free, also on a route that ends one section earlier.
+void TestSimulationRun::trainThatLeavesFreesTheSectionsUnderIt_data() {
+	QTest::addColumn<bool>("runsThrough");
+	QTest::addColumn<double>("trainLength");
+	QTest::newRow("stands at the end") << false << 2500.0;
+	QTest::newRow("runs over the end, its tail past it") << true << 5.0;
+	QTest::newRow("runs over the end, its tail before it") << true << 100.0;
+}
+
 void TestSimulationRun::trainThatLeavesFreesTheSectionsUnderIt() {
+	QFETCH(bool, runsThrough);
+	QFETCH(double, trainLength);
 	SceneModel scene = movingBlockLine(m_line);
 	for (SceneTrainUnit& unit : scene.trainUnits)
-		unit.physical.length_m = 2500.0;
-	scene.routes.push_back(*std::find_if(scene.routes.begin(), scene.routes.end(), [](const SceneRoute& route) { return route.id == "routeAB"; }));
+		unit.physical.length_m = trainLength;
+	SceneService& leaving = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "S1"; });
+	if (runsThrough) {
+		leaving.route = "route0";
+		scene.blocks[6].lengthKm = 3.9;
+		scene.blocks[7].lengthKm = 0.1;
+	}
+	scene.routes.push_back(
+		*std::find_if(scene.routes.begin(), scene.routes.end(), [&leaving](const SceneRoute& route) { return route.id == leaving.route; }));
 	scene.routes.back().id = "routeShort";
 	scene.routes.back().blocks.pop_back();
-	for (const int level : {0, 1, 2, 5}) {
+	for (const int level : {0, 1, 2, 3, 4, 5}) {
 		scene.signallingAreas[0].level = level;
 		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"S1", 1}}, 1000);
 		if (run == nullptr || !trainOf(*run, "S1-1").OutOfSimulation)

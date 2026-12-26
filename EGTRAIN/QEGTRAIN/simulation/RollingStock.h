@@ -479,7 +479,8 @@ public:
 	/// and 4.
 	double joinCapFromMetres = 0.0;
 	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way or closing
-	/// up to that partner, and nothing but the partner closes it.
+	/// up to that partner, and nothing but the partner closes it. While the train waits to enter, it may then start behind a
+	/// restrictive aspect (checkEntrance).
 	bool joinApproachClear = false;
 	/// True once this train, on a clear approach, could pass in its next step the last point where it can still stop before
 	/// joinCapFromMetres (mayPassStopPoint). The approach then stays clear while joinPartner is in the network, so that the train does
@@ -883,6 +884,10 @@ public:
 	/// decoupling are measured.
 	const MovementAuthority* currentFollowingAuthority(double head, double speed, double& leaderHead);
 
+	/// The movement authority that keeps the train, with its head at head (m) on its route, where it stands: the one that it stopped at,
+	/// or the one that it brakes for once its end lies less than 4 m past margin (m) ahead. nullptr when there is none.
+	const MovementAuthority* authorityWaitedAt(double head, double margin) const;
+
 	/// When IsTrainStoppedForEoA is set, keeps it only while the train stands (speed 0) on section, the section of the authority it
 	/// stopped at, with its head (m) less than 4 m before it, and that authority still applies to this train and is still in
 	/// run.etcsMa; otherwise clears it and BrakingForEoA. Does nothing when IsTrainStoppedForEoA is false. Called before a new
@@ -1260,17 +1265,15 @@ public:
 	/// over the resistances, its speed capped at V_lim (m/s); candidateSpeed and candidateHead receive them.
 	void accelerationCandidate(int time_seconds, const Arc& As, double V_lim, double& candidateSpeed, double& candidateHead);
 
-	/// Releases the sections under the train (relLastSectionMixedSignalling), whose head is at head (m), as it leaves the network,
-	/// but for those whose IDs keep lists.
-	void releaseSectionsUnder(double head, const std::vector<std::string>& keep);
+	/// Releases the sections under the train (relLastSectionMixedSignalling), whose head is at head (m), as it leaves the network.
+	void releaseSectionsUnder(double head);
 	/// Takes the train off its route in step time_seconds, once its head was at the end of the route in the step before: sets
 	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the sections under it.
 	void leaveRouteAtEnd(int time_seconds);
 	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
 	/// runEndStandUntil: sets End_Time and OutOfSimulation, writes -9999 as its position and power, releases the sections under it,
-	/// and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed from this one
-	/// stands on them (applyRollingStockHandovers).
-	void leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep = {});
+	/// and ends a virtual coupling to the train ahead.
+	void leaveNetworkAtStop(int time_seconds);
 
 	/// The virtual coupling of step time_seconds, once the speed and position of the step are set. The train couples to liveLeader,
 	/// the leader that currentFollowingAuthority found, when it is within the coupling distance of the run

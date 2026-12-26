@@ -2629,15 +2629,6 @@ void applyBlockSpeedForLevel(Section* BS, int Blocks, int level) {
 		}
 	}
 }
-
-// Sets the code 270 on section blockIndex and on those of the count - 1 sections before it that are not occupied, as far as the
-// route reaches back.
-void releaseLastSections(Section* BS, int blockIndex, int count) {
-	for (int k = 0; k < count && blockIndex - k >= 0; k++) {
-		if (k == 0 || BS[blockIndex - k].code != 0)
-			BS[blockIndex - k].code = 270;
-	}
-}
 } // namespace
 
 // Marks the occupied sections of levels 3 and 4 with code 0, so that the routines of the other levels see them. The movement authorities are made by ReportPositionToRBC.
@@ -2839,21 +2830,10 @@ void relLastSectionMixedSignalling(SimulationRun& run, const string& blockID) {
 		for (int b = 0; b < run.infra.routes[r].N_Block_Sections; b++) {
 			// check if route contains this signalling_block_sections
 			if (run.infra.routes[r].sequence_of_block_sections[b].ID == blockID) {
-				// The state and the speed limit of the sections behind only clear for a section in
-				// BlocksConnected, where a train puts the section it leaves when it enters the next
-				// one. A train that leaves the route enters no next section.
+				// The sections behind only clear for a section in BlocksConnected, where a train puts the section it leaves when it
+				// enters the next one. A train that leaves the route enters no next section. The codes stay as they are until the end
+				// of the step, since another train can hold the section too (activateMixedSignallingSystem).
 				releaseLastBlockAndConnected(run, run.infra.routes[r].sequence_of_block_sections[b]);
-				const int level = run.infra.routes[r].sequence_of_block_sections[b].SignallingLevel;
-				if (level == levelValue(SignallingLevel::Atb) || level == levelValue(SignallingLevel::EtcsLevel1)
-					|| level == levelValue(SignallingLevel::EtcsLevel2)) {
-					releaseLastSections(run.infra.routes[r].sequence_of_block_sections.data(), b, 3);
-				}
-
-				// Here the function for ETCS Level 3 shall also be added if needed
-
-				else if (level == levelValue(SignallingLevel::Bacc)) {
-					releaseLastSections(run.infra.routes[r].sequence_of_block_sections.data(), b, 4);
-				}
 
 				// proceed to next route
 				break;

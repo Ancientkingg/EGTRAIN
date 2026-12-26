@@ -93,10 +93,9 @@ void Train::checkEntrance(int i, Section* BS) {
 		return std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), section.ID) != takeoverSectionIds.end();
 	};
 	// A section shows clear, or the train takes it over. Through its handover the train may also start on a section that is free
-	// but whose signal the trains it is formed from hold at danger; it stands there for its turnaround. So may a train that is to
-	// join the trains ahead, which wait for it: a restrictive aspect behind them would keep it out for good.
-	const bool startsBehindOthers = !takeoverSectionIds.empty()
-		|| (isPendingHandover(*run_, continuesIn) && run_->handovers[static_cast<std::size_t>(continuesIn)].isJoin());
+	// but whose signal the trains it is formed from hold at danger; it stands there for its turnaround. So may a train whose approach
+	// to the trains that it joins is clear: they wait for it, and a restrictive aspect behind them would keep it out for good.
+	const bool startsBehindOthers = !takeoverSectionIds.empty() || joinApproachClear;
 	const auto clear = [&takenOver, startsBehindOthers](const Section& section) {
 		return section.code == 270 || section.code == 180 || takenOver(section) || (startsBehindOthers && section.code != 0);
 	};
@@ -196,6 +195,16 @@ void Train::checkEntrance(int i, Section* BS) {
 	if (separated && CanEnter) // the entering train occupies the sections under it at once
 		for (int under = tailSection; under <= entrySection; ++under)
 			occupyBlockAndConnected(*run_, BS[under], BS[under], Start_Node_X * 1000, Start_Node_X * 1000);
+	if (CanEnter) // in the network its approach counts from the next step, when updateJoinApproaches lets one train at a time close up
+		joinApproachClear = false;
+}
+
+const MovementAuthority* Train::authorityWaitedAt(double head, double margin) const {
+	if (IsTrainStoppedForEoA)
+		return &Last_MA_StoppedAt;
+	const bool brakes = BrakingForEoA && Last_Received_MA.type != AuthorityKind::None && currentVob == 0
+		&& stepBranch != static_cast<int>(TrajectoryBranch::Accelerate) && stepBranch != static_cast<int>(TrajectoryBranch::Cruise);
+	return brakes && currentXob - head < margin + kAtPointM ? &Last_Received_MA : nullptr;
 }
 
 void Train::checkIfMovementAuthorityStillValid(double speed, double head, const Section& section) {
@@ -829,13 +838,12 @@ void Train::accelerationCandidate(int time_seconds, const Arc& As, double V_lim,
 	}
 }
 
-void Train::releaseSectionsUnder(double head, const std::vector<std::string>& keep) {
+void Train::releaseSectionsUnder(double head) {
 	const Route& route = run_->infra.routes[indexOfRoute];
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
 		const Section& section = route.sequence_of_block_sections[h];
 		// A train without a length at the end of its route is on the last section.
-		if (section.start_node.X * 1000 <= head && (section.end_node.X * 1000 > head - train_length || h + 1 == route.N_Block_Sections)
-			&& std::find(keep.begin(), keep.end(), section.ID) == keep.end())
+		if (section.start_node.X * 1000 <= head && (section.end_node.X * 1000 > head - train_length || h + 1 == route.N_Block_Sections))
 			relLastSectionMixedSignalling(*run_, section.ID);
 	}
 }
@@ -850,25 +858,18 @@ void Train::leaveRouteAtEnd(int time_seconds) {
 	instant_train_tractive_effort[time_seconds] = -9999;
 	Xobmin = run_->infra.routes[indexOfRoute].x_of_end_node * 1000;
 	Vobmin = run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].arcs_in_signalling_block_section[run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].total_arcs - 1].speedInBraking; /*This is the speedInBraking of the last Arc of the Route*/
-	releaseSectionsUnder(run_->infra.routes[indexOfRoute].x_of_end_node * 1000, {});
+	releaseSectionsUnder(run_->infra.routes[indexOfRoute].x_of_end_node * 1000);
 	OutOfSimulation = true;
 }
 
-void Train::leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep) {
+void Train::leaveNetworkAtStop(int time_seconds) {
 	const double head = instant_spatial_position[time_seconds - 1];
 	End_Time = time_seconds - 1;
 	instant_train_speed[time_seconds] = 0;
 	instant_spatial_position[time_seconds] = -9999;
 	instant_train_power_consumption[time_seconds] = -9999;
 	instant_train_tractive_effort[time_seconds] = -9999;
-	releaseSectionsUnder(head, keep);
-	// The sections that a train taking over stands on stay occupied.
-	for (int r = 0; !keep.empty() && r < run_->infra.numRoutes; ++r)
-		for (int b = 0; b < run_->infra.routes[r].N_Block_Sections; ++b) {
-			Section& section = run_->infra.routes[r].sequence_of_block_sections[b];
-			if (std::find(keep.begin(), keep.end(), section.ID) != keep.end())
-				section.code = 0;
-		}
+	releaseSectionsUnder(head);
 	// A train that follows another is decoupled from it; one that was only closing in stops doing so without a notice.
 	if (IsTrainInFollowingMode) {
 		EG_LOG(SimEvents, Info) << "At time instant " << time_seconds << " train " << trainDescription << " is decoupled from train "

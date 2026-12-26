@@ -60,9 +60,9 @@ std::vector<std::string> routeSectionsUnder(const Route& route, double headMetre
 /// lists section, and the sections connected to those base sections.
 std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const Section& section);
 
-/// Maps an arriving tail to the leaving head through the physical section coordinates of the reversed route copies.
-/// Empty when the leaving route does not cover that position on the same physical section or scene arc.
-std::optional<double> reversedHandoverPosition(const Route& arriving, const Route& leaving, double tailMetres);
+/// The position (m) on the route onto of the place at metres on route, through the coordinates of the track in the scene, also when
+/// the routes run in opposite directions. Empty when onto does not run over that place on the same section or scene arc.
+std::optional<double> placeOnRoute(const Route& route, const Route& onto, double metres);
 
 /// True when, in step, no train is in the single-track zone of limit l (SimulationRun::singleTrackLimits), has reserved it, or stands
 /// on or is committed to the way out of it toward the route of train (RunInfrastructure::singleTrackWayOutTrains), but those that
@@ -75,11 +75,12 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 
 /// Does the pending handovers of run that are due in step t, before the trains move: once every predecessor has dwelt at its stop,
 /// the successors enter on the sections of the predecessors, however late their own entry (Train::departure_time), and stand at
-/// their first stop (Train::runStartStop) until they may leave. The predecessors leave the network keeping the sections that a successor covers, so that
-/// those are never free in between, and the train holds its place in a single-track zone throughout. A handover whose successors
-/// cannot enter yet waits, and its predecessors keep standing. A handover whose predecessor no longer ends its run at its stop, or whose
-/// successor will not run, is dissolved first (dissolveRollingStockHandover), and so is a split or join that reverses when a successor
-/// cannot stand on its route where the predecessors actually stand (reversedHandoverPosition).
+/// their first stop (Train::runStartStop) until they may leave. The predecessors leave the network in the same step, at the end of
+/// which the successors occupy the sections under them, so that those are never free in between, and the train holds its place in a
+/// single-track zone throughout. A handover whose successors cannot enter yet waits, and its predecessors keep standing. A handover
+/// whose predecessor no longer ends its run at its stop, or whose successor will not run, is dissolved first
+/// (dissolveRollingStockHandover), and so is a split or join that reverses when a successor cannot stand on its route where the
+/// predecessors actually stand (placeOnRoute).
 void applyRollingStockHandovers(SimulationRun& run, int t);
 
 /// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each
@@ -89,7 +90,8 @@ void applyRollingStockHandovers(SimulationRun& run, int t);
 /// pending, no other train is on its way up to that partner, no train but one behind the train has its body on the sections from the
 /// head of the train to the tail of the partner or on a section that conflicts with one, and no signal failure, closure or
 /// single-track zone of another train is on them. Once the train, on a clear approach, could pass in its next step the last point
-/// where it can still stop before Train::joinCapFromMetres, the approach stays clear while the partner is in the network.
+/// where it can still stop before Train::joinCapFromMetres, the approach stays clear while the partner is in the network. The
+/// approach of a train that waits to enter counts from the step in which it is due, with its head where it starts.
 void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the

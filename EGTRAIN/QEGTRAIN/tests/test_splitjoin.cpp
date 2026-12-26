@@ -186,50 +186,70 @@ void shortenRoutes(SceneModel& scene, double lengthMetres, const std::vector<std
 		serviceOf(scene, id.c_str()).route = route.id;
 }
 
-/// Adds B1 meeting B0 at switchKm beyond B toward C, its connecting endpoint at branchKm, station D at 16 km, and routes from C
-/// and D to B. The default switch is 20 m before B for a train from C toward A.
-void addMergeBeforeB(SceneModel& scene, double switchKm = 8.02, double branchKm = 8.07) {
-	const std::string switchNode = "B0.node.switch";
-	scene.nodes.push_back({switchNode, "B0", switchKm, 0.0});
-	for (SceneArc& arc : scene.arcs)
-		if (arc.fromNodeId == "B0.node.5" && arc.toNodeId == "B0.node.6") {
-			SceneArc rest = arc;
-			rest.id = arc.id + ".switch";
-			rest.fromNodeId = switchNode;
-			arc.toNodeId = switchNode;
-			scene.arcs.push_back(rest);
-			break;
-		}
-	scene.tracks.push_back({"B1"});
-	const std::vector<double> positions = {switchKm, branchKm, 12.0, 16.0};
+/// Adds the node id to the main track at km, in the middle of the arc there.
+void addNodeOnMainTrack(SceneModel& scene, const std::string& id, double km) {
+	const auto positionOf = [&scene](const std::string& node) {
+		return std::find_if(scene.nodes.begin(), scene.nodes.end(), [&node](const SceneNode& candidate) { return candidate.id == node; })->xKm;
+	};
+	const auto under = std::find_if(scene.arcs.begin(), scene.arcs.end(),
+		[&](const SceneArc& arc) { return arc.trackId == "B0" && positionOf(arc.fromNodeId) < km && positionOf(arc.toNodeId) > km; });
+	SceneArc rest = *under;
+	rest.id += "." + id;
+	rest.fromNodeId = id;
+	under->toNodeId = id;
+	scene.arcs.push_back(rest);
+	scene.nodes.push_back({id, "B0", km, 0.0});
+}
+
+/// Adds track id at y with the nodes id.node.1 and up at positions (km) and the blocks 0-id and up of the lengths blocks (km).
+void addTrack(SceneModel& scene, const std::string& id, double y, const std::vector<double>& positions, const std::vector<double>& blocks) {
+	scene.tracks.push_back({id});
 	for (std::size_t index = 0; index < positions.size(); ++index) {
-		scene.nodes.push_back({"B1.node." + std::to_string(index + 1), "B1", positions[index], 1.0});
+		scene.nodes.push_back({id + ".node." + std::to_string(index + 1), id, positions[index], y});
 		if (index == 0)
 			continue;
 		SceneArc arc;
-		arc.id = "B1.arc." + std::to_string(index);
-		arc.trackId = "B1";
-		arc.fromNodeId = "B1.node." + std::to_string(index);
-		arc.toNodeId = "B1.node." + std::to_string(index + 1);
+		arc.id = id + ".arc." + std::to_string(index);
+		arc.trackId = id;
+		arc.fromNodeId = id + ".node." + std::to_string(index);
+		arc.toNodeId = id + ".node." + std::to_string(index + 1);
 		arc.curvatureRadiusM = 10000.0;
 		arc.speedLimitMs = 36.111111111111;
 		scene.arcs.push_back(arc);
 	}
-	scene.blocks.push_back({"0-B1", "B1", 12.0 - switchKm});
-	scene.blocks.push_back({"1-B1", "B1", 4.0});
+	for (std::size_t index = 0; index < blocks.size(); ++index)
+		scene.blocks.push_back({std::to_string(index) + "-" + id, id, blocks[index]});
+}
+
+/// Adds station id at km, whose platform is at node.
+void addStation(SceneModel& scene, const std::string& id, const std::string& node, double km) {
+	SceneStation station;
+	station.id = station.name = id;
+	station.hasPosition = true;
+	station.positionKm = km;
+	station.platforms = {{id + ".platform.1", {node}}};
+	scene.stations.push_back(station);
+}
+
+/// The ID of the block of a route that runs from block first over the switch at firstKm to block second, which it enters at secondKm.
+std::string overSwitch(const std::string& first, double firstKm, const std::string& second, double secondKm) {
+	return "@" + first + "@-" + std::to_string(firstKm) + "/@" + second + "@-" + std::to_string(secondKm);
+}
+
+/// Adds B1 meeting B0 at switchKm beyond B toward C, its connecting endpoint at branchKm, station D at 16 km, and routes from C
+/// and D to B. The default switch is 20 m before B for a train from C toward A.
+void addMergeBeforeB(SceneModel& scene, double switchKm = 8.02, double branchKm = 8.07) {
+	const std::string switchNode = "B0.node.switch";
+	addNodeOnMainTrack(scene, switchNode, switchKm);
+	addTrack(scene, "B1", 1.0, {switchKm, branchKm, 12.0, 16.0}, {12.0 - switchKm, 4.0});
 	scene.connections.push_back({"connection.merge", switchNode, "B1.node.2", true, 36.111111111111});
-	SceneStation d;
-	d.id = d.name = "D";
-	d.hasPosition = true;
-	d.positionKm = 16.0;
-	d.platforms = {{"D.platform.1", {"B1.node.4"}}};
-	scene.stations.push_back(d);
+	addStation(scene, "D", "B1.node.4", 16.0);
 	SceneRoute fromC;
 	fromC.id = "routeCB";
 	fromC.blocks = {"7-B0", "6-B0", "5-B0", "4-B0"};
 	SceneRoute merge;
 	merge.id = "routeMergeB";
-	merge.blocks = {"1-B1", "@4-B0@-" + std::to_string(switchKm) + "/@0-B1@-" + std::to_string(branchKm)};
+	merge.blocks = {"1-B1", overSwitch("4-B0", switchKm, "0-B1", branchKm)};
 	scene.routes.push_back(fromC);
 	scene.routes.push_back(merge);
 }
@@ -258,20 +278,80 @@ SceneModel reversingSplitAcrossSwitch(double switchKm, int level = 0) {
 /// Moves the platform of B to km on the main track, to a new node there.
 void movePlatformB(SceneModel& scene, double km) {
 	const std::string platformNode = "B0.node.platform";
-	const auto positionOf = [&scene](const std::string& id) {
-		return std::find_if(scene.nodes.begin(), scene.nodes.end(), [&id](const SceneNode& node) { return node.id == id; })->xKm;
-	};
-	const auto under = std::find_if(scene.arcs.begin(), scene.arcs.end(),
-		[&](const SceneArc& arc) { return arc.trackId == "B0" && positionOf(arc.fromNodeId) < km && positionOf(arc.toNodeId) > km; });
-	SceneArc rest = *under;
-	rest.id += ".platform";
-	rest.fromNodeId = platformNode;
-	under->toNodeId = platformNode;
-	scene.arcs.push_back(rest);
-	scene.nodes.push_back({platformNode, "B0", km, 0.0});
+	addNodeOnMainTrack(scene, platformNode, km);
 	SceneStation& station = *std::find_if(scene.stations.begin(), scene.stations.end(), [](const SceneStation& candidate) { return candidate.id == "B"; });
 	station.positionKm = km;
 	station.platforms.front().nodeIds = {platformNode};
+}
+
+/// Lets SA of the split run on to B on route0 as one unit, where it continues as SB alone.
+void continueAsOneTrain(SceneModel& scene) {
+	scene.services.erase(std::remove_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "SC"; }),
+		scene.services.end());
+	serviceOf(scene, "SA").route = "route0";
+	serviceOf(scene, "SA").composition = "SLT_Sprinter";
+	scene.rollingStockConnections = {{"continue-b", "SA", "SB", "B"}};
+}
+
+/// SA, a train of 200 m, comes from A on route0 to B, here at 8.5 km, where it continues as SB, which leaves over a switch at 8.7 km to
+/// track B1 and D. T runs on B1 from W, past that switch, to D and leaves W at departure.
+SceneModel continueBesideTrain(int level, double departure) {
+	SceneModel scene = splitJoinScene("split", level);
+	shortenRoutes(scene, 200.0, {});
+	addNodeOnMainTrack(scene, "B0.node.switch", 8.70);
+	addTrack(scene, "B1", 1.0, {0.0, 8.75, 12.0, 16.0}, {4.0, 8.0, 4.0});
+	scene.connections.push_back({"connection.merge", "B0.node.switch", "B1.node.2", true, 36.111111111111});
+	addStation(scene, "W", "B1.node.1", 0.0);
+	addStation(scene, "D", "B1.node.4", 16.0);
+	movePlatformB(scene, 8.50);
+	SceneRoute over;
+	over.id = "routeBD";
+	over.blocks = {"3-B0", overSwitch("4-B0", 8.70, "1-B1", 8.75), "2-B1"};
+	SceneRoute beside;
+	beside.id = "routeWD";
+	beside.blocks = {"0-B1", "1-B1", "2-B1"};
+	scene.routes.push_back(over);
+	scene.routes.push_back(beside);
+	continueAsOneTrain(scene);
+	scene.rollingStockConnections.front().hasMinTurnaround = true;
+	scene.rollingStockConnections.front().minTurnaroundSeconds = 30;
+	serviceOf(scene, "SA").composition = "Long_x1";
+	SceneService& leaving = serviceOf(scene, "SB");
+	leaving.route = over.id;
+	leaving.composition = "Long_x1";
+	leaving.stops = {splitjoin::stop("B", -1, 420, 30), splitjoin::stop("D", 1300, -1, 0)};
+	scene.services.push_back(splitjoin::service("T", beside.id, "SLT_Sprinter", -1.0,
+		{splitjoin::stop("W", -1, departure, 0), splitjoin::stop("D", departure + 700.0, -1, 0)}));
+	return scene;
+}
+
+/// The scene of variant with two switches in 3-B0, the block from 6 to 8 km: track B1 comes from W and joins the main track at 6.45 km,
+/// and B2 leaves it at outKm for E. B is on the main track at platformKm. Adds the routes routeWC, routeWE and routeAE, and the train T
+/// on route, which leaves W at departure.
+SceneModel twoSwitchScene(const std::string& variant, int level, double outKm, double platformKm, const std::string& route, double departure) {
+	SceneModel scene = splitJoinScene(variant, level);
+	addNodeOnMainTrack(scene, "B0.node.in", 6.45);
+	addNodeOnMainTrack(scene, "B0.node.out", outKm);
+	addTrack(scene, "B1", 1.0, {0.0, 6.40, 8.0}, {4.0, 4.0});
+	addTrack(scene, "B2", -1.0, {6.0, outKm + 0.05, 10.0, 16.0}, {4.0, 6.0});
+	scene.connections.push_back({"connection.in", "B1.node.2", "B0.node.in", true, 36.111111111111});
+	scene.connections.push_back({"connection.out", "B0.node.out", "B2.node.2", true, 36.111111111111});
+	addStation(scene, "W", "B1.node.1", 0.0);
+	addStation(scene, "E", "B2.node.4", 16.0);
+	movePlatformB(scene, platformKm);
+	const std::string in = overSwitch("1-B1", 6.40, "3-B0", 6.45);
+	const std::string out = overSwitch("3-B0", outKm, "0-B2", outKm + 0.05);
+	const std::pair<const char*, std::vector<std::string>> routes[] = {{"routeWC", {"0-B1", in, "4-B0", "5-B0", "6-B0", "7-B0"}},
+		{"routeWE", {"0-B1", in, out, "1-B2"}}, {"routeAE", {"0-B0", "1-B0", "2-B0", out, "1-B2"}}};
+	for (const auto& [id, blocks] : routes) {
+		SceneRoute added;
+		added.id = id;
+		added.blocks = blocks;
+		scene.routes.push_back(added);
+	}
+	scene.services.push_back(splitjoin::service("T", route, "SLT_Sprinter", -1.0,
+		{splitjoin::stop("W", -1, departure, 0), splitjoin::stop(route == "routeWC" ? "C" : "E", 2300, -1, 0)}));
+	return scene;
 }
 
 /// SA comes from A on route0 and splits at B, here at 8.5 km before a switch at 8.7 km. SB, its front unit of 200 m, leaves over the
@@ -541,6 +621,23 @@ private slots:
 	/// So they do when T turns off to another track at a switch between the place where it waits and the platform.
 	void followerThatTurnsOffLetsTheJoinComplete_data();
 	void followerThatTurnsOffLetsTheJoinComplete();
+	/// Two switches lie in one block before or behind B, so that two different sections of the routes run over the same track. T, which
+	/// waits behind SA or JC on the one, lets SB, which starts on the other, or JD enter. Once SB has left, no section stays occupied:
+	/// a T that comes later runs on to C.
+	void followerOverTwoSwitchesLetsTheHandoverEnter_data();
+	void followerOverTwoSwitchesLetsTheHandoverEnter();
+	/// SB, which takes over from SA at B and leaves over a switch, waits for T, which runs toward that switch on the other track and does
+	/// not wait for SA: SB enters once T has passed, and the two never share a place.
+	void trainTowardTheSwitchKeepsTheSuccessorOut_data();
+	void trainTowardTheSwitchKeepsTheSuccessorOut();
+	/// O runs toward A, where JC, which is to join JB, or a train T of no join is due to start on the same track: it starts once O has
+	/// left the network, and nobody stands for ever.
+	void opposingTrainKeepsTheStartingTrainOut_data();
+	void opposingTrainKeepsTheStartingTrainOut();
+	/// JB ends its run at B when JD is cancelled, in the step in which X is due to start there, while JC stands behind JB in the same
+	/// section: X waits until JC has left it.
+	void trainThatLeavesKeepsTheSectionOfAnotherOccupied_data();
+	void trainThatLeavesKeepsTheSectionOfAnotherOccupied();
 	/// The arriving trains of a join that do not share the track over the length of the joined train before the station, or whose
 	/// route does not reach back that far, are refused.
 	void refusesJoinsWithoutCommonTrack();
@@ -580,18 +677,18 @@ void TestSplitJoin::mapsReversedPositionsAcrossRegionJumps() {
 	section.GeoXEndNode = 1000000.0;
 	returning.N_Block_Sections = 1;
 	returning.sequence_of_block_sections = {section};
-	const auto reversed = reversedHandoverPosition(arriving, returning, 1900.0);
+	const auto reversed = placeOnRoute(arriving, returning, 1900.0);
 	QVERIFY(reversed.has_value());
 	QCOMPARE(*reversed, 1100.0);
-	const auto forward = reversedHandoverPosition(returning, arriving, 1100.0);
+	const auto forward = placeOnRoute(returning, arriving, 1100.0);
 	QVERIFY(forward.has_value());
 	QCOMPARE(*forward, 1900.0);
 	returning.sequence_of_block_sections.front().ID = "other";
-	QVERIFY(!reversedHandoverPosition(arriving, returning, 1900.0));
+	QVERIFY(!placeOnRoute(arriving, returning, 1900.0));
 	returning.sequence_of_block_sections.front().ID = "b";
 	returning.sequence_of_block_sections.front().end_node.X = 1.0;
 	returning.sequence_of_block_sections.front().GeoXEndNode = 1001000.0;
-	QVERIFY(!reversedHandoverPosition(arriving, returning, 1900.0));
+	QVERIFY(!placeOnRoute(arriving, returning, 1900.0));
 }
 
 void TestSplitJoin::refusesTrainsOfDifferentDirections() {
@@ -1733,6 +1830,7 @@ void TestSplitJoin::followerOverASwitchLetsTheJoinComplete_data() {
 	for (const int level : {3, 4}) {
 		QTest::addRow("level %d, from the other track", level) << level << 8.5 << "C" << 8.0;
 		QTest::addRow("level %d, waits on the switch", level) << level << 8.2 << "D" << 8.0;
+		QTest::addRow("level %d, waits before the switch", level) << level << 8.06 << "D" << 8.0;
 	}
 	QTest::addRow("from the other track, section ends between two nodes") << 3 << 8.5 << "C" << 7.9;
 	QTest::addRow("waits on the switch, section ends between two nodes") << 3 << 8.2 << "D" << 7.9;
@@ -1795,6 +1893,133 @@ void TestSplitJoin::followerThatTurnsOffLetsTheJoinComplete() {
 	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
 	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
 	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::followerOverTwoSwitchesLetsTheHandoverEnter_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("join");
+	QTest::addColumn<QString>("route");
+	QTest::addColumn<double>("departure");
+	for (const int level : {3, 4}) {
+		QTest::addRow("level %d, SA continues, T turns off as well", level) << level << false << "routeWE" << 330.0;
+		QTest::addRow("level %d, SA continues, T runs straight on", level) << level << false << "routeWC" << 330.0;
+		QTest::addRow("level %d, JB and JC join, T turns off", level) << level << true << "routeWE" << 290.0;
+	}
+	for (const int level : {0, 1, 2})
+		QTest::addRow("level %d, T comes later", level) << level << false << "routeWC" << 1700.0;
+}
+
+void TestSplitJoin::followerOverTwoSwitchesLetsTheHandoverEnter() {
+	QFETCH(int, level);
+	QFETCH(bool, join);
+	QFETCH(QString, route);
+	QFETCH(double, departure);
+	SceneModel scene = join ? twoSwitchScene("join", level, 6.60, 6.80, route.toStdString(), departure)
+							: twoSwitchScene("split", level, 7.50, 7.00, route.toStdString(), departure);
+	if (join) {
+		serviceOf(scene, "JB").route = serviceOf(scene, "JC").route = "route0";
+		serviceOf(scene, "JC").stops.front() = splitjoin::stop("A", -1, 260, 0);
+	} else {
+		continueAsOneTrain(scene);
+		serviceOf(scene, "SA").stops.back().dwellSeconds = 400;
+		serviceOf(scene, "SB").route = "routeAE";
+		serviceOf(scene, "SB").stops = {splitjoin::stop("B", -1, 1500, 30), splitjoin::stop("E", 1900, -1, 0)};
+	}
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainTowardTheSwitchKeepsTheSuccessorOut_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<double>("departure");
+	for (const int level : {0, 1, 2, 5}) {
+		QTest::addRow("level %d, T leaves W at 230 s", level) << level << 230.0;
+		QTest::addRow("level %d, T leaves W at 240 s", level) << level << 240.0;
+	}
+	for (const int level : {3, 4})
+		QTest::addRow("level %d, T leaves W at 223 s", level) << level << 223.0;
+}
+
+void TestSplitJoin::trainTowardTheSwitchKeepsTheSuccessorOut() {
+	QFETCH(int, level);
+	QFETCH(double, departure);
+	// Beyond the switch both routes run over B1, at the same distances.
+	std::string overlap;
+	const CheckedRun checked = runChecked(continueBesideTrain(level, departure), "baseline", [&overlap](int step) {
+		const Train& leaving = trainOf("SB");
+		const Train& other = trainOf("T");
+		if (!overlap.empty() || !leaving.CanEnter || leaving.OutOfSimulation || !other.CanEnter || other.OutOfSimulation)
+			return;
+		const double head = leaving.instant_spatial_position[static_cast<std::size_t>(step)];
+		const double otherHead = other.instant_spatial_position[static_cast<std::size_t>(step)];
+		if (std::min(head, otherHead) > std::max({head - leaving.train_length, otherHead - other.train_length, 8750.0}))
+			overlap = "SB and T are at one place at step " + std::to_string(step);
+	});
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	QVERIFY2(overlap.empty(), overlap.c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::opposingTrainKeepsTheStartingTrainOut_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("join");
+	QTest::addColumn<double>("departure");
+	for (const int level : {0, 1, 2, 5}) {
+		QTest::addRow("level %d, JC, O leaves at 340 s", level) << level << true << 340.0;
+		QTest::addRow("level %d, JC, O leaves at 380 s", level) << level << true << 380.0;
+	}
+	QTest::addRow("level 5, T, O leaves at 380 s") << 5 << false << 380.0;
+}
+
+void TestSplitJoin::opposingTrainKeepsTheStartingTrainOut() {
+	QFETCH(int, level);
+	QFETCH(bool, join);
+	QFETCH(double, departure);
+	SceneModel scene = splitJoinScene("join", level);
+	addStation(scene, "S", "B0.node.3", 4.0);
+	SceneRoute back;
+	back.id = "routeSA";
+	back.blocks = {"1-B0", "0-B0"};
+	scene.routes.push_back(back);
+	if (!join) {
+		scene.rollingStockConnections.clear();
+		scene.services.resize(1);
+		scene.services.push_back(
+			splitjoin::service("T", "route0", "SLT_Sprinter", -1.0, {splitjoin::stop("A", -1, 420, 0), splitjoin::stop("C", 1400, -1, 0)}));
+	}
+	scene.services.push_back(splitjoin::service("O", back.id, "SLT_Sprinter", -1.0,
+		{splitjoin::stop("S", -1, departure, 30), splitjoin::stop("A", departure + 200.0, -1, 0)}));
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	QCOMPARE_GT(static_cast<double>(trainOf(join ? "JC" : "T").earliestActiveTrajectoryIndex), trainOf("O").End_Time);
+	QVERIFY(simulation.run().lockups.empty());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainThatLeavesKeepsTheSectionOfAnotherOccupied_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {0, 1, 2, 5})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainThatLeavesKeepsTheSectionOfAnotherOccupied() {
+	QFETCH(int, level);
+	SceneModel scene = splitJoinScene("join", level);
+	cancel(scene, "JD", 900);
+	scene.services.push_back(
+		splitjoin::service("X", "route0", "SLT_Sprinter", -1.0, {splitjoin::stop("B", -1, 900, 30), splitjoin::stop("C", 1300, -1, 0)}));
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	// JB leaves the network first, and X starts behind neither.
+	QCOMPARE_GT(trainOf("JC").End_Time, trainOf("JB").End_Time);
+	QCOMPARE_GT(static_cast<double>(trainOf("X").earliestActiveTrajectoryIndex), trainOf("JC").End_Time);
+	const std::string unfinished = unfinishedTrains({"JD"});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }
 

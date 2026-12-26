@@ -24,8 +24,11 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 			if (delayedIndex < 1 || delayedIndex >= static_cast<int>(instant_spatial_position.size()))
 				return;
 
-			// collect all signalling_block_sections from head to tail
-			int hTail = 0, hHead = 0;
+			// collect all signalling_block_sections from head to tail; past the end of the route, as in the last step of a train, they are on
+			// the last section
+			const double routeEnd = BS[Blocks - 1].end_node.X * 1000;
+			int hTail = instant_spatial_position[delayedIndex] - train_length >= routeEnd ? Blocks - 1 : 0;
+			int hHead = instant_spatial_position[delayedIndex] >= routeEnd ? Blocks - 1 : 0;
 			for (int h = 0; h < Blocks; h++) {
 				if (((instant_spatial_position[delayedIndex] - train_length) < BS[h].end_node.X * 1000) && ((instant_spatial_position[delayedIndex] - train_length) >= BS[h].start_node.X * 1000)) {
 					hTail = h;
