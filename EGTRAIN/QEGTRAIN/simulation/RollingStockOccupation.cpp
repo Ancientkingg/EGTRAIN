@@ -4,6 +4,7 @@
 #include "util/Log.h"
 
 #include <algorithm>
+#include <limits>
 #include <list>
 #include <string>
 
@@ -84,26 +85,50 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 	}
 }
 
+namespace {
+// front (m), but short of hold (m), a place ahead of head (m) where the train is held. It ends 1 mm before that place: a train that
+// brakes for an end of authority stops 2 mm before it.
+double shortOfHold(double front, double head, double hold) {
+	return hold > head ? std::min(front, std::max(head, hold - 0.001)) : front;
+}
+
+// The route position (m) of authority on the count sections from BS on, which lie on the route of train; negative infinity when it lies on
+// none of them.
+double authorityPlace(const Train& train, const MovementAuthority& authority, const Section* BS, int count) {
+	const Section* const end = BS + count;
+	const Section* const section = std::find_if(BS, end, [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
+	return section == end ? -std::numeric_limits<double>::infinity() : train.authorityRoutePosition(authority, *section);
+}
+} // namespace
+
 double Train::reportedFront(double head, double margin, const Section* BS, int N_BS) const {
-	// The front stays this far (m) behind the stop: a train that brakes for an end of authority stops 2 mm before it.
-	constexpr double kBeforeStopM = 0.001;
 	double front = head + margin;
+	for (const MovementAuthority& authority : run_->etcsMa)
+		if (authority.type == AuthorityKind::SignalFailure && authority.TrainInfo.trainDescription.rfind(kSingleTrackAuthorityPrefix, 0) == 0
+			&& obeysAuthority(authority))
+			front = shortOfHold(front, head, authorityPlace(*this, authority, BS, N_BS));
+	return front;
+}
+
+double Train::claimedFront(double head, double front, Section* BS, int N_BS) {
+	int section = 0;
+	while (section < N_BS - 1 && head >= BS[section].end_node.X * 1000)
+		++section;
+	const int sectionsAhead = lastSectionAhead(head, 0, BS, N_BS, section) - section + 1;
 	for (const MovementAuthority& authority : run_->etcsMa) {
-		if (authority.type != AuthorityKind::SignalFailure || authority.TrainInfo.trainDescription.rfind(kSingleTrackAuthorityPrefix, 0) != 0
-			|| !obeysAuthority(authority))
+		if (authority.TrainInfo.trainDescription == trainDescription || !isInTheWay(authority))
 			continue;
-		const Section* const end = BS + N_BS;
-		const Section* const section = std::find_if(BS, end, [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
-		if (section == end)
-			continue;
-		const double stopAt = authorityRoutePosition(authority, *section);
-		if (stopAt > head)
-			front = std::min(front, std::max(head, stopAt - kBeforeStopM));
+		const double place = authorityPlace(*this, authority, BS + section, sectionsAhead);
+		// A train that has come inside the margin of the train ahead waits where it stands.
+		const bool tail = authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale;
+		if (tail && place <= head && leaderTailAhead(place, head))
+			return head;
+		front = shortOfHold(front, head, place);
 	}
 	return front;
 }
 
-void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin) {
+void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin, bool locksAhead) {
 	if (BS == nullptr || N_BS <= 0 || timestep <= 0)
 		return;
 	if (OutOfSimulation == 0) {
@@ -114,7 +139,16 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 				|| delayedIndex >= static_cast<int>(instant_train_speed.size()))
 				return;
 
-			const double front = reportedFront(instant_spatial_position[delayedIndex], ETCS3SafetyMargin, BS, N_BS);
+			const bool stands = !(instant_train_speed[delayedIndex] > 0);
+			if (locksAhead && !stands)
+				return;
+
+			const double head = instant_spatial_position[delayedIndex];
+			const double front = reportedFront(head, ETCS3SafetyMargin, BS, N_BS);
+			// The train locks the switches up to this place.
+			double claimed = front;
+			if (stands)
+				claimed = locksAhead ? claimedFront(head, front, BS, N_BS) : head;
 			double LastTrainAcceleration = 0;
 			if (delayedIndex >= 1) {
 				LastTrainAcceleration = (instant_train_speed[delayedIndex] - instant_train_speed[delayedIndex - 1]) / timestep;
@@ -138,10 +172,10 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 
 						if (BS[h].withSwitchDiv == 0) {
 							elaborateRbcMas(*run_, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute], run_->infra.routes[this->indexOfRoute].reversed_direction, AuthorityKind::TrainEnd, AuthorityTrainEnd::Tale);
-							lockSwitchesOnAllConnectedSections(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
+							lockSwitchesOnAllConnectedSections(*run_, claimed, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
-							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
+							lockSwitchesWhileTrainTraverses(*run_, claimed, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 						}
 					}
 
@@ -158,10 +192,10 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 
 						if (BS[h].withSwitchDiv == 0) {
 							elaborateRbcMas(*run_, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute], run_->infra.routes[this->indexOfRoute].reversed_direction, AuthorityKind::TrainEnd, AuthorityTrainEnd::Tale);
-							lockSwitchesOnAllConnectedSections(*run_, front, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
+							lockSwitchesOnAllConnectedSections(*run_, claimed, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
-							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
+							lockSwitchesWhileTrainTraverses(*run_, claimed, instant_spatial_position[delayedIndex], (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 						}
 					}
 
@@ -184,10 +218,10 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 
 						if (BS[h].withSwitchDiv == 0) {
 							elaborateRbcMas(*run_, front, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute], run_->infra.routes[this->indexOfRoute].reversed_direction, AuthorityKind::TrainEnd, AuthorityTrainEnd::Front);
-							lockSwitchesOnAllConnectedSections(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
+							lockSwitchesOnAllConnectedSections(*run_, claimed, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, front, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
-							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
+							lockSwitchesWhileTrainTraverses(*run_, claimed, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
 						}
 						break;
 					}

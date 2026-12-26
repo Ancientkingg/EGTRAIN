@@ -212,9 +212,8 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 		return;
 	const MovementAuthority& saved = Last_MA_StoppedAt;
 	const double distance = saved.RelativePosEoA - head;
-	const bool applicable = obeysAuthority(saved) && (saved.type != AuthorityKind::TrainEnd || (saved.typePart == AuthorityTrainEnd::Tale && saved.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction) || (saved.typePart == AuthorityTrainEnd::Front && saved.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction));
 	bool valid = false;
-	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && applicable && !joinsBehind(saved))
+	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && isInTheWay(saved) && !joinsBehind(saved))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.BSID == saved.BSID && authority.type == saved.type && authority.typePart == saved.typePart
 				&& authority.ReversedDirection == saved.ReversedDirection && obeysAuthority(authority)

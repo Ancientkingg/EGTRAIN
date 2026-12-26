@@ -1033,9 +1033,12 @@ void PrintTrainBlockingTimes(SimulationRun& run, const string& MainFolder) {
 // Function to report the position of the trains in ETCS Level 3
 void ReportAllTrainPositionsToRBC(SimulationRun& run, int i, double ETCS3SafetyMargin) {
 	run.etcsMaStep = i - static_cast<int>(run.signallingDelay / timestep);
-	for (int j = 0; j < run.numTrains; j++) {
-		run.trains[j].ReportPositionToRBC(i, run.infra.routes[run.trains[j].indexOfRoute].sequence_of_block_sections.data(), run.infra.routes[run.trains[j].indexOfRoute].N_Block_Sections, ETCS3SafetyMargin);
-	}
+	// The trains that stand lock the switches ahead of them in a second round, when the ends and locks of all trains are known.
+	for (const bool locksAhead : {false, true})
+		for (int j = 0; j < run.numTrains; j++) {
+			Route& route = run.infra.routes[run.trains[j].indexOfRoute];
+			run.trains[j].ReportPositionToRBC(i, route.sequence_of_block_sections.data(), route.N_Block_Sections, ETCS3SafetyMargin, locksAhead);
+		}
 }
 
 // check train arrival/departure at/from destination/origin

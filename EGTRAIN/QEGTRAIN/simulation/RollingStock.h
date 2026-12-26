@@ -658,7 +658,8 @@ public:
 	double coupledPositionErrorM = 0.0;
 	/// Route position (m) of the nearest place ahead where this train has to stop and still can, by full braking from the start of the
 	/// step; 0 when there is none. It is a stop or signal of its own, or fixedAuthorityEnd. While the train brakes for another target,
-	/// the end of authority behind a train ahead counts too, where it lies for a train that stands.
+	/// the end of authority behind a train ahead counts too, where it lies for a train that stands, also beyond a switch that was
+	/// locked too late for this train to stop before it.
 	double ownStop = 0.0;
 	bool ownStopIsAuthority = false; ///< True when ownStop is the end of authority of Last_Received_MA.
 	/// Route position (m) of the nearest end of authority ahead that is no end of a train, which closestEndOfAuthority found in this
@@ -817,6 +818,10 @@ public:
 	/// direction of its route, so only trains of that direction obey it, and of its route only when it names one.
 	inline bool obeysAuthority(const MovementAuthority& authority) const;
 
+	/// Whether the train has to stop at authority when it lies ahead: a locked switch, a failed signal or held single-track section
+	/// that it obeys, the rear end of a train of its direction, or the front end of a train of the other direction.
+	inline bool isInTheWay(const MovementAuthority& authority) const;
+
 	/// True while a signal failure of section, where this train enters its route, holds it at its entry in step, or a single-track
 	/// zone held against its route does, unless handedOver: it enters through its handover, and the trains it is formed from alone
 	/// hold the zone (singleTrackHeldOnlyByPredecessors).
@@ -861,6 +866,8 @@ public:
 	const MovementAuthority* tailAhead = nullptr;
 	/// The level of the section that tailAhead was found on.
 	int tailAheadLevel = 0;
+	/// The route position (m) of tailAhead as reported.
+	double tailAheadEnd = 0.0;
 	/// Adds a sample for the train of tailAhead to separationSamples and clears tailAhead. Called at the end of step, whose speed
 	/// and position give the margin: safetyMarginParts with the dynamic kind, and with the others the minimum, the braking part of
 	/// extraSafetyMargin and the time gap or the delay (SafetyMarginRule::speedMarginM), which a coupled train counts at no less
@@ -1320,14 +1327,21 @@ public:
 	void Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks);
 
 	/// Adds the ends of authority of the train in step i on the level 3 and 4 sections of its route to run.etcsMa: the tail less
-	/// ETCS3SafetyMargin (m) as "Tale", the head plus the margin as "Front", and the locks of the switches it covers.
-	void ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin);
+	/// ETCS3SafetyMargin (m) as "Tale", the head plus the margin as "Front", and the locks of the switches it covers. A train that moves
+	/// covers those up to its front end, one that stands those under it, with locksAhead also those up to claimedFront.
+	void ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3SafetyMargin, bool locksAhead = false);
 
 	/// The front end (m on its route) that the train reports with its head at head: the head plus margin, but not past an end of
 	/// authority of a single-track zone ahead (Apply_Single_Track_Authorities_Mixed_Signalling), where it stops. A train held in
 	/// front of a zone so does not claim, or lock the switches of, the zone or the way out that a train of the other direction
 	/// takes to leave it. BS holds the N_BS sections of its route.
 	double reportedFront(double head, double margin, const Section* BS, int N_BS) const;
+
+	/// The place (m on its route) up to which the train, which stands with its head at head, locks the switches ahead of it: front, the
+	/// front end that it reports, but not past an end of authority of another train there that is in its way, and head when it stands
+	/// inside the margin of the train ahead. It would otherwise hold a switch that the other train needs to make way, and both would wait
+	/// for good. BS holds the N_BS sections of its route.
+	double claimedFront(double head, double front, Section* BS, int N_BS);
 
 	/// Appends the blocking time of route section IndexCurrentBS at a fixed-block level; method picks the approach rule. Times are
 	/// simulation steps (s) found by searching from step EntryTime + 1; setup, release and sight and reaction times are seconds.
@@ -1462,7 +1476,9 @@ using Regional = Train;
 /// docs/guides/signalling-levels.md.
 void Occupy_Block_Sections_Of_Route(SimulationRun& run, int i);
 
-/// Adds the ends of authority of every train in step i to run.etcsMa (ReportPositionToRBC), with the margin ETCS3SafetyMargin (m).
+/// Adds the ends of authority of every train in step i to run.etcsMa (ReportPositionToRBC), with the margin ETCS3SafetyMargin (m). The
+/// trains that stand lock the switches ahead of them last, one after the other: of two trains that wait before one switch, the first
+/// holds it.
 void ReportAllTrainPositionsToRBC(SimulationRun& run, int i, double ETCS3SafetyMargin);
 
 /// Writes MainFolder/BlockingTimes.txt: per train, its description and its first N_BlockTimeComplete blocking times (positions m,

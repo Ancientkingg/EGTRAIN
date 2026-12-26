@@ -66,11 +66,11 @@ public:
 	const std::vector<std::string>& problems() const { return m_problems; }
 
 private:
-	/// The part of a section that a train covers, in metres from the start of the section in the direction of its scene track.
+	/// The part of a section that a train covers, between two places in the scene.
 	struct Cover {
 		std::string section; ///< ID of the section.
-		double from = 0.0;	 ///< Start of the part (m).
-		double to = 0.0;	 ///< End of the part (m).
+		double from = 0.0;	 ///< The lower of the two places (m).
+		double to = 0.0;	 ///< The higher of the two places (m).
 	};
 
 	/// Where a train in the network is at the end of a step.
@@ -124,16 +124,28 @@ private:
 		const double tail = head - train.train_length;
 		for (int index = 0; index <= headSection; ++index) {
 			const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(index)];
-			const double start = section.start_node.X * 1000;
 			const double end = section.end_node.X * 1000;
 			if (end <= tail)
 				continue;
-			const double from = std::max(tail, start) - start;
-			const double to = std::min(head, end) - start;
-			const double length = end - start;
-			placement.covers.push_back(route.reversed_direction ? Cover{section.ID, length - to, length - from} : Cover{section.ID, from, to});
+			const double from = inScene(route, section, std::max(tail, section.start_node.X * 1000));
+			const double to = inScene(route, section, std::min(head, end));
+			placement.covers.push_back({section.ID, std::min(from, to), std::max(from, to)});
 		}
 		return true;
+	}
+
+	/// The place in the scene (m) of the route position `position` (m) on `section` of `route`. A section over a switch can begin at another
+	/// place on one route than on another, where the route comes over a second switch in the same block.
+	static double inScene(const Route& route, const Section& section, double position) {
+		const double along = position - section.start_node.X * 1000;
+		return section.GeoXBegNode + (route.reversed_direction ? -along : along);
+	}
+
+	/// The route position (m) on `route` of the route position `position` (m) on `section` of `other`, a route of the same direction, where
+	/// `own` is that section on `route`.
+	static double onRoute(const Route& route, const Section& own, const Route& other, const Section& section, double position) {
+		const double along = inScene(other, section, position) - own.GeoXBegNode;
+		return own.start_node.X * 1000 + (route.reversed_direction ? -along : along);
 	}
 
 	/// Records `text` once for each key.
@@ -178,13 +190,15 @@ private:
 		const Section& headSection = follower.route->sequence_of_block_sections[static_cast<std::size_t>(follower.headSection)];
 		if (!isMovingBlockLevel(followerTailSection.SignallingLevel) || !isMovingBlockLevel(headSection.SignallingLevel))
 			return;
-		const double tailOnRoute = followerTailSection.start_node.X * 1000 + (tail - tailSection.start_node.X * 1000);
+		const double tailOnRoute = onRoute(*follower.route, followerTailSection, *ahead.route, tailSection, tail);
+		if (tailOnRoute < followerTailSection.start_node.X * 1000)
+			return; // The route of the follower does not come over that part of the section.
 		// The train ahead is ahead when its head is ahead of the head of the follower, or off the route of the follower.
 		const Section& aheadHeadSection = ahead.route->sequence_of_block_sections[static_cast<std::size_t>(ahead.headSection)];
 		const int routeHead = findSection(*follower.route, aheadHeadSection.ID, routeTail);
 		if (routeHead >= 0) {
-			const Section& onRoute = follower.route->sequence_of_block_sections[static_cast<std::size_t>(routeHead)];
-			if (onRoute.start_node.X * 1000 + (ahead.head - aheadHeadSection.start_node.X * 1000) <= follower.head)
+			const Section& own = follower.route->sequence_of_block_sections[static_cast<std::size_t>(routeHead)];
+			if (onRoute(*follower.route, own, *ahead.route, aheadHeadSection, ahead.head) <= follower.head)
 				return;
 		}
 		const double gap = tailOnRoute - follower.head;

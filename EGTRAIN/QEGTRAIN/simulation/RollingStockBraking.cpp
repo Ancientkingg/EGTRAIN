@@ -1693,6 +1693,9 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	for (const MovementAuthority& authority : run_->etcsMa) {
 		if (!obeysAuthority(authority))
 			continue;
+		// The copy of an end on another section of the range is left out: the end is read there, with the section that the train runs to next.
+		if (authority.passedOn && std::find(ids.begin(), ids.end(), std::string_view(authority.TrainInfo.CurrentSectionID)) != ids.end())
+			continue;
 		const std::string_view bsid = authority.BSID;
 		for (int offset = 0; offset < span; ++offset) {
 			if (ids[static_cast<std::size_t>(offset)] != bsid)
@@ -1716,13 +1719,15 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 		if (authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale && authority.ReversedDirection == reversed
 			&& isMovingBlockLevel(BS[match.section].SignallingLevel)) {
 			const bool leads = IsTrainInFollowingMode && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode;
-			const double rear = trainEndAt(*this, authority, authorityRoutePosition(authority, BS[match.section]));
+			const double reported = authorityRoutePosition(authority, BS[match.section]);
+			const double rear = trainEndAt(*this, authority, reported);
 			// A tail that sets no target speed, or that lies behind the head, is no end of authority of this train. The tail of its
 			// leader always is one: a coupled train can run inside a margin that grew with speed.
 			if (rear < nearestRear && (leads || (target.speed > -1 && target.position >= S))) {
 				nearestRear = rear;
 				tailAhead = &authority;
 				tailAheadLevel = BS[match.section].SignallingLevel;
+				tailAheadEnd = reported;
 			}
 		}
 		if (authority.type != AuthorityKind::TrainEnd && target.speed == 0 && target.position > S
@@ -2006,6 +2011,9 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 		holdOwnStop({&ClosestETCSBrakingPoint, targets.back().position - planMarginShift(0.0), targets.back().speed});
 	if (fixedAuthorityEnd > 0)
 		holdOwnStop({ClosestETCSBrakingPoint.X == fixedAuthorityEnd ? &ClosestETCSBrakingPoint : nullptr, fixedAuthorityEnd, 0.0});
+	// A switch can be locked when the train can no longer stop before it. The train still keeps the end behind a train ahead beyond it.
+	if (tailAhead && Last_Received_MA.type != AuthorityKind::TrainEnd)
+		holdOwnStop({nullptr, unsnappedTail(*tailAhead, tailAheadEnd), 0.0});
 	if (!stopsForTrainAhead) {
 		growingMarginTarget = false;
 		targetExtraMarginApplied = 0.0;

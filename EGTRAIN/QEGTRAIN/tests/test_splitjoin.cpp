@@ -186,19 +186,36 @@ void shortenRoutes(SceneModel& scene, double lengthMetres, const std::vector<std
 		serviceOf(scene, id.c_str()).route = route.id;
 }
 
-/// Adds the node id to the main track at km, in the middle of the arc there.
-void addNodeOnMainTrack(SceneModel& scene, const std::string& id, double km) {
-	const auto positionOf = [&scene](const std::string& node) {
-		return std::find_if(scene.nodes.begin(), scene.nodes.end(), [&node](const SceneNode& candidate) { return candidate.id == node; })->xKm;
+/// Adds the node id to track at km, in the middle of the arc there.
+void addNode(SceneModel& scene, const std::string& track, const std::string& id, double km) {
+	const auto nodeOf = [&scene](const std::string& node) {
+		return *std::find_if(scene.nodes.begin(), scene.nodes.end(), [&node](const SceneNode& candidate) { return candidate.id == node; });
 	};
 	const auto under = std::find_if(scene.arcs.begin(), scene.arcs.end(),
-		[&](const SceneArc& arc) { return arc.trackId == "B0" && positionOf(arc.fromNodeId) < km && positionOf(arc.toNodeId) > km; });
+		[&](const SceneArc& arc) { return arc.trackId == track && nodeOf(arc.fromNodeId).xKm < km && nodeOf(arc.toNodeId).xKm > km; });
+	const double y = nodeOf(under->fromNodeId).yKm;
 	SceneArc rest = *under;
 	rest.id += "." + id;
 	rest.fromNodeId = id;
 	under->toNodeId = id;
 	scene.arcs.push_back(rest);
-	scene.nodes.push_back({id, "B0", km, 0.0});
+	scene.nodes.push_back({id, track, km, y});
+}
+
+/// addNode for the main track.
+void addNodeOnMainTrack(SceneModel& scene, const std::string& id, double km) {
+	addNode(scene, "B0", id, km);
+}
+
+/// Limits the arcs of track between fromKm and toKm to limitMs.
+void limitSpeed(SceneModel& scene, const std::string& track, double fromKm, double toKm, double limitMs) {
+	const auto within = [&](const std::string& id) {
+		const auto node = std::find_if(scene.nodes.begin(), scene.nodes.end(), [&id](const SceneNode& candidate) { return candidate.id == id; });
+		return node->xKm > fromKm - 0.0001 && node->xKm < toKm + 0.0001;
+	};
+	for (SceneArc& arc : scene.arcs)
+		if (arc.trackId == track && within(arc.fromNodeId) && within(arc.toNodeId))
+			arc.speedLimitMs = limitMs;
 }
 
 /// Adds track id at y with the nodes id.node.1 and up at positions (km) and the blocks 0-id and up of the lengths blocks (km).
@@ -353,6 +370,47 @@ SceneModel twoSwitchScene(const std::string& variant, int level, double outKm, d
 	}
 	scene.services.push_back(splitjoin::service("T", route, "SLT_Sprinter", -1.0,
 		{splitjoin::stop(route == "routeAE" ? "A" : "W", -1, departure, 0), splitjoin::stop(route == "routeWC" ? "C" : "E", 2300, -1, 0)}));
+	return scene;
+}
+
+/// The tracks of twoSwitchScene without its services, with station S on B1 at 6.36 km, 40 m before the switch to the main track, and
+/// station R on the main track at mainKm.
+SceneModel stationsBeforeSwitchScene(int level, double mainKm) {
+	SceneModel scene = twoSwitchScene("split", level, 7.50, 7.00, "routeWE", 120);
+	scene.services.clear();
+	scene.rollingStockConnections.clear();
+	addNode(scene, "B0", "B0.node.stop", mainKm);
+	addNode(scene, "B1", "B1.node.stop", 6.36);
+	addStation(scene, "R", "B0.node.stop", mainKm);
+	addStation(scene, "S", "B1.node.stop", 6.36);
+	return scene;
+}
+
+/// Three parallel tracks and two connections between them that never touch: routeAD runs from A on B0 over the switch at 6.40 km to B2 at
+/// 6.45 km and on to D, routeEW from E on B3 over the switch at 6.48 km to B2 at mergeKm, before 6.45 km, and on to W. Station S lies on
+/// B0 at stationKm, station R on B3 at 6.52 km.
+SceneModel ladderScene(int level, double mergeKm, double stationKm) {
+	SceneModel scene = splitJoinScene("split", level);
+	scene.rollingStockConnections.clear();
+	scene.services.clear();
+	addNodeOnMainTrack(scene, "B0.node.stop", stationKm);
+	addNodeOnMainTrack(scene, "B0.node.switch", 6.40);
+	addTrack(scene, "B2", 1.0, {0.0, mergeKm, 6.45, 8.0, 16.0}, {4.0, 4.0, 8.0});
+	addTrack(scene, "B3", 2.0, {6.0, 6.48, 6.52, 10.0, 16.0}, {4.0, 6.0});
+	scene.connections.push_back({"connection.p", "B0.node.switch", "B2.node.3", true, 36.111111111111});
+	scene.connections.push_back({"connection.v", "B2.node.2", "B3.node.2", true, 36.111111111111});
+	addStation(scene, "S", "B0.node.stop", stationKm);
+	addStation(scene, "R", "B3.node.3", 6.52);
+	addStation(scene, "W", "B2.node.1", 0.0);
+	addStation(scene, "D", "B2.node.5", 16.0);
+	addStation(scene, "E", "B3.node.5", 16.0);
+	SceneRoute away, back;
+	away.id = "routeAD";
+	away.blocks = {"0-B0", "1-B0", "2-B0", overSwitch("3-B0", 6.40, "1-B2", 6.45), "2-B2"};
+	back.id = "routeEW";
+	back.blocks = {"1-B3", overSwitch("1-B2", mergeKm, "0-B3", 6.48), "0-B2"};
+	scene.routes.push_back(away);
+	scene.routes.push_back(back);
 	return scene;
 }
 
@@ -646,13 +704,47 @@ private slots:
 	void trainOnAnotherSwitchSectionKeepsTheApproachClosed_data();
 	void trainOnAnotherSwitchSectionKeepsTheApproachClosed();
 	/// T1 and T2 wait on the two tracks before the switch that P stands on, at levels 3 and 4. When P leaves, they pass one after the
-	/// other: neither locks the switch before its head has reached it.
+	/// other: only one of them locks the switch.
 	void trainsBeforeASwitchPassOneAfterTheOther_data();
 	void trainsBeforeASwitchPassOneAfterTheOther();
 	/// T crosses the main track at one node, on its way from one side track to another, and stands with its tail still before that node.
 	/// JC, which comes after it, does not close up to JB until T has gone.
 	void trainAcrossTheApproachKeepsItClosed_data();
 	void trainAcrossTheApproachKeepsItClosed();
+	/// T calls at a station just before its switch to the main track, at levels 3 and 4. U, which runs on the main track and leaves it at
+	/// another switch of that block, passes T meanwhile, and T follows.
+	void trainPassesOneThatStandsBeforeItsSwitch_data();
+	void trainPassesOneThatStandsBeforeItsSwitch();
+	/// T and U stand before their switches in one block at levels 3 and 4 and leave at about the same time. The first that moves keeps the
+	/// other off the common track, also when U stands on the main track and T joins it just ahead of U.
+	void trainsThatStartBeforeTheirSwitchesPassOneAfterTheOther_data();
+	void trainsThatStartBeforeTheirSwitchesPassOneAfterTheOther();
+	/// T calls at a station just before its switch to the main track at levels 3 and 4, and U comes to that switch on the main track. U
+	/// goes first, whichever of the two reports first: a train that stands does not keep a switch from one that runs.
+	void trainAtAStationLeavesTheSwitchToOneThatRuns_data();
+	void trainAtAStationLeavesTheSwitchToOneThatRuns();
+	/// As before, but U calls at a station on the main track, 5 m before the switch, with its tail ahead of the head of T: T waits for that
+	/// tail when it is due to leave, and lets U go first.
+	void trainThatWaitsBesideAnotherLetsItGoFirst_data();
+	void trainThatWaitsBesideAnotherLetsItGoFirst();
+	/// T and U come slowly to their switches in one block at about the same time at levels 3 and 4, and each stops for the other. Then
+	/// only one of them locks the switch, and goes first.
+	void trainsThatReachASwitchTogetherGoOneAfterTheOther_data();
+	void trainsThatReachASwitchTogetherGoOneAfterTheOther();
+	/// F follows U closely past the switch before which T waits at level 3. F locks the switch while it still sees the lock of U there, as
+	/// it can no longer stop, and T goes only after F.
+	void trainThatFollowsCloselyKeepsTheSwitch_data();
+	void trainThatFollowsCloselyKeepsTheSwitch();
+	/// P stands before its switch from the main track to track B2 at levels 3 and 4. V comes from the other side to B2 over a switch at the
+	/// same kilometres and runs away from P there: V does not wait for P, as their ways never meet.
+	void trainsWhoseWaysNeverMeetDoNotWait_data();
+	void trainsWhoseWaysNeverMeetDoNotWait();
+	/// P and V stand before their switches to track B2, which lie 1 m apart, and are due to leave at the same time at levels 3 and 4. One of
+	/// them goes first, so that they do not both start and then hold each other on the switches.
+	void trainsThatLeaveBesideNeighbouringSwitchesGoOneAfterTheOther_data();
+	void trainsThatLeaveBesideNeighbouringSwitchesGoOneAfterTheOther();
+	/// Three trains follow each other at level 4 over two switches of one block, the first at 28 m/s: the others couple and keep its speed.
+	void convoyStaysCoupledOverTwoSwitches();
 	/// SB, which takes over from SA at B and turns back over a switch, does not enter in front of T, which comes from C on the main
 	/// track, when T can no longer stop. While T calls at a station behind it, SB enters.
 	void trainOnTheMainTrackKeepsTheTurningSuccessorOut_data();
@@ -2134,6 +2226,227 @@ void TestSplitJoin::trainAcrossTheApproachKeepsItClosed() {
 	QVERIFY2(checked.errors.empty() && checked.overlap.empty(), problemsText(checked).c_str());
 	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
 	QVERIFY(simulation.run().handovers.front().step > departureStep(trainOf("T"), 1));
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainPassesOneThatStandsBeforeItsSwitch_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainPassesOneThatStandsBeforeItsSwitch() {
+	QFETCH(int, level);
+	SceneModel scene = stationsBeforeSwitchScene(level, 6.38);
+	scene.services = {splitjoin::service("T", "routeWE", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("W", -1, 120, 0), splitjoin::stop("S", 320, 1000, 30), splitjoin::stop("E", 2300, -1, 0)}),
+		splitjoin::service("U", "routeAE", "SLT_Sprinter", -1.0, {splitjoin::stop("A", -1, 300, 0), splitjoin::stop("E", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QVERIFY(trainOf("U").End_Time < departureStep(trainOf("T"), 1));
+	// U does not even brake for T.
+	const int passed = trainOf("U").End_Time;
+	scene.services.erase(scene.services.begin());
+	QVERIFY(runChecked(scene).errors.empty());
+	QCOMPARE(passed, trainOf("U").End_Time);
+}
+
+void TestSplitJoin::trainsThatStartBeforeTheirSwitchesPassOneAfterTheOther_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<QString>("route");
+	QTest::addColumn<int>("departure");
+	for (const int level : {3, 4})
+		for (const char* const route : {"routeAE", "route0"})
+			for (const int departure : {997, 999, 1000, 1001, 1003})
+				QTest::addRow("level %d, U on %s leaves at %d s", level, route, departure) << level << route << departure;
+}
+
+void TestSplitJoin::trainsThatStartBeforeTheirSwitchesPassOneAfterTheOther() {
+	QFETCH(int, level);
+	QFETCH(QString, route);
+	QFETCH(int, departure);
+	SceneModel scene = stationsBeforeSwitchScene(level, 6.38);
+	scene.services = {splitjoin::service("T", "routeWE", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("W", -1, 120, 0), splitjoin::stop("S", 320, 1000, 30), splitjoin::stop("E", 2300, -1, 0)}),
+		splitjoin::service("U", route.toStdString(), "SLT_Sprinter", -1.0,
+			{splitjoin::stop("A", -1, 120, 0), splitjoin::stop("R", 320, departure, 30),
+				splitjoin::stop(route == "route0" ? "C" : "E", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainAtAStationLeavesTheSwitchToOneThatRuns_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("branchFirst");
+	for (const int level : {3, 4})
+		for (const bool branchFirst : {false, true})
+			QTest::addRow("level %d, %s reports first", level, branchFirst ? "T" : "U") << level << branchFirst;
+}
+
+void TestSplitJoin::trainAtAStationLeavesTheSwitchToOneThatRuns() {
+	QFETCH(int, level);
+	QFETCH(bool, branchFirst);
+	SceneModel scene = stationsBeforeSwitchScene(level, 6.38);
+	scene.services = {splitjoin::service("U", "route0", "SLT_Sprinter", -1.0, {splitjoin::stop("A", -1, 300, 0), splitjoin::stop("C", 2300, -1, 0)}),
+		splitjoin::service("T", "routeWE", "SLT_Sprinter", -1.0,
+			{splitjoin::stop("W", -1, 120, 0), splitjoin::stop("S", 320, 1000, 30), splitjoin::stop("E", 2300, -1, 0)})};
+	if (branchFirst)
+		std::swap(scene.services.front(), scene.services.back());
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QVERIFY(trainOf("U").End_Time < departureStep(trainOf("T"), 1));
+}
+
+void TestSplitJoin::trainThatWaitsBesideAnotherLetsItGoFirst_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainThatWaitsBesideAnotherLetsItGoFirst() {
+	QFETCH(int, level);
+	SceneModel scene = stationsBeforeSwitchScene(level, 6.445);
+	scene.services = {splitjoin::service("T", "routeWE", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("W", -1, 120, 0), splitjoin::stop("S", 320, 1000, 30), splitjoin::stop("E", 2300, -1, 0)}),
+		splitjoin::service("U", "route0", "SLT_Sprinter", -1.0,
+			{splitjoin::stop("A", -1, 300, 0), splitjoin::stop("R", 500, 1300, 30), splitjoin::stop("C", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QVERIFY(trainOf("U").End_Time < trainOf("T").End_Time);
+}
+
+void TestSplitJoin::trainsThatReachASwitchTogetherGoOneAfterTheOther_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<bool>("branchFirst");
+	QTest::addColumn<QString>("route");
+	QTest::addColumn<double>("speed");
+	QTest::addColumn<int>("entry");
+	for (const int level : {3, 4})
+		for (const bool branchFirst : {false, true}) {
+			const char* const first = branchFirst ? "T" : "U";
+			for (const int entry : {110, 114, 117, 120})
+				QTest::addRow("level %d, %s reports first, U enters at %d s", level, first, entry) << level << branchFirst << "route0" << 5.0 << entry;
+			// U then stops with its rear end beside the head of T.
+			QTest::addRow("level %d, %s reports first, 1.5 m/s", level, first) << level << branchFirst << "route0" << 1.5 << 84;
+			// T sees the lock of U in time only when U sets it with its front end.
+			QTest::addRow("level %d, %s reports first, U on routeAE", level, first) << level << branchFirst << "routeAE" << 10.0 << 116;
+		}
+}
+
+void TestSplitJoin::trainsThatReachASwitchTogetherGoOneAfterTheOther() {
+	QFETCH(int, level);
+	QFETCH(bool, branchFirst);
+	QFETCH(QString, route);
+	QFETCH(double, speed);
+	QFETCH(int, entry);
+	SceneModel scene = stationsBeforeSwitchScene(level, 6.38);
+	addNode(scene, "B0", "B0.node.slow", 6.10);
+	addNode(scene, "B1", "B1.node.slow", 6.10);
+	limitSpeed(scene, "B0", 6.10, 6.45, speed);
+	limitSpeed(scene, "B1", 6.10, 6.40, speed);
+	scene.services = {splitjoin::service("U", route.toStdString(), "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("A", -1, entry, 0), splitjoin::stop(route == "route0" ? "C" : "E", 2300, -1, 0)}),
+		splitjoin::service("T", "routeWE", "SLT_Sprinter", -1.0, {splitjoin::stop("W", -1, 120, 0), splitjoin::stop("E", 2300, -1, 0)})};
+	if (branchFirst)
+		std::swap(scene.services.front(), scene.services.back());
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainThatFollowsCloselyKeepsTheSwitch_data() {
+	QTest::addColumn<bool>("followerFirst");
+	for (const bool followerFirst : {false, true})
+		QTest::addRow("%s reports first", followerFirst ? "F" : "U") << followerFirst;
+}
+
+void TestSplitJoin::trainThatFollowsCloselyKeepsTheSwitch() {
+	QFETCH(bool, followerFirst);
+	SceneModel scene = stationsBeforeSwitchScene(3, 6.20);
+	limitSpeed(scene, "B0", 6.0, 7.50, 8.0);
+	scene.services = {splitjoin::service("U", "route0", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("A", -1, 120, 0), splitjoin::stop("R", 320, 500, 30), splitjoin::stop("C", 2300, -1, 0)}),
+		splitjoin::service("F", "route0", "SLT_Sprinter", -1.0, {splitjoin::stop("A", -1, 160, 0), splitjoin::stop("C", 2340, -1, 0)}),
+		splitjoin::service("T", "routeWC", "SLT_Sprinter", -1.0,
+			{splitjoin::stop("W", -1, 60, 0), splitjoin::stop("S", 260, 530, 30), splitjoin::stop("C", 2300, -1, 0)})};
+	if (followerFirst)
+		std::swap(scene.services[0], scene.services[1]);
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QVERIFY(trainOf("F").End_Time < trainOf("T").End_Time);
+}
+
+void TestSplitJoin::trainsWhoseWaysNeverMeetDoNotWait_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainsWhoseWaysNeverMeetDoNotWait() {
+	QFETCH(int, level);
+	SceneModel scene = ladderScene(level, 6.43, 6.37);
+	scene.services = {splitjoin::service("P", "routeAD", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("A", -1, 120, 0), splitjoin::stop("S", 320, 1000, 30), splitjoin::stop("D", 2300, -1, 0)}),
+		splitjoin::service("V", "routeEW", "SLT_Sprinter", -1.0, {splitjoin::stop("E", -1, 300, 0), splitjoin::stop("W", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QVERIFY(trainOf("V").End_Time < departureStep(trainOf("P"), 1));
+}
+
+void TestSplitJoin::trainsThatLeaveBesideNeighbouringSwitchesGoOneAfterTheOther_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainsThatLeaveBesideNeighbouringSwitchesGoOneAfterTheOther() {
+	QFETCH(int, level);
+	SceneModel scene = ladderScene(level, 6.449, 6.36);
+	scene.services = {splitjoin::service("P", "routeAD", "SLT_Sprinter", -1.0,
+						  {splitjoin::stop("A", -1, 120, 0), splitjoin::stop("S", 320, 700, 30), splitjoin::stop("D", 2300, -1, 0)}),
+		splitjoin::service("V", "routeEW", "SLT_Sprinter", -1.0,
+			{splitjoin::stop("E", -1, 300, 0), splitjoin::stop("R", 500, 700, 30), splitjoin::stop("W", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::convoyStaysCoupledOverTwoSwitches() {
+	SceneModel scene = twoSwitchScene("split", 4, 7.50, 7.00, "routeWE", 0);
+	scene.rollingStockConnections.clear();
+	scene.services.clear();
+	SceneTrainUnit slow = scene.trainUnits.front();
+	slow.id = "Slow";
+	slow.physical.max_speed_ms = 28.0;
+	scene.trainUnits.push_back(slow);
+	scene.compositions.push_back({"Slow_x1", {"Slow"}});
+	for (const int number : {1, 2, 3})
+		scene.services.push_back(splitjoin::service("V" + std::to_string(number), "routeWE", number == 1 ? "Slow_x1" : "SLT_Sprinter", -1.0,
+			{splitjoin::stop("W", -1, 80.0 + 20.0 * number, 0), splitjoin::stop("E", 1600.0 + 20.0 * number, -1, 0)}));
+	double slowest = slow.physical.max_speed_ms;
+	const CheckedRun checked = runChecked(scene, "baseline", [&slowest](int step) {
+		for (const Train& train : simulation.run().trains)
+			if (train.CanEnter && !train.OutOfSimulation && train.instant_spatial_position[static_cast<std::size_t>(step)] > 4000.0
+				&& train.instant_spatial_position[static_cast<std::size_t>(step)] < 10000.0)
+				slowest = std::min(slowest, train.instant_train_speed[static_cast<std::size_t>(step)]);
+	});
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	QVERIFY2(slowest > 27.9, std::to_string(slowest).c_str());
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }
