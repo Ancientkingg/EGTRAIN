@@ -27,6 +27,10 @@
 #include <string>
 
 namespace {
+// What opens a cell of the table. SelectedClicked is not among them: it waits for a double click first, and the table searches its
+// rows for what is typed meanwhile. The panel opens a clicked cell itself.
+constexpr QAbstractItemView::EditTriggers kEditTriggers =
+	QAbstractItemView::CurrentChanged | QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::AnyKeyPressed;
 
 struct FacetEntry {
 	const char* key;
@@ -420,7 +424,7 @@ InfrastructurePanel::InfrastructurePanel(const QStringList& keys, QWidget* paren
 	m_table = new QTableWidget(tablePane);
 	m_table->setObjectName("infrastructureTable");
 	m_table->setAccessibleName("Infrastructure fields");
-	m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+	m_table->setEditTriggers(kEditTriggers);
 	m_cellDelegate = new CellDelegate(*this, m_table);
 	m_table->setItemDelegate(m_cellDelegate);
 	// Tab leaves the table and the arrow keys move between the cells.
@@ -524,6 +528,11 @@ InfrastructurePanel::InfrastructurePanel(const QStringList& keys, QWidget* paren
 	connect(m_table, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* item) {
 		if (item)
 			commitCell(item->row(), item->column());
+	});
+	connect(m_table, &QTableWidget::cellClicked, this, [this](int row, int column) {
+		QTableWidgetItem* item = m_table->item(row, column);
+		if (!m_cellDelegate->openEditor() && item && item->isSelected() && item->flags().testFlag(Qt::ItemIsEditable))
+			m_table->editItem(item);
 	});
 	// The queued connection lets the mouse or key event end before a facet opens a dialog.
 	connect(m_table, &QTableWidget::cellActivated, this, [this](int row, int column) {
@@ -699,7 +708,7 @@ void InfrastructurePanel::refreshTable(bool resetSelection) {
 			rowToSelect = m_table->isRowHidden(row) ? -1 : row;
 	}
 	m_table->setCurrentCell(rowToSelect, rowToSelect < 0 ? -1 : columnToSelect);
-	m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+	m_table->setEditTriggers(kEditTriggers);
 	updateSelection();
 
 	const bool trackFilter = capabilities.testFlag(InfrastructureFacet::TrackFilter);
@@ -839,7 +848,7 @@ bool InfrastructurePanel::selectRow(const std::function<RowTarget(const SceneMod
 			revealRow(row);
 			m_table->setEditTriggers(QAbstractItemView::NoEditTriggers);
 			m_table->setCurrentCell(row, std::max(m_table->currentColumn(), 0));
-			m_table->setEditTriggers(QAbstractItemView::AllEditTriggers);
+			m_table->setEditTriggers(kEditTriggers);
 			break;
 		}
 	} else {
