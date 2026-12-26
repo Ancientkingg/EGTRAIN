@@ -805,7 +805,7 @@ TimetableStopsPanel::Take TimetableStopsPanel::takeCell(int row, int column, con
 		default: fields.departureText = value; break;
 	}
 	const StopDraftCheck check = validateStopDraft(model, service, position, adding, stop, fields);
-	if (!check.ok && column == StationColumn && check.field == StopDraftField::Platform) {
+	if (check.needsPlatform && column == StationColumn) {
 		if (!m_draft)
 			m_draft.emplace();
 		m_draft->row = row;

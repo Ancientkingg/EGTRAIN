@@ -1,6 +1,5 @@
 #include "graphics/items/StationCalloutItem.h"
 
-#include "graphics/items/PassengerItem.h"
 #include <QCursor>
 #include <QFont>
 #include <QFontMetricsF>

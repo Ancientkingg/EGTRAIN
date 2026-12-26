@@ -175,32 +175,33 @@ StopDraftFields stopDraftFields(const SceneStop& stop, bool clockMode, long long
 StopDraftCheck validateStopDraft(const SceneModel& model, const SceneService& service, std::size_t position, bool adding,
 	const SceneStop& draft, const StopDraftFields& fields) {
 	StopDraftCheck check;
-	const auto problem = [&check](const QString& message, StopDraftField field) {
+	const auto problem = [&check](const QString& message) {
 		check.message = message;
-		check.field = field;
 		return check;
 	};
 	if (adding) {
 		std::string windowProblem;
 		TimetableStops::insertionVisits(model, service, position, windowProblem);
 		if (!windowProblem.empty())
-			return problem(QString::fromStdString(windowProblem), StopDraftField::Position);
+			return problem(QString::fromStdString(windowProblem));
 	}
 	std::optional<double> arrival = plannedArrival(draft);
 	std::optional<double> departure = plannedDeparture(draft);
 	if (!parsePlannedField(fields.arrivalText, fields.clockMode, fields.baseOffsetSeconds, arrival))
-		return problem(plannedTimeProblem(fields.clockMode, "Planned arrival"), StopDraftField::PlannedArrival);
+		return problem(plannedTimeProblem(fields.clockMode, "Planned arrival"));
 	if (!parsePlannedField(fields.departureText, fields.clockMode, fields.baseOffsetSeconds, departure))
-		return problem(plannedTimeProblem(fields.clockMode, "Planned departure"), StopDraftField::PlannedDeparture);
+		return problem(plannedTimeProblem(fields.clockMode, "Planned departure"));
 	double dwell = draft.dwellSeconds;
 	if (!parseDwellField(fields.dwellText, dwell))
-		return problem("Minimum dwell must be 0 or more seconds.", StopDraftField::Dwell);
+		return problem("Minimum dwell must be 0 or more seconds.");
 	const bool changedAssignment = adding || draft.stationId != service.stops[position].stationId
 		|| draft.platformId != service.stops[position].platformId;
 	if (changedAssignment && draft.stationId.empty())
-		return problem("Choose a station for this timetable stop.", StopDraftField::Station);
-	if (changedAssignment && draftResolution(model, service, position, adding, draft) == SceneStopResolutionStatus::AmbiguousPlatform)
-		return problem(TimetableStops::stopResolutionText(SceneStopResolutionStatus::AmbiguousPlatform), StopDraftField::Platform);
+		return problem("Choose a station for this timetable stop.");
+	if (changedAssignment && draftResolution(model, service, position, adding, draft) == SceneStopResolutionStatus::AmbiguousPlatform) {
+		check.needsPlatform = true;
+		return problem(TimetableStops::stopResolutionText(SceneStopResolutionStatus::AmbiguousPlatform));
+	}
 	SceneStop stop = draft;
 	setPlannedTimes(stop, arrival, departure);
 	stop.dwellSeconds = dwell;
@@ -208,7 +209,7 @@ StopDraftCheck validateStopDraft(const SceneModel& model, const SceneService& se
 		SceneService inserted = service;
 		const auto result = insertSceneStop(model, inserted, position, stop);
 		if (!result.inserted)
-			return problem(QString::fromStdString(result.error), StopDraftField::None);
+			return problem(QString::fromStdString(result.error));
 	}
 	check.ok = true;
 	check.stop = std::move(stop);

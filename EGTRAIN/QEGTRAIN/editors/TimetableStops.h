@@ -42,17 +42,6 @@ std::vector<ChoiceCellDelegate::Choice> platformChoices(const SceneRouteTraversa
 bool sameStop(const SceneStop& one, const SceneStop& other);
 } // namespace TimetableStops
 
-/// The field of a stop that a problem of validateStopDraft() belongs to.
-enum class StopDraftField {
-	None,			  ///< No field: the stop does not fit the timetable as a whole.
-	Position,		  ///< The position of an added stop, which offers no station.
-	PlannedArrival,	  ///< The planned arrival.
-	PlannedDeparture, ///< The planned departure.
-	Dwell,			  ///< The minimum dwell.
-	Station,		  ///< The station.
-	Platform		  ///< The platform.
-};
-
 /// The planned times and the dwell of a stop as they are typed.
 struct StopDraftFields {
 	QString arrivalText;			 ///< The text of the planned arrival; empty for a stop without one.
@@ -65,12 +54,12 @@ struct StopDraftFields {
 /// The fields that show the planned times and the dwell of `stop`.
 StopDraftFields stopDraftFields(const SceneStop& stop, bool clockMode, long long baseOffsetSeconds);
 
-/// What validateStopDraft() found: the finished stop, or the first problem with its message and its field.
+/// What validateStopDraft() found: the finished stop, or the first problem with its message.
 struct StopDraftCheck {
-	bool ok = false;							 ///< True when the stop can be taken.
-	SceneStop stop;								 ///< The draft with the planned times and the dwell of the fields, when ok.
-	QString message;							 ///< The message of the problem, when not ok.
-	StopDraftField field = StopDraftField::None; ///< The field of the problem, when not ok.
+	bool ok = false;			///< True when the stop can be taken.
+	SceneStop stop;				///< The draft with the planned times and the dwell of the fields, when ok.
+	QString message;			///< The message of the problem, when not ok.
+	bool needsPlatform = false; ///< The problem is that the route reaches more than one platform of the station.
 };
 
 /// Checks a stop that is edited or added in this order: an added stop at a `position` that offers no station, the planned
