@@ -538,6 +538,8 @@ private slots:
 	void trainStandsAtStopBeyondSignalThatFailsJustAhead();
 	void trainsLookPastShortSections();
 	void trainStandsAtSignalBehindShortSection();
+	void trainMeetsLowerLimitAtItsStart();
+	void trainStopsBehindLowerLimitAtMovingBlock();
 	void copenhagenTrainsStandAtOsterport();
 	void trainStartingAtStopWaitsForItsSections_data();
 	void trainStartingAtStopWaitsForItsSections();
@@ -1506,6 +1508,76 @@ void TestSimulationRun::trainStandsAtSignalBehindShortSection() {
 		const double head = trainOf(*run, "X-1").instant_spatial_position[649];
 		QVERIFY2(head > 7899.0 && head < 7900.001, std::to_string(head).c_str());
 	}
+}
+
+// A train runs no faster than a lower speed limit from its start on, also where the gradient changes there.
+void TestSimulationRun::trainMeetsLowerLimitAtItsStart() {
+	const std::pair<Approach, double> approaches[] = {
+		// Over a top there can be no braking plan that ends exactly at the limit. The train then brakes with full force.
+		{{"rise, then fall", 0.02, 36.0, -0.02, 5.0, 100.0, 1.0}, 1.15},
+		{{"rise, then fall", 0.02, 36.0, -0.02, 5.0, 130.0, 1.0}, 1.35},
+		// Through a dip the braking plan for the stop behind the limit can speed the train up in its first step.
+		{{"fall, then rise", -0.02, 36.0, 0.02, 8.0, 32.0, 1.0}, 0.6},
+	};
+	std::string tooFast;
+	for (const auto& [approach, braking] : approaches) {
+		SceneModel scene = lineWithApproach(m_line, approach);
+		scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 2000);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const Regional& train = trainOf(*run, "T1-1");
+		QVERIFY(train.OutOfSimulation);
+		// The positions rise up to the step in which the train leaves the network.
+		const auto first = train.instant_spatial_position.begin();
+		const auto last = first + train.End_Time + 1;
+		for (int stop = 1; stop <= 8; ++stop) {
+			const double metres = approach.lastM + approach.shiftM * stop;
+			const auto step = std::lower_bound(first, last, 2000.0 * stop - metres);
+			QVERIFY(step != last);
+			const double speed = train.instant_train_speed[static_cast<std::size_t>(step - first)];
+			if (speed > approach.lastLimitMs)
+				tooFast += std::string("\n") + approach.name + ", " + std::to_string(braking) + " m/s2, limit from " + std::to_string(metres)
+					+ " m before the stop: " + std::to_string(speed) + " m/s";
+		}
+	}
+	QVERIFY2(tooFast.empty(), tooFast.c_str());
+}
+
+// At levels 3 and 4 a train stops at the end of its authority just behind the start of a lower speed limit, whether that end lies
+// at a failed signal or at the margin behind a standing train.
+void TestSimulationRun::trainStopsBehindLowerLimitAtMovingBlock() {
+	std::string passed;
+	for (const double margin : {0.0, 5.0, 50.0})
+		for (const auto& [braking, metres] : {std::pair{1.0, 43}, {1.0, 45}, {1.0, 47}, {0.6, 80}, {0.6, 82}, {0.6, 83}}) {
+			// Without a margin X runs alone and the signal at 8 km fails. With one, T1 stands there.
+			const double end = margin > 0.0 ? 7930.0 - margin : 8000.0;
+			SceneModel scene = lineWithApproach(m_line, {"", 0.0, 36.0, 0.0, 11.111, 8000.0 - end + metres, 0.0});
+			scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+			std::vector<SceneStop>& calls = scene.services[0].stops;
+			calls = {calls[0], calls[4], calls[8]};
+			calls[1].dwellSeconds = 900.0;
+			scene.services[1].stops = {calls[0], calls[2]};
+			scene.services[1].entryTimeSeconds += 60.0;
+			SceneRunSelection trains{{"X", 1}};
+			if (margin > 0.0) {
+				scene.settings.endOfAuthorityMarginM = margin;
+				trains.insert({"T1", 1});
+			} else {
+				scene.scenarios[0].incidents = {{"failure", IncidentType::SignalFailure, "4-B0", 10.0, 790.0}};
+			}
+			for (const int level : {3, 4}) {
+				scene.signallingAreas[0].level = level;
+				const std::unique_ptr<SimulationRun> run = steppedRun(scene, trains, 780);
+				if (run == nullptr)
+					QFAIL("the run is not built");
+				const double head = trainOf(*run, "X-1").instant_spatial_position[779];
+				if (head < end - 0.01 || head > end)
+					passed += "\nlevel " + std::to_string(level) + ", " + std::to_string(braking) + " m/s2, limit from " + std::to_string(metres)
+						+ " m before the end at " + std::to_string(end) + " m: head at " + std::to_string(head) + " m";
+			}
+		}
+	QVERIFY2(passed.empty(), passed.c_str());
 }
 
 // While a train of B-Farum-HojeTaastrup_2 brakes for Osterport, a train of H-Osterport-Ballerup runs onto its track ahead, and the

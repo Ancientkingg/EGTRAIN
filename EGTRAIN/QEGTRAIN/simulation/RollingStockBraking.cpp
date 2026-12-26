@@ -1909,14 +1909,26 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	const double proposedHead = successor < 0 ? S : Sbrak[successor];
 	int selected = -1;
 	ownStop = 0.0;
+	ownStopIsAuthority = false;
+	lowerLimits.clear();
+	// A signal that turns red too close ahead cannot be held, and must not hide the stop after it.
+	const auto holdOwnStop = [&](const Target& target) {
+		if (target.speed != 0 || (ownStop != 0 && target.position >= ownStop) || overrunsStop(target.position, S, startSpeed))
+			return;
+		ownStop = target.position;
+		ownStopIsAuthority = target.node == &ClosestETCSBrakingPoint;
+	};
 	for (int index = 0; index < static_cast<int>(targets.size()); ++index) {
 		const Target& target = targets[index];
-		if (target.position <= S || (target.speed > 0 && proposedSpeed <= target.speed))
+		if (target.position <= S)
 			continue;
-		// A signal that turns red too close ahead cannot be held, and must not hide the stop after it.
-		if (target.speed == 0 && target.node != &ClosestETCSBrakingPoint && (ownStop == 0 || target.position < ownStop)
-			&& !overrunsStop(target.position, S, startSpeed))
-			ownStop = target.position;
+		if (target.speed > 0 && !target.node->isSignalled
+			&& (lowerLimits.empty() || target.speed < lowerLimits.back().speed || target.position < lowerLimits.back().position))
+			lowerLimits.push_back({target.position, target.speed});
+		if (target.speed > 0 && proposedSpeed <= target.speed)
+			continue;
+		if (target.node != &ClosestETCSBrakingPoint || Last_Received_MA.type == AuthorityKind::SignalFailure)
+			holdOwnStop(target);
 		// A retained stop cannot cross a target beyond its zero-speed endpoint.
 		if (successor >= 0 && targets[incumbent].speed == 0 && Vbrak[BrakStep] == 0
 			&& Sbrak[BrakStep] < target.position)
@@ -1973,8 +1985,12 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 		BrakingForEoA = target.node->isSignalled;
 		IsTrainCoupling = target.node->virtualCouplingNode;
 	}
-	stopsForTrainAhead = selected >= 0 && targets[selected].node == &ClosestETCSBrakingPoint && targets[selected].speed == 0
-		&& Last_Received_MA.type == AuthorityKind::TrainEnd;
+	const bool brakesForAuthority = selected >= 0 && targets[selected].node == &ClosestETCSBrakingPoint;
+	stopsForTrainAhead = brakesForAuthority && targets[selected].speed == 0 && Last_Received_MA.type == AuthorityKind::TrainEnd;
+	// A lower limit just before the end of a train ahead can hide that end, which the train then has to keep as well. A margin that
+	// grows with speed leaves more room as the train slows down for the limit.
+	if (selected >= 0 && !brakesForAuthority && !growingMarginTarget && ClosestETCSBrakingPoint.X != 9999999999)
+		holdOwnStop(targets.back());
 	if (!stopsForTrainAhead) {
 		growingMarginTarget = false;
 		targetExtraMarginApplied = 0.0;
@@ -2091,6 +2107,31 @@ bool Train::overrunsStop(double stopAt, double head, double speed) {
 	return isPastStopHoldback(end, stopAt);
 }
 
+bool Train::passesTooFast(const LowerLimit& limit, double head, double speed) {
+	// Where full braking slows the train down on every arc ahead, it reaches the limit no further on than braking with its least
+	// deceleration. That settles most steps. On a fall that is too steep for the brakes the train can still speed up to the limit.
+	const bool slowsDown = leastBraking > 0;
+	if (slowsDown && (speed <= limit.speed || head + (speed * speed - limit.speed * limit.speed) / (2 * leastBraking) < limit.position))
+		return false;
+	Route& route = run_->infra.routes[indexOfRoute];
+	BrakingArcCursor cursor;
+	while (speed > (slowsDown ? limit.speed : 0.0) && head < limit.position) {
+		const Arc* const arc = cursor.find(head, route.sequence_of_block_sections.data(), route.N_Block_Sections);
+		if (!arc)
+			return false;
+		speed = brakingCurveSpeed(speed, *arc);
+		head += speed * timestep;
+	}
+	return speed > limit.speed;
+}
+
+bool Train::givesUpLimit(int time_seconds, double head, double speed) {
+	return std::any_of(lowerLimits.begin(), lowerLimits.end(), [&](const LowerLimit& limit) {
+		return passesTooFast(limit, head, speed)
+			&& !passesTooFast(limit, instant_spatial_position[time_seconds - 1], instant_train_speed[time_seconds - 1]);
+	});
+}
+
 void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks) {
 	const double head = instant_spatial_position[time_seconds - 1];
 	const double speed = instant_train_speed[time_seconds - 1];
@@ -2119,13 +2160,17 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 	if (planned && overrunsOwnStop(Sbrak[1], Vbrak[1])) {
 		Xobmin = ownStop;
 		Vobmin = 0.0;
-		BrakingForEoA = IsTrainCoupling = stopsForTrainAhead = growingMarginTarget = false;
+		BrakingForEoA = ownStopIsAuthority;
+		stopsForTrainAhead = ownStopIsAuthority && Last_Received_MA.type == AuthorityKind::TrainEnd;
+		IsTrainCoupling = growingMarginTarget = false;
 		targetExtraMarginApplied = targetSpeedMarginFloor = targetBrakingMarginFloor = 0.0;
 		counter = 0;
 		brakingStep(time_seconds, As, BS, Blocks);
 		return;
 	}
-	if (planned) {
+	// A plan that leaves less room than full braking to a lower limit needs gives way to full braking on the curve.
+	const bool givesUp = planned && givesUpLimit(time_seconds, Sbrak[1], Vbrak[1]);
+	if (planned && !givesUp) {
 		instant_train_speed[time_seconds] = Vbrak[1];
 		instant_spatial_position[time_seconds] = Sbrak[1];
 		setStepBranch(newCurve ? TrajectoryBranch::NewBrakingCurve : TrajectoryBranch::ReplanBraking);
@@ -2133,7 +2178,7 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 		GradientExceptionInBraking = Vbrak[1] < Vobmin && BrakStep > 1;
 		return;
 	}
-	fullBrakingStep(time_seconds, As, stopsForTrainAhead);
+	fullBrakingStep(time_seconds, As, stopsForTrainAhead || givesUp);
 	counter = 0;
 	BrakStep = -1;
 }
@@ -2147,12 +2192,12 @@ void Train::fullBrakingStep(int time_seconds, const Arc& As, bool onCurve) {
 	const double curveHead = head + nextSpeed * timestep;
 	double nextHead = head + (speed + nextSpeed) / 2 * timestep;
 	// Every braking curve and plan advances a train by its new speed in each step, and this step by the mean of its old and new
-	// speeds, a further v / 2 over a stop and more where the track ahead falls. Where that takes the train past ownStop, which the
-	// braking curve holds, the train stays on the curve. A train that brakes for the end of a train ahead always does, so that it
-	// does not stop inside the margin when no plan reaches that end exactly, as when the end moves or the stop lies just past a
-	// change of gradient. That holds also where it gains speed on a fall: a shorter step there keeps it longer on the fall and
-	// lengthens the run.
-	if (onCurve || overrunsOwnStop(nextHead, nextSpeed))
+	// speeds, a further v / 2 over a stop and more where the track ahead falls. Where that takes the train past ownStop, or past the
+	// start of a lower limit too fast, which the braking curve holds, the train stays on the curve. A train that brakes for the end
+	// of a train ahead always does, so that it does not stop inside the margin when no plan reaches that end exactly, as when the end
+	// moves or the stop lies just past a change of gradient. That holds also where it gains speed on a fall: a shorter step there
+	// keeps it longer on the fall and lengthens the run.
+	if (onCurve || overrunsOwnStop(nextHead, nextSpeed) || givesUpLimit(time_seconds, nextHead, nextSpeed))
 		nextHead = curveHead;
 	instant_train_speed[time_seconds] = nextSpeed;
 	instant_spatial_position[time_seconds] = nextHead;

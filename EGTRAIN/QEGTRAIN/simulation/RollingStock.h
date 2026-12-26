@@ -654,9 +654,18 @@ public:
 	/// The largest positionErrorsAtNextSignals (m) with the train ahead since the train is in following mode; 0 outside it. It drops
 	/// where a longer block section ends, and that is not a lead that ends the coupling.
 	double coupledPositionErrorM = 0.0;
-	/// Route position (m) of the nearest place ahead where this train has to stop whatever the trains ahead do and still can, by full
-	/// braking from the start of the step; 0 when there is none.
+	/// Route position (m) of the nearest place ahead where this train has to stop and still can, by full braking from the start of the
+	/// step; 0 when there is none. It is a stop or signal of its own, or its end of authority before a failed signal or a held track.
+	/// While the train brakes for another target, the fixed end of authority behind a train ahead counts too.
 	double ownStop = 0.0;
+	bool ownStopIsAuthority = false; ///< True when ownStop is the end of authority of Last_Received_MA.
+	/// A place on the route (m) from where this train may run no faster than speed (m/s).
+	struct LowerLimit {
+		double position = 0.0; ///< Route position (m) where the limit starts.
+		double speed = 0.0;	   ///< The limit (m/s).
+	};
+	/// The speed limits ahead in this step, without those that are no lower than a nearer one.
+	std::vector<LowerLimit> lowerLimits;
 	/// The least deceleration (m/s2) that full braking gives this train, at any speed, on the sections where it looks for targets in
 	/// this step (lastSectionAhead); not above zero where a fall is steeper than its brakes hold.
 	double leastBraking = 0.0;
@@ -1185,10 +1194,19 @@ public:
 	/// the stop. False when there is none.
 	bool overrunsOwnStop(double head, double speed) { return ownStop > 0 && overrunsStop(ownStop, head, speed); }
 
+	/// True when full braking from head (m) and speed (m/s) leaves this train above limit.speed in the first step in which it is at or
+	/// past limit.position.
+	bool passesTooFast(const LowerLimit& limit, double head, double speed);
+
+	/// True when a step to head (m) and speed (m/s) gives up one of the lowerLimits: full braking holds that limit from the state
+	/// before step time_seconds, but not from the state after it.
+	bool givesUpLimit(int time_seconds, double head, double speed);
+
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
 	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan whose first
-	/// step overruns ownStop gives way to one for that stop. A train that brakes with full force for the end of a train ahead
-	/// (stopsForTrainAhead) advances as on its braking curve, so that it stops no further on than that curve from the same state.
+	/// step overruns ownStop gives way to one for that stop, and one whose first step gives up a lower limit to full braking. A train
+	/// that brakes with full force for the end of a train ahead (stopsForTrainAhead) advances as on its braking curve, so that it
+	/// stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
@@ -1196,7 +1214,7 @@ public:
 	/// curvature of the arc As, divided by the mass with its mass factor. On a descent steeper than the braking force
 	/// holds it is negative and the train gains speed.
 	/// The new speed is not below zero and the train advances by the mean of the old and the new speed. It advances by the new speed,
-	/// as on its braking curve, when onCurve is true or when the mean speed would make it overrun ownStop.
+	/// as on its braking curve, when onCurve is true or when the mean speed would make it overrun ownStop or give up a lower limit.
 	void fullBrakingStep(int time_seconds, const Arc& As, bool onCurve = false);
 
 	/// Writes Traj_Train_<trainDescription>.txt to the TEMP folder of the output: for every valid step the time (s), speed (m/s), head
