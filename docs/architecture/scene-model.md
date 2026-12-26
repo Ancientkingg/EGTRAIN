@@ -869,10 +869,11 @@ train other than those that stand at the station for the join has its body on
 the sections from the head of the train to the partner's tail or on a section
 connected to them, and no signal failure, closure, single-track zone held the
 other way or reservation of the other direction lies there. A reservation of a
-train of the same direction does not close it, since that train follows. While
-it is clear, a zero aspect at an arc end before the partner's tail is the
-approach speed `kJoinApproachSpeedMs` (20 km/h), or the lower limit of the track
-beyond, in `arcEndTargetSpeed`, a red signal there does
+train of the same direction does not close it, since that train follows, and
+neither does a train that at levels 3 and 4 follows on the section of the head
+of this train. While it is clear, a zero aspect at an arc end before the
+partner's tail is the approach speed `kJoinApproachSpeedMs` (20 km/h), or the
+lower limit of the track beyond, in `arcEndTargetSpeed`, a red signal there does
 not hold the train in `standingTrainStep`, nor does the end of a section of level
 3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a zero signal speed limit does not
 apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
