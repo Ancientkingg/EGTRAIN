@@ -98,6 +98,15 @@ for the old margin. Unprojected relative-braking targets apply the same check
 to both the braking and delay parts. With the fixed margin and at levels other
 than 4 neither the speed bound nor the shift applies.
 
+Because the margin shrinks while the follower slows down, such a plan brakes
+less than full braking, and it can use up the track that the follower needs for
+its own stop. `europeanVitalComputerWithListsImproved` therefore also keeps the
+nearest place ahead where the train has to stop anyway (`ownStop`). Where the
+plan for the end of the margin ends beyond that place, `brakingStep` brakes for
+that place instead. A follower whose margin ends past its platform then stands
+at the platform and not at the end of the margin
+(`checkDynamicMarginKeepsOwnStop` in `test_virtual_coupling`).
+
 When the end of the margin is not ahead of the head of the follower but the
 tail authority is, the follower brakes towards that authority
 (`AuthorityTarget::insideMargin`) no later than now, or earlier where its

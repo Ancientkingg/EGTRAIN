@@ -133,7 +133,7 @@ constexpr double kSlowedLeaderKmh = 40.0;
 constexpr double kSlowedFromSeconds = 420.0;
 constexpr double kSlowedToSeconds = 600.0;
 
-// Position of the split in m: the end of the last section that the two routes share.
+// Position of B and of the split in m: the end of the last section that the two routes share.
 constexpr double kSplitPosition = 8000.0;
 
 // Adds the track B1 that runs next to B0 from B to the end of the line, and the route routeSplit that follows B0 up to B and then B1.
@@ -1230,6 +1230,37 @@ void checkDynamicMarginApproach(const std::string& fixture, std::vector<std::str
 	}
 }
 
+/// A follower that stops at B, behind a leader that stands with the end of the margin on either side of B, by the length of the
+/// leader. A margin that grows with speed shrinks as the follower slows down, and braking for its end alone is too gentle for the
+/// stop: the follower stands at B, or at the end of the margin where that comes first.
+void checkDynamicMarginKeepsOwnStop(const std::string& fixture, std::vector<std::string>& failures) {
+	for (const char* const kind : {"time_gap", "relative_braking"})
+		for (int length = 60; length <= 140; length += 10) {
+			Variant variant;
+			variant.safetyMarginKind = kind;
+			variant.timeGapSeconds = 3.0;
+			variant.delaySeconds = 3.0;
+			variant.leaderLengthM = length;
+			variant.followerStopsAtB = true;
+			variant.leaderHeldFromSeconds = 466.0;
+			variant.leaderHeldToSeconds = 660.0;
+			const std::string assertion =
+				std::string("level 4, ") + kind + " margin, leader of " + number(length) + " m held near the stop of the follower";
+			const Outcome outcome = runScenario(fixture, 4, kFastLeaderKmh, variant);
+			for (const std::string& problem : outcome.problems)
+				failures.push_back(assertion + ": " + problem);
+			if (!outcome.problems.empty())
+				continue;
+			const std::size_t held = static_cast<std::size_t>(variant.leaderHeldToSeconds) - 1;
+			const double end = outcome.leaderPositions[held] - length - outcome.authorityMargin;
+			const double stand = std::min(end, kSplitPosition);
+			if (outcome.speeds[held] > 0 || std::fabs(outcome.positions[held] - stand) > 1.0)
+				failures.push_back(assertion + ": the follower stands at " + number(outcome.positions[held]) + " m instead of " + number(stand) + " m");
+			std::cout << assertion << ": end of the margin " << number(end - kSplitPosition) << " m past B, head "
+					  << number(outcome.positions[held] - kSplitPosition) << " m past B\n";
+		}
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1323,6 +1354,7 @@ int main(int argc, char** argv) {
 	checkDynamicMarginApproach(fixture, failures);
 	checkWeakerFollower(fixture, failures);
 	checkDynamicMarginKeepsMinimum(fixture, failures);
+	checkDynamicMarginKeepsOwnStop(fixture, failures);
 	checkGradients(fixture, failures);
 	for (const std::string& failure : failures)
 		std::cerr << "FAIL virtual coupling " << failure << "\n";

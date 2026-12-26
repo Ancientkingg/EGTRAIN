@@ -1551,10 +1551,13 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	const double proposedSpeed = successor < 0 ? V : Vbrak[successor];
 	const double proposedHead = successor < 0 ? S : Sbrak[successor];
 	int selected = -1;
+	ownStop = 0.0;
 	for (int index = 0; index < static_cast<int>(targets.size()); ++index) {
 		const Target& target = targets[index];
 		if (target.position <= S || (target.speed > 0 && proposedSpeed <= target.speed))
 			continue;
+		if (target.speed == 0 && target.node != &ClosestETCSBrakingPoint && (ownStop == 0 || target.position < ownStop))
+			ownStop = target.position;
 		// A retained stop cannot cross a target beyond its zero-speed endpoint.
 		if (successor >= 0 && targets[incumbent].speed == 0 && Vbrak[BrakStep] == 0
 			&& Sbrak[BrakStep] < target.position)
@@ -1730,6 +1733,16 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 			break;
 		}
 	const bool planned = established && (Vobmin > 0 ? planPositiveBraking(head, speed, As, BS, Blocks, remaining) : planBraking(head, speed, As, BS, Blocks));
+	// The dynamic margin shrinks as this train slows down, so a plan for its end brakes less than full braking. Where that plan ends
+	// beyond a stop of this train, the train brakes for the stop instead.
+	if (planned && dynamicMarginTarget && ownStop > 0 && isPastStopHoldback(Sbrak[BrakStep], ownStop)) {
+		Xobmin = ownStop;
+		BrakingForEoA = IsTrainCoupling = stopsForTrainAhead = dynamicMarginTarget = false;
+		targetExtraMarginApplied = targetSpeedMarginFloor = targetBrakingMarginFloor = 0.0;
+		counter = 0;
+		brakingStep(time_seconds, As, BS, Blocks);
+		return;
+	}
 	if (planned) {
 		instant_train_speed[time_seconds] = Vbrak[1];
 		instant_spatial_position[time_seconds] = Sbrak[1];
