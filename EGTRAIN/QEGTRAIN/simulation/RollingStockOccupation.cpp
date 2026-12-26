@@ -24,8 +24,11 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 			if (delayedIndex < 1 || delayedIndex >= static_cast<int>(instant_spatial_position.size()))
 				return;
 
-			// collect all signalling_block_sections from head to tail
-			int hTail = 0, hHead = 0;
+			// collect all signalling_block_sections from head to tail; past the end of the route, as in the last step of a train, they are on
+			// the last section
+			const double routeEnd = BS[Blocks - 1].end_node.X * 1000;
+			int hTail = instant_spatial_position[delayedIndex] - train_length >= routeEnd ? Blocks - 1 : 0;
+			int hHead = instant_spatial_position[delayedIndex] >= routeEnd ? Blocks - 1 : 0;
 			for (int h = 0; h < Blocks; h++) {
 				if (((instant_spatial_position[delayedIndex] - train_length) < BS[h].end_node.X * 1000) && ((instant_spatial_position[delayedIndex] - train_length) >= BS[h].start_node.X * 1000)) {
 					hTail = h;
@@ -36,10 +39,10 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 				}
 			}
 
-			// release double switch when train leaves it (its first half is the section before the one that starts with the virtual signal)
-			if (hTail > 1 && BS[hTail - 1].start_node.virtualSignal) {
-				releaseDoubleSwitch(*run_, BS[hTail - 1], BS[hTail - 2]);
-			}
+			// release every section that the tail left in this step; a fast train can pass a whole short section in one step
+			const double tailBefore = instant_spatial_position[delayedIndex - 1] - train_length;
+			for (int h = hTail - 1; h >= 0 && BS[h].end_node.X * 1000 > tailBefore; h--)
+				releaseSectionLeft(*run_, BS, Blocks, h);
 			// The lock of a double switch does not hold the section after it, which this train enters next: when the lock alone puts it in
 			// BlocksOccupied, it is taken out again.
 			auto lockDoubleSwitch = [this](const Section& current, const Section& previous, const Section* ahead) {
@@ -77,11 +80,6 @@ void Train::Det_Section_Occupied_By_Train(int i, Section* BS, int Blocks) {
 					}
 				}
 			}
-		}
-		// Release signalling system when train exits simulation(this operation must be done without signalling delay because the train dies as soon as it overcomes the last Node of its route)
-		if ((i > 0) && (instant_spatial_position[i - 1] >= run_->infra.routes[indexOfRoute].x_of_end_node * 1000)) {
-			releaseLastBlockAndConnected(*run_, Bs);
-			OutOfSimulation = true;
 		}
 	}
 }
@@ -143,7 +141,7 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 							lockSwitchesOnAllConnectedSections(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
-							lockSwitchesWhileTrainTraverses(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
+							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 						}
 					}
 
@@ -163,7 +161,7 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 							lockSwitchesOnAllConnectedSections(*run_, front, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
-							lockSwitchesWhileTrainTraverses(*run_, front, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
+							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 						}
 					}
 
@@ -189,7 +187,7 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 							lockSwitchesOnAllConnectedSections(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], CurrentSectionID, NextSectionID, trainDescription, run_->infra.routes[this->indexOfRoute].reversed_direction, kNoneId);
 						} else { // if instead the block section has a diverging switch
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, front, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
-							lockSwitchesWhileTrainTraverses(*run_, front, (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
+							lockSwitchesWhileTrainTraverses(*run_, front, instant_spatial_position[delayedIndex], (instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Front);
 						}
 						break;
 					}

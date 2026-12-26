@@ -7,8 +7,8 @@
 #   exit     exit_speed of the section
 # Parameters: levels has one character per section (u = no level, 0 to 5 = the level) and a second route follows after '/';
 #   shape is the number of arcs of the sections (1 = one each, 21 = 2 1 2 1 ..., 12 = 1 2 1 2 ...);
-#   occ lists the occupied sections by index, connected lists the ids in BlocksConnected, left is the id given to
-#   relLastSectionMixedSignalling, held is singleTrackHeld, signals are signalCode1/signalCode2;
+#   occ lists the occupied sections by index, connected lists the ids in BlocksConnected, left is the last section, which
+#   the train has left, held is singleTrackHeld, signals are signalCode1/signalCode2;
 #   b is the number of sections at the start of a route with two levels that have the first level,
 #   step counts the steps of a train that moves through the route.
 # The ids of the sections are s0, s1 ... in route order. A second route lists the ids in reverse order; ' || ' separates the routes.
@@ -25,7 +25,6 @@
 #   R  three or more levels on one route
 #   S  a train of two sections moves through a route, one step per line, clean start
 #   L  only the release
-#   E  the release of the last section of the route
 #   V  other signal speeds
 #   K  a held single-track zone seen from two routes
 # U: one level on all sections, one step, dirty start
@@ -1179,57 +1178,6 @@ L levels=0000000 shape=21 connected=s6 | 11:?:7:0/0:5 11:?:7:0:5 270:G:999:0/0:5
 L levels=0000000 shape=21 connected=s2,s5 | 270:G:999:0/0:5 270:G:999:0:5 270:G:999:0/0:5 270:G:999:0:5 270:G:999:0/0:5 270:G:999:0:5 11:?:7:0/0:5
 L levels=0000000 shape=21 connected=s0,s6 | 270:G:999:0/0:5 11:?:7:0:5 270:G:999:0/0:5 270:G:999:0:5 270:G:999:0/0:5 270:G:999:0:5 270:G:999:0/0:5
 L levels=0000000 shape=21 connected=s9 | 11:?:7:0/0:5 11:?:7:0:5 11:?:7:0/0:5 11:?:7:0:5 11:?:7:0/0:5 11:?:7:0:5 11:?:7:0/0:5
-# E: relLastSectionMixedSignalling(defaultRun(), left=), dirty start; connected= is what the call leaves in BlocksConnected
-E levels=uuuuuu shape=1 left=s0 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=uuuuuu shape=1 left=s1 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=uuuuuu shape=1 left=s2 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=uuuuuu shape=1 left=s3 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=uuuuuu shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=uuuuuu shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s5
-E levels=000000 shape=1 left=s0 | 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=000000 shape=1 left=s1 | 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=000000 shape=1 left=s2 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=000000 shape=1 left=s3 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=000000 shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=000000 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 => connected=s5
-E levels=111111 shape=1 left=s0 | 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=111111 shape=1 left=s1 | 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=111111 shape=1 left=s2 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=111111 shape=1 left=s3 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=111111 shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=111111 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 => connected=s5
-E levels=222222 shape=1 left=s0 | 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=222222 shape=1 left=s1 | 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=222222 shape=1 left=s2 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=222222 shape=1 left=s3 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=222222 shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=222222 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 => connected=s5
-E levels=333333 shape=1 left=s0 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=333333 shape=1 left=s1 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=333333 shape=1 left=s2 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=333333 shape=1 left=s3 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=333333 shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=333333 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s5
-E levels=444444 shape=1 left=s0 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=444444 shape=1 left=s1 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=444444 shape=1 left=s2 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=444444 shape=1 left=s3 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=444444 shape=1 left=s4 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=444444 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s5
-E levels=555555 shape=1 left=s0 | 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=555555 shape=1 left=s1 | 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=555555 shape=1 left=s2 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=555555 shape=1 left=s3 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=555555 shape=1 left=s4 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=555555 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 => connected=s5
-E levels=110055 shape=1 left=s0 | 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s0
-E levels=110055 shape=1 left=s1 | 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s1
-E levels=110055 shape=1 left=s2 | 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s2
-E levels=110055 shape=1 left=s3 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s3
-E levels=110055 shape=1 left=s4 | 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 11:?:7:0:5 => connected=s4
-E levels=110055 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 => connected=s5
-E levels=000000 shape=1 left=s9 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=-
-E levels=000000/555555 shape=1 left=s5 | 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 270:?:7:0:5 270:?:7:0:5 270:?:7:0:5 || 270:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 11:?:7:0:5 => connected=s5
 # V: signalCode1 = 14.5 and signalCode2 = 3.5, dirty start
 V levels=uuuuuu shape=1 occ=1 signals=14.5/3.5 | 11:?:7:33:5 11:?:7:30:5 11:?:7:8:5 11:?:7:27:5 11:?:7:24:5 11:?:7:24:5
 V levels=uuuuuu shape=1 occ=2 signals=14.5/3.5 | 11:?:7:33:5 11:?:7:30:5 11:?:7:8:5 11:?:7:27:5 11:?:7:24:5 11:?:7:24:5

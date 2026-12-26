@@ -17,14 +17,14 @@ train D1-1 sample t=396 x=3394.638283 v=36.111111
 train D1-1 sample t=456 x=5561.304949 v=36.111111
 train D1-1 sample t=516 x=7645.187238 v=24.562141
 train D1-1 sample t=549 x=8000.000100 v=0.000100
-aspect routeStubIn @4-B0@ 0:270 1:0 85:751 140:75 196:180 274:270 275:0 550:270
-aspect routeStubIn @5-B0@ 0:270 83:0 140:751 196:75 274:270 275:0 550:270
-aspect routeStubIn @6-B0@ 0:270 138:0 196:751 274:270 275:0 550:270
-aspect routeStubIn @7-B0@ 0:270 194:0 274:270 275:0 550:270
-aspect routeStubOut @7-B0@ 0:0 275:270 276:0 360:751 415:75 471:180 549:270
-aspect routeStubOut @6-B0@ 0:0 275:270 358:0 415:751 471:75 549:270
-aspect routeStubOut @5-B0@ 0:0 275:270 413:0 471:751 549:270
-aspect routeStubOut @4-B0@ 0:0 275:270 469:0 549:270
+aspect routeStubIn @4-B0@ 0:270 1:0 85:751 140:75 196:180 275:0 550:270
+aspect routeStubIn @5-B0@ 0:270 83:0 140:751 196:75 275:0 550:270
+aspect routeStubIn @6-B0@ 0:270 138:0 196:751 275:0 550:270
+aspect routeStubIn @7-B0@ 0:270 194:0 550:270
+aspect routeStubOut @7-B0@ 0:0 275:270 276:0 360:751 415:75 471:180 550:270
+aspect routeStubOut @6-B0@ 0:0 275:270 358:0 415:751 471:75 550:270
+aspect routeStubOut @5-B0@ 0:0 275:270 413:0 471:751 550:270
+aspect routeStubOut @4-B0@ 0:0 275:270 469:0 550:270
 result U1-1 B planned_arr=n/a planned_dep=60.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result U1-1 C planned_arr=310.000000 planned_dep=n/a sim_arr=272.000000 sim_dep=273.000000 arr_delay=-38.000000 dep_delay=n/a
 result D1-1 C planned_arr=n/a planned_dep=60.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a

@@ -350,10 +350,9 @@ a route marked `reversed` with its sections in forward order with
 no Qt. It builds routes of up to seven sections by hand in the route list of
 the run and calls the release and the activation of the mixed signalling
 (`releaseMixedSignallingSystem` and `activateMixedSignallingSystem`, in the
-order of a step) and the release of the last section
-(`relLastSectionMixedSignalling`). After a step it writes the code, state, signal
-speed limit, speed in braking and exit speed of every section: one line per
-case, with the group, the parameters, a `|` and one token
+order of a step). After a step it writes the code, state, signal speed limit,
+speed in braking and exit speed of every section: one line per case, with the
+group, the parameters, a `|` and one token
 `code:state:signal:braking:exit` per section. The header of the golden file
 `tests/characterization/expected/signalling-aspects.txt` explains the fields.
 The groups are uniform levels, two levels with a border, three or more levels,
