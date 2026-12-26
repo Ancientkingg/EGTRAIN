@@ -115,16 +115,9 @@ double Train::claimedFront(double head, double front, Section* BS, int N_BS) {
 	while (section < N_BS - 1 && head >= BS[section].end_node.X * 1000)
 		++section;
 	const int sectionsAhead = lastSectionAhead(head, 0, BS, N_BS, section) - section + 1;
-	for (const MovementAuthority& authority : run_->etcsMa) {
-		if (authority.TrainInfo.trainDescription == trainDescription || !isInTheWay(authority))
-			continue;
-		const double place = authorityPlace(*this, authority, BS + section, sectionsAhead);
-		// A train that has come inside the margin of the train ahead waits where it stands.
-		const bool tail = authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale;
-		if (tail && place <= head && leaderTailAhead(place, head))
-			return head;
-		front = shortOfHold(front, head, place);
-	}
+	for (const MovementAuthority& authority : run_->etcsMa)
+		if (authority.TrainInfo.trainDescription != trainDescription && isInTheWay(authority))
+			front = shortOfHold(front, head, authorityPlace(*this, authority, BS + section, sectionsAhead));
 	return front;
 }
 
@@ -197,6 +190,17 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 							elaborateMaOnBlockSectionsWithSwitchDiv(*run_, (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 							lockSwitchesWhileTrainTraverses(*run_, claimed, instant_spatial_position[delayedIndex], (BS[h].start_node.X * 1000), instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, run_->infra.routes[indexOfRoute], AuthorityTrainEnd::Tale);
 						}
+					}
+
+					// The rear end lies before this section and the front end beyond it: only its switches are locked.
+					else if (instant_spatial_position[delayedIndex] - train_length < BS[h].start_node.X * 1000 && front >= BS[h].end_node.X * 1000) {
+						const double back = instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin;
+						const Route& route = run_->infra.routes[indexOfRoute];
+						const string NextSectionID = h == N_BS - 1 ? string(kNoneId) : BS[h + 1].ID;
+						if (BS[h].withSwitchDiv)
+							lockSwitchesWhileTrainTraverses(*run_, claimed, head, back, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, route, AuthorityTrainEnd::Tale);
+						else
+							lockSwitchesOnAllConnectedSections(*run_, claimed, back, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], BS[h].ID, NextSectionID, trainDescription, route.reversed_direction, kNoneId);
 					}
 
 					// if the train is in the simulation but its tale is still outside of the network (so the position of the tale is lower than the beginning of the first block section) then the MA should refer to the beginning Node of the first block section of the route

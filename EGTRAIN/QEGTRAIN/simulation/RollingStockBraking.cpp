@@ -803,7 +803,11 @@ int Train::cachedBrakingSuccessor(int previousInstant, const Arc& arc, double ta
 }
 
 namespace {
-double opposingTrainHoldWithOther(const Train& train, const Train* other, const MovementAuthority& authority, const Section* BS, int section, double S) {
+// The place (m on its route) where train, with its head at S (m), waits for the train other of the other direction, which reported authority
+// on BS[section]: the margin of the run (InitialParameters::endOfAuthorityMarginM) before the first section from the one at S that shares
+// track with a section that other still has to run over, from the section of the reported end on. Standing there, train reports no end on that
+// track, so other can leave it. Infinity when they share no track.
+double opposingTrainHold(const Train& train, const Train* other, const MovementAuthority& authority, const Section* BS, int section, double S) {
 	if (!other)
 		return std::numeric_limits<double>::infinity();
 	const Route& way = train.run_->infra.routes[other->indexOfRoute];
@@ -814,14 +818,51 @@ double opposingTrainHoldWithOther(const Train& train, const Train* other, const 
 	int first = section;
 	while (first > 0 && BS[first - 1].end_node.X * 1000 > S)
 		--first;
-	const double hold = sharedTrackHold(train.run_->infra, BS, first, section, train.run_->infra.routes[train.indexOfRoute].reversed_direction,
+	return sharedTrackHold(train.run_->infra, BS, first, section, train.run_->infra.routes[train.indexOfRoute].reversed_direction,
 		reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd, train.run_->settings.endOfAuthorityMarginM);
-	return hold > S ? hold : std::numeric_limits<double>::infinity();
+}
+
+// The place (m on the route of train, with its head at head) where the track begins that it shares with other, from which it has authority.
+double sharedTrackStart(const Train& train, const Train& other, const MovementAuthority& authority, double head) {
+	const std::vector<Section>& way = train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].sequence_of_block_sections;
+	const auto section = std::find_if(way.begin(), way.end(), [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
+	return section == way.end()
+		? std::numeric_limits<double>::infinity()
+		: opposingTrainHold(train, &other, authority, way.data(), static_cast<int>(section - way.begin()), head) + train.run_->settings.endOfAuthorityMarginM;
+}
+
+// The place (m on the route of train, with its head at head) that lies the margin before the track that it shares with the section entry.
+double holdBefore(const Train& train, double head, const Section& entry) {
+	const Route& route = train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const Section* const sections = route.sequence_of_block_sections.data();
+	int current = 0; // the section of the head
+	while (current + 1 < route.N_Block_Sections && sections[current].end_node.X * 1000 <= head)
+		++current;
+	return sharedTrackHold(train.run_->infra, sections, current, route.N_Block_Sections - 1, route.reversed_direction, &entry, &entry + 1,
+		train.run_->settings.endOfAuthorityMarginM);
 }
 } // namespace
 
-double Train::opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const {
-	return opposingTrainHoldWithOther(*this, run_->trainNamed(authority.TrainInfo.trainDescription), authority, BS, section, S);
+bool Train::goesBefore(const MovementAuthority& authority) const {
+	if (authority.type != AuthorityKind::TrainEnd
+		|| authority.ReversedDirection == run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction)
+		return false;
+	const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
+	const std::size_t step = static_cast<std::size_t>(std::max(0, run_->etcsMaStep));
+	if (!other || step >= other->instant_train_speed.size() || other->instant_train_speed[step] != 0)
+		return false;
+	const double otherHead = other->instant_spatial_position[step];
+	const MovementAuthority* const waitedAt = other->authorityWaitedAt(otherHead, run_->settings.endOfAuthorityMarginM);
+	return waitedAt && waitedAt->TrainInfo.trainDescription == trainDescription
+		&& sharedTrackStart(*other, *this, *waitedAt, otherHead) > otherHead;
+}
+
+bool Train::waitsForTakeover(const Train& other, int step, const Section& entry) const {
+	const std::size_t previous = static_cast<std::size_t>(std::max(0, step - 1));
+	if (takeoverSectionIds.empty() || previous >= other.instant_train_speed.size() || other.instant_train_speed[previous] != 0)
+		return false;
+	const double head = other.instant_spatial_position[previous], hold = holdBefore(other, head, entry);
+	return std::isfinite(hold) && head < hold + run_->settings.endOfAuthorityMarginM;
 }
 
 bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
@@ -831,7 +872,7 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 	for (Train& other : run_->trains) {
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
 			|| other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other))
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other) || waitsForTakeover(other, step, entry))
 			continue;
 		const int previous = step - 1;
 		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
@@ -841,15 +882,10 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 		if (!std::isfinite(head) || !std::isfinite(speed))
 			return true;
 		Route& route = run_->infra.routes[other.indexOfRoute];
-		Section* const sections = route.sequence_of_block_sections.data();
-		int current = 0; // the section of the head of other
-		while (current + 1 < route.N_Block_Sections && sections[current].end_node.X * 1000 <= head)
-			++current;
-		const double hold = sharedTrackHold(run_->infra, sections, current, route.N_Block_Sections - 1, route.reversed_direction, &entry, &entry + 1,
-			run_->settings.endOfAuthorityMarginM);
+		const double hold = holdBefore(other, head, entry);
 		// A train that ends its run before that point does not come onto the track.
 		if (std::isfinite(hold) && other.runEndRouteMetres() > hold
-			&& other.mayPassStopPoint(head, speed, hold, sections, route.N_Block_Sections))
+			&& other.mayPassStopPoint(head, speed, hold, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 			return true;
 	}
 	return false;
@@ -997,6 +1033,21 @@ double trainEndAt(const Train& follower, const MovementAuthority& end, double re
 	// The part of a train that has not entered yet is not on the track.
 	const double place = end.typePart == AuthorityTrainEnd::Front ? head : std::max(head - other->train_length, loc.sections[0].start_node.X * 1000);
 	return reported - loc.ownReported + place;
+}
+
+// True when authority, an end or lock of a train on BS[section] of the route of train, belongs to the other track before a merge: the
+// connection in BS[section - 1] comes onto the track of BS[section] only beyond it. The front end of a train of the same direction does not
+// lie beside the way, nor does the end behind one whose rear is already past the merge: that train is ahead.
+bool liesBesideWay(const Train& train, const MovementAuthority& authority, const Section* BS, int section) {
+	if (section <= 0 || !BS[section - 1].withSwitchDiv)
+		return false;
+	const double merge = BS[section - 1].XEndSwitch * 1000;
+	const double place = train.authorityRoutePosition(authority, BS[section]);
+	if (place >= merge - 0.001)
+		return false;
+	const bool sameDirection = authority.type == AuthorityKind::TrainEnd
+		&& authority.ReversedDirection == train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction;
+	return !sameDirection || (authority.typePart == AuthorityTrainEnd::Tale && trainEndAt(train, authority, place) < merge);
 }
 
 double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
@@ -1280,9 +1331,19 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 	if (dynamicMargin && isSameDirectionTail && isMovingBlockLevel(level) && reported > S && authority.TrainInfo.trainDescription != train.trainDescription)
 		return dynamicMarginTarget(train, authority, leaderTrain, leaderLoc, BS, Blocks, section, raw, reported,
 			level == levelValue(SignallingLevel::VirtualCoupling), S, V, speed);
-	if (isTrainEnd && !sameDirection)
-		target.position = std::min(target.position, opposingTrainHoldWithOther(train, leaderTrain, authority, BS, section, S));
-	else if (isTrainEnd && authority.typePart == AuthorityTrainEnd::Tale) {
+	if (isTrainEnd && !sameDirection) {
+		const double hold = opposingTrainHold(train, leaderTrain, authority, BS, section, S);
+		const double shared = hold + train.run_->settings.endOfAuthorityMarginM; // where the track that both trains use begins
+		if (hold > S)
+			target.position = std::min(target.position, hold);
+		else if (shared > S) {
+			// A train that is already inside the margin, as at a station right before a switch, brakes now and waits where it stands.
+			target.position = std::min(target.position, shared);
+			target.speed = 0;
+			target.insideMargin = true;
+			return target;
+		}
+	} else if (isTrainEnd && authority.typePart == AuthorityTrainEnd::Tale) {
 		// The margin above the minimum moves the end back. A coupled train runs at the speed of its leader and takes the time gap
 		// or the delay at that speed while it is not faster, so that its own small speed steps do not move the end back and forth;
 		// it couples where the margin at the speed of the leader ends.
@@ -1623,7 +1684,7 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 			continue;
 		int section = -1;
 		for (int index = blockPos; index <= last; ++index)
-			if (BS[index].ID == authority.BSID && counts(BS[index])) {
+			if (BS[index].ID == authority.BSID && counts(BS[index]) && !liesBesideWay(*this, authority, BS, index)) {
 				section = index;
 				break;
 			}
@@ -1698,11 +1759,11 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 			continue;
 		const std::string_view bsid = authority.BSID;
 		for (int offset = 0; offset < span; ++offset) {
-			if (ids[static_cast<std::size_t>(offset)] != bsid)
+			if (ids[static_cast<std::size_t>(offset)] != bsid || liesBesideWay(*this, authority, BS, first + offset))
 				continue;
 			if (authority.type == AuthorityKind::SignalFailure)
 				active[static_cast<std::size_t>(offset)] = 1;
-			if (authority.TrainInfo.trainDescription != trainDescription && !joinsBehind(authority))
+			if (authority.TrainInfo.trainDescription != trainDescription && !joinsBehind(authority) && !goesBefore(authority))
 				matches.push_back({first + offset, &authority});
 		}
 	}

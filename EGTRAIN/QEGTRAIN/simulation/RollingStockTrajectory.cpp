@@ -163,6 +163,10 @@ void Train::checkEntrance(int i, Section* BS) {
 		return holder != nullptr ? holder->continuesIn == formedIn
 								 : singleTrackHeldOnlyByPredecessors(*run_, *this, authority.TrainInfo.trainDescription, i);
 	};
+	const auto waitsForThisTrain = [this, i, &entry](const MovementAuthority& authority) {
+		const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
+		return other && waitsForTakeover(*other, i, entry);
+	};
 	if (isMovingBlockLevel(entry.SignallingLevel)) { // if the signalling system of the entry section is ETCS Level 3 or Level 4 (Virtual Coupling)
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train
 		for (const MovementAuthority& authority : run_->etcsMa) {
@@ -170,7 +174,8 @@ void Train::checkEntrance(int i, Section* BS) {
 			// train that takes over at its stop, or that is to join others, such an authority is that of a train that waits for it.
 			if ((authority.BSID == entry.ID) && !ofPredecessor(authority)
 				&& ((!(startsBehindOthers && startsAtStop) && std::abs(authority.AbsPosEoA - entry.GeoXBegNode) < 0.001)
-					|| (authority.type == AuthorityKind::TrainEnd && authority.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction))
+					|| (authority.type == AuthorityKind::TrainEnd && authority.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction
+						&& !waitsForThisTrain(authority)))
 				&& (authority.TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(authority)) {
 				IsRouteStartingPointOccupied = true;
 				break;
@@ -213,7 +218,8 @@ void Train::checkIfMovementAuthorityStillValid(double speed, double head, const 
 	const MovementAuthority& saved = Last_MA_StoppedAt;
 	const double distance = saved.RelativePosEoA - head;
 	bool valid = false;
-	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && isInTheWay(saved) && !joinsBehind(saved))
+	if (speed == 0 && distance >= 0 && distance < kAtPointM && section.ID == saved.BSID && isInTheWay(saved) && !joinsBehind(saved)
+		&& !goesBefore(saved))
 		for (const MovementAuthority& authority : run_->etcsMa)
 			if (authority.BSID == saved.BSID && authority.type == saved.type && authority.typePart == saved.typePart
 				&& authority.ReversedDirection == saved.ReversedDirection && obeysAuthority(authority)

@@ -784,10 +784,14 @@ public:
 	/// track. A train that stands right at that point counts, as it can leave.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
+	/// True when this train takes over from the trains that stand on the section entry, and the train other, of the other direction,
+	/// stands before step ahead of the track that it shares with entry. It waits there for those trains, and so for this one.
+	bool waitsForTakeover(const Train& other, int step, const Section& entry) const;
+
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
 	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
-	/// section of this train's route, as opposingTrainHold would have it stop once this train has entered. The trains that this
-	/// train takes over from (takesOverFrom) do not count.
+	/// section of this train's route: it would stop there once this train has entered. The trains that this train takes over from
+	/// (takesOverFrom) do not count.
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
 
 	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: a predecessor,
@@ -829,6 +833,11 @@ public:
 
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;
+
+	/// True when authority is an end of a train of the other direction that stands before the track that both use and waits there for
+	/// this train. This train then goes on, or both would wait for good. Of two trains that wait for each other so, only the first to
+	/// move goes on: it then no longer waits for the other.
+	bool goesBefore(const MovementAuthority& authority) const;
 
 	/// True when the tail of a train ahead is still ahead of head (m), given the route position of the "Tale" authority it reported.
 	/// This holds while head is less than the margin of the run (InitialParameters::endOfAuthorityMarginM) past the authority: the
@@ -1064,13 +1073,6 @@ public:
 	/// true when the stored braking plan goes on.
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
-
-	/// Route position (m) where this train, at S (m), waits for the train of the other direction that reported authority on
-	/// BS[section]: the margin of the run (InitialParameters::endOfAuthorityMarginM) before the first section from the one at S
-	/// that shares track with a section that the other train still has to run over, from the section of the reported end on.
-	/// Standing there, this train reports no end on that track, so the other train can leave it. Infinity when that point is not
-	/// ahead of S.
-	double opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const;
 
 	/// The start (route metres) of the first section of a fixed-block level on BS after section endSection, where the train
 	/// leader has an end of authority, when the route of leader runs into that section and this train, at S (m) and V (m/s), has
@@ -1338,9 +1340,8 @@ public:
 	double reportedFront(double head, double margin, const Section* BS, int N_BS) const;
 
 	/// The place (m on its route) up to which the train, which stands with its head at head, locks the switches ahead of it: front, the
-	/// front end that it reports, but not past an end of authority of another train there that is in its way, and head when it stands
-	/// inside the margin of the train ahead. It would otherwise hold a switch that the other train needs to make way, and both would wait
-	/// for good. BS holds the N_BS sections of its route.
+	/// front end that it reports, but not past an end of authority of another train there that is in its way. It would otherwise hold a
+	/// switch that the other train needs to make way, and both would wait for good. BS holds the N_BS sections of its route.
 	double claimedFront(double head, double front, Section* BS, int N_BS);
 
 	/// Appends the blocking time of route section IndexCurrentBS at a fixed-block level; method picks the approach rule. Times are

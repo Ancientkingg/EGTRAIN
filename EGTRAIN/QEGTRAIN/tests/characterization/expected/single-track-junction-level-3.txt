@@ -24,14 +24,14 @@ train F1-1 stop t_first=331 t_last=661 x=7999.998000 dwell=330
 train F1-1 braking t=286 x=7222.416060 v=36.111111 stop_t=331
 train R2-1 active start=260 end=1227
 train R2-1 sample t=260 x=6409.999900 v=0.000000
-train R2-1 sample t=320 x=6429.998000 v=0.000000
-train R2-1 sample t=380 x=6429.998000 v=0.000000
-train R2-1 sample t=440 x=6429.998000 v=0.000000
-train R2-1 sample t=500 x=6429.998000 v=0.000000
-train R2-1 sample t=560 x=6429.998000 v=0.000000
-train R2-1 sample t=620 x=6429.998000 v=0.000000
-train R2-1 sample t=680 x=6429.998000 v=0.000000
-train R2-1 sample t=740 x=6429.998000 v=0.000000
+train R2-1 sample t=320 x=6410.000100 v=0.000000
+train R2-1 sample t=380 x=6410.000100 v=0.000000
+train R2-1 sample t=440 x=6410.000100 v=0.000000
+train R2-1 sample t=500 x=6410.000100 v=0.000000
+train R2-1 sample t=560 x=6410.000100 v=0.000000
+train R2-1 sample t=620 x=6410.000100 v=0.000000
+train R2-1 sample t=680 x=6410.000100 v=0.000000
+train R2-1 sample t=740 x=6428.343372 v=2.013732
 train R2-1 sample t=800 x=6429.998000 v=0.000000
 train R2-1 sample t=860 x=7603.776706 v=25.984019
 train R2-1 sample t=920 x=7999.999900 v=0.000000
@@ -41,8 +41,9 @@ train R2-1 sample t=1100 x=12333.530485 v=36.111111
 train R2-1 sample t=1160 x=14500.197152 v=36.111111
 train R2-1 sample t=1220 x=15994.464120 v=3.362778
 train R2-1 sample t=1227 x=16000.000100 v=0.000100
-train R2-1 stop t_first=271 t_last=802 x=6429.998000 dwell=531
-train R2-1 braking t=265 x=6419.925864 v=4.392006 stop_t=271
+train R2-1 stop t_first=260 t_last=733 x=6409.999900 dwell=473
+train R2-1 stop t_first=743 t_last=802 x=6429.998000 dwell=59
+train R2-1 braking t=737 x=6419.925614 v=4.392056 stop_t=743
 train R2-1 stop t_first=892 t_last=953 x=7999.998000 dwell=61
 train R2-1 braking t=855 x=7465.245454 v=29.452034 stop_t=892
 separation F1-1>R2-1 min_gap_t=813 min_gap=5940.895926

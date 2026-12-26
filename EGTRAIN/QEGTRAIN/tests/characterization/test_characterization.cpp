@@ -1953,8 +1953,10 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
 													  : -1.0;
 			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
-			// R2 of the single-track junction waits for the restriction at the end of the short first block of the branch, 20 m after E.
-			const bool zoneEntry = spec.singleTrackJunction && std::abs(stop.position - (kFixtureLengthKm - kShortBranchBlockKm) * 1000) < kStopTolerance;
+			// R2 of the single-track junction waits at E until F1, which comes the other way, has passed the switch less than the safety
+			// margin ahead, and then for the restriction at the end of the short first block of the branch, 20 m after E.
+			const auto standsAt = [&stop](double km) { return std::abs(stop.position - (kFixtureLengthKm - km) * 1000) < kStopTolerance; };
+			const bool zoneEntry = spec.singleTrackJunction && (standsAt(kBranchStationKm) || standsAt(kShortBranchBlockKm));
 			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold && !zoneEntry)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));
