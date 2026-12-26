@@ -361,6 +361,17 @@ add_executable(live_client ${SRC_DIR}/tests/live_client.cpp)
 target_link_libraries(live_client PRIVATE cppzmq nlohmann_json::nlohmann_json)
 egtrain_target_warnings(live_client STRICT)
 
+# The server of --mcp without processes: its protocol, and its tools on the small cases of the tests.
+egtrain_add_test(test_mcpserver
+	SOURCES ${SRC_DIR}/tests/test_mcpserver.cpp
+	LIBS egtrain_mcp
+	LABELS unit)
+egtrain_add_test(test_mcptools
+	SOURCES ${SRC_DIR}/tests/test_mcptools.cpp
+	LIBS egtrain_mcp
+	DEFINITIONS EGTRAIN_TEST_SOURCE_DIR="${SRC_DIR}/tests"
+	LABELS unit)
+
 egtrain_add_test(test_followavailability
 	SOURCES ${SRC_DIR}/tests/test_followavailability.cpp
 	LIBS egtrain_util
@@ -1223,6 +1234,10 @@ egtrain_add_test(test_live_stream_smoke
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/e2e/live_stream_smoke.py
 		$<TARGET_FILE:QEGTRAIN> $<TARGET_FILE:live_client> ${egtrain_live_stream_smoke_args}
 	LABELS integration gui
+	TIMEOUT 300)
+egtrain_add_test(test_mcp_smoke
+	COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/e2e/mcp_smoke.py $<TARGET_FILE:QEGTRAIN>
+	LABELS integration
 	TIMEOUT 300)
 egtrain_add_test(test_station_departure
 	COMMAND ${Python3_EXECUTABLE} ${CMAKE_CURRENT_SOURCE_DIR}/tools/e2e/station_departure_smoke.py $<TARGET_FILE:QEGTRAIN>

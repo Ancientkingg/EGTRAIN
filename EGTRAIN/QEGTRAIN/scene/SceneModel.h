@@ -940,6 +940,9 @@ const SceneScenario* defaultScenario(const SceneModel& scene);
 /// told apart: "New scenario (new_scenario_2, modified)".
 std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& scenario,
 	const std::vector<std::string>& markers = {});
+/// Says that the scene has no scenario `id` and names the ids that it has, for a caller that chose the id. Empty when the
+/// scene has the scenario, and for an empty id, which stands for the default scenario.
+std::string sceneMissingScenarioMessage(const SceneModel& scene, const std::string& id);
 /// The incidents of defaultScenario(scene).
 std::vector<SceneIncident>& defaultScenarioIncidents(SceneModel& scene);
 /// The incidents of defaultScenario(scene); an empty list when the scene has no scenario.

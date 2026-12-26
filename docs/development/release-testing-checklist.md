@@ -188,7 +188,7 @@ What the jobs prove today:
   dragging a bundle from a file manager (row R2), a real desktop session, the
   questions that a desktop environment asks at the first start, the file dialog
   of a desktop environment (the job uses the dialog of Qt) and the rows R1 and R3
-  to R13.
+  to R14.
 - Each package job also runs the update helper tests
   (`ctest -R '^test_update(helper|preparation)$'`, step **Verify update helper
   transaction**).
@@ -360,6 +360,7 @@ text, which is the same on every platform.
 | R11 Save a bundled case | Copy the installed case folder before testing, then open the bundled case through **Open Case**, edit it, and choose **Save**. Cancel once, then save a new `.egscene` outside the installation. Reopen and edit the bundled case before repeating through **Save** in **Unsaved Case**. Try an installed folder as the destination of **Case Folder...** in **Save As...**, and a file inside it through **Case File...**. | The dialog starts in the Documents folder, or in the home folder when there is none, and not in the installation. Cancel retains the edit and current case; a successful save makes the new bundle current. Installed destinations are rejected. The original folder's file paths and bytes remain unchanged. A later edit saves in place to the external bundle. | All |
 | R12 Bundle of the previous release | Download one `.egscene` bundle from the assets of the latest stable release before the candidate, for example `Paimpol.egscene`. Open it in the application under test with **Open Case File...** in **Open a Case** and run a short simulation as in step 6. | The bundle opens without a version message, and the simulation runs to its end. Record the tag of the release. A message that the scene is older, newer or unsupported is a finding, unless the candidate deliberately drops support for that format. | All |
 | R13 Replace a case on disk | Save the working copy into a new folder with **File > Save As...** and **Case Folder...**; that folder is then the open case. Change a scenario value, change `scene.json` of that folder in a text editor, and choose **File > Save**. Then save into a second new folder with **Save As...** and **Case Folder...**, and do that again with the first folder. With a legacy case folder at hand, choose **File > Import Legacy Case...** and a destination folder that holds other files. | The question of **Save As...** has **Case File...** as its default button while the working copy is open, and **Case Folder...** once a folder is the open case. **Case Changed on Disk** asks before Save replaces the changed folder, and No keeps the edit and the file on disk. **Save Case As Folder** asks before it replaces the case in the first folder. The import offers a new folder inside the destination and leaves the other files alone. Record each text. | All |
+| R14 Another program | On a machine with Python 3, run the script of [Use EGTRAIN from other programs](../guides/automation.md#a-script-in-python) with `PROGRAM` set to the program of the package. | It prints the figures and times that differ between the two runs, as on that page. When it has ended, no EGTRAIN process is left. | All |
 
 Notes on the update rows:
 

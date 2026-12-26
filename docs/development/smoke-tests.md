@@ -201,6 +201,22 @@ Without `ignore_noninstrumented_modules=1`, ThreadSanitizer reports the messages
 
 Qt is not instrumented, so a window run reports data races in `ConsoleWidget` and in Qt's queued calls. They do not involve the live code. A run under ThreadSanitizer takes far longer than the limits of `test_live_stream_smoke`. The smoke test stretches its waits by `EGTRAIN_TEST_TIMEOUT_SCALE`, so configure with `-DEGTRAIN_TEST_TIMEOUT_SCALE=100` before you run it, and put `log_path` in `TSAN_OPTIONS` to keep the reports.
 
+## MCP server tests
+
+Three tests cover the server of `--mcp`, which [MCP server](../architecture/external-sharing.md#mcp-server) describes.
+
+```bash
+ctest --test-dir build -R '^test_mcp' --output-on-failure
+```
+
+| Test | Label | What it covers |
+| --- | --- | --- |
+| `test_mcpserver` | unit | The protocol, with tools that the test makes: clients with and without a handshake, messages that are not valid, the check of the arguments, calls that wait and are answered in any order or cancelled, a long message in one line, the limit of the levels in a message, and a list of 200,000 objects that has to be read within 10 s. |
+| `test_mcptools` | unit | The tools on the small cases of `tests/fixtures/scenes`: the steps of a path, the changes of a copy and the ones that are refused, a copy that cannot run, the pages of a list, a file and the files of a run, a list that does not fit in a page, `..` and a link in the folder of a run, and the summary and the comparison of result files that the test writes, among them those of a train that starts in the middle of its route. |
+| `test_mcp_smoke` | integration | `QEGTRAIN --mcp` with `tools/e2e/mcp_smoke.py` as its client, in a work folder with a space and a letter outside ASCII. It runs Paimpol and a changed copy, compares the two, and compares the files of each run with those of the same start from the command line. In a run of the small case `line`, every planned arrival has to have a delay. It also asks for a case that cannot run, a run that fails, a run that is stopped and more runs than go on at once. After the end of standard input no run may be left, also when the client does not read the answers and many calls wait, and a second server on the folder has to know how far the run came. The same holds on macOS and Linux after SIGTERM, SIGINT and SIGKILL to the process group of the server while it handles a call. Each line of standard output has to be a message. |
+
+The script of [Use EGTRAIN from other programs](../guides/automation.md#a-script-in-python) is a start for a check by hand.
+
 ## Completed-run replay
 
 What the Replay row shows and how a user works with it is in

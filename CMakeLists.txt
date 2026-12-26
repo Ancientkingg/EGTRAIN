@@ -379,6 +379,18 @@ target_link_libraries(egtrain_sceneopen PUBLIC Qt::Core)
 add_library(egtrain_openrelay STATIC ${SRC_DIR}/app/OpenRequestRelay.cpp)
 target_link_libraries(egtrain_openrelay PUBLIC Qt::Core Qt::Gui Qt::Network)
 
+# The server of --mcp, through which another program lists, copies and runs cases and reads the results. Its runs are
+# child processes of the application, so it links no simulation code. Qt Core only; the application and the
+# tests of the server link it.
+add_library(egtrain_mcp STATIC
+    ${SRC_DIR}/app/mcp/McpCases.cpp
+    ${SRC_DIR}/app/mcp/McpResults.cpp
+    ${SRC_DIR}/app/mcp/McpRuns.cpp
+    ${SRC_DIR}/app/mcp/McpServer.cpp
+    ${SRC_DIR}/app/mcp/McpStdio.cpp
+    ${SRC_DIR}/app/mcp/McpTools.cpp)
+target_link_libraries(egtrain_mcp PUBLIC Qt::Core egtrain_scene nlohmann_json::nlohmann_json)
+
 # Recovery copies of a scene with unsaved edits, kept below a folder that the caller names, the
 # controller that writes them in the background, and the dialog that offers them. The application and
 # the recovery tests link it.
@@ -474,8 +486,8 @@ if(EGTRAIN_ISOLATED_TELEMETRY_SMOKE)
     target_compile_definitions(egtrain_diagrams PRIVATE EGTRAIN_SENDER_TEST_HOOK=1)
 endif()
 
-foreach(egtrain_lib egtrain_graphics egtrain_widgets egtrain_editors egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery ${EGTRAIN_TELEMETRY_LIBS}
-        egtrain_dispatch egtrain_diagrams)
+foreach(egtrain_lib egtrain_graphics egtrain_widgets egtrain_editors egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_mcp egtrain_recovery
+        ${EGTRAIN_TELEMETRY_LIBS} egtrain_dispatch egtrain_diagrams)
     target_include_directories(${egtrain_lib} PUBLIC ${SRC_DIR})
     set_target_properties(${egtrain_lib} PROPERTIES
         AUTOUIC OFF AUTORCC OFF POSITION_INDEPENDENT_CODE ON)
@@ -483,8 +495,8 @@ endforeach()
 
 # Warning flags per target. Strict targets build without a warning, so a new warning is an error
 # when EGTRAIN_WARNINGS_AS_ERRORS is ON.
-foreach(egtrain_lib egtrain_util egtrain_scene egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_diagrams
-        egtrain_graphics egtrain_widgets egtrain_editors ${EGTRAIN_TELEMETRY_LIBS})
+foreach(egtrain_lib egtrain_util egtrain_scene egtrain_runselection egtrain_live egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_mcp egtrain_recovery
+        egtrain_diagrams egtrain_graphics egtrain_widgets egtrain_editors ${EGTRAIN_TELEMETRY_LIBS})
     egtrain_target_warnings(${egtrain_lib} STRICT)
 endforeach()
 egtrain_target_warnings(egtrain_dispatch STRICT)
@@ -641,6 +653,7 @@ target_link_libraries(QEGTRAIN PRIVATE
     egtrain_update
     egtrain_sceneopen
     egtrain_openrelay
+    egtrain_mcp
     egtrain_recovery
     egtrain_sim
     egtrain_runselection
@@ -695,8 +708,8 @@ endif()
 # Apply LTO/IPO to Release builds only (keeps Debug builds fast to link/iterate)
 if(EGTRAIN_IPO_SUPPORTED)
     set_target_properties(QEGTRAIN egtrain_util egtrain_scene egtrain_sim
-        egtrain_graphics egtrain_widgets egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_recovery egtrain_dispatch egtrain_diagrams
-        ${EGTRAIN_TELEMETRY_LIBS}
+        egtrain_graphics egtrain_widgets egtrain_http egtrain_update egtrain_sceneopen egtrain_openrelay egtrain_mcp egtrain_recovery egtrain_dispatch
+        egtrain_diagrams ${EGTRAIN_TELEMETRY_LIBS}
         PROPERTIES INTERPROCEDURAL_OPTIMIZATION_RELEASE TRUE)
     message(STATUS "LTO: enabled for Release builds")
 else()

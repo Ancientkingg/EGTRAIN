@@ -284,6 +284,9 @@ and recovery has arrivals several minutes late, with their additional delay
 against the regular run. The view **Over time** shows the same in 15-minute
 bins. [Transition](delay-analysis.md#transition) explains each figure.
 
+Without a window, `--scenario closure` runs the closure and `--scenario regular`
+the hourly timetable; see [Command-line options](command-line.md#options).
+
 ## Follow in detail
 
 The list names the state of each train. A train that has not entered the network
