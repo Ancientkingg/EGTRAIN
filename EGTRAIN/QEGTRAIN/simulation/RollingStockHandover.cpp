@@ -541,8 +541,9 @@ bool meet(const Way& way, const Way& other) {
 // waits to enter: no other train is in its way, no signal failure, closure or single-track authority that train obeys lies on the
 // sections from its head to the tail of the partner or on a section that shares track with one, and no single-track zone on them is held,
 // reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the way from its
-// tail to the end of its run meets the way from the head of train to the partner. A train at the next platform is not, nor one that waits
-// to cross behind that head, nor one that crosses where this train runs at level 3 or 4 (fixedBlockNodes).
+// tail to the end of its run, or to the partner, which stands until the join is made, meets the way from the head of train to the
+// partner. A train at the next platform is not, nor one that waits to cross behind that head, nor one that crosses where this train runs at
+// level 3 or 4 (fixedBlockNodes).
 // A reservation of a train of the same direction does not count: the bodies of the trains ahead are on the stretch, and the trains behind
 // wait for this one. Nor does a train that runs behind train on these sections, as at levels 3 and 4: it waits until train has gone,
 // which would then never close up. The trains in standing, which stand at the station for the join with the partner as the rearmost, are
@@ -562,6 +563,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
 	const Way way = wayBetween(route, head, train.joinStandMetres + kJoinGapM, true);
+	const Train& partner = run.trains[static_cast<std::size_t>(train.joinPartner)];
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
 		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()
@@ -575,8 +577,13 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 			const Section& section = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(h)];
 			bodyOnStretch = bodyOnSection(section, otherHead, other.train_length) && onStretch(section.ID);
 		}
-		if (bodyOnStretch && !runsBehind(run, route, head, other, otherHead)
-			&& meet(way, wayBetween(otherRoute, otherHead - other.train_length, std::max(otherHead, other.runEndRouteMetres()))))
+		if (!bodyOnStretch || runsBehind(run, route, head, other, otherHead))
+			continue;
+		double wayEnd = std::max(otherHead, other.runEndRouteMetres());
+		const auto partnerHead = placeOnRoute(run.infra.routes[static_cast<std::size_t>(partner.indexOfRoute)], otherRoute, partner.instant_spatial_position[previous]);
+		if (partnerHead && *partnerHead > otherHead)
+			wayEnd = std::min(wayEnd, *partnerHead);
+		if (meet(way, wayBetween(otherRoute, otherHead - other.train_length, wayEnd)))
 			return false;
 	}
 	for (const MovementAuthority& authority : run.etcsMa)

@@ -852,8 +852,17 @@ bool Train::goesBefore(const MovementAuthority& authority) const {
 		return false;
 	const double otherHead = other->instant_spatial_position[step];
 	const MovementAuthority* const waitedAt = other->authorityWaitedAt(otherHead, run_->settings.endOfAuthorityMarginM);
-	return waitedAt && waitedAt->type == AuthorityKind::TrainEnd && waitedAt->ReversedDirection == reversed
-		&& other->sharedTrackStart(*this, *waitedAt, otherHead) > otherHead;
+	if (!waitedAt || waitedAt->type != AuthorityKind::TrainEnd || waitedAt->ReversedDirection != reversed
+		|| other->sharedTrackStart(*this, *waitedAt, otherHead) <= otherHead)
+		return false;
+	// Once the train that it waits for has gone, it waits for this one only when it sees an end of it.
+	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(other->indexOfRoute)].sequence_of_block_sections;
+	return std::any_of(run_->etcsMa.begin(), run_->etcsMa.end(), [&](const MovementAuthority& end) {
+		return end.type == AuthorityKind::TrainEnd && end.TrainInfo.trainDescription == trainDescription
+			&& std::any_of(way.begin(), way.end(), [&](const Section& section) {
+				   return section.ID == end.BSID && other->authorityRoutePosition(end, section) > otherHead;
+			   });
+	});
 }
 
 bool Train::waitsForTakeover(const Train& other, int step, const Section& entry) const {
@@ -876,11 +885,22 @@ bool Train::waitsForTakeover(const Train& other, int step, const Section& entry)
 			[&](const Section& section) { return section.ID == end.BSID && other.authorityRoutePosition(end, section) > head; });
 	};
 	return std::all_of(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
-		return train.continuesIn != formedIn || std::any_of(run_->etcsMa.begin(), run_->etcsMa.end(), [&](const MovementAuthority& end) {
-			const AuthorityTrainEnd farEnd = end.ReversedDirection == route.reversed_direction ? AuthorityTrainEnd::Front : AuthorityTrainEnd::Tale;
-			return end.type == AuthorityKind::TrainEnd && end.typePart == farEnd && end.TrainInfo.trainDescription == train.trainDescription
-				&& liesAhead(end);
-		});
+		if (train.continuesIn != formedIn)
+			return true;
+		const Route& arrived = run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+		const AuthorityTrainEnd farEnd = arrived.reversed_direction == route.reversed_direction ? AuthorityTrainEnd::Front : AuthorityTrainEnd::Tale;
+		bool reported = false;
+		for (const MovementAuthority& end : run_->etcsMa)
+			if (end.type == AuthorityKind::TrainEnd && end.typePart == farEnd && end.TrainInfo.trainDescription == train.trainDescription) {
+				if (liesAhead(end))
+					return true;
+				reported = true;
+			}
+		if (reported)
+			return false;
+		// Its front end would lie beyond its route, where a train reports none, so the end of that route counts.
+		const auto routeEnd = placeOnRoute(arrived, route, arrived.sequence_of_block_sections[static_cast<std::size_t>(arrived.N_Block_Sections - 1)].end_node.X * 1000);
+		return routeEnd && *routeEnd > head;
 	});
 }
 

@@ -127,7 +127,7 @@ double Train::claimedFront(double head, double front, Section* BS, int N_BS) {
 		else if (!isInTheWay(authority))
 			continue;
 		else if (isTrainEnd && place <= head)
-			place += run_->settings.endOfAuthorityMarginM; // the rear end itself, which is nearer than the margin
+			place = unsnappedTail(authority, place) + run_->settings.endOfAuthorityMarginM; // the rear end itself, which is nearer than the margin
 		front = shortOfHold(front, head, place);
 	}
 	return front;
