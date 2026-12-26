@@ -3,7 +3,6 @@
 #include "app/mcp/McpServer.h"
 #include "scene/PassengerDemandCsv.h"
 #include "scene/SceneModel.h"
-#include "scene/SectionInventory.h"
 #include "scene/StagedDirectory.h"
 
 #include <algorithm>
@@ -11,6 +10,8 @@
 #include <cstdlib>
 #include <fstream>
 #include <iterator>
+#include <limits>
+#include <optional>
 #include <set>
 #include <sstream>
 #include <tuple>
@@ -39,8 +40,22 @@ struct TrainEvent {
 // The number of points of a station on the route of a train that were counted so far, by the names of the train and the station.
 using Visits = std::map<std::pair<std::string, std::string>, int>;
 
-// Planned arrivals (s) by the name of the station and the number of its point on the route, counted from 1.
-using PlannedArrivals = std::map<std::pair<std::string, int>, double>;
+// A stop where a train stood, with the second of the run in which it stood there first.
+struct TrainStop {
+	std::string station;
+	std::string platform;
+	double seconds = 0.0;
+};
+
+// The stops of each train in their order, by the name of the train.
+using TrainStops = std::map<std::string, std::vector<TrainStop>>;
+
+// A stop of a service, with the planned arrival (s) of its first train.
+struct PlannedStop {
+	std::string station;
+	std::string platform; // empty when the stop names none
+	std::optional<double> arrival;
+};
 
 // The arrival of a train at the first point that it reached.
 struct FirstArrival {
@@ -146,6 +161,19 @@ std::map<std::string, FirstArrival> readFirstArrivals(const fs::path& output, co
 	return found;
 }
 
+// The stops of the trains of a run that starts baseSeconds after midnight, from which StationStops.txt counts.
+TrainStops readStops(const fs::path& output, double baseSeconds) {
+	std::ifstream file = openResult(output / "PassengerStatus" / "StationStops.txt");
+	TrainStops stops;
+	std::string line;
+	nextLine(file, line); // the names of the columns
+	while (nextLine(file, line)) {
+		const std::vector<std::string> cells = tabCells("StationStops.txt", line, 4);
+		stops[trimmedCsvField(cells[0])].push_back({trimmedCsvField(cells[1]), trimmedCsvField(cells[2]), numberOf(cells[3]) - baseSeconds});
+	}
+	return stops;
+}
+
 // Adds station to names when it holds a space.
 void addSpacedName(std::set<std::string>& names, const std::string& station) {
 	if (station.find(' ') != std::string::npos)
@@ -200,19 +228,13 @@ std::vector<TrainEvent> readEvents(const fs::path& output) {
 	}
 
 	// The other trains came no further than that point. StationStops.txt has its station when the train stood there.
-	if (!firstArrivals.empty()) {
-		std::ifstream stops = openResult(output / "PassengerStatus" / "StationStops.txt");
-		nextLine(stops, line); // the names of the columns
-		while (nextLine(stops, line)) {
-			cells = tabCells("StationStops.txt", line, 2);
-			const auto first = firstArrivals.find(trimmedCsvField(cells[0]));
-			if (first != firstArrivals.end())
-				first->second.station = trimmedCsvField(cells[1]);
-		}
+	const TrainStops stops = firstArrivals.empty() ? TrainStops() : readStops(output, 0.0);
+	for (const auto& first : firstArrivals) {
+		const auto stood = stops.find(first.first);
+		const std::string station = stood == stops.end() ? first.second.station : stood->second.back().station;
+		if (!station.empty())
+			add(first.first, station, true, first.second.seconds);
 	}
-	for (const auto& first : firstArrivals)
-		if (!first.second.station.empty())
-			add(first.first, first.second.station, true, first.second.seconds);
 	return events;
 }
 
@@ -235,71 +257,64 @@ std::map<std::string, double> readTrainEnergy(const fs::path& output) {
 	return energy;
 }
 
-// The planned arrivals of the service. A stop belongs to the point where its train stands, as in Train::timetablePointOfStop: the last node
-// of its platform on the route. Of the stops at one node, the n-th belongs to the n-th point there.
-PlannedArrivals plannedArrivals(const SceneModel& scene, const SceneSectionInventory& inventory, const SceneService& service) {
-	PlannedArrivals planned;
-	const auto route = std::find_if(scene.routes.begin(), scene.routes.end(), [&service](const SceneRoute& r) { return r.id == service.route; });
-	if (route == scene.routes.end())
-		return planned;
-	const SceneRouteTraversal traversal = buildSceneRouteTraversal(scene, *route, inventory);
-	std::vector<std::pair<const SceneRouteVisit*, std::pair<std::string, int>>> points; // each with its station and its number there
-	std::map<std::string, int> pointsOfStation;
-	for (const SceneRouteVisit& visit : traversal.visits) {
-		// No arc of the route ends at the start of the route or behind a region jump, so a train has no point there.
-		const SceneSectionDescriptor* const section = inventory.resolve(visit.sectionId);
-		if (!section || visit.nodeId == (traversal.direction > 0 ? section->startNodeId : section->endNodeId))
-			continue;
-		const std::string station = trimmedCsvField(sceneStationLabel(scene, visit.stationId));
-		points.push_back({&visit, {station, ++pointsOfStation[station]}});
-	}
-	std::map<std::string, int> callsAtNode;
-	const std::vector<SceneStopResolution> stops = resolveSceneServiceStops(scene, service, traversal);
-	for (std::size_t i = 0; i < stops.size(); ++i) {
-		if (stops[i].status != SceneStopResolutionStatus::Resolved)
-			continue;
-		const SceneRouteVisit& stop = traversal.visits[stops[i].visitIndex];
-		std::string node;
-		for (const auto& point : points)
-			if (point.first->stationId == stop.stationId && point.first->platformId == stop.platformId)
-				node = point.first->nodeId;
-		int call = ++callsAtNode[node];
-		for (const auto& point : points)
-			if (point.first->nodeId == node && --call == 0 && service.stops[i].hasPlannedArrival)
-				planned[point.second] = service.stops[i].plannedArrivalSeconds;
+// The stop of the service for each stop where its train stood, or nothing when they do not fit. A train calls in the order of its service,
+// from the first stop on or, when a short turn forms it, from a later one: the one from which it leaves out the fewest stops.
+std::vector<const PlannedStop*> plannedStopsOf(const std::vector<PlannedStop>& service, const std::vector<TrainStop>& made) {
+	std::vector<const PlannedStop*> planned;
+	std::size_t shortest = 0;
+	for (std::size_t first = 0; first < service.size(); ++first) {
+		std::vector<const PlannedStop*> found;
+		std::size_t next = first;
+		for (; next < service.size() && found.size() < made.size(); ++next) {
+			const TrainStop& stood = made[found.size()];
+			if (service[next].station == stood.station && (service[next].platform.empty() || service[next].platform == stood.platform))
+				found.push_back(&service[next]);
+		}
+		if (found.size() == made.size() && (planned.empty() || next - first < shortest)) {
+			planned = std::move(found);
+			shortest = next - first;
+		}
 	}
 	return planned;
 }
 
 // Adds the mean and the largest arrival delay to summary.
-void addDelays(json& summary, const std::vector<TrainEvent>& events, const SceneModel& scene) {
-	// The headway and the planned arrivals of each service by its id.
-	std::map<std::string, std::pair<double, PlannedArrivals>> services;
-	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
-	for (const SceneService& service : scene.services)
-		services[trimmedCsvField(service.id)] = {service.hasRepeat ? service.headwaySeconds : 0.0, plannedArrivals(scene, inventory, service)};
+void addDelays(json& summary, const std::vector<TrainEvent>& events, const TrainStops& stops, const SceneModel& scene) {
+	std::map<std::string, std::pair<double, std::vector<PlannedStop>>> services; // the headway and the stops of each service by its id
+	for (const SceneService& service : scene.services) {
+		std::vector<PlannedStop> planned;
+		for (const SceneStop& stop : service.stops)
+			planned.push_back({trimmedCsvField(sceneStationLabel(scene, stop.stationId)), trimmedCsvField(stop.platformId),
+				stop.hasPlannedArrival ? std::optional<double>(stop.plannedArrivalSeconds) : std::nullopt});
+		services[trimmedCsvField(service.id)] = {service.hasRepeat ? service.headwaySeconds : 0.0, std::move(planned)};
+	}
+	std::map<std::pair<std::string, std::string>, std::set<double>> arrivalsAt; // by the names of the train and the station
+	for (const TrainEvent& event : events)
+		if (event.arrival)
+			arrivalsAt[{event.train, event.station}].insert(event.seconds);
 	int arrivals = 0;
 	double total = 0.0;
 	double largest = 0.0;
-	for (const TrainEvent& event : events) {
+	for (const auto& [train, made] : stops) {
 		// The name of a train is the id of its service, a dash and the number of the occurrence.
-		const std::size_t dash = event.train.rfind('-');
-		if (!event.arrival || dash == std::string::npos)
+		const std::size_t dash = train.rfind('-');
+		const auto service = services.find(trimmedCsvField(train.substr(0, dash)));
+		if (dash == std::string::npos || service == services.end())
 			continue;
-		const auto service = services.find(trimmedCsvField(event.train.substr(0, dash)));
-		if (service == services.end())
-			continue;
-		const auto& [headway, arrivalsOfService] = service->second;
-		const auto found = arrivalsOfService.find({event.station, event.visit});
-		if (found == arrivalsOfService.end())
-			continue;
-		const double planned = found->second + (numberOf(event.train.substr(dash + 1)) - 1.0) * headway;
-		if (planned < 0.0) // the simulation takes a time below 0 as no planned time
-			continue;
-		const double delay = event.seconds - planned;
-		largest = arrivals == 0 ? delay : std::max(largest, delay);
-		total += delay;
-		++arrivals;
+		const double later = (numberOf(train.substr(dash + 1)) - 1.0) * service->second.first;
+		const std::vector<const PlannedStop*> planned = plannedStopsOf(service->second.second, made);
+		for (std::size_t i = 0; i < planned.size(); ++i) {
+			// The train stands from the step after its arrival, or from that step when it starts there. One that a short turn forms has none.
+			const std::set<double>& times = arrivalsAt[{train, made[i].station}];
+			const auto after = times.upper_bound(made[i].seconds);
+			const double due = planned[i]->arrival.value_or(-std::numeric_limits<double>::infinity()) + later;
+			if (after == times.begin() || due < 0.0) // below 0 is no planned time
+				continue;
+			const double delay = *std::prev(after) - due;
+			largest = arrivals == 0 ? delay : std::max(largest, delay);
+			total += delay;
+			++arrivals;
+		}
 	}
 	summary["arrivals_with_plan"] = arrivals;
 	summary["mean_arrival_delay_seconds"] = arrivals > 0 ? json(rounded(total / arrivals)) : json();
@@ -392,7 +407,7 @@ json trainsWithout(const std::map<std::string, double>& energy, const std::map<s
 
 json runSummary(const fs::path& output, const SceneModel& scene) {
 	json summary = {{"trains", readTrainEnergy(output).size()}};
-	addDelays(summary, readEvents(output), scene);
+	addDelays(summary, readEvents(output), readStops(output, sceneBaseTimeSeconds(scene.baseTime).value_or(0)), scene);
 	addEnergy(summary, output);
 	addPassengers(summary, output);
 	addLockups(summary, output);
