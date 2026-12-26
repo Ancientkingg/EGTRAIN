@@ -31,9 +31,12 @@ struct SeriesMeta {
 	bool ownColour = false;	 ///< The series keeps the colours of its builder and does not take the colour of its train.
 	/// Plain-text context for each appended point, including empty entries.
 	QStringList inspectionPoints;
-	QString inspectionTitle;	///< The first line of the hover of a box, such as "IC1723-2 on 12-B0"; empty for none.
+	/// The first line of the hover of a box, such as "IC1723-2 on 12-B0", or of a line whose inspectionPoints say everything, so that
+	/// the hover does not give the values of the sample; empty for none.
+	QString inspectionTitle;
 	QString inspectionInterval; ///< Plain-text context shared by the line segments of the series; empty for none.
-	/// A closed line series is a box: the window hits its interior, and it keeps the width of its outline.
+	/// A closed line series is a box: the window hits its interior, and it keeps the width of its outline. With inspectionPoints the
+	/// interior gives the text of the corner nearest to the pointer along the horizontal axis, as for a part of a safety margin.
 	bool inspectionFilled = false;
 };
 

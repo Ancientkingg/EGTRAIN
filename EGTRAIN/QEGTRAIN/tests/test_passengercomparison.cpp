@@ -107,6 +107,7 @@ public:
 	bool dialogsSuppressed() const override { return true; }
 	const SceneModel& sceneModel() const override { return m_document.model(); }
 	void resultMessage(const QString&, int) override {}
+	int selectedTrainIndex() const override { return -1; }
 
 private:
 	const SceneDocument& m_document;

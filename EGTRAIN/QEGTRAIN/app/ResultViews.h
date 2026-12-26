@@ -43,6 +43,7 @@ inline constexpr const char* kSpeedDistance = "Speed / distance";					 ///< Spee
 inline constexpr const char* kSpeedTime = "Speed / time";							 ///< Speed against time per train.
 inline constexpr const char* kTimeDistance = "Time / distance";						 ///< Time against distance per train.
 inline constexpr const char* kTractiveEffortDistance = "Tractive effort / distance"; ///< Simulated effort against distance.
+inline constexpr const char* kTrainSeparation = "Train separation";					 ///< The distance to the train ahead and the safety margin.
 inline constexpr const char* kTrainPaths = "Train paths";							 ///< The route diagram of the train paths.
 inline constexpr const char* kBlockingTime = "Blocking time";						 ///< The blocking-time diagram.
 inline constexpr const char* kCapacity = "Capacity";								 ///< The capacity analysis of a section.
@@ -70,6 +71,8 @@ public:
 		virtual const SceneModel& sceneModel() const = 0;
 		/// Shows `text` in the status bar for `milliseconds`.
 		virtual void resultMessage(const QString& text, int milliseconds) = 0;
+		/// The train of the run that is selected in the window, as an index into CompletedRunData::trains; -1 for none.
+		virtual int selectedTrainIndex() const = 0;
 	};
 
 	/// The views are a child of `window`. They do not own `runController` or `host`, which have to outlive them.
@@ -102,6 +105,9 @@ public slots:
 	void showTimeDistanceDiagram();
 	/// Opens ResultViewName::kTractiveEffortDistance.
 	void showTractiveEffortDistanceDiagram();
+	/// Opens ResultViewName::kTrainSeparation on the selected train (Host::selectedTrainIndex) when it followed another train at
+	/// level 3 or 4, else on the first train that did. Without such a train it opens nothing and the status bar says why.
+	void showTrainSeparationDiagram();
 	/// Asks for the reference route and opens ResultViewName::kTimetableGraph.
 	void showTimetableGraph();
 	/// Asks for the reference route and opens ResultViewName::kTrainPaths.

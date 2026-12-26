@@ -470,6 +470,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 							serviceStopStep(time_seconds, shortCallArc(stopArc), head, IsTrainStoppedForEoA);
 						else
 							serviceStopStep(time_seconds, stopArc, head, IsTrainStoppedForEoA);
+						recordTrainAheadWhileHeld(time_seconds);
 						return;
 					}
 				}
@@ -479,6 +480,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				instant_train_tractive_effort[time_seconds] = 0;
 				train_energy_consumption(time_seconds);
 				setStepBranch(TrajectoryBranch::BreakdownHold);
+				recordTrainAheadWhileHeld(time_seconds);
 				return;
 			}
 		}
@@ -740,6 +742,9 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				if (instant_train_speed[time_seconds] == 0 && !OutOfSimulation)
 					noteStandingTrainForLockups(*run_, *this, time_seconds);
 			}
+
+			if (!OutOfSimulation)
+				recordTrainAhead(time_seconds);
 
 			// Update the status of Infrastructure elements on the route of the train
 			if (time_seconds > 0) {

@@ -573,6 +573,11 @@ differ in the blocking times only.
   claims nothing in the stretch and locks no switch there
   (`single-track-junction-level-3` and `-4`).
 - **Window.** Red on an occupied section, otherwise green.
+- **Results.** The result view **Train separation** shows how far a train stayed
+  behind the train ahead, and the safety margin that it kept with its parts
+  ([Train separation](diagram-navigation.md#train-separation)). While the train
+  runs, that distance is much larger than the margin, because the train also
+  keeps its braking distance.
 
 ### Level 4 (`4 Virtual coupling`)
 
@@ -713,6 +718,10 @@ failures. It adds a following mode.
   the block and runs on when the block is free (`vc-border-4-0-4`). A follower
   far enough behind finds the block free and runs on without stopping
   (`vc-border-4-0-4-free`).
+- **Results.** **Train separation** shows the distance to the train ahead and the
+  safety margin as at level 3
+  ([Train separation](diagram-navigation.md#train-separation)). For a coupled
+  train the two are of about the same size.
 
 A saved stopped authority holds the actual previous position only while its
 identity, direction, position and nonnegative distance below 4 m remain valid.

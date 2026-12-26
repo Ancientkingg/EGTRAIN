@@ -635,6 +635,7 @@ private:
 	// dialogsSuppressed and advancedDetailsEnabled also serve the hosts above.
 	const SceneModel& sceneModel() const override;
 	void resultMessage(const QString& text, int milliseconds) override;
+	int selectedTrainIndex() const override;
 
 	// NetworkPresenter::FrameHost: the parts of a frame that the follow camera, the legend and the signal inspector take.
 	bool isTrainOverlayPromoted(int trainIndex) const override;

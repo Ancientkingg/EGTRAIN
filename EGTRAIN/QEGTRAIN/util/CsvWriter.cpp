@@ -43,6 +43,14 @@ std::string formatDouble(double value) {
 	return std::string(text, written.ptr);
 }
 
+std::string formatFloat(float value) {
+	if (!std::isfinite(value))
+		return kMissingValue;
+	char text[32];
+	const std::to_chars_result written = std::to_chars(text, text + sizeof(text), value);
+	return std::string(text, written.ptr);
+}
+
 std::string makeRow(const std::vector<std::string>& fields) {
 	std::string row;
 	for (std::size_t i = 0; i < fields.size(); ++i) {

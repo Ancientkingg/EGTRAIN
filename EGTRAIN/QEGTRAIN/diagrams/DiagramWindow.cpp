@@ -162,8 +162,9 @@ void widenToRoundTicks(QValueAxis* axis) {
 	if (const auto range = widenedTickRange(axis->min(), axis->max())) axis->setRange(range->first, range->second);
 }
 
-// A dark outline around the selected blocking time, 1.5 px outside its box as the chart maps the box at the moment, and
-// cut at the edges of the plot. The property "outline" gives the rectangle it draws, for the tests.
+// A dark outline of what was selected inside, as the chart maps it at the moment and cut at the edges of the plot: around the
+// box of a blocking time, 1.5 px outside it, and along the edge of a shape with more corners, such as a part of a safety margin.
+// The property "outline" gives the rectangle around the box or the shape, for the tests.
 class SelectionOutline : public QGraphicsObject {
 	Q_OBJECT
 	Q_PROPERTY(QRectF outline READ outlineRect)
@@ -189,17 +190,21 @@ public:
 		painter->setRenderHint(QPainter::Antialiasing);
 		painter->setPen(QPen(kSelectionOutline, 2));
 		painter->setBrush(Qt::NoBrush);
-		painter->drawRoundedRect(outlineRect(), 1, 1);
+		// The outline of a box has four corners and ends on the first.
+		if (m_series->count() > 5)
+			painter->drawPolygon(corners());
+		else
+			painter->drawRoundedRect(outlineRect(), 1, 1);
 		painter->restore();
 	}
 
 private:
-	QRectF outlineRect() const {
-		if (!m_series) return {};
-		QPolygonF corners;
-		for (const QPointF& point : m_series->points()) corners << m_chart->mapToPosition(point, m_series);
-		return corners.boundingRect().adjusted(-1.5, -1.5, 1.5, 1.5);
+	QPolygonF corners() const {
+		QPolygonF mapped;
+		for (const QPointF& point : m_series->points()) mapped << m_chart->mapToPosition(point, m_series);
+		return mapped;
 	}
+	QRectF outlineRect() const { return m_series ? corners().boundingRect().adjusted(-1.5, -1.5, 1.5, 1.5) : QRectF(); }
 
 	QChart* m_chart;
 	QPointer<QXYSeries> m_series;
@@ -240,7 +245,9 @@ private:
 // The order of the kinds in the Key; a kind that is not listed comes after these, in the order of the series.
 const QStringList kKeyOrder{QStringLiteral("Blocking time"), QStringLiteral("Critical block"), QStringLiteral("Conflict"),
 	QStringLiteral("Planned"), QStringLiteral("Simulated"), QStringLiteral("Stop"), QStringLiteral("Dwell"),
-	QStringLiteral("Station section"), QStringLiteral("Switch section")};
+	QStringLiteral("Separation"), QStringLiteral("Safety margin"), QStringLiteral("Braking part"), QStringLiteral("Speed-dependent part"),
+	QStringLiteral("Control delay part"), QStringLiteral("Communication delay part"), QStringLiteral("Position error part"),
+	QStringLiteral("Constant part"), QStringLiteral("Station section"), QStringLiteral("Switch section")};
 
 // Removes `axis` from `chart` with what it drew. QChart hides the items of a removed axis only when it deletes them, on
 // the next turn of the event loop, and until then they follow the visibility of the axis. So the axis hides first, and
@@ -404,7 +411,7 @@ DiagramWindow::DiagramWindow(const QString& title, QWidget* parent)
 	m_warningArea->hide();
 	m_frame->addAboveMain(m_warningArea);
 
-	// The panel: the display modes of a train paths chart, the trains, the key, the selected item, the exports and the readout.
+	// The panel: the controls of addDisplayControls, the trains, the key, the selected item, the exports and the readout.
 	ResultPanel* panel = m_frame->panel();
 	m_displayModesBox = new QWidget(this);
 	m_displayModesBox->setObjectName("diagramDisplayModes");
@@ -530,12 +537,18 @@ void DiagramWindow::offerPassengerLoadMode(bool loadAvailable, const std::functi
 												: QStringLiteral("No passengers were simulated in this run")));
 	// The two buttons exclude each other, so the state of Passenger load names the mode.
 	if (onChanged) connect(load, &QRadioButton::toggled, this, onChanged);
-	m_displayModesBox->layout()->addWidget(paths);
-	m_displayModesBox->layout()->addWidget(load);
-	// Tab goes from the chart through the modes to the trains.
-	QWidget::setTabOrder(m_view, paths);
-	QWidget::setTabOrder(paths, load);
-	if (!m_trainList->focusChain().isEmpty()) QWidget::setTabOrder(load, m_trainList->focusChain().first());
+	addDisplayControls({paths, load});
+}
+
+void DiagramWindow::addDisplayControls(const QList<QWidget*>& controls) {
+	QWidget* previous = m_view;
+	for (QWidget* control : controls) {
+		m_displayModesBox->layout()->addWidget(control);
+		if (control->focusPolicy() == Qt::NoFocus) continue; // a label
+		QWidget::setTabOrder(previous, control);
+		previous = control;
+	}
+	if (!m_trainList->focusChain().isEmpty()) QWidget::setTabOrder(previous, m_trainList->focusChain().first());
 	m_frame->panel()->setSectionVisible(m_displaySection, true);
 }
 
@@ -1131,8 +1144,8 @@ void DiagramWindow::applyTrainVisibility() {
 	refreshKey();
 }
 
-// A click on a line selects its train, which the chart emphasises; a click inside a blocking time selects that box,
-// which an outline marks, and its train.
+// A click on a line selects its train, which the chart emphasises; a click inside a blocking time or a part of a safety margin
+// selects that, which an outline marks, and its train.
 void DiagramWindow::select(const ChartHit& hit) {
 	QChart* chart = m_view ? m_view->chart() : nullptr;
 	if (!hit.series || !chart) return;
@@ -1600,8 +1613,9 @@ void DiagramWindow::clearTooltip() {
 // What the chart shows at a point, without showing it: the hover of the section strip, the whole text of a shortened
 // axis title, inside a box the nearest sample of a shown line within kLineOverBox px, else the box, outside the boxes the
 // nearest sample of a shown line within 10 px, else the hover of a section boundary. A sample gives its values, a box its
-// title, or else its name, and its context lines only. The lines of inspectionInterval after an empty line are details
-// for Selected. A cell of the strip gives its block sections, a box its block.
+// title, or else its name, and its context lines only. A shape with a context for each corner gives that of the corner nearest
+// along the horizontal axis, since an edge can be so steep that a corner farther along is nearer to the pointer. The lines of
+// inspectionInterval after an empty line are details for Selected. A cell of the strip gives its block sections, a box its block.
 DiagramWindow::ChartHit DiagramWindow::hitAt(const QPoint& position) const {
 	ChartHit hit;
 	QChart* chart = m_view ? m_view->chart() : nullptr;
@@ -1628,7 +1642,8 @@ DiagramWindow::ChartHit DiagramWindow::hitAt(const QPoint& position) const {
 		auto* xy = qobject_cast<QXYSeries*>(series);
 		if (!xy || !xy->isVisible()) continue;
 		const auto points = xy->points();
-		const bool outline = seriesMeta(xy).inspectionFilled;
+		const SeriesMeta shape = seriesMeta(xy);
+		const bool outline = shape.inspectionFilled;
 		bool inside = false;
 		if (outline && points.size() >= 4
 			&& points.first() == points.last() && !qobject_cast<QScatterSeries*>(xy)) {
@@ -1639,7 +1654,7 @@ DiagramWindow::ChartHit DiagramWindow::hitAt(const QPoint& position) const {
 		for (int i = 0; i < points.size(); ++i) {
 			const QPointF point = chart->mapToPosition(points[i], xy);
 			if (inside) {
-				filled.offer(QLineF(cursor, point).length(), xy, points[i], i);
+				filled.offer(shape.inspectionPoints.isEmpty() ? QLineF(cursor, point).length() : std::abs(cursor.x() - point.x()), xy, points[i], i);
 				continue;
 			}
 			if (chart->plotArea().contains(point)) {

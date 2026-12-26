@@ -4791,7 +4791,7 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 			&& w.m_inspector->m_signallingGroupDetails->lineWrapMode() == QPlainTextEdit::WidgetWidth;
 		const bool resultsStructure = w.m_runResultsPanel->dock()
 			&& w.m_runResultsPanel->dock()->findChild<QToolButton*>("runResultsViewsButton")
-			&& w.m_runResultsPanel->dock()->findChildren<QAction*>(QRegularExpression("^resultView_")).size() == 12
+			&& w.m_runResultsPanel->dock()->findChildren<QAction*>(QRegularExpression("^resultView_")).size() == 13
 			&& w.m_runResultsPanel->dock()->findChildren<QPushButton*>(QRegularExpression("^resultView_")).size() == 2;
 		if (!serviceStructure || !signalDetails || !resultsStructure)
 			facetFailure(ok, "presentation", "editor tabs, wrapped signal details or result controls unavailable");

@@ -229,7 +229,8 @@ add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/RollingStockHandover.cpp
     ${SRC_DIR}/simulation/MacroscopicModel.cpp
     ${SRC_DIR}/simulation/MacroscopicModelFiles.cpp
-    ${SRC_DIR}/simulation/TrainLockup.cpp)
+    ${SRC_DIR}/simulation/TrainLockup.cpp
+    ${SRC_DIR}/simulation/TrainSeparation.cpp)
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
@@ -458,6 +459,7 @@ add_library(egtrain_diagrams STATIC
     ${SRC_DIR}/diagrams/RouteReferenceChoice.cpp
     ${SRC_DIR}/diagrams/RunCsv.cpp
     ${SRC_DIR}/diagrams/RunResults.cpp
+    ${SRC_DIR}/diagrams/SeparationChart.cpp
     ${SRC_DIR}/diagrams/SeriesMeta.cpp
     ${SRC_DIR}/diagrams/TimetableTableWindow.cpp
     ${SRC_DIR}/diagrams/TractionCurve.cpp

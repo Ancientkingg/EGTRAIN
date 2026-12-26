@@ -436,7 +436,7 @@ tests that can run side by side, and `ctest --test-dir build -R test_visual_poli
 | `test_visual_polish_smoke_live` | `dpr1` | The live run of Copenhagen at a device pixel ratio of 1: screenshots, selection cues, the Follow checks, the labels of the timetable window and the absence of the Show Graph action |
 | | `color` | A copy of Copenhagen in which the first service has a colour |
 | | `dpr2` | The live run of Copenhagen at a device pixel ratio of 2 |
-| `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end: the replay row, the playback (speeds, glide over a step, seek during Play) and the Follow checks of the replay |
+| `test_visual_polish_smoke_replay` | `completion` | The Assignment run to its end, as it is and in a copy at level 3: the replay row, the playback (speeds, glide over a step, seek during Play), the Follow checks of the replay and the release of what the trains recorded in each step |
 | | `replay` | The whole-run replay of Assignment, Paimpol, Paimpol_closure, Milano_Brescia, Amsterdam_Hilversum_Student and Netherlands |
 | | `discard` | The preview legend after a discarded run |
 | `test_visual_polish_smoke_replay_copenhagen` | `replay-copenhagen` | The whole-run replay of Copenhagen, which takes as long as the other six scenes together |
@@ -619,7 +619,7 @@ script removes the folder when it passes. When it fails it keeps the folder and 
 | `editor_smoke.sh` | `qegtrain-editor-smoke-e2e.<random>` | `qegtrain-editor-smoke-e2e.log` and the files of the check |
 | `track_preview_smoke.sh` | `qegtrain-track-preview-e2e.<random>` | `qegtrain-track-preview-e2e.log` and the copy of the scene |
 | `legacy_import_smoke.sh` | `qegtrain-legacy-import-e2e.<random>` | `qegtrain-legacy-import-e2e.log`, the legacy case and the imported scenes |
-| `csv_export_smoke.sh` | `qegtrain-csv-export-e2e.<random>` | The logs, exports and run output of the three runs |
+| `csv_export_smoke.sh` | `qegtrain-csv-export-e2e.<random>` | The logs, exports and run output of the four runs |
 
 The Python smokes name their logs themselves: `qegtrain-gui-autostart-smoke.log` and
 `qegtrain-incident-<tag>.log` below the temporary directory, and `headless_case_<n>.log` as in

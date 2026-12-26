@@ -15,6 +15,7 @@
 #include "diagrams/RouteReferenceChoice.h"
 #include "diagrams/RunCsv.h"
 #include "diagrams/RunResults.h"
+#include "diagrams/SeparationChart.h"
 #include "diagrams/SeriesMeta.h"
 #include "diagrams/TrainColors.h"
 #include "diagrams/TrainKeyList.h"
@@ -746,6 +747,27 @@ bool MainWindowTestAccess::runFinished(MainWindow& w) {
 				if (perTrain)
 					perTrain->close();
 			}
+			// Train separation opens in a run with a train that followed another one at level 3 or 4. In any other run it opens no
+			// window, and the status bar says why.
+			const CompletedRunData& completed = *w.m_runController->m_completedRun;
+			const DiagramWindow* const newestBefore = newestWindow(w);
+			w.m_resultViews->showTrainSeparationDiagram();
+			DiagramWindow* const separation = newestWindow(w);
+			if (separationTrains(completed).empty()) {
+				ok &= separation == newestBefore
+					&& w.statusBar()->currentMessage()
+						== (completed.settings.movingBlock ? QStringLiteral("No train followed another train at ETCS Level 3 or virtual coupling in this run")
+														   : QStringLiteral("This case has no section at ETCS Level 3 or virtual coupling"));
+			} else {
+				auto* parts = separation ? separation->findChild<QCheckBox*>("separationParts") : nullptr;
+				ok &= separation != newestBefore && parts != nullptr && trainServicesShown(separation, services);
+				ok &= exportWindow(separation, dir, "train_separation", dump);
+				if (parts) {
+					parts->click();
+					ok &= areaLinesOwned(*separation);
+					separation->close();
+				}
+			}
 			ok &= dump("run_summary.csv", buildRunSummaryCsv(w.m_runController->m_completedRun->results));
 			const std::string capacityCsv = capacityCsvFrom(*w.m_runController->m_completedRun, firstCapacityScopeWithPairFrom(*w.m_runController->m_completedRun));
 			if (capacityCsv.empty()) {
@@ -860,11 +882,14 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 	// The captured run holds the results, so the trains no longer keep their samples of every step.
 	const auto& trains = simulation.run().trains;
 	if (!w.m_runController->hasRunResults() || trains.empty()
-		|| std::any_of(trains.begin(), trains.end(), [](const Train& train) { return train.trajectorySize() > 0; })) {
+		|| std::any_of(trains.begin(), trains.end(), [](const Train& train) { return train.trajectorySize() > 0 || !train.separationSamples.empty(); })) {
 		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: the trains keep their samples after the run\n");
 		QCoreApplication::exit(2);
 		return;
 	}
+	// The trains recorded separations only when one of them followed another one at level 3 or 4.
+	if (!separationTrains(*w.m_runController->m_completedRun).empty())
+		std::fprintf(stdout, "E2E_SEPARATIONS_RELEASED_OK\n");
 	// Completion must not activate historical overlays before an explicit seek.
 	const bool replayAvailable = !w.m_completedReplay.empty() && w.m_replayBar->isVisible()
 		&& !w.m_replayActive && w.m_completedReplay.lastTime() >= w.m_completedReplay.firstTime();

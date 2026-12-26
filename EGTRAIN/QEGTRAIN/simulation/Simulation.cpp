@@ -5,6 +5,7 @@
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
 #include "simulation/TrainLockup.h"
+#include "simulation/TrainSeparation.h"
 #include "util/Log.h"
 #include "util/PlaybackProfiler.h"
 #include <algorithm>
@@ -445,7 +446,7 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 	Print_Computing_Times(run, trajectoryFolder); // Printing the total computation time of ROMA and EGTRAIN
 	printRollingStockHandovers(run, trajectoryFolder);
 	printLockups(run, settings.OutputMainFolder);
-
+	printTrainSeparations(run, trajectoryFolder);
 
 	if (stopRequested())
 		return false;

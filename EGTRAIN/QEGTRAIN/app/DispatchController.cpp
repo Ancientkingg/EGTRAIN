@@ -62,11 +62,13 @@ std::optional<SceneDiagnostic> makeRunOutputFolders(const string& outputFolder) 
 
 // Makes the output folder of a run and its subfolders, and removes the file that Train::printTrainServicePathDiagram
 // appends to, so each run starts without it. A run without a passenger history also removes the PassengerEvents.txt of an
-// earlier run, which it does not write. Lock-up notices belong to this run only. Returns the error when one of them fails.
+// earlier run, which it does not write. Lock-up notices and train separations belong to this run only. Returns the error when
+// one of them fails.
 std::optional<SceneDiagnostic> prepareRunOutput(const string& outputFolder, bool passengerHistory) {
 	if (std::optional<SceneDiagnostic> failure = makeRunOutputFolders(outputFolder))
 		return failure;
-	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt", outputFolder + "/Lockups.txt"};
+	std::vector<std::string> stale = {outputFolder + "/TrainTrajectories/TrainServicePathDiagram.txt", outputFolder + "/Lockups.txt",
+		outputFolder + "/TrainTrajectories/TrainSeparation.csv"};
 	if (!passengerHistory)
 		stale.push_back(outputFolder + "/PassengerStatus/PassengerEvents.txt");
 	for (const std::string& path : stale)

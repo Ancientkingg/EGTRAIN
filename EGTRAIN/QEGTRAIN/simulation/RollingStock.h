@@ -25,6 +25,7 @@
 #undef EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #endif
 #include "simulation/Signalling.h"
+#include "simulation/TrainSeparation.h"
 #include "scene/RuntimeLimits.h"
 #include "util/Log.h"
 #include "util/TrajectoryUtil.h"
@@ -834,6 +835,23 @@ public:
 	/// speed at the end of step, or with minimumSpeed (m/s) when that is higher. For the other kinds only the minimum margin.
 	SafetyMarginParts safetyMarginParts(const Train& leader, int step, int level, double minimumSpeed = 0.0) const;
 
+	/// The steps in which this train had a train ahead at level 3 or 4 (simulation/TrainSeparation.h), without their separations.
+	/// Empty for a train that never had one. The window releases them once it has captured the run.
+	std::vector<SeparationSample> separationSamples;
+	/// The tail authority of the train ahead in this step, in run.etcsMa, which closestEndOfAuthority finds; null without one.
+	const MovementAuthority* tailAhead = nullptr;
+	/// The level of the section that tailAhead was found on.
+	int tailAheadLevel = 0;
+	/// Adds a sample for the train of tailAhead to separationSamples and clears tailAhead. Called at the end of step, whose speed
+	/// and position give the margin: safetyMarginParts with the dynamic kind, and with the others the minimum, the braking part of
+	/// extraSafetyMargin and the time gap or the delay (SafetyMarginRule::speedMarginM), which a coupled train counts at no less
+	/// than the speed of its leader.
+	void recordTrainAhead(int step);
+	/// recordTrainAhead for a step in which a breakdown holds this train at a stand. Such a step does not look for the end of
+	/// authority, so this does, for tailAhead alone: Last_Received_MA and Predicted_MA_To_CoupleAt stay as they were. A train that
+	/// has not entered yet records nothing.
+	void recordTrainAheadWhileHeld(int step);
+
 	/// The route position (m) from which the coupling window of the dynamic kind of safety margin counts: where the head of this
 	/// train would be at the last reported step with that margin behind leader, whose tail authority lies at reported (m,
 	/// unsnappedTail) on a level 4 section, at no less than the speed of leader. A train settles between the margin with the errors of
@@ -1127,7 +1145,9 @@ public:
 	/// (m) and V (m/s), with speed (m/s) at the start of the step, has to start braking the earliest. closest receives it as a
 	/// signalled braking target and closestSpeed its speed (m/s); both keep their values when there is none. insideMargin tells whether
 	/// that target is AuthorityTarget::insideMargin. Sets Last_Received_MA and, for a target where the train can couple while its head,
-	/// on BS[first], is at level 4, Predicted_MA_To_CoupleAt.
+	/// on BS[first], is at level 4, Predicted_MA_To_CoupleAt. In any case it sets tailAhead: the nearest tail ahead that is an end of
+	/// authority on a section of level 3 or 4, whether or not it is the target. In following mode that is the tail of the leader, unless
+	/// another train has come between the two.
 	void closestEndOfAuthority(double S, double V, double speed, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed,
 		bool& insideMargin);
 
@@ -1385,8 +1405,8 @@ public:
 		earliestActiveTrajectoryIndex = recordEarliestTrajectoryIndex(earliestActiveTrajectoryIndex, index, CanEnter);
 	}
 
-	/// Sizes every per-step vector to vec_size samples of 0 (kNoBlockSection for instant_block_section_occupied), sets the
-	/// kept targets and stepBranch to 0 and sets End_Time to the last step.
+	/// Sizes every per-step vector to vec_size samples of 0 (kNoBlockSection for instant_block_section_occupied), empties
+	/// separationSamples, sets the kept targets and stepBranch to 0 and sets End_Time to the last step.
 	/// BX is sized only with detailedTrajectory, for a run that exports detailed trajectories, and is empty otherwise.
 	void setTrainVectorSizesFromInput(int vec_size, bool detailedTrajectory);
 };

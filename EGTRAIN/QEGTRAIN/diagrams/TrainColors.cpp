@@ -190,6 +190,39 @@ QColor passengerLoadNoCapacityColour(bool darkBackground) {
 
 } // namespace
 
+void styleMarginPart(QAreaSeries* fill, QLineSeries* outline, MarginPart part, bool darkBackground) {
+	enum class Pattern { Plain,
+		Hatch,
+		Cross };
+	struct Look {
+		QColor colour;
+		Pattern pattern;
+	};
+	// The colours keep apart for colour-blind readers. Two parts with the same pattern lie on each other only where the part between
+	// them is 0, and there their outlines separate them.
+	const auto look = [part]() -> Look {
+		switch (part) {
+			case MarginPart::PositionError: return {kPalette[2], Pattern::Hatch};
+			case MarginPart::CommunicationDelay: return {kPalette[1], Pattern::Cross};
+			case MarginPart::ControlDelay: return {kPalette[3], Pattern::Plain};
+			case MarginPart::SpeedDependent: return {kPalette[5], Pattern::Hatch};
+			case MarginPart::Braking: return {kPalette[4], Pattern::Cross};
+			case MarginPart::Constant: break;
+		}
+		return {kNeutral, Pattern::Plain};
+	}();
+	const QColor colour = darkBackground ? blendRgb(look.colour, Qt::white, 0.35) : look.colour;
+	const QColor area = withAlpha(colour, 0.22);
+	fill->setBrush(look.pattern == Pattern::Plain ? QBrush(area) : hatch(area, withAlpha(colour, 0.85), look.pattern == Pattern::Cross));
+	fill->setPen(Qt::NoPen);
+	outline->setPen(QPen(colour, 1.4));
+	for (QAbstractSeries* series : {static_cast<QAbstractSeries*>(fill), static_cast<QAbstractSeries*>(outline)}) {
+		SeriesMeta meta = seriesMeta(series);
+		meta.ownColour = true;
+		describeSeries(series, meta);
+	}
+}
+
 bool isDarkBackground(const QPalette& palette) {
 	return palette.color(QPalette::Base).lightness() < 128;
 }
