@@ -50,6 +50,12 @@ struct TrainStop {
 // The stops of each train in their order, by the name of the train.
 using TrainStops = std::map<std::string, std::vector<TrainStop>>;
 
+// The arrival of a train at a timetable point and its departure from there, in seconds of the run.
+struct PointTimes {
+	std::optional<double> arrival;
+	std::optional<double> departure;
+};
+
 // A stop of a service, with the planned arrival (s) of its first train.
 struct PlannedStop {
 	std::string station;
@@ -288,10 +294,12 @@ void addDelays(json& summary, const std::vector<TrainEvent>& events, const Train
 				stop.hasPlannedArrival ? std::optional<double>(stop.plannedArrivalSeconds) : std::nullopt});
 		services[trimmedCsvField(service.id)] = {service.hasRepeat ? service.headwaySeconds : 0.0, std::move(planned)};
 	}
-	std::map<std::pair<std::string, std::string>, std::set<double>> arrivalsAt; // by the names of the train and the station
-	for (const TrainEvent& event : events)
-		if (event.arrival)
-			arrivalsAt[{event.train, event.station}].insert(event.seconds);
+	// The points of a station on the route of a train by their number, by the names of the train and the station.
+	std::map<std::pair<std::string, std::string>, std::map<int, PointTimes>> pointsAt;
+	for (const TrainEvent& event : events) {
+		PointTimes& point = pointsAt[{event.train, event.station}][event.visit];
+		(event.arrival ? point.arrival : point.departure) = event.seconds;
+	}
 	int arrivals = 0;
 	double total = 0.0;
 	double largest = 0.0;
@@ -304,13 +312,17 @@ void addDelays(json& summary, const std::vector<TrainEvent>& events, const Train
 		const double later = (numberOf(train.substr(dash + 1)) - 1.0) * service->second.first;
 		const std::vector<const PlannedStop*> planned = plannedStopsOf(service->second.second, made);
 		for (std::size_t i = 0; i < planned.size(); ++i) {
-			// The train stands from the step after its arrival, or from that step when it starts there. One that a short turn forms has none.
-			const std::set<double>& times = arrivalsAt[{train, made[i].station}];
-			const auto after = times.upper_bound(made[i].seconds);
+			// The train stands at the first point of the station that it had not left when the stand began. It arrived there in the second
+			// before, or later when it was held a little short of the point. A train that a short turn forms there has no arrival.
+			const double stood = made[i].seconds;
+			const std::map<int, PointTimes>& points = pointsAt[{train, made[i].station}];
+			const auto point = std::find_if(points.begin(), points.end(),
+				[stood](const auto& visit) { return visit.second.departure.value_or(stood) >= stood; });
+			const std::optional<double> arrival = point == points.end() ? std::nullopt : point->second.arrival;
 			const double due = planned[i]->arrival.value_or(-std::numeric_limits<double>::infinity()) + later;
-			if (after == times.begin() || due < 0.0) // below 0 is no planned time
+			if (!arrival || due < 0.0) // below 0 is no planned time
 				continue;
-			const double delay = *std::prev(after) - due;
+			const double delay = *arrival - due;
 			largest = arrivals == 0 ? delay : std::max(largest, delay);
 			total += delay;
 			++arrivals;

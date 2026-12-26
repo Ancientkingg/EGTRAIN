@@ -189,6 +189,8 @@ private slots:
 	void countsCallsFromStartOfRoute();
 	void takesArrivalAtPlatformOfStop();
 	void takesArrivalWhereTrainIsHandedOver();
+	void takesArrivalOfHeldTrain();
+	void takesNoArrivalWhereShortTurnFormsTrain();
 	void findsStopsOfTrain_data();
 	void findsStopsOfTrain();
 	void matchesNamesWithSpaceAtEnd_data();
@@ -636,6 +638,39 @@ void TestMcpTools::takesArrivalWhereTrainIsHandedOver() {
 	// Delays of 4 and 7 s, and of 9 and 17 s
 	const json summary = runSummary(output, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[4,9.25,17.0]"));
+}
+
+// The train calls at two platforms of S and at C. At the second platform it is held 2 mm before the point from 475 s to 1061 s, so its
+// stand begins before its arrival.
+void TestMcpTools::takesArrivalOfHeldTrain() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,0,1,S,S,0-dep,370,\n2,R-1,1,0,1,S,S,2-arrthru,1061,\n3,R-1,1,0,1,S,C,1-depthru,1061,\n4,R-1,1,0,1,C,S,3-arr,1334,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "S S C", "335 1061 1334", "370 1061 1335"));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"S", "1", 336}, {"S", "2", 476}, {"C", "1", 1335}}));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = caseWithStations({"S", "C"});
+	addService(scene, "R", {{"S", "1", 330.0}, {"S", "2", 480.0}, {"C", "1", 900.0}});
+	// Delays of 5, 581 and 434 s
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[3,340.0,581.0]"));
+}
+
+// A short turn forms the train at the first of two points of B. The train passes the second one when it leaves, which is no arrival at its
+// stop.
+void TestMcpTools::takesNoArrivalWhereShortTurnFormsTrain() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,1,1,B,B,0-dep,700,\n2,R-1,1,1,1,B,B,2-arrthru,752,\n3,R-1,1,1,1,B,A,1-depthru,752,\n4,R-1,1,1,1,A,B,3-arr,973,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "B B A", "-1 752 973", "700 752 974"));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"B", "1", 453}, {"A", "1", 974}}));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = caseWithStations({"A", "B"});
+	addService(scene, "R", {{"B", "1", 500.0}, {"A", "1", 1000.0}});
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[1,-27.0,-27.0]"));
 }
 
 void TestMcpTools::findsStopsOfTrain_data() {
