@@ -801,6 +801,11 @@ private slots:
 	/// it locks.
 	void trainsKeepApartWhereOneRouteHasAKilometreJump_data();
 	void trainsKeepApartWhereOneRouteHasAKilometreJump();
+	/// T, a train of 700 m, comes over track J, whose kilometres jump to those of B1, and stands at B over two switches, at levels 3 and 4:
+	/// the one from B1 to the main track, and the one to B2 where the block section with the first ends. U needs one of the two and waits
+	/// until T has gone. V, which follows T, enters in time.
+	void trainLocksTheSwitchesUnderItAfterAKilometreJump_data();
+	void trainLocksTheSwitchesUnderItAfterAKilometreJump();
 	/// A signal failure on a section after that jump, which only routes with the jump come to over the section before it, holds SPR_1 until
 	/// it ends, at a fixed-block and a moving-block level.
 	void signalFailureAfterAKilometreJumpHoldsTheTrain_data();
@@ -2567,6 +2572,51 @@ void TestSplitJoin::trainsKeepApartWhereOneRouteHasAKilometreJump() {
 	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainLocksTheSwitchesUnderItAfterAKilometreJump_data() {
+	QTest::addColumn<int>("level");
+	QTest::addColumn<double>("startKm");
+	QTest::addColumn<QString>("route");
+	for (const int level : {3, 4}) {
+		// The switches lie at lower kilometres than the start of the route of T.
+		QTest::addRow("level %d, U on the main track", level) << level << 20.0 << "route0";
+		// The place of the second switch is off by a rounding on the route of T.
+		QTest::addRow("level %d, U from B2", level) << level << 1.077 << "routeEA";
+	}
+}
+
+void TestSplitJoin::trainLocksTheSwitchesUnderItAfterAKilometreJump() {
+	QFETCH(int, level);
+	QFETCH(double, startKm);
+	QFETCH(QString, route);
+	SceneModel scene = twoSwitchScene("split", level, 7.021, 7.081, "routeWC", 60);
+	scene.rollingStockConnections.clear();
+	scene.signals.clear();
+	scene.signallingAreas.front().endKm = 30.0;
+	scene.importReport.push_back({"legacy_root", ""}); // Only the routes of an import may jump.
+	for (const auto& [id, lengthKm] : std::vector<std::pair<const char*, double>>{{"3-B0", 1.021}, {"4-B0", 2.979}})
+		std::find_if(scene.blocks.begin(), scene.blocks.end(), [name = id](const SceneBlock& block) { return block.id == name; })->lengthKm = lengthKm;
+	addTrack(scene, "J", 1.0, {startKm, startKm + 6.0}, {2.0, 2.0, 2.0});
+	addStation(scene, "Y", "J.node.1", startKm);
+	SceneRoute jump, back;
+	jump.id = "routeYC";
+	jump.blocks = {"0-J", "1-J", "2-J", overSwitch("1-B1", 6.40, "3-B0", 6.45), "4-B0", "5-B0", "6-B0", "7-B0"};
+	back.id = "routeEA";
+	back.blocks = {"1-B2", overSwitch("3-B0", 7.021, "0-B2", 7.071), "2-B0", "1-B0", "0-B0"};
+	scene.routes.insert(scene.routes.end(), {jump, back});
+	shortenRoutes(scene, 700.0, {});
+	const bool fromEast = route == "routeEA";
+	scene.services = {splitjoin::service("T", jump.id, "Long_x1", -1.0,
+						  {splitjoin::stop("Y", -1, 60, 0), splitjoin::stop("B", 500, 1000, 30), splitjoin::stop("C", 2300, -1, 0)}),
+		splitjoin::service("U", route.toStdString(), "SLT_Sprinter", -1.0,
+			{splitjoin::stop(fromEast ? "E" : "A", -1, 300, 0), splitjoin::stop(fromEast ? "A" : "C", 2300, -1, 0)}),
+		splitjoin::service("V", jump.id, "SLT_Sprinter", -1.0, {splitjoin::stop("Y", -1, 700, 0), splitjoin::stop("C", 2300, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+	QCOMPARE(trainOf("V").RunStartTime + 1, 700); // the first step in which V moves
 }
 
 void TestSplitJoin::signalFailureAfterAKilometreJumpHoldsTheTrain_data() {

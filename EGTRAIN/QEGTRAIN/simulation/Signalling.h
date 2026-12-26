@@ -484,8 +484,8 @@ void releaseSectionLeft(SimulationRun& run, const Section* sections, int count, 
 void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BS, const std::string& CurrentSectionID, const std::string& NextSectionID, const std::string& trainDescription, bool IsRouteReversed, const std::string& IDSectionToExclude);
 
 /// Adds to run.etcsMa an end of authority of the given type and typePart for the train at route position S_i (m) on BLS, with its
-/// speed V_i (m/s) and acceleration Acc_i (m/s2), unless the train has one on the same section within 1 mm. A position before the
-/// route is moved to the start of its first section; on a reversed route AbsPosEoA is in the coordinates of the original direction.
+/// speed V_i (m/s) and acceleration Acc_i (m/s2), unless the train has one on the same section within 1 mm. The end of a train before
+/// the route is moved to the start of its first section; on a reversed route AbsPosEoA is in the coordinates of the original direction.
 /// With passOn, an end on a block section without a diverging switch is also added on each diverging switch section of the
 /// IDConnectedBS of the block that covers its position, the part of the block before or after the switch. That goes as well for an end
 /// that a train on a switch section over the block reports there, unless it lies inside the connection, on neither block.

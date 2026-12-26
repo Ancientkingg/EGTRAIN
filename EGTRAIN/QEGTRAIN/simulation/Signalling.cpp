@@ -2290,9 +2290,11 @@ void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, 
 // Function to Process Train Position and compute Movement Authorities
 void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const string& CurrentSectionID, const string& NextSectionID, const string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart, bool passOn) {
 	MovementAuthority MA;
+	// Only the tail of a train can lie before its route. A switch after a jump to lower kilometres can have a place below the start of the route.
+	const bool outside = type == AuthorityKind::TrainEnd && S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000;
 	if (IsRouteReversed == 0) { // if the train route is not reversed
 		MA.ReversedDirection = false;
-		if (S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
+		if (outside) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
 			MA.BSID = TrainRoute.sequence_of_block_sections[0].ID;
 			MA.AbsPosEoA = TrainRoute.sequence_of_block_sections[0].GeoXBegNode;
 			MA.EoA_Dist_From_BSID_Beg = 0;
@@ -2310,7 +2312,7 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 
 	} else { // if instead the route is reversed
 		MA.ReversedDirection = true;
-		if (S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
+		if (outside) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
 			MA.BSID = TrainRoute.sequence_of_block_sections[0].ID;
 			MA.AbsPosEoA = TrainRoute.sequence_of_block_sections[0].GeoXBegNode;
 			MA.EoA_Dist_From_BSID_Beg = 0;
@@ -2466,10 +2468,11 @@ void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, dou
 	};
 
 	// The other switches on the two blocks from the rear end of the train to its front end, as for a train on a plain block. A train on
-	// the section of such a switch sees only the ends of this train that lie on its own way.
+	// the section of such a switch sees only the ends of this train that lie on its own way. The hair at both ends takes in a switch at the
+	// end of BLS, whose place in the scene can be off by a rounding.
 	const auto lockBetween = [&](const Section& block, double from, double to) {
 		if (from <= to)
-			lockSwitchesOnAllConnectedSections(run, std::max(inScene(from), inScene(to)), std::min(inScene(from), inScene(to)), V_i, Acc_i, block, BLS.ID, NextSectionID, trainDescription, false, BLS.ID);
+			lockSwitchesOnAllConnectedSections(run, std::max(inScene(from), inScene(to)) + 1e-6, std::min(inScene(from), inScene(to)) - 1e-6, V_i, Acc_i, block, BLS.ID, NextSectionID, trainDescription, false, BLS.ID);
 	};
 	lockBetween(*Block1, std::max(BackEndPos / 1000, BLS.start_node.X), std::min(FrontEndPos / 1000, BLS.XStartSwitch));
 	lockBetween(*Block2, std::max(BackEndPos / 1000, BLS.XEndSwitch), std::min(FrontEndPos / 1000, BLS.end_node.X));
