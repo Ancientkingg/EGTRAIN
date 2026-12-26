@@ -46,6 +46,13 @@ void addMovementAuthority(SimulationRun& run, const MovementAuthority& MA) {
 	run.etcsMa.push_back(MA);
 }
 
+// The section with this ID in run.infra.sections, or null.
+const Section* sectionWithId(const SimulationRun& run, const std::string& id) {
+	const auto end = run.infra.sections.begin() + run.infra.numBlocks;
+	const auto found = std::find_if(run.infra.sections.begin(), end, [&id](const Section& section) { return section.ID == id; });
+	return found == end ? nullptr : &*found;
+}
+
 bool resolveDoubleSwitchSections(SimulationRun& run, const Section& current, const Section& previous,
 	const Section* sections[2], ConnectedSectionIdentity identities[2],
 	Section* branches[2][2]) {
@@ -2321,14 +2328,15 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 	// Reporting the train position to the list of movement authorities
 	addMovementAuthority(run, MA);
 
-	// A diverging switch section shares the part of this block before or after its switch. The end of a train on the plain block
-	// that lies on that part is also an end on the switch section, so that a train on the switch section sees it. The ends that a
-	// train on another switch section reports on this block (BLS.withSwitchDiv is set in those copies) are not passed on.
-	if (type != AuthorityKind::TrainEnd || BLS.withSwitchDiv || MA.BSID != BLS.ID)
+	// A diverging switch section shares the part of this block before or after its switch. An end that lies on that part is also an end
+	// on the switch section, so that a train there sees it. That holds for a train on another switch section over this block as well:
+	// BLS is then a copy of that section (BLS.withSwitchDiv is set) with the ID of the block, and the block lists the sections over it.
+	if (MA.BSID != BLS.ID || (BLS.withSwitchDiv && BLS.ID == CurrentSectionID))
 		return;
-	for (int i = 0; i < BLS.N_ConnectedBS; i++) {
+	const Section* const block = BLS.withSwitchDiv ? sectionWithId(run, BLS.ID) : &BLS;
+	for (int i = 0; block && i < block->N_ConnectedBS; i++) {
 		ConnectedSectionIdentity fallback;
-		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BLS.IDConnectedBS[i], fallback);
+		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(block->IDConnectedBS[i], fallback);
 		if (!identity)
 			continue;
 		const bool beforeSwitch = identity->firstBlockId == BLS.ID && MA.AbsPosEoA <= identity->firstCoordinate * 1000;
@@ -2336,7 +2344,7 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 		if (!beforeSwitch && !afterSwitch)
 			continue;
 		MovementAuthority shared = MA;
-		shared.BSID = BLS.IDConnectedBS[i];
+		shared.BSID = block->IDConnectedBS[i];
 		addMovementAuthority(run, shared);
 	}
 }
@@ -2407,7 +2415,7 @@ void elaborateMaOnBlockSectionsWithSwitchDiv(SimulationRun& run, double S_i, dou
 }
 
 // Function to Block Switches when trains traverse them in the diverging position
-void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
+void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double HeadPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
 	// Defining the next block section ID on the route of the train after BLS
 	string NextSectionID;
 	ConnectedSectionIdentity fallback;
@@ -2437,49 +2445,39 @@ void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, dou
 		BlockID1 = TEMPBlockID;
 	}
 
+	const Section* const Block1 = sectionWithId(run, BlockID1);
+	const Section* const Block2 = sectionWithId(run, BlockID2);
+	if (!Block1 || !Block2)
+		return;
+	// A place on the route (km) as a place in the scene (m).
+	const auto inScene = [&](double km) {
+		return TrainRoute.reversed_direction ? BLS.GeoXBegNode - (km - BLS.start_node.X) * 1000 : km * 1000;
+	};
+
+	// The other switches under the train on the two blocks, from its rear end to its head. A train on the section of such a switch sees
+	// only the ends of this train that lie on its own way. Nothing is locked ahead of the head: two trains that wait before their
+	// switches would each lock the one of the other.
+	const auto lockUnderTrain = [&](const Section& block, double from, double to) {
+		if (from <= to)
+			lockSwitchesOnAllConnectedSections(run, std::max(inScene(from), inScene(to)), std::min(inScene(from), inScene(to)), V_i, Acc_i, block, BLS.ID, NextSectionID, trainDescription, false, BLS.ID);
+	};
+	lockUnderTrain(*Block1, std::max(BackEndPos / 1000, BLS.start_node.X), std::min(HeadPos / 1000, BLS.XStartSwitch));
+	lockUnderTrain(*Block2, std::max(BackEndPos / 1000, BLS.XEndSwitch), std::min(HeadPos / 1000, BLS.end_node.X));
+
 	// Condition to lock the Switch and make it unaccessible to other trains by putting a MA in correspondence of the beginning edge and the ending edge of the Switch
 	if ((FrontEndPos >= BLS.XStartSwitch * 1000) && (BackEndPos <= BLS.XEndSwitch * 1000)) {
-
-		double AbsStartSwitchPos = -1, AbsEndSwitchPos = -1;
-		if (TrainRoute.reversed_direction == 0) {
-			AbsStartSwitchPos = BLS.XStartSwitch * 1000;
-			AbsEndSwitchPos = BLS.XEndSwitch * 1000;
-		}
-
-		else {
-			double StartSwitchPosFromBeg = -1, EndSwitchPosFromBeg = -1;
-			StartSwitchPosFromBeg = BLS.XStartSwitch - BLS.start_node.X;
-			AbsStartSwitchPos = BLS.GeoXBegNode - StartSwitchPosFromBeg * 1000; // Absolute coordinate of the Start edge of the Switch
-			EndSwitchPosFromBeg = BLS.XEndSwitch - BLS.start_node.X;
-			AbsEndSwitchPos = BLS.GeoXBegNode - EndSwitchPosFromBeg * 1000; // Absolute coordinate of the End edge fo the Switch
-		}
-
-		Section Block1, Block2;
-		bool Block1Found = false;
-		bool Block2Found = false;
-		for (int i = 0; i < run.infra.numBlocks; i++) { // signalling_block_sections is the set of all block section in the network model
-			if (run.infra.sections[i].ID == BlockID1) {
-				Block1 = run.infra.sections[i];
-				Block1Found = true;
-			}
-			if (run.infra.sections[i].ID == BlockID2) {
-				Block2 = run.infra.sections[i];
-				Block2Found = true;
-			}
-			if ((Block1Found == 1) && (Block2Found == 1)) {
-				break; // Found both block sections
-			}
-		}
+		const double AbsStartSwitchPos = inScene(BLS.XStartSwitch);
+		const double AbsEndSwitchPos = inScene(BLS.XEndSwitch);
 
 		// locking start and end of the switch on the signalling_block_sections with SwitchDiv
 		elaborateRbcMas(run, BLS.XStartSwitch * 1000, V_i, Acc_i, BLS, BLS.ID, NextSectionID, trainDescription, TrainRoute, TrainRoute.reversed_direction, AuthorityKind::DivergingSwitchOccupied, typePart);
 		elaborateRbcMas(run, BLS.XEndSwitch * 1000, V_i, Acc_i, BLS, BLS.ID, NextSectionID, trainDescription, TrainRoute, TrainRoute.reversed_direction, AuthorityKind::DivergingSwitchOccupied, typePart);
 		// Blocking the access to the beginning of the switch on Block 1 and connected to Block 1 apart from the BLS itself which has already been considered. We use the convention that the FrontEnd is 10m after and the BackEnd is 10m before the Switching Node
-		elaborateRbcMas(run, AbsStartSwitchPos, V_i, Acc_i, Block1, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart); // IsRouteReversed=0: blocks from AllBlocks list are not reversed
-		lockSwitchesOnAllConnectedSections(run, (AbsStartSwitchPos + 10), (AbsStartSwitchPos - 10), V_i, Acc_i, Block1, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID);   // The 0 here for IsRouteReversed means that Block1 is not reversed since we are taking it directly from the AllBlockSections
+		elaborateRbcMas(run, AbsStartSwitchPos, V_i, Acc_i, *Block1, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart); // IsRouteReversed=0: blocks from AllBlocks list are not reversed
+		lockSwitchesOnAllConnectedSections(run, (AbsStartSwitchPos + 10), (AbsStartSwitchPos - 10), V_i, Acc_i, *Block1, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID);	// The 0 here for IsRouteReversed means that Block1 is not reversed since we are taking it directly from the AllBlockSections
 		// Blocking the access to the beginning of the switch on Block 2 and connected to Block 2 apart from the BLS itself which has already been considered. We use the convention that the FrontEnd is 10m after and the BackEnd is 10m before the Switching Node
-		elaborateRbcMas(run, AbsEndSwitchPos, V_i, Acc_i, Block2, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart);
-		lockSwitchesOnAllConnectedSections(run, (AbsEndSwitchPos + 10), (AbsEndSwitchPos - 10), V_i, Acc_i, Block2, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID); // The 0 here for IsRouteReversed means that Block2 is not reversed since we are taking it directly from the AllBlockSections
+		elaborateRbcMas(run, AbsEndSwitchPos, V_i, Acc_i, *Block2, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart);
+		lockSwitchesOnAllConnectedSections(run, (AbsEndSwitchPos + 10), (AbsEndSwitchPos - 10), V_i, Acc_i, *Block2, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID); // The 0 here for IsRouteReversed means that Block2 is not reversed since we are taking it directly from the AllBlockSections
 	}
 }
 

@@ -122,4 +122,45 @@ inline std::string sharedSectionProblem(const SimulationRun& run, int step) {
 	return {};
 }
 
+/// The first two trains of run whose bodies lie on the same track at the end of step, as "A-1 and B-1 on arc.3 at step 400"; empty when
+/// there are none.
+inline std::string overlapProblem(const SimulationRun& run, int step) {
+	/// A part of a scene arc between two places in the scene (m).
+	struct Part {
+		std::string arc;
+		double low = 0, high = 0;
+	};
+	std::vector<std::vector<Part>> under(run.trains.size());
+	for (std::size_t index = 0; index < run.trains.size(); ++index) {
+		const Train& train = run.trains[index];
+		if (!train.CanEnter || train.OutOfSimulation || static_cast<std::size_t>(step) >= train.instant_spatial_position.size())
+			continue;
+		const double head = train.instant_spatial_position[static_cast<std::size_t>(step)];
+		const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+		for (int h = 0; h < route.N_Block_Sections; ++h) {
+			const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+			const auto inScene = [&](double metres) {
+				const double along = metres - section.start_node.X * 1000;
+				return section.GeoXBegNode + (route.reversed_direction ? -along : along);
+			};
+			for (std::size_t a = 0; a < static_cast<std::size_t>(section.total_arcs); ++a) {
+				const Arc& arc = section.arcs_in_signalling_block_section[a];
+				const double first = std::max(arc.startNode.X * 1000, head - train.train_length);
+				const double last = std::min(arc.endNode.X * 1000, head);
+				if (first < last)
+					under[index].push_back({arc.sceneArcId.empty() ? section.ID : arc.sceneArcId, std::min(inScene(first), inScene(last)),
+						std::max(inScene(first), inScene(last))});
+			}
+		}
+	}
+	constexpr double kRoundingM = 0.001;
+	for (std::size_t a = 0; a < under.size(); ++a)
+		for (std::size_t b = a + 1; b < under.size(); ++b)
+			for (const Part& part : under[a])
+				for (const Part& other : under[b])
+					if (part.arc == other.arc && part.low < other.high - kRoundingM && other.low < part.high - kRoundingM)
+						return run.trains[a].trainDescription + " and " + run.trains[b].trainDescription + " on " + part.arc + " at step " + std::to_string(step);
+	return {};
+}
+
 } // namespace splitjoin

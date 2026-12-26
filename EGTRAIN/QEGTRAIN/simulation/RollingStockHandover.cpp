@@ -12,6 +12,7 @@
 #include <iterator>
 #include <list>
 #include <limits>
+#include <string_view>
 
 namespace {
 // Why the pending handover can no longer be done; empty while it can.
@@ -488,13 +489,50 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 }
 
 namespace {
+// The part of a scene arc between two places in the scene (m).
+struct ArcPart {
+	std::string_view arc;
+	double low = 0, high = 0;
+};
+
+// The parts of the scene arcs that route leads over between two places on it (m).
+std::vector<ArcPart> arcPartsBetween(const Route& route, double from, double to) {
+	std::vector<ArcPart> parts;
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		const double start = section.start_node.X * 1000;
+		for (std::size_t a = 0; a < static_cast<std::size_t>(section.total_arcs); ++a) {
+			const Arc& arc = section.arcs_in_signalling_block_section[a];
+			const double first = std::max(arc.startNode.X * 1000, from);
+			const double last = std::min(arc.endNode.X * 1000, to);
+			if (first >= last || arc.sceneArcId.empty())
+				continue;
+			if (route.reversed_direction)
+				parts.push_back({arc.sceneArcId, section.GeoXBegNode - (last - start), section.GeoXBegNode - (first - start)});
+			else
+				parts.push_back({arc.sceneArcId, section.GeoXBegNode + first - start, section.GeoXBegNode + last - start});
+		}
+	}
+	return parts;
+}
+
+// True when one of the parts lies over one of the others.
+bool sharePart(const std::vector<ArcPart>& parts, const std::vector<ArcPart>& others) {
+	return std::any_of(parts.begin(), parts.end(), [&others](const ArcPart& part) {
+		return std::any_of(others.begin(), others.end(),
+			[&part](const ArcPart& other) { return part.arc == other.arc && part.low < other.high && other.low < part.high; });
+	});
+}
+
 // Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1, or from its start while it
-// waits to enter: no other train has its body on a section from the section of the head of train to the one of the partner's tail, or on
-// a section connected to one, no signal failure, closure or single-track authority that train obeys lies on them, and no single-track
-// zone on them is held, reserved or closed against it by another train. A reservation of a train of the same direction does not count:
-// the bodies of the trains ahead are on the stretch, and the trains behind wait for this one. Nor does a train that runs behind train on
-// these sections, as at levels 3 and 4: it waits until train has gone, which would then never close up. The trains in standing, which
-// stand at the station for the join with the partner as the rearmost, are the train that this one joins.
+// waits to enter: no other train is in its way, no signal failure, closure or single-track authority that train obeys lies on the
+// sections from its head to the tail of the partner or on a section that shares track with one, and no single-track zone on them is held,
+// reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the track from its
+// tail to the end of its run shares a part with the track from the tail of train to the partner. A train at the next platform is not.
+// A reservation of a train of the same direction does not count: the bodies of the trains ahead are on the stretch, and the trains behind
+// wait for this one. Nor does a train that runs behind train on these sections, as at levels 3 and 4: it waits until train has gone,
+// which would then never close up. The trains in standing, which stand at the station for the join with the partner as the rearmost, are
+// the train that this one joins.
 bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector<int>& standing, int t) {
 	const auto own = static_cast<int>(&train - run.trains.data());
 	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
@@ -509,6 +547,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		for (const std::string& id : conflictingSectionIds(run, route.sequence_of_block_sections[static_cast<std::size_t>(h)]))
 			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
+	const std::vector<ArcPart> way = arcPartsBetween(route, head - train.train_length, train.joinStandMetres + kJoinGapM);
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
 		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()
@@ -517,11 +556,14 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		// The sections that routeSectionsUnder gives for the body of the other train, without building their list.
 		const Route& otherRoute = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
 		const double otherHead = other.instant_spatial_position[previous];
-		for (int h = 0; h < otherRoute.N_Block_Sections; ++h) {
+		bool bodyOnStretch = false;
+		for (int h = 0; h < otherRoute.N_Block_Sections && !bodyOnStretch; ++h) {
 			const Section& section = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(h)];
-			if (bodyOnSection(section, otherHead, other.train_length) && onStretch(section.ID) && !runsBehind(run, route, head, other, otherHead))
-				return false;
+			bodyOnStretch = bodyOnSection(section, otherHead, other.train_length) && onStretch(section.ID);
 		}
+		if (bodyOnStretch && !runsBehind(run, route, head, other, otherHead)
+			&& sharePart(way, arcPartsBetween(otherRoute, otherHead - other.train_length, std::max(otherHead, other.runEndRouteMetres()))))
+			return false;
 	}
 	for (const MovementAuthority& authority : run.etcsMa)
 		if (authority.type == AuthorityKind::SignalFailure && train.obeysAuthority(authority) && onStretch(authority.BSID))

@@ -779,7 +779,8 @@ public:
 
 	/// True when this train, entering its route BS in this step, would stand on or in front of a train of its own direction: one
 	/// that overlaps it from its tail to its head, or that can no longer stop at the start of the first section under it at a
-	/// fixed-block level, or behind its tail at levels 3 and 4. A train that stands right at that point counts, as it can leave.
+	/// fixed-block level, or behind its tail at levels 3 and 4, where that train can also be on another switch section over the same
+	/// track. A train that stands right at that point counts, as it can leave.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
