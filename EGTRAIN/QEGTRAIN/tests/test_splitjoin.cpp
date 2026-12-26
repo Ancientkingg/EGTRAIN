@@ -649,6 +649,10 @@ private slots:
 	/// other: neither locks the switch before its head has reached it.
 	void trainsBeforeASwitchPassOneAfterTheOther_data();
 	void trainsBeforeASwitchPassOneAfterTheOther();
+	/// T crosses the main track at one node, on its way from one side track to another, and stands with its tail still before that node.
+	/// JC, which comes after it, does not close up to JB until T has gone.
+	void trainAcrossTheApproachKeepsItClosed_data();
+	void trainAcrossTheApproachKeepsItClosed();
 	/// SB, which takes over from SA at B and turns back over a switch, does not enter in front of T, which comes from C on the main
 	/// track, when T can no longer stop. While T calls at a station behind it, SB enters.
 	void trainOnTheMainTrackKeepsTheTurningSuccessorOut_data();
@@ -2094,6 +2098,42 @@ void TestSplitJoin::trainOnAnotherSwitchSectionKeepsTheApproachClosed() {
 	QVERIFY2(checked.errors.empty() && checked.overlap.empty(), problemsText(checked).c_str());
 	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
 	QVERIFY(simulation.run().handovers.front().step > 2000);
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainAcrossTheApproachKeepsItClosed_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {0, 1, 2, 3, 5})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainAcrossTheApproachKeepsItClosed() {
+	QFETCH(int, level);
+	SceneModel scene = splitJoinScene("join", level);
+	scene.settings.durationSeconds = 5500.0;
+	movePlatformB(scene, 8.50);
+	addNodeOnMainTrack(scene, "B0.node.cross", 7.00);
+	addTrack(scene, "B2", -1.0, {6.0, 7.01, 7.05, 10.0, 16.0}, {4.0, 6.0});
+	addTrack(scene, "B3", 2.0, {2.0, 6.99, 8.0}, {4.0, 2.0});
+	scene.connections.push_back({"connection.to", "B3.node.2", "B0.node.cross", true, 36.111111111111});
+	scene.connections.push_back({"connection.from", "B0.node.cross", "B2.node.2", true, 36.111111111111});
+	addStation(scene, "X", "B3.node.1", 2.0);
+	addStation(scene, "S", "B2.node.3", 7.05);
+	addStation(scene, "E", "B2.node.5", 16.0);
+	SceneRoute across;
+	across.id = "routeXE";
+	across.blocks = {"0-B3", overSwitch("1-B3", 6.99, "3-B0", 7.00), overSwitch("3-B0", 7.00, "0-B2", 7.01), "1-B2"};
+	scene.routes.push_back(across);
+	serviceOf(scene, "JB").route = serviceOf(scene, "JC").route = "route0";
+	serviceOf(scene, "JC").stops.front() = splitjoin::stop("A", -1, 700, 0);
+	scene.services.push_back(splitjoin::service("T", across.id, "SLT_Sprinter", -1.0,
+		{splitjoin::stop("X", -1, 480, 0), splitjoin::stop("S", 680, 3000, 30), splitjoin::stop("E", 3800, -1, 0)}));
+	// Once the tail of T has passed the node, JC closes up, while T still runs on the switch section: only the places of the trains count.
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.overlap.empty(), problemsText(checked).c_str());
+	QVERIFY(simulation.run().handovers.front().state == RollingStockHandover::State::Done);
+	QVERIFY(simulation.run().handovers.front().step > departureStep(trainOf("T"), 1));
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }

@@ -495,9 +495,15 @@ struct ArcPart {
 	double low = 0, high = 0;
 };
 
-// The parts of the scene arcs that route leads over between two places on it (m).
-std::vector<ArcPart> arcPartsBetween(const Route& route, double from, double to) {
+// The track that a route leads over between two places on it. A connection between two tracks is no scene arc and has its nodes only.
+struct Way {
 	std::vector<ArcPart> parts;
+	std::vector<std::string_view> nodes; // the scene nodes between the two places
+};
+
+// The way of route between two places on it (m).
+Way wayBetween(const Route& route, double from, double to) {
+	Way way;
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
 		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
 		const double start = section.start_node.X * 1000;
@@ -505,30 +511,35 @@ std::vector<ArcPart> arcPartsBetween(const Route& route, double from, double to)
 			const Arc& arc = section.arcs_in_signalling_block_section[a];
 			const double first = std::max(arc.startNode.X * 1000, from);
 			const double last = std::min(arc.endNode.X * 1000, to);
-			if (first >= last || arc.sceneArcId.empty())
+			if (first >= last)
+				continue;
+			for (const Node* const node : {&arc.startNode, &arc.endNode})
+				if (!node->sceneNodeId.empty() && node->X * 1000 > from && node->X * 1000 < to)
+					way.nodes.push_back(node->sceneNodeId);
+			if (arc.sceneArcId.empty())
 				continue;
 			if (route.reversed_direction)
-				parts.push_back({arc.sceneArcId, section.GeoXBegNode - (last - start), section.GeoXBegNode - (first - start)});
+				way.parts.push_back({arc.sceneArcId, section.GeoXBegNode - (last - start), section.GeoXBegNode - (first - start)});
 			else
-				parts.push_back({arc.sceneArcId, section.GeoXBegNode + first - start, section.GeoXBegNode + last - start});
+				way.parts.push_back({arc.sceneArcId, section.GeoXBegNode + first - start, section.GeoXBegNode + last - start});
 		}
 	}
-	return parts;
+	return way;
 }
 
-// True when one of the parts lies over one of the others.
-bool sharePart(const std::vector<ArcPart>& parts, const std::vector<ArcPart>& others) {
-	return std::any_of(parts.begin(), parts.end(), [&others](const ArcPart& part) {
-		return std::any_of(others.begin(), others.end(),
-			[&part](const ArcPart& other) { return part.arc == other.arc && part.low < other.high && other.low < part.high; });
-	});
+// True when a part of the two ways is the same track, or when they meet at a node, as where a train crosses a track over two switches.
+bool meet(const Way& way, const Way& other) {
+	return std::any_of(way.parts.begin(), way.parts.end(), [&other](const ArcPart& part) {
+		return std::any_of(other.parts.begin(), other.parts.end(),
+			[&part](const ArcPart& crossed) { return part.arc == crossed.arc && part.low < crossed.high && crossed.low < part.high; });
+	}) || std::find_first_of(way.nodes.begin(), way.nodes.end(), other.nodes.begin(), other.nodes.end()) != way.nodes.end();
 }
 
 // Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1, or from its start while it
 // waits to enter: no other train is in its way, no signal failure, closure or single-track authority that train obeys lies on the
 // sections from its head to the tail of the partner or on a section that shares track with one, and no single-track zone on them is held,
-// reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the track from its
-// tail to the end of its run shares a part with the track from the tail of train to the partner. A train at the next platform is not.
+// reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the way from its
+// tail to the end of its run meets the way from the tail of train to the partner. A train at the next platform is not.
 // A reservation of a train of the same direction does not count: the bodies of the trains ahead are on the stretch, and the trains behind
 // wait for this one. Nor does a train that runs behind train on these sections, as at levels 3 and 4: it waits until train has gone,
 // which would then never close up. The trains in standing, which stand at the station for the join with the partner as the rearmost, are
@@ -547,7 +558,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		for (const std::string& id : conflictingSectionIds(run, route.sequence_of_block_sections[static_cast<std::size_t>(h)]))
 			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
-	const std::vector<ArcPart> way = arcPartsBetween(route, head - train.train_length, train.joinStandMetres + kJoinGapM);
+	const Way way = wayBetween(route, head - train.train_length, train.joinStandMetres + kJoinGapM);
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
 		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()
@@ -562,7 +573,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 			bodyOnStretch = bodyOnSection(section, otherHead, other.train_length) && onStretch(section.ID);
 		}
 		if (bodyOnStretch && !runsBehind(run, route, head, other, otherHead)
-			&& sharePart(way, arcPartsBetween(otherRoute, otherHead - other.train_length, std::max(otherHead, other.runEndRouteMetres()))))
+			&& meet(way, wayBetween(otherRoute, otherHead - other.train_length, std::max(otherHead, other.runEndRouteMetres()))))
 			return false;
 	}
 	for (const MovementAuthority& authority : run.etcsMa)

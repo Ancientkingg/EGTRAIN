@@ -87,11 +87,11 @@ void applyRollingStockHandovers(SimulationRun& run, int t);
 /// other predecessor that has not stood at its own stop yet a short call kJoinGapM behind the tail of the rearmost one standing
 /// (Train::shortCallStop), and names that one its partner (Train::joinPartner). Then decides, from the positions of step t - 1,
 /// whether the join approach of each train with a partner is clear in step t (Train::joinApproachClear): while the join is
-/// pending, no other train is on its way up to that partner, no train but one behind the train has its body on the sections from the
-/// head of the train to the tail of the partner or on a section that conflicts with one, and no signal failure, closure or
-/// single-track zone of another train is on them. Once the train, on a clear approach, could pass in its next step the last point
-/// where it can still stop before Train::joinCapFromMetres, the approach stays clear while the partner is in the network. The
-/// approach of a train that waits to enter counts from the step in which it is due, with its head where it starts.
+/// pending, no other train is on its way up to that partner or in its way (joinApproachClear in the source file), and no signal
+/// failure, closure, single-track zone held the other way or reservation of the other direction is on the sections from the head of
+/// the train to the tail of the partner or on a section that conflicts with one. Once the train, on a clear approach, could pass in
+/// its next step the last point where it can still stop before Train::joinCapFromMetres, the approach stays clear while the partner is
+/// in the network. The approach of a train that waits to enter counts from the step in which it is due, with its head where it starts.
 void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the

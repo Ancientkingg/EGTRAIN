@@ -122,15 +122,17 @@ inline std::string sharedSectionProblem(const SimulationRun& run, int step) {
 	return {};
 }
 
-/// The first two trains of run whose bodies lie on the same track at the end of step, as "A-1 and B-1 on arc.3 at step 400"; empty when
-/// there are none.
+/// The first two trains of run whose bodies lie on the same track at the end of step, as "A-1 and B-1 on arc.3 at step 400", or across
+/// each other at a node, which is named then; empty when there are none.
 inline std::string overlapProblem(const SimulationRun& run, int step) {
 	/// A part of a scene arc between two places in the scene (m).
 	struct Part {
 		std::string arc;
 		double low = 0, high = 0;
 	};
+	constexpr double kRoundingM = 0.001;
 	std::vector<std::vector<Part>> under(run.trains.size());
+	std::vector<std::vector<std::string>> nodesUnder(run.trains.size());
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& train = run.trains[index];
 		if (!train.CanEnter || train.OutOfSimulation || static_cast<std::size_t>(step) >= train.instant_spatial_position.size())
@@ -150,16 +152,25 @@ inline std::string overlapProblem(const SimulationRun& run, int step) {
 				if (first < last)
 					under[index].push_back({arc.sceneArcId.empty() ? section.ID : arc.sceneArcId, std::min(inScene(first), inScene(last)),
 						std::max(inScene(first), inScene(last))});
+				for (const Node* const node : {&arc.startNode, &arc.endNode})
+					if (!node->sceneNodeId.empty() && node->X * 1000 > head - train.train_length + kRoundingM && node->X * 1000 < head - kRoundingM)
+						nodesUnder[index].push_back(node->sceneNodeId);
 			}
 		}
 	}
-	constexpr double kRoundingM = 0.001;
+	const auto problem = [&run, step](std::size_t a, std::size_t b, const std::string& place) {
+		return run.trains[a].trainDescription + " and " + run.trains[b].trainDescription + " on " + place + " at step " + std::to_string(step);
+	};
 	for (std::size_t a = 0; a < under.size(); ++a)
-		for (std::size_t b = a + 1; b < under.size(); ++b)
+		for (std::size_t b = a + 1; b < under.size(); ++b) {
 			for (const Part& part : under[a])
 				for (const Part& other : under[b])
 					if (part.arc == other.arc && part.low < other.high - kRoundingM && other.low < part.high - kRoundingM)
-						return run.trains[a].trainDescription + " and " + run.trains[b].trainDescription + " on " + part.arc + " at step " + std::to_string(step);
+						return problem(a, b, part.arc);
+			const auto shared = std::find_first_of(nodesUnder[a].begin(), nodesUnder[a].end(), nodesUnder[b].begin(), nodesUnder[b].end());
+			if (shared != nodesUnder[a].end())
+				return problem(a, b, *shared);
+		}
 	return {};
 }
 
