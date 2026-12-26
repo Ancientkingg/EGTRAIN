@@ -245,34 +245,41 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed || takesOverFrom(other))
 			continue;
 		Route& route = run_->infra.routes[other.indexOfRoute];
-		for (int b = 0; b < route.N_Block_Sections; ++b) {
-			const Section& met = route.sequence_of_block_sections[b];
-			int k = under;
-			while (k <= entrySection && BS[k].ID != met.ID)
-				++k;
-			if (k > entrySection)
-				continue;
-			const double behind = met.start_node.X * 1000 + tail - BS[k].start_node.X * 1000; // the tail on the route of other
-			const int previous = step - 1;
-			if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
-				return true;
-			const double position = other.instant_spatial_position[previous];
-			const double speed = other.instant_train_speed[previous];
-			if (!std::isfinite(position) || !std::isfinite(speed))
-				return true;
-			if (position > behind && position - other.train_length < behind + train_length)
-				return true;
-			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
-			// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
-			// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal.
-			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			const bool heldByTakeover = !movingBlock
-				&& std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[k].ID) != takeoverSectionIds.end();
-			if (position < limit && !heldByTakeover && other.runEndRouteMetres() > limit
-				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
-				return true;
-			break;
+		// The first section of its route that is under this train, and the tail of this train on its route.
+		const Section* met = nullptr;
+		int own = under;
+		for (int b = 0; b < route.N_Block_Sections && !met; ++b) {
+			own = under;
+			while (own <= entrySection && BS[own].ID != route.sequence_of_block_sections[b].ID)
+				++own;
+			if (own <= entrySection)
+				met = &route.sequence_of_block_sections[b];
 		}
+		std::optional<double> behind;
+		if (met)
+			behind = met->start_node.X * 1000 + tail - BS[own].start_node.X * 1000;
+		else if (movingBlock) // another switch section can lead over the same track
+			behind = placeOnRoute(run_->infra.routes[indexOfRoute], route, tail);
+		if (!behind)
+			continue;
+		const int previous = step - 1;
+		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
+			return true;
+		const double position = other.instant_spatial_position[previous];
+		const double speed = other.instant_train_speed[previous];
+		if (!std::isfinite(position) || !std::isfinite(speed))
+			return true;
+		if (position > *behind && position - other.train_length < *behind + train_length)
+			return true;
+		// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
+		// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
+		// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal.
+		const double limit = movingBlock ? *behind : met->start_node.X * 1000;
+		const bool heldByTakeover = !movingBlock
+			&& std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[own].ID) != takeoverSectionIds.end();
+		if (position < limit && !heldByTakeover && other.runEndRouteMetres() > limit
+			&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
+			return true;
 	}
 	return false;
 }

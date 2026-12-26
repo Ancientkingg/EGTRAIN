@@ -1433,7 +1433,7 @@ std::vector<RollingStockHandover> nativeRollingStockHandovers(const SimulationRu
 					length += (kJoinGapM + kStopHoldbackM) * static_cast<double>(handover.predecessors.size() - 1);
 					const Route& arrivingRoute = run.infra.routes[static_cast<std::size_t>(arriving.routeIndex)];
 					const double tail = arriving.stops.back().node.X * 1000 - kStopHoldbackM - length + behind;
-					head = reversedHandoverPosition(arrivingRoute, route, tail);
+					head = placeOnRoute(arrivingRoute, route, tail);
 					if (head) {
 						// The whole body must stay on the arrival track, including across switches inside its length.
 						auto arcs = nativeArcsBefore(arrivingRoute, tail + plan.physical.length_m, plan.physical.length_m);

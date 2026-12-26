@@ -226,19 +226,8 @@ const std::string* resolveWaitingTrain(const SimulationRun& run, const LockupTra
 		&& route.sequence_of_block_sections[static_cast<std::size_t>(hHead + 1)].code == 0.0;
 
 	// Moving block: the movement authority that holds the train names the train ahead (TrainEnd, DivergingSwitchOccupied).
-	const MovementAuthority* activeMa = nullptr;
-	if (train.IsTrainStoppedForEoA) {
-		activeMa = &train.Last_MA_StoppedAt;
-	} else if (train.BrakingForEoA && train.Last_Received_MA.type != AuthorityKind::None
-		&& train.currentVob == 0.0
-		&& train.stepBranch != static_cast<int>(TrajectoryBranch::Accelerate)
-		&& train.stepBranch != static_cast<int>(TrajectoryBranch::Cruise)) {
-		const double limitMetres = isMovingBlockLevel(cur.SignallingLevel) && !(atSectionEnd && closedBorder)
-			? (run.settings.endOfAuthorityMarginM + kAtPointMetres)
-			: kAtPointMetres;
-		if ((train.currentXob - head) < limitMetres)
-			activeMa = &train.Last_Received_MA;
-	}
+	const MovementAuthority* const activeMa = train.authorityWaitedAt(head,
+		isMovingBlockLevel(cur.SignallingLevel) && !(atSectionEnd && closedBorder) ? run.settings.endOfAuthorityMarginM : 0.0);
 	if (activeMa != nullptr) {
 		// A signal failure, a track closure or a single-track restriction holds the train, not another train.
 		if (activeMa->type == AuthorityKind::SignalFailure)

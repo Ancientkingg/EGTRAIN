@@ -194,16 +194,6 @@ bool runRelease(const Ids& connected) {
 	return unchanged;
 }
 
-// The last train leaves the route at section id. Returns what the call puts in blocksConnected.
-Ids runLastSection(const std::string& id) {
-	defaultRun().blocksOccupied.clear();
-	defaultRun().blocksConnected.clear();
-	relLastSectionMixedSignalling(defaultRun(), id);
-	Ids connected = defaultRun().blocksConnected;
-	defaultRun().blocksConnected.clear();
-	return connected;
-}
-
 // ---------------------------------------------------------------------------
 // Routes
 // ---------------------------------------------------------------------------
@@ -602,10 +592,9 @@ void sweep(Report& report, const Levels& levels) {
 		const bool unchanged = runStep(idsOf(covered), connectedBehind(covered));
 		sweepLine(report, head + " step=" + std::to_string(step++) + " occ=" + indicesText(covered), 1, unchanged);
 	}
-	const std::string last = idOf(kShortRoute - 1);
-	const Ids connected = runLastSection(last);
-	const bool unchanged = runStep(Ids(), connected);
-	sweepLine(report, head + " step=" + std::to_string(step++) + " occ=- left=" + last, 1, unchanged);
+	const Ids last = idsOf({kShortRoute - 1});
+	const bool unchanged = runStep(Ids(), last);
+	sweepLine(report, head + " step=" + std::to_string(step++) + " occ=- left=" + last.front(), 1, unchanged);
 	sweepLine(report, head + " step=" + std::to_string(step) + " occ=-", 1, runStep(Ids(), Ids()));
 }
 
@@ -655,27 +644,6 @@ void groupRelease(Report& report) {
 	}
 }
 
-// The last train leaves the routes at section id.
-void lastSectionLine(Report& report, const std::vector<RouteSpec>& specs, const std::string& id) {
-	const std::string label = labelOf("E", specs) + " left=" + id;
-	installRoutes(specs);
-	const Ids connected = runLastSection(id);
-	report.line(label + " | " + routesText(specs.size()) + " => connected=" + idsText(connected));
-}
-
-void groupLastSection(Report& report) {
-	report.comment("E: relLastSectionMixedSignalling(defaultRun(), left=), dirty start; connected= is what the call leaves in BlocksConnected");
-	for (const int level : kAllLevels)
-		for (std::size_t b = 0; b < kShortRoute; ++b)
-			lastSectionLine(report, {routeSpec(uniform(level, kShortRoute))}, idOf(b));
-	for (std::size_t b = 0; b < kShortRoute; ++b)
-		lastSectionLine(report, {routeSpec({kEtcsL1, kEtcsL1, kAtb, kAtb, kBacc, kBacc})}, idOf(b));
-	lastSectionLine(report, {routeSpec(uniform(kAtb, kShortRoute))}, "s9"); // not on the route
-	RouteSpec back = routeSpec(uniform(kBacc, kShortRoute));
-	back.reversedIds = true;
-	lastSectionLine(report, {routeSpec(uniform(kAtb, kShortRoute)), back}, idOf(kShortRoute - 1));
-}
-
 // Other signal speeds.
 void groupSignalSpeeds(Report& report) {
 	report.comment("V: signalCode1 = 14.5 and signalCode2 = 3.5, dirty start");
@@ -719,8 +687,8 @@ void writeHeader(Report& report) {
 	report.comment("  exit     exit_speed of the section");
 	report.comment("Parameters: levels has one character per section (u = no level, 0 to 5 = the level) and a second route follows after '/';");
 	report.comment("  shape is the number of arcs of the sections (1 = one each, 21 = 2 1 2 1 ..., 12 = 1 2 1 2 ...);");
-	report.comment("  occ lists the occupied sections by index, connected lists the ids in BlocksConnected, left is the id given to");
-	report.comment("  relLastSectionMixedSignalling, held is singleTrackHeld, signals are signalCode1/signalCode2;");
+	report.comment("  occ lists the occupied sections by index, connected lists the ids in BlocksConnected, left is the last section, which");
+	report.comment("  the train has left, held is singleTrackHeld, signals are signalCode1/signalCode2;");
 	report.comment("  b is the number of sections at the start of a route with two levels that have the first level,");
 	report.comment("  step counts the steps of a train that moves through the route.");
 	report.comment("The ids of the sections are s0, s1 ... in route order. A second route lists the ids in reverse order; ' || ' separates the routes.");
@@ -741,7 +709,6 @@ void writeHeader(Report& report) {
 	report.comment("  R  three or more levels on one route");
 	report.comment("  S  a train of two sections moves through a route, one step per line, clean start");
 	report.comment("  L  only the release");
-	report.comment("  E  the release of the last section of the route");
 	report.comment("  V  other signal speeds");
 	report.comment("  K  a held single-track zone seen from two routes");
 }
@@ -795,7 +762,6 @@ Report buildReport() {
 	groupMixed(report);
 	groupSweeps(report);
 	groupRelease(report);
-	groupLastSection(report);
 	groupSignalSpeeds(report);
 	groupSingleTrack(report);
 	return report;
