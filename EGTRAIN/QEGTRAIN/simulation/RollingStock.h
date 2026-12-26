@@ -478,11 +478,12 @@ public:
 	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
 	/// and 4.
 	double joinCapFromMetres = 0.0;
-	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way, and
-	/// nothing but the partner closes it.
+	/// True in a step in which this train may close up to joinPartner (updateJoinApproaches): no other train is in its way or closing
+	/// up to that partner, and nothing but the partner closes it.
 	bool joinApproachClear = false;
-	/// True once this train could no longer stop before joinCapFromMetres while its approach was clear: it then stays clear while
-	/// joinPartner is in the network, so that the train does not lose it when it can no longer stop for a zero aspect.
+	/// True once this train, on a clear approach, could pass in its next step the last point where it can still stop before
+	/// joinCapFromMetres (mayPassStopPoint). The approach then stays clear while joinPartner is in the network, so that the train does
+	/// not lose it when it can no longer stop for a zero aspect.
 	bool joinApproachLatched = false;
 	/// True when the join approach of this train is clear and routeMetres is not beyond the tail of joinPartner, so that a zero
 	/// aspect there does not stop it.
@@ -654,9 +655,18 @@ public:
 	/// The largest positionErrorsAtNextSignals (m) with the train ahead since the train is in following mode; 0 outside it. It drops
 	/// where a longer block section ends, and that is not a lead that ends the coupling.
 	double coupledPositionErrorM = 0.0;
-	/// Route position (m) of the nearest place ahead where this train has to stop whatever the trains ahead do and still can, by full
-	/// braking from the start of the step; 0 when there is none.
+	/// Route position (m) of the nearest place ahead where this train has to stop and still can, by full braking from the start of the
+	/// step; 0 when there is none. It is a stop or signal of its own, or its end of authority before a failed signal or a held track.
+	/// While the train brakes for another target, the fixed end of authority behind a train ahead counts too.
 	double ownStop = 0.0;
+	bool ownStopIsAuthority = false; ///< True when ownStop is the end of authority of Last_Received_MA.
+	/// A place on the route (m) from where this train may run no faster than speed (m/s).
+	struct LowerLimit {
+		double position = 0.0; ///< Route position (m) where the limit starts.
+		double speed = 0.0;	   ///< The limit (m/s).
+	};
+	/// The speed limits ahead in this step, without those that are no lower than a nearer one.
+	std::vector<LowerLimit> lowerLimits;
 	/// The least deceleration (m/s2) that full braking gives this train, at any speed, on the sections where it looks for targets in
 	/// this step (lastSectionAhead); not above zero where a fall is steeper than its brakes hold.
 	double leastBraking = 0.0;
@@ -1185,10 +1195,19 @@ public:
 	/// the stop. False when there is none.
 	bool overrunsOwnStop(double head, double speed) { return ownStop > 0 && overrunsStop(ownStop, head, speed); }
 
+	/// True when full braking from head (m) and speed (m/s) leaves this train above limit.speed in the first step in which it is at or
+	/// past limit.position.
+	bool passesTooFast(const LowerLimit& limit, double head, double speed);
+
+	/// True when a step to head (m) and speed (m/s) gives up one of the lowerLimits: full braking holds that limit from the state
+	/// before step time_seconds, but not from the state after it.
+	bool givesUpLimit(int time_seconds, double head, double speed);
+
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
 	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan whose first
-	/// step overruns ownStop gives way to one for that stop. A train that brakes with full force for the end of a train ahead
-	/// (stopsForTrainAhead) advances as on its braking curve, so that it stops no further on than that curve from the same state.
+	/// step overruns ownStop gives way to one for that stop, and one whose first step gives up a lower limit to full braking. A train
+	/// that brakes with full force for the end of a train ahead (stopsForTrainAhead) advances as on its braking curve, so that it
+	/// stops no further on than that curve from the same state.
 	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
@@ -1196,7 +1215,7 @@ public:
 	/// curvature of the arc As, divided by the mass with its mass factor. On a descent steeper than the braking force
 	/// holds it is negative and the train gains speed.
 	/// The new speed is not below zero and the train advances by the mean of the old and the new speed. It advances by the new speed,
-	/// as on its braking curve, when onCurve is true or when the mean speed would make it overrun ownStop.
+	/// as on its braking curve, when onCurve is true or when the mean speed would make it overrun ownStop or give up a lower limit.
 	void fullBrakingStep(int time_seconds, const Arc& As, bool onCurve = false);
 
 	/// Writes Traj_Train_<trainDescription>.txt to the TEMP folder of the output: for every valid step the time (s), speed (m/s), head
@@ -1241,14 +1260,16 @@ public:
 	/// over the resistances, its speed capped at V_lim (m/s); candidateSpeed and candidateHead receive them.
 	void accelerationCandidate(int time_seconds, const Arc& As, double V_lim, double& candidateSpeed, double& candidateHead);
 
+	/// Releases the sections under the train (relLastSectionMixedSignalling), whose head is at head (m), as it leaves the network,
+	/// but for those whose IDs keep lists.
+	void releaseSectionsUnder(double head, const std::vector<std::string>& keep);
 	/// Takes the train off its route in step time_seconds, once its head was at the end of the route in the step before: sets
-	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the last section of the route.
+	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the sections under it.
 	void leaveRouteAtEnd(int time_seconds);
 	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
-	/// runEndStandUntil: sets End_Time and
-	/// OutOfSimulation, writes -9999 as its position and power, releases the sections under it as leaveRouteAtEnd releases the
-	/// last one, and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed
-	/// from this one stands on them (applyRollingStockHandovers).
+	/// runEndStandUntil: sets End_Time and OutOfSimulation, writes -9999 as its position and power, releases the sections under it,
+	/// and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed from this one
+	/// stands on them (applyRollingStockHandovers).
 	void leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep = {});
 
 	/// The virtual coupling of step time_seconds, once the speed and position of the step are set. The train couples to liveLeader,

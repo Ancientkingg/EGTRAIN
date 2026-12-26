@@ -93,9 +93,12 @@ void Train::checkEntrance(int i, Section* BS) {
 		return std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), section.ID) != takeoverSectionIds.end();
 	};
 	// A section shows clear, or the train takes it over. Through its handover the train may also start on a section that is free
-	// but whose signal the trains it is formed from hold at danger; it stands there for its turnaround.
-	const auto clear = [this, &takenOver](const Section& section) {
-		return section.code == 270 || section.code == 180 || takenOver(section) || (!takeoverSectionIds.empty() && section.code != 0);
+	// but whose signal the trains it is formed from hold at danger; it stands there for its turnaround. So may a train that is to
+	// join the trains ahead, which wait for it: a restrictive aspect behind them would keep it out for good.
+	const bool startsBehindOthers = !takeoverSectionIds.empty()
+		|| (isPendingHandover(*run_, continuesIn) && run_->handovers[static_cast<std::size_t>(continuesIn)].isJoin());
+	const auto clear = [&takenOver, startsBehindOthers](const Section& section) {
+		return section.code == 270 || section.code == 180 || takenOver(section) || (startsBehindOthers && section.code != 0);
 	};
 	const auto occupiedThisStep = [this](const Section& section) {
 		return std::find(run_->blocksOccupied.begin(), run_->blocksOccupied.end(), section.ID) != run_->blocksOccupied.end();
@@ -164,9 +167,10 @@ void Train::checkEntrance(int i, Section* BS) {
 	if (isMovingBlockLevel(entry.SignallingLevel)) { // if the signalling system of the entry section is ETCS Level 3 or Level 4 (Virtual Coupling)
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train
 		for (const MovementAuthority& authority : run_->etcsMa) {
-			// Keep the origin free of an opposing train anywhere in the section, as well as an authority at the entry point.
+			// Keep the origin free of an opposing train anywhere in the section, as well as an authority at the entry point. Behind a
+			// train that takes over at its stop, or that is to join others, such an authority is that of a train that waits for it.
 			if ((authority.BSID == entry.ID) && !ofPredecessor(authority)
-				&& (std::abs(authority.AbsPosEoA - entry.GeoXBegNode) < 0.001
+				&& ((!(startsBehindOthers && startsAtStop) && std::abs(authority.AbsPosEoA - entry.GeoXBegNode) < 0.001)
 					|| (authority.type == AuthorityKind::TrainEnd && authority.ReversedDirection != run_->infra.routes[indexOfRoute].reversed_direction))
 				&& (authority.TrainInfo.trainDescription != this->trainDescription) && obeysAuthority(authority)) {
 				IsRouteStartingPointOccupied = true;
@@ -825,6 +829,17 @@ void Train::accelerationCandidate(int time_seconds, const Arc& As, double V_lim,
 	}
 }
 
+void Train::releaseSectionsUnder(double head, const std::vector<std::string>& keep) {
+	const Route& route = run_->infra.routes[indexOfRoute];
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[h];
+		// A train without a length at the end of its route is on the last section.
+		if (section.start_node.X * 1000 <= head && (section.end_node.X * 1000 > head - train_length || h + 1 == route.N_Block_Sections)
+			&& std::find(keep.begin(), keep.end(), section.ID) == keep.end())
+			relLastSectionMixedSignalling(*run_, section.ID);
+	}
+}
+
 void Train::leaveRouteAtEnd(int time_seconds) {
 	End_Time = time_seconds - 1;
 	if (destinationTerminationRequested)
@@ -835,27 +850,19 @@ void Train::leaveRouteAtEnd(int time_seconds) {
 	instant_train_tractive_effort[time_seconds] = -9999;
 	Xobmin = run_->infra.routes[indexOfRoute].x_of_end_node * 1000;
 	Vobmin = run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].arcs_in_signalling_block_section[run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].total_arcs - 1].speedInBraking; /*This is the speedInBraking of the last Arc of the Route*/
-	relLastSectionMixedSignalling(*run_,
-		run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].ID);
+	releaseSectionsUnder(run_->infra.routes[indexOfRoute].x_of_end_node * 1000, {});
 	OutOfSimulation = true;
 }
 
 void Train::leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep) {
-	const Route& route = run_->infra.routes[indexOfRoute];
 	const double head = instant_spatial_position[time_seconds - 1];
 	End_Time = time_seconds - 1;
 	instant_train_speed[time_seconds] = 0;
 	instant_spatial_position[time_seconds] = -9999;
 	instant_train_power_consumption[time_seconds] = -9999;
 	instant_train_tractive_effort[time_seconds] = -9999;
-	// The sections under the train, from the tail to the head.
-	for (int h = 0; h < route.N_Block_Sections; ++h) {
-		const Section& section = route.sequence_of_block_sections[h];
-		if (section.end_node.X * 1000 > head - train_length && section.start_node.X * 1000 <= head
-			&& std::find(keep.begin(), keep.end(), section.ID) == keep.end())
-			relLastSectionMixedSignalling(*run_, section.ID);
-	}
-	// A release also clears the sections behind the released one; those that a train taking over stands on stay occupied.
+	releaseSectionsUnder(head, keep);
+	// The sections that a train taking over stands on stay occupied.
 	for (int r = 0; !keep.empty() && r < run_->infra.numRoutes; ++r)
 		for (int b = 0; b < run_->infra.routes[r].N_Block_Sections; ++b) {
 			Section& section = run_->infra.routes[r].sequence_of_block_sections[b];
@@ -1091,10 +1098,11 @@ void Train::serviceStopStep(int time_seconds, const Arc& As, double head, bool a
 	}
 	// If the station Node does not have to respect a specific train order, the train has to be stopped at the station for the dwell time and can depart only after that ensuring that it does not have to respect any ETCS 3 EoA at that station
 	else {
-		// A platform at the end of a block section is also the stopping point of that block's signal: the train waits there while the signal is red.
+		// A platform at the end of a block section is also the stopping point of that block's signal: the train waits there while the
+		// signal is red, but for a red signal toward its partner on its join approach.
 		const bool signalAtPlatformIsRed = Bs.total_arcs > 0
 			&& std::fabs(Bs.arcs_in_signalling_block_section[Bs.total_arcs - 1].endNode.X - As.endNode.X) < 1e-9
-			&& Bs.state == SignalState::Red;
+			&& Bs.state == SignalState::Red && !inJoinApproach(As.endNode.X * 1000);
 		// A connection hold keeps the train here as well (holdConnections).
 		if (((time_seconds - stop) <= stoptime) || (time_seconds <= dep_time) || (authorityHold == 1) || signalAtPlatformIsRed || closedBorder
 			|| connectionHold >= 0 || behindPartAhead) {

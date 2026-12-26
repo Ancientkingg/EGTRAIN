@@ -88,11 +88,51 @@ std::vector<std::string> occupiedWithSection(const SimulationRun& run, const Sec
 	return ids;
 }
 
+// The index of the section of route that holds metres, or -1.
+int sectionIndexAt(const Route& route, double metres) {
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
+		if (metres >= section.start_node.X * 1000 && metres < section.end_node.X * 1000)
+			return h;
+	}
+	return -1;
+}
+
+// True when the first arc (first) or the last one of the two sections, of routes in one direction, begins or ends at the same place, as
+// for a switch section and the block that it lies on. That place need not be a node of the scene.
+bool shareEnd(const Section& one, const Section& other, bool first) {
+	if (one.ID == other.ID)
+		return true;
+	if (one.total_arcs < 1 || other.total_arcs < 1)
+		return false;
+	const auto arc = [first](const Section& section) -> const std::string& {
+		return section.arcs_in_signalling_block_section[first ? 0 : static_cast<std::size_t>(section.total_arcs - 1)].sceneArcId;
+	};
+	const double apart = first ? one.GeoXBegNode - other.GeoXBegNode : one.GeoXEndNode - other.GeoXEndNode;
+	return !arc(one).empty() && arc(one) == arc(other) && std::abs(apart) < 0.001;
+}
+
+// True when the train other, with its head at otherHead (m) on its route, runs behind place (m) on route: in the same direction, on the
+// same section or on one that joins or leaves it at a switch, and further back from the place where the two begin or end together.
+bool runsBehind(const SimulationRun& run, const Route& route, double place, const Train& other, double otherHead) {
+	const Route& otherRoute = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+	const int index = sectionIndexAt(route, place);
+	const int otherIndex = sectionIndexAt(otherRoute, otherHead);
+	if (index < 0 || otherIndex < 0 || otherRoute.reversed_direction != route.reversed_direction)
+		return false;
+	const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(index)];
+	const Section& otherSection = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(otherIndex)];
+	return (shareEnd(section, otherSection, false) && otherSection.end_node.X * 1000 - otherHead > section.end_node.X * 1000 - place)
+		|| (shareEnd(section, otherSection, true) && otherHead - otherSection.start_node.X * 1000 < place - section.start_node.X * 1000);
+}
+
 // True when section is free of every bystander train, active incident and opposing single-track hold, so that its occupation
-// comes only from the handover's predecessors through a connected section.
+// comes only from the handover's predecessors through a connected section. A train that runs behind successor, where that starts, does
+// not count: it waits until successor has left.
 bool connectedSectionHeldOnlyByHandover(SimulationRun& run, const RollingStockHandover& handover, const Train& successor,
 	const Section& section, const std::vector<std::string>& related, int step) {
 	const auto previous = static_cast<std::size_t>(step - 1);
+	const Route& route = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)];
 	const auto member = [&handover](int index) {
 		return std::find(handover.predecessors.begin(), handover.predecessors.end(), index) != handover.predecessors.end()
 			|| std::find(handover.successors.begin(), handover.successors.end(), index) != handover.successors.end();
@@ -102,8 +142,11 @@ bool connectedSectionHeldOnlyByHandover(SimulationRun& run, const RollingStockHa
 		if (member(static_cast<int>(index)) || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
 			|| previous >= other.instant_spatial_position.size())
 			continue;
-		const std::vector<std::string> under = routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)],
-			other.instant_spatial_position[previous], other.train_length);
+		const double otherHead = other.instant_spatial_position[previous];
+		if (runsBehind(run, route, successor.Start_Node_X * 1000 - successor.train_length, other, otherHead))
+			continue;
+		const std::vector<std::string> under =
+			routeSectionsUnder(run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)], otherHead, other.train_length);
 		if (std::any_of(under.begin(), under.end(), [&related](const std::string& id) { return containsId(related, id); }))
 			return false;
 	}
@@ -122,7 +165,7 @@ bool connectedSectionHeldOnlyByHandover(SimulationRun& run, const RollingStockHa
 		if (containsId(incident.resolvedSectionIDs, section.ID))
 			return false;
 	}
-	const int direction = run.infra.routes[static_cast<std::size_t>(successor.indexOfRoute)].reversed_direction ? -1 : 1;
+	const int direction = route.reversed_direction ? -1 : 1;
 	for (std::size_t l = 0; l < run.infra.singleTrackHeld.size(); ++l) {
 		if (run.infra.singleTrackHeld[l] == 0 || run.infra.singleTrackHeld[l] == direction)
 			continue;
@@ -412,39 +455,26 @@ void applyRollingStockHandovers(SimulationRun& run, int t) {
 }
 
 namespace {
-// The index of the section of route that holds metres, or -1.
-int sectionIndexAt(const Route& route, double metres) {
-	for (int h = 0; h < route.N_Block_Sections; ++h) {
-		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
-		if (metres >= section.start_node.X * 1000 && metres < section.end_node.X * 1000)
-			return h;
-	}
-	return -1;
-}
-
 // Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1: no other train has
 // its body on a section from the section of the head of train to the one of the partner's tail, or on a section connected to one,
 // no signal failure, closure or single-track authority that train obeys lies on them, and no single-track zone on them is held,
 // reserved or closed against it by another train. A reservation of a train of the same direction does not count: the bodies of
-// the trains ahead are on the stretch, and the trains behind wait for this one. Nor does a train that follows on the section of the
-// head of train, as at levels 3 and 4: it waits behind train, which would then never close up. The trains in standing, which stand at
+// the trains ahead are on the stretch, and the trains behind wait for this one. Nor does a train that runs behind train on these
+// sections, as at levels 3 and 4: it waits until train has gone, which would then never close up. The trains in standing, which stand at
 // the station for the join with the partner as the rearmost, are the train that this one joins.
 bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector<int>& standing, int t) {
 	const auto own = static_cast<int>(&train - run.trains.data());
 	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
 	const auto previous = static_cast<std::size_t>(t - 1);
-	const int from = sectionIndexAt(route, train.instant_spatial_position[previous]);
+	const double head = train.instant_spatial_position[previous];
+	const int from = sectionIndexAt(route, head);
 	const int to = sectionIndexAt(route, train.joinStandMetres + kJoinGapM);
 	if (from < 0 || to < from)
 		return false;
-	const Section& headSection = route.sequence_of_block_sections[static_cast<std::size_t>(from)];
-	const double headOnSection = train.instant_spatial_position[previous] - headSection.start_node.X * 1000;
 	std::vector<std::string> stretch;
-	for (int h = from; h <= to; ++h) {
-		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
-		stretch.push_back(section.ID);
-		stretch.insert(stretch.end(), section.IDConnectedBS, section.IDConnectedBS + section.N_ConnectedBS);
-	}
+	for (int h = from; h <= to; ++h)
+		for (const std::string& id : conflictingSectionIds(run, route.sequence_of_block_sections[static_cast<std::size_t>(h)]))
+			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
@@ -456,11 +486,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		const double otherHead = other.instant_spatial_position[previous];
 		for (int h = 0; h < otherRoute.N_Block_Sections; ++h) {
 			const Section& section = otherRoute.sequence_of_block_sections[static_cast<std::size_t>(h)];
-			if (!bodyOnSection(section, otherHead, other.train_length) || !onStretch(section.ID))
-				continue;
-			const bool follows = section.ID == headSection.ID && otherRoute.reversed_direction == route.reversed_direction
-				&& otherHead - section.start_node.X * 1000 < headOnSection;
-			if (!follows)
+			if (bodyOnSection(section, otherHead, other.train_length) && onStretch(section.ID) && !runsBehind(run, route, head, other, otherHead))
 				return false;
 		}
 	}
@@ -549,18 +575,26 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 			const Train& partnerTrain = run.trains[static_cast<std::size_t>(train.joinPartner)];
 			const bool running = train.CanEnter && !train.OutOfSimulation && !partnerTrain.OutOfSimulation
 				&& static_cast<std::size_t>(t - 1) < train.instant_spatial_position.size();
+			// One train at a time closes up to a partner: while another one is committed to that and does not stand yet, this one waits.
+			bool partnerTaken = false;
+			for (std::size_t other = 0; other < handover.predecessors.size() && !partnerTaken; ++other) {
+				const Train& closing = run.trains[static_cast<std::size_t>(handover.predecessors[other])];
+				partnerTaken = other != k && closing.joinApproachLatched && closing.joinPartner == train.joinPartner && !closing.OutOfSimulation
+					&& closing.Stations[static_cast<std::size_t>(handover.predecessorStops[other])].StepStopped == 0;
+			}
 			if (!running)
 				train.joinApproachClear = false;
 			else if (train.joinApproachLatched)
 				train.joinApproachClear = true;
 			else
-				train.joinApproachClear = pending && joinApproachClear(run, train, standingTrains, t);
-			// Once the train cannot stop before joinCapFromMetres any more, it is committed to its approach.
+				train.joinApproachClear = pending && !partnerTaken && joinApproachClear(run, train, standingTrains, t);
+			// A train that might not be able to stop before joinCapFromMetres any more after this step is committed to its approach. So is
+			// one that stands at its signal there, which it passes in this step.
 			const auto previous = static_cast<std::size_t>(t - 1);
-			if (train.joinApproachClear
-				&& train.instant_spatial_position[previous]
-						+ train.instant_train_speed[previous] * train.instant_train_speed[previous] / (2 * train.max_train_decelaration)
-					>= train.joinCapFromMetres)
+			Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+			if (train.joinApproachClear && !train.joinApproachLatched
+				&& train.mayPassStopPoint(train.instant_spatial_position[previous], train.instant_train_speed[previous], train.joinCapFromMetres,
+					route.sequence_of_block_sections.data(), route.N_Block_Sections))
 				train.joinApproachLatched = true;
 		}
 	}
