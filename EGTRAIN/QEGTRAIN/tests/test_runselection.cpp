@@ -209,6 +209,11 @@ void TestRunSelection::selectsSwitchedVariantOccurrences() {
 				occurrence("V", 2), occurrence("V", 3)}),
 		"leaving out all leaves out the variant occurrences that the switch builds, and only those");
 	QCOMPARE(selection.selectedCount(scene, kPeriod), 0);
+
+	// Of two switches that overlap, the second one covers occurrence 2 again.
+	scene.scenarios[1].timetableSwitches.insert(scene.scenarios[1].timetableSwitches.begin(), {"switch-again", "closure", 500.0, 700.0});
+	QCOMPARE(sceneTotalOccurrences(scene, &scene.scenarios[1], kPeriod), 7);
+	QCOMPARE(sceneBuiltOccurrences(&scene.scenarios[1], scene.services.back(), 3, 2), std::vector<int>({2, 3}));
 }
 
 void TestRunSelection::countsOccurrences() {
