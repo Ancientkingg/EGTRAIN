@@ -757,6 +757,7 @@ private slots:
 	void writesTransferConnectionsWithSchemaFour();
 	/// Timetable switches are written as schema 4 only when a scenario has one, and read back; a wrong value is reported.
 	void timetableSwitchesRoundTrip();
+	void scenarioSignallingRoundTrips();
 	/// The transition rules of a switch are written under transitions, with continue_as only when the train continues as another one,
 	/// and read back to the same bytes, as is an announcement before the start. A switch without rules has no transitions key, and one
 	/// announced at its start no announce_seconds.
@@ -3852,6 +3853,52 @@ void TestSceneWriter::timetableSwitchesRoundTrip() {
 	std::ofstream(first / "scenarios.json") << broken.dump();
 	const SceneLoadResult invalid = loadScene(first.string());
 	for (const char* const path : {"scenarios[0].timetable_switches[0].start_seconds", "scenarios[0].timetable_switches[1]"})
+		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
+					 [path](const SceneDiagnostic& diagnostic) {
+						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;
+					 }),
+			path);
+}
+
+// A scenario writes its signalling level and its kind of safety margin only when it has them, in the case and in the file of one
+// scenario. They read back and save to the same bytes, and a wrong value is reported.
+void TestSceneWriter::scenarioSignallingRoundTrips() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	const fs::path plain = temp.path / "plain";
+	QVERIFY2(saveScene(source, plain.string()).success(), "the case without the keys saves");
+	const json plainScenario = readJsonFile(plain / "scenarios.json")["scenarios"][0];
+	for (const char* const key : {"signalling_level", "safety_margin_kind"})
+		QVERIFY2(!plainScenario.contains(key), key);
+
+	source.scenarios[0].signallingLevel = 0;
+	source.scenarios[0].safetyMarginKind = "fixed";
+	const fs::path first = temp.path / "first";
+	QVERIFY2(saveScene(source, first.string()).success(), "the case with the keys saves");
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	json scenarios = readJsonFile(first / "scenarios.json");
+	QVERIFY(scenarios["scenarios"][0]["signalling_level"] == 0);
+	QVERIFY(scenarios["scenarios"][0]["safety_margin_kind"] == "fixed");
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first, loaded));
+	QVERIFY(loaded.scenarios[0].signallingLevel == 0);
+	QCOMPARE(loaded.scenarios[0].safetyMarginKind, std::string("fixed"));
+	const fs::path second = temp.path / "second";
+	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
+	QVERIFY2(sameDirectoryBytes(first, second, "scenario signalling"), "the second save equals the first byte for byte");
+
+	const fs::path file = temp.path / "scenario.json";
+	QVERIFY2(saveScenarioJson(source.scenarios[0], file.string()).success(), "the scenario saves to a file");
+	const ScenarioLoadResult one = loadScenarioJson(file.string());
+	QVERIFY(one.success());
+	QVERIFY(one.scenario.signallingLevel == 0);
+	QCOMPARE(one.scenario.safetyMarginKind, std::string("fixed"));
+
+	scenarios["scenarios"][0]["signalling_level"] = "3";
+	scenarios["scenarios"][0]["safety_margin_kind"] = 2;
+	std::ofstream(first / "scenarios.json") << scenarios.dump();
+	const SceneLoadResult invalid = loadScene(first.string());
+	for (const char* const path : {"scenarios[0].signalling_level", "scenarios[0].safety_margin_kind"})
 		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
 					 [path](const SceneDiagnostic& diagnostic) {
 						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;

@@ -169,6 +169,12 @@ void TestMcpTools::describesCase() {
 		QString(R"({"default":false,"entrance_delays":0,"id":"signal-failure-forward","incidents":1,"measures":0,"name":"Signal failure forward","timetable_switches":0})"));
 	QCOMPARE(shown(result.at("scenarios")[0].at("default")), QString("true"));
 	QCOMPARE(shown({result.at("errors"), result.at("warnings")}), QString("[0,1]"));
+	// A scenario with signalling of its own names it.
+	const std::string scenario = "/scenarios/signal-failure-forward/";
+	const json changes = json::array({change("scenarios.json", scenario + "signalling_level", 3), change("scenarios.json", scenario + "safety_margin_kind", "dynamic")});
+	QCOMPARE(session.problem("copy_case", {{"case", "line"}, {"name", "moving-block"}, {"changes", changes}}), QString());
+	const json moving = session.call("describe_case", {{"case", "moving-block"}}).at("scenarios")[1];
+	QCOMPARE(shown({moving.at("signalling_level"), moving.at("safety_margin_kind")}), QString(R"([3,"dynamic"])"));
 }
 
 void TestMcpTools::readsPartOfCase_data() {

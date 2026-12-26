@@ -157,6 +157,8 @@ The network view draws a white tick across the track at each border between two
 block sections of a track, and at the tick one mark for each direction. The level
 of the section ahead decides which mark (`signalMarkOfLevel` in
 `graphics/VisualPolish.cpp`), before a run as well as in a run and its replay.
+Before a run the selected scenario counts: when it sets a level, the marks are
+those of that level.
 
 | Level of the section ahead | Mark |
 | --- | --- |
@@ -849,8 +851,14 @@ that level: it changes the level of the one network-wide area when that area
 covers every section, and otherwise replaces the areas by one network-wide area
 `network` over every section, after asking when the case has areas. The network
 view draws the [marks at the borders](#signals-on-the-network-view) of the new
-levels with every edit.
+levels with every edit, except while the selected scenario sets a level: it then
+keeps the marks of that level.
 
+- **Another level for a scenario.** A scenario with `signalling_level` runs the
+  areas at that level instead (`sceneAsRunByScenario` in `scene/SceneModel.cpp`),
+  and one with `safety_margin_kind` replaces the kind of safety margin. The run
+  then goes on as if the case had these values
+  ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)).
 - **Which sections.** The unit is a runtime section from the section inventory
   (`buildSceneSectionInventory`). The blocks of a track follow each other from the
   first node of the track. The last block is cut at the last node, or extended
@@ -944,14 +952,15 @@ analysis has no data for it.
 Older versions used one row of `TrackLines/AreasCaseStudy.txt` for both the
 signalling level and the statistics of an area (the removed `NetworkArea`
 class). No simulation code reads that file. The legacy export writes the
-signalling areas of the case to it, one row per area, and removes stale or
-copied TXT rows when the case has no areas. Original passthrough files stay
-untouched.
+signalling areas of the case to it, one row per area, with the level of the
+default scenario when it sets one, and removes stale or copied TXT rows when the
+case has no areas. Original passthrough files stay untouched.
 
 Every export also writes `TrackLines/EGTRAINSignallingAreas.json`, including
 an empty assignment. This sidecar has integer `format_version: 1` and a
 `signalling_areas` array with the native `id`, `start_km`, `end_km`, `level`
-and optional `track` fields. IDs, array order, bounds and levels are preserved;
+and optional `track` fields. IDs, array order, bounds and levels are preserved,
+except that every area has the level of the default scenario when it sets one;
 track scope uses the exported `B<n>` directory ID rather than the original
 canonical track ID. Import resolves that directory scope to its reconstructed
 numeric track ID. This legacy representation requires every candidate track

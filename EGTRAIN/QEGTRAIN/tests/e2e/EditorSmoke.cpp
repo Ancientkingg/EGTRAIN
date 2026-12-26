@@ -721,6 +721,26 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 										.arg(moved)
 										.arg(zoomed);
 					}
+					// The signalling level of a scenario shows while that scenario is selected, and a line in the dock Signalling
+					// names it.
+					const auto ofScenario = [&w, &borders]() {
+						return borders() + (networkSignallingPanel(w)->scenarioNote()->isHidden() ? QString() : QStringLiteral("+line"));
+					};
+					choose(scenarioPanel(w)->signallingLevelCombo(), SignallingLevel::EtcsLevel2);
+					drawn = QStringList(ofScenario());
+					scenarioPanel(w)->blankButton()->click();
+					drawn << ofScenario();
+					scenarioPanel(w)->listWidget()->setCurrentRow(0);
+					drawn << ofScenario();
+					for (int edits = 0; edits < 2; ++edits)
+						w.m_undoAction->trigger();
+					QApplication::processEvents();
+					drawn << ofScenario();
+					if (drawn != QStringList({"boards+line", "heads", "boards+line", "heads"}) || w.m_document->isDirty()
+						|| QLineF(w.networkView->mapFromScene(centre), viewportCentre).length() > 2.0) {
+						ok = false;
+						failures << QStringLiteral("scene: the signalling level of a scenario drew %1").arg(drawn.join(", "));
+					}
 					signallingDock(w)->hide();
 				}
 				bool restored = w.openSceneDirectory(scenePath);
@@ -4005,6 +4025,31 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 				facetFailure(facetOk, "incident", "service delete did not refresh breakdown targets");
 		}
 		const QString review = w.m_runController->runReviewText(true);
+		// The review gives the signalling level and the kind of safety margin that the scenario sets: the level after
+		// --signalling-level-override, and no level in a case without a signalling area.
+		{
+			SceneModel& edited = w.m_document->mutableModel();
+			const std::string selectedId = w.selectedScenario()->id;
+			SceneScenario& scenario = *std::find_if(edited.scenarios.begin(), edited.scenarios.end(),
+				[&selectedId](const SceneScenario& candidate) { return candidate.id == selectedId; });
+			const QScopedValueRollback<std::optional<int>> scenarioLevel(scenario.signallingLevel, 3);
+			const QScopedValueRollback<std::string> scenarioMargin(scenario.safetyMarginKind, "time_gap");
+			const QScopedValueRollback<std::vector<SceneSignallingArea>> caseAreas(edited.signallingAreas);
+			const QScopedValueRollback<SignallingLevelOverride> levelOverride(initial_variables.signallingLevelOverride);
+			const auto signallingLines = [&w]() {
+				return w.m_runController->runReviewText(false).split('\n').filter(QRegularExpression("^(Signalling level|Safety margin): ")).join(" | ");
+			};
+			const auto linesAtLevel = [](SignallingLevel level) {
+				return "Signalling level: " + QString::fromStdString(signallingLevelName(levelValue(level))) + " | Safety margin: Time gap";
+			};
+			QStringList shown(signallingLines());
+			initial_variables.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+			shown << signallingLines();
+			edited.signallingAreas.clear();
+			shown << signallingLines();
+			if (shown != QStringList({linesAtLevel(SignallingLevel::EtcsLevel3), linesAtLevel(SignallingLevel::VirtualCoupling), "Safety margin: Time gap"}))
+				facetFailure(facetOk, "incident", "the run review gives the signalling of the scenario as " + shown.join("; "));
+		}
 		if (editedRow >= 0) {
 			incidentPanel(w)->listWidget()->setCurrentRow(editedRow);
 			// The check gives the incident scopes that a loaded scene can hold and the panel does not offer.

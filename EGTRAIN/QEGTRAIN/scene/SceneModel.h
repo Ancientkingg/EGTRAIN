@@ -16,7 +16,8 @@
 /// The newest schema_version of scene.json that this application reads and writes. Schema 5 is schema 4 with dwell control that
 /// acts only on some services or at some stations, which releases that read only schema 1 to 4 would run on every train at every
 /// station, with the kind "dynamic" of safety margin, which they do not know and whose settings they would drop on a save, and with
-/// the settings of the passenger mass in a case with passengers, which they would drop without a message.
+/// the settings of the passenger mass in a case with passengers and the signalling level and the kind of safety margin of a scenario,
+/// which they would drop without a message.
 inline constexpr int kCurrentSceneSchemaVersion = 5;
 /// The schema_version of a case with the keys of schema 4 and without those of schema 5. Schema 4 is schema 3 with the timetable
 /// variants of services.json, which releases that read only schema 1 to 3 would run as regular services, and its transfer
@@ -717,7 +718,8 @@ struct SceneTimetableSwitch {
 	std::vector<SceneTimetableTransition> transitions = {};
 };
 
-/// A named set of incidents, entrance delays, dispatching measures and timetable switches.
+/// A named set of incidents, entrance delays, dispatching measures and timetable switches. It can also run the case at another
+/// signalling level or with another kind of safety margin.
 struct SceneScenario {
 	std::string id;									///< Unique id of the scenario.
 	std::string name;								///< Display name.
@@ -728,6 +730,11 @@ struct SceneScenario {
 	/// The switches to timetable variants (timetable_switches), which the writer leaves out while there are none. They may follow
 	/// each other but not overlap.
 	std::vector<SceneTimetableSwitch> timetableSwitches = {};
+	/// The level that a run of the scenario gives every signalling area (signalling_level), 0 to 5; unset when the areas keep theirs.
+	std::optional<int> signallingLevel = {};
+	/// The kind of safety margin in a run of the scenario (safety_margin_kind), a key of kSafetyMarginKindNames; empty for the kind
+	/// of the case.
+	std::string safetyMarginKind = {};
 };
 
 
@@ -935,6 +942,12 @@ double sceneTrainMassFactor(const SceneTrainPhysical& physical);
 SceneScenario* defaultScenario(SceneModel& scene);
 /// The scenario that defaultScenarioId names, or the first one when it names none; null when there is none.
 const SceneScenario* defaultScenario(const SceneModel& scene);
+/// The scenario that a run uses for scenarioId: the one with that id, or for an empty id the one that defaultScenarioId names, or
+/// the first one when that is empty too. Null when no scenario has the id, or when there is none.
+const SceneScenario* sceneRunScenario(const SceneModel& scene, const std::string& scenarioId);
+/// The scene as a run of scenario has it: a copy of which every signalling area has the level of the scenario, and the settings its
+/// kind of safety margin. Nothing for a scenario that gives neither, or for a null one: that run has the scene itself.
+std::optional<SceneModel> sceneAsRunByScenario(const SceneModel& scene, const SceneScenario* scenario);
 /// A scenario as a list shows it: its name, or its ID when it has none, and in brackets the markers, such as "default".
 /// When another scenario of the scene shows the same name, its ID comes first in the brackets, so that the two can be
 /// told apart: "New scenario (new_scenario_2, modified)".

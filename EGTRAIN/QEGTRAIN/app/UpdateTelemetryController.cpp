@@ -173,6 +173,7 @@ std::optional<telemetry::Error> telemetryDiagnosticError(const std::vector<Scene
 		"scene.safety_margin.odometer_error_share.invalid",
 		"scene.safety_margin.time_gap.invalid",
 		"scene.scenario.default.missing",
+		"scene.scenario.signalling_level",
 		"scene.scenarios.none",
 		"scene.section.missing",
 		"scene.services.none",

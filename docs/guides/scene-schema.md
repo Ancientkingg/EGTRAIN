@@ -6,7 +6,7 @@ for compatibility and are listed in [Historical compatibility aliases](#historic
 
 ## Version and files
 
-`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only, with the `safety_margin_kind` `"dynamic"` or with passengers whose mass settings are not the defaults ([Versions](#versions)). Structural loading requires:
+`scene.json.schema_version` is the integer `1`, `2` for a case whose scenarios have measures or a breakdown with `end_at_station`, `3` for a case with a station that has `minimum_dwell_seconds` above 0, with a standby service, with a `short_turn` measure, with rolling stock connections or with the `safety_margin_kind` `"time_gap"` or `"relative_braking"`, `4` for a case with timetable variants, timetable switches or transfer connections, or `5` for a case with dwell control for some services or stations only, with the `safety_margin_kind` `"dynamic"`, with passengers whose mass settings are not the defaults or with a scenario that has `signalling_level` or `safety_margin_kind` ([Versions](#versions)). Structural loading requires:
 
 | File | Required | Preferred root and purpose |
 | --- | --- | --- |
@@ -33,7 +33,7 @@ nested ZIP entries are excluded; see
 
 Required keys:
 
-- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, when `safety_margin_kind` is `"dynamic"`, or when the case has passengers or demand and `passenger_mass_kg` is not 75 or `passenger_brakes_adapt_to_load` is `true`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
+- `schema_version`: integer `1` to `5`. The writer writes `5` when `dwell_control` is `true` and `dwell_control_services` or `dwell_control_stations` is not empty, when `safety_margin_kind` is `"dynamic"`, when the case has passengers or demand and `passenger_mass_kg` is not 75 or `passenger_brakes_adapt_to_load` is `true`, or when a scenario has `signalling_level` or `safety_margin_kind`, otherwise `4` when `services.json` has `timetables`, `transfer_connections` or a service with `timetable`, or a scenario has `timetable_switches`, otherwise `3` when a station has `minimum_dwell_seconds` above 0, `services.json` has `rolling_stock_connections` or a service with `standby: true`, a scenario has a `short_turn` measure, or `safety_margin_kind` is `"time_gap"` or `"relative_braking"`, otherwise `2` when a scenario has `measures` or a breakdown has `end_at_station`, and `1` otherwise.
 - `name`: string, which may be empty.
 
 Optional keys:
@@ -881,7 +881,9 @@ Legacy export skips transfer connections with the warning
 The preferred root keys are `default_scenario_id` and `scenarios`. The default
 ID selects one named scenario. Each scenario has required `id`, `name` (which
 may be empty), and `incidents` array; it may have `description`,
-`entrance_delays`, `measures` and `timetable_switches`
+`signalling_level` and `safety_margin_kind`
+([Signalling of a scenario](#signalling-of-a-scenario)), `entrance_delays`,
+`measures` and `timetable_switches`
 ([Timetable switches](#timetable-switches)).
 
 Each incident has `id`, `type` (`signal_failure`, `train_breakdown`,
@@ -1043,6 +1045,32 @@ is itself to form the train (`scene.measure.short_turn.cycle`); the measure
 log names both trains and the reason. A case with a short turn is written as
 schema 3, so releases that cannot run it refuse the case.
 
+### Signalling of a scenario
+
+Two optional keys let a scenario run the case with other signalling, so that one
+case can compare signalling levels and safety margins on the same timetable:
+
+- `signalling_level`: integer `0` to `5`. A run of the scenario gives every
+  section with a level this level instead. A section that no signalling area
+  covers keeps having none.
+- `safety_margin_kind`: one of the values of `safety_margin_kind` in
+  [`simulation_settings`](#simulation-settings), which it replaces in a run of
+  the scenario. The authority margin and the settings of the kind stay those of the
+  case.
+
+Without a key, the scenario runs with the value of the case, and the writer leaves
+the key out. `--signalling-level-override` works on the level that the run would
+have without it, so with `3to4` a scenario at level 3 runs at level 4.
+
+| Code | Severity | Meaning |
+| --- | --- | --- |
+| `scene.scenario.signalling_level` | error | `signalling_level` is not from 0 to 5 |
+| `scene.scenario.signalling_level.unused` | warning | the case has no signalling area, so the level changes nothing |
+| `scene.safety_margin.kind.invalid` | error | `safety_margin_kind` is not one of the kinds |
+
+Legacy export writes the areas with the level and the settings with the kind of
+the default scenario, because the legacy files describe one run.
+
 ### Timetable switches
 
 A timetable switch makes a scenario run a [timetable variant](#timetable-variants)
@@ -1181,9 +1209,10 @@ case file and not the `scenarios.json` wrapper:
 }
 ```
 
-`description`, `entrance_delays`, `measures` and `timetable_switches` are
-optional; the other fields shown are the scenario-only contract. Infrastructure, services, rolling stock, and
-results are deliberately excluded. The same scenario serializer is used for
+`description`, `signalling_level`, `safety_margin_kind`, `entrance_delays`,
+`measures` and `timetable_switches` are optional; the other fields shown are the
+scenario-only contract. Infrastructure, services, rolling stock, and results are
+deliberately excluded. The same scenario serializer is used for
 the entries inside `scenarios.json`, so incident and entrance-delay values do
 not diverge between the two forms. The editor checks incident types/targets
 and entrance-delay references against the open case before importing. A
@@ -1598,6 +1627,10 @@ A case with passengers and the defaults keeps its version, and release 1.4 runs 
 without the mass. Without passengers the keys change nothing, and the case keeps its
 version.
 
+A case with a scenario that has `signalling_level` or `safety_margin_kind` is
+written as schema version 5 as well, because release 1.4 would run the scenario
+with the signalling of the case and drop the keys when it saves.
+
 The station keys `area_start_km` and `area_end_km` came after release 1.2.0 and
 do not raise the schema version, because they change no run: only the macroscopic
 model files, which older releases do not write. Release 1.2.0 and older
@@ -1959,8 +1992,10 @@ flat incident file is read into that baseline.
 
 The current results UI can freeze a run without incidents, entrance delays or
 measures with **Set delay baseline**. A comparison run may have incidents,
-entrance delays, measures, a timetable switch, or any of them together. The delay analysis window reports the difference from the baseline and
-the recorded direct incident evidence, and never states a cause. The matching
+entrance delays, measures, a timetable switch, another signalling level or kind of
+safety margin than the baseline, or any of them together. The delay analysis
+window reports the difference from the baseline and the recorded direct incident
+evidence, and never states a cause. The matching
 rules and the figures are in
 [How delays are calculated](delay-analysis.md#delay-comparison-against-a-baseline).
 

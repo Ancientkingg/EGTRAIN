@@ -5,6 +5,7 @@
 #include "simulation/PassengerSummary.h"
 #include "simulation/TrainLockup.h"
 
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -43,6 +44,10 @@ struct RunProvenance {
 	unsigned long randomSeed = kDefaultRandomSeed; ///< Seed of the passenger sampling
 	/// The change of the moving-block levels that the run applied to the signalling areas of the scene (--signalling-level-override)
 	SignallingLevelOverride signallingLevelOverride = SignallingLevelOverride::None;
+	/// The level that the scenario gave every signalling area of the scene, before signallingLevelOverride; none when it gave none
+	std::optional<int> scenarioSignallingLevel = {};
+	/// The kind of safety margin that the scenario gave the run (SceneScenario::safetyMarginKind), empty for the kind of the case
+	std::string scenarioSafetyMarginKind = {};
 	/// The trains of the run, in run order.
 	std::vector<RunOccurrenceProvenance> selectedOccurrences;
 };

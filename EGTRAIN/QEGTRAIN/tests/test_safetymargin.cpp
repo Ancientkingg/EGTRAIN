@@ -5,6 +5,7 @@
 #include <cmath>
 #include <limits>
 #include <optional>
+#include <set>
 #include <utility>
 
 // The safety margin that a follower keeps behind the tail of its leader at levels 3 and 4, for each kind.
@@ -54,7 +55,7 @@ SafetyMarginRule rule(SafetyMarginKind kind) {
 }
 } // namespace
 
-// The keys of scene.json name the kinds; other spellings name none.
+// The keys of scene.json name the kinds; other spellings name none. The list of the kinds has one entry for each kind.
 void TestSafetyMargin::namesTheKinds() {
 	QVERIFY(safetyMarginKindNamed("fixed") == SafetyMarginKind::Fixed);
 	QVERIFY(safetyMarginKindNamed("time_gap") == SafetyMarginKind::TimeGap);
@@ -63,6 +64,14 @@ void TestSafetyMargin::namesTheKinds() {
 	QVERIFY(safetyMarginKindNamed(kDefaultSafetyMarginKind) == SafetyMarginKind::Fixed);
 	for (const char* const name : {"", "Fixed", "time-gap", "relative braking", "Dynamic"})
 		QVERIFY2(!safetyMarginKindNamed(name), name);
+	std::set<SafetyMarginKind> kinds;
+	for (const SafetyMarginKindName& name : kSafetyMarginKindNames) {
+		QVERIFY2(safetyMarginKindNamed(name.key) == name.kind, name.key);
+		QCOMPARE(safetyMarginKindName(name.key), &name);
+		kinds.insert(name.kind);
+	}
+	QCOMPARE(kinds.size(), kSafetyMarginKindNames.size());
+	QVERIFY(safetyMarginKindName("Fixed") == nullptr);
 }
 
 // The fixed kind keeps the minimum at every speed.

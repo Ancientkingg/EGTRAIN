@@ -150,13 +150,13 @@ void pollAgain(MainWindow& w, int delayMs) {
 
 // Builds a case through the controls of a window that starts without a scene: a new case, tracks, nodes, arcs and
 // blocks, stations, platforms and signalling, rolling stock, a service, scenarios and a passenger. It saves the case
-// to the folder named by QEGTRAIN_E2E_CREATOR_FOLDER and to the bundle named by QEGTRAIN_E2E_CREATOR_BUNDLE, opens
-// both again, runs the baseline, entrance delay and incident scenarios, and exports every result view to
-// QEGTRAIN_E2E_CREATOR_EXPORT_DIR. QEGTRAIN_E2E_OUT names a folder for the files that it writes besides. One call
-// runs one stage and schedules the next, and a stage that waits for a run polls. Every stage prints its
-// E2E_CREATOR_*_OK marker. The scenario prints E2E_CREATOR_ACCEPTANCE_OK and exits with 0, or prints
-// E2E_CREATOR_ACCEPTANCE_FAIL with the reason and exits with 2. With QEGTRAIN_E2E_PREVIEW_ONLY it exits with 0 after
-// the checks of the preview.
+// to the folder named by QEGTRAIN_E2E_CREATOR_FOLDER and, with one more scenario that sets a signalling level, to the
+// bundle named by QEGTRAIN_E2E_CREATOR_BUNDLE, opens both again, runs the baseline, signalling level, entrance delay
+// and incident scenarios, and exports every result view to QEGTRAIN_E2E_CREATOR_EXPORT_DIR. QEGTRAIN_E2E_OUT names a
+// folder for the files that it writes besides. One call runs one stage and schedules the next, and a stage that waits
+// for a run polls. Every stage prints its E2E_CREATOR_*_OK marker. The scenario prints E2E_CREATOR_ACCEPTANCE_OK and
+// exits with 0, or prints E2E_CREATOR_ACCEPTANCE_FAIL with the reason and exits with 2. With QEGTRAIN_E2E_PREVIEW_ONLY
+// it exits with 0 after the checks of the preview.
 void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 	if (creatorAcceptance.finished)
 		return;
@@ -195,8 +195,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		return accepted;
 	};
 	auto process = []() { QApplication::processEvents(); };
-	// The header of a result chart names its run. Every creator run applies a scenario (baseline, entrance or incident), so
-	// the run has both parts.
+	// The header of a result chart names its run. Every creator run applies a scenario (baseline, level, entrance or
+	// incident), so the run has both parts.
 	auto runContext = [](const RunProvenance& run) {
 		return QStringLiteral("%1 / %2").arg(QString::fromStdString(run.caseName), QString::fromStdString(run.appliedScenario));
 	};
@@ -242,6 +242,19 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		combo->setCurrentIndex(index);
 		process();
 		return combo->currentIndex() == index;
+	};
+	// Selects a scenario in its panel and starts a run of it; false when the case does not have it.
+	auto runScenario = [&w, process](const char* id) {
+		const std::vector<SceneScenario>& scenarios = w.m_document->model().scenarios;
+		const auto found = std::find_if(scenarios.begin(), scenarios.end(),
+			[id](const SceneScenario& scenario) { return scenario.id == id; });
+		if (found == scenarios.end())
+			return false;
+		scenarioPanel(w)->listWidget()->setCurrentRow(static_cast<int>(found - scenarios.begin()));
+		process();
+		creatorAcceptance.polls = 0;
+		w.ui->actionSimulationStart->trigger();
+		return true;
 	};
 	// The delay analysis window that opened last and is still shown.
 	auto newestDelayWindow = []() -> DelayAnalysisWindow* {
@@ -1442,6 +1455,17 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("bundle persistence controls or target are unavailable"));
 			return;
 		}
+		// Only the bundle has the scenario with a signalling level of its own.
+		incidentDock(w)->show();
+		incidentDock(w)->raise();
+		scenarioPanel(w)->blankButton()->click();
+		process();
+		if (!editLine(scenarioPanel(w)->idEdit(), QStringLiteral("level"))
+			|| !editLine(scenarioPanel(w)->nameEdit(), QStringLiteral("Another signalling level"))
+			|| !choose(scenarioPanel(w)->signallingLevelCombo(), QString::fromStdString(signallingLevelName(2)))) {
+			fail(QStringLiteral("the scenario with a signalling level did not commit through controls"));
+			return;
+		}
 		// The open case is a folder, so Save As offers a case folder first.
 		answerMessageBox(QStringLiteral("Case File..."), QStringLiteral("Case Folder..."));
 		acceptFileDialog(bundle, false);
@@ -1622,7 +1646,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			|| w.m_document->mutableModel().name != "creator_acceptance_case"
 			|| w.m_document->mutableModel().blocks.size() != 6 || w.m_document->mutableModel().trainUnits.size() != 2
 			|| w.m_document->mutableModel().compositions.size() != 1 || w.m_document->mutableModel().services.size() != 1
-			|| w.m_document->mutableModel().scenarios.size() != 3 || w.m_document->mutableModel().passengers.size() != 1
+			|| w.m_document->mutableModel().scenarios.size() != 4 || w.m_document->mutableModel().scenarios.back().signallingLevel != 2
+			|| w.m_document->mutableModel().passengers.size() != 1
 			|| w.m_document->mutableModel().services.front().repeatCount != 3
 			|| w.m_document->mutableModel().services.front().stops.size() != 2 || hasErrors(w.m_session->m_sceneDiagnostics)) {
 			fail(QStringLiteral("bundle reopen did not retain complete creator IDs and values: path=%1 bundle=%2 name=%3 blocks=%4 units=%5 compositions=%6 services=%7 scenarios=%8 passengers=%9 repeat=%10 stops=%11 errors=%12")
@@ -1904,23 +1929,35 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			return;
 		}
 		marker("E2E_CREATOR_BASELINE_RUN_OK");
+		if (!runScenario("level")) {
+			fail(QStringLiteral("the scenario with a signalling level was not available for public run"));
+			return;
+		}
 		next();
 		return;
 	}
 
 	if (creatorAcceptance.phase == 11) {
-		int entranceRow = -1;
-		for (int row = 0; row < static_cast<int>(w.m_document->mutableModel().scenarios.size()); ++row)
-			if (w.m_document->mutableModel().scenarios[static_cast<std::size_t>(row)].id == "entrance")
-				entranceRow = row;
-		if (entranceRow < 0 || !scenarioPanel(w)->listWidget() || !w.ui->actionSimulationStart) {
+		if (w.m_runController->m_worker || !w.m_runController->resultsAvailable()) {
+			if (++creatorAcceptance.polls > 600) {
+				fail(QStringLiteral("the simulation at the signalling level of a scenario did not complete"));
+				return;
+			}
+			pollAgain(w, 100);
+			return;
+		}
+		// The run records the level, which is all that its scenario changes, so it can be compared with the baseline.
+		const RunProvenance& levelRun = w.m_runController->m_completedRun->provenance;
+		if (levelRun.appliedScenario != "level" || levelRun.scenarioSignallingLevel != 2
+			|| !w.m_runResultsPanel->compareDelayButton()->isEnabled()) {
+			fail(QStringLiteral("the run at the signalling level of a scenario did not record it or cannot be compared with the baseline"));
+			return;
+		}
+		marker("E2E_CREATOR_LEVEL_RUN_OK");
+		if (!runScenario("entrance")) {
 			fail(QStringLiteral("entrance scenario was not available for public run"));
 			return;
 		}
-		scenarioPanel(w)->listWidget()->setCurrentRow(entranceRow);
-		process();
-		creatorAcceptance.polls = 0;
-		w.ui->actionSimulationStart->trigger();
 		next();
 		return;
 	}
@@ -2019,18 +2056,10 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		entranceWindow->close();
 		process();
 		marker("E2E_CREATOR_ENTRANCE_RUN_OK");
-		int incidentRow = -1;
-		for (int row = 0; row < static_cast<int>(w.m_document->mutableModel().scenarios.size()); ++row)
-			if (w.m_document->mutableModel().scenarios[static_cast<std::size_t>(row)].id == "incident")
-				incidentRow = row;
-		if (incidentRow < 0 || !scenarioPanel(w)->listWidget() || !w.ui->actionSimulationStart) {
+		if (!runScenario("incident")) {
 			fail(QStringLiteral("incident scenario was not available for final public run"));
 			return;
 		}
-		scenarioPanel(w)->listWidget()->setCurrentRow(incidentRow);
-		process();
-		creatorAcceptance.polls = 0;
-		w.ui->actionSimulationStart->trigger();
 		next();
 		return;
 	}
@@ -2120,7 +2149,7 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("baseline diagram CSV export was not driven through its public button"));
 			return;
 		}
-		// The baseline run is two runs behind. Its diagram still exports it, not the run the application holds now.
+		// The baseline run is three runs behind. Its diagram still exports it, not the run the application holds now.
 		if (creatorAcceptance.baselineDiagram->csvContent() != creatorAcceptance.baselineCsv
 			|| creatorAcceptance.baselineCsv == trajectoryCsvFrom(*w.m_runController->m_completedRun, trainIdsFrom(*w.m_runController->m_completedRun))) {
 			fail(QStringLiteral("the baseline diagram did not keep exporting the baseline run after later runs"));

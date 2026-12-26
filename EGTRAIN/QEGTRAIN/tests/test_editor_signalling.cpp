@@ -218,13 +218,14 @@ private slots:
 	void offersOnlyItsKinds();
 	void editsAreasAndRoutes();
 	void showsNetworkSystem();
+	void namesSignallingOfScenario();
 	void changesLevelOfNetworkArea();
 	void addsNetworkArea();
 	void replacesAreas();
 	void cancelKeepsAreas();
 	void showsVirtualCouplingWithoutScene();
 	void editsVirtualCouplingNumbers();
-	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo.
+	/// Edits the kind of safety margin, its time gap and its delay with Undo and Redo, also for the kind of a scenario.
 	void editsSafetyMargin();
 	void editsDynamicSafetyMargin();
 	void editsVirtualCouplingServices();
@@ -369,6 +370,47 @@ void TestSignallingEditor::showsNetworkSystem() {
 	f.panel.refresh();
 	QVERIFY(f.shows(2));
 	QVERIFY(!f.combo()->isEnabled());
+}
+
+// The dock edits the case, and says so when the selected scenario sets a level or a kind of safety margin of its own.
+void TestSignallingEditor::namesSignallingOfScenario() {
+	NetworkFixture f({area("whole", 0.0, 2.0, 2)});
+	f.panel.setRunSelection(&f.selection);
+	SceneModel scene = f.document.model();
+	SceneScenario plain;
+	plain.id = "plain";
+	SceneScenario moving;
+	moving.id = "moving";
+	moving.name = "Moving block";
+	moving.signallingLevel = 3;
+	moving.safetyMarginKind = "time_gap";
+	scene.scenarios = {plain, moving};
+	scene.defaultScenarioId = "plain";
+	f.selection.selectScenario("plain");
+	f.document.replace(scene, false);
+	QVERIFY(f.panel.scenarioNote()->isHidden());
+
+	f.selection.selectScenario("moving");
+	f.panel.updateScenarioNote();
+	QVERIFY(!f.panel.scenarioNote()->isHidden());
+	QCOMPARE(f.panel.scenarioNote()->text(),
+		QString("This tab sets the signalling of the case. The scenario Moving block sets %1 and the safety margin Time gap.")
+			.arg(QString::fromStdString(signallingLevelName(3))));
+	// The combo still shows and sets the level of the case.
+	QVERIFY(f.shows(2));
+
+	// Without a signalling area the level does nothing, and the line leaves it out.
+	const QString onlyMargin = "This tab sets the signalling of the case. The scenario Moving block sets the safety margin Time gap.";
+	QVERIFY(f.document.edit(SceneDocument::Infrastructure, "Delete signalling area",
+		[](SceneModel& edited) { edited.signallingAreas.clear(); }));
+	QCOMPARE(f.panel.scenarioNote()->text(), onlyMargin);
+	f.document.replace(scene, false);
+	QVERIFY(f.panel.scenarioNote()->text() != onlyMargin);
+
+	// An edit of the scenario in its own dock shows at once.
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change signalling level of scenario",
+		[](SceneModel& edited) { edited.scenarios[1].signallingLevel.reset(); }));
+	QCOMPARE(f.panel.scenarioNote()->text(), onlyMargin);
 }
 
 // With one network-wide area that covers every section, a choice changes its level and keeps its id and range.
@@ -702,6 +744,24 @@ void TestSignallingEditor::editsSafetyMargin() {
 	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
 	QCOMPARE_EQ(f.document.model().settings.safetyMarginTimeGapSeconds, 2.5);
 	QCOMPARE_EQ(f.document.model().settings.safetyMarginDelaySeconds, 2.5);
+
+	// A run of a scenario with a kind of its own takes the number of that kind from the case, so that field is enabled too.
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.emplace_back().safetyMarginKind = "time_gap"; }));
+	QCOMPARE(kind->currentText(), "Fixed");
+	QVERIFY(f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.back().safetyMarginKind = "relative_braking"; }));
+	QVERIFY(!f.panel.safetyMarginTimeGapEdit()->isEnabled());
+	QVERIFY(f.panel.safetyMarginDelayEdit()->isEnabled());
+	QVERIFY(!f.panel.odometerErrorEdit()->isEnabled());
+	QVERIFY(f.document.edit(SceneDocument::Scenarios, "Change safety margin of scenario",
+		[](SceneModel& edited) { edited.scenarios.back().safetyMarginKind = "dynamic"; }));
+	QVERIFY(!f.panel.safetyMarginDelayEdit()->isEnabled());
+	for (const QDoubleSpinBox* field : {f.panel.communicationDelayEdit(), f.panel.controlDelayEdit(), f.panel.odometerErrorEdit(),
+			 f.panel.odometerErrorShareEdit(), f.panel.gnssErrorEdit()})
+		QVERIFY(field->isEnabled());
 }
 
 // The list shows the services of the case, a check is one Undo step, and with none checked every train may couple.

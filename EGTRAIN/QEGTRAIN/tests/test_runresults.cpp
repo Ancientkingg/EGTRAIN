@@ -1158,6 +1158,9 @@ void TestRunResults::recordsRunProvenance() {
 	QCOMPARE(artifactBytes, QByteArray("header\nrow\n"));
 	const QJsonObject sidecar = readJsonObject(artifactPath + ".provenance.json");
 	const QJsonObject run = sidecar.value("run").toObject();
+	// a run whose scenario leaves the signalling to the case has no keys for it
+	QVERIFY(!run.contains("scenario_signalling_level"));
+	QVERIFY(!run.contains("scenario_safety_margin_kind"));
 	const QJsonObject input = run.value("input").toObject();
 	const QJsonArray occurrences = run.value("selected_occurrences").toArray();
 	// normal sidecar has schema and artifact fields
@@ -1195,13 +1198,19 @@ void TestRunResults::recordsRunProvenance() {
 
 	RunProvenance scenario = provenance;
 	scenario.appliedScenario = "incident";
+	scenario.scenarioSignallingLevel = 3;
+	scenario.scenarioSafetyMarginKind = "relative_braking";
 	const QString delayArtifact = temp.filePath("delay.csv");
 	QVERIFY2(writeDelayArtifactWithProvenance(delayArtifact.toStdString(), "csv", "header\n", provenance, scenario).empty(),
 		"delay artifact and sidecar are written with two runs");
 	const QJsonObject delaySidecar = readJsonObject(delayArtifact + ".provenance.json");
 	// delay sidecar keeps baseline and scenario provenance distinct
 	QCOMPARE(delaySidecar.value("baseline_run").toObject().value("applied_scenario").toString(), "scenario/\\quoted");
-	QCOMPARE(delaySidecar.value("scenario_run").toObject().value("applied_scenario").toString(), "incident");
+	const QJsonObject scenarioRun = delaySidecar.value("scenario_run").toObject();
+	QCOMPARE(scenarioRun.value("applied_scenario").toString(), "incident");
+	QCOMPARE(scenarioRun.value("scenario_signalling_level").toInt(), 3);
+	QCOMPARE(scenarioRun.value("scenario_safety_margin_kind").toString(), "relative_braking");
+	QVERIFY(!delaySidecar.value("baseline_run").toObject().contains("scenario_signalling_level"));
 	const QString failedDelayArtifact = temp.filePath("failed-delay.csv");
 	QVERIFY2(QDir().mkpath(failedDelayArtifact + ".provenance.json"),
 		"delay sidecar failure path is occupied by a directory");

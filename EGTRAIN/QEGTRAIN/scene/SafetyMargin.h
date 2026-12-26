@@ -2,6 +2,7 @@
 #define SAFETYMARGIN_H
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <limits>
 #include <optional>
@@ -40,17 +41,31 @@ inline constexpr double kMaxSafetyMarginErrorM = 100.0;
 /// The emergency deceleration in m/s2 of a train unit that gives none and does not brake harder in service.
 inline constexpr double kDefaultEmergencyDecelerationMs2 = 1.2;
 
-/// The kind that `name` names in scene.json ("fixed", "time_gap", "relative_braking" or "dynamic"), or none.
-inline std::optional<SafetyMarginKind> safetyMarginKindNamed(const std::string& name) {
-	if (name == "fixed")
-		return SafetyMarginKind::Fixed;
-	if (name == "time_gap")
-		return SafetyMarginKind::TimeGap;
-	if (name == "relative_braking")
-		return SafetyMarginKind::RelativeBraking;
-	if (name == "dynamic")
-		return SafetyMarginKind::Dynamic;
-	return std::nullopt;
+/// The names of a kind of safety margin.
+struct SafetyMarginKindName {
+	SafetyMarginKind kind; ///< The kind.
+	const char* key;	   ///< Its value of safety_margin_kind in the files of a scene.
+	const char* label;	   ///< Its name in the editors.
+};
+/// Every kind of safety margin with its names, in the order in which the editors list them.
+inline constexpr std::array<SafetyMarginKindName, 4> kSafetyMarginKindNames = {{
+	{SafetyMarginKind::Fixed, "fixed", "Fixed"},
+	{SafetyMarginKind::TimeGap, "time_gap", "Time gap"},
+	{SafetyMarginKind::RelativeBraking, "relative_braking", "Relative braking"},
+	{SafetyMarginKind::Dynamic, "dynamic", "Dynamic (risk factors)"},
+}};
+
+/// The names of the kind that `key` names in the files of a scene, or null when it names none.
+inline const SafetyMarginKindName* safetyMarginKindName(const std::string& key) {
+	const auto found = std::find_if(kSafetyMarginKindNames.begin(), kSafetyMarginKindNames.end(),
+		[&key](const SafetyMarginKindName& name) { return key == name.key; });
+	return found == kSafetyMarginKindNames.end() ? nullptr : &*found;
+}
+
+/// The kind that `key` names in the files of a scene, or none.
+inline std::optional<SafetyMarginKind> safetyMarginKindNamed(const std::string& key) {
+	const SafetyMarginKindName* const name = safetyMarginKindName(key);
+	return name ? std::optional<SafetyMarginKind>(name->kind) : std::nullopt;
 }
 
 /// The distance in metres in which a train at speed (m/s) stops with deceleration (m/s2), or 0 for a deceleration that is not above 0.

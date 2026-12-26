@@ -843,6 +843,7 @@ private slots:
 	void validatesSafetyMargin();
 	/// The emergency deceleration of a unit is not below its service deceleration, and its control delay is from 0 to 60 s.
 	void validatesEmergencyDecelerationAndControlDelay();
+	void validatesScenarioSignalling();
 	void validatesPassengerHistory();
 	void checksPassengerDwellSettings();
 	void limitsVirtualCouplingSettings_data();
@@ -2184,6 +2185,36 @@ void TestSceneValidator::validatesSafetyMargin() {
 	}
 }
 
+// A scenario may give a level from 0 to 5 and a kind of safety margin. The level replaces that of the signalling areas, so it
+// changes nothing in a case without areas.
+void TestSceneValidator::validatesScenarioSignalling() {
+	const char* const levelPath = "scenarios[0].signalling_level";
+	const char* const kindPath = "scenarios[0].safety_margin_kind";
+	SceneModel scene = completeScene();
+	QVERIFY2(!scene.signallingAreas.empty(), "the scene has a signalling area");
+	for (const int allowed : {0, 3, 5}) {
+		scene.scenarios[0].signallingLevel = allowed;
+		scene.scenarios[0].safetyMarginKind = "relative_braking";
+		const std::vector<SceneDiagnostic> diagnostics = validateScene(scene);
+		QVERIFY(!hasErrors(diagnostics));
+		QVERIFY(!hasCode(diagnostics, "scene.scenario.signalling_level.unused"));
+	}
+	for (const int refused : {-1, 6}) {
+		scene.scenarios[0].signallingLevel = refused;
+		QVERIFY(hasCodeAndPath(validateScene(scene), "scene.scenario.signalling_level", levelPath));
+	}
+	scene.scenarios[0].signallingLevel = 3;
+	scene.scenarios[0].safetyMarginKind = "Relative braking";
+	QVERIFY(hasCodeAndPath(validateScene(scene), "scene.safety_margin.kind.invalid", kindPath));
+
+	scene.scenarios[0].safetyMarginKind.clear();
+	scene.signallingAreas.clear();
+	const std::vector<SceneDiagnostic> withoutAreas = validateScene(scene);
+	const SceneDiagnostic* const unused = findCode(withoutAreas, "scene.scenario.signalling_level.unused");
+	QVERIFY(unused != nullptr && unused->severity == SceneSeverity::Warning);
+	QCOMPARE(unused->path, std::string(levelPath));
+}
+
 void TestSceneValidator::validatesPassengerDemandArrivals() {
 	const char* const code = "scene.passenger.demand_arrivals.invalid";
 	const char* const path = "simulation_settings.passenger_demand_arrivals";
@@ -3168,7 +3199,7 @@ void TestSceneValidator::fixWithoutAreasGivesNetworkRange() {
 	SceneModel noAreas = completeScene();
 	noAreas.signallingAreas.clear();
 	const auto stretchNone = findAll(validateRunnableScene(noAreas), "scene.signalling.level.missing");
-	const std::string stretchNoneFix = "In Infrastructure > Signalling areas add a network-wide area covering "
+	const std::string stretchNoneFix = "In Signalling > Signalling System add a network-wide area covering "
 									   "0.000000 to 2.000000 km, or a track-scoped area for each track listed";
 	// Without areas the fix gives the range of the network and no list of stretches.
 	QCOMPARE(stretchNone.size(), std::size_t(1));
@@ -3382,7 +3413,7 @@ void TestSceneValidator::areaWithoutSystemHasOwnMessage() {
 	QCOMPARE(unchosenSystemErrors[0].itemId, "area");
 	QCOMPARE(unchosenSystemErrors[0].path, "signalling_areas[0].level");
 	QCOMPARE(unchosenSystemErrors[0].relatedId, "track-1");
-	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Infrastructure > Signalling areas");
+	QCOMPARE(unchosenSystemErrors[0].suggestedFix, "Choose a signalling system (level 0 to 5) for the area in Signalling > Signalling System");
 }
 
 void TestSceneValidator::otherInvalidLevelKeepsLevelMessage() {
@@ -3598,7 +3629,7 @@ void TestSceneValidator::warnsAboutRestrictionWithoutLevel() {
 		"(track-1 1.000 to 2.000 km)) has no effect, because these sections have no signalling system: start block-1 "
 		"(track-1 0.000 to 1.000 km), end block-2"));
 	QVERIFY(contains(unsignalledWarning->message, ", protected end block-2 (track-1 1.000 to 2.000 km)"));
-	QCOMPARE(unsignalledWarning->suggestedFix, "In Infrastructure > Signalling areas give these sections a signalling system");
+	QCOMPARE(unsignalledWarning->suggestedFix, "In Signalling > Signalling System give these sections a signalling system");
 	QVERIFY(!hasErrors(unsignalledDiagnostics));
 	QVERIFY(!hasCode(validateScene(restricted), noEffect));
 	QVERIFY(hasCode(unsignalledDiagnostics, "scene.signalling.level.missing"));

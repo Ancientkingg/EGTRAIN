@@ -356,6 +356,7 @@ struct RunSetup {
 	int stopAtSnapshot = -1;
 	// The settings of the application change after the scene is prepared: another output folder and a shorter horizon.
 	bool changeSettingsAfterPreparation = false;
+	std::string scenarioId = "baseline";
 };
 
 // True when every train of the run belongs to it and the indexes describe the lists of the run.
@@ -378,7 +379,7 @@ Outcome runScene(const RunSetup& setup) {
 	initial_variables.InputMainFolder.clear();
 
 	CoutSilencer silencer;
-	outcome.prepared = !hasErrors(simulation.prepareScene(*setup.scene, "baseline", setup.selection)) && simulation.run().numTrains > 0;
+	outcome.prepared = !hasErrors(simulation.prepareScene(*setup.scene, setup.scenarioId, setup.selection)) && simulation.run().numTrains > 0;
 	if (!outcome.prepared)
 		return outcome;
 	outcome.startedClean = carriesNothingOver(defaultRun());
@@ -523,6 +524,7 @@ private slots:
 	void readsSignallingLevelOverride();
 	void signallingLevelOverrideChangesRunOnly_data();
 	void signallingLevelOverrideChangesRunOnly();
+	void scenarioRunsAtItsOwnLevel();
 	void secondRunFollowsRunOfProcess();
 	void stepsRunWithoutController();
 	/// The progress leaves the process in the step that writes it, also when standard output is a pipe.
@@ -950,6 +952,67 @@ void TestSimulationRun::signallingLevelOverrideChangesRunOnly() {
 	QCOMPARE(scene.signallingAreas[0].level, areaLevel);
 	// The settings of the run record the override.
 	QCOMPARE(static_cast<int>(defaultRun().settings.signallingLevelOverride), change);
+}
+
+// A scenario with a signalling level, a kind of safety margin or both writes the files of a case that has them itself. The
+// scenario next to it writes the files of the case without them, and the scene stays as it is. The override of the command line
+// applies to the level of the scenario.
+void TestSimulationRun::scenarioRunsAtItsOwnLevel() {
+	SceneModel ofCase = movingBlockLine(m_line);
+	ofCase.settings.safetyMarginKind = "time_gap";
+	ofCase.settings.safetyMarginTimeGapSeconds = 5.0;
+	SceneModel without = ofCase;
+	without.signallingAreas[0].level = 0;
+	without.settings.safetyMarginKind = "fixed";
+	SceneModel both = without;
+	SceneScenario own;
+	own.id = "own";
+	own.signallingLevel = 3;
+	own.safetyMarginKind = "time_gap";
+	both.scenarios.push_back(own);
+	// A scenario that gives one of the two has the other from the case.
+	SceneModel onlyLevel = both;
+	onlyLevel.settings.safetyMarginKind = "time_gap";
+	onlyLevel.scenarios.back().safetyMarginKind.clear();
+	SceneModel onlyMargin = both;
+	onlyMargin.signallingAreas[0].level = 3;
+	onlyMargin.scenarios.back().signallingLevel.reset();
+
+	RunSetup setup;
+	setup.selection = {{"F1", 1}, {"F2", 1}};
+	setup.horizonSeconds = 1500;
+	setup.scene = &without;
+	const Outcome ofBaseline = runScene(setup);
+	setup.scene = &both;
+	checkSameFiles("the scenario without a level and a margin", ofBaseline, runScene(setup));
+	if (QTest::currentTestFailed())
+		return;
+	setup.scene = &ofCase;
+	const Outcome expected = runScene(setup);
+	const std::vector<std::pair<std::string, const SceneModel*>> scenes = {
+		{"the scenario with a level and a margin", &both}, {"the scenario with a level", &onlyLevel}, {"the scenario with a margin", &onlyMargin}};
+	for (const auto& [name, scene] : scenes) {
+		setup.scene = scene;
+		setup.scenarioId = "own";
+		checkSameFiles(name, expected, runScene(setup));
+		if (QTest::currentTestFailed())
+			return;
+		setup.scenarioId = "baseline";
+		QVERIFY2(runScene(setup).files != expected.files, (name + " changes the run").c_str());
+	}
+	QCOMPARE(both.signallingAreas[0].level, 0);
+	QCOMPARE(both.settings.safetyMarginKind, std::string("fixed"));
+
+	initial_variables.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+	const auto restore = qScopeGuard([] {
+		initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+		simulation.resetState();
+	});
+	CoutSilencer silencer;
+	QVERIFY(!hasErrors(simulation.prepareScene(both, "own", setup.selection)));
+	QCOMPARE_GT(simulation.run().infra.numRoutes, 0);
+	QCOMPARE(simulation.run().infra.routes[0].sequence_of_block_sections[0].SignallingLevel, 4);
+	QVERIFY(simulation.run().settings.safetyMargin.kind == SafetyMarginKind::TimeGap);
 }
 
 // The builders and the routines of a step work on the run that they are given. A second run, built from the scene and stepped while

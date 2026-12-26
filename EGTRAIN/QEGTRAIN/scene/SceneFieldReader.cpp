@@ -158,6 +158,14 @@ void decodeTimetableSwitchArray(const SceneFieldReader& reader, const json& root
 	}
 }
 
+// Reads the optional signalling_level and safety_margin_kind of a scenario, which is at path.
+void decodeScenarioSignalling(const SceneFieldReader& reader, const json& value, const std::string& path, SceneScenario& scenario) {
+	int level = 0;
+	if (reader.integerField(value, "signalling_level", path, level, false))
+		scenario.signallingLevel = level;
+	reader.stringField(value, "safety_margin_kind", path, scenario.safetyMarginKind, false);
+}
+
 // Reads the optional occurrences list of a rolling stock or transfer connection.
 void decodeOccurrences(const SceneFieldReader& reader, const json& value, const std::string& path, std::vector<int>& occurrences) {
 	if (!reader.arraySection(value, "occurrences", path, false))
@@ -490,7 +498,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 	SceneScenario scenario;
 	const auto allowed = [](const std::string& name) {
 		return name == "id" || name == "name" || name == "description" || name == "incidents" || name == "entrance_delays"
-			|| name == "measures" || name == "timetable_switches";
+			|| name == "measures" || name == "timetable_switches" || name == "signalling_level" || name == "safety_margin_kind";
 	};
 	for (const auto& field : root.items()) {
 		if (!allowed(field.key()))
@@ -519,6 +527,7 @@ SceneScenario decodeScenarioFile(const SceneFieldReader& reader, const json& roo
 	}
 	decodeMeasureArray(reader, root, "", scenario.measures);
 	decodeTimetableSwitchArray(reader, root, "", scenario.timetableSwitches);
+	decodeScenarioSignalling(reader, root, "scenario", scenario);
 	return scenario;
 }
 
@@ -1237,6 +1246,7 @@ void decodeScenarios(const SceneFieldReader& reader, const json& root, SceneMode
 			}
 			decodeMeasureArray(reader, value, path, scenario.measures);
 			decodeTimetableSwitchArray(reader, value, path, scenario.timetableSwitches);
+			decodeScenarioSignalling(reader, value, path, scenario);
 			scene.scenarios.push_back(scenario);
 		}
 	}

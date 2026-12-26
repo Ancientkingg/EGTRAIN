@@ -590,6 +590,10 @@ static json writeScenarioValue(const SceneScenario& scenario) {
 		}
 		value["timetable_switches"] = std::move(switches);
 	}
+	if (scenario.signallingLevel)
+		value["signalling_level"] = *scenario.signallingLevel;
+	if (!scenario.safetyMarginKind.empty())
+		value["safety_margin_kind"] = scenario.safetyMarginKind;
 	return value;
 }
 
