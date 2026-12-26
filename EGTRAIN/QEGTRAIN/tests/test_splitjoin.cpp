@@ -634,6 +634,9 @@ private slots:
 	/// left the network, and nobody stands for ever.
 	void opposingTrainKeepsTheStartingTrainOut_data();
 	void opposingTrainKeepsTheStartingTrainOut();
+	/// T1 comes from D and stands at B with its tail over the switch. T2 comes from C, stops at the switch, and runs on when T1 has left.
+	void trainStopsAtAnOccupiedSwitch_data();
+	void trainStopsAtAnOccupiedSwitch();
 	/// JB ends its run at B when JD is cancelled, in the step in which X is due to start there, while JC stands behind JB in the same
 	/// section: X waits until JC has left it.
 	void trainThatLeavesKeepsTheSectionOfAnotherOccupied_data();
@@ -1998,6 +2001,42 @@ void TestSplitJoin::opposingTrainKeepsTheStartingTrainOut() {
 	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
 	QCOMPARE_GT(static_cast<double>(trainOf(join ? "JC" : "T").earliestActiveTrajectoryIndex), trainOf("O").End_Time);
 	QVERIFY(simulation.run().lockups.empty());
+	const std::string unfinished = unfinishedTrains({});
+	QVERIFY2(unfinished.empty(), unfinished.c_str());
+}
+
+void TestSplitJoin::trainStopsAtAnOccupiedSwitch_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {3, 4})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSplitJoin::trainStopsAtAnOccupiedSwitch() {
+	QFETCH(int, level);
+	SceneModel scene = splitJoinScene("join", level);
+	addMergeBeforeB(scene);
+	scene.trainUnits[0].physical.max_deceleration_ms2 = 0.8;
+	// Over a top 15 m before the switch no braking plan ends exactly at the switch, and T2 brakes with full force.
+	addNodeOnMainTrack(scene, "B0.node.top", 8.035);
+	for (SceneArc& arc : scene.arcs)
+		if (arc.fromNodeId == "B0.node.switch" && arc.toNodeId == "B0.node.top")
+			arc.gradientPercent = 0.03;
+		else if (arc.fromNodeId == "B0.node.top")
+			arc.gradientPercent = -0.03;
+	addRouteBA(scene);
+	SceneRoute through = scene.routes.back();
+	through.id = "routeCA";
+	through.blocks.insert(through.blocks.begin(), {"7-B0", "6-B0", "5-B0"});
+	scene.routes.push_back(through);
+	scene.rollingStockConnections.clear();
+	scene.services = {
+		splitjoin::service("T1", "routeMergeB", "SLT_Sprinter", -1.0, {splitjoin::stop("D", -1, 20, 0), splitjoin::stop("B", 500, -1, 700)}),
+		splitjoin::service("T2", through.id, "SLT_Sprinter", -1.0, {splitjoin::stop("C", -1, 200, 0), splitjoin::stop("A", 1400, -1, 0)})};
+	const CheckedRun checked = runChecked(scene);
+	QVERIFY2(checked.errors.empty() && checked.problems.empty(), problemsText(checked).c_str());
+	// The switch is at 8.02 km, which is 7980 m from the start of the route of T2.
+	const double head = trainOf("T2").instant_spatial_position[static_cast<std::size_t>(trainOf("T1").End_Time) - 1];
+	QVERIFY2(head > 7979.0 && head <= 7980.0, std::to_string(head).c_str());
 	const std::string unfinished = unfinishedTrains({});
 	QVERIFY2(unfinished.empty(), unfinished.c_str());
 }

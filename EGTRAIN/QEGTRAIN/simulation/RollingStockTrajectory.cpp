@@ -590,7 +590,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 			const bool mustBrake = continueCached || speed > V_lim || !isShortOfBrakingPoint(head, Braking_Distance)
 				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance)
 				|| overrunsTrainAhead(candidateHead, candidateSpeed)
-				|| overrunsOwnStop(candidateHead, candidateSpeed);
+				|| overrunsOwnStop(candidateHead, candidateSpeed)
+				|| givesUpLimit(time_seconds, candidateHead, candidateSpeed);
 			// Check only non-braking candidates; an active plan keeps its own force-bounded step.
 			const bool infeasibleCandidate = !mustBrake && speed > 0 && candidateSpeed < brakingCurveSpeed(speed, As);
 			// Acceleration phase
@@ -633,14 +634,19 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					counter = 0;
 				} else
 					brakingStep(time_seconds, As, run_->infra.routes[indexOfRoute].sequence_of_block_sections.data(),
-						run_->infra.routes[indexOfRoute].N_Block_Sections);
+						run_->infra.routes[indexOfRoute].N_Block_Sections, V_lim);
 				// The dynamic margin may ask for more than the braking plan, which counts on the track ahead of both trains.
 				if (dynamicMargin && marginCapped && candidateSpeed < instant_train_speed[time_seconds]) {
-					instant_train_speed[time_seconds] = candidateSpeed;
-					instant_spatial_position[time_seconds] = candidateHead;
-					setStepBranch(TrajectoryBranch::FollowLeader);
 					counter = 0;
-					GradientExceptionInBraking = false;
+					// A slower train stays longer on a fall, which can take it past its next stop. Full braking holds that stop.
+					if (overrunsOwnStop(candidateHead, candidateSpeed) || givesUpLimit(time_seconds, candidateHead, candidateSpeed)) {
+						fullBrakingStep(time_seconds, As, true);
+					} else {
+						instant_train_speed[time_seconds] = candidateSpeed;
+						instant_spatial_position[time_seconds] = candidateHead;
+						setStepBranch(TrajectoryBranch::FollowLeader);
+						GradientExceptionInBraking = false;
+					}
 				}
 
 				if (stepBranch == static_cast<int>(TrajectoryBranch::FullBraking)) {

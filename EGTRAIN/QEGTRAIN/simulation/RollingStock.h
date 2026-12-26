@@ -657,10 +657,13 @@ public:
 	/// where a longer block section ends, and that is not a lead that ends the coupling.
 	double coupledPositionErrorM = 0.0;
 	/// Route position (m) of the nearest place ahead where this train has to stop and still can, by full braking from the start of the
-	/// step; 0 when there is none. It is a stop or signal of its own, or its end of authority before a failed signal or a held track.
-	/// While the train brakes for another target, the fixed end of authority behind a train ahead counts too.
+	/// step; 0 when there is none. It is a stop or signal of its own, or fixedAuthorityEnd. While the train brakes for another target,
+	/// the end of authority behind a train ahead counts too, where it lies for a train that stands.
 	double ownStop = 0.0;
 	bool ownStopIsAuthority = false; ///< True when ownStop is the end of authority of Last_Received_MA.
+	/// Route position (m) of the nearest end of authority ahead that is no end of a train, which closestEndOfAuthority found in this
+	/// step: a failed signal, a held track or an occupied switch; 0 when there is none.
+	double fixedAuthorityEnd = 0.0;
 	/// A place on the route (m) from where this train may run no faster than speed (m/s).
 	struct LowerLimit {
 		double position = 0.0; ///< Route position (m) where the limit starts.
@@ -1049,8 +1052,8 @@ public:
 	int lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section, double* braking = nullptr);
 
 	/// The route position (m) where the train at S (m) and V (m/s) has to start braking for the most restrictive target ahead, or a very
-	/// large value when there is none. Sets Xobmin, Vobmin, ownStop and leastBraking; continueCached is true when the stored braking
-	/// plan goes on.
+	/// large value when there is none. Sets Xobmin, Vobmin, ownStop, ownStopIsAuthority, lowerLimits and leastBraking; continueCached is
+	/// true when the stored braking plan goes on.
 	/// PreviousInstant is the step before, whose target previousXob and previousVob hold.
 	double europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached);
 
@@ -1169,7 +1172,7 @@ public:
 	/// that target is AuthorityTarget::insideMargin. Sets Last_Received_MA and, for a target where the train can couple while its head,
 	/// on BS[first], is at level 4, Predicted_MA_To_CoupleAt. In any case it sets tailAhead: the nearest tail ahead that is an end of
 	/// authority on a section of level 3 or 4, whether or not it is the target. In following mode that is the tail of the leader, unless
-	/// another train has come between the two.
+	/// another train has come between the two. It also sets fixedAuthorityEnd.
 	void closestEndOfAuthority(double S, double V, double speed, Section* BS, int Blocks, int first, int last, Node& closest, double& closestSpeed,
 		bool& insideMargin);
 
@@ -1210,10 +1213,11 @@ public:
 
 	/// One braking step at time_seconds on arc As: follows the stored plan, makes a new one, or brakes with full force. The target
 	/// is new when Xobmin and Vobmin differ from previousXob and previousVob, the target of step time_seconds - 1. A plan whose first
-	/// step overruns ownStop gives way to one for that stop, and one whose first step gives up a lower limit to full braking. A train
-	/// that brakes with full force for the end of a train ahead (stopsForTrainAhead) advances as on its braking curve, so that it
-	/// stops no further on than that curve from the same state.
-	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks);
+	/// step overruns ownStop gives way to one for that stop, one whose first step speeds the train up above V_lim (m/s), its speed limit,
+	/// is cut to that limit, and one whose first step gives up a lower limit gives way to full braking. A train that brakes with full
+	/// force for the end of a train ahead (stopsForTrainAhead) advances as on its braking curve, so that it stops no further on than
+	/// that curve from the same state.
+	void brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks, double V_lim = std::numeric_limits<double>::infinity());
 
 	/// One step of braking with the full braking force, for a train that has no braking curve to follow.
 	/// The deceleration is the one of the braking curve: the full braking force plus the resistances at the speed of the train and the gradient and
