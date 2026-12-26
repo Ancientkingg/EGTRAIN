@@ -1,0 +1,79 @@
+name: Guide pictures
+
+# Takes the pictures of docs/images on a macOS runner, whose screen has a device pixel ratio of 1, and stores them as an
+# artifact (docs/development/smoke-tests.md, Documentation pictures). It is started by hand on the branch that needs them.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pictures:
+    name: guide pictures (macOS)
+    runs-on: macos-26
+    timeout-minutes: 90
+    env:
+      CMAKE_BUILD_PARALLEL_LEVEL: 3
+      PYTHONUTF8: "1"
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      # The pictures are 1200 by 750 points, and the screen of a runner is 1024 by 768 at first.
+      - name: Set a larger screen
+        run: |
+          sw_vers
+          cat > "$RUNNER_TEMP/screen.swift" <<'SWIFT'
+          import CoreGraphics
+          let display = CGMainDisplayID()
+          let options = [kCGDisplayShowDuplicateLowResolutionModes: kCFBooleanTrue] as CFDictionary
+          let modes = (CGDisplayCopyAllDisplayModes(display, options) as? [CGDisplayMode]) ?? []
+          for mode in modes { print(mode.width, mode.height, mode.pixelWidth, mode.pixelHeight, mode.isUsableForDesktopGUI()) }
+          let fitting = modes.filter { $0.width >= 1440 && $0.height >= 900 && $0.pixelWidth == $0.width }
+          guard let mode = fitting.min(by: { $0.width * $0.height < $1.width * $1.height }) else { fatalError("no mode is large enough") }
+          var configuration: CGDisplayConfigRef?
+          CGBeginDisplayConfiguration(&configuration)
+          CGConfigureDisplayWithDisplayMode(configuration, display, mode, nil)
+          let result = CGCompleteDisplayConfiguration(configuration, .forSession)
+          print("set", mode.width, mode.height, "result", result.rawValue)
+          let now = CGDisplayCopyDisplayMode(display)!
+          print("now", now.width, now.height, now.pixelWidth, now.pixelHeight)
+          SWIFT
+          swift "$RUNNER_TEMP/screen.swift"
+
+      - name: Set up the dependencies
+        uses: ./.github/actions/setup-deps
+
+      - name: Set up compiler cache
+        uses: hendrikmuhs/ccache-action@v1.2
+        with:
+          variant: ccache
+          key: macOS
+          restore-keys: |
+            macOS
+          save: false
+
+      - name: Configure
+        run: >
+          cmake --preset ci-macos
+          -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          -DCMAKE_PREFIX_PATH="$QT_ROOT_DIR;$(brew --prefix zeromq);$(brew --prefix cppzmq);$(brew --prefix nlohmann-json)"
+
+      - name: Build the application
+        run: cmake --build build --config Release --target QEGTRAIN
+
+      - name: Compare with the pictures in docs/images
+        run: bash tools/docs/capture_screenshots.sh --check || true
+
+      - name: Take the pictures
+        run: bash tools/docs/capture_screenshots.sh
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: guide-pictures
+          path: docs/images

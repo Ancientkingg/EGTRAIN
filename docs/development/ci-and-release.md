@@ -61,6 +61,8 @@ scripts that build, sign and check the release packages.
   1.0.5 opens, serves the branch `gh-pages`. The job `redirect` makes that branch hold only `.nojekyll` and
   `docs/site/redirect.html`, as `index.html` and `404.html`. The page sends each address there to the same path on
   egtrain.samuelbruin.com with its query and fragment. The job commits only when the branch differs from these files.
+- The workflow `guide-pictures.yml` takes the [pictures of the guides](smoke-tests.md#documentation-pictures) on a macOS runner. It
+  only runs when started by hand and changes nothing in the repository.
 - A pull request to `main` that changes a packaging input also runs the
   package check (`package-check.yml`). The inputs are the workflow files
   `package-check.yml`, `package.yml` and `release.yml`, the setup action `setup-deps`, `tools/release/`, the
