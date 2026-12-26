@@ -928,8 +928,9 @@ private:
 	void checkVCouplingMsg(TrainItemGroup* trainItem, const GuiTrainState& train, const GuiSimulationSnapshot& snapshot, int t);
 };
 
-/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why they last planned and by
-/// their final destination, the totals of the station since the start of the run and the latest calls of trains.
+/// What the card of `station` shows at this snapshot: the passengers waiting at its platforms, by why their first plan failed and
+/// by their final destination, and the latest calls of trains. The platforms one by one, the totals of the station since the start
+/// of the run and the whole of each call are in the tooltips.
 StationCalloutContent stationCalloutContent(const std::string& station, const GuiSimulationSnapshot& snapshot);
 
 /// The details of a passenger in the snapshot; only the id is known when the snapshot is null or does not list the passenger.

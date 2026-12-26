@@ -4,9 +4,9 @@
 #include <QColor>
 #include <QGraphicsItem>
 #include <QList>
+#include <QPointF>
 #include <QRectF>
 #include <QString>
-#include <QStringList>
 #include <functional>
 #include <tuple>
 
@@ -19,43 +19,41 @@ struct StationCalloutContent {
 		/// True when both name the same station and count.
 		bool operator==(const Destination& other) const { return std::tie(name, count) == std::tie(other.name, other.count); }
 	};
-	/// One call of a train, as the cells of a table row.
+	/// One call of a train, as a row of a table.
 	struct Call {
-		QString time;		  ///< The arrival, hh:mm:ss.
-		QString train;		  ///< The operating code of the train.
-		QString boarded;	  ///< Passengers who boarded, or a dash.
-		QString alighted;	  ///< Passengers who alighted, or a dash.
-		QString leftBehind;	  ///< Passengers left behind, or a dash.
-		QString load;		  ///< The load at departure, or a dash.
-		bool anyLeft = false; ///< Some passengers were left behind, which the card draws in red.
-		/// True when every cell and the flag are the same.
+		QString time;		///< The arrival, hh:mm.
+		QString train;		///< The operating code of the train.
+		QString boarded;	///< Passengers who boarded, or a dash.
+		QString alighted;	///< Passengers who alighted, or a dash.
+		QString leftBehind; ///< Passengers left behind, such as "114 left behind"; empty when none were.
+		QString toolTip;	///< The whole call: the train, its arrival in seconds, every count and the load at departure.
+		/// True when every field is the same.
 		bool operator==(const Call& other) const {
-			return std::tie(time, train, boarded, alighted, leftBehind, load, anyLeft)
-				== std::tie(other.time, other.train, other.boarded, other.alighted, other.leftBehind, other.load, other.anyLeft);
+			return std::tie(time, train, boarded, alighted, leftBehind, toolTip)
+				== std::tie(other.time, other.train, other.boarded, other.alighted, other.leftBehind, other.toolTip);
 		}
 	};
-	QString title;					 ///< The name of the station.
-	QString subtitle;				 ///< The passengers waiting and the capacity of the platforms.
+	QString title; ///< The name of the station.
+	/// The passengers waiting, with those who are not on their first plan any more in brackets, such as "269 waiting (2 missed
+	/// their train)", or "Nobody waiting".
+	QString waiting;
 	QString held;					 ///< Passengers held at the station entrance, empty when none are held.
-	QStringList waitingGroups;		 ///< The waiting passengers by why they last planned, such as "3 left behind"; empty groups are left out.
-	QStringList totals;				 ///< The totals of the station since the start of the run; empty in a run without passengers.
-	bool nobodyWaiting = false;		 ///< No passenger waits: the card says so instead of listing destinations.
-	bool destinationHeader = false;	 ///< The card has the section of destinations, under the heading "Waiting, by destination".
+	QString toolTip;				 ///< The numbers behind the two lines above: each platform, the first plans and the totals since the start.
 	QList<Destination> destinations; ///< The destinations of the waiting passengers, the largest first.
 	QList<Call> calls;				 ///< The latest calls, newest first.
 	/// True when every field is the same. A field added above has to be added here too.
 	bool operator==(const StationCalloutContent& other) const {
-		return std::tie(title, subtitle, held, waitingGroups, totals, nobodyWaiting, destinationHeader, destinations, calls)
-			== std::tie(other.title, other.subtitle, other.held, other.waitingGroups, other.totals, other.nobodyWaiting, other.destinationHeader,
-				other.destinations, other.calls);
+		return std::tie(title, waiting, held, toolTip, destinations, calls)
+			== std::tie(other.title, other.waiting, other.held, other.toolTip, other.destinations, other.calls);
 	}
 };
 
-/// The card that a click on a station opens on the canvas: a dark box with the passengers waiting at the station by why
-/// they last planned and by destination, the totals of the station since the start of the run and its latest calls, joined
-/// to the station by a short pointer. It keeps its size on the screen whatever the zoom: not through ItemIgnoresTransformations, which would leave the scene index with the card at its size in scene
-/// units and so unfound over most of what it covers, but through setPixelScale(), which makes its scene extent the real one. The origin of the item is the point of the pointer; the card stands above it, or below it when setBelow()
-/// says so. The × at the top right closes the card through onClose().
+/// The card that a click on a station opens on the canvas: a dark box with the passengers waiting at the station, their
+/// destinations and the latest calls, joined to the station by a short pointer. Its tooltips hold the other numbers. It keeps
+/// its size on the screen whatever the zoom: not through ItemIgnoresTransformations, which would leave the scene index with the
+/// card at its size in scene units and so unfound over most of what it covers, but through setPixelScale(), which makes its
+/// scene extent the real one. The origin of the item is the point of the pointer; the card stands above it, or below it when
+/// setBelow() says so. The × at the top right closes the card through onClose().
 class StationCalloutItem : public QGraphicsItem {
 public:
 	enum { Type = UserType + 14 /**< The item type for qgraphicsitem_cast. */ };
@@ -113,15 +111,16 @@ public:
 	QRectF scrollThumbRect() const;
 	/// The area of the × in item coordinates, which closes the card.
 	QRectF closeRect() const;
-	/// The subtitle as the card draws it: whole when it fits in the width of the card, and else shortened with an ellipsis.
-	QString shownSubtitle() const;
 	/// The call that a click on the × makes.
 	std::function<void()> onClose;
-	/// The area of the link "List passengers" at the right of the heading of the waiting passengers, in item coordinates, or an
-	/// empty rectangle while the card has no such link: without onListPassengers, and while nobody waits.
+	/// The area of the link "List passengers" at the right of the heading of the destinations, in item coordinates, or an empty
+	/// rectangle while the card has no such link: without onListPassengers, and without destinations.
 	QRectF listRect() const;
 	/// The call that a click on "List passengers" makes.
 	std::function<void()> onListPassengers;
+	/// The tooltip of the card at a point in item coordinates: that of the content on the title and the lines under it, that of
+	/// the call on a row of the calls, and none elsewhere.
+	QString toolTipAt(const QPointF& pos) const;
 
 	/// The distance in pixels between the origin and the edge of the card.
 	static constexpr qreal Gap = 8.0;
@@ -133,8 +132,6 @@ public:
 	static QColor cardColour() { return QColor(0x18, 0x23, 0x2e); }
 	/// The colour of the edge of the card.
 	static QColor edgeColour() { return QColor(0x2e, 0x3d, 0x4c); }
-	/// The red of a count of passengers left behind.
-	static QColor leftBehindColour() { return QColor(0xe5, 0x53, 0x4b); }
 
 protected:
 	/// A press on the × calls onClose(), and one on "List passengers" calls onListPassengers(); a press on the scroll bar starts
@@ -147,6 +144,8 @@ protected:
 	/// Scrolls the destination list when the pointer is over it and the list overflows, leaving the wheel to the canvas
 	/// elsewhere.
 	void wheelEvent(QGraphicsSceneWheelEvent* event) override;
+	/// Shows a hand over the × and "List passengers", and gives the card the tooltip of the place of the pointer.
+	void hoverMoveEvent(QGraphicsSceneHoverEvent* event) override;
 
 private:
 	qreal fixedHeight() const;
@@ -157,8 +156,7 @@ private:
 	void layout();
 	qreal headerHeight() const;
 	StationCalloutContent m_content;
-	QStringList m_groupLines; // the waiting groups, wrapped to the width of the card
-	QStringList m_totalLines; // the totals of the station, wrapped to the width of the card
+	QPointF m_pointer; // the last place of the pointer on the card, whose tooltip follows the content
 	bool m_below = false;
 	qreal m_shift = 0.0;
 	qreal m_pixelScale = 1.0;

@@ -1548,9 +1548,10 @@ void TestNetworkPresenter::stationCardCountsAPlatformOnce() {
 	GuiSimulationSnapshot snapshot;
 	snapshot.platforms = {first, second, first};
 	const StationCalloutContent card = stationCalloutContent("B", snapshot);
-	QCOMPARE(card.subtitle, QStringLiteral("35 waiting · capacity 99 · 50"));
+	QCOMPARE(card.waiting, QStringLiteral("35 waiting (10\u00a0left behind)"));
 	QCOMPARE(card.held, QStringLiteral("2 held at the entrance"));
-	QCOMPARE(card.waitingGroups, QStringList({QStringLiteral("25 first plan"), QStringLiteral("10 left behind")}));
+	QCOMPARE(card.toolTip, QStringLiteral("Platform 1: 30 waiting, 2 held at the entrance (capacity 99)\n"
+										  "Platform 2: 5 waiting (capacity 50)\n25 waiting for the train of their first plan"));
 	QCOMPARE(card.destinations.size(), qsizetype(1));
 	QCOMPARE(card.destinations.front().count, 35);
 }
