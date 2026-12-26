@@ -829,6 +829,17 @@ void Train::accelerationCandidate(int time_seconds, const Arc& As, double V_lim,
 	}
 }
 
+void Train::releaseSectionsUnder(double head, const std::vector<std::string>& keep) {
+	const Route& route = run_->infra.routes[indexOfRoute];
+	for (int h = 0; h < route.N_Block_Sections; ++h) {
+		const Section& section = route.sequence_of_block_sections[h];
+		// A train without a length at the end of its route is on the last section.
+		if (section.start_node.X * 1000 <= head && (section.end_node.X * 1000 > head - train_length || h + 1 == route.N_Block_Sections)
+			&& std::find(keep.begin(), keep.end(), section.ID) == keep.end())
+			relLastSectionMixedSignalling(*run_, section.ID);
+	}
+}
+
 void Train::leaveRouteAtEnd(int time_seconds) {
 	End_Time = time_seconds - 1;
 	if (destinationTerminationRequested)
@@ -839,27 +850,19 @@ void Train::leaveRouteAtEnd(int time_seconds) {
 	instant_train_tractive_effort[time_seconds] = -9999;
 	Xobmin = run_->infra.routes[indexOfRoute].x_of_end_node * 1000;
 	Vobmin = run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].arcs_in_signalling_block_section[run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].total_arcs - 1].speedInBraking; /*This is the speedInBraking of the last Arc of the Route*/
-	relLastSectionMixedSignalling(*run_,
-		run_->infra.routes[indexOfRoute].sequence_of_block_sections[run_->infra.routes[indexOfRoute].N_Block_Sections - 1].ID);
+	releaseSectionsUnder(run_->infra.routes[indexOfRoute].x_of_end_node * 1000, {});
 	OutOfSimulation = true;
 }
 
 void Train::leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep) {
-	const Route& route = run_->infra.routes[indexOfRoute];
 	const double head = instant_spatial_position[time_seconds - 1];
 	End_Time = time_seconds - 1;
 	instant_train_speed[time_seconds] = 0;
 	instant_spatial_position[time_seconds] = -9999;
 	instant_train_power_consumption[time_seconds] = -9999;
 	instant_train_tractive_effort[time_seconds] = -9999;
-	// The sections under the train, from the tail to the head.
-	for (int h = 0; h < route.N_Block_Sections; ++h) {
-		const Section& section = route.sequence_of_block_sections[h];
-		if (section.end_node.X * 1000 > head - train_length && section.start_node.X * 1000 <= head
-			&& std::find(keep.begin(), keep.end(), section.ID) == keep.end())
-			relLastSectionMixedSignalling(*run_, section.ID);
-	}
-	// A release also clears the sections behind the released one; those that a train taking over stands on stay occupied.
+	releaseSectionsUnder(head, keep);
+	// The sections that a train taking over stands on stay occupied.
 	for (int r = 0; !keep.empty() && r < run_->infra.numRoutes; ++r)
 		for (int b = 0; b < run_->infra.routes[r].N_Block_Sections; ++b) {
 			Section& section = run_->infra.routes[r].sequence_of_block_sections[b];

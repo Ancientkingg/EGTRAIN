@@ -1260,14 +1260,16 @@ public:
 	/// over the resistances, its speed capped at V_lim (m/s); candidateSpeed and candidateHead receive them.
 	void accelerationCandidate(int time_seconds, const Arc& As, double V_lim, double& candidateSpeed, double& candidateHead);
 
+	/// Releases the sections under the train (relLastSectionMixedSignalling), whose head is at head (m), as it leaves the network,
+	/// but for those whose IDs keep lists.
+	void releaseSectionsUnder(double head, const std::vector<std::string>& keep);
 	/// Takes the train off its route in step time_seconds, once its head was at the end of the route in the step before: sets
-	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the last section of the route.
+	/// End_Time and OutOfSimulation, writes -9999 as its position and power, and releases the sections under it.
 	void leaveRouteAtEnd(int time_seconds);
 	/// Takes the train off the network in step time_seconds at runEndStop, where it has stood for its dwell time and up to
-	/// runEndStandUntil: sets End_Time and
-	/// OutOfSimulation, writes -9999 as its position and power, releases the sections under it as leaveRouteAtEnd releases the
-	/// last one, and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed
-	/// from this one stands on them (applyRollingStockHandovers).
+	/// runEndStandUntil: sets End_Time and OutOfSimulation, writes -9999 as its position and power, releases the sections under it,
+	/// and ends a virtual coupling to the train ahead. The sections whose IDs keep lists stay occupied: a train formed from this one
+	/// stands on them (applyRollingStockHandovers).
 	void leaveNetworkAtStop(int time_seconds, const std::vector<std::string>& keep = {});
 
 	/// The virtual coupling of step time_seconds, once the speed and position of the step are set. The train couples to liveLeader,

@@ -2630,10 +2630,12 @@ void applyBlockSpeedForLevel(Section* BS, int Blocks, int level) {
 	}
 }
 
-// Sets the code 270 on section blockIndex and on the count - 1 sections before it, as far as the route reaches back.
+// Sets the code 270 on section blockIndex and on those of the count - 1 sections before it that are not occupied, as far as the
+// route reaches back.
 void releaseLastSections(Section* BS, int blockIndex, int count) {
 	for (int k = 0; k < count && blockIndex - k >= 0; k++) {
-		BS[blockIndex - k].code = 270;
+		if (k == 0 || BS[blockIndex - k].code != 0)
+			BS[blockIndex - k].code = 270;
 	}
 }
 } // namespace
