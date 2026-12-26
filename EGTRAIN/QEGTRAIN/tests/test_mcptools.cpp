@@ -200,6 +200,8 @@ void TestMcpTools::listsCases() {
 	// The copy wins over the bundled case with its name.
 	QCOMPARE(cases, QStringList({R"(["crossovers","bundled","Crossover Chain",1500.0])", R"(["minimal","bundled","Minimal Test Scene",null])", R"(["broken","copy",null,null])", R"(["line","copy","line",1500.0])"}));
 	QCOMPARE(shown(session.value("line", "scene.json", "/name")), QString("\"line\""));
+	const QString refusal = session.problem("read_case", {{"case", "broken"}, {"file", "scene.json"}});
+	QVERIFY2(refusal.startsWith("The case broken does not load."), qPrintable(refusal));
 }
 
 void TestMcpTools::describesCase() {
@@ -333,7 +335,8 @@ void TestMcpTools::copiesWithChanges() {
 		change("services.json", "/services/T1/stops/1/dwell_seconds", 90), // by id and by position
 		change("services.json", "/services/L1/id", "L/1"),
 		change("services.json", "/services/L~11/operating_code", "after the change before"),
-		change("services.json", "/services/-", added), // a new item at the end
+		change("services.json", "/services/L~11/stops/0", {{"station", "A"}, {"platform", "A.platform.1"}, {"planned_departure_seconds", 130}, {"dwell_seconds", 0}}), // a whole item
+		change("services.json", "/services/-", added),																												   // a new item at the end
 		change("services.json", "/services/N1/stops/0/planned_departure_seconds", 130),
 		removal("services.json", "/services/R1"),
 		change("scene.json", "/description", "A new key"),
@@ -352,6 +355,8 @@ void TestMcpTools::copiesWithChanges() {
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/T1/stops/2")), QString(R"({"dwell_seconds":0.0,"planned_arrival_seconds":1100.0,"station":"C"})"));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/2/operating_code")), QString("\"F2\""));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/operating_code")), QString("\"after the change before\""));
+	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/stops/0")), QString(R"({"dwell_seconds":0.0,"planned_departure_seconds":130.0,"platform":"A.platform.1","station":"A"})"));
+	QCOMPARE(shown(session.value(copy, "services.json", "/services/L~11/stops/1/planned_departure_seconds")), QString("660.0"));
 	QCOMPARE(shown(session.value(copy, "services.json", "/services/6/stops/0/planned_departure_seconds")), QString("130.0"));
 	QVERIFY(session.problem("read_case", {{"case", copy}, {"file", "services.json"}, {"path", "/services/R1"}}).startsWith("services.json has no \"R1\""));
 	QCOMPARE(shown(session.value(copy, "scene.json", "/description")), QString("\"A new key\""));

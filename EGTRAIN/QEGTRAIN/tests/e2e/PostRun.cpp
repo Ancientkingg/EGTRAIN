@@ -434,7 +434,7 @@ void MainWindowTestAccess::autostart(MainWindow& w) {
 		w.m_speedSlider->setValue(kMaxStepDelayMs - 2);
 }
 
-// QEGTRAIN_E2E_OPERATIONAL_DISCARD edits the case while the run goes on, so that its results are discarded. The first live
+// QEGTRAIN_E2E_OPERATIONAL_DISCARD edits and saves the case while the run goes on, so that its results are discarded. The first live
 // snapshot of an autostarted run prints a marker, and QEGTRAIN_E2E_CLOSE_DURING_RUN closes the window then. Until a train
 // is drawn, each snapshot keeps the middle of the view and whether it is at Fit for snapshotDrawn.
 void MainWindowTestAccess::snapshotDelivered(MainWindow& w) {
@@ -447,6 +447,7 @@ void MainWindowTestAccess::snapshotDelivered(MainWindow& w) {
 		caseSettingsPanel(w)->descriptionEdit()->setText(QStringLiteral("discarded operational run"));
 		w.commitCaseSettings();
 		sceneEditedDuringRun = w.m_runController->m_sceneChangedDuringRun;
+		w.sceneSaved();
 	}
 	if (!autostartProgressReported && qEnvironmentVariableIsSet("QEGTRAIN_AUTOSTART")) {
 		// fprintf so the marker reaches the real stdout; std::cout is captured
@@ -820,9 +821,13 @@ void MainWindowTestAccess::runSettled(MainWindow& w) {
 			&& labels.contains(QStringLiteral("Track 200+ km/h"))
 			&& !labels.contains(QStringLiteral("Permissive signalling"))
 			&& !labels.contains(QStringLiteral("Occupied section"));
-		// The edit showed the timetable and the passengers during the run, when they could not be edited.
-		const bool editable = timetableStopsPanel(w)->addButton()->isEnabled()
-			&& passengerPanel(w)->findChild<QPushButton*>(QStringLiteral("passengerAddButton"))->isEnabled();
+		// The edit and the save showed these editors during the run, when they could not be used.
+		bool editable = timetableStopsPanel(w)->addButton()->isEnabled();
+		for (const char* const name :
+			{"addServiceButton", "serviceConnectionAddButton", "transferConnectionAddButton", "passengerAddButton", "demandAddButton"}) {
+			const auto* button = w.findChild<QPushButton*>(QLatin1String(name));
+			editable = editable && button && button->isEnabled();
+		}
 		if (preview && editable)
 			std::fprintf(stdout, "E2E_OPERATIONAL_DISCARD_OK\n");
 		else
