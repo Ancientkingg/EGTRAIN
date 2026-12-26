@@ -34,6 +34,7 @@ namespace fs = std::filesystem;
 const char* const kScenes = EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes";
 
 const char* const kEventColumns = "event_id,line_id,hourlyrunno,direction,segmentno,station_abbr,farstation_abbr,event_type,time,track\n";
+const char* const kStopColumns = "Train\tStation\tPlatform\tArrival\tDeparture\n";
 const char* const kEnergyColumns = "TrainID TotEnergyConsumed[KWh] TotEnergyConsumedWithRegen[KWh] TotEnergyRequestAtSubst[KWh] TotEnergyRequestAtSubstWithRegen[KWh]\n";
 
 QString shown(const json& value) {
@@ -75,44 +76,47 @@ std::string pointLines(const std::string& service, const char* occurrence, const
 	return service + "-" + occurrence + " " + service + "\n" + stations + " \n0 \n0 \n" + arrivals + " \n" + departures + " \n";
 }
 
-// The case "line" with stations of these names at the nodes of its route0 in turn, each node a platform of its own. An empty name is for a
-// node without a station.
-SceneModel lineWithStations(const std::vector<std::string>& names) {
-	SceneModel scene = loadScene(std::string(kScenes) + "/line").scene;
-	scene.stations.clear();
-	scene.services.clear();
-	for (std::size_t i = 0; i < names.size(); ++i) {
-		if (names[i].empty())
-			continue;
-		auto station = std::find_if(scene.stations.begin(), scene.stations.end(), [&names, i](const SceneStation& known) { return known.name == names[i]; });
-		if (station == scene.stations.end()) {
-			station = scene.stations.insert(station, SceneStation());
-			station->id = "id of " + names[i];
-			station->name = names[i];
-		}
-		ScenePlatform platform;
-		platform.id = scene.nodes[i].id;
-		platform.nodeIds = {scene.nodes[i].id};
-		station->platforms.push_back(platform);
+// Seconds from midnight to the start of the runs of caseWithStations.
+constexpr int kBaseSeconds = 7 * 3600;
+
+// A stop: the name of the station, the platform and a time (s).
+struct Call {
+	std::string station;
+	std::string platform;
+	double seconds;
+};
+
+// The rows of a train in StationStops.txt, which stands at each of these stops from that second of the run on.
+std::string stopLines(const std::string& train, const std::vector<Call>& calls) {
+	std::string lines;
+	for (const Call& call : calls)
+		lines += train + "\t" + call.station + "\t" + call.platform + "\t" + std::to_string(kBaseSeconds + static_cast<int>(call.seconds)) + "\t-1\n";
+	return lines;
+}
+
+// A case with stations of these names.
+SceneModel caseWithStations(const std::vector<std::string>& names) {
+	SceneModel scene;
+	scene.baseTime = "07:00:00";
+	for (const std::string& name : names) {
+		SceneStation& station = scene.stations.emplace_back();
+		station.id = "id of " + name;
+		station.name = name;
 	}
 	return scene;
 }
 
-// Adds a service on route0 that calls at the platforms of these nodes, counted from 0, with the planned arrivals.
-SceneService& addService(SceneModel& scene, const std::string& id, const std::vector<std::pair<std::size_t, double>>& calls) {
+// Adds a service that calls at these stops, with the planned arrivals.
+SceneService& addService(SceneModel& scene, const std::string& id, const std::vector<Call>& calls) {
 	SceneService& service = scene.services.emplace_back();
 	service.id = id;
-	service.route = "route0";
-	for (const auto& [node, planned] : calls)
-		for (const SceneStation& station : scene.stations)
-			for (const ScenePlatform& platform : station.platforms)
-				if (platform.id == scene.nodes[node].id) {
-					SceneStop& stop = service.stops.emplace_back();
-					stop.stationId = station.id;
-					stop.platformId = platform.id;
-					stop.hasPlannedArrival = true;
-					stop.plannedArrivalSeconds = planned;
-				}
+	for (const Call& call : calls) {
+		SceneStop& stop = service.stops.emplace_back();
+		stop.stationId = "id of " + call.station;
+		stop.platformId = call.platform;
+		stop.hasPlannedArrival = true;
+		stop.plannedArrivalSeconds = call.seconds;
+	}
 	return service;
 }
 
@@ -183,7 +187,12 @@ private slots:
 	void listsDiagnosticOfDamagedText();
 	void summarizesRun();
 	void countsCallsFromStartOfRoute();
-	void takesPointAtPlatformOfStop();
+	void takesArrivalAtPlatformOfStop();
+	void takesArrivalWhereTrainIsHandedOver();
+	void takesArrivalOfHeldTrain();
+	void takesNoArrivalWhereShortTurnFormsTrain();
+	void findsStopsOfTrain_data();
+	void findsStopsOfTrain();
 	void matchesNamesWithSpaceAtEnd_data();
 	void matchesNamesWithSpaceAtEnd();
 };
@@ -496,7 +505,7 @@ void TestMcpTools::comparesRuns() {
 	write(base / "TrainTrajectories" / "TimetablePoints.txt", pointLines("A", "1", "S1 S2 S2", "90 200 400", "100 260 401") + pointLines("B", "1", "S1 S2", "-1 -10000", "100 -10000") + pointLines("D", "1", "S1 S2", "1400 -10000", "-10000 -10000"));
 	write(other / "TrainTrajectories" / "TimetablePoints.txt", pointLines("A", "1", "S1 S2 S2", "95 150 430", "100 260 431") + pointLines("C", "1", "S1 S2", "-1 -10000", "100 -10000") + pointLines("D", "1", "S1 S2", "1480 -10000", "-10000 -10000"));
 	for (const fs::path& output : {base, other})
-		write(output / "PassengerStatus" / "StationStops.txt", "Train\tStation\tPlatform\nA-1\tS2\tS2.platform.1\nD-1\tS1\tS1.platform.1\n");
+		write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("A-1", {{"S2", "S2.platform.1", 1}}) + stopLines("D-1", {{"S1", "S1.platform.1", 1}}));
 	write(base / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "A-1 10.5 9 12 11\nB-1 5 5 5 5\nD-1 5 5 5 5\n");
 	write(other / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "A-1 8 7 12 11\nC-1 5 5 5 5\nD-1 5 5 5 5\n");
 
@@ -551,14 +560,14 @@ void TestMcpTools::summarizesRun() {
 	// simulated. The first train is at its last stop, the second one is still at S 1, and the third one has not entered. The train of the
 	// service M starts at S 2, in the middle of the same route. No other file has the name S 9 of the station at the end of the route, so
 	// it is not clear how the words in TimetablePoints.txt make the names of the route.
-	SceneModel scene = lineWithStations({"S 0", "S 1", "S 2", "S 1", "S 9"});
-	SceneService& service = addService(scene, "IC 1", {{0, 0.0}, {1, 100.0}, {2, 200.0}, {3, 300.0}});
+	SceneModel scene = caseWithStations({"S 0", "S 1", "S 2", "S 9"});
+	SceneService& service = addService(scene, "IC 1", {{"S 0", "", 0.0}, {"S 1", "", 100.0}, {"S 2", "", 200.0}, {"S 1", "", 300.0}});
 	service.hasRepeat = true;
 	service.headwaySeconds = 600.0;
-	addService(scene, "M", {{2, 200.0}, {3, 300.0}});
+	addService(scene, "M", {{"S 2", "", 200.0}, {"S 1", "", 300.0}});
 	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,IC 1-1,1,0,1,S 1,S 2,0-dep,95,\n2,IC 1-1,1,0,1,S 2,S 1,3-arr,230,\n3,IC 1-1,1,0,1,S 2,S 1,0-dep,240,\n4,IC 1-1,1,0,1,S 1,S 2,3-arr,301,\n5,M-1,1,0,1,S 2,S 1,0-dep,250,\n");
 	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("IC 1", "1", "S 1 S 2 S 1 S 9", "90 230 301 -10000", "95 240 -10000 -10000") + pointLines("IC 1", "2", "S 1 S 2 S 1 S 9", "705 -10000 -10000 -10000", "-10000 -10000 -10000 -10000") + pointLines("IC 1", "3", "S 1 S 2 S 1 S 9", "-10000 -10000 -10000 -10000", "-10000 -10000 -10000 -10000") + pointLines("M", "1", "S 1 S 2 S 1 S 9", "-10000 214 -10000 -10000", "-10000 250 -10000 -10000") + pointLines("X", "1", "S 2", "999", "1000"));
-	write(output / "PassengerStatus" / "StationStops.txt", "Train\tStation\tPlatform\nIC 1-1\tS 1\t1\nIC 1-1\tS 2\t1\nIC 1-1\tS 1\t1\nIC 1-2\tS 1\t1\nM-1\tS 2\t1\nX-1\tS 2\t1\n");
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("IC 1-1", {{"S 1", "1", 91}, {"S 2", "1", 231}, {"S 1", "1", 302}}) + stopLines("IC 1-2", {{"S 1", "1", 706}}) + stopLines("M-1", {{"S 2", "1", 215}}) + stopLines("X-1", {{"S 2", "1", 1000}}));
 	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "IC 1-1 1 1 1 1\nIC 1-2 1 1 1 1\nIC 1-3 1 1 1 1\nM-1 1 1 1 1\nX-1 1 1 1 1\n");
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n3.25 2 4 2.5\n");
 	write(output / "PassengerStatus" / "ODSummary.txt", "Origin\tDestination\tJourneys\tCompleted\tNoRoute\tMeanWait\tP95Wait\tMeanTravel\tMeanDelay\tNoRouteWait\tMeanNoRouteWait\n"
@@ -589,29 +598,128 @@ void TestMcpTools::countsCallsFromStartOfRoute() {
 	const json events = session.call("compare_runs", {{"base", "run-1"}, {"other", "run-2"}}).at("events");
 	QCOMPARE(shown({events.at("compared"), events.at("changed"), events.at("only_in_base"), events.at("only_in_other")}), QString("[2,0,3,0]"));
 
-	SceneModel scene = lineWithStations({"", "E 1", "B", "E 1", "F 1"});
-	addService(scene, "R", {{1, 0.0}, {2, 100.0}, {3, 200.0}});
+	// A short turn forms the train at B, so it has no arrival there.
+	write(part / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"B", "1", 150}, {"E 1", "1", 331}}));
+	SceneModel scene = caseWithStations({"E 1", "B"});
+	addService(scene, "R", {{"E 1", "", 0.0}, {"B", "", 100.0}, {"E 1", "", 200.0}});
 	const json summary = runSummary(part, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds")}), QString("[1,130.0]"));
 }
 
-// The train calls at both platforms of S, of which the second stop does not name its one. It stands at the second node of the platform of T,
-// and passes the first platform of U before its stop at the second one.
-void TestMcpTools::takesPointAtPlatformOfStop() {
+// The train calls at both platforms of S, of which the second stop does not name its one. It passes a point of T and of U before the one
+// where it stands.
+void TestMcpTools::takesArrivalAtPlatformOfStop() {
 	Session session;
 	const fs::path output = session.work / "output";
 	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,0,1,S,S,0-dep,110,\n2,R-1,1,0,1,S,S,3-arr,200,\n3,R-1,1,0,1,S,T,0-dep,210,\n4,R-1,1,0,1,T,S,2-arrthru,290,\n5,R-1,1,0,1,T,T,1-depthru,290,\n6,R-1,1,0,1,T,T,3-arr,310,\n7,R-1,1,0,1,T,U,0-dep,320,\n8,R-1,1,0,1,U,T,2-arrthru,390,\n9,R-1,1,0,1,U,U,1-depthru,390,\n10,R-1,1,0,1,U,U,3-arr,400,\n");
 	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "S S T T U U", "100 200 290 310 390 400", "110 210 290 320 390 -10000"));
 	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
-	SceneModel scene = lineWithStations({"", "S", "S", "T", "T", "U", "U"});
-	addService(scene, "R", {{1, 90.0}, {2, 180.0}, {3, 280.0}, {6, 360.0}}).stops[1].platformId.clear();
-	std::vector<ScenePlatform>& platforms = scene.stations[1].platforms;
-	platforms[0].nodeIds.push_back(platforms[1].id);
-	platforms.pop_back();
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"S", "1", 101}, {"S", "2", 201}, {"T", "1", 311}, {"U", "2", 401}}));
+	SceneModel scene = caseWithStations({"S", "T", "U"});
+	addService(scene, "R", {{"S", "1", 90.0}, {"S", "", 180.0}, {"T", "1", 280.0}, {"U", "2", 360.0}});
 	// 10 s and 20 s late at S, 30 s at T and 40 s at U
 	const json summary = runSummary(output, scene);
 	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[4,25.0,40.0]"));
+}
+
+// A train becomes the one of another service at the first of two points of B, and that train passes the second point when it leaves.
+void TestMcpTools::takesArrivalWhereTrainIsHandedOver() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,P-1,1,0,1,A,B,0-dep,160,\n2,P-1,1,0,1,B,A,3-arr,377,\n3,Q-1,1,0,1,B,B,0-dep,700,\n4,Q-1,1,0,1,B,B,2-arrthru,720,\n5,Q-1,1,0,1,B,C,1-depthru,720,\n6,Q-1,1,0,1,C,B,3-arr,917,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("P", "1", "A B B C", "104 377 -10000 -10000", "160 -10000 -10000 -10000") + pointLines("Q", "1", "A B B C", "-10000 409 720 917", "-10000 700 720 -10000"));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("P-1", {{"A", "1", 105}, {"B", "1", 378}}) + stopLines("Q-1", {{"B", "1", 409}, {"C", "1", 918}}));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "P-1 1 1 1 1\nQ-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = caseWithStations({"A", "B", "C"});
+	addService(scene, "P", {{"A", "1", 100.0}, {"B", "1", 370.0}});
+	addService(scene, "Q", {{"B", "1", 400.0}, {"C", "1", 900.0}});
+	// Delays of 4 and 7 s, and of 9 and 17 s
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[4,9.25,17.0]"));
+}
+
+// The train calls at two platforms of S and at C. At the second platform it is held 2 mm before the point from 475 s to 1061 s, so its
+// stand begins before its arrival.
+void TestMcpTools::takesArrivalOfHeldTrain() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,0,1,S,S,0-dep,370,\n2,R-1,1,0,1,S,S,2-arrthru,1061,\n3,R-1,1,0,1,S,C,1-depthru,1061,\n4,R-1,1,0,1,C,S,3-arr,1334,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "S S C", "335 1061 1334", "370 1061 1335"));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"S", "1", 336}, {"S", "2", 476}, {"C", "1", 1335}}));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = caseWithStations({"S", "C"});
+	addService(scene, "R", {{"S", "1", 330.0}, {"S", "2", 480.0}, {"C", "1", 900.0}});
+	// Delays of 5, 581 and 434 s
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[3,340.0,581.0]"));
+}
+
+// A short turn forms the train at the first of two points of B. The train passes the second one when it leaves, which is no arrival at its
+// stop.
+void TestMcpTools::takesNoArrivalWhereShortTurnFormsTrain() {
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1,R-1,1,1,1,B,B,0-dep,700,\n2,R-1,1,1,1,B,B,2-arrthru,752,\n3,R-1,1,1,1,B,A,1-depthru,752,\n4,R-1,1,1,1,A,B,3-arr,973,\n");
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", "B B A", "-1 752 973", "700 752 974"));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", {{"B", "1", 453}, {"A", "1", 974}}));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	SceneModel scene = caseWithStations({"A", "B"});
+	addService(scene, "R", {{"B", "1", 500.0}, {"A", "1", 1000.0}});
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[1,-27.0,-27.0]"));
+}
+
+void TestMcpTools::findsStopsOfTrain_data() {
+	QTest::addColumn<QString>("planned"); // the station and the platform of each stop of the service
+	QTest::addColumn<QString>("made");	  // the numbers of those where the train stood
+	QTest::newRow("all") << "A1 B1 C1 B1 A1" << "01234";
+	QTest::newRow("from the second call at a station on") << "A1 B1 C1 B1 A1" << "34";
+	QTest::newRow("up to the first call at a station") << "A1 B1 C1 B1 A1" << "01";
+	QTest::newRow("one stop left out") << "A1 B1 C1 D1" << "023";
+	QTest::newRow("only at the second platform") << "A1 A2 B1" << "1";
+}
+
+// Finds the stop of the service for each stop that its train made. The train arrives 5 s late everywhere.
+void TestMcpTools::findsStopsOfTrain() {
+	QFETCH(QString, planned);
+	QFETCH(QString, made);
+	std::vector<Call> calls;
+	for (const QString& call : planned.split(' '))
+		calls.push_back({call.left(1).toStdString(), call.mid(1).toStdString(), 100.0 * static_cast<double>(calls.size() + 1)});
+	SceneModel scene = caseWithStations({"A", "B", "C", "D"});
+	addService(scene, "R", calls);
+
+	std::vector<Call> stood;
+	std::string stations;
+	std::string arrivals;
+	std::string departures;
+	std::string events = kEventColumns;
+	for (const QChar number : made) {
+		const Call& call = calls[static_cast<std::size_t>(number.digitValue())];
+		const std::string arrival = std::to_string(static_cast<int>(call.seconds) + 5);
+		const std::string departure = std::to_string(static_cast<int>(call.seconds) + 50);
+		// Events.csv does not have the first arrival.
+		if (!stood.empty())
+			events += "1,R-1,1,0,1," + call.station + ",E,3-arr," + arrival + ",\n";
+		events += "1,R-1,1,0,1," + call.station + ",E,0-dep," + departure + ",\n";
+		stations += call.station + " ";
+		arrivals += arrival + " ";
+		departures += departure + " ";
+		stood.push_back({call.station, call.platform, call.seconds + 6});
+	}
+	Session session;
+	const fs::path output = session.work / "output";
+	write(output / "TrainTrajectories" / "Events.csv", events);
+	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines("R", "1", stations, arrivals, departures));
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines("R-1", stood));
+	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + "R-1 1 1 1 1\n");
+	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
+	const json summary = runSummary(output, scene);
+	QCOMPARE(shown({summary.at("arrivals_with_plan"), summary.at("mean_arrival_delay_seconds"), summary.at("largest_arrival_delay_seconds")}), QString("[%1,5.0,5.0]").arg(made.size()));
 }
 
 void TestMcpTools::matchesNamesWithSpaceAtEnd_data() {
@@ -633,11 +741,11 @@ void TestMcpTools::matchesNamesWithSpaceAtEnd() {
 	// The first train is 10 s late at B and 30 s late at C. The second one, 600 s after it, is 15 s late at B and still there.
 	write(output / "TrainTrajectories" / "Events.csv", std::string(kEventColumns) + "1," + service + "-1,1,0,1," + station + ",C,0-dep,220,\n2," + service + "-1,1,0,1,C," + station + ",3-arr,330,\n");
 	write(output / "TrainTrajectories" / "TimetablePoints.txt", pointLines(service, "1", station + " C", "210 330", "220 -10000") + pointLines(service, "2", station + " C", "815 -10000", "-10000 -10000"));
-	write(output / "PassengerStatus" / "StationStops.txt", "Train\tStation\tPlatform\n" + service + "-1\t" + station + "\t1\n" + service + "-1\tC\t1\n" + service + "-2\t" + station + "\t1\n");
+	write(output / "PassengerStatus" / "StationStops.txt", kStopColumns + stopLines(service + "-1", {{station, "1", 211}, {"C", "1", 331}}) + stopLines(service + "-2", {{station, "1", 816}}));
 	write(output / "EnergyConsumptionPerTrain.txt", std::string(kEnergyColumns) + service + "-1 1 1 1 1\n" + service + "-2 1 1 1 1\n");
 	write(output / "TotalEnergyConsumption.txt", "a b c d\n1 1 1 1\n");
-	SceneModel scene = lineWithStations({"", station, "C"});
-	SceneService& planned = addService(scene, service, {{1, 200.0}, {2, 300.0}});
+	SceneModel scene = caseWithStations({station, "C"});
+	SceneService& planned = addService(scene, service, {{station, "1", 200.0}, {"C", "1", 300.0}});
 	planned.hasRepeat = true;
 	planned.headwaySeconds = 600.0;
 	const json summary = runSummary(output, scene);

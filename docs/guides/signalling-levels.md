@@ -143,14 +143,14 @@ Level 5 writes 0 on the section with code 751.
 trains have left, and in each step for the section before each occupied section.
 For each of them it sets the code of the section and of the four sections before
 it to 270, their state to green and removes their signal speed limits. Fewer
-sections are cleared at the start of a route.
-It does not depend on the level.
-When a train leaves the last section of its route, `relLastSectionMixedSignalling`
-hands that section to the release function. It also sets the code of that
-section and of the two before it to 270 (three before it at level 5), according
-to the level of the last section. Levels 3 and 4 and sections without a level get
-nothing more. Level 5 also sets all of its sections to clear at the start of
-every step and writes the aspects again (`applyFixedBlockAspects`).
+sections are cleared at the start of a route. It does not depend on the level.
+`releaseSectionLeft` hands over the sections that the tail of a train left in the
+step and, when a train leaves the network, every section under it. For half of a
+double switch it adds the other branches of that switch. A section that another
+train holds is occupied again at the end of the step. A train whose head has
+passed the end of its route holds the last section until the next step, in which
+it leaves the network. Level 5 also sets all of its sections to clear at the start
+of every step and writes the aspects again (`applyFixedBlockAspects`).
 
 ### Signals on the network view
 
