@@ -25,8 +25,8 @@ constexpr double kBrakingCurveEndMarginM = 0.002;
 /// How close (m) a reported tail has to lie to the start of its section to count as reported at that start: a tail within the
 /// safety margin of that start is reported there, and the route position of a report can differ from it by rounding.
 constexpr double kSnappedTailToleranceM = 1e-6;
-/// How many block sections beyond the one of its head a train looks ahead for braking targets and ends of authority in one step. For
-/// the ends of authority a safety margin that grows with speed can ask for more (Train::lastSectionAhead).
+/// How many block sections beyond the one of its head a train looks ahead for braking targets and ends of authority in one step, at
+/// least (Train::lastSectionAhead).
 constexpr int kBrakingLookaheadSections = 8;
 
 // True when the two values have the same bits, so that 0.0 and -0.0 differ and a NaN matches itself.
@@ -1585,30 +1585,6 @@ Train::AuthorityTarget Train::authorityTarget(const MovementAuthority& authority
 	return authorityTargetFor(*this, authority, BS, Blocks, section, S, V, speed);
 }
 
-int Train::lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section) {
-	const int usual = std::min(Blocks - 1, section + kBrakingLookaheadSections);
-	const SafetyMarginRule& rule = run_->settings.safetyMargin;
-	if (rule.kind == SafetyMarginKind::Fixed || usual == Blocks - 1 || run_->etcsMa.empty())
-		return usual;
-	double stopsAt = 0;
-	if (!predictBraking(head, speed, 0, BS, Blocks, stopsAt))
-		return Blocks - 1;
-	// The margin counts with the braking distance on a level track, also where the train stops in less.
-	stopsAt = std::max(stopsAt, head + safetyBrakingDistanceM(speed, max_train_decelaration));
-	const bool dynamicMargin = rule.kind == SafetyMarginKind::Dynamic;
-	const double margin = run_->settings.endOfAuthorityMarginM + speed * timestep
-		+ (dynamicMargin ? (rule.communicationDelaySeconds + controlDelaySeconds) * speed : rule.speedMarginM(speed));
-	double errors = 0;
-	int last = section;
-	for (; last < Blocks - 1; ++last) {
-		if (dynamicMargin)
-			errors = std::max(errors, 2 * rule.positionErrorM((BS[last].end_node.X - BS[last].start_node.X) * 1000));
-		if (last >= usual && BS[last].end_node.X * 1000 >= stopsAt + margin + errors)
-			break;
-	}
-	return last;
-}
-
 double Train::marginSafeSpeedLimit(double head, double speed, double candidateSpeed, Section* BS, int Blocks, double coasting) {
 	const SafetyMarginRule& rule = run_->settings.safetyMargin;
 	const bool dynamicMargin = rule.kind == SafetyMarginKind::Dynamic;
@@ -1798,6 +1774,32 @@ double Train::arcEndTargetSpeed(const Section* BS, int Blocks, int section, int 
 	return target;
 }
 
+int Train::lastSectionAhead(double head, double speed, Section* BS, int Blocks, int section, double* braking) {
+	const SafetyMarginRule& rule = run_->settings.safetyMargin;
+	const bool dynamicMargin = rule.kind == SafetyMarginKind::Dynamic;
+	// The section on which a train ahead reports its end can begin the whole margin after the place where this train has to stop.
+	const double reach = head + speed * timestep + run_->settings.endOfAuthorityMarginM
+		+ (dynamicMargin ? (rule.communicationDelaySeconds + controlDelaySeconds) * speed : rule.speedMarginM(speed));
+	const int usual = std::min(Blocks - 1, section + kBrakingLookaheadSections);
+	double lowestGradient = 0.0, least = 0.0, errors = 0.0;
+	int last = section;
+	for (;; ++last) {
+		for (int p = 0; p < BS[last].total_arcs; ++p)
+			lowestGradient = std::min(lowestGradient, BS[last].arcs_in_signalling_block_section[p].gradient);
+		if (dynamicMargin)
+			errors = std::max(errors, 2 * rule.positionErrorM((BS[last].end_node.X - BS[last].start_node.X) * 1000));
+		if (last < usual)
+			continue;
+		// Full braking slows the train the least at a stand on the steepest fall. The margins count with the brakes alone.
+		least = max_train_decelaration + std::min(0.0, total_train_resistances(0, lowestGradient, 0) / (total_train_mass * massFactor));
+		if (last == Blocks - 1 || (least > 0 && reach + errors + safetyBrakingDistanceM(speed, least) <= BS[last].end_node.X * 1000))
+			break;
+	}
+	if (braking != nullptr)
+		*braking = least;
+	return last;
+}
+
 double Train::europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached) {
 	continueCached = false;
 	IsTrainCoupling = false;
@@ -1846,10 +1848,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	}
 
 	// Calculating the total number of breaking points to find the minimum breaking distance (all the arcs of the block section which follows the occupied one are also considered)
-	int Cons_Block = kBrakingLookaheadSections;
-	if (BlockPos + Cons_Block > Blocks - 1) {
-		Cons_Block = Blocks - BlockPos - 1;
-	}
+	const int Cons_Block = lastSectionAhead(S, V, BS, Blocks, BlockPos, &leastBraking) - BlockPos;
 
 	// Putting in list of Braking Points all the nodes belonging to the other block sections
 	for (int z = 0; z < Cons_Block; z++) {
@@ -1880,7 +1879,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	// The speed at the start of the step sets the safety margin; a train without a trajectory yet has only V.
 	const double startSpeed = PreviousInstant >= 0 && static_cast<std::size_t>(PreviousInstant) < instant_train_speed.size() ? instant_train_speed[PreviousInstant] : V;
 	bool insideMargin = false;
-	closestEndOfAuthority(S, V, startSpeed, BS, Blocks, BlockPos, lastSectionAhead(S, V, BS, Blocks, BlockPos), ClosestETCSBrakingPoint, TargetSpeedForMA, insideMargin);
+	closestEndOfAuthority(S, V, startSpeed, BS, Blocks, BlockPos, BlockPos + Cons_Block, ClosestETCSBrakingPoint, TargetSpeedForMA, insideMargin);
 	// if there is a Closest ETCS Braking point that has been assigned, then add it to the list of braking points
 	if (ClosestETCSBrakingPoint.X != 9999999999) {
 		BrakingPoints.push_back({&ClosestETCSBrakingPoint, false, ClosestETCSBrakingPoint.arcSpeedLimit});
@@ -1913,7 +1912,9 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 		const Target& target = targets[index];
 		if (target.position <= S || (target.speed > 0 && proposedSpeed <= target.speed))
 			continue;
-		if (target.speed == 0 && target.node != &ClosestETCSBrakingPoint && (ownStop == 0 || target.position < ownStop))
+		// A signal that turns red too close ahead cannot be held, and must not hide the stop after it.
+		if (target.speed == 0 && target.node != &ClosestETCSBrakingPoint && (ownStop == 0 || target.position < ownStop)
+			&& !overrunsStop(target.position, S, startSpeed))
 			ownStop = target.position;
 		// A retained stop cannot cross a target beyond its zero-speed endpoint.
 		if (successor >= 0 && targets[incumbent].speed == 0 && Vbrak[BrakStep] == 0
@@ -2078,6 +2079,17 @@ bool Train::overrunsTrainAhead(double head, double speed) {
 		&& end + planMarginShift(speed) > Xobmin - kBrakingCurveEndMarginM;
 }
 
+bool Train::overrunsStop(double stopAt, double head, double speed) {
+	// Full braking ends no further on than braking with its least deceleration. That settles most steps without the prediction.
+	if (leastBraking > 0 && !isPastStopHoldback(head + speed * speed / (2 * leastBraking), stopAt))
+		return false;
+	Route& route = run_->infra.routes[indexOfRoute];
+	// A run that leaves the route or does not come to a stand ends at its last head.
+	double end = 0;
+	predictBraking(head, speed, 0, route.sequence_of_block_sections.data(), route.N_Block_Sections, end);
+	return isPastStopHoldback(end, stopAt);
+}
+
 void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks) {
 	const double head = instant_spatial_position[time_seconds - 1];
 	const double speed = instant_train_speed[time_seconds - 1];
@@ -2101,10 +2113,11 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 			break;
 		}
 	const bool planned = established && (Vobmin > 0 ? planPositiveBraking(head, speed, As, BS, Blocks, remaining) : planBraking(head, speed, As, BS, Blocks));
-	// A margin that grows with speed shrinks as this train slows down, so a plan for its end brakes less than full braking. Where
-	// that plan ends beyond a stop of this train, the train brakes for the stop instead.
-	if (planned && growingMarginTarget && ownStop > 0 && isPastStopHoldback(Sbrak[BrakStep], ownStop)) {
+	// A plan for a speed limit just before a stop of this train, or for the end of a train ahead beyond that stop, can leave less room
+	// than full braking to the stop needs. The train then brakes for the stop instead.
+	if (planned && overrunsOwnStop(Sbrak[1], Vbrak[1])) {
 		Xobmin = ownStop;
+		Vobmin = 0.0;
 		BrakingForEoA = IsTrainCoupling = stopsForTrainAhead = growingMarginTarget = false;
 		targetExtraMarginApplied = targetSpeedMarginFloor = targetBrakingMarginFloor = 0.0;
 		counter = 0;
@@ -2119,24 +2132,29 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 		GradientExceptionInBraking = Vbrak[1] < Vobmin && BrakStep > 1;
 		return;
 	}
-	fullBrakingStep(time_seconds, As);
-	// Every braking curve and plan advances a train by its new speed in each step, and the full braking step by the mean of its
-	// old and new speeds, a further v / 2 over a stop and more where the track ahead falls. A train that brakes for the end of
-	// a train ahead stays on its braking curve, so that it does not stop inside the margin when no plan reaches that end
-	// exactly, as when the end moves or the stop lies just past a change of gradient. That holds also where it gains speed on a
-	// fall: a shorter step there keeps it longer on the fall and lengthens the run.
-	if (stopsForTrainAhead)
-		instant_spatial_position[time_seconds] = head + instant_train_speed[time_seconds] * timestep;
+	fullBrakingStep(time_seconds, As, stopsForTrainAhead);
 	counter = 0;
 	BrakStep = -1;
 }
 
-void Train::fullBrakingStep(int time_seconds, const Arc& As) {
+void Train::fullBrakingStep(int time_seconds, const Arc& As, bool onCurve) {
+	const double head = instant_spatial_position[time_seconds - 1];
 	const double speed = instant_train_speed[time_seconds - 1];
 	const double mass = total_train_mass * massFactor;
 	const double deceleration = (mass * max_train_decelaration + total_train_resistances(speed, As.gradient, As.curvature)) / mass;
-	instant_train_speed[time_seconds] = std::max(0.0, speed - deceleration * timestep);
-	instant_spatial_position[time_seconds] = instant_spatial_position[time_seconds - 1] + (speed + instant_train_speed[time_seconds]) / 2 * timestep;
+	const double nextSpeed = std::max(0.0, speed - deceleration * timestep);
+	const double curveHead = head + nextSpeed * timestep;
+	double nextHead = head + (speed + nextSpeed) / 2 * timestep;
+	// Every braking curve and plan advances a train by its new speed in each step, and this step by the mean of its old and new
+	// speeds, a further v / 2 over a stop and more where the track ahead falls. Where that takes the train past ownStop, which the
+	// braking curve holds, the train stays on the curve. A train that brakes for the end of a train ahead always does, so that it
+	// does not stop inside the margin when no plan reaches that end exactly, as when the end moves or the stop lies just past a
+	// change of gradient. That holds also where it gains speed on a fall: a shorter step there keeps it longer on the fall and
+	// lengthens the run.
+	if (onCurve || overrunsOwnStop(nextHead, nextSpeed))
+		nextHead = curveHead;
+	instant_train_speed[time_seconds] = nextSpeed;
+	instant_spatial_position[time_seconds] = nextHead;
 	GradientExceptionInBraking = false;
 	setStepBranch(TrajectoryBranch::FullBraking);
 }

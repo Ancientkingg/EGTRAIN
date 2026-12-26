@@ -1632,10 +1632,10 @@ void checkCouplingPastBorder(const std::string& fixture, std::vector<std::string
 }
 
 // Blocks of 100 m and a follower that brakes at 0.5 m/s2, whose braking distance from full speed is longer than the eight blocks after
-// the one of its head. It stops in time behind a leader that a breakdown holds, with every margin that grows with speed.
+// the one of its head. It stops in time behind a leader that a breakdown holds, with every kind of margin.
 void checkShortBlocks(const std::string& fixture, std::vector<std::string>& failures) {
 	for (const int level : {3, 4})
-		for (const char* const kind : {"time_gap", "relative_braking", "dynamic"}) {
+		for (const char* const kind : {"fixed", "time_gap", "relative_braking", "dynamic"}) {
 			Variant variant;
 			variant.safetyMarginKind = kind;
 			variant.followerDecelerationMs2 = 0.5;

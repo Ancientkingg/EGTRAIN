@@ -123,9 +123,10 @@ A code changes what a following train does in four ways.
    pass of the level sets the speed at the end of each section of that level.
    It is 0 when the next section has code 0. Otherwise it is the lower of the
    speed limit and the signal speed limit of the first arc of the next section.
-   A train looks at its own section and the eight after it
-   (`europeanVitalComputerWithListsImproved`) and brakes along a braking curve
-   so that it has the end speed at the end of each of them. A train that is
+   A train looks at its own section and the eight after it, and further where
+   these are shorter than its braking distance (`Train::lastSectionAhead`). It
+   brakes along a braking curve so that it has the end speed at the end of each
+   of them (`europeanVitalComputerWithListsImproved`). A train that is
    closer to a target than its braking distance cannot follow the curve. It
    brakes with full force from where it is, and its position never goes back.
 3. **Hold at a red state.** A train that stands within 4 m of the end of an arc
@@ -211,7 +212,18 @@ speeds. That fallback does not establish that the train can still reach the
 target. At levels 3 and 4, a train whose target is a stop behind a train
 ahead advances by its new speed in that fallback, as on its braking curve, and
 brakes rather than speed up to a state from which its full braking would end
-beyond that stop. The crossover regression checks live motion, immutable published
+beyond that stop.
+
+At every level a train also keeps the track that full braking to its own next
+stop needs (`ownStop`). That is the nearest planned stop or red aspect that full
+braking from the start of the step can still hold, so a signal that turns red too
+close ahead does not make the train pass the platform after it. Where a step
+would leave less track (`Train::overrunsOwnStop`), the train brakes instead of
+running on or following the train ahead, a plan for another target such as a
+speed limit just before the stop gives way to a plan for the stop, and the
+fallback advances by the new speed.
+
+The crossover regression checks live motion, immutable published
 positions and speeds, actual-start force bounds and B stop/arrival/dwell in
 both directions at levels 0, 1, 2 and 5. Its displacement check separately
 recognizes only the prescribed Eq5/Eq6 hold/release endpoints and their actual
@@ -491,7 +503,8 @@ differ in the blocking times and in what the window draws.
   default; levels 3 and 4 share it. It is the smallest safety margin; see
   **Safety margin** below. A train looks at the authorities of other
   trains on its own section and the eight after it, where those have level 3 or
-  4. While the tail has been inside its section for less than the margin, the
+  4, and further where these are shorter than its braking distance and the safety
+  margin. While the tail has been inside its section for less than the margin, the
   authority is at the start of that section instead. A train behind then takes
   the tail where the end ahead of that train shows it (`Train::unsnappedTail`),
   so it still keeps the margin behind the real tail. The authority is a stop
@@ -828,9 +841,9 @@ level 4. No case has a border with level 5, or between levels 1 and 2.
   level 3 or 4. The exception is a train whose tail is still before the start of
   its route, on a route that has at least one section of level 3 or 4: it gets
   an authority on the first section of the route whatever the level of that
-  section (`ReportPositionToRBC`). A train of any level reads authorities on its own section and the
-  eight after it where the section has level 3 or 4, or where a signal failure
-  or single-track restriction has made one.
+  section (`ReportPositionToRBC`). A train of any level reads authorities on the sections that it looks at,
+  its own and at least the eight after it, where the section has level 3 or 4, or
+  where a signal failure or single-track restriction has made one.
 - The entry rule is the rule of the level of the first section of the route.
 - A release does not depend on the level.
 - The blocking times of a section follow its own level.

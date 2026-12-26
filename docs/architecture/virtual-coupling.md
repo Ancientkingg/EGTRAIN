@@ -24,13 +24,11 @@ of its front, each with the safety margin (`end_of_authority_margin_m`, 50 m),
 as ends of authority of the kind `TrainEnd` on the section where that end is.
 Each end carries the speed, the acceleration, the section and the next section
 of the train that reports it. A train reads the ends on its own section and the
-eight after it (`closestEndOfAuthority`). With a safety margin that grows with
-speed it reads on until the sections cover its braking distance plus the margin
-(`Train::lastSectionAhead`), so that it also brakes in time for a train that
-stands beyond eight short sections (`checkShortBlocks` in
-`test_virtual_coupling`). With the fixed margin it reads no further, so eight
-sections have to be longer than its braking distance plus the margin. It reads
-only the ends whose section has the ID of a section of its own route.
+eight after it (`closestEndOfAuthority`), and on until these sections cover its
+next step, its braking distance and the margin (`Train::lastSectionAhead`), so
+that it also brakes in time for a train that stands beyond eight short sections
+(`checkShortBlocks` in `test_virtual_coupling`). It reads only the ends whose
+section has the ID of a section of its own route.
 
 A train on a section with a diverging switch reports its ends on that section
 and on the plain block before or after the switch that it is on
@@ -110,11 +108,15 @@ than 4 neither the speed bound nor the shift applies.
 Because the margin shrinks while the follower slows down, such a plan brakes
 less than full braking, and it can use up the track that the follower needs for
 its own stop. `europeanVitalComputerWithListsImproved` therefore also keeps the
-nearest place ahead where the train has to stop anyway (`ownStop`). Where the
-plan for the end of the margin ends beyond that place, `brakingStep` brakes for
-that place instead. A follower whose margin ends past its platform then stands
-at the platform and not at the end of the margin
-(`checkGrowingMarginKeepsOwnStop` in `test_virtual_coupling`).
+nearest place ahead where the train has to stop anyway and still can with full
+braking from the start of the step (`ownStop`). Where the first step of a plan
+leaves too little track for full braking to that place
+(`Train::overrunsOwnStop`), `brakingStep` brakes for that place instead. A
+follower whose margin ends past its platform then stands at the platform and not
+at the end of the margin (`checkGrowingMarginKeepsOwnStop` in
+`test_virtual_coupling`). The rule holds at every level, also for a plan for a
+speed limit just before a stop and for the `FollowLeader` step of a coupled
+train.
 
 When the end of the margin is not ahead of the head of the follower but the
 tail authority is, the follower brakes towards that authority
@@ -549,10 +551,11 @@ of gradient (#1586):
   This holds also where it gains speed on a fall: advancing by the shorter
   mean there would keep it longer on the fall before a rise and lengthen its
   run, by 11 m from 10 m/s at 0.25 m/s2 before a 4 % rise
-  (`trainAheadFallbackStaysOnCurve` in `test_operationsbuilder`). Other
-  targets and level 0 keep the mean speed. On even track this moves a follower
-  that brakes in full for a train ahead up to 4 m further back in the
-  characterization cases.
+  (`trainAheadFallbackStaysOnCurve` in `test_operationsbuilder`). For other
+  targets and at level 0 the fallback keeps the mean speed, except where that
+  would take the train past its own next stop (`ownStop`): there it stays on
+  its braking curve too. On even track this moves a follower that brakes in
+  full for a train ahead up to 4 m further back in the characterization cases.
 - Each step of `Train::leaderBrakingRun` takes the gradient where it starts, so
   where the gradient changes ahead, a train ahead that brakes one step later
   can stop shorter than one that brakes now. At level 4 the follower saw that
@@ -566,7 +569,8 @@ of gradient (#1586):
   short of the braking point from which no braking stops it in time. A train
   that stops for the end of a train ahead now brakes instead of taking a step
   after which its full braking from the new state ends beyond its braking
-  curve (`Train::overrunsTrainAhead`).
+  curve (`Train::overrunsTrainAhead`). At every level a train does the same
+  for its own next stop (`Train::overrunsOwnStop`).
 
 `checkGradients` covers all three, at levels 3 and 4, with equal brakes, a
 weaker follower and the relative braking margin. The level 3 stop target at

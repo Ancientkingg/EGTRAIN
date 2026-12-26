@@ -576,7 +576,8 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 				run_->infra.routes[indexOfRoute].N_Block_Sections, continueCached);
 			const bool mustBrake = continueCached || speed > V_lim || !isShortOfBrakingPoint(head, Braking_Distance)
 				|| (candidateSpeed > Vobmin && candidateHead >= Braking_Distance)
-				|| overrunsTrainAhead(candidateHead, candidateSpeed);
+				|| overrunsTrainAhead(candidateHead, candidateSpeed)
+				|| overrunsOwnStop(candidateHead, candidateSpeed);
 			// Check only non-braking candidates; an active plan keeps its own force-bounded step.
 			const bool infeasibleCandidate = !mustBrake && speed > 0 && candidateSpeed < brakingCurveSpeed(speed, As);
 			// Acceleration phase
@@ -713,7 +714,7 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 					if (std::isfinite(proposedHead) && std::isfinite(proposedSpeed) && proposedHead >= head && proposedSpeed >= 0
 						&& proposedSpeed >= minimum && proposedSpeed <= maximum && proposedSpeed <= V_lim
 						&& proposedHead <= instant_spatial_position[time_seconds] && proposedSpeed <= instant_train_speed[time_seconds]
-						&& isShortOfBrakingPoint(proposedHead, Braking_Distance)) {
+						&& isShortOfBrakingPoint(proposedHead, Braking_Distance) && !overrunsOwnStop(proposedHead, proposedSpeed)) {
 						instant_spatial_position[time_seconds] = proposedHead;
 						instant_train_speed[time_seconds] = proposedSpeed;
 						instant_train_tractive_effort[time_seconds] = mass * (proposedSpeed - speed) / timestep + resistance;
