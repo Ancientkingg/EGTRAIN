@@ -729,10 +729,9 @@ void RunController::onSimulationFinished() {
 	} catch (...) {
 		// What waited for the run is forgotten: the error is reported first, and the user can ask again.
 		m_afterRunAction = nullptr;
-		if (m_worker) {
+		if (m_worker)
 			clearSimulationWorker(false);
-			emit runEnded();
-		}
+		emit runEnded();
 		throw;
 	}
 }
