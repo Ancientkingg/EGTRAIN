@@ -343,9 +343,10 @@ Click a track, connection, node, station, signal, train or passenger on the
 canvas to select it, in the preview as well as during a run. The matching
 inspector opens, or for a passenger a box of its details above it (below it when the passenger is near the top of the view), and a light
 blue ring marks the item. Its title names the item: `Node <id>`, `Station <id>`,
-`Arc <id>`, `Track <id>`, `Connection <id>` or `Signal <label>` in the preview, and
-`Node <id>`, `Station <name>`, `Arc <id>`, `Connection`, `Signal` or `Train <name>`
-during a run. A field that only a run fills reads `After a run` in the preview. A
+`Arc <id>`, `Track <id>`, `Connection <id>`, `Signal <label>` or, at ETCS Level 2,
+`Marker board <label>` in the preview, and `Node <id>`, `Station <name>`, `Arc <id>`,
+`Connection`, `Signal`, `Marker board` or `Train <name>` during a run. A field that
+only a run fills reads `After a run` in the preview. A
 signal of the preview is named by the label of its section, as in
 `Signal B0 0.230 to 0.310 km` in Paimpol. A signal that
 `signalling.json` lists for the section comes first: `sig1 (B0 0.230 to 0.310 km)`.
@@ -372,6 +373,13 @@ replay slider shows the heads of the selected time. The tooltip and the signalli
 inspector name the state, and the Map Key lists all five. The tooltip also names
 the direction and the place of the head, as in `Proceed, facing right` over
 `Track B0 at 0.23 km`.
+
+At ETCS Level 2 a blue marker board with a yellow triangle stands in place of a
+head and shows no state, and at levels 3 and 4 no signal stands at the borders of
+the sections ([signals on the network view](signalling-levels.md#signals-on-the-network-view)).
+A failed signal shows its red head there as well for as long as the incident is
+active. Before a run the network view already shows that head at levels 2, 3 and 4
+for the signal failures of the selected scenario.
 
 ## Delay baseline
 

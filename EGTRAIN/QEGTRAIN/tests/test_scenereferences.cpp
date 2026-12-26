@@ -226,6 +226,8 @@ private slots:
 	void makesUniqueInfrastructureIds();
 	void findsSignalFailureTargets();
 	void passesOverSignalNamedLikeSection();
+	void findsSectionOfSignalFailure_data();
+	void findsSectionOfSignalFailure();
 	void findsTrainUnitById();
 	void tracksClosureReferences();
 };
@@ -811,6 +813,34 @@ void TestSceneReferences::passesOverSignalNamedLikeSection() {
 	QCOMPARE(sceneSignalFailureTarget(scene, inventory, "@block-b1@"), "block-b1");
 	QVERIFY2(sceneSignalFailureTarget(scene, inventory, "@block-b2@").empty(),
 		"a block whose id is also the id of a signal gives no target");
+}
+
+void TestSceneReferences::findsSectionOfSignalFailure_data() {
+	QTest::addColumn<QString>("target");
+	QTest::addColumn<QString>("block");
+	QTest::newRow("signal") << "signal-1" << "block-a1";
+	QTest::newRow("block") << "block-b1" << "block-b1";
+	QTest::newRow("runtime id") << "@block-a2@" << "block-a2";
+	QTest::newRow("signal without a section") << "unbound" << "";
+	QTest::newRow("both a signal and a section") << "block-b2" << "";
+	QTest::newRow("unknown") << "nowhere" << "";
+	QTest::newRow("empty") << "" << "";
+}
+
+void TestSceneReferences::findsSectionOfSignalFailure() {
+	QFETCH(QString, target);
+	QFETCH(QString, block);
+	SceneModel scene = referenceScene();
+	SceneSignal unbound;
+	unbound.id = "unbound";
+	scene.signals.push_back(unbound);
+	SceneSignal named;
+	named.id = "block-b2";
+	named.protectedSection = "block-b1";
+	scene.signals.push_back(named);
+	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
+	const SceneSectionDescriptor* section = sceneSignalFailureSection(scene, inventory, target.toStdString());
+	QCOMPARE(section ? QString::fromStdString(section->sourceBlockId) : QString(), block);
 }
 
 void TestSceneReferences::findsTrainUnitById() {

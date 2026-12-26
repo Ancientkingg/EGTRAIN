@@ -223,6 +223,7 @@ private slots:
 	void dockStartsHidden();
 	void inspectsPreviewNodeAndArc();
 	void inspectsPreviewSignal();
+	void inspectsPreviewMarkerBoard();
 	void showsPreviewSectionLength();
 	void namesPreviewStation();
 	void clearsPreviewInspection();
@@ -231,12 +232,14 @@ private slots:
 	void showsRunStation();
 	void showsAndFollowsTrain();
 	void showsRunSignal();
+	void showsRunMarkerBoard();
 	void findsSignalBySection();
 	void signalFormUsesDockWidth_data();
 	void signalFormUsesDockWidth();
 	void showsIncidentButton();
 	void protectsSectionBehind();
 	void listsSectionsOfArcSignals();
+	void arcLeavesOutBorderWithoutSignal();
 	void namesConnectionTracks();
 };
 
@@ -339,6 +342,37 @@ void TestInspectorPanel::inspectsPreviewSignal() {
 	// An item of the preview that the scene does not have leaves nothing selected.
 	QVERIFY(f.panel.previewSelectionKind().isEmpty());
 	QVERIFY(f.panel.previewSelectionId().isEmpty());
+}
+
+// The two signals of the preview that protect a section are told apart by their direction, here a marker board that faces
+// left and a head that faces right. The board is named as one and has no row for an aspect, and the head has it again.
+void TestInspectorPanel::inspectsPreviewMarkerBoard() {
+	PanelFixture f;
+	TrackPreviewSignal head;
+	head.trackId = "T1";
+	head.sectionId = "@b1@";
+	head.sectionLabel = "T1 0.000 to 1.000 km";
+	head.label = "T1 0.000 to 1.000 km";
+	TrackPreviewSignal board = head;
+	board.reversed = true;
+	board.level = 2;
+	PresenterAccess::trackPreview(f.presenter).previewSignals = {head, board};
+	QGraphicsEllipseItem* item = previewItem(f.scene, "signal", "@b1@");
+	item->setData(PreviewGraphics::TrackId, "T1");
+	item->setData(PreviewGraphics::Reversed, true);
+	f.panel.displayPreviewInfo(item);
+	QCOMPARE(f.panel.dock()->windowTitle(), "Marker board T1 0.000 to 1.000 km");
+	const QWidget* aspect = field(f.panel, "Aspect");
+	if (aspect == nullptr)
+		QFAIL("the signal form has no aspect");
+	QVERIFY(aspect->isHidden());
+	QCOMPARE(text(f.panel, "Protected section"), "T1 0.000 to 1.000 km");
+	QCOMPARE(text(f.panel, "Signals at location"), "Track T1, section @b1@, reverse");
+
+	item->setData(PreviewGraphics::Reversed, false);
+	f.panel.displayPreviewInfo(item);
+	QCOMPARE(f.panel.dock()->windowTitle(), "Signal T1 0.000 to 1.000 km");
+	QVERIFY(!aspect->isHidden());
 }
 
 // Track T2 runs from 0 to 0.3 km in the blocks b1 of 0.1 km and b2 of 0.2 km, and the head at the start of b2 gives the
@@ -560,6 +594,36 @@ void TestInspectorPanel::showsRunSignal() {
 	QCOMPARE(text(f.panel, "Signals at location"), "second");
 }
 
+// A marker board of a run is named as one, without an aspect. The details say that the signal has failed while it has.
+void TestInspectorPanel::showsRunMarkerBoard() {
+	PanelFixture f;
+	f.showRun();
+	SignalItem head(QRectF(0.0, 0.0, 4.0, 4.0));
+	SignalItem board(QRectF(0.0, 0.0, 4.0, 4.0));
+	prepareSignal(head);
+	prepareSignal(board);
+	board.setLevelMark(SignalMark::MarkerBoard, QPointF(0.0, 1.0));
+	f.inspectSignal(board);
+	QCOMPARE(f.panel.dock()->windowTitle(), "Marker board");
+	const QWidget* aspect = field(f.panel, "Aspect");
+	if (aspect == nullptr)
+		QFAIL("the signal form has no aspect");
+	QVERIFY(aspect->isHidden());
+	QCOMPARE(text(f.panel, "Signals at location"), "Marker board (ETCS Level 2), facing right\nTrack B10 at 1 km");
+	QCOMPARE(text(f.panel, "Track"), "B10");
+	QCOMPARE(text(f.panel, "Protected section"), "B10 1.000 to 2.000 km");
+
+	board.setFailed(true);
+	f.panel.refreshInspectedSignal();
+	QCOMPARE(text(f.panel, "Signals at location"), "Failed, facing right\nTrack B10 at 1 km");
+	QVERIFY(aspect->isHidden());
+
+	f.inspectSignal(head);
+	QCOMPARE(f.panel.dock()->windowTitle(), "Signal");
+	QVERIFY(!aspect->isHidden());
+	QCOMPARE(text(f.panel, "Aspect"), "Stop");
+}
+
 // Find names the head by its track and position, and the labels and the ids of its sections find it too.
 void TestInspectorPanel::findsSignalBySection() {
 	PanelFixture f;
@@ -712,6 +776,31 @@ void TestInspectorPanel::listsSectionsOfArcSignals() {
 	// An arc names the sections of its signals by their labels, with their ids in the tooltip.
 	QCOMPARE(text(f.panel, "Connected signals"), "B10 1.000 to 2.000 km, B10 0.000 to 1.000 km");
 	QCOMPARE(tip(f.panel, "Connected signals"), "B10 1.000 to 2.000 km, B10 0.000 to 1.000 km\nSection IDs: @a@, @b@");
+}
+
+// With moving block no signal stands at the border of a section, so an arc there lists none until that signal fails.
+void TestInspectorPanel::arcLeavesOutBorderWithoutSignal() {
+	PanelFixture f;
+	f.showRun();
+	SignalItem signal(QRectF(0.0, 0.0, 4.0, 4.0));
+	prepareSignal(signal);
+	signal.setLevelMark(SignalMark::None, QPointF(0.0, 1.0));
+	f.scene.addItem(&signal);
+	Arc arcData;
+	arcData.ID = 3;
+	arcData.startNode.X = 0.5;
+	arcData.endNode.X = 1.5;
+	TrackLineItem runArc(QLineF(0.0, 0.0, 4.0, 0.0));
+	runArc.arc = &arcData;
+	runArc.track = 2;
+	f.scene.addItem(&runArc);
+	PresenterAccess::allSignals(f.presenter).append(&signal);
+	f.panel.displayArcInfo(&runArc);
+	const QString none = text(f.panel, "Connected signals");
+	QVERIFY2(!none.contains("km"), qPrintable(none));
+	signal.setFailed(true);
+	f.panel.displayArcInfo(&runArc);
+	QCOMPARE(text(f.panel, "Connected signals"), "B10 1.000 to 2.000 km, B10 0.000 to 1.000 km");
 }
 
 // A connection names its two tracks by their ids in the scene.

@@ -402,6 +402,7 @@ public:
 	void trainsApplied(bool anyAdded, bool cameraMoved) override {
 		calls.push_back(std::string("trains") + (anyAdded ? " added" : "") + (cameraMoved ? " moved" : ""));
 	}
+	void legendChanged() override { calls.push_back("legend"); }
 
 	// The calls of one apply(), which are then forgotten.
 	std::vector<std::string> take() {
@@ -681,6 +682,63 @@ struct RunFixture {
 	}
 };
 
+// A line of eight sections of 2 km, with signalling areas along it of level 0 up to 4 km, 2 up to 8 km, 3 up to 12 km and 4
+// up to its end, on the canvas as the window shows it: first the preview, then a run on it.
+struct LevelsFixture {
+	SceneModel model = loadScene(QFINDTESTDATA("fixtures/scenes/line").toStdString()).scene;
+	SimulationRun run;
+	NetworkScene scene{nullptr};
+	NetworkView view;
+	NetworkPresenter presenter{&scene, &view};
+
+	LevelsFixture() {
+		view.setScene(&scene);
+		view.resize(800, 600);
+		model.signallingAreas = {{"level0", 0.0, 4.0, 0, ""}, {"level2", 4.0, 8.0, 2, ""}, {"level3", 8.0, 12.0, 3, ""},
+			{"level4", 12.0, 16.0, 4, ""}};
+		presenter.showPreview(model);
+	}
+	~LevelsFixture() { presenter.clear(); }
+
+	// Draws the run of the model in place of the preview. False when the model does not build.
+	bool showRun() {
+		if (hasErrors(buildInfrastructureAndSignallingFromScene(run, model)))
+			return false;
+		presenter.clear();
+		presenter.setGeometrySource(std::make_unique<RunGeometry>(run));
+		presenter.showRuntime(model);
+		return true;
+	}
+
+	// The signal at the border at km that faces left or right, or null.
+	SignalItem* signalAt(double km, bool reversed) {
+		for (QGraphicsItem* item : PresenterAccess::signalDecorations(presenter))
+			if (auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->X == km && signal->reversedDirection == reversed)
+				return signal;
+		return nullptr;
+	}
+
+	// A step of the run in which every section has a proceed signal in both directions, and the signals to the right that
+	// protect `failed` have failed.
+	static GuiSimulationSnapshot stepWithFailed(const std::vector<std::string>& failed) {
+		GuiSimulationSnapshot snapshot;
+		snapshot.timestep = 10;
+		for (int section = 0; section < 8; ++section)
+			for (const bool reversed : {false, true}) {
+				const std::string id = "@" + std::to_string(section) + "-B0@";
+				snapshot.signalStates.push_back({id, 180, reversed, 0,
+					!reversed && std::find(failed.begin(), failed.end(), id) != failed.end()});
+			}
+		return snapshot;
+	}
+
+	// What stands at the borders without a failure.
+	static QStringList marks() {
+		return {"2 km: head, head", "4 km: head, board", "6 km: board, board", "8 km: board, none", "10 km: none, none",
+			"12 km: none, none", "14 km: none, none"};
+	}
+};
+
 // The motion of a live train across updates, on the clock of the test, which runs the steps by hand. The track of this
 // source runs along x in metres.
 struct MotionFixture : RunFixture {
@@ -852,6 +910,15 @@ private slots:
 	void drawsTrackClosureOverlaysAndExports();
 	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
 	void drawsSpeedRestrictionWithItsLimit();
+	void bordersFollowTheLevelOfTheSectionAhead_data();
+	void bordersFollowTheLevelOfTheSectionAhead();
+	void markerBoardsPointAtTheirTrack_data();
+	void markerBoardsPointAtTheirTrack();
+	void failedSignalShowsAtEveryLevel();
+	void signalLayerHidesBoardsAndTicks();
+	void clicksPickWhatStandsAtTheBorder_data();
+	void clicksPickWhatStandsAtTheBorder();
+	void findListsWhatStandsAtTheBorder();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -4135,7 +4202,7 @@ void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
 		bool trainAdded(int, bool) override { return false; }
 		void signalsApplied() override {}
 		void trainsApplied(bool, bool) override {}
-		void trackOverlaysChanged() override { ++overlayChanges; }
+		void legendChanged() override { ++overlayChanges; }
 	} host;
 	presenter.setFrameHost(&host);
 	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
@@ -4353,6 +4420,221 @@ void TestRuntimeCanvas::drawsSpeedRestrictionWithItsLimit() {
 	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
 	QVERIFY(presenter.selectedClosureOverlay()->toolTip().startsWith(QStringLiteral("Speed restriction slow-1\n")));
 	presenter.clear();
+}
+
+void TestRuntimeCanvas::bordersFollowTheLevelOfTheSectionAhead_data() {
+	QTest::addColumn<bool>("run");
+	QTest::newRow("track preview") << false;
+	QTest::newRow("run") << true;
+}
+
+// Each signal follows the level of the section that it protects in its direction, so at a border where the level changes
+// the two directions differ: a head at level 0, a marker board at ETCS Level 2 and nothing with moving block. The strokes
+// across the track mark the border at every level.
+void TestRuntimeCanvas::bordersFollowTheLevelOfTheSectionAhead() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	if (run)
+		QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+	NetworkPresenter::SignalMarks marks = f.presenter.signalMarks();
+	QVERIFY(marks.heads);
+	QVERIFY(marks.markerBoards);
+	QVERIFY(!marks.failures);
+
+	// Another level of an area changes the borders that protect its sections.
+	f.model.signallingAreas = {{"level3", 0.0, 16.0, 3, ""}};
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	if (run)
+		QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter).size(), qsizetype(7));
+	for (const QString& border : PresenterAccess::borderMarks(f.presenter))
+		QVERIFY2(border.endsWith("km: none, none"), qPrintable(border));
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+	marks = f.presenter.signalMarks();
+	QVERIFY(!marks.heads);
+	QVERIFY(!marks.markerBoards);
+}
+
+void TestRuntimeCanvas::markerBoardsPointAtTheirTrack_data() {
+	bordersFollowTheLevelOfTheSectionAhead_data();
+}
+
+// The triangle of a marker board points at the track from both its sides: away from the track the board is yellow, and
+// towards it blue beside the apex.
+void TestRuntimeCanvas::markerBoardsPointAtTheirTrack() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	const TrackPreviewLine* line = f.presenter.trackLine("B0");
+	QVERIFY(line);
+	const QPointF border = linePointAt(*line, 6.0);
+	if (run)
+		QVERIFY(f.showRun());
+	for (const bool reversed : {false, true}) {
+		const SignalItem* board = f.signalAt(6.0, reversed);
+		if (board == nullptr)
+			QFAIL("the border has no signal in this direction");
+		QCOMPARE(board->shownMark(), SignalMark::MarkerBoard);
+		const QRectF square = board->sceneTransform().mapRect(board->rect());
+		// The track runs level, so it lies straight above or below the board.
+		const qreal towards = border.y() > square.center().y() ? 1.0 : -1.0;
+		const QImage image = renderNetworkImage(f.scene, square, QSize(400, 400));
+		const qreal across = image.width();
+		// The pixel at `along` halves of the board towards the track and `beside` halves beside its middle.
+		const auto at = [&](qreal beside, qreal along) {
+			return image.pixelColor(static_cast<int>(across / 2.0 * (1.0 + beside)), static_cast<int>(across / 2.0 * (1.0 + towards * along)));
+		};
+		QCOMPARE(image.width(), image.height());
+		for (const qreal beside : {-0.5, 0.0, 0.5})
+			QCOMPARE(at(beside, -0.8), markerBoardTriangleColor());
+		QCOMPARE(at(0.0, 0.5), markerBoardTriangleColor());
+		QCOMPARE(at(-0.6, 0.5), markerBoardColor());
+		QCOMPARE(at(0.6, 0.5), markerBoardColor());
+	}
+}
+
+// A signal failure stops trains at every level, so the signal that fails shows the head of a failed signal on its post
+// where a marker board or nothing stands, as long as it lasts. The map key is told when its row comes and goes.
+void TestRuntimeCanvas::failedSignalShowsAtEveryLevel() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	RecordingHost host;
+	f.presenter.setFrameHost(&host);
+	f.presenter.apply(LevelsFixture::stepWithFailed({}), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+
+	// A failed signal head alone tells the map key nothing new.
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@1-B0@"}), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter).front(), "2 km: head, failed");
+	QVERIFY(!f.presenter.signalMarks().failures);
+
+	const std::vector<std::string> sections = {"@3-B0@", "@5-B0@", "@6-B0@"};
+	const QStringList failed = {"2 km: head, head", "4 km: head, board", "6 km: board, failed", "8 km: board, none",
+		"10 km: none, failed", "12 km: none, failed", "14 km: none, none"};
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"legend", "signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	QVERIFY(f.presenter.signalMarks().failures);
+	const SignalItem* signal = f.signalAt(10.0, false);
+	QVERIFY(signal && signal->toolTip().startsWith("Failed, facing right\n"));
+
+	// The next step of the same failure tells nothing new, and a step of a replay without it ends it.
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	f.presenter.apply(LevelsFixture::stepWithFailed({}), NetworkPresenter::Playback::Replay);
+	QCOMPARE(host.take(), Calls({"legend", "signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+
+	// A step without signal states has no failed signal either.
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Replay);
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	GuiSimulationSnapshot empty;
+	empty.timestep = 11;
+	f.presenter.apply(empty, NetworkPresenter::Playback::Replay);
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+	QVERIFY(!f.presenter.signalMarks().failures);
+	f.presenter.setFrameHost(nullptr);
+
+	// A run shows the failures of its steps, not the ones that the scenario plans.
+	SceneIncident planned;
+	planned.type = IncidentType::SignalFailure;
+	planned.target = "5-B0";
+	f.presenter.showPlannedSignalFailures(f.model, {planned});
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+}
+
+// The signal layer hides the heads, the marker boards, their posts and the strokes across the track together, also a
+// failure that starts while it is hidden.
+void TestRuntimeCanvas::signalLayerHidesBoardsAndTicks() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	f.presenter.setSignalLayerVisible(false);
+	f.presenter.updateSignalCues();
+	const auto allHidden = [&f]() {
+		const auto& items = PresenterAccess::signalDecorations(f.presenter);
+		return std::none_of(items.cbegin(), items.cend(), [](const QGraphicsItem* item) { return item->isVisible(); });
+	};
+	QVERIFY(allHidden());
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@5-B0@"}), NetworkPresenter::Playback::Live);
+	QVERIFY2(allHidden(), "a failure does not show while the layer is hidden");
+	// The map key keeps its rows, as it does for the signal heads.
+	QVERIFY(f.presenter.signalMarks().markerBoards);
+	f.presenter.setSignalLayerVisible(true);
+	f.presenter.updateSignalCues();
+	QStringList failed = LevelsFixture::marks();
+	failed[4] = "10 km: none, failed";
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+}
+
+void TestRuntimeCanvas::clicksPickWhatStandsAtTheBorder_data() {
+	bordersFollowTheLevelOfTheSectionAhead_data();
+}
+
+// A click takes a marker board in its corners too, and nothing where no signal stands, except while the signal there has
+// failed.
+void TestRuntimeCanvas::clicksPickWhatStandsAtTheBorder() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	if (run)
+		QVERIFY(f.showRun());
+	QList<QGraphicsItem*> picked;
+	QObject::connect(&f.scene, &NetworkScene::MousePressedOnSignal, [&picked](SignalItem* signal) { picked << signal; });
+	QObject::connect(&f.scene, &NetworkScene::MousePressedOnPreview, [&picked](QGraphicsItem* item) { picked << item; });
+	SignalItem* const board = f.signalAt(6.0, false);
+	SignalItem* const none = f.signalAt(10.0, false);
+	if (board == nullptr || none == nullptr)
+		QFAIL("the borders have no signals to the right");
+	// At this zoom a board is 40 pixels wide, far wider than the circle that a click has around the centre of a small one.
+	f.view.setTransform(QTransform::fromScale(40.0 / board->rect().width(), 40.0 / board->rect().width()));
+	const auto press = [&](const QPointF& scenePos) {
+		picked.clear();
+		QGraphicsSceneMouseEvent event(QEvent::GraphicsSceneMousePress);
+		event.setButton(Qt::LeftButton);
+		event.setButtons(Qt::LeftButton);
+		event.setScenePos(scenePos);
+		event.setWidget(f.view.viewport());
+		f.scene.mousePressEvent(&event);
+		return picked.value(0);
+	};
+	const qreal corner = board->rect().width() * 0.47;
+	QCOMPARE(press(board->scenePos()), board);
+	QCOMPARE(press(board->scenePos() + QPointF(corner, corner)), board);
+	QCOMPARE(press(board->scenePos() + QPointF(-corner, corner)), board);
+	QVERIFY(press(board->scenePos() + QPointF(1.1, 1.1) * corner) != board);
+	QVERIFY2(!press(none->scenePos()), "nothing stands at a border with moving block");
+	if (!run)
+		return;
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@3-B0@", "@5-B0@"}), NetworkPresenter::Playback::Live);
+	QCOMPARE(press(none->scenePos()), none);
+	QCOMPARE(press(board->scenePos()), board);
+	QVERIFY2(press(board->scenePos() + QPointF(corner, corner)) != board, "a failed head is round");
+}
+
+// Find names a marker board as one and leaves out a border at which nothing stands, until the signal there fails.
+void TestRuntimeCanvas::findListsWhatStandsAtTheBorder() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	const auto signalTargets = [&f]() {
+		QStringList labels;
+		for (const NetworkPresenter::FindTarget& target : f.presenter.findTargets())
+			if (qgraphicsitem_cast<SignalItem*>(target.item))
+				labels << target.label;
+		labels.sort();
+		return labels;
+	};
+	QStringList expected = {"Marker board: track B0 at 4 km, facing right", "Marker board: track B0 at 6 km, facing left",
+		"Marker board: track B0 at 6 km, facing right", "Marker board: track B0 at 8 km, facing left",
+		"Signal: track B0 at 2 km, facing left", "Signal: track B0 at 2 km, facing right", "Signal: track B0 at 4 km, facing left"};
+	QCOMPARE(signalTargets(), expected);
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@3-B0@", "@5-B0@"}), NetworkPresenter::Playback::Live);
+	// A failed marker board keeps its name.
+	expected.insert(4, "Signal: track B0 at 10 km, facing right");
+	QCOMPARE(signalTargets(), expected);
 }
 
 QTEST_MAIN(TestRuntimeCanvas)

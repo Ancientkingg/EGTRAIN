@@ -149,6 +149,7 @@ void EditorDocks::build(SceneDocument* document, UserPrompts* prompts, RunSelect
 			if (panel == m_markingInfrastructurePanel)
 				m_host.infrastructureSelectionChanged();
 		});
+		QObject::connect(panel, &InfrastructurePanel::editedInPlace, m_window, [this] { m_host.updateInfrastructureMark(); });
 		QObject::connect(panel, &InfrastructurePanel::changed, m_window, [this] { m_host.refreshValidationPanel(); });
 	};
 
@@ -622,7 +623,7 @@ void EditorDocks::infrastructurePanelShown(InfrastructurePanel* panel, bool show
 		m_host.infrastructurePanelShown(false);
 		m_markingInfrastructurePanel->setMarkShown(false);
 		m_markingInfrastructurePanel = panel;
-		m_host.infrastructureMarkingPanelChanged();
+		m_host.updateInfrastructureMark();
 	}
 	if (panel == m_markingInfrastructurePanel)
 		m_host.infrastructurePanelShown(shown);

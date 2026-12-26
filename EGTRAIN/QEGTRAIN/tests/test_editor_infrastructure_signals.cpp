@@ -183,6 +183,7 @@ private slots:
 	void listsAreas();
 	void editsAreas();
 	void editsAreaCombos();
+	void tellsEditsInPlace();
 	void showsAreaPlaceholders();
 	void wheelLeavesAreaCombo_data();
 	void wheelLeavesAreaCombo();
@@ -481,6 +482,39 @@ void TestSignalFacets::editsAreaCombos() {
 	// A combo of a row that is gone changes nothing.
 	QVERIFY(f.untouched());
 	QCOMPARE(f.model().signallingAreas.size(), std::size_t(1));
+}
+
+// The track preview is drawn again when it hears of an edit, so the model has to hold the edit by then.
+void TestSignalFacets::tellsEditsInPlace() {
+	Fixture f;
+	std::vector<int> told;
+	QObject::connect(&f.panel, &InfrastructurePanel::editedInPlace, &f.panel, [&] { told.push_back(f.model().signallingAreas[0].level); });
+	f.choose("signalling_areas");
+	f.table()->setCurrentCell(0, 0);
+	int selections = 0;
+	QObject::connect(&f.panel, &InfrastructurePanel::selectionChanged, &f.panel, [&selections] { ++selections; });
+
+	f.choose(f.combo(0, 3), 4);
+	// The combo keeps its row, so the edit is told and no selection.
+	QCOMPARE(told, std::vector<int>({4}));
+	QCOMPARE(selections, 0);
+	f.edit().signallingAreas[0].level = 2;
+	f.choose(f.combo(0, 3), 2);
+	QVERIFY2(told.size() == 1, "a system that the area has already is no edit");
+	f.type(0, 1, "0.5");
+	// An edit that lists the areas again tells the selection instead.
+	QCOMPARE(f.model().signallingAreas[0].startKm, 0.5);
+	QCOMPARE(told.size(), std::size_t(1));
+	QVERIFY(selections > 0);
+
+	// The line under the table names what the canvas marks after the edit.
+	f.choose("signals");
+	f.table()->setCurrentCell(0, 0);
+	const QString before = f.panel.markLabel()->text();
+	QVERIFY2(before.startsWith("signal-1: protects "), qPrintable(before));
+	f.choose(f.combo(0, 1), QString());
+	QCOMPARE(told.size(), std::size_t(2));
+	QCOMPARE(f.panel.markLabel()->text(), "signal-1: protects no section");
 }
 
 void TestSignalFacets::showsAreaPlaceholders() {

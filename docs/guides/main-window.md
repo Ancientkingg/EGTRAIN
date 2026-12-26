@@ -65,6 +65,16 @@ a Keep Edits/Reload decision, grouped for all units sharing the file. Updates
 observed during a run are offered after the run completes. Completed result
 charts do not change.
 
+## Signals on the network view
+
+A white tick across the track marks each border between two block sections. At the tick stands, for each direction, the signal that protects the section ahead. The [signalling level](signalling-levels.md#signals-on-the-network-view) of that section decides what it looks like:
+
+- without a level and at levels 0, 1 and 5 a signal head, whose colour and mark show the aspect during a run;
+- at ETCS Level 2 a marker board, a blue square with a yellow triangle that points at its track. It shows where a train has to stop and no aspect;
+- at levels 3 and 4, with moving block, no signal.
+
+The map key has the rows **Stop signal**, **Caution signal**, **Proceed signal**, **Unavailable signal** and **Failed signal** when the network has signal heads, and the row **Marker board (ETCS Level 2)** when it has marker boards. A failed signal shows its red head with a white cross at every level. The check box **Signals** in the dock **Case and Layers** hides the heads, the boards and the ticks together.
+
 ## Passengers on the network view
 
 With **Passengers** on in the dock **Case and Layers** (the same switch as **View > Passengers**), a run of a case with passengers shows them on the network view. The switch takes effect from the next run.

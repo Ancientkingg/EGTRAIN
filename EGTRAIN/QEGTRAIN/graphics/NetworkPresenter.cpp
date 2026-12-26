@@ -635,6 +635,7 @@ void NetworkPresenter::clear() {
 	allTrains.clear();
 	allSignals.clear();
 	m_signalDecorations.clear();
+	m_failedMarks = 0;
 	m_stationOverlays.clear();
 	m_vcMessageItems.clear();
 	m_stationDecorations.clear();
@@ -691,7 +692,6 @@ void NetworkPresenter::setGeometrySource(std::unique_ptr<RuntimeGeometrySource> 
 void NetworkPresenter::resetPreviewFit() {
 	m_previewFitBounds = QRectF();
 	m_previewHasSelectedTrack = false;
-	m_previewHasSignals = false;
 }
 
 void NetworkPresenter::restorePreviewFit(const PreviewFit& fit) {
@@ -851,6 +851,35 @@ void NetworkPresenter::updateSignalCues() {
 		m_selectionMark->sync();
 }
 
+void NetworkPresenter::showSignalMark(SignalItem* signal) {
+	const bool marked = signal->shownMark() != SignalMark::None;
+	for (QGraphicsItem* item : {static_cast<QGraphicsItem*>(signal), signal->post}) {
+		item->setData(kSignalBaseVisibleRole, marked);
+		item->setVisible(marked && m_signalLayerVisible);
+	}
+}
+
+void NetworkPresenter::setSignalFailed(SignalItem* signal, bool failed) {
+	if (signal->failed() == failed)
+		return;
+	signal->setFailed(failed);
+	if (signal->levelMark() == SignalMark::Head)
+		return;
+	m_failedMarks += failed ? 1 : -1;
+	showSignalMark(signal);
+}
+
+NetworkPresenter::SignalMarks NetworkPresenter::signalMarks() const {
+	SignalMarks marks;
+	marks.failures = m_failedMarks > 0;
+	for (QGraphicsItem* item : m_signalDecorations)
+		if (const auto* signal = qgraphicsitem_cast<SignalItem*>(item)) {
+			marks.heads = marks.heads || signal->levelMark() == SignalMark::Head;
+			marks.markerBoards = marks.markerBoards || signal->levelMark() == SignalMark::MarkerBoard;
+		}
+	return marks;
+}
+
 void NetworkPresenter::updateTrainBadges() {
 	if (!m_view)
 		return;
@@ -988,14 +1017,14 @@ QList<NetworkPresenter::FindTarget> NetworkPresenter::findTargets() const {
 			authoredIds[source.protectedSection].append(QString::fromStdString(source.id));
 	for (QGraphicsItem* item : m_signalDecorations) {
 		auto* signal = qgraphicsitem_cast<SignalItem*>(item);
-		if (!m_signalLayerVisible || !signal)
+		if (!m_signalLayerVisible || !signal || signal->shownMark() == SignalMark::None)
 			continue;
 		QString identity = signal->inspectionIdentity();
 		if (!identity.isEmpty())
 			identity[0] = identity[0].toLower();
 		const auto ids = signal->sectionAheadId.empty() ? authoredIds.end() : authoredIds.find(signal->sectionAheadId);
-		const QString name = ids == authoredIds.end() ? QStringLiteral("Signal")
-													  : QStringLiteral("Signal %1").arg(ids->second.join(QStringLiteral(", ")));
+		const QString kind = signalName(signal->levelMark());
+		const QString name = ids == authoredIds.end() ? kind : QStringLiteral("%1 %2").arg(kind, ids->second.join(QStringLiteral(", ")));
 		// The labels and the ids of the sections find it too.
 		targets.append({QStringLiteral("%1: %2, facing %3").arg(name, identity, signal->reversedDirection ? QStringLiteral("left") : QStringLiteral("right")),
 			signal, signal->sceneBoundingRect().center(),
@@ -1020,10 +1049,10 @@ const TrackPreviewLine* NetworkPresenter::trackLine(const std::string& sceneTrac
 	return line == m_previewLinesById.end() ? nullptr : line->second;
 }
 
-const TrackPreviewSignal* NetworkPresenter::previewSignal(const std::string& trackId, const std::string& sectionId) const {
+const TrackPreviewSignal* NetworkPresenter::previewSignal(const std::string& trackId, const std::string& sectionId, bool reversed) const {
 	const auto& heads = m_cachedTrackPreview.previewSignals;
 	const auto found = std::find_if(heads.begin(), heads.end(), [&](const TrackPreviewSignal& head) {
-		return head.trackId == trackId && head.sectionId == sectionId;
+		return head.trackId == trackId && head.sectionId == sectionId && head.reversed == reversed;
 	});
 	return found == heads.end() ? nullptr : &*found;
 }
@@ -1393,11 +1422,12 @@ void NetworkPresenter::placeSelectionMark(const SceneModel& sceneModel, const Pr
 		}
 	} else if (facet == "signals") {
 		if (const SceneSignal* signal = itemWithId(sceneSignals(sceneModel), id)) {
-			// The heads at the start of the protected section; the section itself when the preview draws no head there, as
-			// at the start of a track.
+			// The heads or marker boards that protect the section; the section itself when the preview draws none, as on a
+			// track of one section and at the moving-block levels.
 			if (const SceneSectionDescriptor* section = inventory().resolve(signal->protectedSection)) {
 				for (QGraphicsItem* item : std::as_const(m_signalDecorations))
-					if (qgraphicsitem_cast<SignalItem*>(item) && item->data(PreviewGraphics::Id).toString().toStdString() == section->id)
+					if (const auto* head = qgraphicsitem_cast<SignalItem*>(item);
+						head && head->sectionAheadId == section->id && head->levelMark() != SignalMark::None)
 						parts.rings.append(item);
 				if (parts.rings.isEmpty())
 					parts.stretches.append(previewSectionCourse(preview, *section));
@@ -1740,6 +1770,25 @@ const QList<TrackOverlayMarkerItem*>& NetworkPresenter::trackOverlayMarkers(Trac
 	return found == m_trackOverlaysByStyle.end() ? empty : found->second.markers;
 }
 
+void NetworkPresenter::showPlannedSignalFailures(const SceneModel& sceneModel, const std::vector<SceneIncident>& incidents) {
+	if (!m_previewShown)
+		return;
+	std::vector<SignalItem*> withoutLight;
+	for (QGraphicsItem* item : std::as_const(m_signalDecorations))
+		if (auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->levelMark() != SignalMark::Head)
+			withoutLight.push_back(signal);
+	if (withoutLight.empty())
+		return;
+	const SceneSectionInventory inventory = buildSceneSectionInventory(sceneModel);
+	std::set<std::string> failed;
+	for (const SceneIncident& incident : incidents)
+		if (incident.type == IncidentType::SignalFailure)
+			if (const SceneSectionDescriptor* section = sceneSignalFailureSection(sceneModel, inventory, incident.target))
+				failed.insert(section->id);
+	for (SignalItem* signal : withoutLight)
+		setSignalFailed(signal, failed.count(signal->sectionAheadId) > 0);
+}
+
 void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot) {
 	std::vector<std::string> nextIds;
 	nextIds.reserve(snapshot.trackClosures.size());
@@ -1765,7 +1814,7 @@ void NetworkPresenter::updateTrackOverlays(const GuiSimulationSnapshot& snapshot
 	}
 	if (hasTrackOverlay(TrackOverlayStyle::TrackClosure) != hadClosures
 		|| hasTrackOverlay(TrackOverlayStyle::SpeedRestriction) != hadRestrictions)
-		m_host->trackOverlaysChanged();
+		m_host->legendChanged();
 }
 
 // Draws the station anchors: one fixed-size marker and name per canonical station.
@@ -1849,8 +1898,9 @@ void NetworkPresenter::drawPreviewStations(const SceneModel& sceneModel, const P
 	}
 }
 
-// Draws the signals of the preview, which are derived from canonical block boundaries. They stay in the existing
-// decoration list so the layer toggle and teardown own them.
+// Draws the signals of the preview, which are derived from canonical block boundaries, each with the mark of the
+// signalling level of the section that it protects. They stay in the existing decoration list so the layer toggle and
+// teardown own them.
 void NetworkPresenter::drawPreviewSignals(const SceneModel& sceneModel, const PreviewDrawing& drawing) {
 	const TrackPreviewResult& preview = m_cachedTrackPreview;
 	const auto& tracks = drawing.tracks;
@@ -1882,53 +1932,51 @@ void NetworkPresenter::drawPreviewSignals(const SceneModel& sceneModel, const Pr
 				track->second.second, after))
 			continue;
 		const SignalGeometry geometry = signalGeometry(center, before, after, normal, track_separation * presentationScale());
-		for (const bool reversed : {true, false}) {
-			const QLineF base = reversed ? geometry.reversedBase : geometry.forwardBase;
-			const QLineF post = reversed ? geometry.reversedPost : geometry.forwardPost;
-			const QPointF head = reversed ? geometry.reversedHead : geometry.forwardHead;
-			QPen white(Qt::white, line_width);
-			white.setCosmetic(true);
-			for (const QLineF& stroke : {base, post}) {
-				auto* line = m_scene->addLine(stroke, white);
-				line->setData(kSignalDecorationRole, true);
-				line->setData(kSignalTrackRole, -1);
-				line->setData(kSignalBaseVisibleRole, true);
-				line->setAcceptedMouseButtons(Qt::NoButton);
-				m_signalDecorations.push_back(line);
-				line->setVisible(m_signalLayerVisible);
-			}
-			auto* glyph = new SignalItem(QRectF(-node_size * presentationScale() / 2.0, -node_size * presentationScale() / 2.0,
-				node_size * presentationScale(), node_size * presentationScale()));
-			tagPreviewItem(glyph, "signal", signal.sectionId);
-			glyph->setData(PreviewGraphics::TrackId, QString::fromStdString(signal.trackId));
-			glyph->setData(PreviewGraphics::Reversed, reversed);
-			glyph->X = signal.rawX;
-			glyph->sectionAheadId = signal.sectionId;
-			glyph->sectionAheadLabel = signal.sectionLabel;
-			glyph->setInspectionIdentity(QStringLiteral("Track %1 at %2 km, section %3%4")
-					.arg(QString::fromStdString(signal.trackId))
-					.arg(signal.rawX, 0, 'g', 10)
-					.arg(QString::fromStdString(signal.sectionLabel))
-					.arg(canonicalIds.isEmpty() ? QString()
-												: QStringLiteral(" (%1 %2)").arg(canonicalIds.size() == 1 ? "signal" : "signals", canonicalIds.join(", "))));
-			glyph->setPen(signalHeadPen());
-			glyph->setZValue(3.0);
-			glyph->setPos(head);
-			glyph->setAspectCode(180);
-			glyph->setReversedDirection(reversed);
-			glyph->setData(kSignalDecorationRole, true);
-			glyph->setData(kSignalTrackRole, -1);
-			glyph->setData(kSignalBaseVisibleRole, true);
-			glyph->setData(kSignalAnchorRole, head);
-			glyph->setAcceptedMouseButtons(Qt::NoButton);
-			m_scene->addItem(glyph);
-			m_signalDecorations.push_back(glyph);
-			glyph->setVisible(m_signalLayerVisible);
-		}
+		const QLineF base = signal.reversed ? geometry.reversedBase : geometry.forwardBase;
+		const QLineF post = signal.reversed ? geometry.reversedPost : geometry.forwardPost;
+		const QPointF head = signal.reversed ? geometry.reversedHead : geometry.forwardHead;
+		QPen white(Qt::white, line_width);
+		white.setCosmetic(true);
+		const auto addStroke = [&](const QLineF& stroke) {
+			auto* line = m_scene->addLine(stroke, white);
+			line->setData(kSignalDecorationRole, true);
+			line->setData(kSignalTrackRole, -1);
+			line->setData(kSignalBaseVisibleRole, true);
+			line->setAcceptedMouseButtons(Qt::NoButton);
+			m_signalDecorations.push_back(line);
+			line->setVisible(m_signalLayerVisible);
+			return line;
+		};
+		addStroke(base);
+		auto* glyph = new SignalItem(QRectF(-node_size * presentationScale() / 2.0, -node_size * presentationScale() / 2.0,
+			node_size * presentationScale(), node_size * presentationScale()));
+		glyph->post = addStroke(post);
+		tagPreviewItem(glyph, "signal", signal.sectionId);
+		glyph->setData(PreviewGraphics::TrackId, QString::fromStdString(signal.trackId));
+		glyph->setData(PreviewGraphics::Reversed, signal.reversed);
+		glyph->X = signal.rawX;
+		glyph->sectionAheadId = signal.sectionId;
+		glyph->sectionAheadLabel = signal.sectionLabel;
+		glyph->setInspectionIdentity(QStringLiteral("Track %1 at %2 km, section %3%4")
+				.arg(QString::fromStdString(signal.trackId))
+				.arg(signal.rawX, 0, 'g', 10)
+				.arg(QString::fromStdString(signal.sectionLabel))
+				.arg(canonicalIds.isEmpty() ? QString()
+											: QStringLiteral(" (%1 %2)").arg(canonicalIds.size() == 1 ? "signal" : "signals", canonicalIds.join(", "))));
+		glyph->setPen(signalHeadPen());
+		glyph->setZValue(3.0);
+		glyph->setPos(head);
+		glyph->setAspectCode(180);
+		glyph->setReversedDirection(signal.reversed);
+		glyph->setLevelMark(signalMarkOfLevel(signal.level), signal.reversed ? normal : -normal);
+		glyph->setData(kSignalDecorationRole, true);
+		glyph->setData(kSignalTrackRole, -1);
+		glyph->setData(kSignalAnchorRole, head);
+		glyph->setAcceptedMouseButtons(Qt::NoButton);
+		m_scene->addItem(glyph);
+		m_signalDecorations.push_back(glyph);
+		showSignalMark(glyph);
 	}
-	m_previewHasSignals = !preview.previewSignals.empty()
-		&& std::any_of(m_signalDecorations.cbegin(), m_signalDecorations.cend(),
-			[](QGraphicsItem* item) { return qgraphicsitem_cast<SignalItem*>(item) != nullptr; });
 }
 
 // Fits the view to the bounds of what the preview drew, with margins, and keeps the point of the drawn lines nearest to
@@ -2841,6 +2889,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 		plate1->sectionAheadId = section.ID;
 		plate1->sectionAheadLength = section.length;
 		plate1->sectionAheadTrackId = section.trackLineId;
+		plate1->setLevelMark(signalMarkOfLevel(section.SignallingLevel), normal);
 	}
 	// remaining signals
 	else {
@@ -2848,6 +2897,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 			plate1->sectionAheadId = m_source->section(sectionIndex - 1).ID;
 			plate1->sectionAheadLength = m_source->section(sectionIndex - 1).length;
 			plate1->sectionAheadTrackId = m_source->section(sectionIndex - 1).trackLineId;
+			plate1->setLevelMark(signalMarkOfLevel(m_source->section(sectionIndex - 1).SignallingLevel), normal);
 		}
 		plate1->sectionBehindId = section.ID;
 		plate1->sectionBehindLength = section.length;
@@ -2883,6 +2933,7 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 		plate2->sectionAheadId = section.ID;
 		plate2->sectionAheadLength = section.length;
 		plate2->sectionAheadTrackId = section.trackLineId;
+		plate2->setLevelMark(signalMarkOfLevel(section.SignallingLevel), -normal);
 		if (sectionIndex > 0 && m_source->section(sectionIndex - 1).trackLineId == section.trackLineId) {
 			plate2->sectionBehindId = m_source->section(sectionIndex - 1).ID;
 			plate2->sectionBehindLength = m_source->section(sectionIndex - 1).length;
@@ -2917,6 +2968,10 @@ void NetworkPresenter::paintSignal(double X, int size, int penWidth, int track, 
 	addSignalDecoration(post2);
 	addSignalDecoration(plate2);
 	addSignalDecoration(basis2);
+	plate1->post = post1;
+	plate2->post = post2;
+	for (SignalItem* plate : {plate1, plate2})
+		showSignalMark(plate);
 
 	// add signals to allSignals list
 	allSignals.push_back(plate1);
@@ -3821,6 +3876,7 @@ void NetworkPresenter::apply(const GuiSimulationSnapshot& snapshot, Playback pla
 }
 
 void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
+	const bool hadFailedMarks = m_failedMarks > 0;
 	std::set<const SignalItem*> updated;
 	for (const GuiSignalState& signal : snapshot.signalStates)
 		updateSignalAspect(signal, updated);
@@ -3830,8 +3886,10 @@ void NetworkPresenter::updateSignalling(const GuiSimulationSnapshot& snapshot) {
 		if (updated.count(signal))
 			continue;
 		signal->setAspectCode(kGuiSignalUnavailable);
-		signal->setFailed(false);
+		setSignalFailed(signal, false);
 	}
+	if ((m_failedMarks > 0) != hadFailedMarks)
+		m_host->legendChanged();
 	m_host->signalsApplied();
 }
 
@@ -3843,7 +3901,7 @@ void NetworkPresenter::updateSignalAspect(const GuiSignalState& state, std::set<
 		if (signal->reversedDirection != state.reversedDirection)
 			continue;
 		signal->setAspectCode(guiSignalDisplayCode(state));
-		signal->setFailed(state.failed);
+		setSignalFailed(signal, state.failed);
 		updated.insert(signal);
 	}
 }

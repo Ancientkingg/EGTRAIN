@@ -676,6 +676,53 @@ void MainWindowTestAccess::runEditorSmoke(MainWindow& w) {
 						failures << QStringLiteral("scene: Undo of a hidden track left the view off the fit by %1 of the network width").arg(offFit);
 					}
 				}
+				// Another system of a signalling area draws its borders again at once and leaves a zoomed view where it is. A
+				// signal failure of the scenario shows where no signal stands, the combo of the whole network draws the borders
+				// again too, and Undo brings back the light signals. The map key lists what stands at the borders each time.
+				{
+					w.revealEditorDock(w.m_editorDocks.frontInfrastructurePanel(signallingAreasPanel(w)));
+					QApplication::processEvents();
+					w.networkView->zoomBy(16.0 / w.networkView->zoomRatio());
+					const QPoint viewportCentre = w.networkView->viewport()->rect().center();
+					const QPointF centre = w.networkView->mapToScene(viewportCentre);
+					const qreal scale = w.networkView->transform().m11();
+					const auto borders = [&w]() {
+						const NetworkPresenter::SignalMarks marks = w.m_presenter->signalMarks();
+						const QStringList listed = w.m_networkLegendWidget->entryLabels();
+						const bool keyAgrees = listed.contains("Proceed signal") == marks.heads
+							&& listed.contains("Marker board (ETCS Level 2)") == marks.markerBoards
+							&& listed.contains("Failed signal") == (marks.heads || marks.failures);
+						return (marks.heads ? QStringLiteral("heads") : QString()) + (marks.markerBoards ? QStringLiteral("boards") : QString())
+							+ (marks.failures ? QStringLiteral("+failure") : QString()) + (keyAgrees ? QString() : QStringLiteral(" and another map key"));
+					};
+					const auto choose = [](QComboBox* combo, SignallingLevel level) { combo->setCurrentIndex(combo->findData(levelValue(level))); };
+					QStringList drawn(borders());
+					auto* areaSystem = qobject_cast<QComboBox*>(signallingAreasPanel(w)->table()->cellWidget(0, 3));
+					for (const SignallingLevel level : {SignallingLevel::EtcsLevel2, SignallingLevel::EtcsLevel3}) {
+						choose(areaSystem, level);
+						drawn << borders();
+					}
+					const qreal moved = QLineF(w.networkView->mapFromScene(centre), viewportCentre).length();
+					const qreal zoomed = w.networkView->transform().m11() / scale;
+					const std::string failing = w.m_presenter->trackPreview().previewSignals.front().sectionId;
+					incidentPanel(w)->addIncident(w.previewIncidentTarget("signal", QString::fromStdString(failing)));
+					drawn << borders();
+					choose(networkSignallingPanel(w)->systemCombo(), SignallingLevel::EtcsLevel2);
+					drawn << borders();
+					for (int edits = 0; edits < 4; ++edits)
+						w.m_undoAction->trigger();
+					QApplication::processEvents();
+					drawn << borders();
+					if (drawn != QStringList({"heads", "boards", "", "+failure", "boards+failure", "heads"}) || moved > 2.0
+						|| qAbs(zoomed - 1.0) > 0.01 || w.m_document->isDirty()) {
+						ok = false;
+						failures << QStringLiteral("scene: another signalling system drew %1 (centre %2 px, zoom %3)")
+										.arg(drawn.join(", "))
+										.arg(moved)
+										.arg(zoomed);
+					}
+					signallingDock(w)->hide();
+				}
 				bool restored = w.openSceneDirectory(scenePath);
 				if (!restored || !w.m_document->isLoaded()) {
 					ok = false;
