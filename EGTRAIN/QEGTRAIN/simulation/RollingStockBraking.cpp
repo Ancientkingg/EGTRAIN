@@ -822,15 +822,6 @@ double opposingTrainHold(const Train& train, const Train* other, const MovementA
 		reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd, train.run_->settings.endOfAuthorityMarginM);
 }
 
-// The place (m on the route of train, with its head at head) where the track begins that it shares with other, from which it has authority.
-double sharedTrackStart(const Train& train, const Train& other, const MovementAuthority& authority, double head) {
-	const std::vector<Section>& way = train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].sequence_of_block_sections;
-	const auto section = std::find_if(way.begin(), way.end(), [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
-	return section == way.end()
-		? std::numeric_limits<double>::infinity()
-		: opposingTrainHold(train, &other, authority, way.data(), static_cast<int>(section - way.begin()), head) + train.run_->settings.endOfAuthorityMarginM;
-}
-
 // The place (m on the route of train, with its head at head) that lies the margin before the track that it shares with the section entry.
 double holdBefore(const Train& train, double head, const Section& entry) {
 	const Route& route = train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
@@ -843,9 +834,17 @@ double holdBefore(const Train& train, double head, const Section& entry) {
 }
 } // namespace
 
+double Train::sharedTrackStart(const Train& other, const MovementAuthority& authority, double head) const {
+	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].sequence_of_block_sections;
+	const auto section = std::find_if(way.begin(), way.end(), [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
+	return section == way.end()
+		? std::numeric_limits<double>::infinity()
+		: opposingTrainHold(*this, &other, authority, way.data(), static_cast<int>(section - way.begin()), head) + run_->settings.endOfAuthorityMarginM;
+}
+
 bool Train::goesBefore(const MovementAuthority& authority) const {
-	if (authority.type != AuthorityKind::TrainEnd
-		|| authority.ReversedDirection == run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction)
+	const bool reversed = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction;
+	if (authority.type != AuthorityKind::TrainEnd || authority.ReversedDirection == reversed)
 		return false;
 	const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
 	const std::size_t step = static_cast<std::size_t>(std::max(0, run_->etcsMaStep));
@@ -853,16 +852,36 @@ bool Train::goesBefore(const MovementAuthority& authority) const {
 		return false;
 	const double otherHead = other->instant_spatial_position[step];
 	const MovementAuthority* const waitedAt = other->authorityWaitedAt(otherHead, run_->settings.endOfAuthorityMarginM);
-	return waitedAt && waitedAt->TrainInfo.trainDescription == trainDescription
-		&& sharedTrackStart(*other, *this, *waitedAt, otherHead) > otherHead;
+	return waitedAt && waitedAt->type == AuthorityKind::TrainEnd && waitedAt->ReversedDirection == reversed
+		&& other->sharedTrackStart(*this, *waitedAt, otherHead) > otherHead;
 }
 
 bool Train::waitsForTakeover(const Train& other, int step, const Section& entry) const {
 	const std::size_t previous = static_cast<std::size_t>(std::max(0, step - 1));
 	if (takeoverSectionIds.empty() || previous >= other.instant_train_speed.size() || other.instant_train_speed[previous] != 0)
 		return false;
-	const double head = other.instant_spatial_position[previous], hold = holdBefore(other, head, entry);
-	return std::isfinite(hold) && head < hold + run_->settings.endOfAuthorityMarginM;
+	const double head = other.instant_spatial_position[previous], margin = run_->settings.endOfAuthorityMarginM;
+	const double hold = holdBefore(other, head, entry);
+	if (!std::isfinite(hold) || head >= hold + margin)
+		return false;
+	const MovementAuthority* const waitedAt = other.authorityWaitedAt(head, margin);
+	const Train* const waitedFor = waitedAt ? run_->trainNamed(waitedAt->TrainInfo.trainDescription) : nullptr;
+	if (waitedFor && takesOverFrom(*waitedFor))
+		return true;
+	// At a stop it waits when it is due, as this train then stands on its way. Where it turns off before the far end of those trains it can
+	// miss this one, so it goes first.
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+	const auto liesAhead = [&](const MovementAuthority& end) {
+		return std::any_of(route.sequence_of_block_sections.begin(), route.sequence_of_block_sections.end(),
+			[&](const Section& section) { return section.ID == end.BSID && other.authorityRoutePosition(end, section) > head; });
+	};
+	return std::all_of(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
+		return train.continuesIn != formedIn || std::any_of(run_->etcsMa.begin(), run_->etcsMa.end(), [&](const MovementAuthority& end) {
+			const AuthorityTrainEnd farEnd = end.ReversedDirection == route.reversed_direction ? AuthorityTrainEnd::Front : AuthorityTrainEnd::Tale;
+			return end.type == AuthorityKind::TrainEnd && end.typePart == farEnd && end.TrainInfo.trainDescription == train.trainDescription
+				&& liesAhead(end);
+		});
+	});
 }
 
 bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
@@ -1037,7 +1056,8 @@ double trainEndAt(const Train& follower, const MovementAuthority& end, double re
 
 // True when authority, an end or lock of a train on BS[section] of the route of train, belongs to the other track before a merge: the
 // connection in BS[section - 1] comes onto the track of BS[section] only beyond it. The front end of a train of the same direction does not
-// lie beside the way, nor does the end behind one whose rear is already past the merge: that train is ahead.
+// lie beside the way, nor does the end behind one whose rear is already past the merge: that train is ahead. Of a train of the other
+// direction the head counts, which can still lie beyond the merge when the front end, reported the margin ahead of it, no longer does.
 bool liesBesideWay(const Train& train, const MovementAuthority& authority, const Section* BS, int section) {
 	if (section <= 0 || !BS[section - 1].withSwitchDiv)
 		return false;
@@ -1045,9 +1065,12 @@ bool liesBesideWay(const Train& train, const MovementAuthority& authority, const
 	const double place = train.authorityRoutePosition(authority, BS[section]);
 	if (place >= merge - 0.001)
 		return false;
-	const bool sameDirection = authority.type == AuthorityKind::TrainEnd
-		&& authority.ReversedDirection == train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction;
-	return !sameDirection || (authority.typePart == AuthorityTrainEnd::Tale && trainEndAt(train, authority, place) < merge);
+	if (authority.type != AuthorityKind::TrainEnd)
+		return true;
+	const bool front = authority.typePart == AuthorityTrainEnd::Front;
+	if (authority.ReversedDirection == train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction)
+		return !front && trainEndAt(train, authority, place) < merge;
+	return !front || place + train.run_->settings.endOfAuthorityMarginM < merge;
 }
 
 double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
@@ -1754,9 +1777,12 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	for (const MovementAuthority& authority : run_->etcsMa) {
 		if (!obeysAuthority(authority))
 			continue;
-		// The copy of an end on another section of the range is left out: the end is read there, with the section that the train runs to next.
-		if (authority.passedOn && std::find(ids.begin(), ids.end(), std::string_view(authority.TrainInfo.CurrentSectionID)) != ids.end())
-			continue;
+		// The copy of an end is left out where the end itself counts: it is read there, with the section that the train runs to next.
+		if (authority.passedOn) {
+			const auto own = std::find(ids.begin(), ids.end(), std::string_view(authority.TrainInfo.CurrentSectionID));
+			if (own != ids.end() && !liesBesideWay(*this, authority, BS, first + static_cast<int>(own - ids.begin())))
+				continue;
+		}
 		const std::string_view bsid = authority.BSID;
 		for (int offset = 0; offset < span; ++offset) {
 			if (ids[static_cast<std::size_t>(offset)] != bsid || liesBesideWay(*this, authority, BS, first + offset))

@@ -1000,8 +1000,10 @@ void Train::standingTrainStep(int time_seconds, const Arc& As, double head, bool
 		setStepBranch(TrajectoryBranch::AtSignal);
 
 		// also a signal can coincide with an ETCS3 EoA, that is why a train must stop at the signal also if this not red but and ETCS 3 EoA exists
-		// On its join approach a red signal toward the partner does not hold the train.
-		if ((Bs.state == SignalState::Red && !inJoinApproach(As.endNode.X * 1000)) || (authorityHold == 1) || closedBorder) {
+		// On its join approach a red signal toward the partner does not hold the train. A closed single-track zone that begins there does.
+		const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+		const bool closedZone = reportedFront(head, kAtPointM, route.sequence_of_block_sections.data(), route.N_Block_Sections) < As.endNode.X * 1000;
+		if ((Bs.state == SignalState::Red && !inJoinApproach(As.endNode.X * 1000)) || (authorityHold == 1) || closedBorder || closedZone) {
 			instant_spatial_position[time_seconds] = authorityHold ? head : As.endNode.X * 1000 - kStopHoldbackM;
 			instant_train_speed[time_seconds] = 0;
 		} else {

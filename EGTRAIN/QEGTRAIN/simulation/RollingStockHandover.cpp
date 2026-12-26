@@ -501,12 +501,14 @@ struct Way {
 	std::vector<std::string_view> nodes; // the scene nodes between the two places
 };
 
-// The way of route between two places on it (m).
-Way wayBetween(const Route& route, double from, double to) {
+// The way of route between two places on it (m). With fixedBlockNodes, it leaves out the nodes in sections at levels 3 and 4, where a train
+// sees the others at the switches.
+Way wayBetween(const Route& route, double from, double to, bool fixedBlockNodes = false) {
 	Way way;
 	for (int h = 0; h < route.N_Block_Sections; ++h) {
 		const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(h)];
 		const double start = section.start_node.X * 1000;
+		const bool nodesCount = !fixedBlockNodes || !isMovingBlockLevel(section.SignallingLevel);
 		for (std::size_t a = 0; a < static_cast<std::size_t>(section.total_arcs); ++a) {
 			const Arc& arc = section.arcs_in_signalling_block_section[a];
 			const double first = std::max(arc.startNode.X * 1000, from);
@@ -514,7 +516,7 @@ Way wayBetween(const Route& route, double from, double to) {
 			if (first >= last)
 				continue;
 			for (const Node* const node : {&arc.startNode, &arc.endNode})
-				if (!node->sceneNodeId.empty() && node->X * 1000 > from && node->X * 1000 < to)
+				if (nodesCount && !node->sceneNodeId.empty() && node->X * 1000 > from && node->X * 1000 < to)
 					way.nodes.push_back(node->sceneNodeId);
 			if (arc.sceneArcId.empty())
 				continue;
@@ -540,7 +542,7 @@ bool meet(const Way& way, const Way& other) {
 // sections from its head to the tail of the partner or on a section that shares track with one, and no single-track zone on them is held,
 // reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the way from its
 // tail to the end of its run meets the way from the head of train to the partner. A train at the next platform is not, nor one that waits
-// to cross behind that head. At levels 3 and 4 a common node does not count, as the trains see each other at its switches.
+// to cross behind that head, nor one that crosses where this train runs at level 3 or 4 (fixedBlockNodes).
 // A reservation of a train of the same direction does not count: the bodies of the trains ahead are on the stretch, and the trains behind
 // wait for this one. Nor does a train that runs behind train on these sections, as at levels 3 and 4: it waits until train has gone,
 // which would then never close up. The trains in standing, which stand at the station for the join with the partner as the rearmost, are
@@ -559,9 +561,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		for (const std::string& id : conflictingSectionIds(run, route.sequence_of_block_sections[static_cast<std::size_t>(h)]))
 			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
-	Way way = wayBetween(route, head, train.joinStandMetres + kJoinGapM);
-	if (isMovingBlockLevel(route.sequence_of_block_sections[static_cast<std::size_t>(from)].SignallingLevel))
-		way.nodes.clear();
+	const Way way = wayBetween(route, head, train.joinStandMetres + kJoinGapM, true);
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
 		if (static_cast<int>(index) == own || std::find(standing.begin(), standing.end(), static_cast<int>(index)) != standing.end()

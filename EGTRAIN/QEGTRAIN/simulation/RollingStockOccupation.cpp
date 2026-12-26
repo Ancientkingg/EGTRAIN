@@ -115,9 +115,21 @@ double Train::claimedFront(double head, double front, Section* BS, int N_BS) {
 	while (section < N_BS - 1 && head >= BS[section].end_node.X * 1000)
 		++section;
 	const int sectionsAhead = lastSectionAhead(head, 0, BS, N_BS, section) - section + 1;
-	for (const MovementAuthority& authority : run_->etcsMa)
-		if (authority.TrainInfo.trainDescription != trainDescription && isInTheWay(authority))
-			front = shortOfHold(front, head, authorityPlace(*this, authority, BS + section, sectionsAhead));
+	const bool reversed = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction;
+	for (const MovementAuthority& authority : run_->etcsMa) {
+		if (authority.TrainInfo.trainDescription == trainDescription || !obeysAuthority(authority))
+			continue;
+		const bool isTrainEnd = authority.type == AuthorityKind::TrainEnd;
+		const Train* const opposing = isTrainEnd && authority.ReversedDirection != reversed ? run_->trainNamed(authority.TrainInfo.trainDescription) : nullptr;
+		double place = authorityPlace(*this, authority, BS + section, sectionsAhead);
+		if (opposing && std::isfinite(place) && !goesBefore(authority))
+			place = std::min(place, sharedTrackStart(*opposing, authority, head));
+		else if (!isInTheWay(authority))
+			continue;
+		else if (isTrainEnd && place <= head)
+			place += run_->settings.endOfAuthorityMarginM; // the rear end itself, which is nearer than the margin
+		front = shortOfHold(front, head, place);
+	}
 	return front;
 }
 

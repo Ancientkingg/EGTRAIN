@@ -785,7 +785,8 @@ public:
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
 	/// True when this train takes over from the trains that stand on the section entry, and the train other, of the other direction,
-	/// stands before step ahead of the track that it shares with entry. It waits there for those trains, and so for this one.
+	/// stands before step ahead of the track that it shares with entry and lets this train go first: it waits there for one of those
+	/// trains, or its way leads past the whole of them.
 	bool waitsForTakeover(const Train& other, int step, const Section& entry) const;
 
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
@@ -834,9 +835,13 @@ public:
 	/// Position in metres of the authority on the route of this train, for an authority on section.
 	inline double authorityRoutePosition(const MovementAuthority& authority, const Section& section) const;
 
+	/// The place (m) on the route of this train, with its head at head (m), where the track begins that it shares with other, a train of
+	/// the other direction that reported authority; infinity when they share none.
+	double sharedTrackStart(const Train& other, const MovementAuthority& authority, double head) const;
+
 	/// True when authority is an end of a train of the other direction that stands before the track that both use and waits there for
-	/// this train. This train then goes on, or both would wait for good. Of two trains that wait for each other so, only the first to
-	/// move goes on: it then no longer waits for the other.
+	/// this train or another one of its direction. This train then goes on, or the trains would wait for good. Of two trains that wait
+	/// for each other so, only the first to move goes on: it then no longer waits for the other.
 	bool goesBefore(const MovementAuthority& authority) const;
 
 	/// True when the tail of a train ahead is still ahead of head (m), given the route position of the "Tale" authority it reported.
@@ -1340,8 +1345,10 @@ public:
 	double reportedFront(double head, double margin, const Section* BS, int N_BS) const;
 
 	/// The place (m on its route) up to which the train, which stands with its head at head, locks the switches ahead of it: front, the
-	/// front end that it reports, but not past an end of authority of another train there that is in its way. It would otherwise hold a
-	/// switch that the other train needs to make way, and both would wait for good. BS holds the N_BS sections of its route.
+	/// front end that it reports, but not past an end of authority of another train there that is in its way, nor past the rear end of
+	/// one that stands nearer than the margin, nor onto the track that it shares with a train of the other direction unless it goes
+	/// before that train (goesBefore). It would otherwise hold a switch that the other train needs to make way, and both would wait for
+	/// good. BS holds the N_BS sections of its route.
 	double claimedFront(double head, double front, Section* BS, int N_BS);
 
 	/// Appends the blocking time of route section IndexCurrentBS at a fixed-block level; method picks the approach rule. Times are
