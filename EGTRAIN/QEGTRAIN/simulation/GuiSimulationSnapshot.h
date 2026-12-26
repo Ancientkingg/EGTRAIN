@@ -15,12 +15,6 @@
 #include <unordered_map>
 #include <vector>
 
-/// An arc of a block section that a train occupies.
-struct GuiOccupiedArc {
-	int trackId = -1;	 ///< The track line of the section, or -1.
-	double startX = 0.0; ///< The X coordinate of the start node of the arc, in kilometres.
-};
-
 /// One train at one step, as the window, the replay and the live stream show it. Steps and times are seconds from the
 /// start of the run.
 struct GuiTrainState {
@@ -57,9 +51,6 @@ struct GuiTrainState {
 	std::vector<double> wagonHeadPositions;
 	/// The X coordinate of the rear of each vehicle, in the order and units of wagonHeadPositions.
 	std::vector<double> wagonTailPositions;
-	/// The arcs of every block section from the rear of the train to its head. Empty before the train enters the network
-	/// and once it has left the simulation.
-	std::vector<GuiOccupiedArc> occupiedArcs;
 };
 
 /// The name of a train in lists and messages: its operating code, or its description when it has none.
@@ -71,11 +62,6 @@ inline const std::string& guiTrainDisplayIdentifier(const GuiTrainState& train) 
 /// (counted from 1) when it has none or it is "None". `trainIndex` counts from 0.
 inline std::string followTrainName(const std::string& description, int trainIndex) {
 	return description.empty() || isNoneId(description) ? "Train " + std::to_string(trainIndex + 1) : description;
-}
-
-/// A train in the simulation reports the arcs that it occupies; one that has left does not.
-inline bool guiTrainPublishesOccupiedArcs(const GuiTrainState& train) {
-	return !train.outOfSimulation;
 }
 
 /// The train has a place to draw at `step` (seconds from the start of the run): it is in the simulation, due, and

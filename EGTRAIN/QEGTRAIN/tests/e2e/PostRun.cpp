@@ -1329,10 +1329,8 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 	// Simulate a later exit without changing immutable history, then seek back.
 	auto exitedFrame = std::make_shared<GuiSimulationSnapshot>(*activeFrame);
 	for (auto& state : exitedFrame->trains)
-		if (state.index == activeIndex) {
+		if (state.index == activeIndex)
 			state.outOfSimulation = true;
-			state.occupiedArcs.clear();
-		}
 	w.m_snapshot = exitedFrame;
 	w.renderSnapshot(true);
 	const bool hiddenAtExit = !w.resolveTrainItem(activeIndex)->isVisible();

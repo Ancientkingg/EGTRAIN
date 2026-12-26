@@ -109,6 +109,10 @@ constexpr int kHiddenNodeSize = 0;
 // The number of seconds after its step for which a message of virtual coupling shows at its train.
 constexpr int kVirtualCouplingMessageSeconds = 40;
 
+// Two X in kilometres that differ by no more than this are the same place of a track: the ends of a section are kept in
+// metres, and the id of a section at a switch gives its connection in whole millimetres.
+constexpr double kSamePlaceKm = 1e-6;
+
 // The look of a callout: a line from the origin of its group to a box with a text in it, up to the bottom centre of the
 // box, or down to its top centre when the callout hangs (drawCallout()).
 struct CalloutLook {
@@ -653,8 +657,10 @@ void NetworkPresenter::clear() {
 	m_tracksBySectionId.clear();
 	m_sectionIndexById.clear();
 	m_switchEnds.clear();
-	m_tracksByOccupiedArc.clear();
+	m_arcsByStart.clear();
+	m_connectionsByTracks.clear();
 	m_activeTrackItems.clear();
+	m_occupiedConnections.clear();
 	m_regionStations.clear();
 	m_trackLevels.clear();
 	m_stationLayouts.clear();
@@ -707,7 +713,7 @@ bool NetworkPresenter::hasContent() const {
 	return !allTrains.isEmpty() || !allArcs.isEmpty() || !allSignals.isEmpty() || !allPlatforms.isEmpty()
 		|| !m_stationOverlays.isEmpty() || !m_stationDecorations.isEmpty() || !m_signalDecorations.isEmpty()
 		|| !m_vcMessageItems.isEmpty() || hasTrackOverlays() || trainsMoving()
-		|| !m_tracksBySectionId.empty() || !m_tracksByOccupiedArc.empty() || !m_activeTrackItems.empty();
+		|| !m_tracksBySectionId.empty() || !m_arcsByStart.empty() || !m_connectionsByTracks.empty() || !m_activeTrackItems.empty();
 }
 
 void NetworkPresenter::setStationLayerVisible(bool visible) {
@@ -2827,6 +2833,7 @@ void NetworkPresenter::paintConnection(QPointF start, QPointF end, int penWidth,
 
 	// add connection pointer to line item
 	line->connection = connection;
+	m_connectionsByTracks.emplace(std::make_pair(connection->idFirstTrackLine, connection->idSecondTrackLine), line);
 
 	// add item to scene
 	m_scene->addItem(line);
@@ -4284,13 +4291,77 @@ void NetworkPresenter::removePaxInfoIcon() {
 	}
 }
 
-// Shows the prepared and blocked sections and the occupied arcs on the track lines. An occupied line is red also when its
-// section is blocked. A track line that shows what it is to show is not touched, so a step that changes nothing
-// repaints none.
-void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay) {
+// Adds what is drawn of a track line from one X in kilometres to a larger one to what the trains occupy, arc by arc.
+void NetworkPresenter::addOccupiedLine(int track, double fromX, double toX, OccupiedTrack& occupied) const {
+	// The first arc is the last one that starts at fromX or before it.
+	auto found = m_arcsByStart.upper_bound({track, fromX});
+	if (found != m_arcsByStart.begin() && std::prev(found)->first.first == track)
+		--found;
+	for (; found != m_arcsByStart.end() && found->first.first == track && found->first.second < toX; ++found) {
+		TrackLineItem* const item = found->second;
+		const double start = item->arc->startNode.X;
+		const double end = item->arc->endNode.X;
+		const double low = fromX <= start + kSamePlaceKm ? start : fromX;
+		const double high = toX >= end - kSamePlaceKm ? end : toX;
+		if (high - low <= kSamePlaceKm)
+			continue;
+		qreal from = (low - start) / (end - start);
+		qreal to = (high - start) / (end - start);
+		// The new part takes in the parts that it meets.
+		auto& parts = occupied.parts[item];
+		const auto first = std::find_if(parts.begin(), parts.end(), [from](const auto& part) { return part.second >= from; });
+		auto last = first;
+		for (; last != parts.end() && last->first <= to; ++last) {
+			from = std::min(from, last->first);
+			to = std::max(to, last->second);
+		}
+		parts.emplace(parts.erase(first, last), from, to);
+	}
+}
+
+// Adds every section of the route of a train from the one under its rear to the one under its head to what the trains
+// occupy: the track of the section from its start to its end, and in a section derived at a switch the first track up to
+// the connection, the connection and the second track after it.
+void NetworkPresenter::addOccupiedSections(const GuiTrainState& train, OccupiedTrack& occupied) const {
+	const Route* route = m_source ? m_source->route(train.routeIndex) : nullptr;
+	if (!route)
+		return;
+	const double head = train.routeAxisPosition;
+	const double rear = head - train.length;
+	const auto end = route->sequence_of_block_sections.end();
+	// The sections of a route follow each other, so the first one that ends after the rear is found by bisection.
+	auto section = std::partition_point(route->sequence_of_block_sections.begin(), end,
+		[rear](const Section& behind) { return behind.end_node.X * 1000 <= rear; });
+	for (; section != end && section->start_node.X * 1000 <= head; ++section) {
+		// The sections of a reversed route run against their X.
+		const double low = std::min(section->GeoXBegNode, section->GeoXEndNode) / 1000.0;
+		const double high = std::max(section->GeoXBegNode, section->GeoXEndNode) / 1000.0;
+		if (section->ID.find('/') == std::string::npos) {
+			addOccupiedLine(section->trackLineId, low, high, occupied);
+			continue;
+		}
+		const Section* first = nullptr;
+		const Section* second = nullptr;
+		double firstX = 0.0;
+		double secondX = 0.0;
+		if (!switchSectionEnds(*section, first, second, firstX, secondX))
+			continue;
+		addOccupiedLine(first->trackLineId, low, std::min(high, firstX), occupied);
+		addOccupiedLine(second->trackLineId, std::max(low, secondX), high, occupied);
+		const auto connections = m_connectionsByTracks.equal_range({first->trackLineId, second->trackLineId});
+		for (auto found = connections.first; found != connections.second; ++found)
+			if (std::fabs(found->second->connection->xFirstNode - firstX) <= kSamePlaceKm
+				&& std::fabs(found->second->connection->xSecondNode - secondX) <= kSamePlaceKm)
+				occupied.connections.insert(found->second);
+	}
+}
+
+// Shows the prepared and blocked sections and the track that the trains in the network occupy on the track lines and the
+// connections. Occupied track is red also when its section is blocked. A line that shows what it is to show is not touched,
+// so a step that changes nothing repaints none.
+void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, int t) {
 	// The state that each track line is to show, apart from free. The state with the highest priority wins.
 	std::map<TrackLineItem*, TrackOperationalState> states;
-	std::set<TrackLineItem*> occupied;
 	const auto requireState = [&states](TrackLineItem* track, TrackOperationalState state) {
 		if (!track)
 			return;
@@ -4311,17 +4382,12 @@ void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, in
 		if (section.blocked)
 			requireSectionState(section, TrackOperationalState::Blocked);
 	}
-	for (const GuiTrainState& train : snapshot.trains) {
-		if (replay && !guiReplayTrainHasPosition(train, t))
-			continue;
-		for (const GuiOccupiedArc& occupiedArc : train.occupiedArcs) {
-			const auto track = m_tracksByOccupiedArc.find({occupiedArc.trackId, occupiedArc.startX});
-			if (track != m_tracksByOccupiedArc.end()) {
-				requireState(track->second, TrackOperationalState::Occupied);
-				occupied.insert(track->second);
-			}
-		}
-	}
+	OccupiedTrack occupied;
+	for (const GuiTrainState& train : snapshot.trains)
+		if (train.entered && guiReplayTrainHasPosition(train, t))
+			addOccupiedSections(train, occupied);
+	for (const auto& entry : occupied.parts)
+		requireState(entry.first, TrackOperationalState::Occupied);
 
 	for (auto active = m_activeTrackItems.begin(); active != m_activeTrackItems.end();) {
 		if (*active && states.count(*active)) {
@@ -4333,9 +4399,14 @@ void NetworkPresenter::showTrackStates(const GuiSimulationSnapshot& snapshot, in
 		active = m_activeTrackItems.erase(active);
 	}
 	for (const auto& [track, state] : states) {
-		track->setOperationalState(state, occupied.count(track) > 0);
+		track->setOperationalState(state, std::move(occupied.parts[track]));
 		m_activeTrackItems.insert(track);
 	}
+	for (ConnectionItem* connection : m_occupiedConnections)
+		connection->setOccupied(occupied.connections.count(connection) > 0);
+	for (ConnectionItem* connection : occupied.connections)
+		connection->setOccupied(true);
+	m_occupiedConnections = std::move(occupied.connections);
 }
 
 void NetworkPresenter::clearOperationalTrackStates() {
@@ -4343,6 +4414,9 @@ void NetworkPresenter::clearOperationalTrackStates() {
 		if (track)
 			track->setOperationalState(TrackOperationalState::Free);
 	m_activeTrackItems.clear();
+	for (ConnectionItem* connection : m_occupiedConnections)
+		connection->setOccupied(false);
+	m_occupiedConnections.clear();
 }
 
 void NetworkPresenter::stopTrainAnimation(int train) {
@@ -4371,7 +4445,7 @@ void NetworkPresenter::updateTrainPosition(const GuiSimulationSnapshot& snapshot
 		if (group)
 			group->setVisible(false);
 	// update every train
-	showTrackStates(snapshot, t, replay);
+	showTrackStates(snapshot, t);
 	for (const GuiTrainState& state : snapshot.trains) {
 		const int train = state.index;
 		m_host->trainWillUpdate(train);
@@ -4499,13 +4573,7 @@ void NetworkPresenter::buildTrackIndexes() {
 	m_tracksBySectionId.clear();
 	m_sectionIndexById.clear();
 	m_switchEnds.clear();
-	m_tracksByOccupiedArc.clear();
-
-	for (auto* item : allArcs) {
-		if (!item || !item->arc)
-			continue;
-		m_tracksByOccupiedArc[{item->track, item->arc->startNode.X}] = item;
-	}
+	m_arcsByStart.clear();
 
 	const auto sameArc = [](const Arc& left, const Arc& right) {
 		return (left.ID == right.ID && left.startNode.X == right.startNode.X && left.endNode.X == right.endNode.X)
@@ -4516,9 +4584,12 @@ void NetworkPresenter::buildTrackIndexes() {
 	// order of allArcs. An end at NaN is equal to none.
 	const auto hasEnds = [](const Arc& arc) { return !std::isnan(arc.startNode.X) && !std::isnan(arc.endNode.X); };
 	std::map<std::pair<double, double>, std::vector<TrackLineItem*>> arcsByEnds;
-	for (auto* item : allArcs)
-		if (item && item->arc && hasEnds(*item->arc))
-			arcsByEnds[{item->arc->startNode.X, item->arc->endNode.X}].push_back(item);
+	for (auto* item : allArcs) {
+		if (!item || !item->arc || !hasEnds(*item->arc))
+			continue;
+		arcsByEnds[{item->arc->startNode.X, item->arc->endNode.X}].push_back(item);
+		m_arcsByStart[{item->track, item->arc->startNode.X}] = item;
+	}
 	for (int sectionIndex = 0; sectionIndex < m_source->sectionCount(); ++sectionIndex) {
 		const Section& section = m_source->section(sectionIndex);
 		if (section.ID.empty())

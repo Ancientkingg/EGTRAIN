@@ -37,6 +37,7 @@
 #include "scene/TrackPreview.h"
 
 class Arc;
+class ConnectionItem;
 class Connections;
 class NetworkMarkItem;
 class Node;
@@ -184,9 +185,9 @@ public:
 	/// passenger information. The signals, the track lines and the platforms of the run are on the canvas by showRuntime.
 	void apply(const GuiSimulationSnapshot& snapshot, Playback playback);
 
-	/// Adds, moves and hides the trains of the snapshot at step t, in seconds from the start of the run, and sets the
-	/// state of the sections and of the occupied arcs on the track lines. apply() does this; it is public so that the
-	/// trains can be updated alone.
+	/// Adds, moves and hides the trains of the snapshot at step t, in seconds from the start of the run, and shows on the
+	/// track lines and the connections the state of the sections and which of them the trains occupy. apply() does this; it
+	/// is public so that the trains can be updated alone.
 	///
 	/// A live train glides along its route at an even speed from where it is drawn to its new place, drawn wagon by
 	/// wagon where it is at the moment, as getTrainPolygon() draws it at an update, with its badge and its callouts.
@@ -241,7 +242,7 @@ public:
 	/// Deletes the passenger information of the selected passenger icon. The icon stays selected.
 	void removePaxInfoIcon();
 
-	/// Sets every track line back to the free state.
+	/// Sets every track line and connection back to the free state.
 	void clearOperationalTrackStates();
 
 	/// Stops the motion of one train: it stays where it is drawn, and the next update places it at once.
@@ -597,10 +598,14 @@ private:
 	QList<TrackLineItem*> allArcs;
 	// The track lines of each signalling section by section id.
 	std::map<std::string, std::vector<TrackLineItem*>> m_tracksBySectionId;
-	// The track line of each arc by track line index and the position of the start node of the arc in kilometres.
-	std::map<std::pair<int, double>, TrackLineItem*> m_tracksByOccupiedArc;
+	// The item of each arc by track line index and the X of the start node of the arc in kilometres.
+	std::map<std::pair<int, double>, TrackLineItem*> m_arcsByStart;
+	// The connections of a run by the indexes of the first and the second track line that they join.
+	std::multimap<std::pair<int, int>, ConnectionItem*> m_connectionsByTracks;
 	// The track lines whose state is not free.
 	std::set<TrackLineItem*> m_activeTrackItems;
+	// The connections that are shown as occupied.
+	std::set<ConnectionItem*> m_occupiedConnections;
 
 	// The platforms of a run.
 	QList<PlatformItem*> allPlatforms;
@@ -924,7 +929,14 @@ private:
 	void updatePlatformMore(PlatformItem* platform, int hidden, int shown, qreal spacing);
 	void updatePlatformHeld(PlatformItem* platform, int held);
 	void stackPassengerIcons(const std::vector<PassengerItem*>& restack);
-	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t, bool replay);
+	// What the trains of a step occupy: the parts of the track lines, in order and joined where they meet, and the connections.
+	struct OccupiedTrack {
+		std::map<TrackLineItem*, std::vector<std::pair<qreal, qreal>>> parts;
+		std::set<ConnectionItem*> connections;
+	};
+	void addOccupiedLine(int track, double fromX, double toX, OccupiedTrack& occupied) const;
+	void addOccupiedSections(const GuiTrainState& train, OccupiedTrack& occupied) const;
+	void showTrackStates(const GuiSimulationSnapshot& snapshot, int t);
 	void checkVCouplingMsg(TrainItemGroup* trainItem, const GuiTrainState& train, const GuiSimulationSnapshot& snapshot, int t);
 };
 

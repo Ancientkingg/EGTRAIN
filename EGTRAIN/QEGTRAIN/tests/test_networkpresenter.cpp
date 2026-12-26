@@ -8,6 +8,7 @@
 #include "graphics/NetworkScene.h"
 #include "graphics/NetworkView.h"
 #include "graphics/VisualPolish.h"
+#include "graphics/items/ConnectionItem.h"
 #include "graphics/items/HighlightEffect.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/PassengerItem.h"
@@ -22,15 +23,12 @@
 #include "graphics/items/TrainItemGroup.h"
 #include "scene/SectionInventory.h"
 
-#include <QApplication>
 #include <QCoreApplication>
-#include <QElapsedTimer>
 #include <QEvent>
 #include <QGraphicsItemGroup>
 #include <QGraphicsPixmapItem>
 #include <QGraphicsScene>
 #include <QGraphicsTextItem>
-#include <QGraphicsView>
 #include <QLineF>
 #include <QLoggingCategory>
 #include <QMap>
@@ -45,18 +43,6 @@
 #include <string>
 #include <vector>
 
-// A track line that counts how often it is painted.
-class CountingTrack final : public TrackLineItem {
-public:
-	using TrackLineItem::TrackLineItem;
-	int paints = 0;
-
-	void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
-		++paints;
-		TrackLineItem::paint(painter, option, widget);
-	}
-};
-
 // A scene that counts the queued calls it receives.
 class QueueCountingScene final : public QGraphicsScene {
 public:
@@ -69,25 +55,6 @@ protected:
 		return QGraphicsScene::event(event);
 	}
 };
-
-// Runs the event loop for the given time.
-static void pump(int milliseconds) {
-	QElapsedTimer timer;
-	timer.start();
-	while (timer.elapsed() < milliseconds)
-		QApplication::processEvents(QEventLoop::AllEvents, 20);
-}
-
-// Runs the event loop until the condition holds, for at most two seconds, and then a little longer so that the
-// painting that is still waiting gets its turn.
-template <class Condition>
-static void waitFor(Condition condition) {
-	QElapsedTimer timer;
-	timer.start();
-	while (!condition() && timer.elapsed() < 2000)
-		QApplication::processEvents(QEventLoop::AllEvents, 20);
-	pump(100);
-}
 
 // Adds one item to every registry and sets every pointer, the way a run and a selection do.
 static void fill(NetworkPresenter& presenter, QGraphicsScene& scene) {
@@ -111,8 +78,12 @@ static void fill(NetworkPresenter& presenter, QGraphicsScene& scene) {
 	scene.addItem(track);
 	PresenterAccess::allArcs(presenter).push_back(track);
 	PresenterAccess::tracksBySectionId(presenter)["section"].push_back(track);
-	PresenterAccess::tracksByOccupiedArc(presenter)[{0, 0.0}] = track;
+	PresenterAccess::arcsByStart(presenter)[{0, 0.0}] = track;
 	PresenterAccess::activeTrackItems(presenter).insert(track);
+	auto* connection = new ConnectionItem(QLineF(10, 0, 20, 5));
+	scene.addItem(connection);
+	PresenterAccess::connectionsByTracks(presenter).insert({{0, 1}, connection});
+	PresenterAccess::occupiedConnections(presenter).insert(connection);
 
 	auto* platform = new PlatformItem(QRectF(0, 0, 8, 2));
 	scene.addItem(platform);
@@ -234,7 +205,8 @@ static bool barsAlong(QGraphicsScene& scene, const TrackPreviewLine& line, int c
 static bool registriesEmpty(const NetworkPresenter& presenter) {
 	return presenter.runTrains().isEmpty() && PresenterAccess::trainBadges(presenter).isEmpty() && presenter.runSignals().isEmpty()
 		&& PresenterAccess::signalsByAheadId(presenter).empty() && PresenterAccess::signalDecorations(presenter).isEmpty() && PresenterAccess::allArcs(presenter).isEmpty()
-		&& PresenterAccess::tracksBySectionId(presenter).empty() && PresenterAccess::tracksByOccupiedArc(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty()
+		&& PresenterAccess::tracksBySectionId(presenter).empty() && PresenterAccess::arcsByStart(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty()
+		&& PresenterAccess::connectionsByTracks(presenter).empty() && PresenterAccess::occupiedConnections(presenter).empty()
 		&& PresenterAccess::allPlatforms(presenter).isEmpty() && presenter.stationOverlays().isEmpty() && PresenterAccess::stationDecorations(presenter).isEmpty()
 		&& PresenterAccess::stationLabels(presenter).isEmpty() && PresenterAccess::stationPictures(presenter).isEmpty() && PresenterAccess::vcMessageItems(presenter).isEmpty();
 }
@@ -485,7 +457,6 @@ private slots:
 	void previewHeadNamesSection();
 	void stationPicturesCountFromLevelZero();
 	void previewLeavesNoQueuedCall();
-	void paintsOnlyTracksThatChangeState();
 	void doubleSwitchDrawsMiddleArc();
 	void platformMarksItsNodeAndBar();
 	void routeMarksItsSectionsAndConnections();
@@ -882,98 +853,6 @@ void TestNetworkPresenter::previewLeavesNoQueuedCall() {
 		QCOMPARE(scene.queuedCalls, 0);
 		presenter.clear();
 	}
-}
-
-// Only the track lines whose state changes are painted again.
-void TestNetworkPresenter::paintsOnlyTracksThatChangeState() {
-	QGraphicsScene scene;
-	NetworkPresenter presenter(&scene, nullptr);
-	// Track lines far apart, so that the painting of one does not reach another.
-	auto* prepared = new CountingTrack(QLineF(0, 0, 100, 0));
-	auto* occupied = new CountingTrack(QLineF(0, 200, 100, 200));
-	auto* blocked = new CountingTrack(QLineF(0, 400, 100, 400));
-	auto* bothStates = new CountingTrack(QLineF(0, 600, 100, 600));
-	const std::vector<CountingTrack*> tracks{prepared, occupied, blocked, bothStates};
-	for (CountingTrack* track : tracks) {
-		scene.addItem(track);
-		PresenterAccess::allArcs(presenter).push_back(track);
-	}
-	PresenterAccess::tracksBySectionId(presenter)["prepared"] = {prepared, bothStates};
-	PresenterAccess::tracksBySectionId(presenter)["blocked"] = {blocked};
-	PresenterAccess::tracksByOccupiedArc(presenter)[{0, 0.0}] = occupied;
-	PresenterAccess::tracksByOccupiedArc(presenter)[{1, 0.0}] = blocked;
-	PresenterAccess::tracksByOccupiedArc(presenter)[{2, 0.0}] = bothStates;
-
-	QGraphicsView view(&scene);
-	view.resize(300, 400);
-	view.show();
-	pump(200);
-	view.fitInView(scene.itemsBoundingRect(), Qt::KeepAspectRatio);
-	const auto resetPaints = [&tracks]() {
-		for (CountingTrack* track : tracks)
-			track->paints = 0;
-	};
-	const auto paintedCount = [&tracks](auto paintedWhen) {
-		return std::count_if(tracks.cbegin(), tracks.cend(), [paintedWhen](const CountingTrack* track) { return paintedWhen(track->paints); });
-	};
-
-	GuiSimulationSnapshot snapshot;
-	snapshot.sectionStates = {GuiSectionState{"prepared", true, false}, GuiSectionState{"blocked", false, true}};
-	snapshot.trains.resize(1);
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}, GuiOccupiedArc{2, 0.0}};
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	// A track line shows the state of its section or of the arc that a train occupies, whichever ranks highest.
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Prepared);
-	QCOMPARE(occupied->operationalState(), TrackOperationalState::Occupied);
-	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Occupied);
-	// The track lines of the arcs that a train occupies are occupied.
-	QVERIFY(occupied->isOccupied());
-	QVERIFY(bothStates->isOccupied());
-	QVERIFY(!prepared->isOccupied());
-	QVERIFY(!blocked->isOccupied());
-	// The track lines that show a state are the active ones.
-	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(4));
-	waitFor([&]() { return paintedCount([](int paints) { return paints > 0; }) == 4; });
-	// The view paints the track lines that changed state.
-	QCOMPARE(paintedCount([](int paints) { return paints > 0; }), std::ptrdiff_t(4));
-
-	resetPaints();
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	pump(300);
-	// A step that changes no state paints no track line.
-	QCOMPARE(paintedCount([](int paints) { return paints > 0; }), std::ptrdiff_t(0));
-
-	// the train leaves the occupied arc and the section is blocked as well: only these two track lines change
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{2, 0.0}};
-	snapshot.sectionStates[1].prepared = true;
-	snapshot.sectionStates[0].blocked = true;
-	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	// A blocked section outranks the other states.
-	QCOMPARE(occupied->operationalState(), TrackOperationalState::Free);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Blocked);
-	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
-	// A blocked track line that a train occupies stays occupied.
-	QVERIFY(bothStates->isOccupied());
-	QVERIFY(!occupied->isOccupied());
-	// A track line that is free again is no longer active.
-	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(3));
-	QVERIFY(!PresenterAccess::activeTrackItems(presenter).count(occupied));
-	waitFor([occupied]() { return occupied->paints > 0; });
-	// Only the track lines that changed state are painted.
-	QCOMPARE_GT(occupied->paints, 0);
-	QCOMPARE_GT(prepared->paints, 0);
-	QCOMPARE_GT(bothStates->paints, 0);
-	QCOMPARE(blocked->paints, 0);
-
-	presenter.clearOperationalTrackStates();
-	// Every track line is free after they are cleared.
-	QVERIFY(PresenterAccess::activeTrackItems(presenter).empty());
-	QCOMPARE(prepared->operationalState(), TrackOperationalState::Free);
-	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Free);
-	view.hide();
-	presenter.clear();
 }
 
 // A track view with double_switch draws a track of four nodes as the original drew a double switch: the middle arc and

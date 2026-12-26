@@ -96,15 +96,17 @@ requests that made the change, or the issue where none did.
   running train, at its centre plus (6,-18) scene units.
 - Track states (issue #387). Occupied, blocked and prepared sections are kept in
   the scene data and shown in the arc inspector. In a run and a replay
-  `TrackLineItem::paint` draws an occupied line plain red (255,0,0) at the width
-  of its speed class, and prepared and blocked lines in their speed colour. The
-  reference tinted a block occupied by a train with a red colour effect and had
-  no prepared or blocked state. An occupied line in a section that a signal
-  failure blocks is red as well; the arc inspector shows it as blocked.
+  `TrackLineItem::paint` draws the occupied part of a line plain red (255,0,0) at
+  the width of its speed class, and prepared and blocked lines in their speed
+  colour; `ConnectionItem::paint` draws the connection of an occupied section at
+  a switch in the same red. The reference tinted a block occupied by a train
+  with a red colour effect and had no prepared or blocked state. Occupied track
+  in a section that a signal failure blocks is red as well; the arc inspector
+  shows it as blocked.
 - Running state (issue #387). The reference gave every track a white colour
   effect at the start of each step, in `releaseBlockOccupationStatus`. The
   current renderer keeps the speed-class colours during a run, apart from the
-  red of the occupied lines.
+  red of the occupied track.
 - Platform bars. Every platform of a station that is not virtual has a white
   bar, in the preview and in every run, shown once the stations are in the
   closer look. The reference drew the bars only in passenger-GUI mode. The

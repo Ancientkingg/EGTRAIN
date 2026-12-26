@@ -105,16 +105,6 @@ GuiTrainState trainIdentity(int index, const Train& train) {
 	state.routeIndex = train.indexOfRoute;
 	return state;
 }
-
-// The arcs of every block section from the rear of a train to its head, which is at this place (m) on the route.
-std::vector<GuiOccupiedArc> arcsUnderTrain(const Route& route, double head, double length) {
-	std::vector<GuiOccupiedArc> arcs;
-	for (const Section& section : route.sequence_of_block_sections)
-		if (section.start_node.X * 1000 <= head && section.end_node.X * 1000 > head - length)
-			for (const Arc& arc : section.arcs_in_signalling_block_section)
-				arcs.push_back({section.trackLineId, arc.startNode.X});
-	return arcs;
-}
 } // namespace
 
 GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int step, const std::vector<std::string>& watchedPassengers) {
@@ -150,9 +140,6 @@ GuiSimulationSnapshot buildGuiSimulationSnapshot(const SimulationRun& run, int s
 				state.wagonTailPositions.push_back(trainXPositionOf(train, step, wagon + 1));
 			}
 		}
-
-		if (guiTrainPublishesOccupiedArcs(state) && validRoute && state.entered && step >= state.departureTime)
-			state.occupiedArcs = arcsUnderTrain(run.infra.routes[train.indexOfRoute], state.routeAxisPosition, train.train_length);
 		snapshot.trains.push_back(std::move(state));
 	}
 
