@@ -21,8 +21,8 @@ constexpr std::size_t kMcpPageCharacters = 40000;
 
 /// The figures of a completed run of scene whose output is in the folder output: the number of trains, the arrival delays, the
 /// energy, the passengers and the number of lock-ups. A figure that the run does not have, such as a delay in a case without planned arrivals, is null.
-/// An arrival delay is the simulated minus the planned arrival in seconds, for each stop that has both. The station where the route
-/// of a train starts has no simulated arrival.
+/// An arrival delay is the simulated minus the planned arrival in seconds, for each stop where the train stood that has both. The station
+/// where the route of a train starts has no simulated arrival.
 nlohmann::json runSummary(const std::filesystem::path& output, const SceneModel& scene);
 
 /// Each figure of two summaries with its value in both and the difference, other minus base.

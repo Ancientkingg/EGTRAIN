@@ -323,22 +323,32 @@ void MainWindowTestAccess::runOutputFolder(MainWindow& w) {
 			fail(QStringLiteral("a run whose results cannot be captured shows the status \"%1\"").arg(w.statusBar()->currentMessage()));
 
 #ifndef Q_OS_MACOS
-		// A run whose finish throws after the capture still releases its worker. The exception passes on to the guard of
-		// the window, which reports it; on macOS it cannot leave the slot. The case is saved during the run, which shows the
-		// panels again while the run keeps them from editing.
-		const auto throwing = QObject::connect(w.m_runController, &RunController::runProgressEnded, w.m_runController, [inject] {
-			if (inject)
-				throw std::runtime_error("finish failed");
-		});
-		initial_variables.durationOverride = true;
-		w.m_runController->runScene();
-		const bool throwingRunStarted = w.m_runController->m_worker && w.m_session->saveSceneToCurrentDir();
-		const bool throwingRunEnded = runEnded();
-		QObject::disconnect(throwing);
-		initial_variables.durationOverride = false;
-		if (!throwingRunStarted || !throwingRunEnded || !w.m_document->isEditable()
-			|| !w.findChild<QAction*>(QStringLiteral("actionRun"))->isEnabled() || !timetableStopsPanel(w)->addButton()->isEnabled())
-			fail(QStringLiteral("a run whose finish throws did not release its worker and the editors"));
+		// A run whose finish throws after the capture still releases its worker and the editors, whether it throws before or
+		// after it let the worker go. The exception passes on to the guard of the window, which reports it; on macOS it cannot
+		// leave the slot. The case is saved during the run, which shows the panels again while the run keeps them from editing.
+		for (const bool workerGone : {false, true}) {
+			initial_variables.durationOverride = true;
+			w.m_runController->runScene();
+			const auto finishFails = [inject] {
+				if (inject)
+					throw std::runtime_error("finish failed");
+			};
+			const auto throwing = workerGone
+				? QObject::connect(w.m_runController, &RunController::runPhaseChanged, w.m_runController,
+					  [finishFails](RunController::RunPhase phase) {
+						  if (phase == RunController::RunPhase::Idle)
+							  finishFails();
+					  })
+				: QObject::connect(w.m_runController, &RunController::runProgressEnded, w.m_runController, finishFails);
+			const bool throwingRunStarted = w.m_runController->m_worker && w.m_session->saveSceneToCurrentDir();
+			const bool throwingRunEnded = runEnded();
+			QObject::disconnect(throwing);
+			initial_variables.durationOverride = false;
+			if (!throwingRunStarted || !throwingRunEnded || !w.m_document->isEditable()
+				|| !w.findChild<QAction*>(QStringLiteral("actionRun"))->isEnabled() || !timetableStopsPanel(w)->addButton()->isEnabled())
+				fail(QStringLiteral("a run whose finish throws %1 did not release its worker and the editors")
+						.arg(workerGone ? QStringLiteral("without a worker") : QStringLiteral("with its worker")));
+		}
 #endif
 	};
 

@@ -1035,6 +1035,24 @@ void MainWindowTestAccess::checkOperationalCompletion(MainWindow& w) {
 		QCoreApplication::exit(2);
 		return;
 	}
+	// The details of a track follow the replay.
+	w.seekReplay(last);
+	const auto tracks = PresenterAccess::allArcs(*w.m_presenter);
+	const auto occupied = std::find_if(tracks.cbegin(), tracks.cend(),
+		[](const TrackLineItem* track) { return track && track->operationalState() == TrackOperationalState::Occupied; });
+	if (occupied != tracks.cend())
+		w.m_inspector->displayArcInfo(*occupied);
+	const QString stateAtEnd = w.m_inspector->m_arcOperationalStateText->text();
+	w.seekReplay(first);
+	const QString stateAtStart = w.m_inspector->m_arcOperationalStateText->text();
+	w.m_inspector->handleCloseInfoDockWidget();
+	w.seekReplay(middle);
+	if (stateAtEnd != "Occupied" || stateAtStart == stateAtEnd) {
+		std::fprintf(stderr, "E2E_OPERATIONAL_COMPLETION_FAIL: the details of a track keep their state in the replay (end=%s start=%s)\n",
+			qPrintable(stateAtEnd), qPrintable(stateAtStart));
+		QCoreApplication::exit(2);
+		return;
+	}
 	// Complete the newly shown replay/results layout before pointer input.
 	QApplication::processEvents();
 	w.m_replaySlider->setFocus();

@@ -3272,9 +3272,9 @@ void MainWindowTestAccess::runVisualPolish(MainWindow& w) {
 				std::fflush(stdout);
 			}
 			if (lifecycleTrack->operationalState() != TrackOperationalState::Free
-				|| !lifecycleTrack->isSelected()) {
+				|| !lifecycleTrack->isSelected() || w.m_inspector->m_arcOperationalStateText->text() != "Free") {
 				ok = false;
-				failures << "Stop did not immediately clear the underlay while preserving selection";
+				failures << "Stop did not immediately clear the underlay and the state in the details while preserving selection";
 			}
 			// A delivery already queued at Stop must not restore the underlay.
 			QMetaObject::invokeMethod(&w, "waitForUpdates", Qt::QueuedConnection);
