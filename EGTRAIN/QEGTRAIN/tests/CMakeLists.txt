@@ -1114,7 +1114,7 @@ egtrain_add_test(test_completedrun SIMULATION_HEADERS
 egtrain_add_test(test_splitjoin SIMULATION_HEADERS
 	SOURCES ${SRC_DIR}/tests/test_splitjoin.cpp
 	LIBS egtrain_dispatch egtrain_diagrams egtrain_sim egtrain_util Qt::Core Qt::Gui Qt::Widgets
-	DEFINITIONS EGTRAIN_LINE_FIXTURE="${SRC_DIR}/tests/fixtures/scenes/line"
+	DEFINITIONS EGTRAIN_LINE_FIXTURE="${SRC_DIR}/tests/fixtures/scenes/line" EGTRAIN_SCENES_DIR="${SRC_DIR}/Scenes"
 	LABELS unit
 	ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
 	TIMEOUT 300)

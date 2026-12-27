@@ -22,6 +22,8 @@ namespace {
 
 // A braking curve ends this far (m) before its target, so that a train that brakes along it stays short of the target.
 constexpr double kBrakingCurveEndMarginM = 0.002;
+/// Far above the rounding error (m/s) of a speed that a braking plan searched for, and far below any real difference.
+constexpr double kSpeedRoundoffMs = 1e-9;
 /// How close (m) a reported tail has to lie to the start of its section to count as reported at that start: a tail within the
 /// safety margin of that start is reported there, and the route position of a report can differ from it by rounding.
 constexpr double kSnappedTailToleranceM = 1e-6;
@@ -801,7 +803,11 @@ int Train::cachedBrakingSuccessor(int previousInstant, const Arc& arc, double ta
 }
 
 namespace {
-double opposingTrainHoldWithOther(const Train& train, const Train* other, const MovementAuthority& authority, const Section* BS, int section, double S) {
+// The place (m on its route) where train, with its head at S (m), waits for the train other of the other direction, which reported authority
+// on BS[section]: the margin of the run (InitialParameters::endOfAuthorityMarginM) before the first section from the one at S that shares
+// track with a section that other still has to run over, from the section of the reported end on. Standing there, train reports no end on that
+// track, so other can leave it. Infinity when they share no track.
+double opposingTrainHold(const Train& train, const Train* other, const MovementAuthority& authority, const Section* BS, int section, double S) {
 	if (!other)
 		return std::numeric_limits<double>::infinity();
 	const Route& way = train.run_->infra.routes[other->indexOfRoute];
@@ -812,14 +818,96 @@ double opposingTrainHoldWithOther(const Train& train, const Train* other, const 
 	int first = section;
 	while (first > 0 && BS[first - 1].end_node.X * 1000 > S)
 		--first;
-	const double hold = sharedTrackHold(train.run_->infra, BS, first, section, train.run_->infra.routes[train.indexOfRoute].reversed_direction,
+	return sharedTrackHold(train.run_->infra, BS, first, section, train.run_->infra.routes[train.indexOfRoute].reversed_direction,
 		reported == wayEnd ? way.sequence_of_block_sections.data() : reported, wayEnd, train.run_->settings.endOfAuthorityMarginM);
-	return hold > S ? hold : std::numeric_limits<double>::infinity();
+}
+
+// The place (m on the route of train, with its head at head) that lies the margin before the track that it shares with the section entry.
+double holdBefore(const Train& train, double head, const Section& entry) {
+	const Route& route = train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const Section* const sections = route.sequence_of_block_sections.data();
+	int current = 0; // the section of the head
+	while (current + 1 < route.N_Block_Sections && sections[current].end_node.X * 1000 <= head)
+		++current;
+	return sharedTrackHold(train.run_->infra, sections, current, route.N_Block_Sections - 1, route.reversed_direction, &entry, &entry + 1,
+		train.run_->settings.endOfAuthorityMarginM);
 }
 } // namespace
 
-double Train::opposingTrainHold(const MovementAuthority& authority, const Section* BS, int section, double S) const {
-	return opposingTrainHoldWithOther(*this, run_->trainNamed(authority.TrainInfo.trainDescription), authority, BS, section, S);
+double Train::sharedTrackStart(const Train& other, const MovementAuthority& authority, double head) const {
+	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].sequence_of_block_sections;
+	const auto section = std::find_if(way.begin(), way.end(), [&authority](const Section& candidate) { return candidate.ID == authority.BSID; });
+	return section == way.end()
+		? std::numeric_limits<double>::infinity()
+		: opposingTrainHold(*this, &other, authority, way.data(), static_cast<int>(section - way.begin()), head) + run_->settings.endOfAuthorityMarginM;
+}
+
+bool Train::goesBefore(const MovementAuthority& authority) const {
+	const bool reversed = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction;
+	if (authority.type != AuthorityKind::TrainEnd || authority.ReversedDirection == reversed)
+		return false;
+	const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
+	const std::size_t step = static_cast<std::size_t>(std::max(0, run_->etcsMaStep));
+	if (!other || step >= other->instant_train_speed.size() || other->instant_train_speed[step] != 0)
+		return false;
+	const double otherHead = other->instant_spatial_position[step];
+	const MovementAuthority* const waitedAt = other->authorityWaitedAt(otherHead, run_->settings.endOfAuthorityMarginM);
+	if (!waitedAt || waitedAt->type != AuthorityKind::TrainEnd || waitedAt->ReversedDirection != reversed
+		|| other->sharedTrackStart(*this, *waitedAt, otherHead) <= otherHead)
+		return false;
+	// The trains wait in a circle when the one that it waits for, or that this one waits for in turn, is this train, or stands for a join
+	// that this train closes up to. This train has to stand, or it could be past the last place where it can stop when the other leaves.
+	if (waitsFor(*run_, *other, step, [this, step](const Train& awaited) {
+			return &awaited == this ? instant_train_speed[step] == 0 : joinsOnto(static_cast<int>(&awaited - run_->trains.data()));
+		}))
+		return true;
+	// Once that train has gone, it waits for this one only when it sees an end of it.
+	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(other->indexOfRoute)].sequence_of_block_sections;
+	return std::any_of(run_->etcsMa.begin(), run_->etcsMa.end(), [&](const MovementAuthority& end) {
+		return end.type == AuthorityKind::TrainEnd && end.TrainInfo.trainDescription == trainDescription
+			&& std::any_of(way.begin(), way.end(), [&](const Section& section) {
+				   return section.ID == end.BSID && other->authorityRoutePosition(end, section) > otherHead;
+			   });
+	});
+}
+
+bool Train::waitsForTakeover(const Train& other, int step, const Section& entry) const {
+	const std::size_t previous = static_cast<std::size_t>(std::max(0, step - 1));
+	if (takeoverSectionIds.empty() || previous >= other.instant_train_speed.size() || other.instant_train_speed[previous] != 0)
+		return false;
+	const double head = other.instant_spatial_position[previous], margin = run_->settings.endOfAuthorityMarginM;
+	const double hold = holdBefore(other, head, entry);
+	if (!std::isfinite(hold) || head >= hold + margin)
+		return false;
+	const MovementAuthority* const waitedAt = other.authorityWaitedAt(head, margin);
+	const Train* const waitedFor = waitedAt ? run_->trainNamed(waitedAt->TrainInfo.trainDescription) : nullptr;
+	if (waitedFor && takesOverFrom(*waitedFor))
+		return true;
+	// At a stop it waits when it is due, as this train then stands on its way. Where it turns off before the far end of those trains it can
+	// miss this one, so it goes first.
+	const Route& route = run_->infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+	const auto liesAhead = [&](const MovementAuthority& end) {
+		return std::any_of(route.sequence_of_block_sections.begin(), route.sequence_of_block_sections.end(),
+			[&](const Section& section) { return section.ID == end.BSID && other.authorityRoutePosition(end, section) > head; });
+	};
+	return std::all_of(run_->trains.begin(), run_->trains.end(), [&](const Train& train) {
+		if (train.continuesIn != formedIn)
+			return true;
+		const Route& arrived = run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+		const AuthorityTrainEnd farEnd = arrived.reversed_direction == route.reversed_direction ? AuthorityTrainEnd::Front : AuthorityTrainEnd::Tale;
+		bool reported = false;
+		for (const MovementAuthority& end : run_->etcsMa)
+			if (end.type == AuthorityKind::TrainEnd && end.typePart == farEnd && end.TrainInfo.trainDescription == train.trainDescription) {
+				if (liesAhead(end))
+					return true;
+				reported = true;
+			}
+		if (reported)
+			return false;
+		// Its front end would lie beyond its route, where a train reports none, so the end of that route counts.
+		const auto routeEnd = placeOnRoute(arrived, route, arrived.sequence_of_block_sections[static_cast<std::size_t>(arrived.N_Block_Sections - 1)].end_node.X * 1000);
+		return routeEnd && *routeEnd > head;
+	});
 }
 
 bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
@@ -829,7 +917,7 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 	for (Train& other : run_->trains) {
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
 			|| other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other))
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other) || waitsForTakeover(other, step, entry))
 			continue;
 		const int previous = step - 1;
 		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
@@ -839,15 +927,10 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 		if (!std::isfinite(head) || !std::isfinite(speed))
 			return true;
 		Route& route = run_->infra.routes[other.indexOfRoute];
-		Section* const sections = route.sequence_of_block_sections.data();
-		int current = 0; // the section of the head of other
-		while (current + 1 < route.N_Block_Sections && sections[current].end_node.X * 1000 <= head)
-			++current;
-		const double hold = sharedTrackHold(run_->infra, sections, current, route.N_Block_Sections - 1, route.reversed_direction, &entry, &entry + 1,
-			run_->settings.endOfAuthorityMarginM);
+		const double hold = holdBefore(other, head, entry);
 		// A train that ends its run before that point does not come onto the track.
 		if (std::isfinite(hold) && other.runEndRouteMetres() > hold
-			&& other.mayPassStopPoint(head, speed, hold, sections, route.N_Block_Sections))
+			&& other.mayPassStopPoint(head, speed, hold, route.sequence_of_block_sections.data(), route.N_Block_Sections))
 			return true;
 	}
 	return false;
@@ -981,19 +1064,39 @@ double unsnappedTailAt(const Train& follower, const Train* leader, LeaderTailLoc
 	return reported + std::clamp(front - 2 * margin - leader->train_length, loc.ownReported - margin, loc.ownReported) - loc.ownReported;
 }
 
-// The route position (m) of follower of the rear end of the train that reports the tail authority tail at reported (m), at the end of
-// the step that it reports; reported when that train is not known. It tells which of two trains is nearer, also when both report the
-// start of a section because their rear ends lie within the margin of it (ReportPositionToRBC).
-double rearEndAt(const Train& follower, const MovementAuthority& tail, double reported) {
-	const Train* const leader = follower.run_->trainNamed(tail.TrainInfo.trainDescription);
-	const LeaderTailLocation loc = resolveLeaderTailLocation(follower, leader, tail);
+// The route position (m) of follower of the end of a train itself, its rear end for a tail authority and its head for a front one, that
+// this train reports as the authority end at reported (m), at the end of the step that it reports; reported when that train is not
+// known. It tells which of two trains is nearer, also when both report the start of a section because their rear ends lie within the
+// margin of it (ReportPositionToRBC).
+double trainEndAt(const Train& follower, const MovementAuthority& end, double reported) {
+	const Train* const other = follower.run_->trainNamed(end.TrainInfo.trainDescription);
+	const LeaderTailLocation loc = resolveLeaderTailLocation(follower, other, end);
 	const int step = follower.run_->etcsMaStep;
-	if (!leader || loc.tailIndex < 0 || step < 0 || static_cast<std::size_t>(step) >= leader->instant_spatial_position.size())
+	if (!other || loc.tailIndex < 0 || step < 0 || static_cast<std::size_t>(step) >= other->instant_spatial_position.size())
 		return reported;
+	const double head = other->instant_spatial_position[static_cast<std::size_t>(step)];
 	// The part of a train that has not entered yet is not on the track.
-	const double rear =
-		std::max(leader->instant_spatial_position[static_cast<std::size_t>(step)] - leader->train_length, loc.sections[0].start_node.X * 1000);
-	return reported - loc.ownReported + rear;
+	const double place = end.typePart == AuthorityTrainEnd::Front ? head : std::max(head - other->train_length, loc.sections[0].start_node.X * 1000);
+	return reported - loc.ownReported + place;
+}
+
+// True when authority, an end or lock of a train on BS[section] of the route of train, belongs to the other track before a merge: the
+// connection in BS[section - 1] comes onto the track of BS[section] only beyond it. The front end of a train of the same direction does not
+// lie beside the way, nor does the end behind one whose rear is already past the merge: that train is ahead. Of a train of the other
+// direction the head counts, which can still lie beyond the merge when the front end, reported the margin ahead of it, no longer does.
+bool liesBesideWay(const Train& train, const MovementAuthority& authority, const Section* BS, int section) {
+	if (section <= 0 || !BS[section - 1].withSwitchDiv)
+		return false;
+	const double merge = BS[section - 1].XEndSwitch * 1000;
+	const double place = train.authorityRoutePosition(authority, BS[section]);
+	if (place >= merge - 0.001)
+		return false;
+	if (authority.type != AuthorityKind::TrainEnd)
+		return true;
+	const bool front = authority.typePart == AuthorityTrainEnd::Front;
+	if (authority.ReversedDirection == train.run_->infra.routes[static_cast<std::size_t>(train.indexOfRoute)].reversed_direction)
+		return !front && trainEndAt(train, authority, place) < merge;
+	return !front || place + train.run_->settings.endOfAuthorityMarginM < merge;
 }
 
 double leaderFrontOnRouteAt(const Train& follower, const Train& leader, LeaderTailLocation& loc, const MovementAuthority& tail, double reported) {
@@ -1277,9 +1380,19 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 	if (dynamicMargin && isSameDirectionTail && isMovingBlockLevel(level) && reported > S && authority.TrainInfo.trainDescription != train.trainDescription)
 		return dynamicMarginTarget(train, authority, leaderTrain, leaderLoc, BS, Blocks, section, raw, reported,
 			level == levelValue(SignallingLevel::VirtualCoupling), S, V, speed);
-	if (isTrainEnd && !sameDirection)
-		target.position = std::min(target.position, opposingTrainHoldWithOther(train, leaderTrain, authority, BS, section, S));
-	else if (isTrainEnd && authority.typePart == AuthorityTrainEnd::Tale) {
+	if (isTrainEnd && !sameDirection) {
+		const double hold = opposingTrainHold(train, leaderTrain, authority, BS, section, S);
+		const double shared = hold + train.run_->settings.endOfAuthorityMarginM; // where the track that both trains use begins
+		if (hold > S)
+			target.position = std::min(target.position, hold);
+		else if (shared > S) {
+			// A train that is already inside the margin, as at a station right before a switch, brakes now and waits where it stands.
+			target.position = std::min(target.position, shared);
+			target.speed = 0;
+			target.insideMargin = true;
+			return target;
+		}
+	} else if (isTrainEnd && authority.typePart == AuthorityTrainEnd::Tale) {
 		// The margin above the minimum moves the end back. A coupled train runs at the speed of its leader and takes the time gap
 		// or the delay at that speed while it is not faster, so that its own small speed steps do not move the end back and forth;
 		// it couples where the margin at the speed of the leader ends.
@@ -1368,6 +1481,11 @@ Train::AuthorityTarget authorityTargetFor(Train& train, const MovementAuthority&
 		// a failed signal or a held single-track section is a stop target at every signalling level
 		target.speed = 0;
 	} else if (level == levelValue(SignallingLevel::EtcsLevel3)) {
+		// The front of a train is reported the margin ahead of its head, which can be ahead of this train although the other one is
+		// behind it: the rear part of a split stands so close behind a front part shorter than the margin.
+		if (isTrainEnd && sameDirection && authority.typePart == AuthorityTrainEnd::Front && target.position > S
+			&& trainEndAt(train, authority, target.position) <= S)
+			return target;
 		target.speed = 0;
 
 	} else if (level == levelValue(SignallingLevel::VirtualCoupling)) {
@@ -1615,7 +1733,7 @@ double Train::marginSafeSpeedLimit(double head, double speed, double candidateSp
 			continue;
 		int section = -1;
 		for (int index = blockPos; index <= last; ++index)
-			if (BS[index].ID == authority.BSID && counts(BS[index])) {
+			if (BS[index].ID == authority.BSID && counts(BS[index]) && !liesBesideWay(*this, authority, BS, index)) {
 				section = index;
 				break;
 			}
@@ -1665,6 +1783,7 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	targetSpeedMarginFloor = 0.0;
 	targetBrakingMarginFloor = 0.0;
 	tailAhead = nullptr;
+	fixedAuthorityEnd = 0.0;
 	if (first > last || run_->etcsMa.empty())
 		return;
 	const int span = last - first + 1;
@@ -1684,13 +1803,19 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	for (const MovementAuthority& authority : run_->etcsMa) {
 		if (!obeysAuthority(authority))
 			continue;
+		// The copy of an end is left out where the end itself counts: it is read there, with the section that the train runs to next.
+		if (authority.passedOn) {
+			const auto own = std::find(ids.begin(), ids.end(), std::string_view(authority.TrainInfo.CurrentSectionID));
+			if (own != ids.end() && !liesBesideWay(*this, authority, BS, first + static_cast<int>(own - ids.begin())))
+				continue;
+		}
 		const std::string_view bsid = authority.BSID;
 		for (int offset = 0; offset < span; ++offset) {
-			if (ids[static_cast<std::size_t>(offset)] != bsid)
+			if (ids[static_cast<std::size_t>(offset)] != bsid || liesBesideWay(*this, authority, BS, first + offset))
 				continue;
 			if (authority.type == AuthorityKind::SignalFailure)
 				active[static_cast<std::size_t>(offset)] = 1;
-			if (authority.TrainInfo.trainDescription != trainDescription && !joinsBehind(authority))
+			if (authority.TrainInfo.trainDescription != trainDescription && !joinsBehind(authority) && !goesBefore(authority))
 				matches.push_back({first + offset, &authority});
 		}
 	}
@@ -1707,15 +1832,20 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 		if (authority.type == AuthorityKind::TrainEnd && authority.typePart == AuthorityTrainEnd::Tale && authority.ReversedDirection == reversed
 			&& isMovingBlockLevel(BS[match.section].SignallingLevel)) {
 			const bool leads = IsTrainInFollowingMode && authority.TrainInfo.trainDescription == LeadingTrainInFollowingMode;
-			const double rear = rearEndAt(*this, authority, authorityRoutePosition(authority, BS[match.section]));
+			const double reported = authorityRoutePosition(authority, BS[match.section]);
+			const double rear = trainEndAt(*this, authority, reported);
 			// A tail that sets no target speed, or that lies behind the head, is no end of authority of this train. The tail of its
 			// leader always is one: a coupled train can run inside a margin that grew with speed.
 			if (rear < nearestRear && (leads || (target.speed > -1 && target.position >= S))) {
 				nearestRear = rear;
 				tailAhead = &authority;
 				tailAheadLevel = BS[match.section].SignallingLevel;
+				tailAheadEnd = reported;
 			}
 		}
+		if (authority.type != AuthorityKind::TrainEnd && target.speed == 0 && target.position > S
+			&& (fixedAuthorityEnd == 0 || target.position < fixedAuthorityEnd))
+			fixedAuthorityEnd = target.position;
 		if (target.speed > -1) { // if we have a valid MA and the SpeedForEoa is therefore different from -1
 			// let us compute the approximate abscissa to Brake at for EoA
 			// A train inside the safety margin of the train ahead has to brake now, or earlier if its braking curve says so.
@@ -1909,14 +2039,26 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	const double proposedHead = successor < 0 ? S : Sbrak[successor];
 	int selected = -1;
 	ownStop = 0.0;
+	ownStopIsAuthority = false;
+	lowerLimits.clear();
+	// A signal that turns red too close ahead cannot be held, and must not hide the stop after it.
+	const auto holdOwnStop = [&](const Target& target) {
+		if (target.speed != 0 || (ownStop != 0 && target.position >= ownStop) || overrunsStop(target.position, S, startSpeed))
+			return;
+		ownStop = target.position;
+		ownStopIsAuthority = target.node == &ClosestETCSBrakingPoint;
+	};
 	for (int index = 0; index < static_cast<int>(targets.size()); ++index) {
 		const Target& target = targets[index];
-		if (target.position <= S || (target.speed > 0 && proposedSpeed <= target.speed))
+		if (target.position <= S)
 			continue;
-		// A signal that turns red too close ahead cannot be held, and must not hide the stop after it.
-		if (target.speed == 0 && target.node != &ClosestETCSBrakingPoint && (ownStop == 0 || target.position < ownStop)
-			&& !overrunsStop(target.position, S, startSpeed))
-			ownStop = target.position;
+		if (target.speed > 0 && !target.node->isSignalled
+			&& (lowerLimits.empty() || target.speed < lowerLimits.back().speed || target.position < lowerLimits.back().position))
+			lowerLimits.push_back({target.position, target.speed});
+		if (target.speed > 0 && proposedSpeed <= target.speed)
+			continue;
+		if (target.node != &ClosestETCSBrakingPoint)
+			holdOwnStop(target);
 		// A retained stop cannot cross a target beyond its zero-speed endpoint.
 		if (successor >= 0 && targets[incumbent].speed == 0 && Vbrak[BrakStep] == 0
 			&& Sbrak[BrakStep] < target.position)
@@ -1973,8 +2115,18 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 		BrakingForEoA = target.node->isSignalled;
 		IsTrainCoupling = target.node->virtualCouplingNode;
 	}
-	stopsForTrainAhead = selected >= 0 && targets[selected].node == &ClosestETCSBrakingPoint && targets[selected].speed == 0
-		&& Last_Received_MA.type == AuthorityKind::TrainEnd;
+	const bool brakesForAuthority = selected >= 0 && targets[selected].node == &ClosestETCSBrakingPoint;
+	stopsForTrainAhead = brakesForAuthority && targets[selected].speed == 0 && Last_Received_MA.type == AuthorityKind::TrainEnd;
+	// The train also keeps an end that another target hides: the end behind a train ahead just after a lower limit, where it lies for a
+	// train that stands, and a failed signal, held track or occupied switch before that end. With a margin that grows with speed the
+	// end behind the train ahead can seem the nearer of the two at the present speed.
+	if (selected >= 0 && !brakesForAuthority && ClosestETCSBrakingPoint.X != 9999999999)
+		holdOwnStop({&ClosestETCSBrakingPoint, targets.back().position - planMarginShift(0.0), targets.back().speed});
+	if (fixedAuthorityEnd > 0)
+		holdOwnStop({ClosestETCSBrakingPoint.X == fixedAuthorityEnd ? &ClosestETCSBrakingPoint : nullptr, fixedAuthorityEnd, 0.0});
+	// A switch can be locked when the train can no longer stop before it. The train still keeps the end behind a train ahead beyond it.
+	if (tailAhead && Last_Received_MA.type != AuthorityKind::TrainEnd)
+		holdOwnStop({nullptr, unsnappedTail(*tailAhead, tailAheadEnd), 0.0});
 	if (!stopsForTrainAhead) {
 		growingMarginTarget = false;
 		targetExtraMarginApplied = 0.0;
@@ -2091,7 +2243,32 @@ bool Train::overrunsStop(double stopAt, double head, double speed) {
 	return isPastStopHoldback(end, stopAt);
 }
 
-void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks) {
+bool Train::passesTooFast(const LowerLimit& limit, double head, double speed) {
+	// Where full braking slows the train down on every arc ahead, it reaches the limit no further on than braking with its least
+	// deceleration. That settles most steps. On a fall that is too steep for the brakes the train can still speed up to the limit.
+	const bool slowsDown = leastBraking > 0;
+	if (slowsDown && (speed <= limit.speed || head + (speed * speed - limit.speed * limit.speed) / (2 * leastBraking) < limit.position))
+		return false;
+	Route& route = run_->infra.routes[indexOfRoute];
+	BrakingArcCursor cursor;
+	while (speed > (slowsDown ? limit.speed : 0.0) && head < limit.position) {
+		const Arc* const arc = cursor.find(head, route.sequence_of_block_sections.data(), route.N_Block_Sections);
+		if (!arc)
+			return false;
+		speed = brakingCurveSpeed(speed, *arc);
+		head += speed * timestep;
+	}
+	return speed > limit.speed + kSpeedRoundoffMs;
+}
+
+bool Train::givesUpLimit(int time_seconds, double head, double speed) {
+	return std::any_of(lowerLimits.begin(), lowerLimits.end(), [&](const LowerLimit& limit) {
+		return passesTooFast(limit, head, speed)
+			&& !passesTooFast(limit, instant_spatial_position[time_seconds - 1], instant_train_speed[time_seconds - 1]);
+	});
+}
+
+void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks, double V_lim) {
 	const double head = instant_spatial_position[time_seconds - 1];
 	const double speed = instant_train_speed[time_seconds - 1];
 	const bool changedTarget = previousXob != Xobmin || previousVob != Vobmin;
@@ -2119,21 +2296,35 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 	if (planned && overrunsOwnStop(Sbrak[1], Vbrak[1])) {
 		Xobmin = ownStop;
 		Vobmin = 0.0;
-		BrakingForEoA = IsTrainCoupling = stopsForTrainAhead = growingMarginTarget = false;
+		BrakingForEoA = ownStopIsAuthority;
+		stopsForTrainAhead = ownStopIsAuthority && Last_Received_MA.type == AuthorityKind::TrainEnd;
+		IsTrainCoupling = growingMarginTarget = false;
 		targetExtraMarginApplied = targetSpeedMarginFloor = targetBrakingMarginFloor = 0.0;
 		counter = 0;
-		brakingStep(time_seconds, As, BS, Blocks);
+		brakingStep(time_seconds, As, BS, Blocks, V_lim);
 		return;
 	}
-	if (planned) {
+	// The first step of a plan can speed the train up above its speed limit. The train then takes this step at the limit and makes a new
+	// plan in the next step.
+	const bool cutToLimit = planned && Vbrak[1] > V_lim + kSpeedRoundoffMs;
+	if (cutToLimit) {
+		Vbrak[1] = std::max(V_lim, brakingCurveSpeed(speed, As));
+		Sbrak[1] = head + Vbrak[1] * timestep;
+	}
+	// A plan that leaves less room than full braking to a lower limit or, once it is cut, to the stop needs gives way to full braking on
+	// the curve.
+	const bool givesUp = planned
+		&& (givesUpLimit(time_seconds, Sbrak[1], Vbrak[1])
+			|| (cutToLimit && (overrunsOwnStop(Sbrak[1], Vbrak[1]) || overrunsTrainAhead(Sbrak[1], Vbrak[1]))));
+	if (planned && !givesUp) {
 		instant_train_speed[time_seconds] = Vbrak[1];
 		instant_spatial_position[time_seconds] = Sbrak[1];
 		setStepBranch(newCurve ? TrajectoryBranch::NewBrakingCurve : TrajectoryBranch::ReplanBraking);
-		counter = growingMarginTarget && planMarginShift(Vbrak[1]) != 0.0 ? 0 : 1;
+		counter = cutToLimit || (growingMarginTarget && planMarginShift(Vbrak[1]) != 0.0) ? 0 : 1;
 		GradientExceptionInBraking = Vbrak[1] < Vobmin && BrakStep > 1;
 		return;
 	}
-	fullBrakingStep(time_seconds, As, stopsForTrainAhead);
+	fullBrakingStep(time_seconds, As, stopsForTrainAhead || givesUp);
 	counter = 0;
 	BrakStep = -1;
 }
@@ -2141,18 +2332,17 @@ void Train::brakingStep(int time_seconds, const Arc& As, Section* BS, int Blocks
 void Train::fullBrakingStep(int time_seconds, const Arc& As, bool onCurve) {
 	const double head = instant_spatial_position[time_seconds - 1];
 	const double speed = instant_train_speed[time_seconds - 1];
-	const double mass = total_train_mass * massFactor;
-	const double deceleration = (mass * max_train_decelaration + total_train_resistances(speed, As.gradient, As.curvature)) / mass;
-	const double nextSpeed = std::max(0.0, speed - deceleration * timestep);
+	// The speed of the braking curve to its last digit: a plan can end where the next digit puts a later step past a change of gradient.
+	const double nextSpeed = brakingCurveSpeed(speed, As);
 	const double curveHead = head + nextSpeed * timestep;
 	double nextHead = head + (speed + nextSpeed) / 2 * timestep;
 	// Every braking curve and plan advances a train by its new speed in each step, and this step by the mean of its old and new
-	// speeds, a further v / 2 over a stop and more where the track ahead falls. Where that takes the train past ownStop, which the
-	// braking curve holds, the train stays on the curve. A train that brakes for the end of a train ahead always does, so that it
-	// does not stop inside the margin when no plan reaches that end exactly, as when the end moves or the stop lies just past a
-	// change of gradient. That holds also where it gains speed on a fall: a shorter step there keeps it longer on the fall and
-	// lengthens the run.
-	if (onCurve || overrunsOwnStop(nextHead, nextSpeed))
+	// speeds, a further v / 2 over a stop and more where the track ahead falls. Where that takes the train past ownStop, or past the
+	// start of a lower limit too fast, which the braking curve holds, the train stays on the curve. A train that brakes for the end
+	// of a train ahead always does, so that it does not stop inside the margin when no plan reaches that end exactly, as when the end
+	// moves or the stop lies just past a change of gradient. That holds also where it gains speed on a fall: a shorter step there
+	// keeps it longer on the fall and lengthens the run.
+	if (onCurve || overrunsOwnStop(nextHead, nextSpeed) || givesUpLimit(time_seconds, nextHead, nextSpeed))
 		nextHead = curveHead;
 	instant_train_speed[time_seconds] = nextSpeed;
 	instant_spatial_position[time_seconds] = nextHead;

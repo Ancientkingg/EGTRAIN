@@ -267,10 +267,16 @@ inline bool Train::obeysAuthority(const MovementAuthority& authority) const {
 			&& (authority.routeIndex < 0 || authority.routeIndex == indexOfRoute));
 }
 
+inline bool Train::isInTheWay(const MovementAuthority& authority) const {
+	const bool sameDirection = authority.ReversedDirection == run_->infra.routes[indexOfRoute].reversed_direction;
+	return obeysAuthority(authority)
+		&& (authority.type != AuthorityKind::TrainEnd || authority.typePart == (sameDirection ? AuthorityTrainEnd::Tale : AuthorityTrainEnd::Front));
+}
+
 inline double Train::authorityRoutePosition(const MovementAuthority& authority, const Section& section) const {
 	return run_->infra.routes[indexOfRoute].reversed_direction
 		? section.GeoXBegNode - authority.AbsPosEoA + section.start_node.X * 1000
-		: authority.AbsPosEoA;
+		: authority.AbsPosEoA + section.movedMetres();
 }
 
 #endif // SIMULATIONRUN_H

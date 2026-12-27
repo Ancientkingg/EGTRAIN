@@ -867,7 +867,7 @@ entry checks and the single-track rules do not count one part against another
 (`Train::takesOverFrom`, `singleTrackHeldOnlyByPredecessors`).
 
 When a split reverses, its successors are in reverse `part` order, so the
-arriving rear part leads on departure. At the handover, `reversedHandoverPosition`
+arriving rear part leads on departure. At the handover, `placeOnRoute`
 maps the arriving tail through the geographic coordinates of the shared
 physical section copies to the leaving head. This also handles routes that cross
 a jump in kilometre references and switch sections cut to different ranges. Each
@@ -956,7 +956,7 @@ handover a successor takes no part in the single-track rule
 one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
 predecessor no longer runs to its stop, a breakdown ends its run at the stop,
 or a successor will not run, as after a cancellation. A split or join that
-reverses is also dissolved when `reversedHandoverPosition` finds no stand on the
+reverses is also dissolved when `placeOnRoute` finds no stand on the
 route of a successor where the predecessors actually stand, or the stand does not
 fit on that route: the builder checks only the planned stand, and a closing train
 of a join can stop up to `kAtPointM` (4 m) short of its call. The predecessor then

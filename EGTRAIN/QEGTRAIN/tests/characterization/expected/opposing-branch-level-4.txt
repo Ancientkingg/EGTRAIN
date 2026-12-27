@@ -40,7 +40,7 @@ aspect routeSplit @1-B1@ 0:270 682:0 739:270 939:0 996:270
 aspect routeSplit @2-B1@ 0:270 600:0 684:270 994:0 1076:270
 aspect routeBranchIn @2-B1@ 0:270 600:0 684:270 994:0 1076:270
 aspect routeBranchIn @1-B1@ 0:270 682:0 739:270 939:0 996:270
-aspect routeBranchIn @0-B1@ 0:270 737:0 841:270 856:0 941:270
+aspect routeBranchIn @0-B1@ 0:270 737:0 841:270 851:0 941:270
 result F2-1 A planned_arr=n/a planned_dep=180.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
 result F2-1 B planned_arr=660.000000 planned_dep=720.000000 sim_arr=391.000000 sim_dep=720.000000 arr_delay=-269.000000 dep_delay=0.000000
 result F2-1 D planned_arr=1160.000000 planned_dep=n/a sim_arr=1073.000000 sim_dep=1074.000000 arr_delay=-87.000000 dep_delay=n/a

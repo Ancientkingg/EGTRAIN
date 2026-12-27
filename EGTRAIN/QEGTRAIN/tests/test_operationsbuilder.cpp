@@ -6093,7 +6093,7 @@ void TestOperationsBuilder::signalFailureEvidence() {
 	for (int k = 0; k < 3; ++k) {
 		Section& section = route.sequence_of_block_sections[k];
 		section.ID = "evidence." + std::to_string(k);
-		section.GeoXBegNode = reversed ? 10000 : 0;
+		section.GeoXBegNode = reversed ? 10000 : k * 1000;
 		section.SignallingLevel = 0;
 		section.code = 270;
 		section.state = k < 2 ? SignalState::Red : SignalState::Green;

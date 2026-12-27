@@ -229,11 +229,11 @@ constexpr double kSwitchKm = 9.5;
 constexpr double kBranchKm = 9.55;
 // The section of the switch: 4-B0 up to the switch, the connection and 0-B1 after it.
 const char* const kSwitchSection = "@4-B0@-9.500000/@0-B1@-9.550000";
-// In the single-track junction cases the first block of B1 ends this far along B1, 20 m after the switch, and station E lies 20 m
+// In the single-track junction cases the first block of B1 ends this far along B1, 20 m after the switch, and station E lies 1 m
 // further on. A train that starts at E and waits in front of the switch section stands within the safety margin of the switch, as
 // a train that starts on the second platform of Guingamp in Paimpol.
 constexpr double kShortBranchBlockKm = 9.57;
-constexpr double kBranchStationKm = 9.59;
+constexpr double kBranchStationKm = 9.571;
 // R2 of the merge cases is due this much later than in the fixture.
 constexpr double kMergeDelaySeconds = 80.0;
 // The gradient of the vc-downhill-hold cases, and the node of B0 where the line stops falling and starts to rise (km).
@@ -289,7 +289,7 @@ struct CaseSpec {
 	bool split = false;
 	// Adds the branch of addBranch. R2 runs on routeMerge, from D over the diverging switch to A, behind R1, which comes from C.
 	bool merge = false;
-	// With merge, F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it, while R2 starts at station E on B1, 20 m before
+	// With merge, F1 holds the restriction from 1-B0 to 4-B0 and calls at B in it, while R2 starts at station E on B1, 1 m before
 	// the switch section, which ends 20 m after the switch (kShortBranchBlockKm), and waits in front of it. F1 has to pass the switch
 	// to leave the restriction.
 	bool singleTrackJunction = false;
@@ -1953,8 +1953,10 @@ std::vector<std::string> findInvariantViolations(const CaseSpec& spec, const std
 				: spec.opposingBranch				  ? kSwitchKm * 1000 - margin
 													  : -1.0;
 			const bool junctionHold = hold >= 0.0 && std::abs(stop.position - hold) < kStopTolerance;
-			// R2 of the single-track junction waits for the restriction at the end of the short first block of the branch, 20 m after E.
-			const bool zoneEntry = spec.singleTrackJunction && std::abs(stop.position - (kFixtureLengthKm - kShortBranchBlockKm) * 1000) < kStopTolerance;
+			// R2 of the single-track junction waits at E until F1, which comes the other way, has passed the switch less than the safety
+			// margin ahead, and then for the restriction at the end of the short first block of the branch, 20 m after E.
+			const auto standsAt = [&stop](double km) { return std::abs(stop.position - (kFixtureLengthKm - km) * 1000) < kStopTolerance; };
+			const bool zoneEntry = spec.singleTrackJunction && (standsAt(kBranchStationKm) || standsAt(kShortBranchBlockKm));
 			if (!onBoundary && !behindTrain && !brokenDown && !junctionHold && !zoneEntry)
 				fail(track.name + ": stops mid-block at x=" + formatReal(stop.position) + " from t="
 					+ std::to_string(stop.first));

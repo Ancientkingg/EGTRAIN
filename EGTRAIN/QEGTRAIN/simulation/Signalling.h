@@ -270,6 +270,10 @@ public:
 
 	/// Makes this section the reverse of the section passed as blockSets, with X measured back from RouteLength in kilometres.
 	void reverseBlockSection(const Section& blockSets, double RouteLength);
+
+	/// How far (m) a route in the original direction has moved this section from its place in the scene, because the kilometre reference
+	/// jumps on that route (Route::adjustRouteAcrossDiffRegions); 0 on other routes.
+	double movedMetres() const { return start_node.X * 1000 - GeoXBegNode; }
 };
 
 /// When N1 lies before N2, makes BS3 the section over a switch: BS1 up to node N1, a switch arc from N1 to N2 with the speed limit of
@@ -374,8 +378,8 @@ public:
 	/// route, and 0 reverses it when the first section lies after the last.
 	void createRouteFromBlockIds(SimulationRun& run, const std::vector<std::string>& blockIds, int direction = 0);
 
-	/// Moves the sections after a jump between display regions onto the kilometre reference of the sections before it and
-	/// records the jump in diffRegionsJumpX.
+	/// Moves the sections after a jump between display regions, with their switches and infrastructure elements, onto the kilometre
+	/// reference of the sections before it and records the jump in diffRegionsJumpX.
 	void adjustRouteAcrossDiffRegions();
 };
 
@@ -427,6 +431,9 @@ public:
 	TrainEvent TrainInfo; ///< Train info for this EoA: position, speed, description
 	/// For a signal failure type: the index of the only route whose trains obey it, or -1 for every route of its direction.
 	int routeIndex = -1;
+	/// True for the copy of an end on another diverging switch section over the same track (elaborateRbcMas). The section that the train
+	/// reported it for is TrainInfo.CurrentSectionID.
+	bool passedOn = false;
 
 	/// Sets BSID to "None" and the positions to -1.
 	MovementAuthority();
@@ -452,10 +459,10 @@ void releaseDoubleSwitch(SimulationRun& run, const Section& section, const Secti
 /// docs/guides/signalling-levels.md.
 void unlockDoubleSwitches(SimulationRun& run);
 
-/// For a train with its tail at route position S (m) on the level 3 or 4 section BS with a diverging switch: puts the block sections
-/// named in the ID of BS in run.blocksOccupied: the first while S is before the switch, both while it is on the switch, and the second
-/// after it, when both also go to run.blocksConnected. The two swap when TrackLineIDPrevBS is the track line of the second.
-void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int TrackLineIDPrevBS, double S);
+/// For a train from tail to head (m) on its route, on the level 3 or 4 section BS with a diverging switch: puts the block sections
+/// named in the ID of BS in run.blocksOccupied: the first while the head is before the switch, both while the train is over it, and the
+/// second once the tail has left it, when both also go to run.blocksConnected. A train on a reversed route comes to the second one first.
+void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double tail, double head);
 
 /// The fixed-block form of activateBlocksWithSwitchesDiv: both block sections named in the ID of BS go to run.blocksOccupied and
 /// run.blocksConnected.
@@ -465,17 +472,24 @@ void activateBlocksWithSwitchesDivFixedBlock(SimulationRun& run, const Section& 
 /// run.blocksConnected, so that releaseMixedSignallingSystem clears them.
 void releaseLastBlockAndConnected(SimulationRun& run, const Section& BLS);
 
+/// Puts what a train held on section index of its route, which it has left, in run.blocksConnected: the section with those connected to
+/// it (releaseLastBlockAndConnected) and, for half of a double switch, the other branches of that switch (releaseDoubleSwitch). The end
+/// of the step clears the ones that no other train holds. See "Codes and what they do to a following train" in
+/// docs/guides/signalling-levels.md. sections holds the count sections of the route.
+void releaseSectionLeft(SimulationRun& run, const Section* sections, int count, int index);
+
 /// While the train spans a switch node of BS (FrontEndPos at or past it and BackEndPos at or before it, m), adds to run.etcsMa
 /// "DivergingSwitchOccupied" ends of authority at the switch on BS and at both edges of every section over that switch, except
 /// IDSectionToExclude ("None" excludes nothing). V_i (m/s) and Acc_i (m/s2) are the speed and acceleration of the train.
 void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BS, const std::string& CurrentSectionID, const std::string& NextSectionID, const std::string& trainDescription, bool IsRouteReversed, const std::string& IDSectionToExclude);
 
 /// Adds to run.etcsMa an end of authority of the given type and typePart for the train at route position S_i (m) on BLS, with its
-/// speed V_i (m/s) and acceleration Acc_i (m/s2), unless the train has one on the same section within 1 mm. A position before the
-/// route is moved to the start of its first section; on a reversed route AbsPosEoA is in the coordinates of the original direction.
-/// A "TrainEnd" end on a section without a diverging switch is also added on each diverging switch section of BLS.IDConnectedBS
-/// that covers its position, the part of BLS before or after the switch.
-void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const std::string& CurrentSectionID, const std::string& NextSectionID, const std::string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart);
+/// speed V_i (m/s) and acceleration Acc_i (m/s2), unless the train has one on the same section within 1 mm. The end of a train before
+/// the route is moved to the start of its first section; on a reversed route AbsPosEoA is in the coordinates of the original direction.
+/// With passOn, an end on a block section without a diverging switch is also added on each diverging switch section of the
+/// IDConnectedBS of the block that covers its position, the part of the block before or after the switch. That goes as well for an end
+/// that a train on a switch section over the block reports there, unless it lies inside the connection, on neither block.
+void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const std::string& CurrentSectionID, const std::string& NextSectionID, const std::string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart, bool passOn = true);
 
 /// The form of elaborateRbcMas for the section BS with a diverging switch: adds "TrainEnd" ends of authority at S_i (m) on BS and on
 /// the block sections named in its ID that S_i covers, the first before the switch, both on it and the second after it.
@@ -483,8 +497,10 @@ void elaborateMaOnBlockSectionsWithSwitchDiv(SimulationRun& run, double S_i, dou
 
 /// While the train spans the diverging switch of BLS (FrontEndPos at or past its start and BackEndPos at or before its end, m), adds
 /// "DivergingSwitchOccupied" ends of authority at both switch edges, on BLS and on the two block sections named in its ID, and locks
-/// the switches that connect to those (lockSwitchesOnAllConnectedSections, 10 m on either side of each edge).
-void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const std::string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart);
+/// the switches that connect to those (lockSwitchesOnAllConnectedSections, 10 m on either side of each edge). The ends on the two block
+/// sections are passed on (elaborateRbcMas) unless the train stands before its switch, with its head at HeadPos (m). It also locks the
+/// other switches on the two block sections between BackEndPos and FrontEndPos.
+void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double HeadPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const std::string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart);
 
 // --- Mixed Signalling: multi-system signalling areas ---
 /// Sets speedInBraking of every arc of the Blocks route sections BS to the speed limit of the next arc (m/s). The last arc of the
@@ -519,11 +535,6 @@ void activateMixedSignallingSystem(SimulationRun& run, double redSpeed1, double 
 /// Clears every route behind the sections in run.blocksConnected (releaseBlocksMixedSignalling), so that the activation can write the
 /// aspects again.
 void releaseMixedSignallingSystem(SimulationRun& run);
-
-/// Releases section blockID when a train leaves its route there; see "Codes and what they do to a following train" in
-/// docs/guides/signalling-levels.md.
-void relLastSectionMixedSignalling(SimulationRun& run, const std::string& blockID);
-
 
 /// Marks the middle of each double switch as a virtual signal: in a track line of three arcs that is 30 m long, the section that
 /// starts at the start of the track line gets a virtual signal at its end node, any other at its start node, and so do the sections

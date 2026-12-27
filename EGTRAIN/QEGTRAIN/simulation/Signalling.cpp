@@ -46,6 +46,13 @@ void addMovementAuthority(SimulationRun& run, const MovementAuthority& MA) {
 	run.etcsMa.push_back(MA);
 }
 
+// The section with this ID in run.infra.sections, or null.
+const Section* sectionWithId(const SimulationRun& run, const std::string& id) {
+	const auto end = run.infra.sections.begin() + run.infra.numBlocks;
+	const auto found = std::find_if(run.infra.sections.begin(), end, [&id](const Section& section) { return section.ID == id; });
+	return found == end ? nullptr : &*found;
+}
+
 bool resolveDoubleSwitchSections(SimulationRun& run, const Section& current, const Section& previous,
 	const Section* sections[2], ConnectedSectionIdentity identities[2],
 	Section* branches[2][2]) {
@@ -1649,15 +1656,31 @@ void Route::adjustRouteAcrossDiffRegions() {
 			}
 
 			// adjust section to common km reference
-			sequence_of_block_sections[i].start_node.X = sequence_of_block_sections[i - 1].end_node.X;
-			sequence_of_block_sections[i].end_node.X = sequence_of_block_sections[i].start_node.X + sequence_of_block_sections[i].length;
-			// Each arc starts where the one before it ends, the first at the start of the section.
-			for (int j = 0; j < sequence_of_block_sections[i].total_arcs; j++) {
-				Arc& arc = sequence_of_block_sections[i].arcs_in_signalling_block_section[j];
-				arc.startNode.X = j == 0 ? sequence_of_block_sections[i].start_node.X : sequence_of_block_sections[i].arcs_in_signalling_block_section[j - 1].endNode.X;
+			Section& section = sequence_of_block_sections[i];
+			const double switchStart = section.XStartSwitch, switchEnd = section.XEndSwitch;
+			section.start_node.X = sequence_of_block_sections[i - 1].end_node.X;
+			section.end_node.X = section.start_node.X + section.length;
+			// Each arc starts where the one before it ends, the first at the start of the section. The diverging switch is one of them.
+			for (int j = 0; j < section.total_arcs; j++) {
+				Arc& arc = section.arcs_in_signalling_block_section[j];
+				const bool startsSwitch = section.withSwitchDiv && arc.startNode.X == switchStart;
+				const bool endsSwitch = section.withSwitchDiv && arc.endNode.X == switchEnd;
+				arc.startNode.X = j == 0 ? section.start_node.X : section.arcs_in_signalling_block_section[j - 1].endNode.X;
 				arc.endNode.X = arc.startNode.X + arc.length;
+				if (startsSwitch)
+					section.XStartSwitch = arc.startNode.X;
+				if (endsSwitch)
+					section.XEndSwitch = arc.endNode.X;
 			}
 		}
+	}
+
+	// The infrastructure elements lie at the nodes that moved.
+	if (diffRegionsJumpX.first != 0) {
+		InfrastructureElements.clear();
+		for (int i = 0; i < N_Block_Sections; i++)
+			setListInfrastructureElementsForRoute(sequence_of_block_sections[i]);
+		identifyEndingEdgeOfDivSwitchesWhichAreStartingOfADivSwitch(InfrastructureElements);
 	}
 
 	// The first section does not move, so only the end of the route follows the sections that did.
@@ -1971,21 +1994,13 @@ void unlockDoubleSwitches(SimulationRun& run) {
 }
 
 // Function to Activate blocks connected with block sections having switches in diverging position
-void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int TrackLineIDPrevBS, double S) {
+void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, bool reversed, double tail, double head) {
 	ConnectedSectionIdentity fallback;
 	const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BS.ID, fallback);
 	if (!identity)
 		return;
-	string BlockID1 = identity->firstBlockId;
-	string BlockID2 = identity->secondBlockId;
-
-	// if TrackLineIDPrevBS is -1 or is equal to the trackLineId of the previous block section leave everything as it is otherwise
-	if (BS.SecondConnectedTrackLineID == TrackLineIDPrevBS) { // if the trackLineId of the second block section is equal to the one of the previous block section then invert BlockID1 and BlockID2
-		string TEMPBlockID;
-		TEMPBlockID = BlockID2;
-		BlockID2 = BlockID1;
-		BlockID1 = TEMPBlockID;
-	}
+	const string& BlockID1 = reversed ? identity->secondBlockId : identity->firstBlockId;
+	const string& BlockID2 = reversed ? identity->firstBlockId : identity->secondBlockId;
 
 	// Adding ID of Connected Block Sections to the lists BlocksOccupied and BlocksConnected
 	string IDToAdd[2];
@@ -1995,8 +2010,8 @@ void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int Tr
 	for (int i = 0; i < 2; i++) {
 		IsInBlocksOccupied[i] = IsInBlocksConnected[i] = false;
 	}
-	// if the S of the train has not passed the initial point of the diverging switch only BlockID1 will result as occupied while BlocksID2 is still free
-	if (S < BS.XStartSwitch * 1000) {
+	// while the head of the train has not reached the initial point of the diverging switch only BlockID1 will result as occupied while BlocksID2 is still free
+	if (head < BS.XStartSwitch * 1000) {
 		for (list<string>::iterator it = run.blocksOccupied.begin(); it != run.blocksOccupied.end(); it++) {
 			if (*it == IDToAdd[0])
 				IsInBlocksOccupied[0] = true;
@@ -2005,8 +2020,8 @@ void activateBlocksWithSwitchesDiv(SimulationRun& run, const Section& BS, int Tr
 			run.blocksOccupied.push_back(IDToAdd[0]);
 
 	}
-	// if the S of the Train is before the XEndSwitch and after its XStartSwitch all the Block Sections are occupied: Block1 and Block2 and of course the one with the Switch diverging
-	else if ((S >= BS.XStartSwitch * 1000) && (S < BS.XEndSwitch * 1000)) {
+	// until its tail has passed the XEndSwitch all the Block Sections are occupied: Block1 and Block2 and of course the one with the Switch diverging
+	else if (tail < BS.XEndSwitch * 1000) {
 		for (int h = 0; h < 2; h++) {
 			for (list<string>::iterator it = run.blocksOccupied.begin(); it != run.blocksOccupied.end(); it++) {
 				if (*it == IDToAdd[h])
@@ -2143,6 +2158,15 @@ void releaseLastBlockAndConnected(SimulationRun& run, const Section& BLS) {
 	}
 }
 
+void releaseSectionLeft(SimulationRun& run, const Section* sections, int count, int index) {
+	const Section& section = sections[index];
+	releaseLastBlockAndConnected(run, section);
+	if (index > 0 && section.start_node.virtualSignal)
+		releaseDoubleSwitch(run, section, sections[index - 1]);
+	if (index + 1 < count && section.end_node.virtualSignal)
+		releaseDoubleSwitch(run, sections[index + 1], section);
+}
+
 // Function to generate MA on Connected Block Sections when a train crosses a connected Node on a block section,
 void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BS, const string& CurrentSectionID, const string& NextSectionID, const string& trainDescription, bool IsRouteReversed, const string& IDSectionToExclude) {
 	// the parameter IDSectionToExclude is something that we put to exclude the connection with a particular block section. If we put IDSectionToExclude = "None", that means that we consider all connected block sections with signalling_block_sections. If IDSectionToExclude  is different from "None" then we will take all the connected blocks of signalling_block_sections apart from the one that we have excluded. In this way we limit listing redundant MAs if MAs relative to IDSectionToExclude have been already provided and/or listed somewhere else
@@ -2264,11 +2288,13 @@ void lockSwitchesOnAllConnectedSections(SimulationRun& run, double FrontEndPos, 
 }
 
 // Function to Process Train Position and compute Movement Authorities
-void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const string& CurrentSectionID, const string& NextSectionID, const string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart) {
+void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, const Section& BLS, const string& CurrentSectionID, const string& NextSectionID, const string& trainDescription, const Route& TrainRoute, bool IsRouteReversed, AuthorityKind type, AuthorityTrainEnd typePart, bool passOn) {
 	MovementAuthority MA;
+	// Only the tail of a train can lie before its route. A switch after a jump to lower kilometres can have a place below the start of the route.
+	const bool outside = type == AuthorityKind::TrainEnd && S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000;
 	if (IsRouteReversed == 0) { // if the train route is not reversed
 		MA.ReversedDirection = false;
-		if (S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
+		if (outside) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
 			MA.BSID = TrainRoute.sequence_of_block_sections[0].ID;
 			MA.AbsPosEoA = TrainRoute.sequence_of_block_sections[0].GeoXBegNode;
 			MA.EoA_Dist_From_BSID_Beg = 0;
@@ -2276,7 +2302,7 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 
 		else {
 			MA.BSID = BLS.ID;
-			MA.AbsPosEoA = S_i;
+			MA.AbsPosEoA = S_i - BLS.movedMetres();
 			MA.EoA_Dist_From_BSID_Beg = S_i - BLS.start_node.X * 1000;
 		}
 		MA.TrainInfo.trainDescription = trainDescription;
@@ -2286,7 +2312,7 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 
 	} else { // if instead the route is reversed
 		MA.ReversedDirection = true;
-		if (S_i < TrainRoute.sequence_of_block_sections[0].start_node.X * 1000) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
+		if (outside) { // With this we ensure that if the tale of the train is still out of the simulation the first Node of the block section is protected
 			MA.BSID = TrainRoute.sequence_of_block_sections[0].ID;
 			MA.AbsPosEoA = TrainRoute.sequence_of_block_sections[0].GeoXBegNode;
 			MA.EoA_Dist_From_BSID_Beg = 0;
@@ -2312,14 +2338,17 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 	// Reporting the train position to the list of movement authorities
 	addMovementAuthority(run, MA);
 
-	// A diverging switch section shares the part of this block before or after its switch. The end of a train on the plain block
-	// that lies on that part is also an end on the switch section, so that a train on the switch section sees it. The ends that a
-	// train on another switch section reports on this block (BLS.withSwitchDiv is set in those copies) are not passed on.
-	if (type != AuthorityKind::TrainEnd || BLS.withSwitchDiv || MA.BSID != BLS.ID)
+	// A diverging switch section shares the part of this block before or after its switch. An end that lies on that part is also an end
+	// on the switch section, so that a train there sees it. That holds for a train on another switch section over this block as well:
+	// BLS is then a copy of that section (BLS.withSwitchDiv is set) with the ID of the block, and the block lists the sections over it.
+	// A place inside the connection of BLS lies on neither block.
+	if (!passOn || MA.BSID != BLS.ID
+		|| (BLS.withSwitchDiv && (BLS.ID == CurrentSectionID || (S_i >= BLS.XStartSwitch * 1000 && S_i < BLS.XEndSwitch * 1000))))
 		return;
-	for (int i = 0; i < BLS.N_ConnectedBS; i++) {
+	const Section* const block = BLS.withSwitchDiv ? sectionWithId(run, BLS.ID) : &BLS;
+	for (int i = 0; block && i < block->N_ConnectedBS; i++) {
 		ConnectedSectionIdentity fallback;
-		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(BLS.IDConnectedBS[i], fallback);
+		const ConnectedSectionIdentity* const identity = run.infra.connectedSectionIdentity(block->IDConnectedBS[i], fallback);
 		if (!identity)
 			continue;
 		const bool beforeSwitch = identity->firstBlockId == BLS.ID && MA.AbsPosEoA <= identity->firstCoordinate * 1000;
@@ -2327,7 +2356,8 @@ void elaborateRbcMas(SimulationRun& run, double S_i, double V_i, double Acc_i, c
 		if (!beforeSwitch && !afterSwitch)
 			continue;
 		MovementAuthority shared = MA;
-		shared.BSID = BLS.IDConnectedBS[i];
+		shared.BSID = block->IDConnectedBS[i];
+		shared.passedOn = shared.BSID != CurrentSectionID;
 		addMovementAuthority(run, shared);
 	}
 }
@@ -2398,7 +2428,7 @@ void elaborateMaOnBlockSectionsWithSwitchDiv(SimulationRun& run, double S_i, dou
 }
 
 // Function to Block Switches when trains traverse them in the diverging position
-void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
+void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, double HeadPos, double BackEndPos, double V_i, double Acc_i, const Section& BLS, const string& trainDescription, const Route& TrainRoute, AuthorityTrainEnd typePart) {
 	// Defining the next block section ID on the route of the train after BLS
 	string NextSectionID;
 	ConnectedSectionIdentity fallback;
@@ -2428,49 +2458,41 @@ void lockSwitchesWhileTrainTraverses(SimulationRun& run, double FrontEndPos, dou
 		BlockID1 = TEMPBlockID;
 	}
 
+	const Section* const Block1 = sectionWithId(run, BlockID1);
+	const Section* const Block2 = sectionWithId(run, BlockID2);
+	if (!Block1 || !Block2)
+		return;
+	// A place on the route (km) as a place in the scene (m).
+	const auto inScene = [&](double km) {
+		return TrainRoute.reversed_direction ? BLS.GeoXBegNode - (km - BLS.start_node.X) * 1000 : km * 1000 - BLS.movedMetres();
+	};
+
+	// The other switches on the two blocks from the rear end of the train to its front end, as for a train on a plain block. A train on
+	// the section of such a switch sees only the ends of this train that lie on its own way. The hair at both ends takes in a switch at the
+	// end of BLS, whose place in the scene can be off by a rounding.
+	const auto lockBetween = [&](const Section& block, double from, double to) {
+		if (from <= to)
+			lockSwitchesOnAllConnectedSections(run, std::max(inScene(from), inScene(to)) + 1e-6, std::min(inScene(from), inScene(to)) - 1e-6, V_i, Acc_i, block, BLS.ID, NextSectionID, trainDescription, false, BLS.ID);
+	};
+	lockBetween(*Block1, std::max(BackEndPos / 1000, BLS.start_node.X), std::min(FrontEndPos / 1000, BLS.XStartSwitch));
+	lockBetween(*Block2, std::max(BackEndPos / 1000, BLS.XEndSwitch), std::min(FrontEndPos / 1000, BLS.end_node.X));
+
 	// Condition to lock the Switch and make it unaccessible to other trains by putting a MA in correspondence of the beginning edge and the ending edge of the Switch
 	if ((FrontEndPos >= BLS.XStartSwitch * 1000) && (BackEndPos <= BLS.XEndSwitch * 1000)) {
-
-		double AbsStartSwitchPos = -1, AbsEndSwitchPos = -1;
-		if (TrainRoute.reversed_direction == 0) {
-			AbsStartSwitchPos = BLS.XStartSwitch * 1000;
-			AbsEndSwitchPos = BLS.XEndSwitch * 1000;
-		}
-
-		else {
-			double StartSwitchPosFromBeg = -1, EndSwitchPosFromBeg = -1;
-			StartSwitchPosFromBeg = BLS.XStartSwitch - BLS.start_node.X;
-			AbsStartSwitchPos = BLS.GeoXBegNode - StartSwitchPosFromBeg * 1000; // Absolute coordinate of the Start edge of the Switch
-			EndSwitchPosFromBeg = BLS.XEndSwitch - BLS.start_node.X;
-			AbsEndSwitchPos = BLS.GeoXBegNode - EndSwitchPosFromBeg * 1000; // Absolute coordinate of the End edge fo the Switch
-		}
-
-		Section Block1, Block2;
-		bool Block1Found = false;
-		bool Block2Found = false;
-		for (int i = 0; i < run.infra.numBlocks; i++) { // signalling_block_sections is the set of all block section in the network model
-			if (run.infra.sections[i].ID == BlockID1) {
-				Block1 = run.infra.sections[i];
-				Block1Found = true;
-			}
-			if (run.infra.sections[i].ID == BlockID2) {
-				Block2 = run.infra.sections[i];
-				Block2Found = true;
-			}
-			if ((Block1Found == 1) && (Block2Found == 1)) {
-				break; // Found both block sections
-			}
-		}
+		const double AbsStartSwitchPos = inScene(BLS.XStartSwitch);
+		const double AbsEndSwitchPos = inScene(BLS.XEndSwitch);
+		// A train on another switch section over one of the blocks runs past a train that stands before its switch.
+		const bool passOn = V_i > 0 || HeadPos >= BLS.XStartSwitch * 1000;
 
 		// locking start and end of the switch on the signalling_block_sections with SwitchDiv
 		elaborateRbcMas(run, BLS.XStartSwitch * 1000, V_i, Acc_i, BLS, BLS.ID, NextSectionID, trainDescription, TrainRoute, TrainRoute.reversed_direction, AuthorityKind::DivergingSwitchOccupied, typePart);
 		elaborateRbcMas(run, BLS.XEndSwitch * 1000, V_i, Acc_i, BLS, BLS.ID, NextSectionID, trainDescription, TrainRoute, TrainRoute.reversed_direction, AuthorityKind::DivergingSwitchOccupied, typePart);
 		// Blocking the access to the beginning of the switch on Block 1 and connected to Block 1 apart from the BLS itself which has already been considered. We use the convention that the FrontEnd is 10m after and the BackEnd is 10m before the Switching Node
-		elaborateRbcMas(run, AbsStartSwitchPos, V_i, Acc_i, Block1, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart); // IsRouteReversed=0: blocks from AllBlocks list are not reversed
-		lockSwitchesOnAllConnectedSections(run, (AbsStartSwitchPos + 10), (AbsStartSwitchPos - 10), V_i, Acc_i, Block1, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID);   // The 0 here for IsRouteReversed means that Block1 is not reversed since we are taking it directly from the AllBlockSections
+		elaborateRbcMas(run, AbsStartSwitchPos, V_i, Acc_i, *Block1, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart, passOn); // IsRouteReversed=0: blocks from AllBlocks list are not reversed
+		lockSwitchesOnAllConnectedSections(run, (AbsStartSwitchPos + 10), (AbsStartSwitchPos - 10), V_i, Acc_i, *Block1, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID);			// The 0 here for IsRouteReversed means that Block1 is not reversed since we are taking it directly from the AllBlockSections
 		// Blocking the access to the beginning of the switch on Block 2 and connected to Block 2 apart from the BLS itself which has already been considered. We use the convention that the FrontEnd is 10m after and the BackEnd is 10m before the Switching Node
-		elaborateRbcMas(run, AbsEndSwitchPos, V_i, Acc_i, Block2, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart);
-		lockSwitchesOnAllConnectedSections(run, (AbsEndSwitchPos + 10), (AbsEndSwitchPos - 10), V_i, Acc_i, Block2, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID); // The 0 here for IsRouteReversed means that Block2 is not reversed since we are taking it directly from the AllBlockSections
+		elaborateRbcMas(run, AbsEndSwitchPos, V_i, Acc_i, *Block2, BLS.ID, NextSectionID, trainDescription, TrainRoute, 0, AuthorityKind::DivergingSwitchOccupied, typePart, passOn);
+		lockSwitchesOnAllConnectedSections(run, (AbsEndSwitchPos + 10), (AbsEndSwitchPos - 10), V_i, Acc_i, *Block2, BLS.ID, NextSectionID, trainDescription, 0, BLS.ID); // The 0 here for IsRouteReversed means that Block2 is not reversed since we are taking it directly from the AllBlockSections
 	}
 }
 
@@ -2627,13 +2649,6 @@ void applyBlockSpeedForLevel(Section* BS, int Blocks, int level) {
 				BS[h].arcs_in_signalling_block_section[BS[h].total_arcs - 1].speedInBraking = MinSpeedLim;
 			}
 		}
-	}
-}
-
-// Sets the code 270 on section blockIndex and on the count - 1 sections before it, as far as the route reaches back.
-void releaseLastSections(Section* BS, int blockIndex, int count) {
-	for (int k = 0; k < count && blockIndex - k >= 0; k++) {
-		BS[blockIndex - k].code = 270;
 	}
 }
 } // namespace
@@ -2829,37 +2844,6 @@ void releaseMixedSignallingSystem(SimulationRun& run) {
 		releaseBlocksMixedSignalling(run.infra.routes[t].sequence_of_block_sections.data(), run.infra.routes[t].N_Block_Sections, connected.data());
 	}
 }
-
-// Function to Release the last block section in mixed signalling
-void relLastSectionMixedSignalling(SimulationRun& run, const string& blockID) {
-	// check all routes
-	for (int r = 0; r < run.infra.numRoutes; r++) {
-		for (int b = 0; b < run.infra.routes[r].N_Block_Sections; b++) {
-			// check if route contains this signalling_block_sections
-			if (run.infra.routes[r].sequence_of_block_sections[b].ID == blockID) {
-				// The state and the speed limit of the sections behind only clear for a section in
-				// BlocksConnected, where a train puts the section it leaves when it enters the next
-				// one. A train that leaves the route enters no next section.
-				releaseLastBlockAndConnected(run, run.infra.routes[r].sequence_of_block_sections[b]);
-				const int level = run.infra.routes[r].sequence_of_block_sections[b].SignallingLevel;
-				if (level == levelValue(SignallingLevel::Atb) || level == levelValue(SignallingLevel::EtcsLevel1)
-					|| level == levelValue(SignallingLevel::EtcsLevel2)) {
-					releaseLastSections(run.infra.routes[r].sequence_of_block_sections.data(), b, 3);
-				}
-
-				// Here the function for ETCS Level 3 shall also be added if needed
-
-				else if (level == levelValue(SignallingLevel::Bacc)) {
-					releaseLastSections(run.infra.routes[r].sequence_of_block_sections.data(), b, 4);
-				}
-
-				// proceed to next route
-				break;
-			}
-		}
-	}
-}
-
 
 // function to set mid-signals of double switches as virtual signals
 void setVirtualSignals(SimulationRun& run) {
@@ -3282,11 +3266,8 @@ static void addEndOfAuthorityBeforeSection(SimulationRun& run, const Route& rout
 	MA.typePart = AuthorityTrainEnd::Front;
 	MA.ReversedDirection = route.reversed_direction;
 	MA.EoA_Dist_From_BSID_Beg = anchorDist;
-	// The EVC maps a reversed-route EoA back through GeoXBegNode,
-	// so store the value that resolves to the entry of section b.
-	MA.AbsPosEoA = route.reversed_direction
-		? anchor.GeoXBegNode - anchorDist
-		: anchor.start_node.X * 1000 + anchorDist;
+	// The place in the scene of the entry of section b, which every train maps back onto its own route.
+	MA.AbsPosEoA = anchor.GeoXBegNode + (route.reversed_direction ? -anchorDist : anchorDist);
 	MA.TrainInfo.trainDescription = description;
 	MA.TrainInfo.Position = MA.AbsPosEoA;
 	MA.TrainInfo.TrainSpeed = 0;

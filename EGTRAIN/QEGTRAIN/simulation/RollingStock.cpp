@@ -237,7 +237,18 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 	while (under > 0 && BS[under - 1].end_node.X * 1000 > tail)
 		--under;
 	const bool movingBlock = isMovingBlockLevel(BS[entrySection].SignallingLevel);
-	const bool reversed = run_->infra.routes[indexOfRoute].reversed_direction;
+	const Route& ownRoute = run_->infra.routes[indexOfRoute];
+	const bool reversed = ownRoute.reversed_direction;
+	// Of this train: its rear end, or the start of its route when that lies ahead of it, the nodes under it or right at its head, and its head.
+	std::vector<double> places{std::max(tail, BS[0].start_node.X * 1000)};
+	for (int section = under; section <= entrySection; ++section)
+		for (int a = 0; a < BS[section].total_arcs; ++a)
+			if (const double end = BS[section].arcs_in_signalling_block_section[a].endNode.X * 1000; end > tail && !isShortOfBrakingPoint(head, end))
+				places.push_back(end);
+	places.push_back(head);
+	const double margin = run_->settings.endOfAuthorityMarginM;
+	const double switchEnd = BS[entrySection].XEndSwitch * 1000;
+	const bool atSwitchEnd = head <= switchEnd && !isShortOfBrakingPoint(head, switchEnd);
 	for (Train& other : run_->trains) {
 		// A train of the other direction is left to the codes and the single-track rules.
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || step < other.departure_time
@@ -245,34 +256,59 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 			|| run_->infra.routes[other.indexOfRoute].reversed_direction != reversed || takesOverFrom(other))
 			continue;
 		Route& route = run_->infra.routes[other.indexOfRoute];
-		for (int b = 0; b < route.N_Block_Sections; ++b) {
-			const Section& met = route.sequence_of_block_sections[b];
-			int k = under;
-			while (k <= entrySection && BS[k].ID != met.ID)
-				++k;
-			if (k > entrySection)
-				continue;
-			const double behind = met.start_node.X * 1000 + tail - BS[k].start_node.X * 1000; // the tail on the route of other
-			const int previous = step - 1;
-			if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
-				return true;
-			const double position = other.instant_spatial_position[previous];
-			const double speed = other.instant_train_speed[previous];
-			if (!std::isfinite(position) || !std::isfinite(speed))
-				return true;
-			if (position > behind && position - other.train_length < behind + train_length)
-				return true;
-			// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
-			// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
-			// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal.
-			const double limit = movingBlock ? behind : met.start_node.X * 1000;
-			const bool heldByTakeover = !movingBlock
-				&& std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[k].ID) != takeoverSectionIds.end();
-			if (position < limit && !heldByTakeover && other.runEndRouteMetres() > limit
-				&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
-				return true;
-			break;
+		// At a fixed-block level the first section of its route that is under this train.
+		const Section* met = nullptr;
+		int own = under;
+		for (int b = 0; b < route.N_Block_Sections && !met && !movingBlock; ++b) {
+			own = under;
+			while (own <= entrySection && BS[own].ID != route.sequence_of_block_sections[b].ID)
+				++own;
+			if (own <= entrySection)
+				met = &route.sequence_of_block_sections[b];
 		}
+		// The places on its route where the track under this train begins and ends that it also runs over. A switch under this train that
+		// the other one came over from another track, or where the two part, stays locked until the rear end of the other is the margin
+		// beyond it. This train does not see the first when it starts beyond the switch. At the second it could not leave when its head is
+		// right at the end of the switch, and would stand across the other track. A train that this one joins waits for it.
+		std::optional<double> behind;
+		double ahead = 0, locked = 0;
+		if (met) {
+			behind = met->start_node.X * 1000 + tail - BS[own].start_node.X * 1000;
+			ahead = *behind + train_length;
+		} else if (movingBlock) // another switch section can lead over the same track, and a switch under this train onto it or off it
+			for (const double metres : places)
+				if (const auto place = placeOnRoute(ownRoute, route, metres)) {
+					if (!behind) {
+						behind = place;
+						if (metres > places.front() && placeOnRoute(ownRoute, route, head) && !joinsOnto(static_cast<int>(&other - run_->trains.data())))
+							locked = *place + margin;
+					}
+					ahead = *place + (atSwitchEnd && metres < head ? margin : 0);
+				}
+		if (!behind)
+			continue;
+		const int previous = step - 1;
+		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))
+			return true;
+		const double position = other.instant_spatial_position[previous];
+		const double speed = other.instant_train_speed[previous];
+		if (!std::isfinite(position) || !std::isfinite(speed))
+			return true;
+		if (position > *behind && position - other.train_length < std::max(ahead, locked))
+			return true;
+		// From standstill too: a train that leaves a stop in this step passes its node at once and may already have moved.
+		// A train that ends its run before that point does not pass it. At a fixed-block level a train that enters through a
+		// handover takes over a section that its predecessors keep occupied in this step, so no train passes its signal. At levels 3
+		// and 4 a train that stands waiting for one of those, or for a train that this one joins, stays there in this step.
+		const double limit = movingBlock ? *behind : met->start_node.X * 1000;
+		const MovementAuthority* const waitedAt = movingBlock && speed == 0 ? other.authorityWaitedAt(position, margin) : nullptr;
+		const Train* const waitedFor = waitedAt ? run_->trainNamed(waitedAt->TrainInfo.trainDescription) : nullptr;
+		const bool held = movingBlock
+			? waitedFor && (takesOverFrom(*waitedFor) || joinsOnto(static_cast<int>(waitedFor - run_->trains.data())))
+			: std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), BS[own].ID) != takeoverSectionIds.end();
+		if (position < limit && !held && other.runEndRouteMetres() > limit
+			&& other.mayPassStopPoint(position, speed, limit, route.sequence_of_block_sections.data(), route.N_Block_Sections))
+			return true;
 	}
 	return false;
 }
@@ -1026,9 +1062,12 @@ void PrintTrainBlockingTimes(SimulationRun& run, const string& MainFolder) {
 // Function to report the position of the trains in ETCS Level 3
 void ReportAllTrainPositionsToRBC(SimulationRun& run, int i, double ETCS3SafetyMargin) {
 	run.etcsMaStep = i - static_cast<int>(run.signallingDelay / timestep);
-	for (int j = 0; j < run.numTrains; j++) {
-		run.trains[j].ReportPositionToRBC(i, run.infra.routes[run.trains[j].indexOfRoute].sequence_of_block_sections.data(), run.infra.routes[run.trains[j].indexOfRoute].N_Block_Sections, ETCS3SafetyMargin);
-	}
+	// The trains that stand lock the switches ahead of them in a second round, when the ends and locks of all trains are known.
+	for (const bool locksAhead : {false, true})
+		for (int j = 0; j < run.numTrains; j++) {
+			Route& route = run.infra.routes[run.trains[j].indexOfRoute];
+			run.trains[j].ReportPositionToRBC(i, route.sequence_of_block_sections.data(), route.N_Block_Sections, ETCS3SafetyMargin, locksAhead);
+		}
 }
 
 // check train arrival/departure at/from destination/origin
