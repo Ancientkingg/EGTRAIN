@@ -141,21 +141,6 @@ bool runsBehind(const SimulationRun& run, const Route& route, double place, cons
 		|| (shareEnd(section, otherSection, true) && otherHead - otherSection.start_node.X * 1000 < place - section.start_node.X * 1000);
 }
 
-// True when train stands, after step, at the end of authority of one of the trains with the indices waitedFor, or of a train that does so
-// itself.
-bool waitsFor(const SimulationRun& run, const Train& train, const std::vector<int>& waitedFor, std::size_t step) {
-	const Train* waiting = &train;
-	for (std::size_t count = 0; waiting && count < run.trains.size(); ++count) {
-		const MovementAuthority* const authority = step < waiting->instant_train_speed.size() && waiting->instant_train_speed[step] == 0
-			? waiting->authorityWaitedAt(waiting->instant_spatial_position[step], run.settings.endOfAuthorityMarginM)
-			: nullptr;
-		waiting = authority ? run.trainNamed(authority->TrainInfo.trainDescription) : nullptr;
-		if (waiting && std::find(waitedFor.begin(), waitedFor.end(), static_cast<int>(waiting - run.trains.data())) != waitedFor.end())
-			return true;
-	}
-	return false;
-}
-
 // True when the train other, with its head at otherHead (m) on its route after step, stays behind successor where that starts: it runs in
 // the same direction and is behind it on the same track or, from another track, behind one of the trains that leave, or stands waiting for
 // one. Any other train on another track can reach the switch at the same time as successor.
@@ -165,14 +150,20 @@ bool staysBehind(const SimulationRun& run, const RollingStockHandover& handover,
 	const bool reversed = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)].reversed_direction;
 	if (reversed != route.reversed_direction)
 		return false;
-	if (const auto behind = behindOnTrack(run, route, successor.Start_Node_X * 1000 - successor.train_length, other, otherHead))
+	// A train of a join lets one that runs up behind it pass first, unless a train that it joins stands ahead or, as below, is ahead of
+	// that one: it would else keep the two trains of the join apart for good.
+	const bool startsForJoin = successor.continuesIn >= 0 && &run.handovers[static_cast<std::size_t>(successor.continuesIn)] == &handover;
+	const auto behind = behindOnTrack(run, route, successor.Start_Node_X * 1000 - successor.train_length, other, otherHead);
+	if (behind && (!*behind || !startsForJoin || successor.joinApproachClear))
 		return *behind;
 	return std::any_of(handover.predecessors.begin(), handover.predecessors.end(), [&](int index) {
 		const Train& leaving = run.trains[static_cast<std::size_t>(index)];
 		const Route& leavingRoute = run.infra.routes[static_cast<std::size_t>(leaving.indexOfRoute)];
-		return leavingRoute.reversed_direction == reversed
+		return leaving.CanEnter && leavingRoute.reversed_direction == reversed
 			&& behindOnTrack(run, leavingRoute, leaving.instant_spatial_position[step] - leaving.train_length, other, otherHead).value_or(false);
-	}) || waitsFor(run, other, handover.predecessors, step);
+	}) || waitsFor(run, other, step, [&](const Train& train) {
+		return std::find(handover.predecessors.begin(), handover.predecessors.end(), static_cast<int>(&train - run.trains.data())) != handover.predecessors.end();
+	});
 }
 
 // True when section is free of every bystander train, active incident and opposing single-track hold, so that its occupation
@@ -269,6 +260,19 @@ std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const S
 			appendUniqueId(ids, candidate.IDConnectedBS[c]);
 	}
 	return ids;
+}
+
+bool waitsFor(const SimulationRun& run, const Train& train, std::size_t step, const std::function<bool(const Train&)>& awaited) {
+	const Train* waiting = &train;
+	for (std::size_t count = 0; waiting && count < run.trains.size(); ++count) {
+		const MovementAuthority* const authority = step < waiting->instant_train_speed.size() && waiting->instant_train_speed[step] == 0
+			? waiting->authorityWaitedAt(waiting->instant_spatial_position[step], run.settings.endOfAuthorityMarginM)
+			: nullptr;
+		waiting = authority ? run.trainNamed(authority->TrainInfo.trainDescription) : nullptr;
+		if (waiting && awaited(*waiting))
+			return true;
+	}
+	return false;
 }
 
 std::optional<double> placeOnRoute(const Route& route, const Route& onto, double metres) {
@@ -537,13 +541,27 @@ bool meet(const Way& way, const Way& other) {
 	}) || std::find_first_of(way.nodes.begin(), way.nodes.end(), other.nodes.begin(), other.nodes.end()) != way.nodes.end();
 }
 
+// True when a train of the other direction that is in the network after step still has to run over the track on which train starts.
+bool opposingTrainComes(const SimulationRun& run, const Train& train, std::size_t step) {
+	const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
+	const double head = train.Start_Node_X * 1000;
+	const Way under = wayBetween(route, head - train.train_length, head);
+	return std::any_of(run.trains.begin(), run.trains.end(), [&run, &route, &under, step](const Train& other) {
+		if (!other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0 || step >= other.instant_spatial_position.size())
+			return false;
+		const Route& otherRoute = run.infra.routes[static_cast<std::size_t>(other.indexOfRoute)];
+		return otherRoute.reversed_direction != route.reversed_direction
+			&& meet(under, wayBetween(otherRoute, other.instant_spatial_position[step], other.runEndRouteMetres()));
+	});
+}
+
 // Whether the join approach of train toward its partner is clear in step t, from the positions of step t - 1, or from its start while it
 // waits to enter: no other train is in its way, no signal failure, closure or single-track authority that train obeys lies on the
 // sections from its head to the tail of the partner or on a section that shares track with one, and no single-track zone on them is held,
 // reserved or closed against it by another train. A train is in the way when its body is on one of those sections and the way from its
 // tail to the end of its run, or to the partner, which stands until the join is made, meets the way from the head of train to the
 // partner. A train at the next platform is not, nor one that waits to cross behind that head, nor one that crosses where this train runs at
-// level 3 or 4 (fixedBlockNodes).
+// level 3 or 4 (fixedBlockNodes). While train waits to enter, the track that it will stand on counts too, with every crossing.
 // A reservation of a train of the same direction does not count: the bodies of the trains ahead are on the stretch, and the trains behind
 // wait for this one. Nor does a train that runs behind train on these sections, as at levels 3 and 4: it waits until train has gone,
 // which would then never close up. The trains in standing, which stand at the station for the join with the partner as the rearmost, are
@@ -563,6 +581,7 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 			appendUniqueId(stretch, id);
 	const auto onStretch = [&stretch](const std::string& id) { return std::find(stretch.begin(), stretch.end(), id) != stretch.end(); };
 	const Way way = wayBetween(route, head, train.joinStandMetres + kJoinGapM, true);
+	const Way under = wayBetween(route, train.CanEnter ? head : head - train.train_length, head);
 	const Train& partner = run.trains[static_cast<std::size_t>(train.joinPartner)];
 	for (std::size_t index = 0; index < run.trains.size(); ++index) {
 		const Train& other = run.trains[index];
@@ -583,7 +602,8 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 		const auto partnerHead = placeOnRoute(run.infra.routes[static_cast<std::size_t>(partner.indexOfRoute)], otherRoute, partner.instant_spatial_position[previous]);
 		if (partnerHead && *partnerHead > otherHead)
 			wayEnd = std::min(wayEnd, *partnerHead);
-		if (meet(way, wayBetween(otherRoute, otherHead - other.train_length, wayEnd)))
+		const Way otherWay = wayBetween(otherRoute, otherHead - other.train_length, wayEnd);
+		if (meet(way, otherWay) || meet(under, otherWay))
 			return false;
 	}
 	for (const MovementAuthority& authority : run.etcsMa)
@@ -611,6 +631,14 @@ bool joinApproachClear(SimulationRun& run, const Train& train, const std::vector
 	return true;
 }
 } // namespace
+
+bool heldOnlyByOwnJoin(SimulationRun& run, const Train& train, const Section& section, int step) {
+	if (step <= 0 || !isPendingHandover(run, train.continuesIn))
+		return false;
+	const RollingStockHandover& join = run.handovers[static_cast<std::size_t>(train.continuesIn)];
+	return join.isJoin() && connectedSectionHeldOnlyByHandover(run, join, train, section, conflictingSectionIds(run, section), step)
+		&& (train.joinApproachClear || !opposingTrainComes(run, train, static_cast<std::size_t>(step - 1)));
+}
 
 void updateJoinApproaches(SimulationRun& run, int t) {
 	if (t < 1)
@@ -652,7 +680,9 @@ void updateJoinApproaches(SimulationRun& run, int t) {
 				const Route& route = run.infra.routes[static_cast<std::size_t>(train.indexOfRoute)];
 				const double node = train.stopNodeMetres(stop);
 				train.joinPartner = partner;
-				train.joinStandMetres = node + partnerTail - kJoinGapM;
+				// kJoinGapM behind the partner, or where this train already is when that is closer
+				train.joinStandMetres = std::clamp(train.instant_spatial_position[static_cast<std::size_t>(t - 1)] + kStopHoldbackM,
+					node + partnerTail - kJoinGapM, node + partnerTail + kStopHoldbackM);
 				train.shortCallStop = stop;
 				train.shortCallMetres = node - train.joinStandMetres;
 				const int standSection = sectionIndexAt(route, train.joinStandMetres);

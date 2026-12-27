@@ -855,7 +855,13 @@ bool Train::goesBefore(const MovementAuthority& authority) const {
 	if (!waitedAt || waitedAt->type != AuthorityKind::TrainEnd || waitedAt->ReversedDirection != reversed
 		|| other->sharedTrackStart(*this, *waitedAt, otherHead) <= otherHead)
 		return false;
-	// Once the train that it waits for has gone, it waits for this one only when it sees an end of it.
+	// The trains wait in a circle when the one that it waits for, or that this one waits for in turn, is this train, or stands for a join
+	// that this train closes up to. This train has to stand, or it could be past the last place where it can stop when the other leaves.
+	if (waitsFor(*run_, *other, step, [this, step](const Train& awaited) {
+			return &awaited == this ? instant_train_speed[step] == 0 : joinsOnto(static_cast<int>(&awaited - run_->trains.data()));
+		}))
+		return true;
+	// Once that train has gone, it waits for this one only when it sees an end of it.
 	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(other->indexOfRoute)].sequence_of_block_sections;
 	return std::any_of(run_->etcsMa.begin(), run_->etcsMa.end(), [&](const MovementAuthority& end) {
 		return end.type == AuthorityKind::TrainEnd && end.TrainInfo.trainDescription == trainDescription

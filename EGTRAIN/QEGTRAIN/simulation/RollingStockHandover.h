@@ -2,6 +2,7 @@
 #define ROLLING_STOCK_HANDOVER_H
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <vector>
@@ -60,6 +61,14 @@ std::vector<std::string> routeSectionsUnder(const Route& route, double headMetre
 /// lists section, and the sections connected to those base sections.
 std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const Section& section);
 
+/// True when train stands, after step, at the end of authority of a train for which awaited is true, or of a train that does so itself.
+bool waitsFor(const SimulationRun& run, const Train& train, std::size_t step, const std::function<bool(const Train&)>& awaited);
+
+/// True when section, for step, is occupied only by trains of the pending join of train and by trains that stay behind them, and no
+/// train of the other direction still has to run over the track where train starts. That one no longer counts once the approach of
+/// train to its partner is clear. At levels 3 and 4 train may start there.
+bool heldOnlyByOwnJoin(SimulationRun& run, const Train& train, const Section& section, int step);
+
 /// The position (m) on the route onto of the place at metres on route, through the coordinates of the track in the scene, also when
 /// the routes run in opposite directions. Empty when onto does not run over that place on the same section or scene arc.
 std::optional<double> placeOnRoute(const Route& route, const Route& onto, double metres);
@@ -84,14 +93,15 @@ bool singleTrackHeldOnlyByPredecessors(SimulationRun& run, const Train& train, c
 void applyRollingStockHandovers(SimulationRun& run, int t);
 
 /// For each join in step t, after applyRollingStockHandovers: once a predecessor of a pending join stands at its stop, gives each
-/// other predecessor that has not stood at its own stop yet a short call kJoinGapM behind the tail of the rearmost one standing
-/// (Train::shortCallStop), and names that one its partner (Train::joinPartner). Then decides, from the positions of step t - 1,
-/// whether the join approach of each train with a partner is clear in step t (Train::joinApproachClear): while the join is
-/// pending, no other train is on its way up to that partner or in its way (joinApproachClear in the source file), and no signal
-/// failure, closure, single-track zone held the other way or reservation of the other direction is on the sections from the head of
-/// the train to the tail of the partner or on a section that conflicts with one. Once the train, on a clear approach, could pass in
-/// its next step the last point where it can still stop before Train::joinCapFromMetres, the approach stays clear while the partner is
-/// in the network. The approach of a train that waits to enter counts from the step in which it is due, with its head where it starts.
+/// other predecessor that has not stood at its own stop yet a short call kJoinGapM behind the tail of the rearmost one standing,
+/// or where it already is when that is closer (Train::shortCallStop), and names that one its partner (Train::joinPartner). Then
+/// decides, from the positions of step t - 1, whether the join approach of each train with a partner is clear in step t
+/// (Train::joinApproachClear): while the join is pending, no other train is on its way up to that partner or in its way
+/// (joinApproachClear in the source file), and no signal failure, closure, single-track zone held the other way or reservation of
+/// the other direction is on the sections from the head of the train to the tail of the partner or on a section that conflicts
+/// with one. Once the train, on a clear approach, could pass in its next step the last point where it can still stop before
+/// Train::joinCapFromMetres, the approach stays clear while the partner is in the network. The approach of a train that waits to
+/// enter counts from the step in which it is due, with its head where it starts.
 void updateJoinApproaches(SimulationRun& run, int t);
 
 /// Ends the pending handover number handover of run in step t without a handover, and logs reason: the predecessors leave the

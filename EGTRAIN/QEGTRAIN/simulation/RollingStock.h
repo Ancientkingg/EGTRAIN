@@ -471,8 +471,8 @@ public:
 	/// rearmost one that stands there (updateJoinApproaches); -1 for none. It moves to a train that comes to stand behind it until this
 	/// train is committed to its approach (joinApproachLatched), and then stays set.
 	int joinPartner = -1;
-	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail. It is the short
-	/// call of this train at its last stop.
+	/// The route position (m) where the head of this train stops behind joinPartner: kJoinGapM short of its tail, or where this
+	/// train was already closer to it, as when it starts right behind it. It is the short call of this train at its last stop.
 	double joinStandMetres = 0.0;
 	/// The route position (m) from which this train runs at no more than kJoinApproachSpeedMs toward joinPartner: the start of
 	/// the section of the partner's tail at a fixed-block level, the safety margin of the run before joinStandMetres at levels 3
@@ -779,10 +779,10 @@ public:
 	bool entryConflictsWithCrossover(int step, const Section& origin) const;
 
 	/// True when this train, entering its route BS in this step, would stand on or in front of a train of its own direction: one
-	/// that overlaps it from its tail to its head, or that can no longer stop at the start of the first section under it at a
-	/// fixed-block level, or behind its tail at levels 3 and 4, where that train can also be on another switch section over the same
-	/// track, or come over a switch under this one to the track under its front part. A train that stands right at that point counts,
-	/// as it can leave.
+	/// that overlaps it, or that can no longer stop at the start of the first section under it at a fixed-block level, or behind its
+	/// tail at levels 3 and 4, where that train can also be on another switch section over the same track, or come over a switch that
+	/// this one stands over or right before to the track beyond it. A train that stands right at that point counts, as it can leave,
+	/// but not when it waits there for a train whose place this one takes or that this one joins.
 	bool entryCutsOffTrain(int step, const Section* BS) const;
 
 	/// True when this train takes over from the trains that stand on the section entry, and the train other, of the other direction,
@@ -841,8 +841,9 @@ public:
 	double sharedTrackStart(const Train& other, const MovementAuthority& authority, double head) const;
 
 	/// True when authority is an end of a train of the other direction that stands before the track that both use and waits there for
-	/// this train or another one of its direction. This train then goes on, or the trains would wait for good. Of two trains that wait
-	/// for each other so, only the first to move goes on: it then no longer waits for the other.
+	/// a train of this direction, and will also wait for this one: it sees an end of this train ahead, or the trains wait in a circle
+	/// that ends at this one, which stands or closes up to a train of its join. This train then goes on, or they would wait for good.
+	/// Of two trains that wait for each other so, only the first to move goes on: it then no longer waits for the other.
 	bool goesBefore(const MovementAuthority& authority) const;
 
 	/// True when the tail of a train ahead is still ahead of head (m), given the route position of the "Tale" authority it reported.

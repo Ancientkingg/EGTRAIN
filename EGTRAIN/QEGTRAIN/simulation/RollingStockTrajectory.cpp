@@ -92,17 +92,20 @@ void Train::checkEntrance(int i, Section* BS) {
 	const auto takenOver = [this](const Section& section) {
 		return std::find(takeoverSectionIds.begin(), takeoverSectionIds.end(), section.ID) != takeoverSectionIds.end();
 	};
+	const Section& entry = BS[entrySection];
 	// A section shows clear, or the train takes it over. Through its handover the train may also start on a section that is free
 	// but whose signal the trains it is formed from hold at danger; it stands there for its turnaround. So may a train whose approach
-	// to the trains that it joins is clear: they wait for it, and a restrictive aspect behind them would keep it out for good.
+	// to the trains that it joins is clear: they wait for it, and a restrictive aspect behind them would keep it out for good. At
+	// levels 3 and 4 its head may also be in the section where they stand, and it may start ahead of them on one that only they occupy.
 	const bool startsBehindOthers = !takeoverSectionIds.empty() || joinApproachClear;
-	const auto clear = [&takenOver, startsBehindOthers](const Section& section) {
-		return section.code == 270 || section.code == 180 || takenOver(section) || (startsBehindOthers && section.code != 0);
+	const auto clear = [this, i, &takenOver, &entry, startsBehindOthers](const Section& section) {
+		return section.code == 270 || section.code == 180 || takenOver(section) || (startsBehindOthers && section.code != 0)
+			|| (isMovingBlockLevel(entry.SignallingLevel) && isMovingBlockLevel(section.SignallingLevel)
+				&& ((joinApproachClear && &section == &entry) || heldOnlyByOwnJoin(*run_, *this, section, i)));
 	};
 	const auto occupiedThisStep = [this](const Section& section) {
 		return std::find(run_->blocksOccupied.begin(), run_->blocksOccupied.end(), section.ID) != run_->blocksOccupied.end();
 	};
-	const Section& entry = BS[entrySection];
 	// A train that starts at its first stop stands on the sections from its tail (tailSection) to its head. Each of them has to be
 	// free, which its code shows at every level: a section that is failed, or in a single-track stretch that the other direction
 	// holds, counts as occupied for this route.
