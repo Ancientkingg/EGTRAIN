@@ -168,7 +168,7 @@ void Train::checkEntrance(int i, Section* BS) {
 	};
 	const auto waitsForThisTrain = [this, i, &entry](const MovementAuthority& authority) {
 		const Train* const other = run_->trainNamed(authority.TrainInfo.trainDescription);
-		return other && waitsForTakeover(*other, i, entry);
+		return other && (waitsForTakeover(*other, i, entry) || (i > 0 && waitsForJoin(*other, static_cast<std::size_t>(i - 1))));
 	};
 	if (isMovingBlockLevel(entry.SignallingLevel)) { // if the signalling system of the entry section is ETCS Level 3 or Level 4 (Virtual Coupling)
 		bool IsRouteStartingPointOccupied = false;	 // this bool is true if start_node of signalling_block_sections[0] is present in the list of Movement Authorities ETCS_MA, i.e. if the beginning of the train route is occupied by another train

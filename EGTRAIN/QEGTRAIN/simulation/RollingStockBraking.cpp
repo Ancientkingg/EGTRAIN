@@ -842,6 +842,11 @@ double Train::sharedTrackStart(const Train& other, const MovementAuthority& auth
 		: opposingTrainHold(*this, &other, authority, way.data(), static_cast<int>(section - way.begin()), head) + run_->settings.endOfAuthorityMarginM;
 }
 
+bool Train::waitsForJoin(const Train& other, std::size_t step) const {
+	return joinApproachClear
+		&& waitsFor(*run_, other, step, [this](const Train& awaited) { return joinsOnto(static_cast<int>(&awaited - run_->trains.data())); });
+}
+
 bool Train::goesBefore(const MovementAuthority& authority) const {
 	const bool reversed = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)].reversed_direction;
 	if (authority.type != AuthorityKind::TrainEnd || authority.ReversedDirection == reversed)
@@ -850,16 +855,19 @@ bool Train::goesBefore(const MovementAuthority& authority) const {
 	const std::size_t step = static_cast<std::size_t>(std::max(0, run_->etcsMaStep));
 	if (!other || step >= other->instant_train_speed.size() || other->instant_train_speed[step] != 0)
 		return false;
+	// A train that waits for the join of this one stays until this one has closed up to its partner, and this one runs no further. A train
+	// that stands on the way of this one has to go first all the same, here and below.
+	if (waitsForJoin(*other, step) && !standsOnWayOf(*run_, *this, *other, step))
+		return true;
 	const double otherHead = other->instant_spatial_position[step];
 	const MovementAuthority* const waitedAt = other->authorityWaitedAt(otherHead, run_->settings.endOfAuthorityMarginM);
 	if (!waitedAt || waitedAt->type != AuthorityKind::TrainEnd || waitedAt->ReversedDirection != reversed
 		|| other->sharedTrackStart(*this, *waitedAt, otherHead) <= otherHead)
 		return false;
-	// The trains wait in a circle when the one that it waits for, or that this one waits for in turn, is this train, or stands for a join
-	// that this train closes up to. This train has to stand, or it could be past the last place where it can stop when the other leaves.
-	if (waitsFor(*run_, *other, step, [this, step](const Train& awaited) {
-			return &awaited == this ? instant_train_speed[step] == 0 : joinsOnto(static_cast<int>(&awaited - run_->trains.data()));
-		}))
+	// The trains wait in a circle when the one that it waits for, or that this one waits for in turn, is this train. This train has to
+	// stand, or it could be past the last place where it can stop when the other leaves.
+	if (instant_train_speed[step] == 0 && waitsFor(*run_, *other, step, [this](const Train& awaited) { return &awaited == this; })
+		&& !standsOnWayOf(*run_, *this, *other, step))
 		return true;
 	// Once that train has gone, it waits for this one only when it sees an end of it.
 	const std::vector<Section>& way = run_->infra.routes[static_cast<std::size_t>(other->indexOfRoute)].sequence_of_block_sections;
@@ -879,9 +887,7 @@ bool Train::waitsForTakeover(const Train& other, int step, const Section& entry)
 	const double hold = holdBefore(other, head, entry);
 	if (!std::isfinite(hold) || head >= hold + margin)
 		return false;
-	const MovementAuthority* const waitedAt = other.authorityWaitedAt(head, margin);
-	const Train* const waitedFor = waitedAt ? run_->trainNamed(waitedAt->TrainInfo.trainDescription) : nullptr;
-	if (waitedFor && takesOverFrom(*waitedFor))
+	if (waitsFor(*run_, other, previous, [this](const Train& awaited) { return takesOverFrom(awaited); }))
 		return true;
 	// At a stop it waits when it is due, as this train then stands on its way. Where it turns off before the far end of those trains it can
 	// miss this one, so it goes first.
@@ -917,7 +923,8 @@ bool Train::entryMeetsOpposingTrain(int step, const Section& entry) const {
 	for (Train& other : run_->trains) {
 		if (&other == this || !other.CanEnter || other.OutOfSimulation || other.indexOfRoute < 0
 			|| other.indexOfRoute >= static_cast<int>(run_->infra.routes.size())
-			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other) || waitsForTakeover(other, step, entry))
+			|| run_->infra.routes[other.indexOfRoute].reversed_direction == reversed || takesOverFrom(other) || waitsForTakeover(other, step, entry)
+			|| waitsForJoin(other, static_cast<std::size_t>(step - 1)))
 			continue;
 		const int previous = step - 1;
 		if (previous >= static_cast<int>(other.instant_spatial_position.size()) || previous >= static_cast<int>(other.instant_train_speed.size()))

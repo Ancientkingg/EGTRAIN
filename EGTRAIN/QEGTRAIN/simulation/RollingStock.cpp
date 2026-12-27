@@ -271,7 +271,7 @@ bool Train::entryCutsOffTrain(int step, const Section* BS) const {
 		// beyond it. This train does not see the first when it starts beyond the switch. At the second it could not leave when its head is
 		// right at the end of the switch, and would stand across the other track. A train that this one joins waits for it.
 		std::optional<double> behind;
-		double ahead = 0, locked = 0;
+		double ahead = 0, locked = -std::numeric_limits<double>::infinity();
 		if (met) {
 			behind = met->start_node.X * 1000 + tail - BS[own].start_node.X * 1000;
 			ahead = *behind + train_length;
@@ -454,18 +454,8 @@ void updateSingleTrackLocks(SimulationRun& run, int step) {
 	for (const LockTrain& train : active) {
 		const Train& running = run.trains[train.index];
 		markLeaves(running);
-		// The pending handovers through which it runs on, each listed once, so that a cycle ends the walk.
-		std::vector<int> chain;
-		if (isPendingHandover(run, running.continuesIn))
-			chain.push_back(running.continuesIn);
-		for (std::size_t h = 0; h < chain.size(); ++h)
-			for (const int successor : run.handovers[static_cast<std::size_t>(chain[h])].successors) {
-				const Train& continued = run.trains[static_cast<std::size_t>(successor)];
-				markLeaves(continued);
-				if (isPendingHandover(run, continued.continuesIn)
-					&& std::find(chain.begin(), chain.end(), continued.continuesIn) == chain.end())
-					chain.push_back(continued.continuesIn);
-			}
+		for (const int continued : laterTrains(run, running))
+			markLeaves(run.trains[static_cast<std::size_t>(continued)]);
 	}
 	// Where a holder of zone l on route holder closes the way of each route of the other direction: in front of the way out
 	// of the holder toward that route. SingleTrackZone::waitBefore names only routes of the other direction.

@@ -787,13 +787,13 @@ public:
 
 	/// True when this train takes over from the trains that stand on the section entry, and the train other, of the other direction,
 	/// stands before step ahead of the track that it shares with entry and lets this train go first: it waits there for one of those
-	/// trains, or its way leads past the whole of them.
+	/// trains, also behind others, or its way leads past the whole of them.
 	bool waitsForTakeover(const Train& other, int step, const Section& entry) const;
 
 	/// True when a train of the other direction, at its position and speed of step - 1, could pass in its next step the last point
 	/// where it can still stop the safety margin (InitialParameters::endOfAuthorityMarginM) before the track of entry, the first
 	/// section of this train's route: it would stop there once this train has entered. The trains that this train takes over from
-	/// (takesOverFrom) do not count.
+	/// (takesOverFrom) do not count, nor do those that wait for it (waitsForTakeover, waitsForJoin).
 	bool entryMeetsOpposingTrain(int step, const Section& entry) const;
 
 	/// True while this train enters through its handover (takeoverSectionIds) and other is a train of that handover: a predecessor,
@@ -840,10 +840,15 @@ public:
 	/// the other direction that reported authority; infinity when they share none.
 	double sharedTrackStart(const Train& other, const MovementAuthority& authority, double head) const;
 
-	/// True when authority is an end of a train of the other direction that stands before the track that both use and waits there for
-	/// a train of this direction, and will also wait for this one: it sees an end of this train ahead, or the trains wait in a circle
-	/// that ends at this one, which stands or closes up to a train of its join. This train then goes on, or they would wait for good.
-	/// Of two trains that wait for each other so, only the first to move goes on: it then no longer waits for the other.
+	/// True when other stands, after step, at the end of authority of a train that this one joins (joinsOnto), or of a train that does so
+	/// itself: it cannot move before this train has closed up.
+	bool waitsForJoin(const Train& other, std::size_t step) const;
+
+	/// True when authority is an end of a train of the other direction that stands, and this train goes first, or they would wait for
+	/// good. That train waits, before the track that both use, for a train of this direction and sees an end of this one ahead too.
+	/// Or it does not stand on the way of this one (standsOnWayOf), and it waits for the join of this one (waitsForJoin), or the
+	/// trains wait in a circle that ends at this one, which stands. Of two trains that wait for each other so, only the first to move
+	/// goes on: it then no longer waits for the other.
 	bool goesBefore(const MovementAuthority& authority) const;
 
 	/// True when the tail of a train ahead is still ahead of head (m), given the route position of the "Tale" authority it reported.

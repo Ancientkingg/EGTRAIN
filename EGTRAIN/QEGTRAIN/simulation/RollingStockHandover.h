@@ -53,6 +53,10 @@ bool isPendingHandover(const SimulationRun& run, int handover);
 /// True when the train has not entered and is dormant or waiting for its pending handover.
 bool waitsToBeFormed(const SimulationRun& run, const Train& train);
 
+/// The trains that train runs on as through its pending handover, and those that each of them runs on as in turn. The handover except,
+/// with what follows from it, is left out.
+std::vector<int> laterTrains(const SimulationRun& run, const Train& train, int except = -1);
+
 /// The IDs of the sections of route under a train whose head is at headMetres on the route and that is lengthMetres long, from the
 /// tail to the head.
 std::vector<std::string> routeSectionsUnder(const Route& route, double headMetres, double lengthMetres);
@@ -64,9 +68,12 @@ std::vector<std::string> conflictingSectionIds(const SimulationRun& run, const S
 /// True when train stands, after step, at the end of authority of a train for which awaited is true, or of a train that does so itself.
 bool waitsFor(const SimulationRun& run, const Train& train, std::size_t step, const std::function<bool(const Train&)>& awaited);
 
+/// True when, after step, other stands on the track that train still has to run over, or over a crossing on it.
+bool standsOnWayOf(const SimulationRun& run, const Train& train, const Train& other, std::size_t step);
+
 /// True when section, for step, is occupied only by trains of the pending join of train and by trains that stay behind them, and no
-/// train of the other direction still has to run over the track where train starts. That one no longer counts once the approach of
-/// train to its partner is clear. At levels 3 and 4 train may start there.
+/// train of the other direction can still run over the track where train starts before the join, also not as a later train (laterTrains).
+/// That one no longer counts once the approach of train to its partner is clear. At levels 3 and 4 train may start there.
 bool heldOnlyByOwnJoin(SimulationRun& run, const Train& train, const Section& section, int step);
 
 /// The position (m) on the route onto of the place at metres on route, through the coordinates of the track in the scene, also when
