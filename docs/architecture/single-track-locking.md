@@ -84,9 +84,9 @@ takes the place of the trains that it is formed from, and the parts of a split
 do not keep each other out. The trains of a join run in the same direction, so
 they hold a zone together. The join approach, which lets a train close up to the
 train that it joins, never overrides a single-track authority, a closed way out,
-a zone held the other way or a reservation of another train: while one of these
-lies between the two trains, the approach is not clear and the train waits as
-any other.
+a zone held the other way or a reservation of the other direction: while one of
+these lies between the two trains, the approach is not clear and the train waits
+as any other.
 
 ## Ways out
 

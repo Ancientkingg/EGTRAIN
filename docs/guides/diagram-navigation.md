@@ -79,12 +79,11 @@ the scoped envelopes; planned station references are a separate dashed layer.
 **Compressed blocking time** moves the calculated envelopes and the
 recorded movement of each train by the shift of its occupations, and shows no
 planned references. Neither view extrapolates missing route projections.
-Both charts show the sections of the reference route separately as neutral
-section boundaries and a strip of block ids above the plot, with the positions
-below it. Hover shows the id, the label, the kind, the position and the directed
-runtime coordinates; ids thin when crowded and remain with train filters and
-PNG export. Missing
-geometry is reported inside the chart, never replaced by equal-width blocks.
+Both charts show the sections of the reference route as neutral section
+boundaries and a strip above the plot with a cell for each section and no text.
+Hover a cell for its block id and position. The strip remains with train filters
+and PNG export. Missing geometry is named in the note above the chart, never
+replaced by equal-width blocks.
 Both CSVs list the displayed physical occurrences once, including a section-only
 export when no train is visible. A unique Reference section order is blank when
 matching is ambiguous. The last three columns give the positions as geo X.
@@ -107,6 +106,8 @@ not removed or clamped by the plot.
 
 The separation is a solid line in the colour of the train and the safety margin a dashed line. Both lines break where the train has no train ahead and where another train comes to be ahead. A train looks for the train ahead on its own section and the eight after it, and further where those do not cover its braking distance and the safety margin. At that range the lines can start and stop a few times. The header names the run, the train and its trains ahead, such as `Line / baseline · C2-1 behind C1-1`.
 
+![The window Train separation after a run of Waterloo_Surbiton with the scenario virtual-coupling-dynamic, for F2-BR450-1 behind F1-BR455-1, by distance and with Parts of the margin on. The solid line of the separation comes down to the margin in the first three kilometres and then stays a little above it. Below the dashed line of the safety margin the areas stand on each other: the constant part of 50 m, the position error part, which grows along each block section and drops at its end, and the braking part, the largest one. The key names all seven.](../images/train-separation.png)
+
 The section **Display** has these choices:
 
 - **Train** lists the trains that followed another train at level 3 or 4. The window opens on the train that is selected in the main window when that train is in the list, otherwise on the first. The line below counts the trains that are not in the list, such as `36 trains followed no other train at level 3 or 4`.
@@ -124,7 +125,7 @@ The section **Display** has these choices:
 
 At level 3, and at level 4 for two trains that may not couple, a train also keeps its whole braking distance to the train ahead. While it runs, its separation is therefore much larger than its safety margin, and the two meet only where the train stops behind the other. The braking part and the communication delay part of **Dynamic (risk factors)** are 0 for such a train. The chart does not draw the braking distance; at level 3 the tooltip says that it applies. At level 4 a coupled train runs with a separation of about the size of its safety margin.
 
-The window opens with a vertical axis that ends at about eight times the largest safety margin of the train, so that the margin and its parts can be read while the separation is much larger. Where the train never came that close, the axis ends a little above its smallest separation. **Fit** shows the whole separation.
+The window opens with a vertical axis that ends at about eight times the largest safety margin of the train, or just above the largest separation when that is lower, so that the margin and its parts can be read while the separation is much larger. Where the train never came that close, the axis ends a little above its smallest separation. **Fit** shows the whole separation.
 
 The tooltip gives the time, the position, the train ahead, the separation and the safety margin, and with **Parts of the margin** each part that is not 0. A click in a part selects it and outlines it. **CSV...** saves `train_separation.csv` with a row for each step of the train that the window shows. The run writes the same rows for all trains to [`TrainTrajectories/TrainSeparation.csv`](run-output.md).
 

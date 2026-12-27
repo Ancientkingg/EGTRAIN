@@ -888,103 +888,125 @@ to stand behind the partner, the train moves its partner and its short call to
 that one, until it is committed to its approach. A short turn into a train of
 the join that has not entered (`Train::startAtStop`) drops its short call and
 its partner together, so that the train gets both again in the same step. From
-the positions of the step
-before it decides whether the approach is clear (`Train::joinApproachClear`): no
-train other than those that stand at the station for the join has its body on
-the sections from the head of the train to the partner's tail or on a section
-connected to them, and no signal failure, closure, single-track zone held the
-other way or reservation of the other direction lies there. A reservation of a
-train of the same direction does not close it, since that train follows, and
-neither does a train that at levels 3 and 4 follows on the section of the head
-of this train. While it is clear, a zero aspect at an arc end before the
+the positions of the step before it decides whether the approach is clear
+(`Train::joinApproachClear`): no other train is on its way up to the same
+partner, no train is in the way, and no signal failure, closure, single-track
+zone held the other way or reservation of the other direction lies on the
+sections from the head of the train to the partner's tail or on a section that
+conflicts with one of them at a switch (`conflictingSectionIds`). A train is in
+the way when its body is on one of those sections and the way from its tail to
+the end of its run, or to the partner when it comes to that first, meets the way
+from the head of this train to the partner, on the track of an arc or at a node
+that it crosses (`wayBetween`, `meet`). The partner stands until the join is
+made, so no train of the other direction runs past it before
+(`trainBeforeThePartnerLetsTheJoinComplete`). A node
+in a section of this train at level 3 or 4 does not count, because the trains see
+each other at its switches. The trains that stand at the station for the join are
+not in the way, and neither is a train at the next platform or one that waits to
+cross behind the head of this train. A train of the same direction that runs
+behind this one does not close the approach either, nor does its reservation.
+`runsBehind` compares the heads of the two on the track where one of their
+routes leads over both (`placeOnRoute`) and otherwise, on two sections that meet
+at a switch, by their distances from the place where the sections end or start
+together. For a train that is due but has not entered, the approach starts where
+the train will stand. While it is clear, a zero aspect at an arc end before the
 partner's tail is the approach speed `kJoinApproachSpeedMs` (20 km/h), or the
 lower limit of the track beyond, in `arcEndTargetSpeed`, a red signal there does
-not hold the train in `standingTrainStep`, nor does the end of a section of level
-3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a zero signal speed limit does not
-apply, the authorities of the partner are skipped (`Train::joinsBehind`, in
-`closestEndOfAuthority` and `checkIfMovementAuthorityStillValid`), and from
-`joinCapFromMetres` (the start of the section of the partner's tail at a
-fixed-block level, `endOfAuthorityMarginM` before the stand at levels 3 and 4)
-the train runs at no more than the approach speed. Signal failures, closures,
-single-track authorities and every other train still apply. Once the train can
-no longer stop before `joinCapFromMetres`, the approach stays clear while the
-partner is in the network (`joinApproachLatched`). The partner is found by the
-distance of its tail from the stop node, which is exact because the builder
+not hold the train in `standingTrainStep`, nor does the end of a section of
+level 3 or 4 before the fixed-block section of the partner (`isClosedBorder`), a
+zero signal speed limit does not apply, the authorities of the partner are
+skipped (`Train::joinsBehind`, in `closestEndOfAuthority` and
+`checkIfMovementAuthorityStillValid`), and from `joinCapFromMetres` (the start
+of the section of the partner's tail at a fixed-block level,
+`endOfAuthorityMarginM` before the stand at levels 3 and 4) the train runs at no
+more than the approach speed. Signal failures, closures, single-track
+authorities and every other train still apply. Once the train, on a clear
+approach, could pass in its next step the last point where it can still stop
+before `joinCapFromMetres` (`mayPassStopPoint`), the approach stays clear while
+the partner is in the network (`joinApproachLatched`). The partner is found by
+the distance of its tail from the stop node, which is exact because the builder
 refuses a join whose arriving trains do not run over the same arcs over the
 length of the joined train before the station, or whose routes do not reach that
-far back (`scene.native.connection.join_track`). The handover is due once
-every arriving train has dwelt. In the same direction the joined train enters
-with its head where the head of the first train stood. After reversal it enters
-with its head at the mapped rearmost arriving tail, so the train that arrived
-last is at the front on departure. The coupling gaps are removed from the joined
-length. The approach geometry and partner checks remain on the arrival routes.
-The runtime stand uses the actual tails, including every 2 m approach gap,
-rather than an estimate from the departure stop node. Passengers alight and
-board again at the handover station as for a same-direction split or join.
+far back (`scene.native.connection.join_track`). The handover is due once every
+arriving train has dwelt. In the same direction the joined train enters with its
+head where the head of the first train stood. After reversal it enters with its
+head at the mapped rearmost arriving tail, so the train that arrived last is at
+the front on departure. The coupling gaps are removed from the joined length.
+The approach geometry and partner checks remain on the arrival routes. The
+runtime stand uses the actual tails, including every 2 m approach gap, rather
+than an estimate from the departure stop node. Passengers alight and board again
+at the handover station as for a same-direction split or join.
 
 In each step, right after `applyBreakdownRunEnds` and before the trains move,
 `applyRollingStockHandovers` does the handovers that are due: once each
 predecessor has dwelt at its stop and no breakdown holds it, each successor
-enters through
-`Train::checkEntrance` with `Train::takeoverSectionIds` set to the sections
-under the predecessors plus any connected switch section under a successor
-whose occupation comes solely from those predecessors (no bystander train on it
-or on any section conflicting with it, no active signal failure or track
-closure, and no opposing single-track lock held by another train), which it may
-take over although they show occupied, and
-each predecessor leaves the network with `Train::leaveNetworkAtStop`, keeping
-the sections that a successor stands on and the sections directly occupied with
-them occupied. Either every successor enters
-or none does. An entering train puts every section under it in
+enters through `Train::checkEntrance` with `Train::takeoverSectionIds` set to
+the sections under the predecessors plus any connected switch section under a
+successor whose occupation comes solely from those predecessors (no bystander
+train on it or on any section conflicting with it other than, at levels 3 and 4,
+one that stays behind the successor, no active signal failure or track closure,
+and no opposing single-track lock held by another train), which it may take over
+although they show occupied, and each predecessor leaves the network with
+`Train::leaveNetworkAtStop`. A train stays behind the successor (`staysBehind`)
+when it runs in the same direction and is behind it on the same track, is behind
+a predecessor there, or stands at the end of authority of one. Any other train
+could reach the switch together with the successor. Either every successor
+enters or none does. An entering train puts every section under it in
 `SimulationRun::blocksOccupied` at once. The platform sections are therefore
 never free between the arrival and the departure, which the characterization
 cases `turnaround-*` check step by step. The successor enters however late its
-own entry is, and stands at its first stop until
-`Train::earliestDepartureAt`: the later of its planned departure and
-`Train::departureNotBefore`, the arrival of the predecessor plus the minimum
-turnaround. Its departure delay is therefore the arrival delay of the
-predecessor less the slack of the timetable beyond the turnaround
-(`turnaroundDelaySeconds`). The entry checks and the single-track rules do not
-count the predecessors against their successors: a successor that stands only
-on sections of its predecessors may start in a single-track zone, or on its
-closed way out, that only its predecessors hold
+own entry is, and stands at its first stop until `Train::earliestDepartureAt`:
+the later of its planned departure and `Train::departureNotBefore`, the arrival
+of the predecessor plus the minimum turnaround. Its departure delay is therefore
+the arrival delay of the predecessor less the slack of the timetable beyond the
+turnaround (`turnaroundDelaySeconds`). The entry checks and the single-track
+rules do not count the predecessors against their successors: a successor that
+stands only on sections of its predecessors may start in a single-track zone, or
+on its closed way out, that only its predecessors hold
 (`singleTrackHeldOnlyByPredecessors`), since it takes their place there, and at
 levels 3 and 4 neither the authorities of its predecessors nor their approach
-from the other direction (`entryMeetsOpposingTrain`) keep it out. Until its
+from the other direction (`entryMeetsOpposingTrain`) keep it out, nor does an
+end of authority at the start of its section, which is that of a train waiting
+behind it, nor a train of the other direction that stands before the track of the
+successor and lets it go first (`waitsForTakeover`). An arriving train of a
+pending join enters by the same rules while its approach is clear: at any code
+but 0 and, at its first stop, past such an end. Otherwise it waits for a clear
+signal like every other train. Until its
 handover a successor takes no part in the single-track rule
 (`updateSingleTrackLocks`), so it neither reserves a zone nor is kept out of
 one. A pending handover is dissolved (`dissolveRollingStockHandover`) when a
-predecessor no longer runs to its stop, a breakdown ends its run at the stop,
-or a successor will not run, as after a cancellation. A split or join that
-reverses is also dissolved when `placeOnRoute` finds no stand on the
-route of a successor where the predecessors actually stand, or the stand does not
-fit on that route: the builder checks only the planned stand, and a closing train
-of a join can stop up to `kAtPointM` (4 m) short of its call. The predecessor then
-leaves the network at the end of its run and the successor enters on its own, the
-return of a short turn at the stop where it was to be formed; a standby successor
-is dormant again instead. A dissolved split or
-join is dissolved as a whole; a rear part keeps its place behind the part ahead,
-and a joining train keeps its short call. A short turn dissolves the pending
-handovers of the train that turns and of its return. Each run with handovers
-writes `TrainTrajectories/RollingStockHandovers.txt`, one row per successor, and
-the run results and the delay analysis show the trains that a train was formed
-from, the delay that its turnaround, split or join passed on and, for a join,
-the train whose arrival set the ready time (`TrainRunResult::readyAfterTrainId`,
-" (after C-1)"). The train paths of the route diagram draw a dashed handover
-line from each predecessor to each successor, which the export leaves out.
-Transfer connections (`transfer_connections` in `services.json`) let the train of
-the connecting service wait at a station for the train of the feeder service.
+predecessor no longer runs to its stop, a breakdown ends its run at the stop, or
+a successor will not run, as after a cancellation. A split or join that reverses
+is also dissolved when `placeOnRoute` finds no stand on the route of a successor
+where the predecessors actually stand, or the stand does not fit on that route:
+the builder checks only the planned stand, and a closing train of a join can
+stop up to `kAtPointM` (4 m) short of its call. The predecessor then leaves the
+network at the end of its run and the successor enters on its own, the return of
+a short turn at the stop where it was to be formed; a standby successor is
+dormant again instead. A dissolved split or join is dissolved as a whole; a rear
+part keeps its place behind the part ahead, and a joining train keeps its short
+call. A short turn dissolves the pending handovers of the train that turns and
+of its return. Each run with handovers writes
+`TrainTrajectories/RollingStockHandovers.txt`, one row per successor, and the
+run results and the delay analysis show the trains that a train was formed from,
+the delay that its turnaround, split or join passed on and, for a join, the
+train whose arrival set the ready time (`TrainRunResult::readyAfterTrainId`, "
+(after C-1)"). The train paths of the route diagram draw a dashed handover line
+from each predecessor to each successor, which the export leaves out.
+
+Transfer connections (`transfer_connections` in `services.json`) let the train
+of the connecting service wait at a station for the train of the feeder service.
 The operations builder resolves them for the trains of the run into
 `SimulationRun::transferConnections` (`RunTransferConnection`): one entry for
 each pair of occurrences that the occurrence filter and offset give, with the
-feeder and connecting train indices, the station as the run names it and the
-max wait, the connection's own `max_wait_seconds` or the case value
+feeder and connecting train indices, the station as the run names it and the max
+wait, the connection's own `max_wait_seconds` or the case value
 `connection_hold_max_s`, ordered by the connecting train. A connection whose
 trains the run does not build is left out. `transferConnectionMaxWait` looks up
 the wait of one pair. The check of a plan chosen by cost
-(`PassengerJourneys::planFails`, through `tripsPlan` with `possibleHolds`) adds it
-to the boarding deadline of the connecting train after a ride on the feeder, so
-a passenger keeps a plan whose connection that train may still hold.
+(`PassengerJourneys::planFails`, through `tripsPlan` with `possibleHolds`) adds
+it to the boarding deadline of the connecting train after a ride on the feeder,
+so a passenger keeps a plan whose connection that train may still hold.
 
 After each passenger step, `holdConnections` goes through the connecting trains.
 A train that stands at a stop where it can be boarded and that is not its last,

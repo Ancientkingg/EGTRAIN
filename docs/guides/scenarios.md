@@ -44,6 +44,8 @@ a line under **Signalling system of the network** in the dock **Signalling** nam
 the scenario with its level and margin, and the network view draws the
 [signals of the scenario's level](signalling-levels.md#signals-on-the-network-view).
 
+![The dock Scenarios of Waterloo_Surbiton on its tab Scenario. The list has ETCS Level 2, the default, then ETCS Level 3, moving block with level 3, Virtual coupling, constant margin with level 4, and Virtual coupling, dynamic margin with level 4 and safety margin Dynamic (risk factors), which is selected. Below the fields Scenario ID, Name and Description, Signalling level reads 4 Virtual coupling and Safety margin reads Dynamic (risk factors).](../images/scenarios-signalling.png)
+
 To compare levels, make a scenario for each level, run one and choose **Set delay
 baseline**, then run another and choose **Compare delays**. The runs may have no
 incident at all: a difference in the level or the margin is enough to compare
@@ -84,9 +86,9 @@ a plate. The tooltip names the incident, its period and its sections, and the
 map key has the rows **Closed track** and **Speed restriction**. Both are drawn
 in the replay too.
 
-![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:48:50 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
+![The replay of a run of Paimpol with a track closure of three sections of B0 next to Guingamp from 08:30:00 to 09:30:00, at 08:56:00 and zoomed in to 30x. The connection from the upper platform and the track to the right of Guingamp are drawn as a hatched amber band with a barrier at its middle. No train is on the stretch, and the map key has the row Closed track.](../images/scenarios-track-closure.png)
 
-![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:48:50 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
+![The same replay with the incident changed to a Speed restriction of 40 km/h, at 08:56:00 and 30x. The connection and the track to the right of Guingamp are drawn as a magenta band with the plate 40 km/h, a train runs on it with the label 40 km/h, and the map key has the row Speed restriction.](../images/scenarios-speed-restriction.png)
 
 During playback, choose a train in the list next to **Follow** in the toolbar and
 activate **Follow** to center the network view on it immediately, including
