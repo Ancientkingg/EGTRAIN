@@ -2,6 +2,7 @@
 #include "tests/e2e/StopCells.h"
 
 #include "simulation/GuiSimulationSnapshot.h"
+#include "app/MainWindowSupport.h"
 #include "app/MainWindowTestHooks.h"
 #include "app/PassengerMonitorDock.h"
 #include "diagrams/DelayAnalysisWindow.h"
@@ -25,11 +26,13 @@
 #include "graphics/NetworkView.h"
 #include "graphics/items/NetworkMarkItem.h"
 #include "graphics/items/PlatformItem.h"
+#include "graphics/items/StationOverlayItem.h"
 #include "graphics/items/TrackOverlayItem.h"
 #include "graphics/items/TrainBodyItem.h"
 #include "graphics/items/TrainItemGroup.h"
 #include "simulation/SimulationWorker.h"
 #include "widgets/CaseChooserDialog.h"
+#include "ui_MainWindow.h"
 #include <QApplication>
 #include <QCheckBox>
 #include <QComboBox>
@@ -94,6 +97,12 @@ const QSize kWindowSize(1200, 750);
 // The step at which the picture of a run in progress is taken, and the zoom of the view that follows a train.
 constexpr int kProgressStep = 2450;
 constexpr double kFollowZoom = 25.0;
+// The step at which the run of Milano_Brescia is paused for the picture of the README, 06:45:40 with the base time 06:28:20,
+// and the zoom of the view, which 13 clicks on Zoom In give from Fit. The view is centred this many pixels below the marker
+// of Treviglio Ovest, where the tracks of the line are.
+constexpr int kReadmeStep = 1040;
+const double kReadmeZoom = std::pow(1.15, 13);
+constexpr double kReadmeBelow = 90.0;
 // The trains that Speed / distance shows. With all of them the lines overlap so much that the order in which they are
 // drawn, which changes from run to run, changes a tenth of the picture.
 constexpr int kShownTrains = 6;
@@ -107,7 +116,7 @@ constexpr int kPassengerReplaySecond = 1560;
 constexpr double kPassengerZoom = 50.0;
 constexpr double kPassengerBarsMargin = 12.0;
 // The second of the replay of Paimpol whose context menu of a train the how-to shows, 08:11:20, while
-// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux (it arrives at 3597 s and leaves at 3717 s).
+// Guin-Paim-ALL-STOPS-1-1 stands at Pontrieaux_Halte (it arrives at 3623 s and leaves at 3693 s).
 constexpr int kReplayMenuSecond = 3640;
 // The second of the replay of Paimpol that the picture of the Passenger Monitor shows, 08:20:40, the width of the dock, and
 // the zoom of the view at which the passengers of a platform show as figures in the narrower view.
@@ -116,14 +125,21 @@ constexpr int kMonitorDockWidth = 430;
 constexpr double kMonitorZoom = 100.0;
 // The track works of the pictures of scenarios.md: three sections of B0 next to Guingamp, closed or restricted to
 // kRestrictionKmh from 08:30:00 to 09:30:00 (4760 s to 8360 s of the run, which starts at 07:10:40). The pictures show the
-// replay at kTrackWorksSecond, 08:48:50, zoomed in on the stretch, where Guin-Paim-ALL-STOPS-3-1, which leaves Guingamp at
-// 5855 s, then runs at 40 km/h under the restriction. With the closure that train does not run.
+// replay at kTrackWorksSecond, 08:56:00, zoomed in on the stretch, where Guin-Paim-ALL-STOPS-3-1, which leaves Guingamp at
+// 6289 s, then runs at 40 km/h under the restriction. With the closure that train does not run.
 const std::array<const char*, 3> kTrackWorksSections = {"B0 0.230 to 0.310 km", "B0 0.310 to 0.610 km", "B0 0.610 to 0.910 km"};
 constexpr double kTrackWorksStart = 4760.0;
 constexpr double kTrackWorksEnd = 8360.0;
 constexpr double kRestrictionKmh = 40.0;
-constexpr int kTrackWorksSecond = 5890;
+constexpr int kTrackWorksSecond = 6320;
 constexpr double kTrackWorksZoom = 30.0;
+// The second of the replay of Waterloo_Surbiton that shows two signalling levels at the same place, 07:41:25, and the zoom
+// of the view. S1-BR455 stands at Clapham Junction from 2466 s to 2496 s. At Level 3 the train behind it stands there from
+// 2476 s as well, with the other two close behind, and at Level 2 it arrives at 2497 s. The view is centred before the
+// station, at this share of the way back to Waterloo, so that it holds all four trains.
+constexpr int kLevelsReplaySecond = 2485;
+constexpr double kLevelsZoom = 17.0;
+constexpr double kLevelsBack = 0.05;
 // The pause between two steps, and between two looks at a step that waits.
 constexpr int kStepPauseMs = 300;
 constexpr int kPollMs = 50;
@@ -370,10 +386,10 @@ int rowWithText(const QTableWidget* table, int column, const QString& text) {
 // each its case, its state, its size and the version of the program. The run starts with Netherlands loaded, opens
 // Paimpol from Open a Case, runs it, edits it as the tutorial on modifying a case does, then opens and runs Milano_Brescia,
 // builds the case of the tutorial on the smallest scene, opens, runs and edits Paimpol again as the recipes of the how-to
-// page do, and opens it a third time to run the track works of the scenarios page. Last it opens Paimpol_closure and runs its
-// regular timetable and its timetable switch. Nothing is saved to a case. With QEGTRAIN_E2E_CAPTURE_COMPARE it compares the
-// pictures with the ones of that folder afterwards. The run prints E2E_CAPTURES_OK and exits with 0, or prints
-// E2E_CAPTURE_FAIL with the reason and exits with 2.
+// page do, and opens it a third time to run the track works of the scenarios page. Then it opens Paimpol_closure and runs its
+// regular timetable and its timetable switch, and last Waterloo_Surbiton, which it runs at three signalling levels. Nothing is
+// saved to a case. With QEGTRAIN_E2E_CAPTURE_COMPARE it compares the pictures with the ones of that folder afterwards. The run
+// prints E2E_CAPTURES_OK and exits with 0, or prints E2E_CAPTURE_FAIL with the reason and exits with 2.
 void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	captureRun.folder = qEnvironmentVariable("QEGTRAIN_E2E_CAPTURES");
 	if (!QDir().mkpath(captureRun.folder)) {
@@ -424,6 +440,24 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			w.networkView->centerOn(group->sceneBoundingRect().center());
 		settle();
 		return w.m_followAction->isChecked();
+	};
+	// True once the run on screen waits before this step, so that a pause holds it after that step. The nearer the step, the
+	// longer the run waits before each one.
+	const auto runWaitsBefore = [&w](int step) {
+		SimulationWorker* worker = w.m_runController->worker();
+		if (!worker || !w.m_snapshot)
+			return false;
+		const int left = step - w.m_snapshot->timestep;
+		worker->setDelayMs(1000 / std::clamp(left, 2, 1000));
+		return left <= 1;
+	};
+	const auto runStandsAt = [&w](int step) { return w.m_snapshot && w.m_snapshot->timestep >= step; };
+	// Where the view draws the station with this name.
+	const auto stationPlace = [&w](const QString& station) {
+		for (const StationOverlayItem* overlay : w.m_presenter->stationOverlays())
+			if (overlay->displayName() == station)
+				return overlay->scenePos();
+		return QPointF();
 	};
 	// Selects a row of the table of an infrastructure panel as a click does, so that Delete is enabled and the row has the
 	// colour of a focused table, with no editor open on one of its cells. Clearing the current cell first closes an editor
@@ -527,27 +561,23 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		mainWindowTestHooks().askRunReview = false;
 		return dialogOpened(poll, QStringLiteral("Run simulation"));
 	});
-	steps.push_back([&w, followTrain] {
-		SimulationWorker* worker = w.m_runController->worker();
-		if (!worker || !w.m_snapshot)
-			return false;
-		const int step = w.m_snapshot->timestep;
-		// The run slows down before the step, so that it pauses close to it.
-		worker->setDelayMs(step >= kProgressStep - 30 ? 100 : 2);
-		if (!w.m_followAction->isChecked())
+	steps.push_back([&w, followTrain, runWaitsBefore] {
+		const bool waits = runWaitsBefore(kProgressStep);
+		if (w.m_snapshot && !w.m_followAction->isChecked())
 			followTrain(QStringLiteral("EXPRESS"));
-		if (step < kProgressStep)
+		if (!waits)
 			return false;
-		worker->requestPause();
+		w.m_runController->worker()->requestPause();
 		return true;
 	});
+	steps.push_back([runStandsAt] { return runStandsAt(kProgressStep); });
 	steps.push_back([] { return true; }); // the follow camera comes to rest
 	steps.push_back([&w, windowShot] {
 		SimulationWorker* worker = w.m_runController->worker();
 		if (!worker)
 			return failCaptures(QStringLiteral("the run of Paimpol ended before it was paused"));
 		const bool saved = saveCapture(windowShot(), QStringLiteral("getting-started-run-in-progress.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("run of baseline held near step %1, Follow on the express").arg(kProgressStep));
+			QStringLiteral("run of baseline held at step %1, Follow on the express").arg(kProgressStep));
 		worker->setDelayMs(0);
 		worker->requestResume();
 		return saved;
@@ -609,7 +639,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			return failCaptures(QStringLiteral("the stopping train has no context menu"));
 		const bool saved = saveCapture(withMenu(w, *w.m_sceneContextMenu, w.networkView->viewport()->mapTo(&w, below)),
 			QStringLiteral("how-to-replay-menu.png"), QStringLiteral("Paimpol"),
-			QStringLiteral("replay at %1 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux, its context menu open").arg(kReplayMenuSecond));
+			QStringLiteral("replay at %1 s, Follow on Guin-Paim-ALL-STOPS-1-1 standing at Pontrieaux_Halte, its context menu open").arg(kReplayMenuSecond));
 		w.m_sceneContextMenu->close();
 		return saved;
 	});
@@ -759,17 +789,36 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 			QStringLiteral("Express breakdown selected after a run of baseline set the delay baseline"));
 	});
 
-	// The README: Milano_Brescia before a run, and its Speed / distance window after one.
+	// The README: a run of Milano_Brescia paused at kReadmeStep with the speed at 100x, and its Speed / distance window after
+	// the run.
 	steps.push_back([&w, scenes] {
 		w.m_document->markSaved();
 		return w.openSceneDirectory(QDir(scenes).filePath(QStringLiteral("Milano_Brescia"))) || failCaptures(QStringLiteral("cannot open Milano_Brescia"));
 	});
 	steps.push_back([caseIs] { return caseIs("Milano_Brescia"); });
-	// The picture of the README is taken by hand, with a run on screen.
 	steps.push_back([&w, showOnly] {
 		showOnly({});
+		// At full speed the run could pass the step before the first look at it.
+		w.m_speedSlider->setValue(kMaxStepDelayMs - 2);
 		w.m_runController->runCurrent();
 		return true;
+	});
+	steps.push_back([&w, runWaitsBefore] {
+		if (!runWaitsBefore(kReadmeStep))
+			return false;
+		w.ui->actionSimulationPause->trigger();
+		return true;
+	});
+	steps.push_back([runStandsAt] { return runStandsAt(kReadmeStep); });
+	steps.push_back([&w, windowShot, stationPlace] {
+		w.m_speedSlider->setValue(kMaxStepDelayMs - 10);
+		w.networkView->zoomBy(kReadmeZoom / w.networkView->zoomRatio());
+		w.networkView->centerOn(stationPlace(QStringLiteral("Treviglio Ovest")) + QPointF(0.0, kReadmeBelow / w.networkView->transform().m22()));
+		const bool saved = saveCapture(windowShot(), QStringLiteral("readme-main-window.png"), QStringLiteral("Milano_Brescia"),
+			QStringLiteral("run of baseline paused at 06:45:40 with the speed at 100x, zoomed in on Treviglio Ovest"));
+		w.m_speedSlider->setValue(kMaxStepDelayMs);
+		w.ui->actionSimulationPause->trigger();
+		return saved;
 	});
 	steps.push_back(runEnded);
 	steps.push_back([&w] {
@@ -990,13 +1039,17 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 		return saveCapture(windowShot(), QStringLiteral("how-to-add-a-service.png"), QStringLiteral("Paimpol"),
 			QStringLiteral("new_service on route6 with stops at Guingamp and Paimpol, Services on its tab Services, on Service with Standby unticked"));
 	});
-	steps.push_back([&w, showOnly, windowShot, facet, setCell, selectRow] {
+	steps.push_back([&w, facet] {
 		w.revealEditorDock(infrastructureDock(w));
-		bool edited = facet("arcs");
+		if (!facet("arcs"))
+			return failCaptures(QStringLiteral("Infrastructure has no arcs"));
+		// The clear button of the field fades in during the pause before the next step.
 		infrastructurePanel(w)->filterEdit()->setText(QStringLiteral("B0.arc.226"));
-		settle();
+		return true;
+	});
+	steps.push_back([&w, showOnly, windowShot, setCell, selectRow] {
 		const int row = rowWithText(infrastructurePanel(w)->table(), 0, QStringLiteral("B0.arc.226"));
-		edited = edited && row >= 0 && setCell(row, 6, QStringLiteral("8.333333333")) && selectRow(infrastructurePanel(w), row);
+		const bool edited = row >= 0 && setCell(row, 6, QStringLiteral("8.333333333")) && selectRow(infrastructurePanel(w), row);
 		showOnly({infrastructureDock(w)});
 		w.resizeDocks({infrastructureDock(w)}, {760}, Qt::Horizontal);
 		w.resize(kWindowSize);
@@ -1168,7 +1221,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([trackWorksShot] {
 		return trackWorksShot(TrackOverlayStyle::TrackClosure, QStringLiteral("scenarios-track-closure.png"),
-			QStringLiteral("replay of Track works at 08:48:50, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
+			QStringLiteral("replay of Track works at 08:56:00, three sections of B0 closed from 08:30:00 to 09:30:00, map key open"));
 	});
 	steps.push_back([&w, showOnly] {
 		showOnly({incidentDock(w)});
@@ -1187,7 +1240,7 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 	steps.push_back(runEnded);
 	steps.push_back([&w, trackWorksShot] {
 		const bool saved = trackWorksShot(TrackOverlayStyle::SpeedRestriction, QStringLiteral("scenarios-speed-restriction.png"),
-			QStringLiteral("replay of Track works at 08:48:50, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
+			QStringLiteral("replay of Track works at 08:56:00, three sections of B0 restricted to 40 km/h from 08:30:00 to 09:30:00, "
 						   "map key open"));
 		w.m_document->markSaved();
 		return saved;
@@ -1266,6 +1319,87 @@ void MainWindowTestAccess::runCaptures(MainWindow& w) {
 									   QStringLiteral("Delay analysis of a run of closure against the baseline regular, on Transition, view Phases"))
 								 : failCaptures(QStringLiteral("Delay analysis has no tab Transition with the view Phases"));
 		analysis->close();
+		w.m_document->markSaved();
+		return saved;
+	});
+
+	// Signalling levels: Waterloo_Surbiton, whose scenarios differ only in their signalling. The section Signalling of the
+	// scenario with the dynamic margin, the replay at kLevelsReplaySecond of ETCS Level 2 and of ETCS Level 3, and Train
+	// separation after a run with the dynamic margin.
+	steps.push_back([&w, scenes] {
+		return w.openSceneDirectory(QDir(scenes).filePath(QStringLiteral("Waterloo_Surbiton"))) || failCaptures(QStringLiteral("cannot open Waterloo_Surbiton"));
+	});
+	steps.push_back([&w, caseIs] { return caseIs("Waterloo_Surbiton") && scenarioPanel(w)->listWidget()->count() == 4; });
+	const auto selectScenario = [&w](const QString& name) {
+		const QList<QListWidgetItem*> scenarios = scenarioPanel(w)->listWidget()->findItems(name, Qt::MatchStartsWith);
+		if (scenarios.isEmpty())
+			return failCaptures(QStringLiteral("Waterloo_Surbiton has no scenario ") + name);
+		scenarioPanel(w)->listWidget()->setCurrentItem(scenarios.first());
+		settle();
+		return true;
+	};
+	const auto runScenario = [&w, showOnly, selectScenario](const QString& name) {
+		showOnly({});
+		if (!selectScenario(name))
+			return false;
+		w.m_runController->runCurrent();
+		return true;
+	};
+	steps.push_back([&w, showOnly, showScenarioTabs, selectScenario, windowShot] {
+		w.revealEditorDock(incidentDock(w));
+		showOnly({incidentDock(w)});
+		w.resizeDocks({incidentDock(w)}, {480}, Qt::Horizontal);
+		showTab(incidentDock(w), QStringLiteral("Scenario"));
+		showScenarioTabs();
+		w.fitView();
+		return selectScenario(QStringLiteral("Virtual coupling, dynamic margin"))
+			&& saveCapture(windowShot(), QStringLiteral("scenarios-signalling.png"), QStringLiteral("Waterloo_Surbiton"),
+				QStringLiteral("Scenarios on Scenario, Virtual coupling, dynamic margin with its signalling level and safety margin"));
+	});
+	// The replay at kLevelsReplaySecond, zoomed in on Clapham Junction, with Case and Layers alone beside it.
+	const auto levelShot = [&w, showOnly, stationPlace, windowShot](const QString& name, const QString& state) {
+		showOnly({});
+		w.fitView();
+		w.m_replaySlider->setValue(kLevelsReplaySecond);
+		settle();
+		w.m_followTrainCombo->setCurrentIndex(w.m_followTrainCombo->findText(QStringLiteral("S1-BR455"), Qt::MatchContains));
+		const QPointF clapham = stationPlace(QStringLiteral("Clapham Junction")), waterloo = stationPlace(QStringLiteral("Waterloo"));
+		if (clapham == waterloo)
+			return failCaptures(QStringLiteral("the view has no Waterloo and Clapham Junction for ") + name);
+		w.networkView->zoomBy(kLevelsZoom / w.networkView->zoomRatio());
+		w.networkView->centerOn(clapham + kLevelsBack * (waterloo - clapham));
+		return saveCapture(windowShot(), name, QStringLiteral("Waterloo_Surbiton"), state);
+	};
+	steps.push_back([runScenario] { return runScenario(QStringLiteral("ETCS Level 2")); });
+	steps.push_back(runEnded);
+	steps.push_back([levelShot] {
+		return levelShot(QStringLiteral("signalling-levels-level-2.png"),
+			QStringLiteral("replay of ETCS Level 2 at 07:41:25, zoomed in on Clapham Junction"));
+	});
+	steps.push_back([runScenario] { return runScenario(QStringLiteral("ETCS Level 3")); });
+	steps.push_back(runEnded);
+	steps.push_back([levelShot] {
+		return levelShot(QStringLiteral("signalling-levels-level-3.png"),
+			QStringLiteral("replay of ETCS Level 3, moving block at 07:41:25, zoomed in on Clapham Junction"));
+	});
+	steps.push_back([runScenario] { return runScenario(QStringLiteral("Virtual coupling, dynamic margin")); });
+	steps.push_back(runEnded);
+	steps.push_back([&w] {
+		w.m_resultViews->showTrainSeparationDiagram();
+		const QList<DiagramWindow*> diagrams = w.findChildren<DiagramWindow*>();
+		if (diagrams.isEmpty())
+			return failCaptures(QStringLiteral("Train separation did not open"));
+		DiagramWindow* diagram = diagrams.last();
+		diagram->setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX);
+		diagram->resize(kWindowSize);
+		auto* parts = diagram->findChild<QCheckBox*>(QStringLiteral("separationParts"));
+		if (!parts || !chooseText(diagram->findChild<QComboBox*>(QStringLiteral("separationTrain")), QStringLiteral("F2-BR450")))
+			return failCaptures(QStringLiteral("Train separation does not offer F2-BR450 and the parts of the margin"));
+		parts->setChecked(true);
+		settle();
+		const bool saved = saveCapture(diagram->grab(), QStringLiteral("train-separation.png"), QStringLiteral("Waterloo_Surbiton"),
+			QStringLiteral("Train separation of F2-BR450 after a run of Virtual coupling, dynamic margin, with Parts of the margin"));
+		diagram->close();
 		w.m_document->markSaved();
 		return saved;
 	});
