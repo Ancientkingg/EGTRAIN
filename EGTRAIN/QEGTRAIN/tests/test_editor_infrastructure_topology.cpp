@@ -228,6 +228,7 @@ private slots:
 	void namesStationOfNodes();
 	void editsReferencesInCombos();
 	void leavesComboWithArrowKeys();
+	void typingFollowsClickAtOnce();
 	void addsStationAtNode();
 	void addsStationWithSpacesInItsName();
 	void undoRemovesAddedStation();
@@ -921,7 +922,7 @@ void TestTopologyFacets::editsReferencesInCombos() {
 	if (track == nullptr)
 		QFAIL("the track of a node has no combo");
 	// The combo lists the tracks, shows the track of the node, and can be typed in.
-	QCOMPARE(track->objectName(), "infrastructureReferenceEditor");
+	QCOMPARE(track->objectName(), "choiceCellEditor");
 	QCOMPARE(track->accessibleName(), "Track ID");
 	QCOMPARE(labels(track), QStringList({"track-a", "track-b"}));
 	QCOMPARE(track->currentText(), "track-a");
@@ -1062,6 +1063,31 @@ void TestTopologyFacets::leavesComboWithArrowKeys() {
 	QCOMPARE(f.table()->currentRow(), 1);
 	QCOMPARE(f.model().nodes[2].trackId, "track-a");
 	QVERIFY(f.untouched());
+}
+
+// A click on the selected cell opens it at once, so what is typed right after the click enters that cell. The table would search
+// its rows for a key that comes before the cell is open.
+void TestTopologyFacets::typingFollowsClickAtOnce() {
+	Fixture f;
+	f.panel.show();
+	// The panel is hidden before the fixture destroys it, also when a check fails.
+	const auto hide = qScopeGuard([&f] { f.panel.hide(); });
+	f.panel.activateWindow();
+	QApplication::processEvents();
+	f.choose("nodes");
+	f.table()->setCurrentCell(1, 0);
+	f.table()->setFocus();
+	QTest::keyClick(QApplication::focusWidget(), Qt::Key_Escape);
+	QApplication::processEvents();
+	// The cell is selected and closed.
+	QVERIFY(f.closed(1, 0));
+	QTest::mouseClick(f.table()->viewport(), Qt::LeftButton, Qt::NoModifier, f.table()->visualItemRect(f.table()->item(1, 0)).center());
+	QVERIFY(!f.closed(1, 0));
+	for (const char key : {'n', 'e', 'w'})
+		QTest::keyClick(QApplication::focusWidget(), key);
+	QTest::keyClick(QApplication::focusWidget(), Qt::Key_Return);
+	QApplication::processEvents();
+	QCOMPARE(f.firstColumn(), QStringList({"node-a0", "new", "node-a2", "node-b0", "node-b1", "node-b2"}));
 }
 
 // The station ids, names, and platform ids with their nodes, as one text per station, to compare two models.

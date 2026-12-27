@@ -62,7 +62,7 @@ Checks: >
 
 WarningsAsErrors: ''
 
-HeaderFilterRegex: 'EGTRAIN/QEGTRAIN/(app|diagrams|editors|graphics|graphics/items|io|recovery|scene|simulation|telemetry|tests/e2e|update|util|widgets)/[^/]+\.(h|hpp)$'
+HeaderFilterRegex: 'EGTRAIN/QEGTRAIN/(app|app/mcp|diagrams|editors|graphics|graphics/items|io|recovery|scene|simulation|telemetry|tests/e2e|update|util|widgets)/[^/]+\.(h|hpp)$'
 
 FormatStyle: file
 

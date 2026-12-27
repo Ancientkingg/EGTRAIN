@@ -5,6 +5,7 @@
 #include "simulation/RunOutputFile.h"
 #include "simulation/SimulationRun.h"
 #include "simulation/TrainLockup.h"
+#include "simulation/TrainSeparation.h"
 #include "util/Log.h"
 #include "util/PlaybackProfiler.h"
 #include <algorithm>
@@ -300,6 +301,8 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 	clock_t startEGTRAIN = clock(); // EGTRAIN start time
 	if (t % kProgressEverySteps == 0) {
 		EG_LOG(AppRun, Info) << "\r Time of simulation is " << t;
+		// A program that started the run reads its progress from a pipe, which would hold the text back until its buffer is full.
+		eglog::flush();
 	}
 	// Within the step the trains reuse the results that their TrainStepCache holds of this step and the step before
 	for (Train& train : run.trains)
@@ -397,12 +400,11 @@ void runSimulationStep(SimulationRun& run, int t, TrainMovementOrder& order) {
 
 namespace {
 // The blocking times of a run: the setup time, the release time before the buffer time is added, the sight and reaction
-// time and the absolute running time supplement in seconds, and the safety margin in metres.
+// time and the absolute running time supplement in seconds.
 constexpr double kBlockingSetupTimeSeconds = 5;
 constexpr double kBlockingReleaseTimeSeconds = 3;
 constexpr double kBlockingSightReactionTimeSeconds = 0.5;
 constexpr double kBlockingRunningTimeSupplementSeconds = 0;
-constexpr double kBlockingSafetyMarginMetres = 50;
 } // namespace
 
 bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>& stopRequested) {
@@ -446,16 +448,17 @@ bool runSimulationPostprocessing(SimulationRun& run, const std::function<bool()>
 	Print_Computing_Times(run, trajectoryFolder); // Printing the total computation time of ROMA and EGTRAIN
 	printRollingStockHandovers(run, trajectoryFolder);
 	printLockups(run, settings.OutputMainFolder);
-
+	printTrainSeparations(run, trajectoryFolder);
 
 	if (stopRequested())
 		return false;
 
 	EG_LOG(AppRun, Info) << "Computing blocking times...";
 
+	// Computing Blocking Times in mixed signalling Areas. They count the smallest margin of the case, which a train keeps at every speed.
 	ComputeBlockingTimesInMixedSignallingForAllTrains(run, kBlockingSetupTimeSeconds, kBlockingReleaseTimeSeconds + settings.bufferTime,
-		kBlockingSightReactionTimeSeconds, kBlockingSafetyMarginMetres, trajectoryFolder, kBlockingRunningTimeSupplementSeconds,
-		settings.recoveryTimePercentage); // Computing Blocking Times in mixed signalling Areas
+		kBlockingSightReactionTimeSeconds, settings.endOfAuthorityMarginM, trajectoryFolder, kBlockingRunningTimeSupplementSeconds,
+		settings.recoveryTimePercentage);
 
 	// The dense path diagram is part of the detailed trajectories.
 	if (settings.exportDetailedTrajectories)

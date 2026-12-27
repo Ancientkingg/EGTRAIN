@@ -30,6 +30,7 @@ private slots:
 	void showsNoToolTipForPlainValue();
 	void showsHiddenDigitsInToolTip();
 	void showsOwnToolTipWhenTextIsFull();
+	void showsSpecialValueText();
 
 private:
 	QString shownToolTip();
@@ -200,6 +201,29 @@ void TestCompactDoubleSpinBox::showsOwnToolTipWhenTextIsFull() {
 	m_spin.setValue(0.5);
 	QCOMPARE(m_spin.text(), "L: 0.5 m");
 	QCOMPARE(shownToolTip(), "Length");
+}
+
+// The special value text stands in place of the minimum, also after the field had the focus, and has no value for the tooltip.
+void TestCompactDoubleSpinBox::showsSpecialValueText() {
+	CompactDoubleSpinBox field;
+	field.setRange(0.0, 10.0);
+	field.setSpecialValueText("Default");
+	m_layout.addWidget(&field);
+	field.show();
+	QCOMPARE(field.text(), "Default");
+	field.setFocus(Qt::TabFocusReason);
+	QApplication::processEvents();
+	QVERIFY(field.hasFocus());
+	QCOMPARE(field.text(), "Default");
+	m_other.setFocus();
+	QApplication::processEvents();
+	QCOMPARE(field.text(), "Default");
+	QToolTip::showText(field.mapToGlobal(QPoint(2, 2)), "marker", &field);
+	QHelpEvent help(QEvent::ToolTip, QPoint(2, 2), field.mapToGlobal(QPoint(2, 2)));
+	QApplication::sendEvent(&field, &help);
+	QCOMPARE(QToolTip::text(), "marker");
+	field.setValue(2.5);
+	QCOMPARE(field.text(), "2.5");
 }
 
 QTEST_MAIN(TestCompactDoubleSpinBox)

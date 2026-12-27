@@ -469,7 +469,7 @@ private:
 			panel.showStatus(QStringLiteral("A station name cannot hold a tab or a line break."));
 			return;
 		}
-		// The legacy export refuses a station id with whitespace, so a run of whitespace in the name becomes one underscore.
+		// An id without whitespace: each run of it in the name becomes one underscore.
 		const std::string stationName = name.toStdString();
 		const std::string stationId = QString(name).replace(QRegularExpression(QStringLiteral("\\s+")), QStringLiteral("_")).toStdString();
 		if (std::any_of(model.stations.begin(), model.stations.end(), [&stationId, &stationName](const SceneStation& station) {

@@ -46,8 +46,11 @@ struct StationEvents {
 	std::optional<std::size_t> arrival;	  ///< Index of the arrival in MacroscopicModel::events
 	std::optional<std::size_t> departure; ///< Index of the departure in MacroscopicModel::events
 	double positionM = 0.0;				  ///< Scene position of the timetable point
-	double start = 0.0;					  ///< Start of this visit in seconds
-	double end = 0.0;					  ///< End of this visit in seconds
+	double start = 0.0;					  ///< Start of this call in seconds
+	double end = 0.0;					  ///< End of this call in seconds
+	/// Number of the visit of the train to the station that the call belongs to. Platforms of the station that follow each
+	/// other on the route are one visit with a call at each.
+	std::size_t visit = 0;
 };
 
 /// A validated, interned occupation with its geographic extent in scene metres.
@@ -98,6 +101,12 @@ std::vector<std::map<std::string, std::vector<StationEvents>>> addEvents(const s
 			const bool pass = passesThrough(point);
 			StationEvents events;
 			events.positionM = point.positionM;
+			std::vector<StationEvents>& calls = stationEvents[trainIndex][point.station];
+			if (!calls.empty()) {
+				const MacroscopicTimetablePoint& previous = train.points[realised[k - 1]];
+				const bool sameVisit = previous.station == point.station && std::abs(previous.positionM - point.positionM) > kPositionToleranceM;
+				events.visit = calls.back().visit + (sameVisit ? 0 : 1);
+			}
 			events.start = hasArrival ? point.arrival : point.departure;
 			events.end = hasDeparture ? std::max(events.start, point.departure) : events.start;
 			if (k > 0 && hasArrival) {
@@ -116,7 +125,7 @@ std::vector<std::map<std::string, std::vector<StationEvents>>> addEvents(const s
 					pass ? MacroscopicEventType::PassDeparture : MacroscopicEventType::Departure,
 					std::floor(point.departure), validPlannedTime(point.plannedDeparture)});
 			}
-			stationEvents[trainIndex][point.station].push_back(events);
+			calls.push_back(events);
 		}
 	}
 	return stationEvents;
@@ -285,20 +294,22 @@ std::vector<CallingTrain> callingTrains(const MacroscopicStationArea& area, cons
 			extents[callIndex] = areaFor(area, train, calls[callIndex].positionM, stationExtents);
 		}
 		for (const PreparedOccupation& occupation : preparedOccupations[trainIndex]) {
-			// Assign each occupation to the nearest visit so a later call cannot constrain an earlier one.
+			// Assign each occupation to the nearest visit so a later one cannot constrain an earlier one.
 			const double middle = (occupation.times.startOccTime + occupation.times.endOccTime) / 2.0;
-			std::size_t nearestIndex = 0;
+			std::size_t nearestVisit = 0;
 			double nearestDistance = std::numeric_limits<double>::infinity();
 			for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
 				const double distance = std::max({calls[callIndex].start - middle, middle - calls[callIndex].end, 0.0});
 				if (distance < nearestDistance) {
 					nearestDistance = distance;
-					nearestIndex = callIndex;
+					nearestVisit = calls[callIndex].visit;
 				}
 			}
-			const auto& extent = extents[nearestIndex];
-			if (extent)
-				addOccupationToCall(occupation, *extent, entries[nearestIndex]);
+			for (std::size_t callIndex = 0; callIndex < calls.size(); ++callIndex) {
+				const auto& extent = extents[callIndex];
+				if (extent && calls[callIndex].visit == nearestVisit)
+					addOccupationToCall(occupation, *extent, entries[callIndex]);
+			}
 		}
 		for (CallingTrain& entry : entries) {
 			if (std::isfinite(entry.entry))

@@ -1,0 +1,86 @@
+{
+    "stations": [
+        {
+            "corridors": [
+                "A"
+            ],
+            "latitude": 51.4,
+            "longitude": 0.002,
+            "regions": [
+                {
+                    "id": 0,
+                    "position_km": 0.2
+                }
+            ],
+            "station": "Waterloo"
+        },
+        {
+            "corridors": [
+                "A"
+            ],
+            "latitude": 51.4,
+            "longitude": 0.06317,
+            "regions": [
+                {
+                    "id": 0,
+                    "position_km": 6.317
+                }
+            ],
+            "station": "Clapham_Junction"
+        },
+        {
+            "corridors": [
+                "A"
+            ],
+            "latitude": 51.4,
+            "longitude": 0.11648,
+            "regions": [
+                {
+                    "id": 0,
+                    "position_km": 11.648
+                }
+            ],
+            "station": "Wimbledon"
+        },
+        {
+            "corridors": [
+                "A"
+            ],
+            "latitude": 51.4,
+            "longitude": 0.13901,
+            "regions": [
+                {
+                    "id": 0,
+                    "position_km": 13.901
+                }
+            ],
+            "station": "Raynes_Park"
+        },
+        {
+            "corridors": [
+                "A"
+            ],
+            "latitude": 51.4,
+            "longitude": 0.19372,
+            "regions": [
+                {
+                    "id": 0,
+                    "position_km": 19.372
+                }
+            ],
+            "station": "Surbiton"
+        }
+    ],
+    "tracks": [
+        {
+            "level": 0,
+            "region": 0,
+            "track": "main"
+        },
+        {
+            "level": 4,
+            "region": 0,
+            "track": "route-b"
+        }
+    ]
+}

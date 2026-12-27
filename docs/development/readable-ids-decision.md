@@ -244,6 +244,10 @@ Where part 2 differs from the plan:
 
 After feedback from the supervisor in the redesign of the diagram windows (#1092), the section strip of the blocking-time charts names each section by its short block id, such as `71-B0`, or `71-B0/0-B1` for a switch section, without the route order. A label is about twice as wide as a block id, so the strip named few sections. The short id keeps the block names of the full id that the exports, `BlockingTimes.txt` and the scene files use, such as `@71-B0@-21.235000/@0-B1@-21.252000`. The hover of the strip gives the id and then the label on a line of its own. Every other place in the table above keeps its label.
 
+## Change of 2026-12-25: left-facing signals of the preview
+
+The left-facing signal of the preview names the section that it protects, which ends at its border, as it does in a run (`TrackPreviewSignal::reversed`). On Paimpol the left-facing signal of B0 at 0.23 km names `@0-B0@` and the right-facing one `@1-B0@`. The marks at the borders follow the signalling level of the protected section (#1653), so both directions need the right one.
+
 ## Open questions
 
 - Station context for route choosers. The stations of a route are known in travel order (`sceneRouteStations`, `scene/SectionInventory.h:194`), so a chooser could show "Guingamp to Gourland" beside the label of each block of a route. In Netherlands, Amsterdam_Hilversum_Student and Assignment_Gvc_Gdg_Ut the station names are codes.

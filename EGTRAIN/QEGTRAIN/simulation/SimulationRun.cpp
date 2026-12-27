@@ -90,6 +90,7 @@ void SimulationRun::reset() {
 	blocksOccupied.clear();
 	blocksConnected.clear();
 	etcsMa.clear();
+	etcsMaStep = -1;
 	incidents.clear();
 	measures.clear();
 	nextMeasure = 0;

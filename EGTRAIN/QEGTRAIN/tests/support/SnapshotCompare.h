@@ -16,27 +16,14 @@
 // in fields(): a field added to one of the types stops the build here. Compare it, and name it in the matching
 // snapshotFieldNames().
 
-/// The fields of an occupied arc, in declaration order.
-inline auto fields(const GuiOccupiedArc& v) {
-	const auto& [trackId, startX] = v;
-	return std::make_tuple(trackId, startX);
-}
-
-/// The fields of a list of occupied arcs, in order.
-inline std::vector<std::tuple<int, double>> arcFields(const std::vector<GuiOccupiedArc>& arcs) {
-	std::vector<std::tuple<int, double>> result;
-	for (const GuiOccupiedArc& arc : arcs) result.push_back(fields(arc));
-	return result;
-}
-
 /// The fields of a train, in declaration order.
 inline auto fields(const GuiTrainState& v) {
 	const auto& [index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount, length,
 		departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
-		wagonHeadPositions, wagonTailPositions, occupiedArcs] = v;
+		wagonHeadPositions, wagonTailPositions] = v;
 	return std::make_tuple(index, id, type, description, operatingCode, serviceId, occurrence, routeIndex, reversedDirection, wagonCount,
 		length, departureTime, entered, outOfSimulation, routeAxisPosition, speedKmh, currentOnboardPassengers, maxOnboardPassengers, holdText,
-		wagonHeadPositions, wagonTailPositions, arcFields(occupiedArcs));
+		wagonHeadPositions, wagonTailPositions);
 }
 
 /// The fields of a signal state, in declaration order.
@@ -124,10 +111,9 @@ namespace snapshot_compare_detail {
 
 // The names of the fields of fields(), for the message of firstSnapshotDifference. A count that does not match the tuple
 // stops the build.
-inline const std::array<const char*, 2> arcNames{"trackId", "startX"};
-inline const std::array<const char*, 22> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
+inline const std::array<const char*, 21> trainNames{"index", "id", "type", "description", "operatingCode", "serviceId", "occurrence",
 	"routeIndex", "reversedDirection", "wagonCount", "length", "departureTime", "entered", "outOfSimulation", "routeAxisPosition", "speedKmh",
-	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions", "occupiedArcs"};
+	"currentOnboardPassengers", "maxOnboardPassengers", "holdText", "wagonHeadPositions", "wagonTailPositions"};
 inline const std::array<const char*, 5> signalNames{"sectionId", "code", "reversedDirection", "level", "failed"};
 inline const std::array<const char*, 3> sectionNames{"sectionId", "prepared", "blocked"};
 inline const std::array<const char*, 8> platformNames{"stationId", "platformId", "maxVolume", "passengerCount", "heldCount", "waitingGroups", "passengers",
@@ -151,7 +137,6 @@ template <class T> std::string show(const T& value) {
 // Each returns true and sets `out` when the two values differ. Declared first: the overloads call each other.
 template <class T> bool differs(const std::string& path, const T& a, const T& b, std::string& out);
 template <class E> bool differs(const std::string& path, const std::vector<E>& a, const std::vector<E>& b, std::string& out);
-inline bool differs(const std::string& path, const std::tuple<int, double>& a, const std::tuple<int, double>& b, std::string& out);
 inline bool differs(const std::string& path, const GuiTrainState& a, const GuiTrainState& b, std::string& out);
 inline bool differs(const std::string& path, const GuiSignalState& a, const GuiSignalState& b, std::string& out);
 inline bool differs(const std::string& path, const GuiSectionState& a, const GuiSectionState& b, std::string& out);
@@ -192,9 +177,6 @@ bool differsFields(const std::string& path, const std::array<const char*, N>& na
 	return differsTuple(path, names, a, b, out, std::make_index_sequence<N>());
 }
 
-inline bool differs(const std::string& path, const std::tuple<int, double>& a, const std::tuple<int, double>& b, std::string& out) {
-	return differsFields(path, arcNames, a, b, out);
-}
 inline bool differs(const std::string& path, const GuiTrainState& a, const GuiTrainState& b, std::string& out) {
 	return differsFields(path, trainNames, fields(a), fields(b), out);
 }

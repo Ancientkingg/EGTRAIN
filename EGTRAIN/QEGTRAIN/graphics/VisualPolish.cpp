@@ -1,5 +1,7 @@
 #include "graphics/VisualPolish.h"
 
+#include "scene/SignallingLevel.h"
+
 #include <QPainter>
 #include <QPainterPath>
 #include <QPainterPathStroker>
@@ -322,6 +324,65 @@ SignalVisual classifySignalAspect(int code) {
 	if (code == 180 || code == 270)
 		return {QColor(Qt::green), classifySignalCue(code), ":/icons/signal-proceed.svg"};
 	return {QColor(128, 128, 128), classifySignalCue(code), ":/icons/signal-neutral.svg"};
+}
+
+SignalMark signalMarkOfLevel(int level) {
+	if (isMovingBlockLevel(level))
+		return SignalMark::None;
+	return level == levelValue(SignallingLevel::EtcsLevel2) ? SignalMark::MarkerBoard : SignalMark::Head;
+}
+
+QColor markerBoardColor() {
+	return QColor(0, 108, 170);
+}
+
+QColor markerBoardTriangleColor() {
+	return QColor(250, 210, 1);
+}
+
+QPolygonF markerBoardOutline(const QPointF& centre, qreal side, const QPointF& towardsTrack) {
+	const qreal distance = std::hypot(towardsTrack.x(), towardsTrack.y());
+	const QPointF towards = (distance > 0.0 ? towardsTrack / distance : QPointF(0.0, 1.0)) * (side / 2.0);
+	const QPointF across(-towards.y(), towards.x());
+	return {centre - towards - across, centre - towards + across, centre + towards + across, centre + towards - across};
+}
+
+void paintMarkerBoard(QPainter* painter, const QPolygonF& outline, bool triangle) {
+	const auto fill = [painter](const QColor& colour, const QPolygonF& polygon) {
+		painter->setBrush(colour);
+		painter->drawConvexPolygon(polygon);
+	};
+	painter->setPen(Qt::NoPen);
+	fill(markerBoardColor(), outline);
+	const QPointF left = outline[0];
+	const QPointF right = outline[1];
+	if (!triangle) {
+		fill(markerBoardTriangleColor(), {left, right, (right + outline[2]) / 2.0, (left + outline[3]) / 2.0});
+		return;
+	}
+	const QPointF apex = (outline[2] + outline[3]) / 2.0;
+	fill(Qt::white, {left, right, apex});
+	// The yellow is the white triangle with its two sloping sides moved in by the width of the edge. The triangle is as high
+	// as its base is long, so its corners on the base move by half of inset times the base, and its apex by inset times the
+	// height.
+	const qreal inset = 0.05 * std::sqrt(5.0);
+	const QPointF base = right - left;
+	const QPointF height = apex - (left + right) / 2.0;
+	fill(markerBoardTriangleColor(), {left + base * (inset / 2.0), right - base * (inset / 2.0), apex - height * inset});
+}
+
+QIcon markerBoardIcon() {
+	QIcon icon;
+	for (const int size : {16, 32}) {
+		QPixmap pixmap(size, size);
+		pixmap.fill(Qt::transparent);
+		QPainter painter(&pixmap);
+		painter.setRenderHint(QPainter::Antialiasing);
+		paintMarkerBoard(&painter, markerBoardOutline(QPointF(size / 2.0, size / 2.0), size * 0.875, QPointF()));
+		painter.end();
+		icon.addPixmap(pixmap);
+	}
+	return icon;
 }
 
 StationVisual classifyStation(bool hasPlatformId, int connectionCount) {

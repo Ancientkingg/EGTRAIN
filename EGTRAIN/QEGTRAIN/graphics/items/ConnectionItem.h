@@ -22,11 +22,16 @@ public:
 	ConnectionItem(const QLineF& line, QGraphicsItem* parent = nullptr);
 	~ConnectionItem() override;
 
+	/// Sets whether a train occupies the section of the connection, which paint() shows.
+	void setOccupied(bool occupied);
+	/// A train occupies the section of the connection.
+	bool isOccupied() const;
+
 	/// The click target: the line widened by 20 scene units on each side.
 	QPainterPath shape() const override;
 	/// The bounds of the click target.
 	QRectF boundingRect() const override;
-	/// Draws the line with the pen of the item.
+	/// Draws the line with the pen of the item, in occupiedTrackColor() while a train occupies its section.
 	void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override;
 
 	/// The connection of the run, which belongs to the run; null in the preview.
@@ -44,6 +49,7 @@ private:
 	const qreal selectionOffset;
 	QPolygonF selectionPolygon;
 	void createSelectionPolygon();
+	bool m_occupied = false;
 };
 
 #endif // CONNECTIONITEM_H

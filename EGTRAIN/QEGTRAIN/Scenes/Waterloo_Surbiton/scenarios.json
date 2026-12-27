@@ -1,0 +1,113 @@
+{
+    "default_scenario_id": "etcs-level-2",
+    "scenarios": [
+        {
+            "description": "The trains keep to fixed block sections of 250 to 800 m, as in the signalling area of the case.",
+            "entrance_delays": [],
+            "id": "etcs-level-2",
+            "incidents": [
+                {
+                    "end_seconds": 579.0,
+                    "id": "slow-start-F-etcs-level-2",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 300.0,
+                    "target": "F1-BR455",
+                    "type": "train_breakdown"
+                },
+                {
+                    "end_seconds": 2379.0,
+                    "id": "slow-start-S-etcs-level-2",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 2100.0,
+                    "target": "S1-BR455",
+                    "type": "train_breakdown"
+                }
+            ],
+            "name": "ETCS Level 2"
+        },
+        {
+            "description": "Each train keeps its braking distance and the constant margin behind the rear of the train ahead.",
+            "entrance_delays": [],
+            "id": "etcs-level-3",
+            "incidents": [
+                {
+                    "end_seconds": 579.0,
+                    "id": "slow-start-F-etcs-level-3",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 300.0,
+                    "target": "F1-BR455",
+                    "type": "train_breakdown"
+                },
+                {
+                    "end_seconds": 2379.0,
+                    "id": "slow-start-S-etcs-level-3",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 2100.0,
+                    "target": "S1-BR455",
+                    "type": "train_breakdown"
+                }
+            ],
+            "name": "ETCS Level 3, moving block",
+            "signalling_level": 3
+        },
+        {
+            "description": "The trains run in convoy, a constant 50 m from where the train ahead would stop.",
+            "entrance_delays": [],
+            "id": "virtual-coupling-constant",
+            "incidents": [
+                {
+                    "end_seconds": 579.0,
+                    "id": "slow-start-F-virtual-coupling-constant",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 300.0,
+                    "target": "F1-BR455",
+                    "type": "train_breakdown"
+                },
+                {
+                    "end_seconds": 2379.0,
+                    "id": "slow-start-S-virtual-coupling-constant",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 2100.0,
+                    "target": "S1-BR455",
+                    "type": "train_breakdown"
+                }
+            ],
+            "name": "Virtual coupling, constant margin",
+            "signalling_level": 4
+        },
+        {
+            "description": "The trains run in convoy with the margin that the risk factors of both trains need.",
+            "entrance_delays": [],
+            "id": "virtual-coupling-dynamic",
+            "incidents": [
+                {
+                    "end_seconds": 579.0,
+                    "id": "slow-start-F-virtual-coupling-dynamic",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 300.0,
+                    "target": "F1-BR455",
+                    "type": "train_breakdown"
+                },
+                {
+                    "end_seconds": 2379.0,
+                    "id": "slow-start-S-virtual-coupling-dynamic",
+                    "occurrence": 1,
+                    "reduced_speed_kmh": 65.0,
+                    "start_seconds": 2100.0,
+                    "target": "S1-BR455",
+                    "type": "train_breakdown"
+                }
+            ],
+            "name": "Virtual coupling, dynamic margin",
+            "safety_margin_kind": "dynamic",
+            "signalling_level": 4
+        }
+    ]
+}

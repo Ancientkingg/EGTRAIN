@@ -226,7 +226,10 @@ private slots:
 	void makesUniqueInfrastructureIds();
 	void findsSignalFailureTargets();
 	void passesOverSignalNamedLikeSection();
+	void findsSectionOfSignalFailure_data();
+	void findsSectionOfSignalFailure();
 	void findsTrainUnitById();
+	void givesSceneAsRunByScenario();
 	void tracksClosureReferences();
 };
 
@@ -423,6 +426,11 @@ void TestSceneReferences::renamesStation() {
 	// A station rename reaches the station of transfer connections there.
 	QCOMPARE(transfer.transferConnections[0].stationId, "station-x");
 	QCOMPARE(transfer.transferConnections[1].stationId, "station-2");
+	SceneModel dwell = referenceScene();
+	dwell.settings.dwellControlStations = {"station-2", "station-1"};
+	sceneRewriteStationReferences(dwell, "station-1", "station-x");
+	// A station rename reaches the stations of dwell control and keeps the others.
+	QVERIFY(dwell.settings.dwellControlStations == std::vector<std::string>({"station-2", "station-x"}));
 }
 
 void TestSceneReferences::renamesAndMovesPlatform() {
@@ -494,6 +502,11 @@ void TestSceneReferences::renamesService() {
 	sceneRewriteServiceReferences(coupling, "service-1", "service-x");
 	// A service rename reaches the services that couple and keeps the others.
 	QVERIFY(coupling.settings.virtualCouplingServices == std::vector<std::string>({"service-2", "service-x"}));
+	SceneModel controlled = referenceScene();
+	controlled.settings.dwellControlServices = {"service-2", "service-1"};
+	sceneRewriteServiceReferences(controlled, "service-1", "service-x");
+	// A service rename reaches the services of dwell control and keeps the others.
+	QVERIFY(controlled.settings.dwellControlServices == std::vector<std::string>({"service-2", "service-x"}));
 	SceneModel dwell = referenceScene();
 	dwell.stations[1].minimumDwellExceptServices = {"service-2", "service-1"};
 	sceneRewriteServiceReferences(dwell, "service-1", "service-x");
@@ -614,7 +627,15 @@ void TestSceneReferences::listsDeleteConsumers() {
 	SceneModel coupling = referenceScene();
 	coupling.settings.virtualCouplingServices = {"service-2"};
 	// A service is used by the list of the services that couple.
-	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Case Settings"}));
+	QCOMPARE(consumers(coupling, "service", "service-2"), Names({"the services that couple in Signalling"}));
+	SceneModel controlled = referenceScene();
+	controlled.settings.dwellControlServices = {"service-2"};
+	controlled.settings.dwellControlStations = {"station-2"};
+	// Dwell control uses the services and the stations of its lists, so none of them can be deleted while listed. Without its last
+	// entry a list would stand for all.
+	QCOMPARE(consumers(controlled, "service", "service-2"), Names({"the services of dwell time control in Traffic Management"}));
+	const Names controlledUses = consumers(controlled, "stations", "station-2");
+	QVERIFY(std::find(controlledUses.begin(), controlledUses.end(), "the stations of dwell time control in Traffic Management") != controlledUses.end());
 	SceneModel dwell = referenceScene();
 	dwell.stations[1].minimumDwellExceptServices = {"service-2"};
 	// A service is used by the minimum dwell exceptions of a station, so it cannot be deleted while a station lists it.
@@ -795,12 +816,69 @@ void TestSceneReferences::passesOverSignalNamedLikeSection() {
 		"a block whose id is also the id of a signal gives no target");
 }
 
+void TestSceneReferences::findsSectionOfSignalFailure_data() {
+	QTest::addColumn<QString>("target");
+	QTest::addColumn<QString>("block");
+	QTest::newRow("signal") << "signal-1" << "block-a1";
+	QTest::newRow("block") << "block-b1" << "block-b1";
+	QTest::newRow("runtime id") << "@block-a2@" << "block-a2";
+	QTest::newRow("signal without a section") << "unbound" << "";
+	QTest::newRow("both a signal and a section") << "block-b2" << "";
+	QTest::newRow("unknown") << "nowhere" << "";
+	QTest::newRow("empty") << "" << "";
+}
+
+void TestSceneReferences::findsSectionOfSignalFailure() {
+	QFETCH(QString, target);
+	QFETCH(QString, block);
+	SceneModel scene = referenceScene();
+	SceneSignal unbound;
+	unbound.id = "unbound";
+	scene.signals.push_back(unbound);
+	SceneSignal named;
+	named.id = "block-b2";
+	named.protectedSection = "block-b1";
+	scene.signals.push_back(named);
+	const SceneSectionInventory inventory = buildSceneSectionInventory(scene);
+	const SceneSectionDescriptor* section = sceneSignalFailureSection(scene, inventory, target.toStdString());
+	QCOMPARE(section ? QString::fromStdString(section->sourceBlockId) : QString(), block);
+}
+
 void TestSceneReferences::findsTrainUnitById() {
 	const SceneModel scene = referenceScene();
 	// A train unit is found by id.
 	QCOMPARE(sceneTrainUnitById(scene, "unit-2"), &scene.trainUnits[1]);
 	// An unknown train unit is not found.
 	QCOMPARE(sceneTrainUnitById(scene, "unit-9"), nullptr);
+}
+
+// The run of a scenario has the level of the scenario in every signalling area and its kind of safety margin. What the scenario
+// does not give is that of the case, and a scenario that gives neither runs the scene itself.
+void TestSceneReferences::givesSceneAsRunByScenario() {
+	SceneModel scene = referenceScene();
+	scene.signallingAreas.push_back(scene.signallingAreas[0]);
+	scene.signallingAreas[0].level = 1;
+	scene.signallingAreas[1].level = 2;
+	scene.settings.safetyMarginKind = "time_gap";
+	SceneScenario& scenario = scene.scenarios[1];
+	// The levels of the two areas and the kind of safety margin of the run; nothing when the run has the scene itself.
+	const auto asRun = [&scene, &scenario]() -> Names {
+		const std::optional<SceneModel> run = sceneAsRunByScenario(scene, &scenario);
+		if (!run)
+			return {};
+		return {std::to_string(run->signallingAreas[0].level), std::to_string(run->signallingAreas[1].level),
+			run->settings.safetyMarginKind};
+	};
+	QVERIFY(!sceneAsRunByScenario(scene, nullptr));
+	QCOMPARE(asRun(), Names());
+	scenario.signallingLevel = 0;
+	QCOMPARE(asRun(), Names({"0", "0", "time_gap"}));
+	scenario.safetyMarginKind = "relative_braking";
+	QCOMPARE(asRun(), Names({"0", "0", "relative_braking"}));
+	// The scene has kept its own levels and its own kind.
+	scenario.signallingLevel.reset();
+	QCOMPARE(asRun(), Names({"1", "2", "relative_braking"}));
+	QCOMPARE(scene.settings.safetyMarginKind, std::string("time_gap"));
 }
 
 void TestSceneReferences::tracksClosureReferences() {

@@ -24,7 +24,7 @@ A run writes its text files, such as the energy files and the delay statistics, 
 | Windows | `%APPDATA%\EGTRAIN\EGTRAIN\Output\Paimpol` |
 | Linux | `~/.local/share/EGTRAIN/EGTRAIN/Output/Paimpol` |
 
-**Simulation > Set Output Folder...** chooses another folder for the next runs of the session. The exports of **Run Results** and of the result windows do not go there: each asks for its own path. [Run output](run-output.md) lists the files, and [Command-line options](command-line.md#output-folder) gives the rule and the variable `QEGTRAIN_OUTPUT_DIR`.
+**Simulation > Open Output Folder** opens the folder. **Simulation > Set Output Folder...** chooses another one for the next runs of the session. The exports of **Run Results** and of the result windows do not go there: each asks for its own path. [Run output](run-output.md) lists the files, and [Command-line options](command-line.md#output-folder) gives the rule and the variable `QEGTRAIN_OUTPUT_DIR`.
 
 ## How do I keep my changes to a bundled case?
 
@@ -55,6 +55,10 @@ Apart from connection holding, the keys in `scene.json` did not change, so a cas
 
 Up to version 1.3.1, connection holding in **Case Settings** let any departing train wait for any late train that brought enough transferring passengers. Version 1.4.0 replaces it by planned transfer connections: a train waits only for a feeder that the tab **Transfer connections** of the dock **Services** names, at that station, for at most its max wait ([transfer connections](editing-a-case.md#transfer-connections)). A case that had connection holding on and lists no transfer connection opens with the warning `scene.transfer.legacy_holding` in **Case Validation** and holds no train. Add the connections that should hold to get the waits back.
 
+## Why do trains with passengers run more slowly than in version 1.4.0?
+
+Since version 1.5.0 a train carries the mass of the passengers on board. A full train then accelerates more slowly, brakes over a longer distance and uses more energy, so its running times are longer. **Average passenger mass (kg)** on the tab **General** of the dock **Passengers** sets the mass of one passenger. It is 75 kg when a case sets no other value, an assumption of EGTRAIN and not a measured value. Enter 0 to run every train as if it were empty, as earlier versions did ([Passengers dock](editing-a-case.md#passengers-dock)).
+
 ## Why do some trains stand still until the end of the run?
 
 Trains that wait for each other for good stand still until the run ends, and the trains behind them queue. A typical case is a stub terminal used in both directions: the arriving train stops in front of the occupied stub, and the departing train needs the section where it stands. When such a lock-up lasts 300 s, **Run Results** names it in a note above its table and marks the trains `(locked up)`, and the run writes `Lockups.txt` ([Results and exports](how-to.md#results-and-exports)). A [single-track restriction](scene-schema.md#single-track-restrictions) over the stub and the section in front of it lets only one direction in at a time.
@@ -62,6 +66,14 @@ Trains that wait for each other for good stand still until the run ends, and the
 ## Why does the network view show no passengers?
 
 Switch **Passengers** on in the dock **Case and Layers** (or **View > Passengers**) before you click **Run**. A run that started with it off draws no passengers, and the status bar says `Passengers show from the next run` when you turn it on later. The switch is disabled in a case without passenger records and demand slices. [Read the passengers on the network](how-to.md#read-the-passengers-on-the-network) describes the gauges, counts and station cards.
+
+## Why does the network view show no signals?
+
+Look at three things:
+
+1. **Signals** is switched on in the dock **Case and Layers**.
+2. The view is zoomed in. With the whole of a long line in view, the signals are too small to see.
+3. The sections run at a level that has signals. ETCS Level 3 and virtual coupling have none, because a train may run up to a place behind the train ahead and not up to a border. Only the tick of the border stays. At ETCS Level 2 the border has a marker board, a blue square with a yellow triangle. The level can come from the selected scenario ([Signals on the network view](signalling-levels.md#signals-on-the-network-view)).
 
 ## Can I draw tracks on the network view?
 
@@ -75,16 +87,26 @@ Run the case to its end and choose **Diagrams > Train paths...**. In the dialog 
 
 [View a graph of a run](how-to.md#view-a-graph-of-a-run) lists every view, and [Inspecting diagrams](diagram-navigation.md#timetable-graphs-and-train-paths) explains how to read and move the chart.
 
+## How do I compare signalling systems on one timetable?
+
+Make a scenario for each system, and choose its **Signalling level** and **Safety margin** on the tab **Scenario** of the dock **Scenarios**. Run one of them and click **Set delay baseline**, then select and run another and click **Compare delays** ([Signalling of a scenario](scenarios.md#signalling-of-a-scenario)). **Train separation** shows how far each train stays from the train ahead at Level 3 and with virtual coupling ([Train separation](diagram-navigation.md#train-separation)).
+
+The bundled case `Waterloo_Surbiton` has four such scenarios: ETCS Level 2, ETCS Level 3, and virtual coupling with a constant and with a dynamic safety margin. The first train of each of its two convoys starts slowly, which is an incident, so its runs cannot be the delay baseline. Compare the arrivals in **Timetable** there ([Waterloo to Surbiton](waterloo-surbiton-case.md)).
+
 ## Why is Compare delays disabled?
 
 **Compare delays** compares a run with a delay baseline, so it needs both:
 
 1. A baseline. After a completed run of a scenario without incidents, entrance delays and measures, such as `baseline`, click **Set delay baseline** in the dock **Run Results**. A run in which a train waited for a transfer connection, or dwell control acted, counts as a run with measures.
-2. A completed run of a scenario that has at least one incident, entrance delay, measure or timetable switch.
+2. A completed run of a scenario that has at least one incident, entrance delay, measure or timetable switch, or another signalling level or safety margin than the scenario of the baseline.
 
 **Compare passengers** uses the same baseline. It needs only that the baseline and the run both have passengers.
 
 Any edit of the case clears the baseline, so build the scenario before you run the baseline. The tooltip of **Compare delays** says what is missing ([Compare a scenario with a baseline](how-to.md#compare-a-scenario-with-a-baseline)).
+
+## Can another program run a case?
+
+Yes. A program can start EGTRAIN without its window from the command line, follow a run on the live stream, or use the MCP server, which also copies and changes cases and compares their runs. [Use EGTRAIN from other programs](automation.md) says which of the three to choose.
 
 ## What should I attach to a bug report?
 

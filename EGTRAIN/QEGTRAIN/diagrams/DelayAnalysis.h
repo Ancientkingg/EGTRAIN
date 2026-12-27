@@ -311,5 +311,9 @@ struct DelayBaselineComparison {
 /// suspended occurrence of a switch has DelayChange::Suspended.
 DelayBaselineComparison compareAgainstBaseline(const DelayRunSnapshot& baseline, const DelayRunSnapshot& scenario);
 
+/// True when the scenario run has something to compare with the baseline: an incident, an entrance delay, a measure that changed a
+/// train, a timetable switch, or another signalling level or kind of safety margin of its scenario.
+bool differsFromBaseline(const DelayRunSnapshot& baseline, const DelayRunSnapshot& scenario);
+
 /// A fixed identifier of the kind, such as "scene_revision_differs".
 const char* delayDiagnosticCode(DelayDiagnosticKind kind);

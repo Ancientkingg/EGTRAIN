@@ -340,6 +340,16 @@ std::string sceneSignalFailureTarget(const SceneModel& scene, const SceneSection
 	return block.empty() || signalId || inventory.resolve(block) != section ? std::string() : block;
 }
 
+const SceneSectionDescriptor* sceneSignalFailureSection(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const std::string& target) {
+	const SceneSectionDescriptor* direct = inventory.resolve(target);
+	const auto signal = std::find_if(scene.signals.begin(), scene.signals.end(),
+		[&target](const SceneSignal& candidate) { return candidate.id == target; });
+	if (signal == scene.signals.end())
+		return direct;
+	return direct == nullptr ? inventory.resolve(signal->protectedSection) : nullptr;
+}
+
 SceneSectionTransition classifySceneSectionTransition(const SceneModel& scene,
 	const SceneSectionDescriptor& left, const SceneSectionDescriptor& right) {
 	SceneSectionTransition transition;

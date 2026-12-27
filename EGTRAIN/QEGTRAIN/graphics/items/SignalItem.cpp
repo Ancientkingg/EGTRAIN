@@ -1,6 +1,6 @@
 #include "graphics/items/SignalItem.h"
 
-#include "graphics/VisualPolish.h"
+#include <QPainterPath>
 
 #include <algorithm>
 #include <cmath>
@@ -8,6 +8,22 @@
 namespace {
 // Narrowest head, in device pixels, that still draws its mark.
 constexpr qreal kMinMarkPixels = 6.0;
+// Narrowest marker board, in device pixels, whose triangle can be read: from here on the triangle and the blue beside it
+// keep a contrast of 3:1 near the base and near the apex, at every angle and place on the pixels.
+constexpr qreal kMinTrianglePixels = 7.0;
+
+// What the tooltip says before the direction: the state of a head, a marker board, or that no signal stands there.
+QString markText(const SignalItem* signal) {
+	switch (signal->shownMark()) {
+		case SignalMark::MarkerBoard:
+			return QStringLiteral("Marker board (ETCS Level 2)");
+		case SignalMark::None:
+			return QStringLiteral("No signal (moving block)");
+		case SignalMark::Head:
+		default:
+			return signalAspectLabel(signal);
+	}
+}
 } // namespace
 
 SignalItem::SignalItem(const QRectF& rect, QGraphicsItem* parent)
@@ -47,6 +63,14 @@ void SignalItem::setFailed(bool failed) {
 	updateToolTip();
 }
 
+void SignalItem::setLevelMark(SignalMark mark, const QPointF& towardsTrack) {
+	prepareGeometryChange();
+	m_levelMark = mark;
+	m_towardsTrack = towardsTrack;
+	update();
+	updateToolTip();
+}
+
 void SignalItem::setReversedDirection(bool reversed) {
 	if (reversedDirection == reversed)
 		return;
@@ -72,11 +96,22 @@ QString SignalItem::inspectionIdentity() const {
 
 void SignalItem::updateToolTip() {
 	setToolTip(QStringLiteral("%1, facing %2\n%3")
-			.arg(signalAspectLabel(this), reversedDirection ? QStringLiteral("left") : QStringLiteral("right"), inspectionIdentity()));
+			.arg(markText(this), reversedDirection ? QStringLiteral("left") : QStringLiteral("right"), inspectionIdentity()));
 }
 
 QRectF SignalItem::boundingRect() const {
-	return QGraphicsEllipseItem::boundingRect().adjusted(-2.0, -2.0, 2.0, 2.0);
+	// A corner of a board lies half its diagonal from the centre.
+	const qreal margin = m_levelMark == SignalMark::MarkerBoard ? 2.0 + (M_SQRT2 - 1.0) / 2.0 * rect().width() : 2.0;
+	return QGraphicsEllipseItem::boundingRect().adjusted(-margin, -margin, margin, margin);
+}
+
+QPainterPath SignalItem::shape() const {
+	if (shownMark() != SignalMark::MarkerBoard)
+		return QGraphicsEllipseItem::shape();
+	QPainterPath board;
+	board.addPolygon(markerBoardOutline(rect().center(), rect().width(), m_towardsTrack));
+	board.closeSubpath();
+	return board;
 }
 
 void SignalItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) {
@@ -84,6 +119,17 @@ void SignalItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option
 	Q_UNUSED(widget);
 
 	const QRectF lamp = rect();
+	const QTransform& world = painter->worldTransform();
+	const qreal devicePixels = lamp.width() * std::hypot(world.m11(), world.m12()) * painter->device()->devicePixelRatioF();
+	if (shownMark() != SignalMark::Head) {
+		if (shownMark() == SignalMark::MarkerBoard && devicePixels > 0.0) {
+			// A narrow board is as much wider as a narrow lit head, up to the width at which the triangle shows.
+			const qreal side = std::max(devicePixels, std::min(devicePixels + 1.5, kMinTrianglePixels));
+			paintMarkerBoard(painter, markerBoardOutline(lamp.center(), lamp.width() * side / devicePixels, m_towardsTrack),
+				side >= kMinTrianglePixels);
+		}
+		return;
+	}
 	const SignalCueKind cue = classifySignalCue(m_aspectCode);
 	// Without signalling data the head is an empty ring, not a lit lamp.
 	const bool unavailable = !m_failed && cue == SignalCueKind::Neutral;
@@ -91,8 +137,6 @@ void SignalItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* option
 	const QColor lampColor = m_failed ? QColor(Qt::red) : m_lampColor;
 	// Marks tell the states apart without colour. They need room: below
 	// kMinMarkPixels device pixels only the colour is left.
-	const QTransform& world = painter->worldTransform();
-	const qreal devicePixels = lamp.width() * std::hypot(world.m11(), world.m12()) * painter->device()->devicePixelRatioF();
 	const bool marked = devicePixels >= kMinMarkPixels;
 	if (!unavailable && !marked) {
 		// A hairline would hide a small lamp, so a lit or failed head is a disc in its lamp colour as wide as the ring
@@ -152,4 +196,8 @@ QString signalAspectLabel(const SignalItem* signal) {
 		default:
 			return QStringLiteral("Unavailable");
 	}
+}
+
+QString signalName(SignalMark levelMark) {
+	return levelMark == SignalMark::MarkerBoard ? QStringLiteral("Marker board") : QStringLiteral("Signal");
 }

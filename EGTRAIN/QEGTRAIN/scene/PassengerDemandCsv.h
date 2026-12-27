@@ -6,6 +6,13 @@
 #include <string>
 #include <vector>
 
+/// text without the spaces and tabs at its ends.
+std::string trimmedCsvField(const std::string& text);
+
+/// Splits one CSV line into fields as trimmedCsvField gives them, which may be quoted as in RFC 4180, and drops empty trailing fields.
+/// Returns false on a malformed quoted field: an unclosed quote or characters after the closing quote.
+bool splitCsvLine(const std::string& line, std::vector<std::string>& cells);
+
 /// An origin-destination matrix read from CSV text.
 struct PassengerDemandCsv {
 	std::vector<ScenePassengerDemandCell> cells; ///< One cell per pair with passengers, in row then column order.

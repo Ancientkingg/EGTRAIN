@@ -104,7 +104,8 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 		train.reversedDirection = n % 2 == 1;
 		train.wagonCount = 3 + n % 12;
 		train.length = 75.25 * (n + 1);
-		train.departureTime = 10 * n;
+		// the entry time of a train moves when the train that it continues arrives later, as at a turnaround
+		train.departureTime = 10 * n + (n % 3 == 1 && t >= 140 ? 45 : 0);
 		train.outOfSimulation = n % 3 == 2 && t >= 300;
 		train.entered = t >= 20 + n;
 		train.speedKmh = 0.25 * t + n;
@@ -118,7 +119,6 @@ GuiSimulationSnapshot sampleSnapshot(int t, std::size_t trainCount = 3, int tota
 				train.wagonHeadPositions.push_back(train.routeAxisPosition - 25.0 * wagon);
 				train.wagonTailPositions.push_back(train.routeAxisPosition - 25.0 * (wagon + 1) + 0.125);
 			}
-			for (int arc = 0; arc < step % 3 + 1; ++arc) train.occupiedArcs.push_back({7 + arc, 0.5 * t + arc});
 		}
 		snapshot.trains.push_back(std::move(train));
 	}
@@ -210,12 +210,11 @@ bool sameRecorded(const GuiSimulationSnapshot& replay, const GuiSimulationSnapsh
 
 
 namespace {
-// A train with an operating code, one occupied arc, a position and one wagon, due at 5 s.
+// A train with an operating code, a position and one wagon, due at 5 s.
 GuiTrainState displayedTrain() {
 	GuiTrainState train;
 	train.description = "Intercity northbound";
 	train.operatingCode = "1725";
-	train.occupiedArcs.push_back({7, 2.5});
 	train.routeAxisPosition = 25.0;
 	train.departureTime = 5;
 	train.wagonHeadPositions.push_back(25.0);
@@ -247,7 +246,6 @@ const StaticChange kStaticChanges[] = {
 	{"train direction", [](GuiSimulationSnapshot& s) { s.trains[1].reversedDirection = !s.trains[1].reversedDirection; }},
 	{"train wagon count", [](GuiSimulationSnapshot& s) { s.trains[1].wagonCount += 1; }},
 	{"train length", [](GuiSimulationSnapshot& s) { s.trains[1].length += 1.0; }},
-	{"train departure time", [](GuiSimulationSnapshot& s) { s.trains[1].departureTime += 1; }},
 	{"train capacity", [](GuiSimulationSnapshot& s) { s.trains[1].maxOnboardPassengers += 1; }},
 	{"signal section", [](GuiSimulationSnapshot& s) { s.signalStates[2].sectionId += "x"; }},
 	{"signal direction", [](GuiSimulationSnapshot& s) { s.signalStates[2].reversedDirection = !s.signalStates[2].reversedDirection; }},
@@ -308,13 +306,9 @@ void TestGuiSimulationSnapshot::permissiveSignalling() {
 	GuiSimulationSnapshot operational;
 	operational.sectionStates.push_back({"unused-nonzero", guiSectionReportsPermissiveSignalling(751.0), false});
 	operational.sectionStates.push_back({"blocked", guiSectionReportsPermissiveSignalling(0.0), true});
-	GuiTrainState occupiedTrain;
-	occupiedTrain.occupiedArcs.push_back({7, 2.5});
-	operational.trains.push_back(occupiedTrain);
-	// Permissive signalling is not conflated with occupied or blocked state.
+	// Permissive signalling is not conflated with the blocked state.
 	QVERIFY(operational.sectionStates.at(0).prepared);
 	QVERIFY(!operational.sectionStates.at(0).blocked);
-	QCOMPARE(operational.trains.front().occupiedArcs.size(), std::size_t(1));
 	// A blocked section remains independent of permissive signalling.
 	QVERIFY(operational.sectionStates.at(1).blocked);
 	QVERIFY(!operational.sectionStates.at(1).prepared);
@@ -434,18 +428,11 @@ void TestGuiSimulationSnapshot::trainDisplay() {
 	activeTrain.operatingCode = "1725";
 	// The operating code is preferred.
 	QCOMPARE(guiTrainDisplayIdentifier(activeTrain), activeTrain.operatingCode);
-	activeTrain.occupiedArcs.push_back({7, 2.5});
-	GuiTrainState exitedTrain = activeTrain;
-	exitedTrain.outOfSimulation = true;
-	QVERIFY2(guiTrainPublishesOccupiedArcs(activeTrain),
-		"active train occupation was filtered");
-	QVERIFY2(!guiTrainPublishesOccupiedArcs(exitedTrain),
-		"out-of-simulation train occupation was retained");
 	activeTrain.routeAxisPosition = 25.0;
 	activeTrain.departureTime = 5;
 	activeTrain.wagonHeadPositions.push_back(25.0);
 	activeTrain.wagonTailPositions.push_back(24.0);
-	exitedTrain = activeTrain;
+	GuiTrainState exitedTrain = activeTrain;
 	exitedTrain.outOfSimulation = true;
 	// Replay train visibility follows departure and exit.
 	QVERIFY(!guiReplayTrainHasPosition(activeTrain, 4));
@@ -552,14 +539,12 @@ void TestGuiSimulationSnapshot::secondsComeBackAsRecorded() {
 		QVERIFY2(sameRecorded(*back, expected), qPrintable(QString("second %1 did not come back").arg(expected.timestep)));
 	}
 	// The sample sets every recorded field to something other than its default in some second.
-	bool sawExited = false, sawArcs = false, sawLevel = false, sawNoLevel = false;
+	bool sawExited = false, sawLevel = false, sawNoLevel = false;
 	bool sawFailed = false, sawPrepared = false, sawBlocked = false;
 	bool sawPlatformIds = false, sawUnlisted = false, sawNextTrain = false, sawNoNextTrain = false;
 	for (const GuiSimulationSnapshot& snapshot : recorded) {
-		for (const GuiTrainState& train : snapshot.trains) {
+		for (const GuiTrainState& train : snapshot.trains)
 			sawExited = sawExited || train.outOfSimulation;
-			sawArcs = sawArcs || !train.occupiedArcs.empty();
-		}
 		for (const GuiSignalState& signal : snapshot.signalStates) {
 			sawLevel = sawLevel || signal.level != kGuiSignalNoLevel;
 			sawNoLevel = sawNoLevel || signal.level == kGuiSignalNoLevel;
@@ -579,7 +564,6 @@ void TestGuiSimulationSnapshot::secondsComeBackAsRecorded() {
 		}
 	}
 	QVERIFY(sawExited);
-	QVERIFY(sawArcs);
 	QVERIFY(sawLevel);
 	QVERIFY(sawNoLevel);
 	QVERIFY(sawFailed);
@@ -610,6 +594,7 @@ void TestGuiSimulationSnapshot::valueChangesBackWithinFiveSeconds() {
 			snapshot.platforms[0].passengerCount += 1;
 			snapshot.platforms[1].passengers[0].status = "boarding";
 			snapshot.trains[1].currentOnboardPassengers += 17;
+			snapshot.trains[2].departureTime += 90;
 		}
 		return snapshot;
 	};
@@ -1145,13 +1130,6 @@ void TestGuiSimulationSnapshot::copenhagenSizedRunFits() {
 			for (std::size_t k = 0; k < 5; ++k) {
 				GuiSectionState& section = working->sectionStates[(static_cast<std::size_t>(t) * 5 + k) % working->sectionStates.size()];
 				section.prepared = !section.prepared;
-			}
-			for (std::size_t k = 0; k < 3; ++k) {
-				GuiTrainState& train = working->trains[(static_cast<std::size_t>(t) * 3 + k) % working->trains.size()];
-				if (train.occupiedArcs.size() > 1)
-					train.occupiedArcs.pop_back();
-				else
-					train.occupiedArcs.push_back({7, 0.5 * t});
 			}
 		}
 		if (t == probeSecond)

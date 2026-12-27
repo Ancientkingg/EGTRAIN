@@ -17,6 +17,7 @@
 #include <QTimer>
 
 #include <functional>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -82,6 +83,7 @@ static SceneTrainUnit trainUnit(const char* id) {
 	unit.physical.mass_of_traction_unit_kg = 80000.0;
 	unit.physical.max_speed_ms = 30.0;
 	unit.physical.length_m = 60.0;
+	unit.physical.emergency_deceleration_ms2 = 1.3;
 	unit.tractionCurve.push_back({0.0, 30.0, 100000.0, 0.0, 0.0});
 	return unit;
 }
@@ -251,7 +253,8 @@ void TestTrainUnitSourceLinker::linksAndReloadsFiles() {
 	linker.processChanges();
 	// Pending edits are taken into the model before the file is compared with it.
 	QCOMPARE(events.commitRequests, 1);
-	// The values of the file replace those of the linked unit and no other.
+	// The values of the file replace those of the linked unit and no other; the emergency deceleration, which no file has, stays.
+	QCOMPARE(unitOf(document, 0).physical.emergency_deceleration_ms2, std::optional<double>(1.3));
 	QCOMPARE_EQ(unitOf(document, 0).physical.length_m, 71.0);
 	QCOMPARE_EQ(unitOf(document, 0).physical.max_speed_ms, 36.111111111111);
 	QCOMPARE_EQ(unitOf(document, 0).physical.mass_of_traction_unit_kg, 151000.0);

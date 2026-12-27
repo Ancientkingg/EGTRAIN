@@ -408,6 +408,62 @@ def assert_invalid_numbers_stop_the_start(app: Path) -> None:
         print("a value that is not a number or out of range stops the start with exit code 1 and names its option; a scripted window launch of a damaged case shows no box")
 
 
+# --scenario selects the scenario of the case that the start opens. The case is Paimpol with a second scenario, in which the
+# first express leaves late, so that its events differ from those of the default scenario. A run without a window uses the
+# scenario. A window selects it too, which the run that QEGTRAIN_AUTOSTART starts shows: it writes the same events.
+def assert_scenario_option(app: Path) -> None:
+    events = Path("out/Output/Paimpol/TrainTrajectories/Events.csv")
+    with tempfile.TemporaryDirectory(prefix="qegtrain-scenario-") as root_name:
+        root = Path(root_name)
+        case = root / "case"
+        shutil.copytree(SCENE, case)
+        scenarios = json.loads((case / "scenarios.json").read_text(encoding="utf-8"))
+        scenarios["scenarios"].append({"id": "late", "name": "Late", "incidents": [], "entrance_delays": [
+            {"service": "Guin-Paim-EXPRESS-1", "occurrence": 1, "station": "Guingamp", "delay_seconds": 200}]})
+        (case / "scenarios.json").write_text(json.dumps(scenarios), encoding="utf-8")
+        launch = ["--scene", str(case), "-h", "1000", "-pax", "0"]
+
+        unknown = 'ERROR: The case Paimpol has no scenario "Late". It has: baseline, late.'
+        missing = "ERROR: --scenario requires the id of a scenario."
+        for index, (args, message) in enumerate((
+            (["--scenario", "-g", "0"], missing), (["-g", "0", "--scenario"], missing),
+            (["-g", "0", "--scenario", "Late"], unknown), (["-g", "1", "--scenario", "Late"], unknown),
+        )):
+            label = f"{' '.join(args)} launch"
+            returncode, output = run_app(app, launch + args, root / f"run-{index}", label, extra_env={"QEGTRAIN_AUTOSTART": "1"})
+            if returncode != 1 or message not in output or (root / f"run-{index}" / events).exists():
+                raise SystemExit(f"{label} exited with {returncode}, expected 1 and {message!r}, or ran the case\n{tail(output)}")
+
+        written = {}
+        for name, args in (("default", []), ("baseline", ["--scenario", "baseline"]), ("late", ["--scenario", "late"])):
+            label = f"headless launch with the scenario {name}"
+            returncode, output = run_app(app, [*launch, "-g", "0", *args], root / name, label)
+            if returncode != 0:
+                raise SystemExit(f"{label} exited with {returncode}\n{tail(output)}")
+            written[name] = (root / name / events).read_bytes()
+        if written["baseline"] != written["default"] or written["late"] == written["default"]:
+            raise SystemExit("--scenario baseline does not run the default scenario, or --scenario late does")
+        print("--scenario runs that scenario of the case; an id that the case does not have stops the start and names the ids it has")
+        if os.name == "nt":
+            print("window launch with --scenario skipped on Windows: the check stops the window with a signal")
+            return
+        temp = root / "window"
+        temp.mkdir()
+        log_path = temp / "window.log"
+        env = {**os.environ, "QT_QPA_PLATFORM": "offscreen", "QEGTRAIN_OUTPUT_DIR": str(temp / "out"),
+               "QEGTRAIN_E2E_SETTINGS_DIR": str(temp / "settings"), "QEGTRAIN_AUTOSTART": "1"}
+        with log_path.open("wb") as log:
+            window = subprocess.Popen([str(app), *launch, "--scenario", "late"], cwd=RUN_DIR, env=env, stdout=log,
+                stderr=subprocess.STDOUT, start_new_session=True)
+            try:
+                finished = wait_until(lambda: b"E2E_GUI_RUN_RESULTS" in log_path.read_bytes(), LAUNCH_TIMEOUT_SECONDS, window)
+            finally:
+                terminate_process_group(window)
+        if not finished or (temp / events).read_bytes() != written["late"]:
+            raise SystemExit("the window did not run the scenario of --scenario\n" + tail(log_path.read_text(encoding="utf-8", errors="replace")))
+        print("a window launch with --scenario runs that scenario")
+
+
 def assert_interactive_questions(app: Path) -> None:
     with tempfile.TemporaryDirectory(prefix="qegtrain-interactive-") as root_name:
         root = Path(root_name)
@@ -511,7 +567,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
         newer = root / "newer"
         newer.mkdir()
         (newer / "scene.json").write_text(
-            json.dumps({"name": "newer", "schema_version": 5, "saved_with_app_version": "9.9"}), encoding="utf-8"
+            json.dumps({"name": "newer", "schema_version": 99, "saved_with_app_version": "9.9"}), encoding="utf-8"
         )
         newer_bundle = root / "newer.egscene"
         with zipfile.ZipFile(newer_bundle, "w") as archive:
@@ -519,7 +575,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
             archive.writestr("future-layout.json", "future")
         cases = (
             ("a draft scene", ["--scene", str(draft)], ["scene.compatibility.draft", "2026-08-08", "Import Legacy Case"]),
-            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 5 (saved with EGTRAIN 9.9)"]),
+            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 99 (saved with EGTRAIN 9.9)"]),
             ("a newer bundle", [str(newer_bundle)], ["scene.compatibility.newer", "schema 1, case file version 2"]),
         )
         for index, (name, args, details) in enumerate(cases):
@@ -534,7 +590,7 @@ def assert_version_rejections_name_the_reason(app: Path) -> None:
 
         window_cases = (
             ("a draft scene", ["--scene", str(draft)], ["scene.compatibility.draft", "Import Legacy Case"]),
-            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 5 (saved with EGTRAIN 9.9)"]),
+            ("a newer scene", ["--scene", str(newer)], ["scene.compatibility.newer", "schema 99 (saved with EGTRAIN 9.9)"]),
         )
         for index, (name, args, details) in enumerate(window_cases):
             label = f"window launch with {name}"
@@ -838,6 +894,7 @@ def main() -> None:
     assert_option_list_matches_reads()
     assert_help_and_unknown_option(app)
     assert_invalid_numbers_stop_the_start(app)
+    assert_scenario_option(app)
     assert_startup_timing_contract(app)
     assert_no_argument_chooser_continuation(app)
     assert_open_argument_contract(app, scene_tool)

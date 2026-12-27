@@ -555,6 +555,7 @@ void TestStopDwell::dwellControlShortensLateTrainAndLeavesBehind() {
 		service.Stations[stop].StepStopped = 0;
 		service.Stations[stop].StopTime = scheduledDwell;
 		service.Stations[stop].dwellTime = scheduledDwell;
+		service.stationDwellControlled[stop] = controlOn;
 		service.StationDwellControlSeconds[0] = heldEarlier; // dwell control held the train this long at the stop before
 		service.ScheduledArrivals[stop] = kStandStart - arrivalLateness;
 		service.ScheduledDepartures[stop] = kStandStart - arrivalLateness + scheduledDwell;
@@ -681,6 +682,7 @@ void TestStopDwell::dwellControlExtendsBunchedTrainAndBoardsDuringHold() {
 		follower.Stations[stop].dwellTime = 20.0;
 		follower.Stations[stop].StopTime = 20.0;
 		follower.Stations[stop].StepStopped = 0;
+		follower.stationDwellControlled[stop] = true;
 		follower.ScheduledArrivals[stop] = followerSchedArr;
 		follower.ScheduledDepartures[stop] = followerSchedDep;
 		follower.stop = followerStandStart - 1;

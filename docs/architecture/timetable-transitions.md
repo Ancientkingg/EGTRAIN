@@ -462,6 +462,8 @@ infrastructure, the stations, the rolling stock (one Draisy unit of 46 m with
 600 places) and signalling level 0 are those of Paimpol. The demand is the
 origin-destination matrix of Paimpol, 4674 journeys, spread evenly over 07:00
 to 12:00 instead of one hour; the 188 named passengers of Paimpol are left out.
+The passengers have no mass (`passenger_mass_kg` 0), because the planned times
+are those of empty trains.
 
 - **Corrected: running times.** The planned times are about 85 s too short for
   R-PG between Pontrieaux and Guingamp, and R-GP loses about 30 s between
@@ -567,15 +569,15 @@ departure:
 
 | Phase | Planned time | Trains (run) | Arrivals | Mean / largest delay | At most 3 min late | Additional delay | Journeys | Completed | Replanned | Mean journey delay | Passenger-hours lost |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| Before | 07:00 to 08:10 | 4 (4): 2 cut short | 19 | -8 / 49 s | 100 % | 0 s | 1134 | 1088 | 583 | 5010 s | 1515.5 |
-| Transition in | 08:10 to 08:34:22 | 3 (3): 2 cut short, 1 formed | 6 | -14 / 53 s | 100 % | -3 s | 378 | 369 | 23 | 577 s | 59.4 |
-| Disruption | 08:34:22 to 11:00 | 15 (9): 4 suspended, 2 cut short, 9 formed | 27 | 5 / 55 s | 100 % | - | 2267 | 2034 | 605 | 1141 s | 646.3 |
-| Recovery | 11:00 to 13:00 | 6 (5): 1 suspended, 2 formed | 34 | 523 / 892 s | 17 % | 561 s | 895 | 696 | 232 | 1353 s | 269.8 |
+| Before | 07:00 to 08:10 | 4 (4): 2 cut short | 19 | -8 / 49 s | 100 % | 0 s | 1134 | 1088 | 583 | 5007 s | 1514.6 |
+| Transition in | 08:10 to 08:34:22 | 3 (3): 2 cut short, 1 formed | 6 | -14 / 53 s | 100 % | -3 s | 378 | 369 | 23 | 573 s | 59.0 |
+| Disruption | 08:34:22 to 11:00 | 15 (9): 4 suspended, 2 cut short, 9 formed | 27 | 5 / 55 s | 100 % | - | 2267 | 2034 | 605 | 1137 s | 643.4 |
+| Recovery | 11:00 to 13:00 | 6 (5): 1 suspended, 2 formed | 34 | 515 / 887 s | 17 % | 553 s | 895 | 691 | 228 | 1126 s | 239.3 |
 
 A train counts in every phase in which it has a planned call, so the two trains
-cut short count in all three of the first phases. Over the whole run, 4187 of
-the 4674 journeys completed, 487 were still under way at 13:00 and 1443 were
-planned again, with a mean delay of 2133 s and 2491.0 passenger-hours lost. In
+cut short count in all three of the first phases. Over the whole run, 4182 of
+the 4674 journeys completed, 492 were still under way at 13:00 and 1439 were
+planned again, with a mean delay of 2093 s and 2456.3 passenger-hours lost. In
 the regular run 4632 completed and 42 were under way, with a mean delay of 7 s
 and 21.6 passenger-hours lost. No journey ended without a route in either run.
 The passenger figures depend on the routing of the passengers and change with
@@ -585,7 +587,7 @@ it.
 
 - Before (to 08:10): regular trains on time, largest delay 49 s.
   **Corrected:** the paper expected the passenger loss in the disruption. By
-  planned departure, 1515.5 of the 2491.0 passenger-hours fall before S: the
+  planned departure, 1514.6 of the 2456.3 passenger-hours fall before S: the
   journeys planned before 08:10 include those on R-GP 08:03 and R-PG 08:05 past
   the closure, whose passengers alight at Pontrieaux or Lancerf and wait for the
   trains after 11:00 (open question 5).
@@ -595,15 +597,15 @@ it.
 - Disruption (to 11:00): as expected, the shuttles run on time, so train
   punctuality alone looks perfect, and the loss shows in the passenger figures.
   **Corrected:** no journey gives up with no route. The passengers wait for the
-  trains after 11:00, and 487 journeys are still under way when the run ends.
+  trains after 11:00, and 492 journeys are still under way when the run ends.
 - Recovery (from 11:00): as expected, the timetable does not recover before
   13:00. W-PG 10:42 reaches Guingamp at 11:10:33, and R-GP 11:03 leaves at
   11:13:33, 633 s late. **Corrected:** the paper expected about 7 minutes, with
   R-GP leaving when W-PG arrives. R-PG 11:05 waits for it at Pontrieaux and
-  reaches Guingamp 703 s late, so R-GP 12:03 leaves 688 s late. R-GP 11:03 and
-  R-PG 11:05 also fill up and leave passengers behind at seven stations, 923
-  refused boardings in all. The arrivals of recovery are 523 s late on average
-  and 561 s later than in the regular run.
+  reaches Guingamp 686 s late, so R-GP 12:03 leaves 671 s late. R-GP 11:03 and
+  R-PG 11:05 also fill up and leave passengers behind at seven stations, 900
+  refused boardings in all. The arrivals of recovery are 515 s late on average
+  and 553 s later than in the regular run.
 - **Corrected:** without the 10:42 shuttle R does not equal E. In a *modified
   copy* with two W-PG trips, R-GP 11:03 leaves 41 s late, but it is the first
   train through Frynaudour and Traou_Nez since 08:10. It takes on 183 and 101

@@ -21,6 +21,8 @@
 ///   safety margin, the end of authority that the train ahead reports, less the 2 mm before it where a braking curve ends. A rear
 ///   part of a split that has not left its first stop, behind the part ahead of it, and a train on its clear join approach behind
 ///   its partner are the exceptions;
+/// - with the dynamic margin, there, a running train that is closer than the margin that applied in the step brakes with its full
+///   service brake;
 /// - a train in following mode follows a train that was in the network at the start of the step and runs ahead of it on its route,
 ///   on a section of its route or on one that overlaps it, and its head is on a section at level 4. Both hold at the end of the step,
 ///   or held at the end of the step before: the run sees positions with a delay of one step. When the train couples, the leader runs
@@ -64,11 +66,11 @@ public:
 	const std::vector<std::string>& problems() const { return m_problems; }
 
 private:
-	/// The part of a section that a train covers, in metres from the start of the section in the direction of its scene track.
+	/// The part of a section that a train covers, between two places in the scene.
 	struct Cover {
 		std::string section; ///< ID of the section.
-		double from = 0.0;	 ///< Start of the part (m).
-		double to = 0.0;	 ///< End of the part (m).
+		double from = 0.0;	 ///< The lower of the two places (m).
+		double to = 0.0;	 ///< The higher of the two places (m).
 	};
 
 	/// Where a train in the network is at the end of a step.
@@ -82,6 +84,8 @@ private:
 
 	/// Stop tolerance (m): a braking curve ends this far before the end of authority.
 	static constexpr double kStopToleranceM = 0.002;
+	/// Speeds (m/s) that differ by no more than this are equal.
+	static constexpr double kSpeedToleranceMs = 1e-9;
 	/// A train that settles at a stop moves back by millimetres, so overlaps up to this (m) are not counted.
 	static constexpr double kOverlapToleranceM = 0.01;
 
@@ -120,16 +124,28 @@ private:
 		const double tail = head - train.train_length;
 		for (int index = 0; index <= headSection; ++index) {
 			const Section& section = route.sequence_of_block_sections[static_cast<std::size_t>(index)];
-			const double start = section.start_node.X * 1000;
 			const double end = section.end_node.X * 1000;
 			if (end <= tail)
 				continue;
-			const double from = std::max(tail, start) - start;
-			const double to = std::min(head, end) - start;
-			const double length = end - start;
-			placement.covers.push_back(route.reversed_direction ? Cover{section.ID, length - to, length - from} : Cover{section.ID, from, to});
+			const double from = inScene(route, section, std::max(tail, section.start_node.X * 1000));
+			const double to = inScene(route, section, std::min(head, end));
+			placement.covers.push_back({section.ID, std::min(from, to), std::max(from, to)});
 		}
 		return true;
+	}
+
+	/// The place in the scene (m) of the route position `position` (m) on `section` of `route`. A section over a switch can begin at another
+	/// place on one route than on another, where the route comes over a second switch in the same block.
+	static double inScene(const Route& route, const Section& section, double position) {
+		const double along = position - section.start_node.X * 1000;
+		return section.GeoXBegNode + (route.reversed_direction ? -along : along);
+	}
+
+	/// The route position (m) on `route` of the route position `position` (m) on `section` of `other`, a route of the same direction, where
+	/// `own` is that section on `route`.
+	static double onRoute(const Route& route, const Section& own, const Route& other, const Section& section, double position) {
+		const double along = inScene(other, section, position) - own.GeoXBegNode;
+		return own.start_node.X * 1000 + (route.reversed_direction ? -along : along);
 	}
 
 	/// Records `text` once for each key.
@@ -174,13 +190,15 @@ private:
 		const Section& headSection = follower.route->sequence_of_block_sections[static_cast<std::size_t>(follower.headSection)];
 		if (!isMovingBlockLevel(followerTailSection.SignallingLevel) || !isMovingBlockLevel(headSection.SignallingLevel))
 			return;
-		const double tailOnRoute = followerTailSection.start_node.X * 1000 + (tail - tailSection.start_node.X * 1000);
+		const double tailOnRoute = onRoute(*follower.route, followerTailSection, *ahead.route, tailSection, tail);
+		if (tailOnRoute < followerTailSection.start_node.X * 1000)
+			return; // The route of the follower does not come over that part of the section.
 		// The train ahead is ahead when its head is ahead of the head of the follower, or off the route of the follower.
 		const Section& aheadHeadSection = ahead.route->sequence_of_block_sections[static_cast<std::size_t>(ahead.headSection)];
 		const int routeHead = findSection(*follower.route, aheadHeadSection.ID, routeTail);
 		if (routeHead >= 0) {
-			const Section& onRoute = follower.route->sequence_of_block_sections[static_cast<std::size_t>(routeHead)];
-			if (onRoute.start_node.X * 1000 + (ahead.head - aheadHeadSection.start_node.X * 1000) <= follower.head)
+			const Section& own = follower.route->sequence_of_block_sections[static_cast<std::size_t>(routeHead)];
+			if (onRoute(*follower.route, own, *ahead.route, aheadHeadSection, ahead.head) <= follower.head)
 				return;
 		}
 		const double gap = tailOnRoute - follower.head;
@@ -189,6 +207,38 @@ private:
 			report("margin " + follower.train->trainDescription + " " + ahead.train->trainDescription,
 				follower.train->trainDescription + " is " + std::to_string(gap) + " m behind the tail of " + ahead.train->trainDescription
 					+ " at step " + std::to_string(step) + ", inside the safety margin of " + std::to_string(margin) + " m");
+		if (run.settings.safetyMargin.kind == SafetyMarginKind::Dynamic && m_inNetwork.count(train.trainDescription) > 0
+			&& m_inNetwork.count(ahead.train->trainDescription) > 0) {
+			// The follower took the step with the level of the section on its route where the tail was reported, at the end of the step before.
+			const int before = sectionAt(*ahead.route, ahead.train->instant_spatial_position[static_cast<std::size_t>(step - 1)] - ahead.train->train_length);
+			const int reported = before < 0 ? -1 : findSection(*follower.route, ahead.route->sequence_of_block_sections[static_cast<std::size_t>(before)].ID, 0);
+			checkDynamicMargin(follower, *ahead.train, gap, step,
+				follower.route->sequence_of_block_sections[static_cast<std::size_t>(reported < 0 ? routeTail : reported)].SignallingLevel);
+		}
+	}
+
+	/// With the dynamic margin `follower` keeps the margin that applied in the step behind `leader` (Train::safetyMarginParts), whose
+	/// tail was reported at `level`, or stands, or brakes with its full service brake. That margin counts with braking on a level
+	/// track, so a train can come inside it on a gradient, but only while it brakes that hard.
+	void checkDynamicMargin(const Placement& follower, const Train& leader, double gap, int step, int level) {
+		const Train& train = *follower.train;
+		const auto at = static_cast<std::size_t>(step);
+		const double margin = train.safetyMarginParts(leader, step, level).totalM();
+		if (gap >= margin - kStopToleranceM || train.instant_train_speed[at] == 0)
+			return;
+		const double head = train.instant_spatial_position[at - 1] / 1000;
+		Train probe = train;
+		double hardest = 0;
+		for (const Section& section : follower.route->sequence_of_block_sections)
+			for (int index = 0; index < section.total_arcs; ++index) {
+				const Arc& arc = section.arcs_in_signalling_block_section[static_cast<std::size_t>(index)];
+				if (arc.startNode.X <= head && head <= arc.endNode.X)
+					hardest = std::max(hardest, probe.brakingCurveSpeed(train.instant_train_speed[at - 1], arc));
+			}
+		if (train.instant_train_speed[at] > hardest + kSpeedToleranceMs)
+			report("dynamic margin " + train.trainDescription + " " + leader.trainDescription,
+				train.trainDescription + " is " + std::to_string(gap) + " m behind the tail of " + leader.trainDescription + " at step "
+					+ std::to_string(step) + ", inside the dynamic margin of " + std::to_string(margin) + " m, and does not brake with full force");
 	}
 
 	/// Whether `placement` covers the section `id`, or a section that overlaps it.

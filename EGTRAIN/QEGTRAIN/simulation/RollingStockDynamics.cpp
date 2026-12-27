@@ -1,7 +1,10 @@
 #include "simulation/RollingStock.h"
+#include "simulation/SimulationRun.h"
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
+#include <iterator>
 
 double Train::tractiveEffort(double V) {
 	double Ftr = 0.0;
@@ -19,6 +22,41 @@ double Train::trackSpeedLimit(const Arc& arc) const {
 	if (servicePerformancePercent == 100.0)
 		return arc.speedLimit;
 	return arc.speedLimit * servicePerformancePercent / 100.0;
+}
+
+void Train::setPassengerMass(int passengers) {
+	mass_of_traction_unit = emptyTrain.tractionUnitMass;
+	massPerWagonAxle = emptyTrain.wagonMass;
+	total_train_mass = mass_of_traction_unit + massPerWagonAxle;
+	massFactor = emptyTrain.massFactor;
+	max_train_decelaration = emptyTrain.deceleration;
+	const double passengerMass = passengers * run_->settings.passengerMassKg;
+	if (passengerMass <= 0)
+		return;
+	const double emptyInertia = total_train_mass * massFactor;
+	(number_of_wagons > 0 ? massPerWagonAxle : mass_of_traction_unit) += passengerMass;
+	total_train_mass += passengerMass;
+	massFactor = (emptyInertia + passengerMass) / total_train_mass;
+	if (!run_->settings.passengerBrakesAdaptToLoad)
+		max_train_decelaration *= emptyInertia / (emptyInertia + passengerMass);
+}
+
+void Train::updatePassengerMass(int step) {
+	const int carried = passengerLoads.empty() ? 0 : passengerLoads.back().passengers;
+	if (Current_OnBoard_Passengers == carried || run_->settings.passengerMassKg <= 0)
+		return;
+	passengerLoads.push_back({step + 1, Current_OnBoard_Passengers});
+	setPassengerMass(Current_OnBoard_Passengers);
+	stepCache.dropBrakingResults();
+	counter = 0; // drops the stored braking plan
+}
+
+void Train::recallPassengerMass(int step) {
+	if (passengerLoads.empty())
+		return;
+	const auto later = std::upper_bound(passengerLoads.begin(), passengerLoads.end(), step,
+		[](int moved, const PassengerLoad& load) { return moved < load.firstStep; });
+	setPassengerMass(later == passengerLoads.begin() ? 0 : std::prev(later)->passengers);
 }
 
 double Train::brakingEffort(double T) {

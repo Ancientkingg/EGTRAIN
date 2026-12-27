@@ -175,6 +175,9 @@ Q_SIGNALS:
 	/// The timetable of this service, or of none when the id is empty, has to be shown again: another service is
 	/// selected, or the id or the route of the selected one has changed.
 	void selectedServiceChanged(const QString& serviceId);
+	/// The text that is still being typed, also in the timetable of the selected service, has to be taken into the document
+	/// now, because that service is about to be copied.
+	void commitPendingEditsRequested();
 
 protected:
 	/// Shows the choices of the fields again when the infrastructure or the compositions change, the occurrences when the

@@ -378,6 +378,22 @@ void TestSceneBuilder::derivesSwitchSectionFromStableIds() {
 		!= defaultRun().blocksOccupied.end());
 	QVERIFY(std::find(defaultRun().blocksOccupied.begin(), defaultRun().blocksOccupied.end(), "@creator-yard@block@")
 		!= defaultRun().blocksOccupied.end());
+	// At levels 3 and 4 a train occupies the block on its own side of the switch, which is the second one on a reversed route, both blocks
+	// from its head to its tail over the switch, and then the other one.
+	creatorNamedSwitch.XStartSwitch = 1.0;
+	creatorNamedSwitch.XEndSwitch = 1.1;
+	const std::list<std::string> main{"@creator@main-block@"}, yard{"@creator-yard@block@"};
+	for (const bool reversed : {false, true}) {
+		const auto occupiedWithHeadAt = [&creatorNamedSwitch, reversed](double head) {
+			defaultRun().blocksOccupied.clear();
+			activateBlocksWithSwitchesDiv(defaultRun(), creatorNamedSwitch, reversed, head - 50, head);
+			return defaultRun().blocksOccupied;
+		};
+		QCOMPARE(occupiedWithHeadAt(990), reversed ? yard : main);
+		QCOMPARE(occupiedWithHeadAt(1010).size(), std::size_t{2});
+		QCOMPARE(occupiedWithHeadAt(1140).size(), std::size_t{2});
+		QCOMPARE(occupiedWithHeadAt(1160), reversed ? main : yard);
+	}
 	defaultRun().blocksOccupied = {"occupied.before"};
 	defaultRun().blocksConnected = {"connected.before"};
 	const auto occupiedBefore = defaultRun().blocksOccupied;

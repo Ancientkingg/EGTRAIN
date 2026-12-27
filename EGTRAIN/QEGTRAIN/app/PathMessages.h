@@ -19,6 +19,16 @@ inline QString outputFolder(const QString& folder) {
 	return QStringLiteral("Output folder: %1").arg(display_path::format(folder));
 }
 
+/// The output folder of the next runs cannot be opened because no run has made it.
+inline QString outputFolderMissing(const QString& folder) {
+	return QStringLiteral("The folder does not exist yet. The next run makes it:\n%1").arg(display_path::format(folder));
+}
+
+/// The output folder exists, but the file manager of the system did not open it.
+inline QString outputFolderNotOpened(const QString& folder) {
+	return QStringLiteral("The system could not open the folder:\n%1").arg(display_path::format(folder));
+}
+
 }
 
 #endif

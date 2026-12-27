@@ -13,14 +13,15 @@ enum class NetworkLegendEntryKind { Track, ///< A line in the colour and style o
 	TrackOverlay,						   ///< A hatched overlay with a marker, such as closed track.
 	Train,								   ///< A train body in its fill and outline.
 	Station,							   ///< The mark of a station class.
-	Signal,								   ///< A signal head.
+	Signal,								   ///< A signal head or a marker board.
 	Passenger,							   ///< A passenger figure beside a platform gauge.
 	WaitingGroup };						   ///< The figure of a waiting passenger of a group other than the first plan, with its badge.
 
-/// How a signal row draws its head: a lit lamp, an empty ring or a crossed lamp.
+/// How a signal row draws its signal: a head with a lit lamp, an empty ring or a crossed lamp, or a marker board.
 enum class NetworkLegendSignalLook { Lamp, ///< A lamp filled with color, with the mark of signalCue.
 	Unavailable,						   ///< An empty ring with a dash.
-	Failed };							   ///< A lamp filled with color and crossed in white.
+	Failed,								   ///< A lamp filled with color and crossed in white.
+	MarkerBoard };						   ///< The marker board of ETCS Level 2.
 
 /// One row of the map key: a swatch and a label. Each kind reads only some of the fields.
 struct NetworkLegendEntry {
@@ -34,7 +35,7 @@ struct NetworkLegendEntry {
 	/// The operational state of a track. A state other than Free also draws the line of a free track.
 	TrackOperationalState trackState = TrackOperationalState::Free;
 	SignalCueKind signalCue = SignalCueKind::Neutral;					///< The mark in a lit signal lamp: a bar for Stop, a dot for Caution.
-	NetworkLegendSignalLook signalLook = NetworkLegendSignalLook::Lamp; ///< How a signal head is drawn.
+	NetworkLegendSignalLook signalLook = NetworkLegendSignalLook::Lamp; ///< How a signal is drawn.
 	StationClass stationClass = StationClass::Station;					///< The mark of a station.
 	StationMarkStyle stationMarkStyle = StationMarkStyle::MapPin;		///< The style of the mark of a station.
 	TrackOverlayStyle overlayStyle = TrackOverlayStyle::TrackClosure;	///< The style of a track overlay row.
@@ -61,6 +62,8 @@ struct NetworkLegendContent {
 	QVector<NetworkLegendTrain> trains;	   ///< One row for the default colour and one per other colour.
 	QVector<StationVisual> stationVisuals; ///< One row per station class that occurs.
 	bool hasSignals = false;			   ///< Adds the rows of the stop, caution, proceed, unavailable and failed signal.
+	bool hasFailedSignals = false;		   ///< Adds the row of the failed signal, also without hasSignals.
+	bool hasMarkerBoards = false;		   ///< Adds the row of the marker board.
 	bool hasPassengers = false;			   ///< Adds the passenger count row and the rows of the passenger badges.
 };
 

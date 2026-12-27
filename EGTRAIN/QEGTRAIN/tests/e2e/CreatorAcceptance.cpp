@@ -1,4 +1,5 @@
 #include "tests/e2e/MainWindowTestAccess.h"
+#include "tests/e2e/StopCells.h"
 
 #include "simulation/GuiSimulationSnapshot.h"
 #include "app/MainWindowSupport.h"
@@ -12,6 +13,7 @@
 #include "diagrams/RouteDiagramData.h"
 #include "diagrams/RunCsv.h"
 #include "diagrams/RunResults.h"
+#include "diagrams/SeparationChart.h"
 #include "diagrams/TimetableTableWindow.h"
 #include "editors/CaseSettingsPanel.h"
 #include "editors/CompositionPanel.h"
@@ -149,13 +151,13 @@ void pollAgain(MainWindow& w, int delayMs) {
 
 // Builds a case through the controls of a window that starts without a scene: a new case, tracks, nodes, arcs and
 // blocks, stations, platforms and signalling, rolling stock, a service, scenarios and a passenger. It saves the case
-// to the folder named by QEGTRAIN_E2E_CREATOR_FOLDER and to the bundle named by QEGTRAIN_E2E_CREATOR_BUNDLE, opens
-// both again, runs the baseline, entrance delay and incident scenarios, and exports every result view to
-// QEGTRAIN_E2E_CREATOR_EXPORT_DIR. QEGTRAIN_E2E_OUT names a folder for the files that it writes besides. One call
-// runs one stage and schedules the next, and a stage that waits for a run polls. Every stage prints its
-// E2E_CREATOR_*_OK marker. The scenario prints E2E_CREATOR_ACCEPTANCE_OK and exits with 0, or prints
-// E2E_CREATOR_ACCEPTANCE_FAIL with the reason and exits with 2. With QEGTRAIN_E2E_PREVIEW_ONLY it exits with 0 after
-// the checks of the preview.
+// to the folder named by QEGTRAIN_E2E_CREATOR_FOLDER and, with one more scenario that sets a signalling level, to the
+// bundle named by QEGTRAIN_E2E_CREATOR_BUNDLE, opens both again, runs the baseline, signalling level, entrance delay
+// and incident scenarios, and exports every result view to QEGTRAIN_E2E_CREATOR_EXPORT_DIR. QEGTRAIN_E2E_OUT names a
+// folder for the files that it writes besides. One call runs one stage and schedules the next, and a stage that waits
+// for a run polls. Every stage prints its E2E_CREATOR_*_OK marker. The scenario prints E2E_CREATOR_ACCEPTANCE_OK and
+// exits with 0, or prints E2E_CREATOR_ACCEPTANCE_FAIL with the reason and exits with 2. With QEGTRAIN_E2E_PREVIEW_ONLY
+// it exits with 0 after the checks of the preview.
 void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 	if (creatorAcceptance.finished)
 		return;
@@ -176,26 +178,9 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		++creatorAcceptance.phase;
 		pollAgain(w, 75);
 	};
-	auto editStopDialog = [&w](int row, const std::function<void(QDialog*)>& edit) {
-		bool accepted = false;
-		QTimer timer;
-		timer.setSingleShot(true);
-		QObject::connect(&timer, &QTimer::timeout, &w, [&]() {
-			auto* dialog = w.findChild<QDialog*>("stopEditorDialog");
-			if (!dialog) return;
-			edit(dialog);
-			dialog->findChild<QPushButton*>("stopEditorAcceptButton")->click();
-			accepted = dialog->result() == QDialog::Accepted;
-			if (!accepted) dialog->reject();
-		});
-		timer.start(0);
-		if (row < 0) timetableStopsPanel(w)->addButton()->click();
-		else timetableStopsPanel(w)->editStop(row);
-		return accepted;
-	};
 	auto process = []() { QApplication::processEvents(); };
-	// The header of a result chart names its run. Every creator run applies a scenario (baseline, entrance or incident), so
-	// the run has both parts.
+	// The header of a result chart names its run. Every creator run applies a scenario (baseline, level, entrance or
+	// incident), so the run has both parts.
 	auto runContext = [](const RunProvenance& run) {
 		return QStringLiteral("%1 / %2").arg(QString::fromStdString(run.caseName), QString::fromStdString(run.appliedScenario));
 	};
@@ -241,6 +226,19 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		combo->setCurrentIndex(index);
 		process();
 		return combo->currentIndex() == index;
+	};
+	// Selects a scenario in its panel and starts a run of it; false when the case does not have it.
+	auto runScenario = [&w, process](const char* id) {
+		const std::vector<SceneScenario>& scenarios = w.m_document->model().scenarios;
+		const auto found = std::find_if(scenarios.begin(), scenarios.end(),
+			[id](const SceneScenario& scenario) { return scenario.id == id; });
+		if (found == scenarios.end())
+			return false;
+		scenarioPanel(w)->listWidget()->setCurrentRow(static_cast<int>(found - scenarios.begin()));
+		process();
+		creatorAcceptance.polls = 0;
+		w.ui->actionSimulationStart->trigger();
+		return true;
 	};
 	// The delay analysis window that opened last and is still shown.
 	auto newestDelayWindow = []() -> DelayAnalysisWindow* {
@@ -1108,27 +1106,22 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("service operating-code increment did not commit"));
 			return;
 		}
-		const auto configureStop = [&](const QString& station, const QString& platform,
-									   double arrival, double departure, double dwell) {
-			bool choices = true;
-			const bool accepted = editStopDialog(-1, [&](QDialog* dialog) {
-				choices = choose(dialog->findChild<QComboBox*>("stopEditorStationCombo"), station)
-					&& choose(dialog->findChild<QComboBox*>("stopEditorPlatformCombo"), platform);
-				dialog->findChild<QCheckBox*>("stopEditorArrivalPresent")->setChecked(true);
-				dialog->findChild<QCheckBox*>("stopEditorDeparturePresent")->setChecked(true);
-				dialog->findChild<QLineEdit*>("stopEditorArrivalEdit")->setText(QString::number(arrival));
-				dialog->findChild<QLineEdit*>("stopEditorDepartureEdit")->setText(QString::number(departure));
-				dialog->findChild<QLineEdit*>("stopEditorDwellEdit")->setText(QString::number(dwell));
-			});
-			return choices && accepted;
+		const auto addStop = [&w](const char* station, const char* platform, double arrival, double departure) {
+			SceneStop stop;
+			stop.stationId = station;
+			stop.platformId = platform;
+			stop.hasPlannedArrival = true;
+			stop.plannedArrivalSeconds = arrival;
+			stop.hasPlannedDeparture = true;
+			stop.plannedDepartureSeconds = departure;
+			stop.dwellSeconds = 60.0;
+			return StopCells::add(*timetableStopsPanel(w), *timetableStopsPanel(w)->addButton(), stop) >= 0;
 		};
-		if (!configureStop(QStringLiteral("creator-station-a"), QStringLiteral("creator-platform-a"),
-				180.0, 240.0, 60.0)) {
+		if (!addStop("creator-station-a", "creator-platform-a", 180.0, 240.0)) {
 			fail(QStringLiteral("first service stop did not commit station/platform timetable"));
 			return;
 		}
-		if (!configureStop(QStringLiteral("creator-station-b"), QStringLiteral("creator-platform-b"),
-				480.0, 540.0, 60.0)) {
+		if (!addStop("creator-station-b", "creator-platform-b", 480.0, 540.0)) {
 			fail(QStringLiteral("second service stop did not commit station/platform timetable"));
 			return;
 		}
@@ -1441,6 +1434,17 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("bundle persistence controls or target are unavailable"));
 			return;
 		}
+		// Only the bundle has the scenario with a signalling level of its own.
+		incidentDock(w)->show();
+		incidentDock(w)->raise();
+		scenarioPanel(w)->blankButton()->click();
+		process();
+		if (!editLine(scenarioPanel(w)->idEdit(), QStringLiteral("level"))
+			|| !editLine(scenarioPanel(w)->nameEdit(), QStringLiteral("Another signalling level"))
+			|| !choose(scenarioPanel(w)->signallingLevelCombo(), QString::fromStdString(signallingLevelName(2)))) {
+			fail(QStringLiteral("the scenario with a signalling level did not commit through controls"));
+			return;
+		}
 		// The open case is a folder, so Save As offers a case folder first.
 		answerMessageBox(QStringLiteral("Case File..."), QStringLiteral("Case Folder..."));
 		acceptFileDialog(bundle, false);
@@ -1621,7 +1625,8 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			|| w.m_document->mutableModel().name != "creator_acceptance_case"
 			|| w.m_document->mutableModel().blocks.size() != 6 || w.m_document->mutableModel().trainUnits.size() != 2
 			|| w.m_document->mutableModel().compositions.size() != 1 || w.m_document->mutableModel().services.size() != 1
-			|| w.m_document->mutableModel().scenarios.size() != 3 || w.m_document->mutableModel().passengers.size() != 1
+			|| w.m_document->mutableModel().scenarios.size() != 4 || w.m_document->mutableModel().scenarios.back().signallingLevel != 2
+			|| w.m_document->mutableModel().passengers.size() != 1
 			|| w.m_document->mutableModel().services.front().repeatCount != 3
 			|| w.m_document->mutableModel().services.front().stops.size() != 2 || hasErrors(w.m_session->m_sceneDiagnostics)) {
 			fail(QStringLiteral("bundle reopen did not retain complete creator IDs and values: path=%1 bundle=%2 name=%3 blocks=%4 units=%5 compositions=%6 services=%7 scenarios=%8 passengers=%9 repeat=%10 stops=%11 errors=%12")
@@ -1903,23 +1908,35 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			return;
 		}
 		marker("E2E_CREATOR_BASELINE_RUN_OK");
+		if (!runScenario("level")) {
+			fail(QStringLiteral("the scenario with a signalling level was not available for public run"));
+			return;
+		}
 		next();
 		return;
 	}
 
 	if (creatorAcceptance.phase == 11) {
-		int entranceRow = -1;
-		for (int row = 0; row < static_cast<int>(w.m_document->mutableModel().scenarios.size()); ++row)
-			if (w.m_document->mutableModel().scenarios[static_cast<std::size_t>(row)].id == "entrance")
-				entranceRow = row;
-		if (entranceRow < 0 || !scenarioPanel(w)->listWidget() || !w.ui->actionSimulationStart) {
+		if (w.m_runController->m_worker || !w.m_runController->resultsAvailable()) {
+			if (++creatorAcceptance.polls > 600) {
+				fail(QStringLiteral("the simulation at the signalling level of a scenario did not complete"));
+				return;
+			}
+			pollAgain(w, 100);
+			return;
+		}
+		// The run records the level, which is all that its scenario changes, so it can be compared with the baseline.
+		const RunProvenance& levelRun = w.m_runController->m_completedRun->provenance;
+		if (levelRun.appliedScenario != "level" || levelRun.scenarioSignallingLevel != 2
+			|| !w.m_runResultsPanel->compareDelayButton()->isEnabled()) {
+			fail(QStringLiteral("the run at the signalling level of a scenario did not record it or cannot be compared with the baseline"));
+			return;
+		}
+		marker("E2E_CREATOR_LEVEL_RUN_OK");
+		if (!runScenario("entrance")) {
 			fail(QStringLiteral("entrance scenario was not available for public run"));
 			return;
 		}
-		scenarioPanel(w)->listWidget()->setCurrentRow(entranceRow);
-		process();
-		creatorAcceptance.polls = 0;
-		w.ui->actionSimulationStart->trigger();
 		next();
 		return;
 	}
@@ -2018,18 +2035,10 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 		entranceWindow->close();
 		process();
 		marker("E2E_CREATOR_ENTRANCE_RUN_OK");
-		int incidentRow = -1;
-		for (int row = 0; row < static_cast<int>(w.m_document->mutableModel().scenarios.size()); ++row)
-			if (w.m_document->mutableModel().scenarios[static_cast<std::size_t>(row)].id == "incident")
-				incidentRow = row;
-		if (incidentRow < 0 || !scenarioPanel(w)->listWidget() || !w.ui->actionSimulationStart) {
+		if (!runScenario("incident")) {
 			fail(QStringLiteral("incident scenario was not available for final public run"));
 			return;
 		}
-		scenarioPanel(w)->listWidget()->setCurrentRow(incidentRow);
-		process();
-		creatorAcceptance.polls = 0;
-		w.ui->actionSimulationStart->trigger();
 		next();
 		return;
 	}
@@ -2119,7 +2128,7 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("baseline diagram CSV export was not driven through its public button"));
 			return;
 		}
-		// The baseline run is two runs behind. Its diagram still exports it, not the run the application holds now.
+		// The baseline run is three runs behind. Its diagram still exports it, not the run the application holds now.
 		if (creatorAcceptance.baselineDiagram->csvContent() != creatorAcceptance.baselineCsv
 			|| creatorAcceptance.baselineCsv == trajectoryCsvFrom(*w.m_runController->m_completedRun, trainIdsFrom(*w.m_runController->m_completedRun))) {
 			fail(QStringLiteral("the baseline diagram did not keep exporting the baseline run after later runs"));
@@ -2168,6 +2177,63 @@ void MainWindowTestAccess::runCreatorAcceptance(MainWindow& w) {
 			fail(QStringLiteral("the tractive-effort diagram does not name the current run in its header: ")
 				+ contextOf(tractiveDiagram));
 			return;
+		}
+		// Train separation opens no window for a run without level 3 or 4, nor for a run in which no train followed another one there,
+		// and the status bar says which of the two it is. Else it opens on the selected train when that train followed another one,
+		// and on the first train that did when it did not.
+		{
+			const std::shared_ptr<const CompletedRunData> kept = w.m_runController->m_completedRun;
+			const int selected = w.m_inspector->m_selectedTrainIndex;
+			QAction* separationButton = findResultAction(QStringLiteral("Train separation"));
+			if (!separationButton || kept->trains.size() < 2) {
+				fail(QStringLiteral("the train-separation result control or the trains for it are unavailable"));
+				return;
+			}
+			auto separated = std::make_shared<CompletedRunData>(*kept);
+			w.m_runController->m_completedRun = separated;
+			// Opens the view on the train that the window has selected, and gives the train that it shows, or the status bar without one.
+			const auto shown = [&](int train) -> QString {
+				w.m_inspector->m_selectedTrainIndex = train;
+				w.statusBar()->clearMessage();
+				separationButton->trigger();
+				process();
+				DiagramWindow* window = findDiagram(QStringLiteral("Train separation"));
+				if (!window)
+					return w.statusBar()->currentMessage();
+				const auto* list = window->findChild<QComboBox*>("separationTrain");
+				const QString name = list ? list->currentText() : QString();
+				delete window;
+				return name;
+			};
+			QStringList found;
+			for (const bool movingBlock : {false, true}) {
+				separated->settings.movingBlock = movingBlock;
+				found << shown(0);
+			}
+			// The second train followed another one, and then the first one as well.
+			for (const int follower : {1, 0}) {
+				CompletedTrain& train = separated->trains[static_cast<std::size_t>(follower)];
+				for (int step = 0; step < 5; ++step) {
+					SeparationSample sample;
+					sample.step = train.trajectory.firstSample + step;
+					sample.trainAhead = 1 - follower;
+					sample.signallingLevel = 3;
+					sample.constantM = 50;
+					sample.separationM = 100;
+					train.separations.push_back(sample);
+				}
+				found << shown(0) << shown(1) << shown(-1);
+			}
+			w.m_inspector->m_selectedTrainIndex = selected;
+			w.m_runController->m_completedRun = kept;
+			const auto name = [&kept](std::size_t train) { return QString::fromStdString(kept->trains[train].trainId); };
+			const QStringList expected{QStringLiteral("This case has no section at ETCS Level 3 or virtual coupling"),
+				QStringLiteral("No train followed another train at ETCS Level 3 or virtual coupling in this run"), name(1), name(1), name(1), name(0),
+				name(1), name(0)};
+			if (found != expected) {
+				fail(QStringLiteral("the view Train separation gives: ") + found.join(QStringLiteral("; ")));
+				return;
+			}
 		}
 		// A run with 300-character names: the window title stays the name of the chart, the window keeps its size, and the
 		// header holds the whole run in its context, while the chart has no title.

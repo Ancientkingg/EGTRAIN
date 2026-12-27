@@ -50,6 +50,7 @@ QString pageOf(const QString& section) {
 		{QStringLiteral("train-diagram"), QStringLiteral("guides/how-to.html#results-and-exports")},
 		{QStringLiteral("timetable-results"), QStringLiteral("guides/delay-analysis.html#where-delays-are-calculated")},
 		{QStringLiteral("delay-analysis"), QStringLiteral("guides/delay-analysis.html#the-delay-analysis-window")},
+		{QStringLiteral("train-separation"), QStringLiteral("guides/diagram-navigation.html#train-separation")},
 		{QStringLiteral("train-paths"), QStringLiteral("guides/diagram-navigation.html#timetable-graphs-and-train-paths")},
 		{QStringLiteral("blocking-time"), QStringLiteral("guides/glossary.html#blocking-time")},
 		{QStringLiteral("capacity"), QStringLiteral("guides/capacity-analysis.html")},

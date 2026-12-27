@@ -104,6 +104,7 @@ private slots:
 	void leavesHiddenTracksOut();
 	void anchorsStations();
 	void namesPreviewSignals();
+	void levelsPreviewSignals();
 	void namesAuthoredSignalsFirst();
 	void skipsConnectionSections();
 	void leavesDoubleSwitchSignalFree();
@@ -503,8 +504,9 @@ void TestTrackPreview::leavesHiddenTracksOut() {
 	QVERIFY(!hiddenResult.stations.empty());
 	QCOMPARE(hiddenResult.stations.front().nodeId, "B0.Gvc");
 	// Hidden tracks do not leave orphaned preview signals.
-	QCOMPARE(hiddenResult.previewSignals.size(), std::size_t(1));
+	QCOMPARE(hiddenResult.previewSignals.size(), std::size_t(2));
 	QCOMPARE(hiddenResult.previewSignals.front().trackId, "B0");
+	QCOMPARE(hiddenResult.previewSignals.back().trackId, "B0");
 }
 
 void TestTrackPreview::anchorsStations() {
@@ -520,21 +522,41 @@ void TestTrackPreview::anchorsStations() {
 }
 
 void TestTrackPreview::namesPreviewSignals() {
-	// The preview emits later base boundaries but skips each track's first section.
-	QCOMPARE(m_result.previewSignals.size(), std::size_t(2));
-	// The preview signal identity uses the base section boundary and source coordinate.
+	// The preview emits the two signals of each later base boundary, the reversed one first, but skips the start of the
+	// first section of each track.
+	QCOMPARE(m_result.previewSignals.size(), std::size_t(4));
+	// The preview signal identity uses the source coordinate of the boundary and the section that the signal protects: the
+	// one that ends at the boundary for the reversed signal, and the one that starts there for the other.
 	QCOMPARE(m_result.previewSignals[0].trackId, "B0");
-	QCOMPARE(m_result.previewSignals[0].sectionId, "@B0.block.2@");
+	QCOMPARE(m_result.previewSignals[0].sectionId, "@B0.block.1@");
 	QCOMPARE(m_result.previewSignals[0].nodeId, "B0.Gdg");
 	QCOMPARE_EQ(m_result.previewSignals[0].rawX, 28.0);
-	QCOMPARE(m_result.previewSignals[1].trackId, "B1");
-	QCOMPARE(m_result.previewSignals[1].sectionId, "@B1.block.2@");
-	QCOMPARE(m_result.previewSignals[1].nodeId, "B1.Gdg");
-	QCOMPARE_EQ(m_result.previewSignals[1].rawX, 136.0);
+	QVERIFY(m_result.previewSignals[0].reversed);
+	QCOMPARE(m_result.previewSignals[1].trackId, "B0");
+	QCOMPARE(m_result.previewSignals[1].sectionId, "@B0.block.2@");
+	QCOMPARE(m_result.previewSignals[1].nodeId, "B0.Gdg");
+	QCOMPARE_EQ(m_result.previewSignals[1].rawX, 28.0);
+	QVERIFY(!m_result.previewSignals[1].reversed);
+	QCOMPARE(m_result.previewSignals[3].trackId, "B1");
+	QCOMPARE(m_result.previewSignals[3].sectionId, "@B1.block.2@");
+	QCOMPARE(m_result.previewSignals[3].nodeId, "B1.Gdg");
+	QCOMPARE_EQ(m_result.previewSignals[3].rawX, 136.0);
 	// A preview signal without an authored signal is named by the label of its section.
-	QCOMPARE(m_result.previewSignals[0].sectionLabel, "B0 28.000 to 64.000 km");
-	QCOMPARE(m_result.previewSignals[0].label, "B0 28.000 to 64.000 km");
-	QCOMPARE(m_result.previewSignals[1].sectionLabel, "B1 136.000 to 164.000 km");
+	QCOMPARE(m_result.previewSignals[0].sectionLabel, "B0 0.000 to 28.000 km");
+	QCOMPARE(m_result.previewSignals[1].sectionLabel, "B0 28.000 to 64.000 km");
+	QCOMPARE(m_result.previewSignals[1].label, "B0 28.000 to 64.000 km");
+	QCOMPARE(m_result.previewSignals[3].sectionLabel, "B1 136.000 to 164.000 km");
+}
+
+// A preview signal has the level that the signalling areas give the section that it protects, as the runtime section gets
+// it, so the two signals of a border differ where the level changes.
+void TestTrackPreview::levelsPreviewSignals() {
+	SceneModel scene = m_scene;
+	scene.signallingAreas = {{"west", 0.0, 28.0, 0, "B0"}, {"east", 28.0, 64.0, 2, "B0"}};
+	std::vector<int> levels;
+	for (const TrackPreviewSignal& signal : loadTrackPreview(scene).previewSignals)
+		levels.push_back(signal.level);
+	QCOMPARE(levels, (std::vector<int>{0, 2, kSignallingLevelUnset, kSignallingLevelUnset}));
 }
 
 // An authored signal that protects the section, by its runtime id or by its block id, is named first, with the
@@ -544,9 +566,10 @@ void TestTrackPreview::namesAuthoredSignalsFirst() {
 	sceneSignals(authored) = {{"sig1", "@B0.block.2@"}, {"other", "@B1.block.1@"}, {"sig2", "B0.block.2"}};
 	const TrackPreviewResult authoredResult = loadTrackPreview(authored);
 	// A preview signal names the authored signals of its section before the label.
-	QVERIFY(!authoredResult.previewSignals.empty());
-	QCOMPARE(authoredResult.previewSignals[0].sectionLabel, "B0 28.000 to 64.000 km");
-	QCOMPARE(authoredResult.previewSignals[0].label, "sig1, sig2 (B0 28.000 to 64.000 km)");
+	QCOMPARE(authoredResult.previewSignals.size(), std::size_t(4));
+	QCOMPARE(authoredResult.previewSignals[1].sectionLabel, "B0 28.000 to 64.000 km");
+	QCOMPARE(authoredResult.previewSignals[1].label, "sig1, sig2 (B0 28.000 to 64.000 km)");
+	QCOMPARE(authoredResult.previewSignals[2].label, "other (B1 100.000 to 136.000 km)");
 }
 
 void TestTrackPreview::skipsConnectionSections() {

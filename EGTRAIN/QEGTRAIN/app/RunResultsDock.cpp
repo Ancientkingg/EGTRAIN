@@ -7,10 +7,12 @@
 #include "diagrams/ResultFrame.h"
 #include "diagrams/ResultTable.h"
 #include "diagrams/RunResults.h"
+#include "editors/CountText.h"
 #include "simulation/TrainLockup.h"
 #include "util/TimeFormat.h"
 #include "widgets/DialogLayout.h"
 #include "widgets/EditorLayout.h"
+#include "widgets/FlowLayout.h"
 #include <QAction>
 #include <QApplication>
 #include <QColor>
@@ -29,8 +31,10 @@
 #include <QToolButton>
 #include <QVBoxLayout>
 #include <algorithm>
+#include <cmath>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace {
 
@@ -40,39 +44,127 @@ int tableHeight(const QTableWidget& table, int rows) {
 		+ table.horizontalScrollBar()->sizeHint().height() + 2 * table.frameWidth();
 }
 
-// The passenger summary of a run in three lines. The delays count the completed journeys only, and the second line says so. The
-// journeys that found no route say how long their passengers waited with no train before they gave up.
-QString passengerSummaryText(const PassengerRunSummary& summary) {
-	const auto delayText = [&summary](double seconds) {
-		return summary.completedJourneys > 0 ? signedDecimalText(seconds) + QStringLiteral(" s") : QStringLiteral("-");
-	};
-	const QString noRoute = summary.noRouteJourneys > 0
-		? QStringLiteral("%1 no route after waiting %2 s in all, %3 s on average")
-			  .arg(summary.noRouteJourneys)
-			  .arg(decimalText(summary.noRouteWaitSeconds, 0), decimalText(summary.meanNoRouteWaitSeconds(), 0))
-		: QStringLiteral("0 no route");
-	return QStringLiteral("Passengers: %1 journeys (%2 completed, %3 not reached: %4, %5 in progress)\n"
-						  "Delay of the completed journeys: total %6, mean %7, %8 passenger-hours lost\n"
-						  "Disruption: %9 journeys with a missed connection, %10 planned again, %11 left behind (%12 passengers)")
-		.arg(summary.journeys)
-		.arg(summary.completedJourneys)
-		.arg(summary.notReachedJourneys())
-		.arg(noRoute)
-		.arg(summary.inProgressJourneys)
-		.arg(delayText(summary.totalDelaySeconds), delayText(summary.meanDelaySeconds), decimalText(summary.passengerHoursLost, 3))
-		.arg(summary.missedConnectionJourneys)
-		.arg(summary.replannedJourneys)
-		.arg(summary.leftBehindEvents)
-		.arg(summary.refusedPassengers);
+// A key figure of a run: the object name of its widget, the value, the caption below it and what its tooltip adds.
+struct KeyFigure {
+	const char* name;
+	QString value;
+	QString caption;
+	QString toolTip;
+};
+
+// The heading of a section of the dock, in the style of the panel of a result window and in one line, with some space above it.
+QLabel* dockHeading(const QString& title, QWidget* parent) {
+	QLabel* heading = EditorLayout::sectionHeading(title, parent);
+	heading->setProperty("resultSectionHeading", true);
+	heading->setWordWrap(false);
+	heading->setSizePolicy(QSizePolicy::Preferred, QSizePolicy::Preferred);
+	heading->setContentsMargins(0, 6, 0, 0);
+	return heading;
 }
 
-QString dwellControlSummaryText(const RunResults& results) {
-	const auto stopsText = [](int count) {
-		return count == 1 ? QStringLiteral("1 stop") : QStringLiteral("%1 stops").arg(count);
-	};
-	return QStringLiteral("Dwell control: %1 s won (%2), %3 s added (%4)")
-		.arg(decimalText(results.totalDwellWonSeconds, 1), stopsText(results.totalDwellShortenedStops),
-			decimalText(results.totalDwellAddedSeconds, 1), stopsText(results.totalDwellExtendedStops));
+// A widget with a heading above its key figures.
+QWidget* keyFigureGroup(const QString& title, const std::vector<KeyFigure>& figures) {
+	auto* group = new QWidget;
+	auto* column = new QVBoxLayout(group);
+	column->setContentsMargins(0, 0, 0, 0);
+	column->setSpacing(4);
+	QLabel* heading = dockHeading(title, group);
+	heading->setObjectName("runResultsFigureGroup");
+	column->addWidget(heading);
+	auto* flow = new FlowLayout(24, 4);
+	column->addLayout(flow);
+	for (const KeyFigure& figure : figures) {
+		auto* shown = new ResultFigure(figure.name, group);
+		shown->setFigure(figure.value, figure.caption, figure.toolTip);
+		flow->addWidget(shown);
+	}
+	return group;
+}
+
+// A length of time to read at a glance: "45 s", "17 min 27 s" or "1 h 5 min".
+QString timeSpanText(double seconds) {
+	const long long whole = std::llround(seconds);
+	if (whole < 60)
+		return QStringLiteral("%1 s").arg(whole);
+	if (whole < 3600)
+		return QStringLiteral("%1 min %2 s").arg(whole / 60).arg(whole % 60);
+	const long long minutes = std::llround(seconds / 60);
+	return QStringLiteral("%1 h %2 min").arg(minutes / 60).arg(minutes % 60);
+}
+
+// The time span of a delay with its sign, such as "+17 min 27 s"; a delay that rounds to 0 s has none.
+QString delayText(double seconds) {
+	const QString sign = seconds >= 0.5 ? QStringLiteral("+") : seconds <= -0.5 ? QStringLiteral("-")
+																				: QString();
+	return sign + timeSpanText(std::abs(seconds));
+}
+
+// The caption of a part of the journeys with its share of all of them. A share of 0% or 100% stands for none or all.
+QString shareCaption(const QString& caption, int part, int whole) {
+	if (part == 0)
+		return caption;
+	const int percent = qRound(100.0 * part / whole);
+	const QString share = percent == 0	 ? QStringLiteral("under 1%")
+		: percent == 100 && part < whole ? QStringLiteral("over 99%")
+										 : QStringLiteral("%1%").arg(percent);
+	return QStringLiteral("%1 (%2)").arg(caption, share);
+}
+
+// The key figures of the passengers of a run: how their journeys ended, the delay of the completed ones, and what a disruption or
+// a full train did to them.
+std::vector<QWidget*> passengerFigureGroups(const PassengerRunSummary& summary) {
+	std::vector<KeyFigure> journeys{
+		{"runResultsCompleted", QString::number(summary.completedJourneys),
+			shareCaption(QStringLiteral("Completed"), summary.completedJourneys, summary.journeys),
+			QStringLiteral("Journeys that reached their destination")},
+		{"runResultsInProgress", QString::number(summary.inProgressJourneys),
+			shareCaption(QStringLiteral("In progress"), summary.inProgressJourneys, summary.journeys),
+			QStringLiteral("Journeys on their way or not started when the run ended")},
+		{"runResultsNoRoute", QString::number(summary.noRouteJourneys),
+			shareCaption(QStringLiteral("No route"), summary.noRouteJourneys, summary.journeys),
+			QStringLiteral("Journeys whose passengers found no train to their destination and gave up")}};
+	if (summary.noRouteJourneys > 0)
+		journeys.push_back({"runResultsNoRouteWait", timeSpanText(summary.meanNoRouteWaitSeconds()),
+			QStringLiteral("Mean wait before giving up"),
+			QStringLiteral("How long the passengers without a route waited with no train before they gave up: %1 s on average, "
+						   "%2 s in all")
+				.arg(decimalText(summary.meanNoRouteWaitSeconds()), decimalText(summary.noRouteWaitSeconds))});
+
+	const bool completed = summary.completedJourneys > 0;
+	const std::vector<KeyFigure> delay{
+		{"runResultsMeanDelay", completed ? delayText(summary.meanDelaySeconds) : QStringLiteral("-"), QStringLiteral("Mean delay"),
+			completed ? QStringLiteral("Arrival against the first plan of the journey: %1 s on average, %2 s in all")
+							.arg(signedDecimalText(summary.meanDelaySeconds), signedDecimalText(summary.totalDelaySeconds))
+					  : QString()},
+		{"runResultsHoursLost", decimalText(summary.passengerHoursLost, summary.passengerHoursLost < 10 ? 3 : 1) + QStringLiteral(" h"),
+			QStringLiteral("Passenger-hours lost"),
+			QStringLiteral("The late arrivals added up: %1 h. A journey that did not arrive adds nothing")
+				.arg(decimalText(summary.passengerHoursLost, 3))}};
+
+	const std::vector<KeyFigure> disruption{
+		{"runResultsPlannedAgain", QString::number(summary.replannedJourneys), QStringLiteral("Planned again"),
+			QStringLiteral("Journeys whose plan changed or failed, and journeys that had no train at first but found one later")},
+		{"runResultsLeftBehind", QString::number(summary.refusedPassengers),
+			summary.leftBehindEvents > 0
+				? QStringLiteral("Left behind (%1)").arg(countText(summary.leftBehindEvents, QStringLiteral("time"), QStringLiteral("times")))
+				: QStringLiteral("Left behind"),
+			QStringLiteral("Passengers whom a full train or a shortened dwell left on the platform; the same passenger can be left "
+						   "behind more than once")},
+		{"runResultsMissedConnection", QString::number(summary.missedConnectionJourneys), QStringLiteral("Missed a connection"),
+			QStringLiteral("Journeys that missed at least one connection between trains")}};
+
+	return {keyFigureGroup(countText(summary.journeys, QStringLiteral("passenger journey"), QStringLiteral("passenger journeys")), journeys),
+		keyFigureGroup(QStringLiteral("Delay of the completed journeys"), delay), keyFigureGroup(QStringLiteral("Disruption"), disruption)};
+}
+
+// The dwell time that dwell control won and added in a run.
+QWidget* dwellControlFigureGroup(const RunResults& results) {
+	const auto stops = [](int count) { return countText(count, QStringLiteral("stop"), QStringLiteral("stops")); };
+	return keyFigureGroup(QStringLiteral("Dwell control"),
+		{{"runResultsDwellWon", decimalText(results.totalDwellWonSeconds, 1) + QStringLiteral(" s"),
+			 QStringLiteral("Won (%1)").arg(stops(results.totalDwellShortenedStops)), QStringLiteral("Dwell time that dwell control took away")},
+			{"runResultsDwellAdded", decimalText(results.totalDwellAddedSeconds, 1) + QStringLiteral(" s"),
+				QStringLiteral("Added (%1)").arg(stops(results.totalDwellExtendedStops)), QStringLiteral("Dwell time that dwell control added")}});
 }
 
 // The columns of the table, with those of dwell control and of the rolling stock connections only when asked for.
@@ -124,11 +216,12 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 
 	QWidget* container = new QWidget(m_dock);
 	QVBoxLayout* containerLayout = new QVBoxLayout(container);
-	containerLayout->setContentsMargins(0, 0, 0, 0);
+	containerLayout->setContentsMargins(8, 4, 8, 8);
 	m_summaryLabel = EditorLayout::wrappedLabel(QString(), container);
 	m_summaryLabel->setObjectName("runResultsContextLabel");
 	containerLayout->addWidget(m_summaryLabel);
-	QHBoxLayout* resultViews = new QHBoxLayout();
+	// The rows of buttons wrap in a narrow dock, so that no button is cut off.
+	auto* resultViews = new FlowLayout(6, 6);
 	auto* diagramsButton = new QToolButton(container);
 	diagramsButton->setText("Open result view...");
 	diagramsButton->setObjectName("runResultsViewsButton");
@@ -193,7 +286,6 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 			});
 	});
 	resultViews->addWidget(m_exportPassengerCsvButton);
-	resultViews->addStretch();
 	containerLayout->addLayout(resultViews);
 	m_lockupsLabel = EditorLayout::wrappedLabel(QString(), container);
 	m_lockupsLabel->setObjectName("runResultsLockupsLabel");
@@ -212,20 +304,14 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	// Tab reaches the buttons above the table before the table.
 	QWidget::setTabOrder(exportPngBtn, m_exportPassengerCsvButton);
 	QWidget::setTabOrder(m_exportPassengerCsvButton, m_table);
-	m_passengerSummaryLabel = EditorLayout::wrappedLabel(QString(), container);
-	m_passengerSummaryLabel->setObjectName("runResultsPassengerSummary");
-	m_passengerSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	m_passengerSummaryLabel->hide();
-	containerLayout->addWidget(m_passengerSummaryLabel);
-	m_dwellControlSummaryLabel = EditorLayout::wrappedLabel(QString(), container);
-	m_dwellControlSummaryLabel->setObjectName("runResultsDwellControlSummary");
-	m_dwellControlSummaryLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
-	m_dwellControlSummaryLabel->hide();
-	containerLayout->addWidget(m_dwellControlSummaryLabel);
-	QHBoxLayout* delayRow = new QHBoxLayout();
-	auto* delayCaption = new QLabel(container);
+	m_figures = new QWidget(container);
+	m_figures->setObjectName("runResultsFigures");
+	new FlowLayout(40, 6, m_figures);
+	m_figures->hide();
+	containerLayout->addWidget(m_figures);
+	auto* delayRow = new FlowLayout(6, 6);
+	QLabel* delayCaption = dockHeading("Delay comparison", container);
 	delayCaption->setObjectName("delayComparisonCaption");
-	DialogLayout::setHelp(delayCaption, "Delay comparison");
 	containerLayout->addWidget(delayCaption);
 	m_delayFeedbackLabel = EditorLayout::wrappedLabel(QString(), container);
 	m_delayFeedbackLabel->setObjectName("delayFeedbackLabel");
@@ -246,11 +332,9 @@ RunResultsDock::RunResultsDock(QMainWindow* window, RunController* runController
 	m_comparePassengersButton->hide();
 	QObject::connect(m_comparePassengersButton, &QPushButton::clicked, views, &ResultViews::showPassengerComparison);
 	delayRow->addWidget(m_comparePassengersButton);
-	delayRow->addStretch();
 	containerLayout->addLayout(delayRow);
-	m_measuresCaption = new QLabel(container);
+	m_measuresCaption = dockHeading("Measures", container);
 	m_measuresCaption->setObjectName("measuresCaption");
-	DialogLayout::setHelp(m_measuresCaption, "Measures");
 	containerLayout->addWidget(m_measuresCaption);
 	m_measuresLabel = EditorLayout::wrappedLabel(QString(), container);
 	m_measuresLabel->setObjectName("measuresLabel");
@@ -419,20 +503,13 @@ void RunResultsDock::refreshSummary() {
 	} else {
 		DialogLayout::setStatus(m_lockupsLabel, DialogLayout::Severity::Neutral, QString());
 	}
-	if (completed.settings.hasPassengers) {
-		m_passengerSummaryLabel->setText(passengerSummaryText(completed.passengerSummary));
-		m_passengerSummaryLabel->show();
-	} else {
-		m_passengerSummaryLabel->clear();
-		m_passengerSummaryLabel->hide();
-	}
-	if (completed.settings.dwellControl) {
-		m_dwellControlSummaryLabel->setText(dwellControlSummaryText(completed.results));
-		m_dwellControlSummaryLabel->show();
-	} else {
-		m_dwellControlSummaryLabel->clear();
-		m_dwellControlSummaryLabel->hide();
-	}
+	clearFigures();
+	if (completed.settings.hasPassengers)
+		for (QWidget* group : passengerFigureGroups(completed.passengerSummary))
+			m_figures->layout()->addWidget(group);
+	if (completed.settings.dwellControl)
+		m_figures->layout()->addWidget(dwellControlFigureGroup(completed.results));
+	m_figures->setVisible(completed.settings.hasPassengers || completed.settings.dwellControl);
 
 	QStringList measures;
 	if (completed.settings.transferConnections) {
@@ -455,14 +532,16 @@ QString RunResultsDock::durationText(long long seconds) {
 	return QString::fromStdString(formatDurationSeconds(seconds));
 }
 
+void RunResultsDock::clearFigures() {
+	qDeleteAll(m_figures->findChildren<QWidget*>(QString(), Qt::FindDirectChildrenOnly));
+}
+
 void RunResultsDock::clear(const QString& summary, const QString& title) {
 	m_table->setRowCount(0);
 	m_summaryLabel->setText(summary);
 	DialogLayout::setStatus(m_lockupsLabel, DialogLayout::Severity::Neutral, QString());
-	m_passengerSummaryLabel->clear();
-	m_passengerSummaryLabel->hide();
-	m_dwellControlSummaryLabel->clear();
-	m_dwellControlSummaryLabel->hide();
+	clearFigures();
+	m_figures->hide();
 	m_exportPassengerCsvButton->hide();
 	m_comparePassengersButton->hide();
 	m_dock->setWindowTitle(title);
@@ -491,7 +570,8 @@ void RunResultsDock::updateAvailability(bool resultsAvailable) {
 			: QStringLiteral("Needs the results of a completed run"));
 	m_compareDelayButton->setToolTip(delay.canCompare
 			? QStringLiteral("Compare this run with the delay baseline")
-			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays, measures or a timetable switch"));
+			: QStringLiteral("Needs a baseline and a run with incidents, entrance delays, measures, a timetable switch or another signalling "
+							 "level or safety margin"));
 	const bool currentHasPassengers = resultsAvailable && m_runController->completedRun()
 		&& m_runController->completedRun()->settings.hasPassengers;
 	const bool baselineSet = m_runController->delayBaseline().has_value();

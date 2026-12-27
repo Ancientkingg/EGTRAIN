@@ -34,8 +34,8 @@ enum Role { Kind = 100, ///< The kind of item: "track", "arc", "connection", "no
 	Id,					///< The id of the element of the scene model: track, arc, connection, node, station or section.
 	StationId,			///< On a station node: the id of its station.
 	PlatformId,			///< On a station node: the id of its platform, empty without one.
-	TrackId,			///< On a signal head: the id of its track.
-	Reversed,			///< On a signal head: true for the head of the reversed direction.
+	TrackId,			///< On a signal: the id of its track.
+	Reversed,			///< On a signal: true for the one of the reversed direction.
 	CalloutStation /**< On a platform bar and a station count of a run: the name of the station that a click opens the card of. */ };
 }
 
@@ -92,7 +92,7 @@ signals:
 	void MousePressedOnArc(TrackLineItem* Arc);
 	/// A connection of a run was selected.
 	void MousePressedOnConnection(ConnectionItem* connection);
-	/// A signal head of a run was selected.
+	/// A signal of a run was selected.
 	void MousePressedOnSignal(SignalItem* signal);
 	/// A body of a train was selected.
 	void MousePressedOnTrain(TrainBodyItem* train);

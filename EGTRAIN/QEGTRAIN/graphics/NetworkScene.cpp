@@ -10,7 +10,7 @@
 #include <limits>
 
 namespace {
-// Whether scenePos, on a view with the transform device, is in the pick circle of item, a node dot or a signal head:
+// Whether scenePos, on a view with the transform device, is in the pick circle of item, a node dot or a signal:
 // PickPixels across on screen around the centre of its rect. As the scene tests an item that ignores the view transform,
 // the point is in the square of the circle and the square of one pixel from the point meets the circle. Other items
 // have no pick circle.
@@ -58,7 +58,7 @@ QTransform NetworkScene::viewTransformFor(QWidget* widget) const {
 QGraphicsItem* NetworkScene::semanticItemAt(const QPointF& scenePos, QWidget* widget) const {
 	const QTransform device = viewTransformFor(widget);
 	const QPointF click = device.map(scenePos);
-	// The items under the point, with every node dot and signal head whose pick circle holds it, from the top down. The
+	// The items under the point, with every node dot and signal whose pick circle holds it, from the top down. The
 	// square around the point that the widest pick circle reaches holds every item that the point hits too, so the items
 	// in it give the order.
 	const QList<QGraphicsItem*> pointHits = items(scenePos, Qt::IntersectsItemShape, Qt::DescendingOrder, device);
@@ -82,7 +82,7 @@ QGraphicsItem* NetworkScene::semanticItemAt(const QPointF& scenePos, QWidget* wi
 				return candidate;
 			if (auto* signal = qgraphicsitem_cast<SignalItem*>(candidate)) {
 				const QPointF local = signal->mapFromScene(scenePos);
-				if (signal->QGraphicsEllipseItem::shape().contains(local))
+				if (signal->shape().contains(local))
 					return signal;
 				const qreal distance = QLineF(click, device.map(signal->sceneBoundingRect().center())).length();
 				if (distance < nearestDistance) {

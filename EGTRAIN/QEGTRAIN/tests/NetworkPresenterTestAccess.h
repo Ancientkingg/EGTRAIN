@@ -2,6 +2,11 @@
 #define NETWORKPRESENTERTESTACCESS_H
 
 #include "graphics/NetworkPresenter.h"
+#include "graphics/items/SignalItem.h"
+
+#include <QStringList>
+
+#include <map>
 
 // The friend of NetworkPresenter for the tests of the canvas and the scripted GUI runs. It holds what no product code
 // reads: the registries that only the presenter uses, and the writes with which a test puts items in them. The
@@ -23,9 +28,13 @@ public:
 	template <typename Presenter>
 	static auto& tracksBySectionId(Presenter& presenter) { return presenter.m_tracksBySectionId; }
 	template <typename Presenter>
-	static auto& tracksByOccupiedArc(Presenter& presenter) { return presenter.m_tracksByOccupiedArc; }
+	static auto& arcsByStart(Presenter& presenter) { return presenter.m_arcsByStart; }
+	template <typename Presenter>
+	static auto& connectionsByTracks(Presenter& presenter) { return presenter.m_connectionsByTracks; }
 	template <typename Presenter>
 	static auto& activeTrackItems(Presenter& presenter) { return presenter.m_activeTrackItems; }
+	template <typename Presenter>
+	static auto& occupiedConnections(Presenter& presenter) { return presenter.m_occupiedConnections; }
 	template <typename Presenter>
 	static auto& allPlatforms(Presenter& presenter) { return presenter.allPlatforms; }
 	template <typename Presenter>
@@ -69,6 +78,44 @@ public:
 
 	static void setStationNearLook(NetworkPresenter& presenter, bool nearLook) { presenter.setStationNearLook(nearLook); }
 	static void applyPlatformVisibility(NetworkPresenter& presenter) { presenter.applyPlatformVisibility(); }
+
+	// What stands at each border between two sections of a network of one track, by its chainage: the signal that faces left
+	// and the one that faces right, each a "head", a "board", a "failed" head or "none", such as "4 km: head, board". A
+	// signal whose post does not show with it is marked "without its post" or "leaves its post".
+	static QStringList borderMarks(const NetworkPresenter& presenter) {
+		std::map<double, QStringList> marks;
+		for (const QGraphicsItem* item : presenter.m_signalDecorations) {
+			const auto* signal = qgraphicsitem_cast<const SignalItem*>(item);
+			if (!signal)
+				continue;
+			QString mark = signal->shownMark() == SignalMark::MarkerBoard ? "board" : signal->failed() ? "failed"
+																									   : "head";
+			if (!signal->isVisible())
+				mark = "none";
+			if (!signal->post || signal->post->isVisible() != signal->isVisible())
+				mark += signal->isVisible() ? " without its post" : " leaves its post";
+			QStringList& border = marks[signal->X];
+			if (signal->reversedDirection)
+				border.prepend(mark);
+			else
+				border.append(mark);
+		}
+		QStringList lines;
+		for (const auto& [km, border] : marks)
+			lines << QString("%1 km: %2").arg(km).arg(border.join(", "));
+		return lines;
+	}
+
+	// How many strokes across the track show at the borders between two sections, one for each signal.
+	static int shownTicks(const NetworkPresenter& presenter) {
+		int ticks = 0;
+		for (const QGraphicsItem* item : presenter.m_signalDecorations)
+			ticks += item->isVisible() && !qgraphicsitem_cast<const SignalItem*>(item);
+		for (const QGraphicsItem* item : presenter.m_signalDecorations)
+			if (const auto* signal = qgraphicsitem_cast<const SignalItem*>(item); signal && signal->post)
+				ticks -= signal->post->isVisible();
+		return ticks;
+	}
 };
 
 using PresenterAccess = NetworkPresenterTestAccess;

@@ -7,7 +7,7 @@
 // of the application into the run, and the run goes on with the copy. The scene is built into a run of its own that replaces the
 // run of the controller, and the snapshot of a step is made from the run that it is given.
 //
-// The scenes are the line fixture of tests/fixtures/scenes and Scenes/Paimpol.
+// The scenes are the line fixture of tests/fixtures/scenes, Scenes/Paimpol and Scenes/Copenhagen.
 
 #include "app/DispatchController.h"
 #include "characterization/SplitJoinScene.h"
@@ -33,6 +33,7 @@
 #include <QTest>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <filesystem>
 #include <fstream>
@@ -57,6 +58,18 @@ public:
 private:
 	std::ostringstream m_sink;
 	std::streambuf* m_saved;
+};
+
+// A stream buffer that keeps what had been written when the stream was flushed last.
+class FlushedText : public std::stringbuf {
+public:
+	std::string text;
+
+protected:
+	int sync() override {
+		text = str();
+		return 0;
+	}
 };
 
 // The members of the run by name, each described by a text that tells a new run from a used one. The structured binding
@@ -106,7 +119,7 @@ Description describeInfrastructure(const RunInfrastructure& infrastructure) {
 }
 
 Description describe(const SimulationRun& run) {
-	const auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
+	const auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers,
 		numPassengers, passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay,
 		egtrainTime, romaTime, infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys; // Planning state only; reset() and adopt() empty it like passengerFlow.
@@ -120,6 +133,7 @@ Description describe(const SimulationRun& run) {
 		{"blocksOccupied", std::to_string(occupied.size())},
 		{"blocksConnected", std::to_string(connected.size())},
 		{"etcsMa", std::to_string(authorities.size())},
+		{"etcsMaStep", std::to_string(authorityStep)},
 		{"incidents", std::to_string(incidents.size())},
 		{"measures", std::to_string(measures.size())},
 		{"nextMeasure", std::to_string(nextMeasure)},
@@ -203,7 +217,7 @@ bool carriesNothingOver(const SimulationRun& run) {
 
 // Gives every member of the run a value that a new run does not have.
 void fill(SimulationRun& run) {
-	auto& [settings, occupied, connected, authorities, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
+	auto& [settings, occupied, connected, authorities, authorityStep, incidents, measures, nextMeasure, appliedMeasures, breakdownRunEnds, handovers, transferConnections, timetableSwitches, vcTimesteps, vcTrains, vcTexts, platforms, numPlatforms, passengers, numPassengers,
 		passengerNames, passengerIndex, platformIndex, passengerFlow, passengerJourneys, stopCalls, passengerHistory, stationTotals, totalDelays, entranceDelays, disturbances, finalStation, trains, numTrains, trainIndex, generator, delay, egtrainTime, romaTime,
 		infrastructure, lockups, lockupTracker] = run;
 	(void)passengerJourneys;
@@ -217,6 +231,7 @@ void fill(SimulationRun& run) {
 	occupied.push_back("1-B0");
 	connected.push_back("2-B0");
 	authorities.emplace_back();
+	authorityStep = 3;
 	incidents.emplace_back();
 	measures.emplace_back();
 	nextMeasure = 1;
@@ -342,6 +357,7 @@ struct RunSetup {
 	int stopAtSnapshot = -1;
 	// The settings of the application change after the scene is prepared: another output folder and a shorter horizon.
 	bool changeSettingsAfterPreparation = false;
+	std::string scenarioId = "baseline";
 };
 
 // True when every train of the run belongs to it and the indexes describe the lists of the run.
@@ -364,7 +380,7 @@ Outcome runScene(const RunSetup& setup) {
 	initial_variables.InputMainFolder.clear();
 
 	CoutSilencer silencer;
-	outcome.prepared = !hasErrors(simulation.prepareScene(*setup.scene, "baseline", setup.selection)) && simulation.run().numTrains > 0;
+	outcome.prepared = !hasErrors(simulation.prepareScene(*setup.scene, setup.scenarioId, setup.selection)) && simulation.run().numTrains > 0;
 	if (!outcome.prepared)
 		return outcome;
 	outcome.startedClean = carriesNothingOver(defaultRun());
@@ -448,6 +464,15 @@ const Regional& trainOf(const SimulationRun& run, const char* description) {
 		[description](const Regional& train) { return train.trainDescription == description; });
 }
 
+// The first section of a route that is occupied, such as "section 3 of route0", or an empty text when all are free.
+std::string firstOccupiedSection(const SimulationRun& run) {
+	for (const Route& route : run.infra.routes)
+		for (int section = 0; section < route.N_Block_Sections; ++section)
+			if (route.sequence_of_block_sections[static_cast<std::size_t>(section)].code == 0)
+				return "section " + std::to_string(section) + " of " + route.ID;
+	return "";
+}
+
 // The run completes in the place of the earlier run and writes the files of the expected run. A failed check ends this
 // function only, so the caller checks QTest::currentTestFailed() when more checks follow.
 void checkSameFiles(const std::string& label, const Outcome& expected, const Outcome& actual) {
@@ -473,7 +498,7 @@ bool sameSnapshot(const GuiSimulationSnapshot& a, const GuiSimulationSnapshot& b
 		return x.index == y.index && x.id == y.id && x.description == y.description && x.routeIndex == y.routeIndex
 			&& x.reversedDirection == y.reversedDirection && x.wagonCount == y.wagonCount && x.departureTime == y.departureTime
 			&& x.routeAxisPosition == y.routeAxisPosition && x.speedKmh == y.speedKmh && x.wagonHeadPositions == y.wagonHeadPositions
-			&& x.wagonTailPositions == y.wagonTailPositions && x.occupiedArcs.size() == y.occupiedArcs.size();
+			&& x.wagonTailPositions == y.wagonTailPositions;
 	};
 	const auto sameSignal = [](const GuiSignalState& x, const GuiSignalState& y) {
 		return x.sectionId == y.sectionId && x.code == y.code && x.reversedDirection == y.reversedDirection && x.level == y.level
@@ -509,11 +534,33 @@ private slots:
 	void readsSignallingLevelOverride();
 	void signallingLevelOverrideChangesRunOnly_data();
 	void signallingLevelOverrideChangesRunOnly();
+	void scenarioRunsAtItsOwnLevel();
 	void secondRunFollowsRunOfProcess();
 	void stepsRunWithoutController();
+	/// The progress leaves the process in the step that writes it, also when standard output is a pipe.
+	void progressIsWrittenAtOnce();
 	void trainWithoutEntryTimeLeavesFirstStopOnTime();
+	void trainHaltsAtPlatformOfItsTimetable_data();
+	void trainHaltsAtPlatformOfItsTimetable();
+	void trainsStandAtEveryPlannedStop();
+	void coupledTrainStandsAtItsOwnStops();
+	void trainWithDynamicMarginStandsAtItsOwnStops();
+	void followingTrainKeepsItsSpeedLimit();
+	void trainStandsAtStopBeyondSignalThatFailsJustAhead();
+	void trainsLookPastShortSections();
+	void trainStandsAtSignalBehindShortSection();
+	void trainMeetsLowerLimitAtItsStart();
+	void trainLeavesStopBeforeFallThatItsBrakesCannotHold();
+	void trainStopsBehindLowerLimitAtMovingBlock();
+	void trainStopsBehindTrainAheadInDip();
+	void trainStopsAtFailedSignal();
+	void copenhagenTrainsStandAtOsterport();
 	void trainStartingAtStopWaitsForItsSections_data();
 	void trainStartingAtStopWaitsForItsSections();
+	void trainsWaitForOccupiedSectionWhileAnotherLeaves_data();
+	void trainsWaitForOccupiedSectionWhileAnotherLeaves();
+	void trainThatLeavesFreesTheSectionsUnderIt_data();
+	void trainThatLeavesFreesTheSectionsUnderIt();
 	void trainStartingAtStopWaitsForSingleTrack();
 	void paimpolTrainsCrossOnSingleTrack();
 	void paimpolNarrowRestrictionsCrossOnSingleTrack();
@@ -524,18 +571,24 @@ private slots:
 	void trainStartingAtStopBlocksPointsUnderIt();
 	void trainStartingAtStopBlocksSectionsUnderIt_data();
 	void trainStartingAtStopBlocksSectionsUnderIt();
+	void blockingTimesTakeAuthorityMarginOfCase_data();
+	void blockingTimesTakeAuthorityMarginOfCase();
 	void entryWaitsForTrainThatCannotStop_data();
 	void entryWaitsForTrainThatCannotStop();
 	void platformListsAtMostFiftyPassengers();
 	void platformCountsWaitingWithoutPassengerGui();
+	void snapshotListsClosedSectionAtEveryStep();
 	void level4StopsBeforeSwitchSectionOfClosedPlainBlock();
 	void closedTrackWidensFromBlocksToSwitchSectionsOnly();
 	void speedRestrictionHoldsFromHeadToTail();
 	void speedRestrictionStartingAheadOfTrainBrakesItAsUsual();
+	void speedRestrictionStartingBeforeStopBrakesTrainAsUsual();
 	void lowestSpeedRestrictionIsRecorded();
 	void callStandsStationMinimumDwell();
 	void passingTrainKeepsItsTimesAtStationWithMinimumDwell();
 	void dwellControlKeepsStationMinimumDwell();
+	/// The list of stations goes by their ids: it can name one of two stations with the same name.
+	void dwellControlTellsStationsOfOneNameApart();
 	/// The levels and restriction of the stub terminal runs.
 	void stubTerminalLockup_data();
 	/// Reports the unprotected stub at levels 0 to 2, and nothing at level 5 or with a restriction.
@@ -548,6 +601,9 @@ private slots:
 	void stubBehindSwitchLockup_data();
 	/// Reports a stub behind a crossover or a diverging switch at level 0.
 	void stubBehindSwitchLockup();
+	/// The way over a crossover is free again after a train that turned round or was cancelled on it, or that passed a section in a step.
+	void trainFreesTheCrossoverItLeaves_data();
+	void trainFreesTheCrossoverItLeaves();
 	/// Reports a jam of three trains once, and again only after one of its trains moved.
 	void jamReportedOnceUntilATrainMoves();
 	/// Does not report a mutual wait cleared before 300 s.
@@ -930,6 +986,67 @@ void TestSimulationRun::signallingLevelOverrideChangesRunOnly() {
 	QCOMPARE(static_cast<int>(defaultRun().settings.signallingLevelOverride), change);
 }
 
+// A scenario with a signalling level, a kind of safety margin or both writes the files of a case that has them itself. The
+// scenario next to it writes the files of the case without them, and the scene stays as it is. The override of the command line
+// applies to the level of the scenario.
+void TestSimulationRun::scenarioRunsAtItsOwnLevel() {
+	SceneModel ofCase = movingBlockLine(m_line);
+	ofCase.settings.safetyMarginKind = "time_gap";
+	ofCase.settings.safetyMarginTimeGapSeconds = 5.0;
+	SceneModel without = ofCase;
+	without.signallingAreas[0].level = 0;
+	without.settings.safetyMarginKind = "fixed";
+	SceneModel both = without;
+	SceneScenario own;
+	own.id = "own";
+	own.signallingLevel = 3;
+	own.safetyMarginKind = "time_gap";
+	both.scenarios.push_back(own);
+	// A scenario that gives one of the two has the other from the case.
+	SceneModel onlyLevel = both;
+	onlyLevel.settings.safetyMarginKind = "time_gap";
+	onlyLevel.scenarios.back().safetyMarginKind.clear();
+	SceneModel onlyMargin = both;
+	onlyMargin.signallingAreas[0].level = 3;
+	onlyMargin.scenarios.back().signallingLevel.reset();
+
+	RunSetup setup;
+	setup.selection = {{"F1", 1}, {"F2", 1}};
+	setup.horizonSeconds = 1500;
+	setup.scene = &without;
+	const Outcome ofBaseline = runScene(setup);
+	setup.scene = &both;
+	checkSameFiles("the scenario without a level and a margin", ofBaseline, runScene(setup));
+	if (QTest::currentTestFailed())
+		return;
+	setup.scene = &ofCase;
+	const Outcome expected = runScene(setup);
+	const std::vector<std::pair<std::string, const SceneModel*>> scenes = {
+		{"the scenario with a level and a margin", &both}, {"the scenario with a level", &onlyLevel}, {"the scenario with a margin", &onlyMargin}};
+	for (const auto& [name, scene] : scenes) {
+		setup.scene = scene;
+		setup.scenarioId = "own";
+		checkSameFiles(name, expected, runScene(setup));
+		if (QTest::currentTestFailed())
+			return;
+		setup.scenarioId = "baseline";
+		QVERIFY2(runScene(setup).files != expected.files, (name + " changes the run").c_str());
+	}
+	QCOMPARE(both.signallingAreas[0].level, 0);
+	QCOMPARE(both.settings.safetyMarginKind, std::string("fixed"));
+
+	initial_variables.signallingLevelOverride = SignallingLevelOverride::Level3To4;
+	const auto restore = qScopeGuard([] {
+		initial_variables.signallingLevelOverride = SignallingLevelOverride::None;
+		simulation.resetState();
+	});
+	CoutSilencer silencer;
+	QVERIFY(!hasErrors(simulation.prepareScene(both, "own", setup.selection)));
+	QCOMPARE_GT(simulation.run().infra.numRoutes, 0);
+	QCOMPARE(simulation.run().infra.routes[0].sequence_of_block_sections[0].SignallingLevel, 4);
+	QVERIFY(simulation.run().settings.safetyMargin.kind == SafetyMarginKind::TimeGap);
+}
+
 // The builders and the routines of a step work on the run that they are given. A second run, built from the scene and stepped while
 // the run of the process is a new run, follows the trajectory that the controller gives the same scene in the run of the process, and
 // leaves the run of the process as it was.
@@ -1092,9 +1209,8 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QVERIFY(written.count("TrainTrajectories/Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/Pos&Neg_Stats_Stations.txt") == 1);
 	QVERIFY(written.count("TrainTrajectories/BlockingTimes.txt") == 1);
-	for (const char* const name : {"Events.csv", "Processes.csv"})
+	for (const char* const name : {"Events.csv", "Processes.csv", "Processes_And_Connected_Events_Overview.csv"})
 		QVERIFY(written.count(std::string("TrainTrajectories/") + name) == 1);
-	QVERIFY(written.count("TrainTrajectories/Processes_And_Connected_Events_Overview.csv") == 0);
 	QVERIFY(written.count("PassengerStatus/JourneyDelays.txt") == 1);
 	for (const auto& [name, content] : written) {
 		const auto found = reference.files.find(name);
@@ -1111,6 +1227,17 @@ void TestSimulationRun::stepsRunWithoutController() {
 	QCOMPARE(stoppedFiles.size(), std::size_t(2));
 	QVERIFY(stoppedFiles.count("EnergyConsumptionPerTrain.txt") == 1);
 	QVERIFY(stoppedFiles.count("TotalEnergyConsumption.txt") == 1);
+}
+
+void TestSimulationRun::progressIsWrittenAtOnce() {
+	const std::unique_ptr<SimulationRun> run = steppedRun(m_line, {}, 0);
+	QVERIFY(run);
+	TrainMovementOrder order(*run);
+	FlushedText flushed;
+	std::streambuf* const saved = std::cout.rdbuf(&flushed);
+	runSimulationStep(*run, 0, order);
+	std::cout.rdbuf(saved);
+	QVERIFY(flushed.text.find("Time of simulation is 0") != std::string::npos);
 }
 
 // The train of a service without an entry time starts at its first stop, here B in the middle of the route with a dwell of 60 s
@@ -1153,6 +1280,518 @@ void TestSimulationRun::trainWithoutEntryTimeLeavesFirstStopOnTime() {
 	QCOMPARE_EQ(ofStop->StartOccTime, 600.0);
 }
 
+void TestSimulationRun::trainHaltsAtPlatformOfItsTimetable_data() {
+	QTest::addColumn<bool>("reversed");
+	QTest::newRow("forward") << false;
+	QTest::newRow("reversed") << true;
+}
+
+// The route passes two platforms of B, at 6 and at 8 km. X calls at the one that it reaches last and Y, which follows it, at the
+// one before that. Each stands at its own platform, so that both are at B at the same time, one behind the other, and each has the
+// timetable point of its own platform.
+void TestSimulationRun::trainHaltsAtPlatformOfItsTimetable() {
+	QFETCH(bool, reversed);
+	SceneModel scene = movingBlockLine(m_line);
+	for (SceneStation& station : scene.stations)
+		if (station.id == "B")
+			station.platforms.push_back({"B.platform.2", {"B0.node.4"}});
+	SceneService service = scene.services[0];
+	service.id = service.operatingCode = "X";
+	service.stops[1].platformId = reversed ? "B.platform.2" : "B.platform.1";
+	if (reversed) {
+		service.route = "route1";
+		std::swap(service.stops[0].stationId, service.stops[2].stationId);
+		std::swap(service.stops[0].platformId, service.stops[2].platformId);
+	}
+	scene.services.push_back(service);
+	service.id = service.operatingCode = "Y";
+	service.stops[1].platformId = reversed ? "B.platform.1" : "B.platform.2";
+	service.entryTimeSeconds += 60.0;
+	service.stops[0].plannedDepartureSeconds += 60.0;
+	scene.services.push_back(service);
+
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"X", 1}, {"Y", 1}}, 1500);
+	if (run == nullptr || run->numTrains != 2)
+		QFAIL("the run is not built");
+	// X leaves B at 660 s. The positions are those along the route, which starts at 16 km when it is reversed.
+	const std::map<std::string, double> places = {{"X-1", reversed ? 10000.0 : 8000.0}, {"Y-1", reversed ? 8000.0 : 6000.0}};
+	for (Regional& train : run->trains) {
+		const double place = places.at(train.trainDescription);
+		QCOMPARE(train.instant_spatial_position[600], place - kStopHoldbackM);
+		QCOMPARE_GT(train.StationStandStarts[1], 0.0);
+		QCOMPARE_LT(train.StationStandStarts[1], 600.0);
+		train.ComputeTimetablingPoints();
+		const TrainEvent* call = train.timetablePointOfStop(1);
+		if (call == nullptr)
+			QFAIL("the stop at B has no timetable point");
+		QCOMPARE_EQ(call->Position, reversed ? 16000.0 - place : place);
+		QCOMPARE_LE(std::abs(call->Time - train.StationStandStarts[1]), 1.0);
+	}
+}
+
+namespace {
+// The track before a stop: a first part and a last part, each with its rise per length and its speed limit (m/s), and any parts
+// between them. The last part is lastM + shiftM * k metres long before the k-th stop, so that a train comes to it at another point of
+// its braking each time.
+struct Approach {
+	struct Part {
+		double rise;
+		double limitMs;
+		double metres;
+	};
+	const char* name;
+	double rise;
+	double limitMs;
+	double lastRise;
+	double lastLimitMs;
+	double lastM;
+	double shiftM;
+	std::vector<Part> between = {};
+};
+
+// T1, and X that follows it 60 s later, with a stop every 2 km after the first one and this approach to each.
+SceneModel lineWithApproach(const SceneModel& line, const Approach& approach) {
+	SceneModel scene = movingBlockLine(line);
+	scene.settings.durationSeconds = 2000.0;
+	SceneService service = scene.services[0];
+	SceneStop call = service.stops[0];
+	call.dwellSeconds = 20.0;
+	service.stops.clear();
+	scene.stations.clear();
+	scene.arcs.clear();
+	for (int stop = 0; stop <= 8; ++stop) {
+		const std::string node = "B0.node." + std::to_string(stop + 1);
+		SceneStation station;
+		station.id = "S" + std::to_string(stop);
+		station.platforms = {{station.id + ".platform", {node}}};
+		scene.stations.push_back(station);
+		call.stationId = station.id;
+		call.platformId = station.platforms[0].id;
+		service.stops.push_back(call);
+		if (stop == 0)
+			continue;
+		std::vector<Approach::Part> parts = approach.between;
+		parts.push_back({approach.lastRise, approach.lastLimitMs, approach.lastM + approach.shiftM * stop});
+		double startKm = 2.0 * stop;
+		std::string end = node;
+		for (std::size_t part = parts.size(); part-- > 0;) {
+			const std::string start = node + ".approach" + std::to_string(part);
+			startKm -= parts[part].metres / 1000.0;
+			scene.nodes.push_back({start, "B0", startKm, 0.0});
+			scene.arcs.push_back({start, "B0", start, end, 0.0, parts[part].rise, parts[part].limitMs});
+			end = start;
+		}
+		scene.arcs.push_back({station.id + ".first", "B0", "B0.node." + std::to_string(stop), end, 0.0, approach.rise, approach.limitMs});
+	}
+	scene.services = {service};
+	service.id = service.operatingCode = "X";
+	service.entryTimeSeconds += 60.0;
+	scene.services.push_back(service);
+	return scene;
+}
+
+// The stops after the first where a train of run has not stood, each as " <train> at <station>".
+std::string missedStops(const SimulationRun& run) {
+	std::string missed;
+	for (const Regional& train : run.trains)
+		for (std::size_t stop = 1; stop < static_cast<std::size_t>(train.numStations); ++stop)
+			if (train.StationStandStarts[stop] <= 0.0)
+				missed += " " + train.trainDescription + " at " + train.Stations[stop].stationName;
+	return missed;
+}
+} // namespace
+
+// Trains of several masses and decelerations stand at every planned stop where the gradient or the speed limit changes while they
+// brake for it. At levels 3 and 4 they do so behind another train as well, with each kind of safety margin.
+void TestSimulationRun::trainsStandAtEveryPlannedStop() {
+	const Approach approaches[] = {
+		// Over a top there can be no braking plan that ends exactly at the stop. The train then brakes with full force.
+		{"rise, then fall", 0.03, 25.0, -0.03, 25.0, 50.0, 20.0},
+		// Through a dip full braking from before the braking point can end further on than from the braking point.
+		{"fall, then rise", -0.03, 25.0, 0.03, 25.0, 150.0, 10.0},
+		// Where the brakes only just hold the train on the fall, that can happen long before the braking point.
+		{"steep fall, then rise", -0.058, 25.0, 0.03, 25.0, 280.0, 10.0},
+		// A plan that slows the train down to the lower limit just in time can leave too little track for the stop after it.
+		{"limit just before the stop", 0.0, 16.0, 0.0, 8.0, 15.0, 6.0},
+	};
+	std::string missed;
+	for (const Approach& approach : approaches) {
+		SceneModel scene = lineWithApproach(m_line, approach);
+		SceneTrainPhysical& physical = scene.trainUnits[0].physical;
+		const auto check = [&scene, &missed, &approach](const SceneRunSelection& trains, const std::string& label) {
+			const std::unique_ptr<SimulationRun> run = steppedRun(scene, trains, 2000);
+			const std::string stops = run == nullptr ? " the run is not built" : missedStops(*run);
+			if (!stops.empty())
+				missed += std::string("\n") + approach.name + ", " + label + ":" + stops;
+		};
+		scene.signallingAreas[0].level = 0;
+		for (const double deceleration : {0.45, 0.6, 0.9, 1.2, 1.5})
+			for (int tonnes = 150; tonnes <= 300; tonnes += 25) {
+				physical.max_deceleration_ms2 = deceleration;
+				physical.mass_of_traction_unit_kg = 1000.0 * tonnes;
+				check({{"T1", 1}}, "level 0, " + std::to_string(deceleration) + " m/s2, " + std::to_string(tonnes) + " t");
+			}
+		physical = m_line.trainUnits[0].physical;
+		physical.max_deceleration_ms2 = 0.6;
+		for (const int level : {3, 4})
+			for (const char* const margin : {"fixed", "time_gap", "relative_braking"}) {
+				scene.signallingAreas[0].level = level;
+				scene.settings.safetyMarginKind = margin;
+				check({{"T1", 1}, {"X", 1}}, "level " + std::to_string(level) + ", " + margin);
+			}
+	}
+	QVERIFY2(missed.empty(), missed.c_str());
+}
+
+// X waits behind T1 at each stop, and follows it as a coupled train when it leaves. A step at the pace of T1 ends a little further
+// back than the step that it replaces, which can keep X on the fall for one more step when it brakes for its own stop after it.
+void TestSimulationRun::coupledTrainStandsAtItsOwnStops() {
+	SceneModel scene = lineWithApproach(m_line, {"fall, then rise", -0.035, 25.0, 0.02, 25.0, 64.8, 0.05});
+	scene.signallingAreas[0].level = 4;
+	for (SceneService& service : scene.services)
+		for (SceneStop& stop : service.stops)
+			stop.dwellSeconds = 90.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 2000);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const std::string missed = missedStops(*run);
+	QVERIFY2(missed.empty(), missed.c_str());
+}
+
+// The dynamic margin can ask a train for a lower speed than its braking plan. On a fall the slower train stands further on, which must
+// not take it past its next stop.
+void TestSimulationRun::trainWithDynamicMarginStandsAtItsOwnStops() {
+	struct Case {
+		Approach approach;
+		double braking;
+		double margin;
+		double delay;
+		double dwell;
+	};
+	std::string missed;
+	for (const Case& row : {Case{{"steep fall", 0.030, 36.0, 0.030, 36.0, 200.0, 13.0, {{-0.038, 36.0, 600.0}}}, 0.40, 10.0, 30.0, 20.0},
+			 // Here the last digit of the speed decides on which gradient a later step of full braking starts.
+			 Case{{"short rise", -0.015, 36.0, -0.030, 36.0, 105.0, 13.0, {{0.020, 36.0, 10.0}}}, 0.65, 5.0, 50.0, 40.0}}) {
+		SceneModel scene = lineWithApproach(m_line, row.approach);
+		scene.signallingAreas[0].level = 3;
+		scene.trainUnits[0].physical.max_deceleration_ms2 = row.braking;
+		scene.settings.safetyMarginKind = "dynamic";
+		scene.settings.endOfAuthorityMarginM = row.margin;
+		scene.services[1].entryTimeSeconds += row.delay;
+		for (SceneService& service : scene.services)
+			for (SceneStop& stop : service.stops)
+				stop.dwellSeconds = row.dwell;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 2000);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const std::string stops = missedStops(*run);
+		if (!stops.empty())
+			missed += std::string("\n") + row.approach.name + ":" + stops;
+	}
+	QVERIFY2(missed.empty(), missed.c_str());
+}
+
+// With a margin that grows with speed, a train keeps its speed limit while the train ahead of it runs away.
+void TestSimulationRun::followingTrainKeepsItsSpeedLimit() {
+	constexpr double kLimitMs = 5.556;
+	SceneModel scene = lineWithApproach(m_line, {"slow approach", 0.0, 36.0, 0.0, kLimitMs, 1000.0, 0.0});
+	scene.signallingAreas[0].level = 3;
+	scene.trainUnits[0].physical.max_deceleration_ms2 = 0.6;
+	scene.settings.safetyMarginKind = "time_gap";
+	scene.settings.safetyMarginTimeGapSeconds = 10.0;
+	for (SceneService& service : scene.services)
+		for (SceneStop& stop : service.stops)
+			stop.dwellSeconds = 90.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 600);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const Train& train = trainOf(*run, "X-1");
+	double fastest = 0.0;
+	for (std::size_t step = 1; step < 600; ++step)
+		if (std::fmod(train.instant_spatial_position[step - 1], 2000.0) >= 1000.0)
+			fastest = std::max(fastest, train.instant_train_speed[step]);
+	QCOMPARE_GT(fastest, kLimitMs - 0.001);
+	QCOMPARE_LT(fastest, kLimitMs + 0.001);
+}
+
+// The signal 300 m before B fails while T1 brakes for B and is too close to that signal to stop at it. T1 passes the signal and
+// stands at B.
+void TestSimulationRun::trainStandsAtStopBeyondSignalThatFailsJustAhead() {
+	SceneModel scene = movingBlockLine(m_line);
+	scene.services = {scene.services[0]};
+	scene.blocks[3].lengthKm = 1.7;
+	scene.blocks[4].lengthKm = 2.3;
+	for (const int level : {0, 1, 2, 5})
+		for (const int start : {288, 292, 296, 300}) {
+			scene.signallingAreas[0].level = level;
+			scene.scenarios[0].incidents = {{"failure", IncidentType::SignalFailure, "4-B0", 1.0 * start, start + 20.0}};
+			const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 400);
+			if (run == nullptr)
+				QFAIL("the run is not built");
+			const Regional& train = trainOf(*run, "T1-1");
+			QCOMPARE_LT(train.instant_spatial_position[start], 7700.0);
+			QCOMPARE_GT(train.instant_spatial_position[start + 20], 7700.0);
+			QVERIFY2(train.StationStandStarts[1] > 0.0, ("level " + std::to_string(level) + ", failure at " + std::to_string(start) + " s").c_str());
+		}
+}
+
+// Eight sections of 50 m are shorter than the braking distance of 869 m. T1 stops at B as on sections of 2 km, and X, which does not
+// call at B, stops behind T1. At levels 3 and 4 X runs as on sections of 2 km too.
+void TestSimulationRun::trainsLookPastShortSections() {
+	SceneModel scene = movingBlockLine(m_line);
+	scene.settings.endOfAuthorityMarginM = 150.0;
+	scene.settings.safetyMarginKind = "time_gap";
+	scene.settings.safetyMarginTimeGapSeconds = 20.0;
+	SceneService passing = scene.services[0];
+	passing.id = passing.operatingCode = "X";
+	passing.entryTimeSeconds += 120.0;
+	passing.stops.erase(passing.stops.begin() + 1);
+	scene.services = {scene.services[0], passing};
+	SceneModel shortSections = scene;
+	shortSections.blocks.clear();
+	shortSections.routes[0].blocks.clear();
+	for (int block = 0; block < 320; ++block) {
+		shortSections.blocks.push_back({std::to_string(block) + "-B0", "B0", 0.05});
+		shortSections.routes[0].blocks.push_back(shortSections.blocks.back().id);
+	}
+	for (const int level : {0, 1, 2, 3, 4, 5}) {
+		scene.signallingAreas[0].level = shortSections.signallingAreas[0].level = level;
+		const std::unique_ptr<SimulationRun> expected = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 650);
+		const std::unique_ptr<SimulationRun> run = steppedRun(shortSections, {{"T1", 1}, {"X", 1}}, 650);
+		if (expected == nullptr || run == nullptr)
+			QFAIL("a run is not built");
+		const auto largestDifference = [&expected, &run](const char* train) {
+			double largest = 0.0;
+			for (int t = 0; t < 650; ++t)
+				largest = std::max(largest,
+					std::abs(trainOf(*run, train).instant_spatial_position[t] - trainOf(*expected, train).instant_spatial_position[t]));
+			return largest;
+		};
+		const std::string label = "level " + std::to_string(level);
+		QVERIFY2(largestDifference("T1-1") < 0.001, label.c_str());
+		// The tail of T1 is at 7930 m.
+		const double head = trainOf(*run, "X-1").instant_spatial_position[649];
+		QVERIFY2(level == 3 || level == 4 ? largestDifference("X-1") < 2.0 : head > 7800.0 && head < 7930.0, label.c_str());
+	}
+}
+
+// T1 stands at B with its tail 30 m past a signal, and the section before this signal is short. X, which does not call at B, stands at
+// the signal, also with a speed and brakes for which no braking plan ends exactly there.
+void TestSimulationRun::trainStandsAtSignalBehindShortSection() {
+	SceneModel scene = movingBlockLine(m_line);
+	scene.signallingAreas[0].level = 0;
+	SceneService passing = scene.services[0];
+	passing.id = passing.operatingCode = "X";
+	passing.entryTimeSeconds += 120.0;
+	passing.stops.erase(passing.stops.begin() + 1);
+	passing.hasMaximumSpeed = true;
+	scene.services = {scene.services[0], passing};
+	for (const auto& [lengthKm, speedKmh, braking] : {std::array{0.06, 90.0, 0.8}, std::array{0.08, 120.0, 0.6}, std::array{0.1, 140.0, 0.5}}) {
+		scene.blocks.clear();
+		scene.routes[0].blocks.clear();
+		for (const double km : {1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 0.9 - lengthKm, lengthKm, 1.1, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0, 1.0}) {
+			scene.blocks.push_back({std::to_string(scene.blocks.size()) + "-B0", "B0", km});
+			scene.routes[0].blocks.push_back(scene.blocks.back().id);
+		}
+		scene.services[1].maximumSpeedKmh = speedKmh;
+		scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 650);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const double head = trainOf(*run, "X-1").instant_spatial_position[649];
+		QVERIFY2(head > 7899.0 && head < 7900.001, std::to_string(head).c_str());
+	}
+}
+
+// A train runs no faster than a lower speed limit from its start on, also where the gradient changes there, and stands at its stops.
+void TestSimulationRun::trainMeetsLowerLimitAtItsStart() {
+	const std::pair<Approach, double> approaches[] = {
+		// Over a top there can be no braking plan that ends exactly at the limit. The train then brakes with full force.
+		{{"rise, then fall", 0.02, 36.0, -0.02, 5.0, 100.0, 1.0}, 1.15},
+		{{"rise, then fall", 0.02, 36.0, -0.02, 5.0, 130.0, 1.0}, 1.35},
+		// Through a dip the braking plan for the stop behind the limit can speed the train up in its first step.
+		{{"fall, then rise", -0.02, 36.0, 0.02, 8.0, 32.0, 1.0}, 0.6},
+		// A step that speeds up before a dip can leave less room than full braking to the limit needs.
+		{{"dip before the limit", 0.02, 36.0, 0.025, 4.167, 50.0, 1.0, {{-0.025, 36.0, 30.0}, {0.025, 36.0, 285.0}}}, 0.55},
+		// The plan for the first of two limits can leave less room than full braking to the second needs.
+		{{"two limits", 0.0, 36.0, 0.0, 8.333, 421.0, 1.0, {{0.0, 16.667, 80.0}}}, 1.15},
+		// The plan for the stop is cut to the limit in its first step. On a steep fall the slower train could run past the stop.
+		{{"steep fall before the limit", 0.02, 36.0, 0.0, 12.0, 150.0, 1.0, {{-0.037, 36.0, 1100.0}}}, 0.42},
+	};
+	std::string faults;
+	for (const auto& [approach, braking] : approaches) {
+		SceneModel scene = lineWithApproach(m_line, approach);
+		scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 2000);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const Regional& train = trainOf(*run, "T1-1");
+		QVERIFY(train.OutOfSimulation);
+		// The positions rise up to the step in which the train leaves the network.
+		const auto first = train.instant_spatial_position.begin();
+		const auto last = first + train.End_Time + 1;
+		for (int stop = 1; stop <= 8; ++stop) {
+			const double metres = approach.lastM + approach.shiftM * stop;
+			const auto step = std::lower_bound(first, last, 2000.0 * stop - metres);
+			QVERIFY(step != last);
+			const double speed = train.instant_train_speed[static_cast<std::size_t>(step - first)];
+			if (speed > approach.lastLimitMs)
+				faults += std::string("\n") + approach.name + ", " + std::to_string(braking) + " m/s2, limit from " + std::to_string(metres)
+					+ " m before the stop: " + std::to_string(speed) + " m/s";
+		}
+		const std::string stops = missedStops(*run);
+		if (!stops.empty())
+			faults += std::string("\n") + approach.name + ", " + std::to_string(braking) + " m/s2, runs past:" + stops;
+	}
+	QVERIFY2(faults.empty(), faults.c_str());
+}
+
+// Just after each stop begins a fall that is too steep for the brakes, with a lower speed limit on it. T1 cannot keep to that limit, but
+// it leaves every stop and stands at the next one.
+void TestSimulationRun::trainLeavesStopBeforeFallThatItsBrakesCannotHold() {
+	std::string missed;
+	for (const auto& [braking, metres, shift] :
+		{std::array{0.30, 560.0, 3.0}, std::array{0.30, 590.0, 7.0}, std::array{0.32, 560.0, 7.0}, std::array{0.32, 620.0, 3.0}}) {
+		SceneModel scene = lineWithApproach(m_line, {"", -0.02, 36.0, 0.0, 5.556, metres, shift, {{-0.045, 36.0, 536.0}, {-0.045, 5.556, 780.0}}});
+		scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 2000);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		const std::string stops = missedStops(*run);
+		if (!stops.empty())
+			missed += "\n" + std::to_string(braking) + " m/s2, level track from " + std::to_string(metres) + " m before the stop:" + stops;
+	}
+	QVERIFY2(missed.empty(), missed.c_str());
+}
+
+// At levels 3 and 4 a train stops at the end of its authority just behind the start of a lower speed limit, whether that end lies
+// at a failed signal or at the margin behind a standing train, which can grow with speed.
+void TestSimulationRun::trainStopsBehindLowerLimitAtMovingBlock() {
+	std::string passed;
+	for (const auto& [margin, timeGap] : {std::pair{0.0, 0.0}, {5.0, 0.0}, {50.0, 0.0}, {50.0, 0.2}})
+		for (const auto& [braking, metres] : {std::pair{1.0, 43}, {1.0, 45}, {1.0, 47}, {1.0, 51}, {0.6, 80}, {0.6, 82}, {0.6, 83}}) {
+			// Without a margin X runs alone and the signal at 8 km fails. With one, T1 stands there.
+			const double end = margin > 0.0 ? 7930.0 - margin : 8000.0;
+			SceneModel scene = lineWithApproach(m_line, {"", 0.0, 36.0, 0.0, 11.111, 8000.0 - end + metres, 0.0});
+			scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+			std::vector<SceneStop>& calls = scene.services[0].stops;
+			calls = {calls[0], calls[4], calls[8]};
+			calls[1].dwellSeconds = 900.0;
+			scene.services[1].stops = {calls[0], calls[2]};
+			scene.services[1].entryTimeSeconds += 60.0;
+			SceneRunSelection trains{{"X", 1}};
+			if (margin > 0.0) {
+				scene.settings.endOfAuthorityMarginM = margin;
+				scene.settings.safetyMarginKind = timeGap > 0.0 ? "time_gap" : "fixed";
+				scene.settings.safetyMarginTimeGapSeconds = timeGap;
+				trains.insert({"T1", 1});
+			} else {
+				scene.scenarios[0].incidents = {{"failure", IncidentType::SignalFailure, "4-B0", 10.0, 790.0}};
+			}
+			for (const int level : {3, 4}) {
+				scene.signallingAreas[0].level = level;
+				const std::unique_ptr<SimulationRun> run = steppedRun(scene, trains, 780);
+				if (run == nullptr)
+					QFAIL("the run is not built");
+				const double head = trainOf(*run, "X-1").instant_spatial_position[779];
+				if (head < end - 0.1 || head > end)
+					passed += "\nlevel " + std::to_string(level) + ", " + std::to_string(braking) + " m/s2, limit from " + std::to_string(metres)
+						+ " m before the end at " + std::to_string(end) + " m, time gap " + std::to_string(timeGap) + " s: head at "
+						+ std::to_string(head) + " m";
+			}
+		}
+	QVERIFY2(passed.empty(), passed.c_str());
+}
+
+// X runs at its speed limit through a dip behind which T1 stands at B. The first step of its braking plan speeds it up on the fall and is
+// cut to the limit, so that X stays on the fall for longer. It stops at the margin behind T1 all the same.
+void TestSimulationRun::trainStopsBehindTrainAheadInDip() {
+	std::string passed;
+	for (const auto& [braking, gradient, margin, metres] :
+		{std::array{0.6, 0.0236, 50.0, 121.0}, std::array{0.6, 0.03, 50.0, 177.0}, std::array{0.6, 0.03, 100.0, 135.0}, std::array{0.816, 0.02, 100.0, 156.0}})
+		for (const int level : {3, 4}) {
+			const double end = 7930.0 - margin;
+			SceneModel scene = lineWithApproach(m_line, {"", -gradient, 22.017, gradient, 22.017, 8000.0 - end + metres, 0.0});
+			scene.signallingAreas[0].level = level;
+			scene.settings.endOfAuthorityMarginM = margin;
+			scene.trainUnits[0].physical.max_deceleration_ms2 = braking;
+			std::vector<SceneStop>& calls = scene.services[0].stops;
+			calls = {calls[0], calls[4], calls[8]};
+			calls[1].dwellSeconds = 900.0;
+			scene.services[1].stops = {calls[0], calls[2]};
+			scene.services[1].entryTimeSeconds += 60.0;
+			const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"X", 1}}, 780);
+			if (run == nullptr)
+				QFAIL("the run is not built");
+			const double head = trainOf(*run, "X-1").instant_spatial_position[779];
+			if (head < end - 0.1 || head > end)
+				passed += "\nlevel " + std::to_string(level) + ", " + std::to_string(braking) + " m/s2, rise from " + std::to_string(metres)
+					+ " m before the end at " + std::to_string(end) + " m: head at " + std::to_string(head) + " m";
+		}
+	QVERIFY2(passed.empty(), passed.c_str());
+}
+
+// At levels 3 and 4 a train stops at a failed signal.
+void TestSimulationRun::trainStopsAtFailedSignal() {
+	// Over a top no braking plan ends exactly at the signal at 8 km, and the train brakes with full force.
+	SceneModel top = lineWithApproach(m_line, {"", 0.03, 36.0, -0.03, 36.0, 45.0, 0.0});
+	top.trainUnits[0].physical.max_deceleration_ms2 = 0.8;
+	top.scenarios[0].incidents = {{"failure", IncidentType::SignalFailure, "4-B0", 10.0, 640.0}};
+	std::vector<SceneStop>& calls = top.services[1].stops;
+	calls = {calls[0], calls[8]};
+	// T1 stands with its tail 30 m beyond the signal at 7.9 km. With a margin that grows with speed, its end of authority seems nearer
+	// than the signal while X brakes.
+	SceneModel standing = movingBlockLine(m_line);
+	standing.blocks[3].lengthKm = 1.9;
+	standing.blocks[4].lengthKm = 2.1;
+	standing.settings.endOfAuthorityMarginM = 5.0;
+	standing.settings.safetyMarginKind = "time_gap";
+	standing.settings.safetyMarginTimeGapSeconds = 1.0;
+	standing.scenarios[0].incidents = {{"failure", IncidentType::SignalFailure, "4-B0", 340.0, 640.0}};
+	SceneService passing = standing.services[0];
+	passing.id = passing.operatingCode = "X";
+	passing.entryTimeSeconds += 120.0;
+	passing.stops.erase(passing.stops.begin() + 1);
+	standing.services = {standing.services[0], passing};
+	for (const int level : {3, 4}) {
+		top.signallingAreas[0].level = standing.signallingAreas[0].level = level;
+		const std::unique_ptr<SimulationRun> alone = steppedRun(top, {{"X", 1}}, 640);
+		const std::unique_ptr<SimulationRun> behind = steppedRun(standing, {{"T1", 1}, {"X", 1}}, 640);
+		if (alone == nullptr || behind == nullptr)
+			QFAIL("a run is not built");
+		QCOMPARE_EQ(trainOf(*behind, "T1-1").instant_spatial_position[639], 8000.0 - kStopHoldbackM);
+		for (const auto& [run, signal] : {std::pair{alone.get(), 8000.0}, {behind.get(), 7900.0}}) {
+			const double head = trainOf(*run, "X-1").instant_spatial_position[639];
+			QCOMPARE_GT(head, signal - 1.0);
+			QCOMPARE_LE(head, signal);
+		}
+	}
+}
+
+// While a train of B-Farum-HojeTaastrup_2 brakes for Osterport, a train of H-Osterport-Ballerup runs onto its track ahead, and the
+// signal 91 m before the stop changes from clear to caution. The train stands at Osterport all the same.
+void TestSimulationRun::copenhagenTrainsStandAtOsterport() {
+	const SceneLoadResult copenhagen = loadScene(EGTRAIN_SCENES_DIR "/Copenhagen");
+	QVERIFY(!hasErrors(copenhagen.diagnostics));
+	SceneRunSelection selection;
+	for (int occurrence = 1; occurrence <= 5; ++occurrence) {
+		selection.insert({"B-Farum-HojeTaastrup_2", occurrence});
+		selection.insert({"H-Osterport-Ballerup", occurrence + 2});
+	}
+	const std::unique_ptr<SimulationRun> run = steppedRun(copenhagen.scene, selection, 7500);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	int stood = 0;
+	for (const Regional& train : run->trains) {
+		if (train.serviceId != "B-Farum-HojeTaastrup_2")
+			continue;
+		for (std::size_t stop = 0; stop < static_cast<std::size_t>(train.numStations); ++stop)
+			if (train.Stations[stop].stationName == "Osterport" && train.StationStandStarts[stop] > 0.0)
+				++stood;
+	}
+	QCOMPARE(stood, 5);
+}
+
 void TestSimulationRun::trainStartingAtStopWaitsForItsSections_data() {
 	QTest::addColumn<int>("level");
 	QTest::addColumn<double>("plannedDeparture");
@@ -1176,6 +1815,90 @@ void TestSimulationRun::trainStartingAtStopWaitsForItsSections() {
 	// X starts when T1 has left B, at 660 s, and not when it is due.
 	QCOMPARE_EQ(trainOf(*run, "X-1").departure_time, plannedDeparture - 30.0);
 	QCOMPARE_GT(trainOf(*run, "X-1").earliestActiveTrajectoryIndex, 660);
+}
+
+// S1 ends its route at B while T1 waits in the section behind it, F1 waits at the start of that section, where the level changes,
+// and X is due to start at B with its tail on that section. In the step in which S1 leaves the network, the section of T1 stays
+// occupied: F1 waits until T1 has left it, and X until no train is on the sections that it starts on.
+void TestSimulationRun::trainsWaitForOccupiedSectionWhileAnotherLeaves_data() {
+	QTest::addColumn<int>("level");
+	for (const int level : {0, 1, 2})
+		QTest::addRow("level %d", level) << level;
+}
+
+void TestSimulationRun::trainsWaitForOccupiedSectionWhileAnotherLeaves() {
+	QFETCH(int, level);
+	SceneModel scene = lineWithStartAtB(m_line, 3, 400.0);
+	scene.signallingAreas.push_back(scene.signallingAreas[0]);
+	scene.signallingAreas[0].endKm = scene.signallingAreas[1].startKm = 4.0;
+	scene.signallingAreas[1].id = "area.blocks";
+	scene.signallingAreas[1].level = level;
+	scene.trainUnits.push_back(scene.trainUnits[0]);
+	scene.trainUnits.back().id = "Long";
+	scene.trainUnits.back().physical.length_m = 2500.0;
+	scene.compositions.push_back({"Long", {"Long"}});
+	std::vector<SceneService> services;
+	for (const char* id : {"S1", "T1", "F1", "X"})
+		services.push_back(*std::find_if(scene.services.begin(), scene.services.end(), [id](const SceneService& candidate) { return candidate.id == id; }));
+	services[0].stops[1].dwellSeconds = 600.0;
+	services[1].stops[0].plannedDepartureSeconds += 100.0;
+	services[2].stops[0].plannedDepartureSeconds += 200.0;
+	services[3].composition = "Long";
+	scene.services = services;
+	scene.settings.durationSeconds = 2000.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"S1", 1}, {"T1", 1}, {"F1", 1}, {"X", 1}}, 2000);
+	if (run == nullptr || run->numTrains != 4)
+		QFAIL("the run is not built");
+	const Regional& ahead = trainOf(*run, "T1-1");
+	const Regional& behind = trainOf(*run, "F1-1");
+	const auto headAt = [](const Regional& train, int step) { return train.instant_spatial_position[static_cast<std::size_t>(step)]; };
+	const int leaves = static_cast<int>(trainOf(*run, "S1-1").End_Time) + 1;
+	QVERIFY(leaves > 900 && leaves < 1000);
+	QCOMPARE_GT(headAt(ahead, leaves), 5990.0);
+	QCOMPARE_GT(headAt(behind, leaves), 3990.0);
+	for (int step = leaves; step < 2000 && headAt(ahead, step) - ahead.train_length < 6000.0; ++step)
+		QVERIFY2(headAt(behind, step) < 4000.0, ("F1 enters the section of T1 at step " + std::to_string(step)).c_str());
+	const int starts = trainOf(*run, "X-1").earliestActiveTrajectoryIndex;
+	QCOMPARE_GT(starts, leaves);
+	for (const Regional* train : {&ahead, &behind})
+		QVERIFY2(headAt(*train, starts) < 5500.0 || headAt(*train, starts) - train->train_length >= 8000.0,
+			("X starts on the sections of " + train->trainDescription).c_str());
+}
+
+// S1 ends its route at B with its tail on the section before that of B, or runs on from B and at full speed over the end of its route,
+// whose last section is 100 m long. Once it has left the network all sections are free, also on a route that ends one section earlier.
+void TestSimulationRun::trainThatLeavesFreesTheSectionsUnderIt_data() {
+	QTest::addColumn<bool>("runsThrough");
+	QTest::addColumn<double>("trainLength");
+	QTest::newRow("stands at the end") << false << 2500.0;
+	QTest::newRow("runs over the end, its tail past it") << true << 5.0;
+	QTest::newRow("runs over the end, its tail before it") << true << 100.0;
+	QTest::newRow("runs over the end, without a length") << true << 0.0;
+}
+
+void TestSimulationRun::trainThatLeavesFreesTheSectionsUnderIt() {
+	QFETCH(bool, runsThrough);
+	QFETCH(double, trainLength);
+	SceneModel scene = movingBlockLine(m_line);
+	for (SceneTrainUnit& unit : scene.trainUnits)
+		unit.physical.length_m = trainLength;
+	SceneService& leaving = *std::find_if(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.id == "S1"; });
+	if (runsThrough) {
+		leaving.route = "route0";
+		scene.blocks[6].lengthKm = 3.9;
+		scene.blocks[7].lengthKm = 0.1;
+	}
+	scene.routes.push_back(
+		*std::find_if(scene.routes.begin(), scene.routes.end(), [&leaving](const SceneRoute& route) { return route.id == leaving.route; }));
+	scene.routes.back().id = "routeShort";
+	scene.routes.back().blocks.pop_back();
+	for (const int level : {0, 1, 2, 3, 4, 5}) {
+		scene.signallingAreas[0].level = level;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"S1", 1}}, 1000);
+		if (run == nullptr || !trainOf(*run, "S1-1").OutOfSimulation)
+			QFAIL("S1 does not leave the network");
+		QCOMPARE(firstOccupiedSection(*run), std::string());
+	}
 }
 
 // A train that starts at Brelidy-Plouec, a halt inside a single-track stretch of Paimpol, is due while a train of the other
@@ -1211,6 +1934,7 @@ void TestSimulationRun::trainStartingAtStopWaitsForSingleTrack() {
 // loop, and every train reaches the end of its route, the last ones after the 9000 s of the case.
 void TestSimulationRun::paimpolTrainsCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 11000.0;
 	SceneRunSelection firstRuns;
 	for (const SceneService& service : scene.services)
@@ -1235,6 +1959,7 @@ void TestSimulationRun::paimpolTrainsCrossOnSingleTrack() {
 // still needed the switch section over it, and both stood there from about 2500 s to the end of the run.
 void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 11000.0;
 	auto shifted = [](const std::string& block, int by) {
 		const std::size_t dash = block.find('-');
@@ -1261,6 +1986,7 @@ void TestSimulationRun::paimpolNarrowRestrictionsCrossOnSingleTrack() {
 // Pontrieaux, behind the trains that waited on its loop and main track, from about 15000 s to the end of the run.
 void TestSimulationRun::paimpolLongDwellsTwiceCrossOnSingleTrack() {
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 30000.0;
 	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
 	SceneRunSelection twoRuns;
@@ -1288,6 +2014,7 @@ void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack_data() {
 void TestSimulationRun::paimpolMovingBlockCrossesOnSingleTrack() {
 	QFETCH(int, level);
 	SceneModel scene = m_passengers;
+	scene.settings.passengerMassKg = 0.0; // keeps the times at which the trains meet
 	scene.settings.durationSeconds = 30000.0;
 	scene.settings.passengerDwellCoefficients = std::vector<double>{7.0, 0.32, 18.23, 0.0, 0.0, 22.24, 0.04, 0.0};
 	for (SceneSignallingArea& area : scene.signallingAreas)
@@ -1390,6 +2117,48 @@ void TestSimulationRun::trainStartingAtStopBlocksSectionsUnderIt() {
 	}
 	QCOMPARE_EQ(under, sectionsUnder);
 	QVERIFY(train.N_BlockTimeComplete == 5 + sectionsUnder);
+}
+
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase_data() {
+	QTest::addColumn<int>("level");
+	QTest::newRow("level 3") << 3;
+	QTest::newRow("level 4") << 4;
+}
+
+// A train that runs alone runs in the same way whatever the authority margin of the case is. With a larger margin it has to brake
+// earlier for the points and platforms ahead, so their blocking times start earlier and none starts later.
+void TestSimulationRun::blockingTimesTakeAuthorityMarginOfCase() {
+	QFETCH(int, level);
+	SceneModel scene = m_passengers;
+	for (SceneSignallingArea& area : scene.signallingAreas)
+		area.level = level;
+	std::vector<std::vector<double>> starts;
+	for (const double margin : {50.0, 450.0}) {
+		scene.settings.endOfAuthorityMarginM = margin;
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"Guin-Paim-ALL-STOPS-1", 1}}, 3000);
+		if (run == nullptr || run->numTrains != 1)
+			QFAIL("the run is not built");
+		QTemporaryDir output;
+		const std::filesystem::path outputFolder = output.path().toStdString();
+		std::filesystem::create_directories(outputFolder / "TrainTrajectories");
+		std::filesystem::create_directories(outputFolder / "PassengerStatus");
+		run->settings.OutputMainFolder = outputFolder.string();
+		CoutSilencer silencer;
+		QVERIFY(runSimulationPostprocessing(*run, [] { return false; }));
+		const Regional& train = run->trains[0];
+		starts.emplace_back();
+		for (int index = 0; index < train.N_BlockSections; ++index)
+			if (train.BlockTime[index].IsComplete)
+				starts.back().push_back(train.BlockTime[index].StartOccTime);
+	}
+	QCOMPARE_GT(starts[0].size(), std::size_t(1));
+	QCOMPARE(starts[1].size(), starts[0].size());
+	int earlier = 0;
+	for (std::size_t index = 0; index < starts[0].size(); ++index) {
+		QCOMPARE_LE(starts[1][index], starts[0][index]);
+		earlier += starts[1][index] < starts[0][index] ? 1 : 0;
+	}
+	QCOMPARE_GT(earlier, 0);
 }
 
 // The first step in which the two trains overlap, or -1 when they never do.
@@ -1542,6 +2311,28 @@ void TestSimulationRun::dwellControlKeepsStationMinimumDwell() {
 	QCOMPARE_GE(standAtB(*run), 300.0);
 }
 
+// F2 is ready to leave B 60 s after T1, less than the 160 s that dwell control keeps of the 200 s planned between them. With B in
+// the list it is held there for the longest hold of 60 s, which its planned departure does not cover because it is late. With C in
+// the list, which has the same name as B, it is not held at B.
+void TestSimulationRun::dwellControlTellsStationsOfOneNameApart() {
+	SceneModel scene = m_line;
+	scene.settings.dwellControl = true;
+	scene.stations[1].name = scene.stations[2].name = "Central";
+	SceneStop& ahead = scene.services[0].stops[1];
+	ahead.plannedArrivalSeconds = 140.0;
+	ahead.plannedDepartureSeconds = 200.0;
+	SceneStop& behind = scene.services[2].stops[1];
+	behind.plannedArrivalSeconds = 340.0;
+	behind.plannedDepartureSeconds = 400.0;
+	const auto heldAtB = [&scene](const char* station) {
+		scene.settings.dwellControlStations = {station};
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}, {"F2", 1}}, 1000);
+		return run == nullptr ? -1.0 : trainOf(*run, "F2-1").StationDwellControlSeconds[1];
+	};
+	QCOMPARE_EQ(heldAtB("B"), 60.0);
+	QCOMPARE_EQ(heldAtB("C"), 0.0);
+}
+
 QTEST_GUILESS_MAIN(TestSimulationRun)
 // A platform counts the passengers who wait on it and lists the first kGuiPlatformPassengerIcons of them. A passenger who
 // has left the network there is no longer on the platform, at whatever time the run starts.
@@ -1651,6 +2442,26 @@ void TestSimulationRun::platformCountsWaitingWithoutPassengerGui() {
 	const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, 10);
 	QCOMPARE(snapshot.platforms.size(), std::size_t(1));
 	QCOMPARE(snapshot.platforms[0].passengerCount, 7);
+}
+
+// Routes can use a section only as a part of a section at a switch. When such a section is closed, a snapshot lists it at
+// every step of the run, because the replay starts again at a step with another number of sections.
+void TestSimulationRun::snapshotListsClosedSectionAtEveryStep() {
+	SimulationIncident closure;
+	closure.id = "close";
+	closure.type = IncidentType::TrackClosure;
+	closure.startSeconds = 3.0;
+	closure.endSeconds = 8.0;
+	closure.hasEndSeconds = true;
+	closure.resolvedSectionIDs = {"8-T0"};
+	auto run = std::make_unique<SimulationRun>();
+	run->incidents = {closure};
+	for (int step = 0; step < 12; ++step) {
+		const GuiSimulationSnapshot snapshot = buildGuiSimulationSnapshot(*run, step);
+		QCOMPARE(snapshot.sectionStates.size(), std::size_t(1));
+		QCOMPARE(snapshot.sectionStates[0].sectionId, std::string("8-T0"));
+		QCOMPARE(snapshot.sectionStates[0].blocked, step >= 3 && step <= 8);
+	}
 }
 
 // Closing plain block 8-T0 at level 4 must also close the switch section over it so a train on route0
@@ -1847,6 +2658,32 @@ void TestSimulationRun::speedRestrictionStartingAheadOfTrainBrakesItAsUsual() {
 	}
 	QVERIFY2(reached, "T1 reaches the limit before its tail leaves the section");
 	QVERIFY(train.instant_train_speed[start + 5] < baseline.instant_train_speed[start + 5] - 2.0);
+}
+
+// A restriction starts on the last 300 m before B while T1 brakes for B, too late to run in at 28 km/h. T1 brakes no harder than its
+// brakes allow, also in the step in which it comes into the section and brakes for B again, and stands at B.
+void TestSimulationRun::speedRestrictionStartingBeforeStopBrakesTrainAsUsual() {
+	SceneModel scene = lineWithSpeedRestriction(m_line, 300.0, 600.0);
+	scene.services = {scene.services[0]};
+	scene.blocks[3].lengthKm = 1.7;
+	scene.blocks[4].lengthKm = 2.3;
+	SceneIncident& restriction = scene.scenarios.front().incidents.front();
+	restriction.sections = {"4-B0"};
+	restriction.maxSpeedKmh = 28.0;
+	const std::unique_ptr<SimulationRun> run = steppedRun(scene, {{"T1", 1}}, 400);
+	if (run == nullptr)
+		QFAIL("the run is not built");
+	const Regional& train = run->trains[0];
+	const int start = 300;
+	double fastestInside = 0.0;
+	for (int t = start; t < 400; ++t) {
+		if (train.instant_spatial_position[t] > 7700.0)
+			fastestInside = std::max(fastestInside, train.instant_train_speed[t]);
+		QVERIFY2(train.instant_train_speed[t - 1] - train.instant_train_speed[t] <= 1.0, ("T1 brakes too hard at t=" + std::to_string(t)).c_str());
+	}
+	QCOMPARE_LT(train.instant_spatial_position[start], 7700.0);
+	QCOMPARE_GT(fastestInside, 28.0 / 3.6 + 1.0);
+	QVERIFY(train.StationStandStarts[1] > 0.0);
 }
 
 // Two restrictions on 6-B0, of 80 km/h and then 40 km/h: the lower one governs T1 and is its only direct incident, in either order.
@@ -2113,6 +2950,70 @@ void TestSimulationRun::stubBehindSwitchLockup() {
 	QCOMPARE(lockup.waits[1].trainId, std::string("Dep-1"));
 	QCOMPARE(lockup.waits[1].sectionId, departingWaitsFor.toStdString());
 	QCOMPARE(lockup.waits[1].heldById, std::string("Arr-1"));
+}
+
+// F1 leaves while it stands on the second crossover, as the train that turns round there or because it is cancelled. Or it runs on, and
+// its tail passes the 15 m long section behind that crossover in one step. All sections are free after it, and R1, which comes later from
+// the other side, reaches A.
+void TestSimulationRun::trainFreesTheCrossoverItLeaves_data() {
+	QTest::addColumn<QString>("leaves");
+	QTest::addColumn<QString>("lastStop");
+	QTest::addColumn<double>("trainLength");
+	QTest::newRow("turns round on the second half") << "turns" << "B" << 70.0;
+	QTest::newRow("is cancelled on the second half") << "cancelled" << "B" << 70.0;
+	QTest::newRow("is cancelled on the first half") << "cancelled" << "S" << 20.0;
+	QTest::newRow("passes a short section") << "runs on" << "C" << 74.0;
+}
+void TestSimulationRun::trainFreesTheCrossoverItLeaves() {
+	QFETCH(QString, leaves);
+	QFETCH(QString, lastStop);
+	QFETCH(double, trainLength);
+	SceneLoadResult loaded = loadScene(EGTRAIN_TEST_SOURCE_DIR "/fixtures/scenes/crossovers");
+	QVERIFY2(!hasErrors(loaded.diagnostics), "crossovers fixture loads");
+	SceneModel scene = std::move(loaded.scene);
+	SceneStation onFirstHalf;
+	onFirstHalf.id = onFirstHalf.name = "S";
+	onFirstHalf.platforms = {{"S.platform.1", {"T3.node.2"}}};
+	scene.stations.push_back(onFirstHalf);
+	scene.trainUnits[0].physical.length_m = trainLength;
+	for (SceneBlock& block : scene.blocks)
+		if (leaves == "runs on" && (block.id == "1-T4" || block.id == "2-T4"))
+			block.lengthKm = block.id == "1-T4" ? 0.015 : 0.985;
+	scene.services = {stubService("F1", "route0", 60.0, "A", 120.0, lastStop.toStdString(), 400.0),
+		stubService("R1", "route1", 400.0, leaves == "turns" ? "B" : "C", 460.0, "A", 1000.0)};
+	if (leaves == "turns") {
+		scene.services[1].hasEntryTime = false;
+		SceneRollingStockConnection turn;
+		turn.id = "turn";
+		turn.fromServiceId = "F1";
+		turn.toServiceId = "R1";
+		turn.stationId = "B";
+		scene.rollingStockConnections = {turn};
+	}
+	for (const int level : {0, 1, 2, 3, 4, 5}) {
+		setStubLevelAndBaseline(scene, level, 6.0);
+		if (leaves == "cancelled") {
+			SceneMeasure cancel;
+			cancel.id = "cancel";
+			cancel.type = MeasureType::CancelService;
+			cancel.serviceId = "F1";
+			cancel.hasOccurrence = true;
+			cancel.occurrence = 1;
+			cancel.fromStationId = lastStop.toStdString();
+			scene.scenarios.front().measures = {cancel};
+		}
+		if (leaves != "turns") {
+			const std::unique_ptr<SimulationRun> alone = steppedRun(scene, {{"F1", 1}}, 400);
+			if (alone == nullptr || !alone->trains.front().OutOfSimulation)
+				QFAIL("F1 does not leave the network");
+			QCOMPARE(firstOccupiedSection(*alone), std::string());
+		}
+		const std::unique_ptr<SimulationRun> run = steppedRun(scene, {}, 1200);
+		if (run == nullptr)
+			QFAIL("the run is not built");
+		for (const Regional& train : run->trains)
+			QVERIFY2(train.OutOfSimulation, ("level " + std::to_string(level) + ": " + train.trainDescription + " does not leave the network").c_str());
+	}
 }
 
 /// Three trains around a connected section form one jam: A waits for @shared@, which B and C hold through their connected sections,

@@ -9,6 +9,7 @@
 #include <QAbstractSpinBox>
 #include <QApplication>
 #include <QDoubleSpinBox>
+#include <QListWidget>
 #include <QObject>
 #include <QSignalBlocker>
 #include <QSpinBox>
@@ -110,6 +111,47 @@ void connectValueChanged(QAbstractSpinBox* field, QObject* receiver, Function ed
 		QObject::connect(whole, QOverload<int>::of(&QSpinBox::valueChanged), receiver, [edited](int) { edited(); });
 	else if (auto* number = qobject_cast<QDoubleSpinBox*>(field))
 		QObject::connect(number, QOverload<double>::of(&QDoubleSpinBox::valueChanged), receiver, [edited](double) { edited(); });
+}
+
+/// Fills a list with a check box for each entry, an id with the text that the list shows for it, and checks the entries of
+/// the ids in `checked`. An id in `checked` that no entry has comes after them, so that it can be unchecked. An entry whose
+/// text is not its id has the id as its tooltip. The list reports no edit.
+inline void showIdChecks(QListWidget* list, std::vector<std::pair<std::string, QString>> entries, const std::vector<std::string>& checked) {
+	const QSignalBlocker blocker(list);
+	list->clear();
+	for (const std::string& id : checked) {
+		if (std::none_of(entries.begin(), entries.end(), [&id](const auto& entry) { return entry.first == id; }))
+			entries.emplace_back(id, QString::fromStdString(id));
+	}
+	for (const auto& [id, text] : entries) {
+		const QString idText = QString::fromStdString(id);
+		auto* item = new QListWidgetItem(text, list);
+		item->setData(Qt::UserRole, idText);
+		if (text != idText)
+			item->setToolTip(idText);
+		item->setFlags(Qt::ItemIsEnabled | Qt::ItemIsUserCheckable);
+		item->setCheckState(std::find(checked.begin(), checked.end(), id) != checked.end() ? Qt::Checked : Qt::Unchecked);
+	}
+}
+
+/// The ids of the checked entries of a list that showIdChecks() filled, in the order of the list.
+inline std::vector<std::string> checkedIds(const QListWidget* list) {
+	std::vector<std::string> ids;
+	for (int row = 0; row < list->count(); ++row) {
+		if (list->item(row)->checkState() == Qt::Checked)
+			ids.push_back(list->item(row)->data(Qt::UserRole).toString().toStdString());
+	}
+	return ids;
+}
+
+/// Whether two lists hold the same ids. Their order and repeats do not count, so that a list in another order than the panel
+/// shows is not an edit.
+inline bool sameIds(std::vector<std::string> left, std::vector<std::string> right) {
+	for (std::vector<std::string>* ids : {&left, &right}) {
+		std::sort(ids->begin(), ids->end());
+		ids->erase(std::unique(ids->begin(), ids->end()), ids->end());
+	}
+	return left == right;
 }
 
 /// The first error among the diagnostics, else the first diagnostic, else null.

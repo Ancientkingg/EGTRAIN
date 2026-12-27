@@ -734,6 +734,7 @@ private slots:
 	void writesPassengerWalkingTimeOnlyWhenNotDefault();
 	void writesPassengerLateThresholdOnlyWhenNotDefault();
 	void writesPassengerNoRouteWaitOnlyWhenNotDefault();
+	void writesPassengerMassOnlyWhenNotDefault();
 	void writesPassengerDemandArrivalsOnlyWhenNotDefault();
 	void writesPlatformCapacityLimitOnlyWhenOn();
 	void writesPassengerHistoryOnlyWhenOff();
@@ -756,6 +757,7 @@ private slots:
 	void writesTransferConnectionsWithSchemaFour();
 	/// Timetable switches are written as schema 4 only when a scenario has one, and read back; a wrong value is reported.
 	void timetableSwitchesRoundTrip();
+	void scenarioSignallingRoundTrips();
 	/// The transition rules of a switch are written under transitions, with continue_as only when the train continues as another one,
 	/// and read back to the same bytes, as is an announcement before the start. A switch without rules has no transitions key, and one
 	/// announced at its start no announce_seconds.
@@ -764,7 +766,7 @@ private slots:
 	void writesSplitJoinFields();
 	/// The safety margin keys are written only when they differ from their defaults, and a kind other than fixed makes the case
 	/// schema 3.
-	void writesSafetyMarginWithSchemaThree();
+	void writesSafetyMarginWithItsSchema();
 	void savesStandaloneScenario();
 	void savesDuplicatedScenario();
 	void diagnosesInvalidScenario();
@@ -1073,6 +1075,40 @@ void TestSceneWriter::writesPassengerNoRouteWaitOnlyWhenNotDefault() {
 	QCOMPARE(reloaded.settings.passengerNoRouteWaitSeconds, 0);
 }
 
+// The passenger mass and the brakes that adapt to the load are written only when they are not the default, and a scene without the
+// keys loads as the defaults.
+void TestSceneWriter::writesPassengerMassOnlyWhenNotDefault() {
+	TempDir temp;
+	SceneModel scene = completeScene();
+	const fs::path defaultPath = temp.path / "default-passenger-mass";
+	QVERIFY2(saveScene(scene, defaultPath.string()).success(), "scene with the default mass saves");
+	json written;
+	{
+		std::ifstream input(defaultPath / "scene.json");
+		input >> written;
+	}
+	QVERIFY2(!written["simulation_settings"].contains("passenger_mass_kg"), "the default is not written");
+	QVERIFY2(!written["simulation_settings"].contains("passenger_brakes_adapt_to_load"), "the default is not written");
+	SceneModel reloaded;
+	QVERIFY(loadHasNoErrors(defaultPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerMassKg, kDefaultPassengerMassKg);
+	QVERIFY(!reloaded.settings.passengerBrakesAdaptToLoad);
+
+	scene.settings.passengerMassKg = 0.0;
+	scene.settings.passengerBrakesAdaptToLoad = true;
+	const fs::path zeroPath = temp.path / "zero-passenger-mass";
+	QVERIFY2(saveScene(scene, zeroPath.string()).success(), "scene with a mass of 0 saves");
+	{
+		std::ifstream input(zeroPath / "scene.json");
+		input >> written;
+	}
+	QCOMPARE_EQ(written["simulation_settings"].value("passenger_mass_kg", -1.0), 0.0);
+	QVERIFY(written["simulation_settings"].value("passenger_brakes_adapt_to_load", false));
+	QVERIFY(loadHasNoErrors(zeroPath, reloaded));
+	QCOMPARE_EQ(reloaded.settings.passengerMassKg, 0.0);
+	QVERIFY(reloaded.settings.passengerBrakesAdaptToLoad);
+}
+
 // Demand arrivals are written only when not the default, and a scene without the key loads as the default.
 void TestSceneWriter::writesPassengerDemandArrivalsOnlyWhenNotDefault() {
 	TempDir temp;
@@ -1212,8 +1248,8 @@ void TestSceneWriter::writesDwellControlSettingsOnlyWhenNotDefault() {
 		std::ifstream input(defaultPath / "scene.json");
 		input >> written;
 	}
-	for (const char* key : {"dwell_control", "dwell_control_min_s", "dwell_control_max_hold_s",
-			 "dwell_control_headway_fraction", "dwell_control_late_threshold_s"}) {
+	for (const char* key : {"dwell_control", "dwell_control_min_s", "dwell_control_max_hold_s", "dwell_control_headway_fraction",
+			 "dwell_control_late_threshold_s", "dwell_control_services", "dwell_control_stations"}) {
 		const bool hasKey = written.contains("simulation_settings") && written["simulation_settings"].contains(key);
 		QVERIFY2(!hasKey, key);
 	}
@@ -1224,12 +1260,16 @@ void TestSceneWriter::writesDwellControlSettingsOnlyWhenNotDefault() {
 	QCOMPARE_EQ(reloaded.settings.dwellControlMaxHoldSeconds, kDefaultDwellControlMaxHoldSeconds);
 	QCOMPARE_EQ(reloaded.settings.dwellControlHeadwayFraction, kDefaultDwellControlHeadwayFraction);
 	QCOMPARE_EQ(reloaded.settings.dwellControlLateThresholdSeconds, kDefaultDwellControlLateThresholdSeconds);
+	QVERIFY(reloaded.settings.dwellControlServices.empty());
+	QVERIFY(reloaded.settings.dwellControlStations.empty());
 
 	scene.settings.dwellControl = true;
 	scene.settings.dwellControlMinSeconds = 15.0;
 	scene.settings.dwellControlMaxHoldSeconds = 90.0;
 	scene.settings.dwellControlHeadwayFraction = 0.75;
 	scene.settings.dwellControlLateThresholdSeconds = 45.0;
+	scene.settings.dwellControlServices = {"service-1"};
+	scene.settings.dwellControlStations = {"station-1"};
 	const fs::path setPath = temp.path / "dwell-control-set";
 	QVERIFY2(saveScene(scene, setPath.string()).success(), "scene with dwell control settings saves");
 	{
@@ -1241,12 +1281,30 @@ void TestSceneWriter::writesDwellControlSettingsOnlyWhenNotDefault() {
 	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_max_hold_s", -1.0), 90.0);
 	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_headway_fraction", -1.0), 0.75);
 	QCOMPARE_EQ(written["simulation_settings"].value("dwell_control_late_threshold_s", -1.0), 45.0);
+	QVERIFY(written["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(written["simulation_settings"]["dwell_control_services"] == json::array({"service-1"}));
+	QVERIFY(written["simulation_settings"]["dwell_control_stations"] == json::array({"station-1"}));
 	QVERIFY(loadHasNoErrors(setPath, reloaded));
 	QVERIFY(reloaded.settings.dwellControl);
 	QCOMPARE_EQ(reloaded.settings.dwellControlMinSeconds, 15.0);
 	QCOMPARE_EQ(reloaded.settings.dwellControlMaxHoldSeconds, 90.0);
 	QCOMPARE_EQ(reloaded.settings.dwellControlHeadwayFraction, 0.75);
 	QCOMPARE_EQ(reloaded.settings.dwellControlLateThresholdSeconds, 45.0);
+	QVERIFY(reloaded.settings.dwellControlServices == std::vector<std::string>({"service-1"}));
+	QVERIFY(reloaded.settings.dwellControlStations == std::vector<std::string>({"station-1"}));
+
+	// An entry that is not a string is an error, and the others are read.
+	written["simulation_settings"]["dwell_control_services"] = json::array({"service-1", 7});
+	written["simulation_settings"]["dwell_control_stations"] = json::array({true, "station-1"});
+	std::ofstream(setPath / "scene.json", std::ios::trunc) << written.dump(4) << "\n";
+	const SceneLoadResult mistyped = loadScene(setPath.string());
+	for (const char* path : {"simulation_settings.dwell_control_services[1]", "simulation_settings.dwell_control_stations[0]"}) {
+		const bool reported = std::any_of(mistyped.diagnostics.begin(), mistyped.diagnostics.end(),
+			[path](const SceneDiagnostic& diagnostic) { return diagnostic.code == "scene.field.missing" && diagnostic.path == path; });
+		QVERIFY2(reported, path);
+	}
+	QVERIFY(mistyped.scene.settings.dwellControlServices == std::vector<std::string>({"service-1"}));
+	QVERIFY(mistyped.scene.settings.dwellControlStations == std::vector<std::string>({"station-1"}));
 }
 
 // The route choice weights are written only when they are not the defaults, and a scene without the keys loads the defaults.
@@ -1644,7 +1702,7 @@ void TestSceneWriter::writesTransferConnectionsWithSchemaFour() {
 	wait.occurrenceOffset = 1;
 	source.transferConnections = {wait, {"wait-2", "service-2", "service-1", "station-1"}};
 	QVERIFY2(saveScene(source, temp.path.string()).success(), "a case with transfer connections saves");
-	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(readJsonFile(temp.path / "scene.json")["schema_version"] == kTimetableVariantsSceneSchemaVersion);
 	const json connections = readJsonFile(temp.path / "services.json")["transfer_connections"];
 	QCOMPARE(connections.size(), std::size_t(2));
 	QVERIFY2(connections[0] == json({{"id", "wait-1"}, {"from_service", "service-1"}, {"to_service", "service-2"}, {"station", "station-2"}, {"max_wait_seconds", 300}, {"occurrences", {1, 3}}, {"occurrence_offset", 1}}),
@@ -1654,7 +1712,7 @@ void TestSceneWriter::writesTransferConnectionsWithSchemaFour() {
 
 	SceneModel loaded;
 	QVERIFY(loadHasNoErrors(temp.path, loaded));
-	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(loaded.schemaVersion, kTimetableVariantsSceneSchemaVersion);
 	QCOMPARE(loaded.transferConnections.size(), std::size_t(2));
 	const SceneTransferConnection& read = loaded.transferConnections[0];
 	QCOMPARE(read.id, std::string("wait-1"));
@@ -1771,26 +1829,42 @@ void TestSceneWriter::writesStationMinimumDwellWithSchemaThree() {
 		"without the minimum dwell the stations are written as before");
 }
 
-// A kind other than fixed changes what a run does, so releases that read only schema 1 or 2 must refuse the case instead of
-// dropping the kind; the time gap and the delay alone change nothing with the fixed kind and keep the schema. The keys read back
-// and save to the same bytes.
-void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
+// The numbers of the kinds of safety margin and their keys, with a value that differs from the default.
+static const struct {
+	const char* key;
+	double SceneSimulationSettings::* field;
+	double value;
+} kSafetyMarginNumbers[] = {
+	{"safety_margin_time_gap_seconds", &SceneSimulationSettings::safetyMarginTimeGapSeconds, 2.5},
+	{"safety_margin_delay_seconds", &SceneSimulationSettings::safetyMarginDelaySeconds, 0.75},
+	{"safety_margin_communication_delay_seconds", &SceneSimulationSettings::safetyMarginCommunicationDelaySeconds, 2.0},
+	{"safety_margin_control_delay_seconds", &SceneSimulationSettings::safetyMarginControlDelaySeconds, 1.5},
+	{"safety_margin_odometer_error_m", &SceneSimulationSettings::safetyMarginOdometerErrorM, 4.0},
+	{"safety_margin_odometer_error_share", &SceneSimulationSettings::safetyMarginOdometerErrorShare, 0.0625},
+	{"safety_margin_gnss_error_m", &SceneSimulationSettings::safetyMarginGnssErrorM, 10.0},
+};
+
+// A kind other than fixed changes what a run does, so releases that do not know it must refuse the case instead of dropping the kind
+// or its numbers: schema 3 for a time gap and relative braking, schema 5 for the dynamic kind. The numbers alone change nothing with
+// the fixed kind and keep the schema. The keys read back and save to the same bytes.
+void TestSceneWriter::writesSafetyMarginWithItsSchema() {
 	TempDir temp;
 	SceneModel source = authoredScene();
 	const fs::path plain = temp.path / "plain";
 	QVERIFY2(saveScene(source, plain.string()).success(), "the case saves with the default safety margin");
 	const json plainSettings = readJsonFile(plain / "scene.json").value("simulation_settings", json::object());
-	for (const char* const key : {"safety_margin_kind", "safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
-		QVERIFY2(!plainSettings.contains(key), key);
+	QVERIFY(!plainSettings.contains("safety_margin_kind"));
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(!plainSettings.contains(number.key), number.key);
 
-	source.settings.safetyMarginTimeGapSeconds = 2.5;
-	source.settings.safetyMarginDelaySeconds = 0.75;
+	for (const auto& number : kSafetyMarginNumbers)
+		source.settings.*number.field = number.value;
 	const fs::path numbers = temp.path / "numbers";
-	QVERIFY2(saveScene(source, numbers.string()).success(), "the case saves with a time gap and a delay");
+	QVERIFY2(saveScene(source, numbers.string()).success(), "the case saves with the numbers of the kinds");
 	const json numbersScene = readJsonFile(numbers / "scene.json");
 	QVERIFY2(numbersScene["schema_version"] == kOldestCurrentSceneSchemaVersion, "the numbers alone keep the schema");
-	QVERIFY(numbersScene["simulation_settings"]["safety_margin_time_gap_seconds"] == 2.5);
-	QVERIFY(numbersScene["simulation_settings"]["safety_margin_delay_seconds"] == 0.75);
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(numbersScene["simulation_settings"][number.key] == number.value, number.key);
 	QVERIFY2(!numbersScene["simulation_settings"].contains("safety_margin_kind"), "the fixed kind is not written");
 	// A case that needs schema 2 for a measure stays at schema 2 with the fixed kind and other numbers.
 	SceneModel measured = source;
@@ -1807,22 +1881,23 @@ void TestSceneWriter::writesSafetyMarginWithSchemaThree() {
 	const json kindOnlyScene = readJsonFile(kindOnly / "scene.json");
 	QVERIFY(kindOnlyScene["schema_version"] == kMinimumDwellSceneSchemaVersion);
 	QVERIFY(kindOnlyScene["simulation_settings"]["safety_margin_kind"] == "time_gap");
-	for (const char* const key : {"safety_margin_time_gap_seconds", "safety_margin_delay_seconds"})
-		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(key), key);
+	for (const auto& number : kSafetyMarginNumbers)
+		QVERIFY2(!kindOnlyScene["simulation_settings"].contains(number.key), number.key);
 
-	for (const char* const kind : {"time_gap", "relative_braking"}) {
+	for (const char* const kind : {"time_gap", "relative_braking", "dynamic"}) {
+		const int schema = std::string(kind) == "dynamic" ? kCurrentSceneSchemaVersion : kMinimumDwellSceneSchemaVersion;
 		source.settings.safetyMarginKind = kind;
 		const fs::path first = temp.path / (std::string(kind) + "-first");
 		QVERIFY2(saveScene(source, first.string()).success(), kind);
 		const json written = readJsonFile(first / "scene.json");
-		QVERIFY2(written["schema_version"] == kMinimumDwellSceneSchemaVersion, kind);
+		QVERIFY2(written["schema_version"] == schema, kind);
 		QVERIFY(written["simulation_settings"]["safety_margin_kind"] == kind);
 		SceneModel loaded;
 		QVERIFY(loadHasNoErrors(first, loaded));
-		QCOMPARE(loaded.schemaVersion, kMinimumDwellSceneSchemaVersion);
+		QCOMPARE(loaded.schemaVersion, schema);
 		QCOMPARE(loaded.settings.safetyMarginKind, std::string(kind));
-		QCOMPARE_EQ(loaded.settings.safetyMarginTimeGapSeconds, 2.5);
-		QCOMPARE_EQ(loaded.settings.safetyMarginDelaySeconds, 0.75);
+		for (const auto& number : kSafetyMarginNumbers)
+			QCOMPARE_EQ(loaded.settings.*number.field, number.value);
 		const fs::path second = temp.path / (std::string(kind) + "-second");
 		QVERIFY2(saveScene(loaded, second.string()).success(), kind);
 		QVERIFY2(sameDirectoryBytes(first, second, kind), "the second save equals the first byte for byte");
@@ -3679,7 +3754,7 @@ void TestSceneWriter::timetableVariantsRoundTrip() {
 	source.timetables = {{"closure", "Closure of station 2", {"service-1"}}, {"all", "", {}}};
 	const fs::path first = temp.path / "first";
 	QVERIFY2(saveScene(source, first.string()).success(), "the case with variants saves");
-	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kTimetableVariantsSceneSchemaVersion);
 	const json services = readJsonFile(first / "services.json");
 	QVERIFY2(!services["services"][0].contains("timetable"), "a regular service has no timetable key");
 	QVERIFY(services["services"][1]["timetable"] == "closure");
@@ -3689,7 +3764,7 @@ void TestSceneWriter::timetableVariantsRoundTrip() {
 
 	SceneModel loaded;
 	QVERIFY(loadHasNoErrors(first, loaded));
-	QCOMPARE(loaded.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(loaded.schemaVersion, kTimetableVariantsSceneSchemaVersion);
 	QVERIFY(loaded.services[0].timetable.empty());
 	QCOMPARE(loaded.services[1].timetable, std::string("closure"));
 	QCOMPARE(loaded.timetables.size(), std::size_t(2));
@@ -3752,7 +3827,7 @@ void TestSceneWriter::timetableSwitchesRoundTrip() {
 	switched.scenarios[0].timetableSwitches = {{"morning", "closure", 600.0, 1800.0}, {"evening", "closure", 3600.0, 5400.5}};
 	const fs::path first = temp.path / "first";
 	QVERIFY2(saveScene(switched, first.string()).success(), "the case with switches saves");
-	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kTimetableVariantsSceneSchemaVersion);
 	const json scenarios = readJsonFile(first / "scenarios.json");
 	const json morning = {{"id", "morning"}, {"timetable", "closure"}, {"start_seconds", 600.0}, {"end_seconds", 1800.0}};
 	const json evening = {{"id", "evening"}, {"timetable", "closure"}, {"start_seconds", 3600.0}, {"end_seconds", 5400.5}};
@@ -3778,6 +3853,52 @@ void TestSceneWriter::timetableSwitchesRoundTrip() {
 	std::ofstream(first / "scenarios.json") << broken.dump();
 	const SceneLoadResult invalid = loadScene(first.string());
 	for (const char* const path : {"scenarios[0].timetable_switches[0].start_seconds", "scenarios[0].timetable_switches[1]"})
+		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
+					 [path](const SceneDiagnostic& diagnostic) {
+						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;
+					 }),
+			path);
+}
+
+// A scenario writes its signalling level and its kind of safety margin only when it has them, in the case and in the file of one
+// scenario. They read back and save to the same bytes, and a wrong value is reported.
+void TestSceneWriter::scenarioSignallingRoundTrips() {
+	TempDir temp;
+	SceneModel source = authoredScene();
+	const fs::path plain = temp.path / "plain";
+	QVERIFY2(saveScene(source, plain.string()).success(), "the case without the keys saves");
+	const json plainScenario = readJsonFile(plain / "scenarios.json")["scenarios"][0];
+	for (const char* const key : {"signalling_level", "safety_margin_kind"})
+		QVERIFY2(!plainScenario.contains(key), key);
+
+	source.scenarios[0].signallingLevel = 0;
+	source.scenarios[0].safetyMarginKind = "fixed";
+	const fs::path first = temp.path / "first";
+	QVERIFY2(saveScene(source, first.string()).success(), "the case with the keys saves");
+	QVERIFY(readJsonFile(first / "scene.json")["schema_version"] == kCurrentSceneSchemaVersion);
+	json scenarios = readJsonFile(first / "scenarios.json");
+	QVERIFY(scenarios["scenarios"][0]["signalling_level"] == 0);
+	QVERIFY(scenarios["scenarios"][0]["safety_margin_kind"] == "fixed");
+	SceneModel loaded;
+	QVERIFY(loadHasNoErrors(first, loaded));
+	QVERIFY(loaded.scenarios[0].signallingLevel == 0);
+	QCOMPARE(loaded.scenarios[0].safetyMarginKind, std::string("fixed"));
+	const fs::path second = temp.path / "second";
+	QVERIFY2(saveScene(loaded, second.string()).success(), "the loaded case saves again");
+	QVERIFY2(sameDirectoryBytes(first, second, "scenario signalling"), "the second save equals the first byte for byte");
+
+	const fs::path file = temp.path / "scenario.json";
+	QVERIFY2(saveScenarioJson(source.scenarios[0], file.string()).success(), "the scenario saves to a file");
+	const ScenarioLoadResult one = loadScenarioJson(file.string());
+	QVERIFY(one.success());
+	QVERIFY(one.scenario.signallingLevel == 0);
+	QCOMPARE(one.scenario.safetyMarginKind, std::string("fixed"));
+
+	scenarios["scenarios"][0]["signalling_level"] = "3";
+	scenarios["scenarios"][0]["safety_margin_kind"] = 2;
+	std::ofstream(first / "scenarios.json") << scenarios.dump();
+	const SceneLoadResult invalid = loadScene(first.string());
+	for (const char* const path : {"scenarios[0].signalling_level", "scenarios[0].safety_margin_kind"})
 		QVERIFY2(std::any_of(invalid.diagnostics.begin(), invalid.diagnostics.end(),
 					 [path](const SceneDiagnostic& diagnostic) {
 						 return diagnostic.severity == SceneSeverity::Error && diagnostic.path == path;

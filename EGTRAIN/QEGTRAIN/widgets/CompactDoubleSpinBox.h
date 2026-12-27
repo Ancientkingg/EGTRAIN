@@ -16,8 +16,9 @@
 /// must not commit its rounded display representation to the canonical model. The wheel changes the value
 /// only while the field has keyboard focus. The compact text has six significant digits, except that a value from
 /// 1e6 up to 1e15 shows all its integer digits without exponent. While the field is not focused, the tooltip shows
-/// the value with its fewest exact digits, after the tooltip of the field, when the compact text is not it. An
-/// accessibility client steps the value by the single step, as the arrow keys do.
+/// the value with its fewest exact digits, after the tooltip of the field, when the compact text is not it. A special value
+/// text shows in place of the minimum, with or without the focus. An accessibility client steps the value by the single step, as
+/// the arrow keys do.
 class CompactDoubleSpinBox : public QDoubleSpinBox {
 public:
 	/// A spin box whose wheel is guarded by FocusWheel, which also gives it the stepSize property.
@@ -69,7 +70,7 @@ protected:
 	/// While the field is not focused and shows a text other than the shortest exact text of the value, shows that text
 	/// after the tooltip of the field.
 	bool event(QEvent* event) override {
-		if (event->type() == QEvent::ToolTip && !hasFocus()) {
+		if (event->type() == QEvent::ToolTip && !hasFocus() && !showsSpecialValue()) {
 			const QString shown = shortestValueText();
 			if (shown != text()) {
 				const QString base = toolTip();
@@ -91,10 +92,14 @@ protected:
 	/// Shows the compact text again.
 	void focusOutEvent(QFocusEvent* focusEvent) override {
 		QDoubleSpinBox::focusOutEvent(focusEvent);
-		lineEdit()->setText(prefix() + textFromValue(value()) + suffix());
+		if (!showsSpecialValue())
+			lineEdit()->setText(prefix() + textFromValue(value()) + suffix());
 	}
 
 private:
+	// Whether the special value text stands in place of the value.
+	bool showsSpecialValue() const { return !specialValueText().isEmpty() && value() == minimum(); }
+
 	// The full text with the prefix and the suffix of the field.
 	QString shortestValueText() const { return prefix() + fullText(value()) + suffix(); }
 

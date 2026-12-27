@@ -182,6 +182,19 @@ std::string trajectoryCsvFrom(const CompletedRunData& data, const QStringList& v
 	return trajectoryDocument(rows);
 }
 
+std::string separationCsvFrom(const CompletedRunData& data, const QStringList& visibleTrainIds) {
+	std::string rows;
+	for (const CompletedTrain& train : data.trains) {
+		if (!trainInVisibleSet(visibleTrainIds, train.trainId))
+			continue;
+		const std::string trainFields = csv::makeRow({train.trainId, train.operatingCode, train.serviceId, std::to_string(train.serviceOccurrence)});
+		for (const SeparationSample& sample : train.separations)
+			if (const std::optional<double> positionM = train.trajectory.at(train.trajectory.position, sample.step))
+				rows += separationCsvRow(trainFields, *positionM, data.trains[static_cast<std::size_t>(sample.trainAhead)].trainId, sample) + csv::kLineEnding;
+	}
+	return rows.empty() ? rows : separationCsvHeader() + csv::kLineEnding + rows;
+}
+
 std::string timetableCsvFrom(const CompletedRunData& data, const QStringList& visibleTrainIds) {
 	return timetableDocument(data.timetable, visibleTrainIds);
 }

@@ -35,10 +35,17 @@ Train threeStops() {
 		train.StationArrivals[stop] = -1;
 		train.ScheduledArrivals[stop] = 100.0 * (stop + 1);
 		train.ScheduledDepartures[stop] = stop < 2 ? 100.0 * (stop + 1) + 30 : -1;
+		train.stationBlockSection[stop] = train.stationArc[stop] = 0;
 	}
 	train.StoppedForServiceStop = false;
 	train.OutOfSimulation = false;
 	return train;
+}
+
+// Lets the run start at 00:00:00 and count a train as late when it is more than 300 s behind its timetable.
+void setUpRun(SimulationRun& run) {
+	run.settings.startingSimulationTime = 0;
+	run.settings.passengerLateThresholdSeconds = 300;
 }
 
 // liveTrainProgress of the train in a run without incidents that starts at 00:00:00.
@@ -80,7 +87,7 @@ struct EndedTrainRun {
 	PassengerFlow flow;
 
 	explicit EndedTrainRun(bool withSecondTrain) {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		run.trains.push_back(namedTrain("T1", 0));
 		if (withSecondTrain)
 			run.trains.push_back(namedTrain("T2", 200));
@@ -166,7 +173,7 @@ struct MissedChangeRun {
 
 	explicit MissedChangeRun(bool history = true, Cut cut = Cut::None) {
 		run.settings.passengerHistory = history;
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		Train arriving = namedTrain("T1", 400);
 		arriving.numStations = 2;
 		arriving.Stations.resize(2);
@@ -203,6 +210,8 @@ struct MissedChangeRun {
 		run.trains.push_back(trainFromB("T3", 2, 540));
 		run.trains.push_back(trainFromB("T4", 2, 900));
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		const auto trip = [](const std::string& id, const std::string& journey, const std::string& from, const std::string& to,
 							  const std::string& train) {
@@ -281,7 +290,7 @@ struct StandingTrainRun {
 	SimulationRun run;
 
 	explicit StandingTrainRun(double thirdAtC, bool t1GoesOn = false) {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		Train arriving = namedTrain("T1", 400);
 		if (!t1GoesOn) {
 			arriving.numStations = 2;
@@ -316,6 +325,8 @@ struct StandingTrainRun {
 		run.trains.push_back(standing);
 		run.trains.push_back(trainFromB("T4", 2, 900));
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		Trip toB;
 		toB.TripID = "r.1";
@@ -399,7 +410,7 @@ struct ArrivingTrainRun {
 		const double crowdingWeight = options.crowdingWeight;
 		const bool connectionGone = options.connectionGone;
 		const bool standing = options.seventhAtC >= 0.0;
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		run.settings.passengerCrowdingWeight = crowdingWeight;
 		run.settings.passengerWaitingWeight = options.waitingWeight;
 		run.settings.passengerInVehicleWeight = options.inVehicleWeight;
@@ -442,6 +453,8 @@ struct ArrivingTrainRun {
 			run.trains.push_back(fourth);
 		}
 		run.numTrains = static_cast<int>(run.trains.size());
+		for (Train& train : run.trains)
+			train.run_ = &run;
 
 		Trip onward;
 		onward.TripID = "w.1";
@@ -502,7 +515,7 @@ struct LateTrainRun {
 	PassengerFlow flow;
 
 	explicit LateTrainRun(double secondAtB) {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		Train late = trainFromB("T1", 1, 400);
 		late.ScheduledArrivals[1] = 1000;
 		run.trains.push_back(late);
@@ -598,7 +611,7 @@ struct WaitingRun {
 	PassengerFlow flow;
 
 	WaitingRun(const std::vector<Train>& trains, const std::vector<Trip>& trips, std::size_t current, int since) {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		for (const Train& train : trains)
 			run.trains.push_back(train);
 		run.numTrains = static_cast<int>(run.trains.size());
@@ -661,7 +674,7 @@ struct OnBoardRun {
 	PassengerFlow flow;
 
 	OnBoardRun(const std::vector<Train>& trains, const std::vector<Trip>& trips, int stop, double arrival, int riders = 1) {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		for (const Train& train : trains) {
 			run.trains.push_back(train);
 			run.trains.back().MAX_OnBoard_Passengers = 100;
@@ -1130,7 +1143,8 @@ void TestPassengerJourneys::departureDelayCountsOnceTheTrainLeft() {
 	train.StationArrivals[0] = 100;
 	train.StationDepartures[0] = 431;
 	QCOMPARE(progressOf(train, 1, 440).delay, 301.0);
-	const SimulationRun run;
+	SimulationRun run;
+	setUpRun(run);
 	const passenger_routing::TrainTimetable timetable{{{0, 0, -1.0, 130.0}, {1, 0, 200.0, 230.0}, {2, 0, 300.0, -1.0}}};
 	const passenger_routing::TrainState state = liveTrainState(run, train, timetable, 1, 440);
 	QVERIFY(state.late);
@@ -1149,7 +1163,8 @@ void TestPassengerJourneys::timeMadeUpAtAStopCounts() {
 	train.StationArrivals[0] = 500;
 	train.StationDepartures[0] = 701;
 	QCOMPARE(progressOf(train, 1, 710).delay, 1.0);
-	const SimulationRun run;
+	SimulationRun run;
+	setUpRun(run);
 	const passenger_routing::TrainTimetable timetable{{{0, 0, -1.0, 700.0}, {1, 0, 800.0, 830.0}, {2, 0, 900.0, -1.0}}};
 	const passenger_routing::TrainState state = liveTrainState(run, train, timetable, 1, 710);
 	QVERIFY(!state.late);
@@ -1219,7 +1234,8 @@ void TestPassengerJourneys::trainBetweenStopsIsAsLateAsItIsOverdue() {
 	train.instant_spatial_position.assign(700, 1500.0);
 	QCOMPARE(progressOf(train, 1, 190).delay, 0.0);
 	QCOMPARE(progressOf(train, 1, 260).delay, 60.0);
-	const SimulationRun run;
+	SimulationRun run;
+	setUpRun(run);
 	const passenger_routing::TrainTimetable timetable{{{0, 0, 100.0, 130.0}, {1, 0, 200.0, 230.0}, {2, 0, 300.0, -1.0}}};
 	const passenger_routing::TrainState state = liveTrainState(run, train, timetable, 1, 600);
 	QVERIFY(state.late);
@@ -1339,7 +1355,7 @@ struct NoServiceAtB {
 	SimulationRun run;
 
 	NoServiceAtB() {
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		run.settings.passengerLateThresholdSeconds = 3600;
 		run.settings.passengerWalkingSecondsPerPlatform = 0;
 		for (const char* id : {"B.platform.1", "B.platform.2"}) {
@@ -1514,8 +1530,7 @@ void TestPassengerJourneys::passengerOfADissolvedStandbyTrainPlansAgain() {
 // measure: the passenger with no train plans again.
 void TestPassengerJourneys::passengerWithNoRoutePlansAgainWhenALateTrainIsOnTimeAgain() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
-	run.settings.passengerLateThresholdSeconds = 300;
+	setUpRun(run);
 	StationPlatform platform;
 	platform.StationID = "B";
 	platform.ID = "B.platform.1";
@@ -1953,7 +1968,7 @@ void TestPassengerJourneys::extremePredictionCountsAsTheLargestLateness() {
 // minute once a minute: in the 120 steps up to 540 s its passengers plan again three times.
 void TestPassengerJourneys::heldTrainHasANewPredictionOnceAMinute() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	std::vector<std::string> stations;
 	std::vector<double> arrivals;
 	for (int stop = 0; stop < 30; ++stop) {
@@ -1976,7 +1991,7 @@ void TestPassengerJourneys::heldTrainHasANewPredictionOnceAMinute() {
 void TestPassengerJourneys::cappedTrainHeldBetweenStopsHasANewPredictionOnceAMinute() {
 	constexpr int kStops = 20;
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	Section section;
 	for (int a = 0; a < kStops + 2; ++a) {
 		Arc arc;
@@ -2092,8 +2107,9 @@ void TestPassengerJourneys::stationCardCountsMissesAndRefusals() {
 		platform.StationID = "B";
 		platform.ID = "B.platform.2";
 		StationCalloutContent card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, MissedChangeRun::kStep));
-		QCOMPARE(card.waitingGroups, QStringList({"2 missed train"}));
-		QCOMPARE(card.totals, QStringList({"0 left behind", "1 connection missed", "2 planned again"}));
+		const auto totals = [&card] { return card.toolTip.section(QLatin1Char('\n'), -1); };
+		QCOMPARE(card.waiting, QStringLiteral("2 waiting (2\u00a0missed their train)"));
+		QCOMPARE(totals(), QStringLiteral("Since the start of the run: 0 left behind, 1 connection missed, 2 planned again"));
 
 		Train& full = run.trains[2];
 		standAt(full, 0, 540);
@@ -2103,8 +2119,8 @@ void TestPassengerJourneys::stationCardCountsMissesAndRefusals() {
 		simulateTrainPassengerInteractions(run, 540);
 		QCOMPARE(run.passengerHistory.enabled(), history);
 		card = stationCalloutContent("B", buildGuiSimulationSnapshot(run, 540));
-		QCOMPARE(card.waitingGroups, QStringList({"1 left behind", "1 missed train"}));
-		QCOMPARE(card.totals, QStringList({"1 left behind", "1 connection missed", "3 planned again"}));
+		QCOMPARE(card.waiting, QStringLiteral("2 waiting (1\u00a0left behind, 1\u00a0missed their train)"));
+		QCOMPARE(totals(), QStringLiteral("Since the start of the run: 1 left behind, 1 connection missed, 3 planned again"));
 		if (!history)
 			continue;
 		int refused = 0;
@@ -2303,7 +2319,7 @@ void TestPassengerJourneys::statusNamesAreTheLegacyText() {
 // enter as room opens, count held time in waiting time, and write the Held column in PassengerJourneys.txt.
 void TestPassengerJourneys::platformCapacityLimitHoldsAndAdmitsFifo() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	run.settings.passengerPlatformCapacityLimit = true;
 	StationPlatform plat;
 	plat.StationID = "B";
@@ -2394,7 +2410,7 @@ void TestPassengerJourneys::platformCapacityLimitHoldsAndAdmitsFifo() {
 // updates its registration to the new train, and a walk-out on the platform frees a spot and admits the held passenger.
 void TestPassengerJourneys::heldPassengerReplansOnMissedTrainAndWalkOutAdmits() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	run.settings.passengerPlatformCapacityLimit = true;
 	// The passenger with no route leaves at once and frees its place.
 	run.settings.passengerNoRouteWaitSeconds = 0;
@@ -2499,7 +2515,7 @@ void TestPassengerJourneys::heldPassengerReplansOnMissedTrainAndWalkOutAdmits() 
 void TestPassengerJourneys::heldPassengerWithNoRouteKeepsItsPlaceAndLeavesTheQueue() {
 	for (const int wait : {300, 0}) {
 		SimulationRun run;
-		run.settings.startingSimulationTime = 0;
+		setUpRun(run);
 		run.settings.passengerPlatformCapacityLimit = true;
 		run.settings.passengerNoRouteWaitSeconds = wait;
 		StationPlatform plat;
@@ -2574,7 +2590,7 @@ void TestPassengerJourneys::heldPassengerWithNoRouteKeepsItsPlaceAndLeavesTheQue
 // and transfer onto the platform even when the platform is at capacity.
 void TestPassengerJourneys::heldPassengerSwitchesOnLateTrainAndAlightingNeverBlocks() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	run.settings.passengerPlatformCapacityLimit = true;
 	run.settings.passengerWalkingSecondsPerPlatform = 0;
 	StationPlatform plat1;
@@ -2627,7 +2643,7 @@ void TestPassengerJourneys::heldPassengerSwitchesOnLateTrainAndAlightingNeverBlo
 
 	// Now test alighting onto a full platform: add a passenger arriving on T3 at full B.platform.1 (capacity 1, already occupied).
 	SimulationRun alightRun;
-	alightRun.settings.startingSimulationTime = 0;
+	setUpRun(alightRun);
 	alightRun.settings.passengerPlatformCapacityLimit = true;
 	alightRun.platforms.push_back(plat1); // capacity 1
 	Train feeder = namedTrain("T3", 0);
@@ -2713,7 +2729,7 @@ void TestPassengerJourneys::heldPassengerSwitchesOnLateTrainAndAlightingNeverBlo
 // for T2. With `viaX`, T1 runs B, X, C, so a measure that ends it at X still calls at B but no longer takes p2 to C.
 static void checkHeldPassengerAfterMeasure(int endStop, bool viaX) {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	run.settings.passengerPlatformCapacityLimit = true;
 	StationPlatform plat;
 	plat.StationID = "B";
@@ -2788,7 +2804,7 @@ void TestPassengerJourneys::heldPassengerStaysHeldWhenAMeasureEndsItsTrainBefore
 // admission does not admit before the walk is over, and Heldtime counts only time after the walk.
 void TestPassengerJourneys::heldPassengerSwitchWithWalkDoesNotOverlapHeldTime() {
 	SimulationRun run;
-	run.settings.startingSimulationTime = 0;
+	setUpRun(run);
 	run.settings.passengerPlatformCapacityLimit = true;
 	// The passenger with no route leaves at once and frees its place.
 	run.settings.passengerNoRouteWaitSeconds = 0;

@@ -1257,26 +1257,45 @@ void TestSceneImporter::keepsSettingsThroughExport() {
 	TempDir legacyDir, output, exported, reimported;
 	writeSmallLegacyCase(legacyDir.dir);
 	QVERIFY(importLegacyScene(legacyDir.dir, output.dir, "Settings").success());
-	const json settings = json::parse(
+	json settings = json::parse(
 		R"({"duration_seconds":1234,"buffer_time_seconds":30,"recovery_time_percent":5,"passenger_max_transfers":4,)"
 		R"("passenger_walking_seconds_per_platform":45,"passenger_late_threshold_seconds":600,"passenger_no_route_wait_seconds":1800,)"
+		R"("passenger_mass_kg":80.5,"passenger_brakes_adapt_to_load":true,)"
 		R"("passenger_demand_arrivals":"random","passenger_platform_capacity_limit":true,"connection_hold_max_s":240,)"
 		R"("passenger_in_vehicle_weight":1.5,"passenger_waiting_weight":2,"passenger_walking_weight":0.5,)"
 		R"("passenger_transfer_penalty_seconds":300,"passenger_crowding_weight":2,)"
 		R"("passenger_history":"off","passenger_dwell_coefficients":[6,0.5,2,0.6,5,3,0.1,0.7],"passenger_platform_crowding_threshold":0.5,)"
 		R"("passenger_onboard_crowding_threshold":0.6,"passenger_car_boarding_threshold":12,"virtual_coupling_distance_m":60,)"
 		R"("virtual_coupling_speed_tolerance_ms":0.5,"end_of_authority_margin_m":40,"virtual_coupling_services":["Service"],)"
-		R"("dwell_control":true,"dwell_control_min_s":15,"dwell_control_max_hold_s":90,"dwell_control_headway_fraction":0.75,"dwell_control_late_threshold_s":45})");
-	json scene;
+		R"("safety_margin_kind":"dynamic","safety_margin_time_gap_seconds":2,"safety_margin_delay_seconds":0.75,)"
+		R"("safety_margin_communication_delay_seconds":3,"safety_margin_control_delay_seconds":2.5,"safety_margin_odometer_error_m":4,)"
+		R"("safety_margin_odometer_error_share":0.02,"safety_margin_gnss_error_m":12,)"
+		R"("dwell_control":true,"dwell_control_min_s":15,"dwell_control_max_hold_s":90,"dwell_control_headway_fraction":0.75,"dwell_control_late_threshold_s":45,)"
+		R"("dwell_control_services":["Service"],"dwell_control_stations":["Gour_Land"]})");
+	json scene, services, stations;
 	QVERIFY(readJson(fs::path(output.dir) / "scene.json", scene));
+	QVERIFY(readJson(fs::path(output.dir) / "services.json", services));
+	QVERIFY(readJson(fs::path(output.dir) / "stations.json", stations));
 	scene["base_time"] = "08:15:00";
 	scene["simulation_settings"] = settings;
+	services["services"][0]["operating_code"] = "IC-1";
+	services["services"][0]["stops"][0]["station"] = "Gour_Land";
+	json first = services["services"][0];
+	first["id"] = "First";
+	services["services"].insert(services["services"].begin(), first);
+	stations["stations"][0]["id"] = "Gour_Land";
+	stations["stations"][0]["name"] = "Gour Land";
 	writeText(fs::path(output.dir) / "scene.json", scene.dump());
+	writeText(fs::path(output.dir) / "services.json", services.dump());
+	writeText(fs::path(output.dir) / "stations.json", stations.dump());
 	QVERIFY(exportLegacyScene(output.dir, exported.dir).success());
 	QVERIFY(importLegacyScene(exported.dir, reimported.dir, "Settings").success());
 	json reimportedScene;
 	QVERIFY(readJson(fs::path(reimported.dir) / "scene.json", reimportedScene));
 	QVERIFY(reimportedScene["base_time"] == "08:15:00");
+	// An import names a station after its label and a service after its operating code, here the second one with that code.
+	settings["virtual_coupling_services"] = settings["dwell_control_services"] = {"IC-1_2"};
+	settings["dwell_control_stations"] = {"Gour Land"};
 	QVERIFY2(reimportedScene["simulation_settings"] == settings, reimportedScene["simulation_settings"].dump().c_str());
 	const json& report = reimportedScene["import_report"];
 	const auto row = std::find_if(report.begin(), report.end(),

@@ -76,7 +76,7 @@ public:
 	/// kind in the combo first and clearing a filter that hides the row. `kind` and `id` are the kind and the id of the item
 	/// (PreviewGraphics::Kind and Id), and `platform` is the platform of a station node (PreviewGraphics::PlatformId). A
 	/// node, a track, an arc, a connection and a station are rows of their own kind. A station node is the row of its
-	/// platform under Platforms, or its row under Nodes when it has no platform. A signal head names a section, and is the
+	/// platform under Platforms, or its row under Nodes when it has no platform. A signal names a section, and is the
 	/// row of the block of that section under Blocks, whose track the filter then shows. The cells that are being edited
 	/// are taken first (commitPendingEditors()). selectionChanged is told once, or not at all when the row was selected
 	/// already. Returns false and changes nothing while the scene cannot be edited, and for an item of another kind or
@@ -145,7 +145,8 @@ public:
 	/// nothing adds no undo step.
 	bool edit(const QString& label, const std::function<void(SceneModel&)>& apply);
 	/// The same for a widget in the table that has changed, without listing the entities again, which would replace the
-	/// widget while it tells of the change. The facet lists the entities again when it needs to.
+	/// widget while it tells of the change. editedInPlace() is told instead. The facet lists the entities again when it
+	/// needs to.
 	bool editInPlace(const QString& label, const std::function<void(SceneModel&)>& apply);
 	/// A facet has refused an edit and left the model as it was. Shows `message` when there is one, and lists the
 	/// entities again so that the table shows the model.
@@ -229,6 +230,9 @@ Q_SIGNALS:
 	/// the chosen facet and `id` the id of the selected entity, empty when no row is selected. The controls that depend on
 	/// the selection are up to date when it is told.
 	void selectionChanged(const QString& facet, const QString& id);
+	/// editInPlace() has changed the document. The table keeps its rows and its selection, so no selection is told, and
+	/// this lets the track preview show the edit.
+	void editedInPlace();
 
 protected:
 	/// Does nothing: the window draws the track preview when the document is replaced, and calls refresh() when the scene
@@ -242,6 +246,8 @@ private:
 	// Selects the row that `find` gives for the model, after taking the cells that are being edited; find runs again after
 	// them, because the edit can rename or remove the entity.
 	bool selectRow(const std::function<RowTarget(const SceneModel&)>& find);
+	// The part that edit() and editInPlace() share: changes the document and tells changed(). The table stays as it is.
+	bool editDocument(const QString& label, const std::function<void(SceneModel&)>& apply);
 	class CellDelegate;
 
 	// Shows the section catalog and the sections of the selected route, while routes are listed.
@@ -300,7 +306,7 @@ private:
 	bool m_markShown = true;
 	// The delegate of the table, which knows its open editor.
 	CellDelegate* m_cellDelegate = nullptr;
-	// True while editInPlace() changes the document and tells changed().
+	// True while editDocument() changes the document and tells changed().
 	bool m_editing = false;
 	QWidget* m_routeSectionDetailWidget = nullptr;
 	QComboBox* m_routeSectionCatalogCombo = nullptr;

@@ -35,6 +35,8 @@ static const fs::path kFixtureDir = pathFromUtf8(EGTRAIN_TEST_SOURCE_DIR "/fixtu
 constexpr int kNewestSchemaOfRelease12 = 2;
 // The same for release 1.3.
 constexpr int kNewestSchemaOfRelease13 = 3;
+// The same for release 1.4.
+constexpr int kNewestSchemaOfRelease14 = 4;
 
 struct TempDir {
 	fs::path path;
@@ -358,6 +360,11 @@ private slots:
 	void transferConnectionsRaiseTheSchema();
 	/// A case with a timetable switch is written as schema 4, and reads back with the switch.
 	void timetableSwitchesRaiseTheSchema();
+	/// A case with dwell control for some services or stations is written as schema 5, which release 1.4 refuses.
+	void limitedDwellControlRaisesTheSchema();
+	/// A case with passengers and settings of their mass is written as schema 5, and one without passengers keeps its schema.
+	void passengerMassRaisesTheSchema();
+	void scenarioSignallingRaisesTheSchema();
 
 private:
 	TempDir m_temp;
@@ -581,7 +588,7 @@ void TestSceneVersions::timetableVariantsRaiseTheSchema() {
 	const fs::path variant = m_temp.path / "variants";
 	QVERIFY2(saveScene(loaded.scene, variant.u8string()).success(), "the case with a timetable variant saves");
 	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(variant.u8string());
-	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(probe.schemaVersion, kTimetableVariantsSceneSchemaVersion);
 	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease13, "release 1.3 refuses the case as a newer case");
 	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
 	const SceneLoadResult reloaded = loadScenePath(variant.u8string());
@@ -592,10 +599,10 @@ void TestSceneVersions::timetableVariantsRaiseTheSchema() {
 	// Either key alone raises the schema.
 	SceneModel variantOnly = loaded.scene;
 	variantOnly.services[1].timetable.clear();
-	QCOMPARE(sceneSchemaVersionToWrite(variantOnly), kCurrentSceneSchemaVersion);
+	QCOMPARE(sceneSchemaVersionToWrite(variantOnly), kTimetableVariantsSceneSchemaVersion);
 	SceneModel serviceOnly = loaded.scene;
 	serviceOnly.timetables.clear();
-	QCOMPARE(sceneSchemaVersionToWrite(serviceOnly), kCurrentSceneSchemaVersion);
+	QCOMPARE(sceneSchemaVersionToWrite(serviceOnly), kTimetableVariantsSceneSchemaVersion);
 }
 
 // A case with transfer connections is written with a schema that release 1.3 does not read, so 1.3 refuses it as a newer case
@@ -611,7 +618,7 @@ void TestSceneVersions::transferConnectionsRaiseTheSchema() {
 	const fs::path connected = m_temp.path / "transfer-connections";
 	QVERIFY2(saveScene(loaded.scene, connected.u8string()).success(), "the case with a transfer connection saves");
 	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(connected.u8string());
-	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(probe.schemaVersion, kTimetableVariantsSceneSchemaVersion);
 	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease13, "release 1.3 refuses the case as a newer case");
 	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
 	const SceneLoadResult reloaded = loadScenePath(connected.u8string());
@@ -627,14 +634,14 @@ void TestSceneVersions::timetableSwitchesRaiseTheSchema() {
 	QVERIFY2(!loaded.scene.scenarios.empty(), "the fixture has a scenario");
 	SceneModel switchOnly = loaded.scene;
 	switchOnly.scenarios.front().timetableSwitches.push_back({"switch", "closure", 600.0, 1800.0});
-	QCOMPARE(sceneSchemaVersionToWrite(switchOnly), kCurrentSceneSchemaVersion);
+	QCOMPARE(sceneSchemaVersionToWrite(switchOnly), kTimetableVariantsSceneSchemaVersion);
 
 	loaded.scene.timetables.push_back({"closure", "Closure", {}});
 	loaded.scene.scenarios.front().timetableSwitches.push_back({"switch", "closure", 600.0, 1800.0});
 	const fs::path switched = m_temp.path / "timetable-switch";
 	QVERIFY2(saveScene(loaded.scene, switched.u8string()).success(), "the case with a timetable switch saves");
 	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(switched.u8string());
-	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QCOMPARE(probe.schemaVersion, kTimetableVariantsSceneSchemaVersion);
 	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease13, "release 1.3 refuses the case as a newer case");
 	const SceneLoadResult reloaded = loadScenePath(switched.u8string());
 	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
@@ -644,6 +651,98 @@ void TestSceneVersions::timetableSwitchesRaiseTheSchema() {
 	QCOMPARE(switches[0].timetable, std::string("closure"));
 	QCOMPARE(switches[0].startSeconds, 600.0);
 	QCOMPARE(switches[0].endSeconds, 1800.0);
+}
+
+// A case whose dwell control is limited to some services or stations is written with a schema that release 1.4 does not read, so 1.4
+// refuses it as a newer case instead of controlling the dwells of every train. With dwell control off the lists change nothing, and the
+// case keeps its schema.
+void TestSceneVersions::limitedDwellControlRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(!loaded.scene.services.empty() && !loaded.scene.stations.empty(), "the fixture has a service and a station");
+	SceneModel plain = loaded.scene;
+	plain.settings.dwellControl = true;
+	QCOMPARE(sceneSchemaVersionToWrite(plain), kOldestCurrentSceneSchemaVersion);
+	SceneModel off = loaded.scene;
+	off.settings.dwellControlServices = {off.services.front().id};
+	QCOMPARE(sceneSchemaVersionToWrite(off), kOldestCurrentSceneSchemaVersion);
+
+	// Either list alone raises the schema.
+	SceneModel services = off;
+	services.settings.dwellControl = true;
+	QCOMPARE(sceneSchemaVersionToWrite(services), kCurrentSceneSchemaVersion);
+	loaded.scene.settings.dwellControl = true;
+	loaded.scene.settings.dwellControlStations = {loaded.scene.stations.front().id};
+	const fs::path limited = m_temp.path / "limited-dwell-control";
+	QVERIFY2(saveScene(loaded.scene, limited.u8string()).success(), "the case with limited dwell control saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(limited.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease14, "release 1.4 refuses the case as a newer case");
+	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
+	const SceneLoadResult reloaded = loadScenePath(limited.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QVERIFY(reloaded.scene.settings.dwellControlStations == loaded.scene.settings.dwellControlStations);
+}
+
+// A case with passengers or demand whose settings of the passenger mass differ from the defaults is written with a schema that release
+// 1.4 does not read, so 1.4 refuses it as a newer case instead of dropping them when it saves. Without passengers they change nothing,
+// and the case keeps its schema.
+void TestSceneVersions::passengerMassRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(loaded.scene.passengers.empty() && loaded.scene.passengerDemand.empty(), "the fixture has no passengers");
+	QVERIFY2(loaded.scene.stations.size() >= 2, "the fixture has two stations to travel between");
+	SceneModel empty = loaded.scene;
+	empty.settings.passengerMassKg = 80.0;
+	empty.settings.passengerBrakesAdaptToLoad = true;
+	QCOMPARE(sceneSchemaVersionToWrite(empty), kOldestCurrentSceneSchemaVersion);
+
+	loaded.scene.passengerDemand.push_back({"demand", 0.0, 600.0, {{loaded.scene.stations[0].id, loaded.scene.stations[1].id, 10}}});
+	QCOMPARE(sceneSchemaVersionToWrite(loaded.scene), kOldestCurrentSceneSchemaVersion);
+
+	// Either key alone raises the schema, and passengers count as demand does.
+	SceneModel brakes = loaded.scene;
+	brakes.settings.passengerBrakesAdaptToLoad = true;
+	QCOMPARE(sceneSchemaVersionToWrite(brakes), kCurrentSceneSchemaVersion);
+	SceneModel listed = empty;
+	listed.passengers.push_back({});
+	QCOMPARE(sceneSchemaVersionToWrite(listed), kCurrentSceneSchemaVersion);
+	loaded.scene.settings.passengerMassKg = 0.0;
+	const fs::path weightless = m_temp.path / "passenger-mass";
+	QVERIFY2(saveScene(loaded.scene, weightless.u8string()).success(), "the case without passenger mass saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(weightless.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease14, "release 1.4 refuses the case as a newer case");
+	QVERIFY2(probe.classification == SceneCompatibilityClass::Current, classLabel(probe.classification).c_str());
+	const SceneLoadResult reloaded = loadScenePath(weightless.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QCOMPARE_EQ(reloaded.scene.settings.passengerMassKg, 0.0);
+}
+
+// A case with a scenario that gives a signalling level or a kind of safety margin is written with a schema that release 1.4 does
+// not read, so 1.4 refuses it as a newer case instead of running the scenario with the signalling of the case.
+void TestSceneVersions::scenarioSignallingRaisesTheSchema() {
+	const fs::path source = kFixtureDir / "main-81.1-Assignment_Gvc_Gdg_Ut";
+	SceneLoadResult loaded = loadScenePath(source.u8string());
+	QVERIFY2(!hasErrors(loaded.diagnostics), firstError(loaded.diagnostics).c_str());
+	QVERIFY2(!loaded.scene.scenarios.empty(), "the fixture has a scenario");
+	QCOMPARE(sceneSchemaVersionToWrite(loaded.scene), kOldestCurrentSceneSchemaVersion);
+
+	// Either key alone raises the schema.
+	SceneModel margin = loaded.scene;
+	margin.scenarios.front().safetyMarginKind = "fixed";
+	QCOMPARE(sceneSchemaVersionToWrite(margin), kCurrentSceneSchemaVersion);
+	loaded.scene.scenarios.front().signallingLevel = 0;
+	const fs::path levelled = m_temp.path / "scenario-level";
+	QVERIFY2(saveScene(loaded.scene, levelled.u8string()).success(), "the case with the level of a scenario saves");
+	const SceneCompatibilityProbeResult probe = probeSceneCompatibility(levelled.u8string());
+	QCOMPARE(probe.schemaVersion, kCurrentSceneSchemaVersion);
+	QVERIFY2(probe.schemaVersion > kNewestSchemaOfRelease14, "release 1.4 refuses the case as a newer case");
+	const SceneLoadResult reloaded = loadScenePath(levelled.u8string());
+	QVERIFY2(!hasErrors(reloaded.diagnostics), firstError(reloaded.diagnostics).c_str());
+	QVERIFY(reloaded.scene.scenarios.front().signallingLevel == 0);
 }
 
 QTEST_APPLESS_MAIN(TestSceneVersions)

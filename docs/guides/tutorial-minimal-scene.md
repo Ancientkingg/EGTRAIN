@@ -83,12 +83,12 @@ Open **Editors > Compositions** and choose **Add Composition**. The composition 
 ## 5. A service with two stops
 
 1. Open **Editors > Services** and choose **Add Service**. The service is `new_service`. On the tab **Service**, set **Composition** to `new_composition` and **Route** to `route`. Leave the other fields as they are. A service without an **Entry time (s)** starts at its first stop and leaves it at the planned departure.
-2. Open the tab **Timetable** and choose **Add Stop**. In the dialog **Add Timetable Stop**, leave **Insert position** as proposed, and check that **Station** is `station` and **Compatible platform** is `platform`. Tick **Planned departure** and enter `120`. Leave **Planned arrival** unticked and **Minimum dwell (s)** at 0, and choose **OK**. A blank planned time means that there is none, and the first stop has no arrival.
-3. Choose **Add Stop** again. Leave **Insert position** at the proposed place after stop 1, and set **Station** to `station_2` and **Compatible platform** to `platform_2`. Tick **Planned arrival** and enter `250`. Leave the departure unticked, because the train ends its service here, and choose **OK**.
+2. Open the tab **Timetable** and choose **Add Stop**. A row opens with the list of the stations on the route. Choose `station`. The stop takes the only platform there, `platform`, and its cell **Minimum dwell (s)** opens with 0. Press Tab twice to reach **Planned departure**, type `120` and press Return. **Planned arrival** stays blank, which means that there is none: the first stop has no arrival.
+3. Choose **Add Stop** again and choose `station_2`, which takes the platform `platform_2`. Press Tab to reach **Planned arrival**, type `250` and press Return. Leave the departure blank, because the train ends its service here.
 
    ![The dock Services on the first of its four tabs Services, Timetable variants, Rolling stock connections and Transfer connections, and on the tab Timetable for new_service, with Planned time display Elapsed offsets (s): station on platform with Minimum dwell (s) 0 and departure 120, and station_2 on platform_2 (cut short to platform...) with Minimum dwell (s) 0 and arrival 250, in Seconds after 08:00:00. Run is enabled, and the dock Case and Layers shows no error.](../images/tutorial-minimal-service.png)
 
-The planned times are seconds after the base time of the case, 08:00:00 (**Planned time display** is **Elapsed offsets (s)**). The table shows both stops in order. **Cancel** in the dialog leaves the table unchanged.
+The planned times are seconds after the base time of the case, 08:00:00 (**Planned time display** is **Elapsed offsets (s)**). The table shows both stops in order, with `-` for a time that is blank.
 
 ## 6. Validate
 
@@ -136,6 +136,6 @@ The two `validate` commands print nothing for a case without diagnostics and exi
 
 - **Add** is disabled in Blocks, and the text above the table reads "No blocks yet. Add a track first, then add blocks on it.": add a track first. With a track, the filter above the table names it and **Add** works.
 - **Add** in Platforms leaves the table as it is and the status bar reads "Add a station before adding a platform": add the stations first.
-- **Add Stop** shows the message "No Reachable Stop: No station on the route is left to stop at. Check the route and the stop order.": the route has no sections, or the platform nodes are not on the route. Check the tables Routes and Platforms.
+- **Add Stop** opens no row, and the line under the table reads "No station on the route is left to stop at. Check the route and the stop order.": the route has no sections, or the platform nodes are not on the route. Check the tables Routes and Platforms.
 - A refused edit says "IDs must be unique and not empty": choose another name.
 - **Run** is disabled: the dock **Case and Layers** names the first error, and the dock **Case Validation** lists all of them.

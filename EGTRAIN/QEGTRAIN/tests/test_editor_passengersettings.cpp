@@ -110,6 +110,8 @@ private slots:
 	void editsPassengerTimes();
 	/// A stored time outside the range of its field stays stored until the user edits that field.
 	void keepsUntouchedPassengerTimes();
+	/// The average mass and the brakes that adapt to the load edit one Undo step each and leave the other settings.
+	void editsPassengerMass();
 	/// Deterministic stores even and Random stores random.
 	void editsDemandArrivals();
 	/// The Yes and No choices store the platform capacity limit and the passenger history.
@@ -137,8 +139,9 @@ void TestPassengerSettingsPanels::showsNothingWithoutScene() {
 	DwellModelPanel dwell;
 	RouteChoicePanel route;
 	for (QWidget* field : std::initializer_list<QWidget*>{general.walkingSecondsEdit(), general.lateThresholdEdit(),
-			 general.noRouteWaitEdit(), general.demandArrivalsCombo(), general.fullPlatformQueueRadio(true),
-			 general.fullPlatformQueueRadio(false), general.journeyDetailsRadio(true), general.journeyDetailsRadio(false),
+			 general.noRouteWaitEdit(), general.passengerMassEdit(), general.brakesAdaptRadio(true), general.brakesAdaptRadio(false),
+			 general.demandArrivalsCombo(), general.fullPlatformQueueRadio(true), general.fullPlatformQueueRadio(false),
+			 general.journeyDetailsRadio(true), general.journeyDetailsRadio(false),
 			 dwell.coefficientEdit(0), dwell.carBoardingEdit(), dwell.restoreButton(), route.maxTransfersEdit(),
 			 route.crowdingWeightEdit()})
 		QVERIFY2(!field->isEnabled(), qPrintable(field->objectName()));
@@ -149,6 +152,8 @@ void TestPassengerSettingsPanels::showsNothingWithoutScene() {
 	// A panel stays disabled while its document holds no scene, and an edit then changes nothing.
 	QVERIFY(!general.walkingSecondsEdit()->isEnabled());
 	general.walkingSecondsEdit()->setValue(30);
+	general.passengerMassEdit()->setValue(80.0);
+	general.brakesAdaptRadio(true)->setChecked(true);
 	general.fullPlatformQueueRadio(false)->setChecked(true);
 	dwell.coefficientEdit(0)->setValue(9.0);
 	dwell.restoreButton()->click();
@@ -167,11 +172,13 @@ void TestPassengerSettingsPanels::namesGeneralFields() {
 	if (heading == nullptr)
 		QFAIL("the group has no subsection");
 	QCOMPARE(heading->text(), "Passenger preference settings");
-	QCOMPARE(rowLabels(group), QStringList({"Walking time across platforms (s per platform)", "Max waiting time for a late service (s)", "Max waiting time with no journey option (s)", "Arrival times at origin platform", "Join the waiting queue even on a full platform", "Visualize real-time journey details"}));
+	QCOMPARE(rowLabels(group), QStringList({"Walking time across platforms (s per platform)", "Max waiting time for a late service (s)", "Max waiting time with no journey option (s)", "Average passenger mass (kg)", "Do the brakes adapt to the load?", "Arrival times at origin platform", "Join the waiting queue even on a full platform", "Visualize real-time journey details"}));
 	QCOMPARE(panel.demandArrivalsCombo()->itemText(0), "Deterministic");
 	QCOMPARE(panel.demandArrivalsCombo()->itemText(1), "Random");
 	QVERIFY(panel.lateThresholdEdit()->toolTip().contains("keeps waiting for the planned train"));
 	QVERIFY(panel.noRouteWaitEdit()->toolTip().contains("leaves the network"));
+	QVERIFY(panel.passengerMassEdit()->toolTip().contains("75 kg is an assumption"));
+	QVERIFY(panel.brakesAdaptRadio(false)->toolTip().contains("braking distance grows"));
 	QVERIFY(panel.journeyDetailsRadio(true)->toolTip().contains("passenger monitor and PassengerEvents.txt"));
 	// A screen reader names each choice with its question.
 	QCOMPARE(panel.fullPlatformQueueRadio(true)->accessibleName(), "Join the waiting queue even on a full platform: Yes");
@@ -236,6 +243,43 @@ void TestPassengerSettingsPanels::keepsUntouchedPassengerTimes() {
 	QCOMPARE(f.document.model().settings.passengerWalkingSecondsPerPlatform, -5);
 	QCOMPARE(f.document.model().settings.passengerLateThresholdSeconds, kMaxPassengerLateThresholdSeconds + 1);
 	QCOMPARE(f.document.revision(), revision + 1);
+}
+
+void TestPassengerSettingsPanels::editsPassengerMass() {
+	SceneModel scene = caseScene();
+	scene.settings.passengerMassKg = kMaxPassengerMassKg + 1;
+	PanelFixture<PassengerSettingsPanel> f(scene);
+	PassengerSettingsPanel& panel = f.panel;
+	EditHistory history(f.document, f.selection, panel);
+	QCOMPARE_EQ(panel.passengerMassEdit()->minimum(), 0.0);
+	QCOMPARE_EQ(panel.passengerMassEdit()->maximum(), kMaxPassengerMassKg);
+	QVERIFY(panel.brakesAdaptRadio(false)->isChecked());
+
+	const quint64 revision = f.document.revision();
+	panel.brakesAdaptRadio(true)->setChecked(true);
+	QVERIFY(f.document.model().settings.passengerBrakesAdaptToLoad);
+	QCOMPARE(f.document.revision(), revision + 1);
+	QCOMPARE(f.document.lastChangeLabel(), "Edit case settings");
+	// A stored mass above the range shows at the limit and stays stored until the user edits the field.
+	QCOMPARE_EQ(panel.passengerMassEdit()->value(), kMaxPassengerMassKg);
+	QCOMPARE_EQ(f.document.model().settings.passengerMassKg, kMaxPassengerMassKg + 1);
+	panel.passengerMassEdit()->setValue(82.5);
+	QCOMPARE_EQ(f.document.model().settings.passengerMassKg, 82.5);
+	QCOMPARE(f.document.revision(), revision + 2);
+	QCOMPARE(f.document.model().settings.passengerNoRouteWaitSeconds, kDefaultPassengerNoRouteWaitSeconds);
+
+	QVERIFY(history.undo());
+	QCOMPARE_EQ(f.document.model().settings.passengerMassKg, kMaxPassengerMassKg + 1);
+	QVERIFY(panel.brakesAdaptRadio(true)->isChecked());
+	QVERIFY(history.undo());
+	QVERIFY(!f.document.model().settings.passengerBrakesAdaptToLoad);
+	QVERIFY(panel.brakesAdaptRadio(false)->isChecked());
+
+	// A case without the settings shows the defaults.
+	PanelFixture<PassengerSettingsPanel> g(caseScene());
+	QCOMPARE_EQ(g.panel.passengerMassEdit()->value(), kDefaultPassengerMassKg);
+	QVERIFY(g.panel.passengerMassEdit()->isEnabled());
+	QVERIFY(!g.document.isDirty());
 }
 
 void TestPassengerSettingsPanels::editsDemandArrivals() {

@@ -95,11 +95,10 @@ SceneStopInsertionWindow sceneStopInsertionWindow(const SceneModel& model,
 	const auto resolutions = resolveSceneServiceStops(model, service, traversal);
 	const LowerBound lower = lowerBound(resolutions, insertIndex);
 	if (lower.blockingStop != SceneStopInsertionWindow::kNoStop) {
-		const SceneStopResolution& resolution = resolutions[lower.blockingStop];
+		const std::string& station = service.stops[lower.blockingStop].stationId;
 		return failedWindow(lower.blockingStop,
-			"Cannot insert after " + stopLabel(model, service, lower.blockingStop) + ": it "
-				+ statusProblem(resolution.status, service.stops[lower.blockingStop].stationId)
-				+ ". Fix that stop first.");
+			withStation(model, "Stop " + std::to_string(lower.blockingStop + 1), station) + " "
+				+ statusProblem(resolutions[lower.blockingStop].status, station) + ". Fix that stop first.");
 	}
 	std::size_t upper = traversal.visits.size();
 	for (std::size_t index = insertIndex; index < resolutions.size(); ++index) {

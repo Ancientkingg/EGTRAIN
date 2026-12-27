@@ -168,6 +168,8 @@ private:
 	static void reviewClosed(MainWindow& w, QDialog& review);
 	static void recoveryPromptShown(QDialog& prompt);
 	static void runReplaySignals(MainWindow& w);
+	/// The entries that are wrong in the menu of a signal that failed at failedTime and has left the canvas since.
+	static QStringList checkMenuAfterFailure(MainWindow& w, SignalItem* signal, int failedTime);
 	static void checkOperationalCompletion(MainWindow& w);
 	static bool checkReplayWholeRun(MainWindow& w, int middle, QString& failure);
 	static bool checkReplayRow(MainWindow& w, int middle, QString& failure);

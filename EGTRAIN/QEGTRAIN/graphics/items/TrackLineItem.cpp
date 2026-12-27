@@ -2,20 +2,18 @@
 
 // adjust value of selectionOffset to control the margin used when clicking on the line item
 TrackLineItem::TrackLineItem(const QLineF& line, QGraphicsItem* parent)
-	: QGraphicsLineItem(line, parent), track(-1), arc(nullptr), selectionOffset(20), m_operationalState(TrackOperationalState::Free),
-	  m_occupied(false) {
+	: QGraphicsLineItem(line, parent), track(-1), arc(nullptr), selectionOffset(20), m_operationalState(TrackOperationalState::Free) {
 	createSelectionPolygon();
 }
 
 TrackLineItem::~TrackLineItem() {
 }
 
-void TrackLineItem::setOperationalState(TrackOperationalState state, bool occupied) {
-	occupied = occupied || state == TrackOperationalState::Occupied;
+void TrackLineItem::setOperationalState(TrackOperationalState state, Parts occupied) {
 	if (m_operationalState == state && m_occupied == occupied)
 		return;
 	m_operationalState = state;
-	m_occupied = occupied;
+	m_occupied = std::move(occupied);
 	update();
 }
 
@@ -23,7 +21,7 @@ TrackOperationalState TrackLineItem::operationalState() const {
 	return m_operationalState;
 }
 
-bool TrackLineItem::isOccupied() const {
+const TrackLineItem::Parts& TrackLineItem::occupiedParts() const {
 	return m_occupied;
 }
 
@@ -56,10 +54,14 @@ void TrackLineItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* opt
 	Q_UNUSED(option);
 	Q_UNUSED(widget);
 
-	// While a train occupies the track, red takes the place of the speed colour at the same width.
+	// Where trains occupy the track, red takes the place of the speed colour at the same width. Under a line that is red as
+	// a whole the speed colour is left out, because it would shine through at the edges.
 	QPen stroke = pen();
-	if (m_occupied)
-		stroke.setColor(occupiedTrackColor());
 	painter->setPen(stroke);
-	painter->drawLine(line());
+	if (m_occupied.empty() || m_occupied.front() != std::pair<qreal, qreal>(0.0, 1.0))
+		painter->drawLine(line());
+	stroke.setColor(occupiedTrackColor());
+	painter->setPen(stroke);
+	for (const auto& [from, to] : m_occupied)
+		painter->drawLine(QLineF(line().pointAt(from), line().pointAt(to)));
 }

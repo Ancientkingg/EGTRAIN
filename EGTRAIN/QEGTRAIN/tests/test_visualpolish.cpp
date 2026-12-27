@@ -15,9 +15,12 @@
 #include "graphics/items/SignalItem.h"
 #include "graphics/items/StationOverlayItem.h"
 #include "graphics/SignalGeometry.h"
+#include "scene/SignallingLevel.h"
 
 #include <QTest>
+#include <QtMath>
 
+#include <algorithm>
 #include <cmath>
 #include <iterator>
 #include <tuple>
@@ -189,6 +192,36 @@ static double contrastRatio(const QColor& first, const QColor& second) {
 	return (std::max(a, b) + 0.05) / (std::min(a, b) + 0.05);
 }
 
+// The marker board of a signal item 20 scene units wide whose track lies in the direction towardsTrack, painted as
+// paintOnCanvas() does with the item offset from the middle of the image, in scene units.
+static QImage renderCanvasBoard(const QPointF& towardsTrack, qreal size, qreal dpr = 1.0, const QPointF& offset = QPointF()) {
+	return paintOnCanvas(
+		size,
+		[&](QPainter& painter) {
+			SignalItem board(QRectF(-10, -10, 20, 20));
+			board.setPen(signalHeadPen());
+			board.setLevelMark(SignalMark::MarkerBoard, towardsTrack);
+			painter.translate(offset);
+			board.paint(&painter, nullptr, nullptr);
+		},
+		dpr);
+}
+
+// The board that paintMarkerBoard() paints with a side of `side` scene units, as paintOnCanvas() does.
+static QImage paintedBoard(const QPointF& towardsTrack, qreal size, qreal side, bool triangle, qreal dpr = 1.0) {
+	return paintOnCanvas(
+		size,
+		[&](QPainter& painter) { paintMarkerBoard(&painter, markerBoardOutline(QPointF(), side, towardsTrack), triangle); }, dpr);
+}
+
+// The pixel of a board of side device pixels around centre: towards from the centre to its track and across beside that,
+// both from -1 to 1 between two edges of the board.
+static QColor boardPixel(const QImage& image, const QPointF& centre, qreal side, const QPointF& towardsTrack, qreal towards, qreal across) {
+	const QPointF unit = towardsTrack / std::hypot(towardsTrack.x(), towardsTrack.y()) * (side / 2.0);
+	const QPointF point = centre + towards * unit + across * QPointF(-unit.y(), unit.x());
+	return image.pixelColor(static_cast<int>(std::floor(point.x())), static_cast<int>(std::floor(point.y())));
+}
+
 // The colours, line styles, icons and marks with which the network view shows tracks, signals, trains and stations.
 class TestVisualPolish : public QObject {
 	Q_OBJECT
@@ -221,6 +254,16 @@ private slots:
 	void signalHead();
 	void headStatesWithoutColour();
 	void canvasHeads();
+	void marksOfSignallingLevels();
+	void markerBoardColours();
+	void markerBoardPointsAtTrack_data();
+	void markerBoardPointsAtTrack();
+	void narrowMarkerBoard();
+	void smallestTriangleIsReadable();
+	void markerBoardShowsNoAspect();
+	void failedMarkerBoardIsFailedHead();
+	void movingBlockShowsNoSignal();
+	void markerBoardMenuIcon();
 };
 
 void TestVisualPolish::trackSpeedClasses() {
@@ -914,6 +957,199 @@ void TestVisualPolish::canvasHeads() {
 	// On a screen of device pixel ratio 2 a proceed head has the hairline from 3 logical pixels, 6 device pixels.
 	QVERIFY(renderCanvasHead(180, false, 3.0, 2.0) == hairlineLamp(3.0, 2.0));
 	QVERIFY(renderCanvasHead(180, false, 2.9, 2.0) != hairlineLamp(2.9, 2.0));
+}
+
+// Every level with lineside signals has a head, ETCS Level 2 a marker board and moving block nothing.
+void TestVisualPolish::marksOfSignallingLevels() {
+	QCOMPARE(signalMarkOfLevel(kSignallingLevelUnset), SignalMark::Head);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::Atb)), SignalMark::Head);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::EtcsLevel1)), SignalMark::Head);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::EtcsLevel2)), SignalMark::MarkerBoard);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::EtcsLevel3)), SignalMark::None);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::VirtualCoupling)), SignalMark::None);
+	QCOMPARE(signalMarkOfLevel(levelValue(SignallingLevel::Bacc)), SignalMark::Head);
+}
+
+// The triangle stands out by 3:1 from the board, and the board from the canvas.
+void TestVisualPolish::markerBoardColours() {
+	QCOMPARE_GE(contrastRatio(markerBoardTriangleColor(), markerBoardColor()), 3.0);
+	QCOMPARE_GE(contrastRatio(markerBoardColor(), canvasColor()), 3.0);
+	QCOMPARE_GE(contrastRatio(Qt::white, markerBoardColor()), 3.0);
+}
+
+void TestVisualPolish::markerBoardPointsAtTrack_data() {
+	QTest::addColumn<QPointF>("towardsTrack");
+	QTest::newRow("track below") << QPointF(0.0, 1.0);
+	QTest::newRow("track above") << QPointF(0.0, -1.0);
+	QTest::newRow("track to the right") << QPointF(1.0, 0.0);
+	QTest::newRow("diagonal track") << QPointF(0.6, 0.8);
+	QTest::newRow("other side of a diagonal track") << QPointF(-0.6, -0.8);
+	QTest::newRow("steep track") << QPointF(-0.96, 0.28);
+}
+
+// The board is a blue square that is turned to its track. Its yellow triangle has its base on the edge away from the
+// track and its apex on the edge towards it, and a white edge along its two other sides only.
+void TestVisualPolish::markerBoardPointsAtTrack() {
+	QFETCH(QPointF, towardsTrack);
+	const QColor blue = markerBoardColor();
+	const QColor yellow = markerBoardTriangleColor();
+	const qreal side = 200.0;
+	const QImage image = paintOnCanvas(300.0, [&](QPainter& painter) {
+		SignalItem board(QRectF(-20.0 / 3.0, -20.0 / 3.0, 40.0 / 3.0, 40.0 / 3.0));
+		board.setLevelMark(SignalMark::MarkerBoard, towardsTrack);
+		board.paint(&painter, nullptr, nullptr);
+	});
+	const QPointF centre(image.width() / 2.0, image.height() / 2.0);
+	const auto at = [&](qreal towards, qreal across) { return boardPixel(image, centre, side, towardsTrack, towards, across); };
+	for (const qreal hand : {-1.0, 1.0}) {
+		// The base of the triangle takes the whole edge away from the track, and has no white edge.
+		QCOMPARE(at(-0.97, hand * 0.8), yellow);
+		QCOMPARE(at(-0.97, 0.0), yellow);
+		// Halfway to the track the triangle is half as wide as the board, white along its side and blue beside it.
+		QCOMPARE(at(0.0, hand * 0.35), yellow);
+		QCOMPARE(at(0.0, hand * 0.45), QColor(Qt::white));
+		QCOMPARE(at(0.0, hand * 0.55), blue);
+		// The corners towards the track are blue.
+		QCOMPARE(at(0.95, hand * 0.95), blue);
+		QCOMPARE(at(0.95, hand * 0.1), blue);
+		// The board ends at its edges.
+		QCOMPARE(at(0.0, hand * 1.03), canvasColor());
+	}
+	// The apex touches the edge towards the track.
+	QCOMPARE(at(0.7, 0.0), yellow);
+	QCOMPARE(at(0.95, 0.0), QColor(Qt::white));
+	QCOMPARE(at(1.03, 0.0), canvasColor());
+	QCOMPARE(at(-1.03, 0.0), canvasColor());
+	// The corners of the square are square: a round one of a tenth of the side would leave them out.
+	for (const qreal towards : {-0.97, 0.97})
+		for (const qreal across : {-0.97, 0.97})
+			QCOMPARE_NE(at(towards, across), canvasColor());
+}
+
+// A board is as wide as the head from 7 device pixels, where its triangle can be read. A narrower one is up to 1.5 device
+// pixels wider than the head and has a yellow half away from the track in place of the triangle, so that it still shows
+// as a board where a head is under a pixel wide.
+void TestVisualPolish::narrowMarkerBoard() {
+	const QPointF down(0.0, 1.0);
+	QVERIFY(renderCanvasBoard(down, 12.0) == paintedBoard(down, 12.0, 20.0, true));
+	QVERIFY(renderCanvasBoard(down, 7.0) == paintedBoard(down, 7.0, 20.0, true));
+	QVERIFY(renderCanvasBoard(down, 5.0) == paintedBoard(down, 5.0, 20.0 * 6.5 / 5.0, false));
+	QVERIFY(renderCanvasBoard(down, 6.0) == paintedBoard(down, 6.0, 20.0 * 7.0 / 6.0, true));
+	// The width counts in device pixels.
+	QVERIFY(renderCanvasBoard(down, 3.5, 2.0) == paintedBoard(down, 3.5, 20.0, true, 2.0));
+	QVERIFY(renderCanvasBoard(down, 2.5, 2.0) == paintedBoard(down, 2.5, 20.0 * 6.5 / 5.0, false, 2.0));
+
+	const QImage small = renderCanvasBoard(down, 5.0);
+	const QPointF centre(small.width() / 2.0, small.height() / 2.0);
+	QCOMPARE(boardPixel(small, centre, 6.5, down, -0.5, 0.0), markerBoardTriangleColor());
+	QCOMPARE(boardPixel(small, centre, 6.5, down, 0.6, 0.0), markerBoardColor());
+	const QImage tiny = renderCanvasBoard(down, 0.8);
+	// A board where a head is 0.8 device pixels wide shows both its colours.
+	QCOMPARE_GT(lampPixels(tiny, markerBoardTriangleColor()), 0);
+	QCOMPARE_GT(lampPixels(tiny, markerBoardColor()), 0);
+}
+
+// The triangle of the narrowest board that has one can be read at every angle and wherever the board lies on the pixels:
+// it stands out by 3:1 from the blue beside its apex, and its base from the blue corners towards the track.
+void TestVisualPolish::smallestTriangleIsReadable() {
+	const qreal side = 7.0;
+	double apex = 21.0;
+	double corners = 21.0;
+	for (int degrees = 0; degrees < 360; degrees += 15)
+		for (const qreal right : {0.0, 0.25, 0.5, 0.75})
+			for (const qreal down : {0.0, 0.25, 0.5, 0.75}) {
+				const QPointF towards(std::cos(qDegreesToRadians(qreal(degrees))), std::sin(qDegreesToRadians(qreal(degrees))));
+				const QImage image = renderCanvasBoard(towards, side, 1.0, QPointF(right, down) * 20.0 / side);
+				const QPointF centre = QPointF(image.width() / 2.0 + right, image.height() / 2.0 + down);
+				const auto at = [&](qreal along, qreal across) { return boardPixel(image, centre, side, towards, along, across); };
+				for (const qreal hand : {-1.0, 1.0}) {
+					apex = std::min(apex, contrastRatio(at(0.35, 0.0), at(0.35, hand * 0.75)));
+					corners = std::min(corners, contrastRatio(at(-0.7, hand * 0.5), at(0.7, hand * 0.5)));
+				}
+			}
+	QCOMPARE_GE(apex, 3.0);
+	QCOMPARE_GE(corners, 3.0);
+}
+
+// A marker board stands at the place to stop and shows no aspect: its state changes neither its look nor its tooltip,
+// which names the board, and it can be clicked in its corners.
+void TestVisualPolish::markerBoardShowsNoAspect() {
+	SignalItem board(QRectF(-10, -10, 20, 20));
+	board.sceneTrackId = "B0";
+	board.X = 12.0;
+	board.setAspectCode(180);
+	board.setLevelMark(SignalMark::MarkerBoard, QPointF(0.0, 1.0));
+	const auto image = [&board]() { return paintOnCanvas(40.0, [&board](QPainter& painter) { board.paint(&painter, nullptr, nullptr); }); };
+	QCOMPARE(board.shownMark(), SignalMark::MarkerBoard);
+	QCOMPARE(board.toolTip(), "Marker board (ETCS Level 2), facing right\nTrack B0 at 12 km");
+	const QImage proceed = image();
+	board.setAspectCode(0);
+	QVERIFY(image() == proceed);
+	QCOMPARE(board.toolTip(), "Marker board (ETCS Level 2), facing right\nTrack B0 at 12 km");
+	board.setReversedDirection(true);
+	QCOMPARE(board.toolTip(), "Marker board (ETCS Level 2), facing left\nTrack B0 at 12 km");
+	QCOMPARE(signalName(board.levelMark()), "Marker board");
+
+	QVERIFY(board.shape().contains(QPointF(9.5, 9.5)));
+	QVERIFY(board.boundingRect().contains(board.shape().boundingRect()));
+	board.setLevelMark(SignalMark::MarkerBoard, QPointF(1.0, 1.0));
+	QVERIFY2(board.boundingRect().contains(board.shape().boundingRect()), "a turned board stays in its bounds");
+	QVERIFY(board.shape().contains(QPointF(13.0, 0.0)));
+	QVERIFY(!board.shape().contains(QPointF(9.5, 9.5)));
+}
+
+// A signal failure stops trains at every level, so a failed board is the red head with its cross until the failure ends.
+void TestVisualPolish::failedMarkerBoardIsFailedHead() {
+	for (const SignalMark mark : {SignalMark::MarkerBoard, SignalMark::None}) {
+		SignalItem board(QRectF(-10, -10, 20, 20));
+		board.setPen(signalHeadPen());
+		board.sceneTrackId = "B0";
+		board.X = 12.0;
+		board.setLevelMark(mark, QPointF(0.0, 1.0));
+		const auto image = [&board](qreal size) {
+			return paintOnCanvas(size, [&board](QPainter& painter) { board.paint(&painter, nullptr, nullptr); });
+		};
+		const QImage before = image(20.0);
+		const QString text = board.toolTip();
+		board.setFailed(true);
+		QCOMPARE(board.shownMark(), SignalMark::Head);
+		QCOMPARE(board.levelMark(), mark);
+		for (const qreal size : {3.0, 20.0})
+			QVERIFY(image(size) == renderCanvasHead(180, true, size));
+		QCOMPARE(board.toolTip(), "Failed, facing right\nTrack B0 at 12 km");
+		QVERIFY(board.shape().contains(QPointF(0.0, 9.5)));
+		QVERIFY(!board.shape().contains(QPointF(9.5, 9.5)));
+		board.setFailed(false);
+		QCOMPARE(board.shownMark(), mark);
+		QVERIFY(image(20.0) == before);
+		QCOMPARE(board.toolTip(), text);
+	}
+}
+
+// With moving block nothing stands at the border, so the item draws nothing and says so.
+void TestVisualPolish::movingBlockShowsNoSignal() {
+	SignalItem signal(QRectF(-10, -10, 20, 20));
+	signal.setPen(signalHeadPen());
+	signal.sceneTrackId = "B0";
+	signal.X = 12.0;
+	signal.setAspectCode(0);
+	signal.setLevelMark(SignalMark::None, QPointF(0.0, 1.0));
+	QCOMPARE(signal.shownMark(), SignalMark::None);
+	QCOMPARE(signal.toolTip(), "No signal (moving block), facing right\nTrack B0 at 12 km");
+	const QImage image = paintOnCanvas(20.0, [&signal](QPainter& painter) { signal.paint(&painter, nullptr, nullptr); });
+	QCOMPARE(pixelsOfColor(image, canvasColor()), image.width() * image.height());
+	QCOMPARE(signalName(signal.levelMark()), "Signal");
+}
+
+// The icon of a marker board in a menu has the blue, the yellow and the white of the board at both its sizes.
+void TestVisualPolish::markerBoardMenuIcon() {
+	for (const int size : {16, 32}) {
+		const QImage icon = markerBoardIcon().pixmap(QSize(size, size)).toImage();
+		QCOMPARE(icon.width(), size);
+		QCOMPARE_GT(pixelsOfColor(icon, markerBoardColor()), size);
+		QCOMPARE_GT(pixelsOfColor(icon, markerBoardTriangleColor()), size);
+		QCOMPARE(icon.pixelColor(0, 0).alpha(), 0);
+	}
 }
 
 // Play steps once a second up to 2x, every 100 ms from 10x, and never updates more than ten times a second. A step

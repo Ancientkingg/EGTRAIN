@@ -66,8 +66,8 @@ public:
 		/// The results are shown and the completed run has a scenario with no incidents and no entrance delays and no measure
 		/// that changed a train, so it can become the baseline.
 		bool canSet = false;
-		/// The results are shown, a baseline exists, and the completed run has incidents, entrance delays or measures to
-		/// compare.
+		/// The results are shown, a baseline exists, and the completed run has incidents, entrance delays, measures or a
+		/// timetable switch to compare, or a scenario with another signalling level or safety margin than the baseline.
 		bool canCompare = false;
 		/// The results are shown, a baseline exists, and both the baseline and the completed run simulated passengers.
 		bool canComparePassengers = false;
@@ -277,6 +277,9 @@ public slots:
 	void runScene();
 	/// Asks for the folder that the next runs write to. A run that is going on keeps its folder.
 	void chooseOutputFolder();
+	/// Opens the folder that the next run writes to in the file manager of the system. Shows a message when no run has made
+	/// the folder yet or the system cannot open it.
+	void openOutputFolder();
 	/// Makes the completed run the delay baseline. It has to have no incidents and no entrance delays, and no measure that changed a train.
 	void setDelayBaseline();
 

@@ -770,15 +770,17 @@ void TestNetworkSceneSelection::trackColourFollowsState() {
 	QPen speed(QColor(30, 130, 210), 4);
 	speed.setCosmetic(true);
 	track.setPen(speed);
-	const auto paintTrack = [&track]() {
+	const auto paintItem = [](QGraphicsItem& item) {
 		QImage image(48, 40, QImage::Format_ARGB32_Premultiplied);
 		image.fill(Qt::black);
 		{
 			QPainter painter(&image);
-			track.paint(&painter, nullptr, nullptr);
+			painter.setRenderHint(QPainter::Antialiasing);
+			item.paint(&painter, nullptr, nullptr);
 		}
 		return image;
 	};
+	const auto paintTrack = [&]() { return paintItem(track); };
 	const auto pixelsOf = [](const QImage& image, const QColor& color) {
 		int count = 0;
 		for (int y = 0; y < image.height(); ++y)
@@ -796,14 +798,23 @@ void TestNetworkSceneSelection::trackColourFollowsState() {
 		QCOMPARE(pixelsOf(paintTrack(), speed.color()), speedPixels);
 		QCOMPARE(pixelsOf(paintTrack(), occupiedTrackColor()), 0);
 	}
-	track.setOperationalState(TrackOperationalState::Occupied);
+	const TrackLineItem::Parts whole = {{0.0, 1.0}};
+	track.setOperationalState(TrackOperationalState::Occupied, whole);
 	// An occupied track is red at the same width.
 	QCOMPARE(pixelsOf(paintTrack(), occupiedTrackColor()), speedPixels);
 	QCOMPARE(pixelsOf(paintTrack(), speed.color()), 0);
-	track.setOperationalState(TrackOperationalState::Blocked, true);
+	track.setOperationalState(TrackOperationalState::Blocked, whole);
 	// A blocked track that a train occupies is red.
 	QCOMPARE(pixelsOf(paintTrack(), occupiedTrackColor()), speedPixels);
 	QCOMPARE(pixelsOf(paintTrack(), speed.color()), 0);
+	track.setOperationalState(TrackOperationalState::Occupied, {{0.25, 0.5}, {0.75, 1.0}});
+	// Of a track that is occupied in part, only the occupied parts are red.
+	const QImage parts = paintTrack();
+	QCOMPARE(parts.pixelColor(8, 20), speed.color());
+	QCOMPARE(parts.pixelColor(19, 20), occupiedTrackColor());
+	QCOMPARE(parts.pixelColor(29, 20), speed.color());
+	QCOMPARE(parts.pixelColor(39, 20), occupiedTrackColor());
+	QCOMPARE(pixelsOf(parts, speed.color()) + pixelsOf(parts, occupiedTrackColor()), speedPixels);
 	track.setOperationalState(TrackOperationalState::Free);
 	// A track that is free again has its speed colour.
 	QCOMPARE(pixelsOf(paintTrack(), speed.color()), speedPixels);
@@ -811,6 +822,25 @@ void TestNetworkSceneSelection::trackColourFollowsState() {
 	track.setGraphicsEffect(new HighlightEffect(Qt::blue, 1.0));
 	// A selected track keeps its speed colour.
 	QCOMPARE(paintTrack().pixelColor(24, 20), speed.color());
+
+	ConnectionItem connection(QLineF(4, 20, 44, 20));
+	connection.setPen(speed);
+	// A connection is red at the same width while its section is occupied.
+	QCOMPARE(pixelsOf(paintItem(connection), speed.color()), speedPixels);
+	connection.setOccupied(true);
+	QCOMPARE(pixelsOf(paintItem(connection), occupiedTrackColor()), speedPixels);
+	connection.setOccupied(false);
+	QCOMPARE(pixelsOf(paintItem(connection), speed.color()), speedPixels);
+
+	TrackLineItem slanted(QLineF(4, 8, 44, 32));
+	slanted.setPen(speed);
+	slanted.setOperationalState(TrackOperationalState::Occupied, whole);
+	const QImage occupied = paintItem(slanted);
+	slanted.setOperationalState(TrackOperationalState::Free);
+	speed.setColor(occupiedTrackColor());
+	slanted.setPen(speed);
+	// The speed colour does not shine through at the edges of a track that is occupied as a whole.
+	QCOMPARE(occupied, paintItem(slanted));
 }
 
 void TestNetworkSceneSelection::cueDoesNotChangePicks() {

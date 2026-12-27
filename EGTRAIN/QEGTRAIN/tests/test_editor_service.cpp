@@ -220,6 +220,7 @@ private slots:
 	void routeTipNamesStations();
 	void timetableIsOnOwnPage();
 	void showsOtherCaseInEveryDock();
+	void duplicateTakesPendingTextFirst();
 	void forgetsDeletedDocument();
 };
 
@@ -431,7 +432,10 @@ void TestServicePanel::leavesOccurrencesOut() {
 
 	// The preview: leave an occurrence out.
 	events.log.clear();
+	panel.occurrenceTable()->setCurrentCell(2, 0);
 	panel.occurrenceTable()->item(2, 0)->setCheckState(Qt::Unchecked);
+	// The table is filled again, as at the end of a run, and its row stays selected.
+	QCOMPARE(panel.occurrenceTable()->currentRow(), 2);
 	// Leaving an occurrence out is kept in the run selection and does not change the scene.
 	QVERIFY(selection.isExcluded(SceneServiceOccurrence{"s2", 2}));
 	QCOMPARE(selection.excluded().size(), std::size_t(1));
@@ -1176,6 +1180,30 @@ void TestServicePanel::showsOtherCaseInEveryDock() {
 	QCOMPARE(panel.listWidget()->currentRow(), 0);
 	QCOMPARE(panel.idEdit()->text(), "s3");
 	QCOMPARE(dwell(), "90");
+}
+
+// The copy of a service has what is still being typed in the timetable of that service.
+void TestServicePanel::duplicateTakesPendingTextFirst() {
+	SceneDocument document;
+	ServicePanel panel;
+	TimetableStopsPanel timetable;
+	QObject::connect(&panel, &ServicePanel::selectedServiceChanged, &timetable, &TimetableStopsPanel::setServiceId);
+	QObject::connect(&panel, &ServicePanel::commitPendingEditsRequested, &timetable, &TimetableStopsPanel::commitPendingEditors);
+	panel.setDocument(&document);
+	timetable.setDocument(&document);
+	SceneModel scene = serviceScene();
+	scene.services[0].stops.emplace_back();
+	document.replace(scene, false);
+	timetable.show();
+	const auto hide = qScopeGuard([&timetable] { timetable.hide(); });
+	timetable.table()->setCurrentCell(0, 2);
+	auto* dwell = qobject_cast<QLineEdit*>(timetable.table()->indexWidget(timetable.table()->currentIndex()));
+	QVERIFY(dwell);
+	dwell->setText("75");
+	panel.duplicateService();
+	QCOMPARE(items(panel.listWidget()), QStringList({"s1", "s1_copy", "s2", "s3"}));
+	for (const int row : {0, 1})
+		QCOMPARE_EQ(document.model().services[static_cast<std::size_t>(row)].stops[0].dwellSeconds, 75.0);
 }
 
 void TestServicePanel::forgetsDeletedDocument() {

@@ -61,13 +61,14 @@ public:
 
 	/// Builds the run of the scene apart from the run of the controller and puts it in its place when the scene is
 	/// ready. A scene that is not ready ends the run that was there: the controller then holds a new run. The run gets the
-	/// signalling areas of the scene with the levels that InitialParameters::signallingLevelOverride gives them; the scene
+	/// signalling areas and the kind of safety margin of the scene, with the level and the kind of the scenario in their place
+	/// when it sets them (sceneAsRunByScenario). InitialParameters::signallingLevelOverride then changes the levels. The scene
 	/// itself is not changed.
 	///
-	/// selectedScenarioId names the scenario whose incidents and delays apply; empty takes the default scenario of the scene,
-	/// or its first. selectedOccurrences lists the service occurrences that run; empty runs them all. The run takes a copy of
-	/// initial_variables as its settings, writes to its output folder, which is made if needed, and starts without the files
-	/// that a run appends to. Returns the diagnostics of the validation and the builders, the error run.output.folder
+	/// selectedScenarioId names the scenario whose signalling, incidents and delays apply; empty takes the default scenario of
+	/// the scene, or its first. selectedOccurrences lists the service occurrences that run; empty runs them all. The run takes
+	/// a copy of initial_variables as its settings, writes to its output folder, which is made if needed, and starts without
+	/// the files that a run appends to. Returns the diagnostics of the validation and the builders, the error run.output.folder
 	/// when the output folder cannot be made, and the error run.output.file when such a file cannot be removed.
 	std::vector<SceneDiagnostic> prepareScene(const SceneModel& scene,
 		const std::string& selectedScenarioId = {},

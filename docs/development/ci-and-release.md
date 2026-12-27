@@ -61,6 +61,8 @@ scripts that build, sign and check the release packages.
   1.0.5 opens, serves the branch `gh-pages`. The job `redirect` makes that branch hold only `.nojekyll` and
   `docs/site/redirect.html`, as `index.html` and `404.html`. The page sends each address there to the same path on
   egtrain.samuelbruin.com with its query and fragment. The job commits only when the branch differs from these files.
+- The workflow `guide-pictures.yml` takes the [pictures of the guides](smoke-tests.md#documentation-pictures) on a macOS runner. It
+  only runs when started by hand and changes nothing in the repository.
 - A pull request to `main` that changes a packaging input also runs the
   package check (`package-check.yml`). The inputs are the workflow files
   `package-check.yml`, `package.yml` and `release.yml`, the setup action `setup-deps`, `tools/release/`, the
@@ -467,7 +469,7 @@ pages published with that layout load it; `import` publishes such a page again i
 
 The script reads the Zipline token from `ZIPLINE_TOKEN` and the token of the publish API of the website from
 `EGTRAIN_PUBLISH_TOKEN`, prints neither and follows no redirect. Zipline takes its token as the `Authorization` header
-and accepts 10 uploads a minute from a user who is not an administrator, so a release of 12 files waits once for the
+and accepts 10 uploads a minute from a user who is not an administrator, so a release of 13 files waits once for the
 time that Zipline names. A file may have up to 95 MiB, which Zipline takes in one request, and a request to the publish
 API up to 90 MB. `tools/release/test_publish_selfhost.py`, which the documentation workflow runs, tests the script
 against a stub of the publish API and of the upload API of Zipline. With `ZIPLINE_TEST_URL` and `ZIPLINE_TEST_TOKEN` it

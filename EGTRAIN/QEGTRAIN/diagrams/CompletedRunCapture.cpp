@@ -6,6 +6,7 @@
 #include "simulation/SimulationRun.h"
 #include "scene/SceneModel.h"
 #include "scene/SectionInventory.h"
+#include "scene/SignallingLevel.h"
 
 #include <algorithm>
 #include <cmath>
@@ -298,6 +299,8 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	data.settings.transferConnections = !run.transferConnections.empty();
 	data.settings.hasPassengers = !run.passengers.empty();
 	data.settings.dwellControl = run.settings.dwellControl;
+	data.settings.movingBlock = std::any_of(run.infra.sections.begin(), run.infra.sections.end(),
+		[](const Section& section) { return isMovingBlockLevel(section.SignallingLevel); });
 	if (data.settings.hasPassengers) {
 		data.passengerSummary = summarisePassengerRun(run);
 		data.originDestinations = summariseOriginDestinations(run.passengers);
@@ -359,8 +362,10 @@ CompletedRunData captureCompletedRun(const SimulationRun& run, const SceneModel*
 	BlockNameTable blocks(data.blockNames);
 	StationSections sections(run.infra.routes);
 	data.trains.reserve(trains.size());
-	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex)
+	for (std::size_t trainIndex = 0; trainIndex < trains.size(); ++trainIndex) {
 		data.trains.push_back(captureTrain(*trains[trainIndex], static_cast<int>(trainIndex), run.stopCalls, blocks, sections));
+		data.trains.back().separations = trainSeparations(run, *trains[trainIndex]);
+	}
 
 	data.routes.reserve(run.infra.routes.size());
 	for (const Route& route : run.infra.routes) {

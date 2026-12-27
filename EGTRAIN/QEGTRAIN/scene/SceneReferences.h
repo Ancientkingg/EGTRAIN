@@ -32,7 +32,7 @@ void sceneRewriteNodeReferences(SceneModel& model, const std::string& oldId, con
 /// signal-failure incident targets and protected sections of signals.
 void sceneRewriteBlockReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the station id in stops, entrance delays, the stations of measures and of the transitions of timetable switches, rolling
-/// stock connections and transfer connections, and passenger journeys and legs.
+/// stock connections and transfer connections, the stations of dwell control, and passenger journeys and legs.
 void sceneRewriteStationReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the platform id in the stops at the platform of that station.
 void sceneRewritePlatformReferences(SceneModel& model, const std::string& stationId, const std::string& oldId,
@@ -49,8 +49,8 @@ void sceneRewriteTrainUnitReferences(SceneModel& model, const std::string& oldId
 /// Rewrites the composition id in the composition of services.
 void sceneRewriteCompositionReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the service id in entrance delays, train-breakdown incident targets, measures, the transitions of timetable switches,
-/// passenger legs, the services that couple virtually, the minimum dwell exceptions of stations, the services of rolling stock and
-/// transfer connections and the services that timetable variants replace.
+/// passenger legs, the services that couple virtually, the services of dwell control, the minimum dwell exceptions of stations, the
+/// services of rolling stock and transfer connections and the services that timetable variants replace.
 void sceneRewriteServiceReferences(SceneModel& model, const std::string& oldId, const std::string& newId);
 /// Rewrites the timetable variant id in the timetable of services and in the timetable switches of scenarios.
 void sceneRewriteTimetableReferences(SceneModel& model, const std::string& oldId, const std::string& newId);

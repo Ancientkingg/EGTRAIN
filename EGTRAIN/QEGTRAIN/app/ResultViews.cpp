@@ -21,6 +21,7 @@
 #include "diagrams/RouteReferenceChoice.h"
 #include "diagrams/RunCsv.h"
 #include "diagrams/RunResults.h"
+#include "diagrams/SeparationChart.h"
 #include "diagrams/TimetableTableWindow.h"
 #include "diagrams/TrainColors.h"
 #include "util/TimeFormat.h"
@@ -159,6 +160,31 @@ void ResultViews::buildPerTrainDiagram(TrajectoryChart kind) {
 	attachRunProvenance(win, run->provenance);
 	connect(win, &DiagramWindow::trainSelected, this, &ResultViews::trainSelected);
 	win->setTimeAxisX(trajectories.timeAxis, run->settings.startOffsetSeconds);
+	win->setAttribute(Qt::WA_DeleteOnClose);
+	showWindow(win);
+}
+
+void ResultViews::showTrainSeparationDiagram() {
+	if (!m_runController->hasRunResults()) {
+		m_host.resultMessage("Run the case first", 5000);
+		return;
+	}
+
+	const std::shared_ptr<const CompletedRunData> run = m_runController->completedRun();
+	if (separationTrains(*run).empty()) {
+		m_host.resultMessage(run->settings.movingBlock ? "No train followed another train at ETCS Level 3 or virtual coupling in this run"
+													   : "This case has no section at ETCS Level 3 or virtual coupling",
+			5000);
+		return;
+	}
+	const QString heading = ResultViewName::kTrainSeparation;
+	DiagramWindow* win = new DiagramWindow(heading, m_window);
+	win->setProperty("manualSection", QStringLiteral("train-separation"));
+	win->setTelemetryCapture([this] { return m_host.captureTelemetryOperation(); });
+	win->setPrompts(&m_prompts);
+	showTrainSeparation(*win, {run, m_host.selectedTrainIndex(), heading, completedRunContext(run->provenance), trainColorsForRun(run->results, m_host.sceneModel())});
+	attachRunProvenance(win, run->provenance);
+	connect(win, &DiagramWindow::trainSelected, this, &ResultViews::trainSelected);
 	win->setAttribute(Qt::WA_DeleteOnClose);
 	showWindow(win);
 }

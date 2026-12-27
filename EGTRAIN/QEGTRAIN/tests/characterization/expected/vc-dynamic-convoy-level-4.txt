@@ -1,0 +1,134 @@
+# egtrain-characterization 1
+# case: vc-dynamic-convoy-level-4
+# run: scenario=baseline services=V1,V2,V3,V4 level=4 safety_margin=dynamic horizon=1500
+# known-wrong: none
+run steps=1500 trains=4
+train V1-1 active start=60 end=865
+train V1-1 sample t=60 x=0.312330 v=0.624660
+train V1-1 sample t=120 x=794.299726 v=18.055556
+train V1-1 sample t=180 x=1877.633059 v=18.055556
+train V1-1 sample t=240 x=2960.966393 v=18.055556
+train V1-1 sample t=300 x=4044.299726 v=18.055556
+train V1-1 sample t=360 x=5150.013139 v=20.303816
+train V1-1 sample t=420 x=6470.836679 v=23.105863
+train V1-1 sample t=480 x=7878.413059 v=25.449866
+train V1-1 sample t=540 x=9251.841890 v=20.307649
+train V1-1 sample t=600 x=10606.292859 v=21.890830
+train V1-1 sample t=660 x=11971.775988 v=23.360538
+train V1-1 sample t=720 x=13229.680872 v=19.770284
+train V1-1 sample t=780 x=14592.068210 v=21.665369
+train V1-1 sample t=840 x=15861.779673 v=12.820075
+train V1-1 sample t=865 x=16000.000100 v=0.000100
+train V2-1 active start=110 end=909
+train V2-1 sample t=110 x=0.538628 v=1.077256
+train V2-1 sample t=170 x=943.120392 v=23.166316
+train V2-1 sample t=230 x=2306.554904 v=19.809476
+train V2-1 sample t=290 x=3445.353125 v=18.075944
+train V2-1 sample t=350 x=4531.987400 v=18.677683
+train V2-1 sample t=410 x=5765.115314 v=22.819597
+train V2-1 sample t=470 x=7150.395406 v=24.412080
+train V2-1 sample t=530 x=8550.058608 v=20.949884
+train V2-1 sample t=590 x=9869.667918 v=24.184493
+train V2-1 sample t=650 x=11232.027995 v=23.652534
+train V2-1 sample t=710 x=12545.877451 v=19.803761
+train V2-1 sample t=770 x=13857.548567 v=24.011827
+train V2-1 sample t=830 x=15211.368468 v=20.959718
+train V2-1 sample t=890 x=15918.233858 v=10.735875
+train V2-1 sample t=909 x=16000.000100 v=0.000100
+train V3-1 active start=160 end=953
+train V3-1 sample t=160 x=0.391455 v=0.782911
+train V3-1 sample t=220 x=1036.918234 v=26.800000
+train V3-1 sample t=280 x=2643.961553 v=26.418208
+train V3-1 sample t=340 x=3953.492108 v=18.680014
+train V3-1 sample t=400 x=5101.710307 v=20.527572
+train V3-1 sample t=460 x=6467.306094 v=23.297686
+train V3-1 sample t=520 x=7892.258764 v=23.018636
+train V3-1 sample t=580 x=9170.237121 v=22.942892
+train V3-1 sample t=640 x=10558.940835 v=23.362692
+train V3-1 sample t=700 x=11924.747138 v=20.353374
+train V3-1 sample t=760 x=13147.546906 v=22.796394
+train V3-1 sample t=820 x=14538.514752 v=23.794589
+train V3-1 sample t=880 x=15450.920179 v=11.069705
+train V3-1 sample t=940 x=15961.061487 v=8.062295
+train V3-1 sample t=953 x=16000.000100 v=0.000100
+train V4-1 active start=210 end=993
+train V4-1 sample t=210 x=0.538628 v=1.077256
+train V4-1 sample t=270 x=943.120392 v=23.166316
+train V4-1 sample t=330 x=2503.988295 v=26.800000
+train V4-1 sample t=390 x=4111.988295 v=26.800000
+train V4-1 sample t=450 x=5701.916814 v=25.725845
+train V4-1 sample t=510 x=7214.746457 v=24.162120
+train V4-1 sample t=570 x=8542.023179 v=21.068492
+train V4-1 sample t=630 x=9903.836295 v=23.359085
+train V4-1 sample t=690 x=11290.480823 v=22.443946
+train V4-1 sample t=750 x=12528.228488 v=20.437679
+train V4-1 sample t=810 x=13876.176190 v=23.480078
+train V4-1 sample t=870 x=15064.534817 v=11.387892
+train V4-1 sample t=930 x=15568.521526 v=11.834519
+train V4-1 sample t=990 x=15999.998000 v=0.305596
+train V4-1 sample t=993 x=16000.000100 v=0.000100
+separation V1-1>V2-1 min_gap_t=865 min_gap=181.633619
+separation V2-1>V3-1 min_gap_t=869 min_gap=161.809542
+separation V3-1>V4-1 min_gap_t=912 min_gap=142.727916
+aspect route0 @0-B0@ 0:270 60:0 207:270 210:0 263:270
+aspect route0 @1-B0@ 0:270 110:0 200:270 203:0 241:270 255:0 299:270
+aspect route0 @2-B0@ 0:270 160:0 286:270 293:0 344:270
+aspect route0 @3-B0@ 0:270 226:0 307:270 338:0 363:270
+aspect route0 @4-B0@ 0:270 254:0 348:270 356:0 392:270
+aspect route0 @5-B0@ 0:270 298:0 449:270
+aspect route0 @6-B0@ 0:270 377:0 488:270
+aspect route0 @7-B0@ 0:270 422:0 517:270
+aspect route0 @8-B0@ 0:270 452:0 552:270
+aspect route0 @9-B0@ 0:270 485:0 612:270
+aspect route0 @10-B0@ 0:270 543:0 633:270
+aspect route0 @11-B0@ 0:270 565:0 680:270
+aspect route0 @12-B0@ 0:270 614:0 722:270
+aspect route0 @13-B0@ 0:270 653:0 789:270
+aspect route0 @14-B0@ 0:270 719:0 814:270
+aspect route0 @15-B0@ 0:270 746:0 863:270
+aspect route0 @16-B0@ 0:270 790:0 994:270
+result V1-1 A planned_arr=n/a planned_dep=60.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V1-1 C planned_arr=1200.000000 planned_dep=n/a sim_arr=863.000000 sim_dep=864.000000 arr_delay=-337.000000 dep_delay=n/a
+result V2-1 A planned_arr=n/a planned_dep=110.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V2-1 C planned_arr=1200.000000 planned_dep=n/a sim_arr=907.000000 sim_dep=908.000000 arr_delay=-293.000000 dep_delay=n/a
+result V3-1 A planned_arr=n/a planned_dep=160.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V3-1 C planned_arr=1200.000000 planned_dep=n/a sim_arr=951.000000 sim_dep=952.000000 arr_delay=-249.000000 dep_delay=n/a
+result V4-1 A planned_arr=n/a planned_dep=210.000000 sim_arr=n/a sim_dep=n/a arr_delay=n/a dep_delay=n/a
+result V4-1 C planned_arr=1200.000000 planned_dep=n/a sim_arr=991.000000 sim_dep=992.000000 arr_delay=-209.000000 dep_delay=n/a
+run_result V1-1 start=60.000000 end=865.000000 travel=805.000000
+run_result V2-1 start=110.000000 end=909.000000 travel=799.000000
+run_result V3-1 start=160.000000 end=953.000000 travel=793.000000
+run_result V4-1 start=210.000000 end=993.000000 travel=783.000000
+network start=60.000000 end=993.000000 travel=933.000000
+train V1-1 direct_incident count=1 ids=slow-v1 first_time=60.000000 first_location=0.000000
+blocktime V1-1 n=0 complete=0
+train V2-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime V2-1 n=0 complete=0
+train V3-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime V3-1 n=0 complete=0
+train V4-1 direct_incident count=0 ids=- first_time=-1.000000 first_location=-1.000000
+blocktime V4-1 n=0 complete=0
+vc_notice t=283 train=V2-1 text=Virtually_coupled
+vc_notice t=345 train=V3-1 text=Virtually_coupled
+vc_notice t=520 train=V4-1 text=Virtually_coupled
+vc_notice t=864 train=V2-1 text=Decoupled
+vc_notice t=908 train=V3-1 text=Decoupled
+vc_notice t=952 train=V4-1 text=Decoupled
+incident slow-v1 type=train_breakdown target=V1 start=0.000000 has_end=1 end=343.000000 sections=-
+boundary t=0 authorities=0 blocked=-
+boundary t=343 authorities=0 blocked=-
+boundary t=344 authorities=0 blocked=-
+stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+stats B Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+stats C Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+stats TOTALS Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+stats Final_Station Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=0.000000 Max_Cons_Delay=0.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+signed_stats Ent_Del+DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+signed_stats Ent_Delays Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+signed_stats DwT_Dist Av_Delay=0.000000 Std_Delay=0.000000 Total_Delay=0.000000 Max_Tot_Delay=0.000000 Cum_Cons_Delay=N/D Max_Cons_Delay=N/D Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+signed_stats B Av_Delay=-1.000000 Std_Delay=-1.000000 Total_Delay=0.000000 Max_Tot_Delay=-1.000000 Cum_Cons_Delay=-1.000000 Max_Cons_Delay=-1.000000 Perc_Delayed=-1.000000 Perc_Delayed_3min=-1.000000 Perc_Delayed_5min=-1.000000 N_StopTrains=0.000000 N_DelTrains=0.000000
+signed_stats C Av_Delay=-272.000000 Std_Delay=55.269000 Total_Delay=-1088.000000 Max_Tot_Delay=-209.000000 Cum_Cons_Delay=-1088.000000 Max_Cons_Delay=-209.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000
+signed_stats TOTALS Av_Delay=-272.000000 Std_Delay=55.269000 Total_Delay=-1088.000000 Max_Tot_Delay=-209.000000 Cum_Cons_Delay=-1088.000000 Max_Cons_Delay=-209.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000
+signed_stats Final_Station Av_Delay=-272.000000 Std_Delay=55.269000 Total_Delay=-1088.000000 Max_Tot_Delay=-209.000000 Cum_Cons_Delay=-1088.000000 Max_Cons_Delay=-209.000000 Perc_Delayed=0.000000 Perc_Delayed_3min=0.000000 Perc_Delayed_5min=0.000000 N_StopTrains=4.000000 N_DelTrains=0.000000

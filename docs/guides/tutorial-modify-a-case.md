@@ -24,8 +24,8 @@ The numbers in this tutorial were not read from the window. They come from runs 
 
 | Station | Arrival delay | Departure delay |
 | --- | --- | --- |
-| Pontrieaux | +13 s | +13 s |
-| Paimpol | 23 s early | none planned |
+| Pontrieaux | +14 s | +14 s |
+| Paimpol | 16 s early | none planned |
 
 Close the timetable window. The window should show the same values.
 
@@ -34,11 +34,11 @@ Close the timetable window. The window should show the same values.
 Both edits are to the service `Guin-Paim-EXPRESS-1`, the train that runs from Guingamp to Paimpol and stops at Pontrieaux on the way.
 
 1. Open the dock **Services** (**Editors > Services**) and choose `Guin-Paim-EXPRESS-1` in the list of its tab **Services**. Below the list are the tabs **Service**, **Timetable** and **Run occurrences**.
-2. Open the tab **Timetable** and click the row `Pontrieaux` in the table of stops. The dialog **Edit Timetable Stop** opens.
+2. Open the tab **Timetable** and click the cell **Minimum dwell (s)** of the row `Pontrieaux` in the table of stops. The cell opens with its value, 60, selected.
 
-   ![The dialog Edit Timetable Stop for the stop Pontrieaux of Guin-Paim-EXPRESS-1 as bundled: Compatible platform (no platform), Planned arrival 1567, Planned departure 1627 and Minimum dwell (s) 60, with the buttons OK and Cancel.](../images/tutorial-modify-edit-timetable-stop.png)
-3. Try **Cancel** first: change **Minimum dwell (s)** from 60 to 999 and choose **Cancel**. The row still shows 60 and the title bar shows no mark for unsaved changes.
-4. Click the row again, enter `180` in **Minimum dwell (s)** and choose **OK**. **OK** applies all fields of the dialog together. The row shows 180 and the title bar shows the mark.
+   ![The tab Timetable for Guin-Paim-EXPRESS-1 as bundled, with the stops Guingamp, Pontrieaux and Paimpol in a table. The cell Minimum dwell (s) of Pontrieaux is open with 60 selected, beside the planned arrival 1567 and the planned departure 1627, in Seconds after 07:10:40.](../images/tutorial-modify-edit-timetable-stop.png)
+3. Try Esc first: type `999` and press Esc. The cell still shows 60 and the title bar shows no mark for unsaved changes.
+4. Click the cell again, type `180` and press Return. The cell shows 180 and the title bar shows the mark.
 5. Open the tab **Service**, set **Performance (%)** to `80` and press Enter. The field accepts 1 to 100; 100 is the value of the bundled case.
 
 A dwell longer than the window between the planned arrival and departure is allowed but is reported, as the next step shows.
@@ -76,23 +76,23 @@ Choose **Run** and **Run simulation** again. The dock **Run Results** now shows 
 
 | Station | Arrival delay | Departure delay |
 | --- | --- | --- |
-| Pontrieaux | +255 s | +375 s |
-| Paimpol | +719 s | none planned |
+| Pontrieaux | +258 s | +378 s |
+| Paimpol | +566 s | none planned |
 
-The other trains change too. Paimpol is a single-track line, and the trains that cross the express at a loop wait longer for it: `Paim-Guin-ALL-STOPS-2-1`, for example, reaches Guingamp 308 s later than in step 2.
+The other trains change too. Paimpol is a single-track line, and the trains that cross the express at a loop wait longer for it: `Paim-Guin-ALL-STOPS-2-1`, for example, reaches Guingamp 114 s later than in step 2.
 
 ## 7. Add an incident scenario and compare delays
 
-A comparison needs two runs of the same case: a baseline without incidents, entrance delays or measures, and a scenario that has them. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
+A comparison needs two runs of the same case: a baseline without incidents, entrance delays or measures, and a scenario that has one of them, a timetable switch or other signalling. The order matters because every edit clears the baseline ([the table below](#what-clears-results-and-the-baseline)). Make the scenario first, then run both.
 
 1. Open the dock **Scenarios** (**Editors > Scenarios**). The list **Scenarios** has one row, for the scenario `baseline` (named Baseline), with the marker `default`. With it selected, choose **Duplicate** (**New** makes an empty scenario instead). The new scenario `baseline_copy` is selected. Replace **Name** with `Express breakdown`.
 2. Open the tab **Incidents** of the dock and choose **Add Incident**. Set **Type** to `Train breakdown` and **Target** to `Guin-Paim-EXPRESS-1-1 (route route6, +10 s)`. Enter `900` in **Start (s)**. Leave **End (s)** ticked and enter `1200` in the field below it, leave **Reduced speed** unticked, and press Enter after each number. The train brakes to a stand from 900 s, stands until 1200 s and then runs on. For a signal failure, the icon button **Pick** beside **Target** takes the block of the signal head that you click on the network view.
 3. Choose **File > Save**. The list marks the scenario `modified` until you save. Saving does not clear results or the baseline.
 4. Choose `Baseline` (`baseline`) in the list. Choosing a scenario is not an edit. Choose **Run** and check that the dialog **Run simulation** has no **Incidents** row and names the scenario `baseline`. After "Simulation complete", choose **Set delay baseline** in the dock **Run Results**. The line under **Delay comparison** now starts with `Baseline: Paimpol practice / baseline`.
 5. Choose `Express breakdown` (`baseline_copy`) in the list. The results are cleared, so the dock **Run Results** and the **Replay** row close, and the baseline stays. The entry of the menu **View** that starts with Run Results opens the dock again, as in the picture below. Choose **Run**; the dialog now says **Incidents** 1. After "Simulation complete", choose **Compare delays**.
-6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 145 s: the arrival at Paimpol moves from 3418 s to 3563 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 165 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
+6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 309 s: the arrival at Paimpol moves from 3265 s to 3574 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 213 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
 
-   ![The dock Scenarios, headed Scenario: Express breakdown, on the first of its five tabs, Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, and below the list Scenario ID baseline_copy, Name Express breakdown and an empty Description, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
+   ![The dock Scenarios, headed Scenario: Express breakdown, on the first of its five tabs, Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, and below the list Scenario ID baseline_copy, Name Express breakdown, an empty Description, and Signalling level and Safety margin that read As in the case, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
 
 After any edit, **Compare delays** is disabled and the line above the buttons in **Run Results** reads "Baseline cleared: the case changed" until a run completes. Repeat step 4 and step 5. If the tab **Against baseline** lists reasons instead of a difference, the two runs do not match in another way. For example, the selection on the tab **Run occurrences** of **Services** differs between the runs, and the tab says that an occurrence is in one run only. Keep every occurrence selected, because the two runs must hold the same trains.
 
@@ -128,14 +128,14 @@ APP=/Applications/QEGTRAIN.app/Contents/MacOS
 "$APP/QEGTRAIN" --scene paimpol-practice.egscene -g 0
 ```
 
-The first command prints the diagnostics and exits with 0 when there is no error. The second runs the default scenario, `baseline`, without a window, and writes the [run output](run-output.md) to the folder named `Paimpol practice`. To run the scenario `baseline_copy` this way, make it the default scenario in `scenarios.json` of a folder saved with **Case Folder...** of **Save As...**, as in the next section.
+The first command prints the diagnostics and exits with 0 when there is no error. The second runs the default scenario, `baseline`, without a window, and writes the [run output](run-output.md) to the folder named `Paimpol practice`. With `--scenario baseline_copy` after the name of the case file, the same command runs that scenario.
 
 ## Limits and the JSON route
 
 - The editors are tables, lists and dialogs. When the view shows no run, a click on an item of the network view selects its row in the dock **Infrastructure**. The network view can give an incident its target, with **Pick** beside **Target**, and add one with **Add signal failure** in the context menu of a signal head or **Add train breakdown** in that of a train after a run. You set the other fields of the incident in the dock.
 - This tutorial changes one value at a time. For many changes at once, save the case with **File > Save As...** and **Case Folder...**, and edit the JSON files, then validate with `scene_tool validate`. The keys are in [editing examples](scene-schema.md#editing-examples) and the [schema reference](scene-schema.md).
 - The same two edits in `services.json` are `"performance_percent": 80` on the service and `"dwell_seconds": 180` on its second stop.
-- The same scenario is the object below in the list `scenarios` of `scenarios.json`. It has the incident id that the editor proposes (`new_incident`) and the scenario id that **Duplicate** proposes. The key `default_scenario_id` in that file names the scenario that a run without a window uses; set it to `baseline_copy` for that run.
+- The same scenario is the object below in the list `scenarios` of `scenarios.json`. It has the incident id that the editor proposes (`new_incident`) and the scenario id that **Duplicate** proposes. The key `default_scenario_id` in that file names the scenario that a run without a window uses when the command has no `--scenario`.
 
 ```json
 {

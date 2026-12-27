@@ -1,6 +1,7 @@
 #include "graphics/items/SelectionCueItem.h"
 
 #include "graphics/NetworkScene.h"
+#include "graphics/items/SignalItem.h"
 #include "graphics/items/StationNodeItem.h"
 #include "graphics/items/StationOverlayItem.h"
 #include "graphics/items/TrainBodyItem.h"
@@ -27,6 +28,9 @@ constexpr qreal kBehindTarget = 0.01;
 
 // The rectangle of the artwork of a shape item in the scene.
 QRectF ownRect(const QGraphicsItem* item) {
+	// A marker board beside a track at an angle reaches past its rect.
+	if (const auto* signal = qgraphicsitem_cast<const SignalItem*>(item); signal && signal->shownMark() == SignalMark::MarkerBoard)
+		return item->sceneTransform().mapRect(signal->shape().boundingRect());
 	if (const auto* ellipse = dynamic_cast<const QGraphicsEllipseItem*>(item))
 		return item->sceneTransform().mapRect(ellipse->rect());
 	if (const auto* rectangle = dynamic_cast<const QGraphicsRectItem*>(item))

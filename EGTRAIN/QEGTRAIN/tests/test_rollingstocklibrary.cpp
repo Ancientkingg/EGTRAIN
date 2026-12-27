@@ -71,8 +71,8 @@ private slots:
 void TestRollingStockLibrary::readsBundledLibrary() {
 	const RollingStockLibrary library = bundledRollingStockLibrary();
 	QVERIFY2(library.diagnostics.empty(), qPrintable(QString::fromStdString(library.diagnostics.empty() ? std::string() : toDisplayText(library.diagnostics.front()))));
-	// The seven cases hold 20 different units: SLT06 and Draisy are each in two of them.
-	QCOMPARE(library.units.size(), std::size_t(20));
+	// The eight cases hold 23 different units: SLT06 and Draisy are each in two of them.
+	QCOMPARE(library.units.size(), std::size_t(23));
 	std::map<std::string, SceneModel> cases;
 	for (const RollingStockLibraryUnit& entry : library.units) {
 		QVERIFY2(!entry.cases.empty(), entry.unit.id.c_str());
@@ -131,10 +131,10 @@ void TestRollingStockLibrary::listsUnitsByCase() {
 	const QStringList shown = rows(tree);
 	// Each list of cases is a heading, in the order of the case folders, and SLT06 is listed once.
 	QCOMPARE(shown.filter("# ").join(" | "),
-		"# Amsterdam_Hilversum_Student, Netherlands | # Assignment_Gvc_Gdg_Ut | # Copenhagen | # Milano_Brescia | # Paimpol, Paimpol_closure");
+		"# Amsterdam_Hilversum_Student, Netherlands | # Assignment_Gvc_Gdg_Ut | # Copenhagen | # Milano_Brescia | # Paimpol, Paimpol_closure | # Waterloo_Surbiton");
 	QCOMPARE(shown.mid(0, 2), QStringList({"# Amsterdam_Hilversum_Student, Netherlands", "SLT06"}));
 	QCOMPARE(shown.count("SLT06"), 1);
-	QCOMPARE(shown.size(), 25);
+	QCOMPARE(shown.size(), 29);
 	const QTreeWidgetItem* header = tree->headerItem();
 	// The columns name the id, the maximum speed, the length and the number of traction rows.
 	QCOMPARE(QStringList({header->text(0), header->text(1), header->text(2), header->text(3)}),

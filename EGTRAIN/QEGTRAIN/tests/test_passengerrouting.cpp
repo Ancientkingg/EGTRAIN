@@ -18,7 +18,6 @@ using passenger_routing::CostWeights;
 using passenger_routing::kUnreached;
 using passenger_routing::limitedStretchSeconds;
 using passenger_routing::Plan;
-using passenger_routing::predictTrainState;
 using passenger_routing::Router;
 using passenger_routing::Search;
 using passenger_routing::Stop;
@@ -46,6 +45,11 @@ TrainProgress lateBy(double delay, double now = 0.0) {
 	progress.delay = delay;
 	progress.now = now;
 	return progress;
+}
+
+// The state of a train with this progress. The threshold of these tests is 5 minutes; a case has its own.
+TrainState predictedState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds = 300.0) {
+	return passenger_routing::predictTrainState(timetable, progress, lateThresholdSeconds);
 }
 
 // The clock time hh:mm in seconds.
@@ -315,7 +319,7 @@ void TestPassengerRouting::equalArrivalAndTrainsTakesEarlierDeparture() {
 	QCOMPARE(plan.legs[0].train, std::size_t{1});
 	// The predicted times count: with T1 late by 400 s it arrives later and T0 wins on arrival.
 	std::vector<TrainState> late = fresh(2);
-	late[1] = predictTrainState(router.trains()[1], lateBy(400.0));
+	late[1] = predictedState(router.trains()[1], lateBy(400.0));
 	QCOMPARE(router.search(A, 0, 2, late).plan(C).legs[0].train, std::size_t{0});
 	// Equal departure keeps the first train.
 	const Router tie({{{stop(A, -1, 100), stop(C, 500, -1)}}, {{stop(A, -1, 100), stop(C, 500, -1)}}}, kStations);
@@ -434,25 +438,25 @@ void TestPassengerRouting::statesOfTheWrongSizeReachNothing() {
 // threshold.
 void TestPassengerRouting::delayUpToTheThresholdKeepsPlannedTimes() {
 	const TrainTimetable train = aToC();
-	const TrainState onPlan = predictTrainState(train, lateBy(300.0));
+	const TrainState onPlan = predictedState(train, lateBy(300.0));
 	QVERIFY(onPlan.arrivals.empty());
 	QVERIFY(onPlan.departures.empty());
 	QVERIFY(!onPlan.late);
 	QVERIFY(!onPlan.slowed);
 	QCOMPARE(onPlan.delay, 300.0);
 	QCOMPARE(onPlan.arrival(train, 1), daySeconds(10, 0));
-	const TrainState late = predictTrainState(train, lateBy(301.0));
+	const TrainState late = predictedState(train, lateBy(301.0));
 	QVERIFY(late.late);
 	QCOMPARE(late.arrival(train, 1), daySeconds(10, 0) + 301.0);
-	QVERIFY(predictTrainState(train, lateBy(400.0), 600.0).arrivals.empty());
-	QVERIFY(!predictTrainState(train, lateBy(1.0), 0.0).arrivals.empty());
+	QVERIFY(predictedState(train, lateBy(400.0), 600.0).arrivals.empty());
+	QVERIFY(!predictedState(train, lateBy(1.0), 0.0).arrivals.empty());
 }
 
 // A train 10 minutes late at A that was due at B at 10:00 is predicted at B at 10:10, and every later time moves as much. A stop
 // without a time keeps none.
 void TestPassengerRouting::delayAboveTheThresholdShiftsLaterStops() {
 	const TrainTimetable train = aToC();
-	const TrainState state = predictTrainState(train, lateBy(600.0));
+	const TrainState state = predictedState(train, lateBy(600.0));
 	QCOMPARE(state.departure(train, 0), daySeconds(9, 52));
 	QCOMPARE(state.arrival(train, 1), daySeconds(10, 10));
 	QCOMPARE(state.departure(train, 1), daySeconds(10, 11));
@@ -467,15 +471,15 @@ void TestPassengerRouting::standingTrainCarriesItsHoldToLaterStops() {
 	const TrainTimetable train = aToC();
 	TrainProgress progress = lateBy(80.0, daySeconds(9, 42) + 80.0);
 	progress.standing = true;
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QVERIFY(!state.late);
 	QCOMPARE(state.departure(train, 0), daySeconds(9, 42) + 80.0);
 	QCOMPARE(state.arrival(train, 1), daySeconds(10, 0) + 80.0);
 	QCOMPARE(state.departure(train, 1), daySeconds(10, 1) + 80.0);
 	// Before its planned departure it keeps its planned times, and so does a train late by 80 s that is not held.
 	progress.now = daySeconds(9, 40);
-	QVERIFY(predictTrainState(train, progress).departures.empty());
-	QVERIFY(predictTrainState(train, lateBy(80.0, daySeconds(9, 50))).departures.empty());
+	QVERIFY(predictedState(train, progress).departures.empty());
+	QVERIFY(predictedState(train, lateBy(80.0, daySeconds(9, 50))).departures.empty());
 }
 
 // A leaves at 100 and B is reached at 160; the train still stands at A at 200. It leaves A at 200 and reaches B at 260, also when
@@ -484,7 +488,7 @@ void TestPassengerRouting::heldTrainNeverArrivesBeforeItLeaves() {
 	const TrainTimetable train{{stop(A, -1, 100), stop(B, 160, -1)}};
 	TrainProgress progress = lateBy(0.0, 200.0);
 	progress.standing = true;
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.departure(train, 0), 200.0);
 	QCOMPARE(state.arrival(train, 1), 260.0);
 	const Router router({train}, kStations);
@@ -515,7 +519,7 @@ void TestPassengerRouting::stopWithoutTimesIsLeftWhenTheTrainGetsThere() {
 	progress.limited = true;
 	progress.nextArrival = daySeconds(9, 42);
 	progress.limits = {{kUnreached, {200.0, 300.0, -1.0}}};
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.arrival(train, 1), daySeconds(9, 42) + 200.0);
 	QCOMPARE(state.departure(train, 1), daySeconds(9, 44) + 100.0);
 	QCOMPARE(state.arrival(train, 2), daySeconds(9, 50) + 100.0);
@@ -528,7 +532,7 @@ void TestPassengerRouting::laterLimitTakesOverWhenTheFirstEnds() {
 	TrainProgress progress = limitedAtA(daySeconds(9, 42));
 	progress.limits[0].ends = daySeconds(10, 10);
 	progress.limits.push_back({kUnreached, {1800.0, 1200.0, -1.0}});
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.arrival(train, 1), daySeconds(10, 27));
 	QCOMPARE(state.arrival(train, 2), daySeconds(10, 28) + 1200.0);
 }
@@ -547,7 +551,7 @@ void TestPassengerRouting::limitedStretchRunsAtTheLowerSpeed() {
 // planned minutes.
 void TestPassengerRouting::slowedTrainTakesTheLongerRunningTime() {
 	const TrainTimetable train = aToC();
-	const TrainState state = predictTrainState(train, limitedAtA(daySeconds(9, 42)));
+	const TrainState state = predictedState(train, limitedAtA(daySeconds(9, 42)));
 	QVERIFY(state.slowed);
 	QVERIFY(!state.late);
 	QCOMPARE(state.departure(train, 0), daySeconds(9, 42));
@@ -557,13 +561,13 @@ void TestPassengerRouting::slowedTrainTakesTheLongerRunningTime() {
 	// A run that is faster under the limit than planned keeps its planned running time.
 	TrainProgress fast = limitedAtA(daySeconds(9, 42));
 	fast.limits[0].runs = {600.0, 600.0, -1.0};
-	const TrainState onPlan = predictTrainState(train, fast);
+	const TrainState onPlan = predictedState(train, fast);
 	QCOMPARE(onPlan.arrival(train, 1), daySeconds(10, 0));
 	QCOMPARE(onPlan.arrival(train, 2), daySeconds(10, 16));
 	// A train that is also late adds the loss to its delay.
 	TrainProgress late = limitedAtA(daySeconds(9, 52));
 	late.delay = 600.0;
-	QCOMPARE(predictTrainState(train, late).arrival(train, 1), daySeconds(10, 37));
+	QCOMPARE(predictedState(train, late).arrival(train, 1), daySeconds(10, 37));
 }
 
 // The train runs from A to B: under the limit it reaches B at 10:05 from where it is now. That arrival counts when it is later
@@ -575,13 +579,13 @@ void TestPassengerRouting::slowedTrainLosesTimeFromWhereItIs() {
 	progress.firstStop = 1;
 	progress.nextStop = 1;
 	progress.nextArrival = daySeconds(10, 5);
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.arrival(train, 1), daySeconds(10, 5));
 	QCOMPARE(state.arrival(train, 2), daySeconds(10, 6) + 1080.0);
 	progress.nextArrival = daySeconds(9, 58);
-	QCOMPARE(predictTrainState(train, progress).arrival(train, 1), daySeconds(10, 0));
+	QCOMPARE(predictedState(train, progress).arrival(train, 1), daySeconds(10, 0));
 	progress.delay = 240.0;
-	QCOMPARE(predictTrainState(train, progress).arrival(train, 1), daySeconds(10, 4));
+	QCOMPARE(predictedState(train, progress).arrival(train, 1), daySeconds(10, 4));
 }
 
 // The limit ends at 10:10, before the train leaves B at 10:28: the run to C keeps its planned running time.
@@ -589,7 +593,7 @@ void TestPassengerRouting::limitThatEndsLeavesLaterRunsAlone() {
 	const TrainTimetable train = aToC();
 	TrainProgress progress = limitedAtA(daySeconds(9, 42));
 	progress.limits[0].ends = daySeconds(10, 10);
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.arrival(train, 1), daySeconds(10, 27));
 	QCOMPARE(state.arrival(train, 2), daySeconds(10, 43));
 }
@@ -600,11 +604,11 @@ void TestPassengerRouting::passengerStaysWithLateTrainThatArrivesFirst() {
 	const Router router({{{stop(A, -1, daySeconds(9, 0)), stop(B, daySeconds(10, 0), -1)}}, {{stop(A, -1, daySeconds(9, 20)), stop(B, daySeconds(10, 20), -1)}}},
 		kStations);
 	std::vector<TrainState> states = fresh(2);
-	states[0] = predictTrainState(router.trains()[0], lateBy(600.0));
+	states[0] = predictedState(router.trains()[0], lateBy(600.0));
 	Plan plan = router.search(A, daySeconds(8, 50), 2, states).plan(B);
 	QCOMPARE(plan.legs[0].train, std::size_t{0});
 	QCOMPARE(plan.arrival, daySeconds(10, 10));
-	states[0] = predictTrainState(router.trains()[0], lateBy(1800.0));
+	states[0] = predictedState(router.trains()[0], lateBy(1800.0));
 	plan = router.search(A, daySeconds(8, 50), 2, states).plan(B);
 	QCOMPARE(plan.legs[0].train, std::size_t{1});
 	QCOMPARE(plan.arrival, daySeconds(10, 20));
@@ -619,7 +623,7 @@ void TestPassengerRouting::standingTrainLeavesAStopWithoutTimesNow() {
 	progress.standing = true;
 	progress.limited = true;
 	progress.limits = {{kUnreached, {200.0, -1.0}}};
-	QCOMPARE(predictTrainState(train, progress).arrival(train, 1), 300.0);
+	QCOMPARE(predictedState(train, progress).arrival(train, 1), 300.0);
 }
 
 // The train leaves A at 100 under a limit that ends at 200 and reaches C, which has no times, at 300. The run on from C is not
@@ -631,7 +635,7 @@ void TestPassengerRouting::stopsAreNeverReachedBeforeTheStopBeforeIsLeft() {
 	progress.standing = true;
 	progress.limited = true;
 	progress.limits = {{200.0, {200.0, 50.0, -1.0}}};
-	const TrainState state = predictTrainState(train, progress);
+	const TrainState state = predictedState(train, progress);
 	QCOMPARE(state.departure(train, 0), 100.0);
 	QVERIFY(state.arrival(train, 2) >= 300.0);
 }

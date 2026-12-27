@@ -53,7 +53,7 @@ struct PassengerRunSummary {
 	/// Passenger-hours lost by the completed journeys against their planned arrival: the sum of max(0, Delay) over the
 	/// completed journeys, divided by 3600.
 	double passengerHoursLost = 0.0;
-	/// Journeys whose legs were planned again after their first plan (Replanned = 1 in PassengerJourneys.txt).
+	/// Journeys that planned again after their first attempt, also when they found no train (Replanned = 1 in PassengerJourneys.txt).
 	int replannedJourneys = 0;
 	/// Journeys with at least one missed connection (Journey::MissedConnections above 0). No result file has this figure;
 	/// the passenger step counts the missed connections during the run.
@@ -83,5 +83,5 @@ struct PassengerJourneyRecord {
 	std::int32_t delaySeconds = 0;
 	bool completed = false; ///< The passenger reached the destination.
 	bool noRoute = false;	///< No train could take the passenger to the destination, so the passenger left the network.
-	bool replanned = false; ///< The legs were planned again after the first plan (Journey::IsReplanned).
+	bool replanned = false; ///< The journey planned again after its first attempt (Journey::IsReplanned).
 };

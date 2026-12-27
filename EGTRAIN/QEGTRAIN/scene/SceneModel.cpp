@@ -258,6 +258,25 @@ std::pair<int, int> occurrencesDepartingIn(const SceneService& service, int coun
 	};
 	return {before(start) + 1, before(end) + 1};
 }
+
+// The occurrences from 1 up to count of a variant service that the switches of scenario cover: half-open ranges in order, without a
+// common occurrence. The validator rejects switches that overlap, but the editors show such a case until it is corrected.
+std::vector<std::pair<int, int>> coveredOccurrences(const SceneScenario* scenario, const SceneService& service, int count) {
+	std::vector<std::pair<int, int>> ranges;
+	if (scenario == nullptr)
+		return ranges;
+	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
+		if (timetableSwitch.timetable == service.timetable)
+			ranges.push_back(occurrencesDepartingIn(service, count, timetableSwitch.startSeconds, timetableSwitch.endSeconds));
+	std::sort(ranges.begin(), ranges.end());
+	int next = 1;
+	for (std::pair<int, int>& range : ranges) {
+		range.first = std::max(range.first, next);
+		range.second = std::max(range.first, range.second);
+		next = range.second;
+	}
+	return ranges;
+}
 } // namespace
 
 const SceneTimetableSwitch* sceneOccurrenceSwitch(const SceneModel& scene, const SceneScenario* scenario, const SceneService& service,
@@ -293,33 +312,19 @@ std::vector<int> sceneBuiltOccurrences(const SceneScenario* scenario, const Scen
 			occurrences.push_back(occurrence);
 		return occurrences;
 	}
-	if (!sceneServiceInRun(scenario, service))
-		return occurrences;
-	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches) {
-		if (timetableSwitch.timetable != service.timetable)
-			continue;
-		const std::pair<int, int> range = occurrencesDepartingIn(service, count, timetableSwitch.startSeconds, timetableSwitch.endSeconds);
-		for (int occurrence = range.first; occurrence < range.second && static_cast<int>(occurrences.size()) < limit; ++occurrence)
+	for (const auto& [first, end] : coveredOccurrences(scenario, service, count))
+		for (int occurrence = first; occurrence < end && static_cast<int>(occurrences.size()) < limit; ++occurrence)
 			occurrences.push_back(occurrence);
-	}
-	// Overlapping switches, which the validator rejects, could name an occurrence twice.
-	std::sort(occurrences.begin(), occurrences.end());
-	occurrences.erase(std::unique(occurrences.begin(), occurrences.end()), occurrences.end());
 	return occurrences;
 }
 
 int sceneBuiltOccurrenceCount(const SceneScenario* scenario, const SceneService& service, int count) {
 	if (!sceneServiceIsVariant(service))
 		return std::max(0, count);
-	if (!sceneServiceInRun(scenario, service))
-		return 0;
-	long long total = 0;
-	for (const SceneTimetableSwitch& timetableSwitch : scenario->timetableSwitches)
-		if (timetableSwitch.timetable == service.timetable) {
-			const std::pair<int, int> range = occurrencesDepartingIn(service, count, timetableSwitch.startSeconds, timetableSwitch.endSeconds);
-			total += range.second - range.first;
-		}
-	return static_cast<int>(std::min<long long>(total, std::max(0, count)));
+	int total = 0;
+	for (const auto& [first, end] : coveredOccurrences(scenario, service, count))
+		total += end - first;
+	return total;
 }
 
 std::string sceneServiceOccurrenceOperatingCode(const SceneService& service, int occurrence) {
@@ -444,6 +449,15 @@ bool buildSceneComposition(const SceneModel& scene, const std::string& compositi
 		result.passengerCapacity = unit->hasPassengerCapacity && result.passengerCapacity >= 0
 			? result.passengerCapacity + unit->passengerCapacity
 			: -1;
+	result.emergencyDecelerationMs2 = std::numeric_limits<double>::infinity();
+	result.controlDelaySeconds = 0.0;
+	for (const SceneTrainUnit* unit : result.units) {
+		const SceneTrainPhysical& physical = unit->physical;
+		result.emergencyDecelerationMs2 = std::min(result.emergencyDecelerationMs2,
+			emergencyDecelerationMs2(physical.emergency_deceleration_ms2, physical.max_deceleration_ms2));
+		result.controlDelaySeconds =
+			std::max(result.controlDelaySeconds, physical.control_delay_seconds.value_or(scene.settings.safetyMarginControlDelaySeconds));
+	}
 	if (result.units.size() == 1) {
 		result.physical = result.units.front()->physical;
 		result.tractionCurve = result.units.front()->tractionCurve;
@@ -564,6 +578,27 @@ const SceneScenario* defaultScenario(const SceneModel& scene) {
 	return &scene.scenarios.front();
 }
 
+const SceneScenario* sceneRunScenario(const SceneModel& scene, const std::string& scenarioId) {
+	const std::string& id = scenarioId.empty() ? scene.defaultScenarioId : scenarioId;
+	if (id.empty())
+		return scene.scenarios.empty() ? nullptr : &scene.scenarios.front();
+	const auto found = std::find_if(scene.scenarios.begin(), scene.scenarios.end(),
+		[&id](const SceneScenario& scenario) { return scenario.id == id; });
+	return found == scene.scenarios.end() ? nullptr : &*found;
+}
+
+std::optional<SceneModel> sceneAsRunByScenario(const SceneModel& scene, const SceneScenario* scenario) {
+	if (scenario == nullptr || (!scenario->signallingLevel && scenario->safetyMarginKind.empty()))
+		return std::nullopt;
+	std::optional<SceneModel> run = scene;
+	if (scenario->signallingLevel)
+		for (SceneSignallingArea& area : run->signallingAreas)
+			area.level = *scenario->signallingLevel;
+	if (!scenario->safetyMarginKind.empty())
+		run->settings.safetyMarginKind = scenario->safetyMarginKind;
+	return run;
+}
+
 std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& scenario,
 	const std::vector<std::string>& markers) {
 	const auto shownName = [](const SceneScenario& item) { return item.name.empty() ? item.id : item.name; };
@@ -580,6 +615,18 @@ std::string sceneScenarioLabel(const SceneModel& scene, const SceneScenario& sce
 	for (std::size_t index = 1; index < notes.size(); ++index)
 		label += ", " + notes[index];
 	return label + ")";
+}
+
+std::string sceneMissingScenarioMessage(const SceneModel& scene, const std::string& id) {
+	if (id.empty())
+		return std::string();
+	std::string known;
+	for (const SceneScenario& scenario : scene.scenarios) {
+		if (scenario.id == id)
+			return std::string();
+		known += (known.empty() ? "" : ", ") + scenario.id;
+	}
+	return "The case " + scene.name + " has no scenario \"" + id + "\". It has: " + known + ".";
 }
 
 std::vector<SceneIncident>& defaultScenarioIncidents(SceneModel& scene) {
@@ -631,11 +678,18 @@ void refreshSavedSceneMetadata(SceneModel& scene) {
 }
 
 int sceneSchemaVersionToWrite(const SceneModel& scene) {
+	const bool massSettings = scene.settings.passengerMassKg != kDefaultPassengerMassKg || scene.settings.passengerBrakesAdaptToLoad;
+	if ((scene.settings.dwellControl && (!scene.settings.dwellControlServices.empty() || !scene.settings.dwellControlStations.empty()))
+		|| safetyMarginKindNamed(scene.settings.safetyMarginKind) == SafetyMarginKind::Dynamic
+		|| (massSettings && (!scene.passengers.empty() || !scene.passengerDemand.empty()))
+		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
+			[](const SceneScenario& scenario) { return scenario.signallingLevel || !scenario.safetyMarginKind.empty(); }))
+		return kCurrentSceneSchemaVersion;
 	if (!scene.timetables.empty() || !scene.transferConnections.empty()
 		|| std::any_of(scene.services.begin(), scene.services.end(), sceneServiceIsVariant)
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(),
 			[](const SceneScenario& scenario) { return !scenario.timetableSwitches.empty(); }))
-		return kCurrentSceneSchemaVersion;
+		return kTimetableVariantsSceneSchemaVersion;
 	if (!scene.rollingStockConnections.empty() || scene.settings.safetyMarginKind != kDefaultSafetyMarginKind
 		|| std::any_of(scene.services.begin(), scene.services.end(), [](const SceneService& service) { return service.standby; })
 		|| std::any_of(scene.scenarios.begin(), scene.scenarios.end(), [](const SceneScenario& scenario) {

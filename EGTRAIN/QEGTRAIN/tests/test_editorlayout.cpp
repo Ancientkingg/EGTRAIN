@@ -1,5 +1,6 @@
 #include "widgets/DialogLayout.h"
 #include "widgets/EditorLayout.h"
+#include "widgets/FlowLayout.h"
 
 #include <QApplication>
 #include <QCheckBox>
@@ -71,6 +72,7 @@ private slots:
 	void sectionHeadingIsLargerAndBold();
 	void breakableNameBreaksAfterUnderscores();
 	void verticalScrollAreaFitsPanelWidth();
+	void flowLayoutPlacesWidgetAddedWhileHidden();
 };
 
 void TestEditorLayout::initTestCase() {
@@ -330,6 +332,26 @@ void TestEditorLayout::verticalScrollAreaFitsPanelWidth() {
 	// A VerticalScrollArea at its minimum width does not cut its panel at the right.
 	QCOMPARE_GE(box->width(), box->sizeHint().width());
 	QCOMPARE_LT(box->geometry().right(), scroll.viewport()->width());
+}
+
+// A widget that a hidden panel gets has its place in the flow once the panel shows. The widgets are plain ones, because the
+// style sheet has a new label laid out in any case.
+void TestEditorLayout::flowLayoutPlacesWidgetAddedWhileHidden() {
+	QWidget panel;
+	auto* flow = new FlowLayout(4, 4, &panel);
+	const auto add = [flow] {
+		auto* widget = new QWidget;
+		widget->setFixedSize(80, 20);
+		flow->addWidget(widget);
+		return widget;
+	};
+	const QWidget* first = add();
+	showPanel(panel);
+	panel.hide();
+	const QWidget* second = add();
+	showPanel(panel);
+	QCOMPARE(first->geometry(), QRect(0, 0, 80, 20));
+	QCOMPARE(second->geometry(), QRect(84, 0, 80, 20));
 }
 
 QTEST_MAIN(TestEditorLayout)

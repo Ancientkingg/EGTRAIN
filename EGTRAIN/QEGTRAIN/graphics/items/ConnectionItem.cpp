@@ -1,5 +1,7 @@
 #include "graphics/items/ConnectionItem.h"
 
+#include "graphics/VisualPolish.h"
+
 // adjust value of selectionOffset to control the margin used when clicking on the line item
 ConnectionItem::ConnectionItem(const QLineF& line, QGraphicsItem* parent)
 	: QGraphicsLineItem(line, parent), connection(nullptr), selectionOffset(20) {
@@ -7,6 +9,17 @@ ConnectionItem::ConnectionItem(const QLineF& line, QGraphicsItem* parent)
 }
 
 ConnectionItem::~ConnectionItem() {
+}
+
+void ConnectionItem::setOccupied(bool occupied) {
+	if (m_occupied == occupied)
+		return;
+	m_occupied = occupied;
+	update();
+}
+
+bool ConnectionItem::isOccupied() const {
+	return m_occupied;
 }
 
 void ConnectionItem::createSelectionPolygon() {
@@ -38,6 +51,9 @@ void ConnectionItem::paint(QPainter* painter, const QStyleOptionGraphicsItem* op
 	Q_UNUSED(option);
 	Q_UNUSED(widget);
 
-	painter->setPen(pen());
+	QPen stroke = pen();
+	if (m_occupied)
+		stroke.setColor(occupiedTrackColor());
+	painter->setPen(stroke);
 	painter->drawLine(line());
 }

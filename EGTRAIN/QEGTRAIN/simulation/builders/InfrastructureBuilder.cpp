@@ -65,14 +65,6 @@ struct NativeBlockPlan {
 	double endX = 0.0;
 };
 
-struct NativeSectionPlan {
-	std::string id;
-	double startX = 0.0;
-	double endX = 0.0;
-	std::string firstTrackId;
-	std::string secondTrackId;
-};
-
 struct NativeStationBinding {
 	const SceneStation* station = nullptr;
 	const ScenePlatform* platform = nullptr;
@@ -415,29 +407,23 @@ std::vector<NativeBlockPlan> nativeBlockPlans(const SceneModel& scene, const Sce
 	return blockPlans;
 }
 
-// The sections of the inventory whose runtime IDs are unique; plannedSectionIds receives those IDs.
-std::vector<NativeSectionPlan> nativeSectionPlans(const SceneSectionInventory& sectionInventory, const NativeDiagnosticAdder& add,
-	std::unordered_set<std::string>& plannedSectionIds) {
-	std::vector<NativeSectionPlan> signallingSectionPlans;
-	signallingSectionPlans.reserve(sectionInventory.sections.size());
+// The runtime IDs of the sections of the inventory. Two sections with one ID and a section with too many arcs are errors.
+std::unordered_set<std::string> nativeSectionIds(const SceneSectionInventory& sectionInventory, const NativeDiagnosticAdder& add) {
+	std::unordered_set<std::string> plannedSectionIds;
 	for (const auto& section : sectionInventory.sections) {
 		if (section.arcCount > kNativeMaxSectionArcs)
 			add(SceneSeverity::Error, "scene.native.capacity", "Section has more than " + std::to_string(kNativeMaxSectionArcs) + " arcs",
 				"infrastructure.json", section.connectionDerived ? "connection" : "block",
 				section.connectionDerived ? section.sourceConnectionId : section.sourceBlockId,
 				"sections", std::to_string(kNativeMaxSectionArcs));
-		if (!plannedSectionIds.insert(section.id).second) {
+		if (!plannedSectionIds.insert(section.id).second)
 			add(SceneSeverity::Error, "scene.native.id.duplicate",
 				"Two sections have the same section ID", "infrastructure.json",
 				section.connectionDerived ? "connection" : "block",
 				section.connectionDerived ? section.sourceConnectionId : section.sourceBlockId,
 				"sections", section.id);
-			continue;
-		}
-		signallingSectionPlans.push_back({section.id, section.startKm, section.endKm,
-			section.firstTrackId, section.secondTrackId});
 	}
-	return signallingSectionPlans;
+	return plannedSectionIds;
 }
 
 std::string nativePlannedRuntimeId(const SceneSectionInventory& sectionInventory, const std::string& reference) {
@@ -629,45 +615,20 @@ void nativeCheckSignallingAreas(const SceneModel& scene, const std::unordered_ma
 	}
 }
 
-// The signalling level of each section that lies inside signalling areas of one level. An area of a track counts over one
-// of the whole network.
-std::unordered_map<std::string, int> nativeSignallingLevels(const SceneModel& scene,
-	const std::vector<NativeSectionPlan>& signallingSectionPlans, const NativeDiagnosticAdder& add) {
-	auto sectionSpanInsideArea = [](const NativeSectionPlan& section, const SceneSignallingArea& area) {
-		return section.startX >= area.startKm - kNativeCoordinateTolerance
-			&& section.endX <= area.endKm + kNativeCoordinateTolerance;
-	};
+// The signalling level of each section that a signalling area decides, as analyzeSignallingAreas finds it. Two areas that
+// disagree on a section are an error.
+std::unordered_map<std::string, int> nativeSignallingLevels(const SceneModel& scene, const SceneSectionInventory& sectionInventory,
+	const NativeDiagnosticAdder& add) {
 	std::unordered_map<std::string, int> plannedSignallingLevels;
-	for (const auto& section : signallingSectionPlans) {
-		int selectedLevel = -1;
-		for (const bool trackScoped : {false, true}) {
-			bool matched = false;
-			bool conflict = false;
-			int level = -1;
-			std::string firstAreaId;
-			for (const auto& area : scene.signallingAreas) {
-				if (area.trackId.empty() != !trackScoped
-					|| !sectionSpanInsideArea(section, area)
-					|| (trackScoped && area.trackId != section.firstTrackId
-						&& area.trackId != section.secondTrackId))
-					continue;
-				if (!matched) {
-					matched = true;
-					level = area.level;
-					firstAreaId = area.id;
-				} else if (level != area.level) {
-					conflict = true;
-					add(SceneSeverity::Error, "scene.native.signalling_area.conflict",
-						"Two signalling areas assign different levels to one section",
-						"signalling.json", "signalling_area", area.id, "signalling_areas",
-						firstAreaId + " -> " + section.id);
-				}
-			}
-			if (matched && !conflict)
-				selectedLevel = level;
-		}
-		if (selectedLevel >= 0)
-			plannedSignallingLevels[section.id] = selectedLevel;
+	const SceneSignallingAnalysis analysis = analyzeSignallingAreas(scene, sectionInventory);
+	for (const SceneSectionSignalling& section : analysis.sections) {
+		for (const SceneSignallingAreaConflict& conflict : section.conflicts)
+			add(SceneSeverity::Error, "scene.native.signalling_area.conflict",
+				"Two signalling areas assign different levels to one section",
+				"signalling.json", "signalling_area", scene.signallingAreas[conflict.area].id, "signalling_areas",
+				scene.signallingAreas[conflict.firstArea].id + " -> " + section.sectionId);
+		if (section.decidingArea != SceneSectionSignalling::kNoArea)
+			plannedSignallingLevels[section.sectionId] = section.level;
 	}
 	return plannedSignallingLevels;
 }
@@ -697,8 +658,7 @@ InfrastructurePlan planInfrastructure(const SceneModel& scene, std::vector<Scene
 		return {};
 	SceneSectionInventory sectionInventory = buildSceneSectionInventory(scene);
 	std::vector<NativeBlockPlan> blockPlans = nativeBlockPlans(scene, sectionInventory, nativeTracks, add);
-	std::unordered_set<std::string> plannedSectionIds;
-	const std::vector<NativeSectionPlan> signallingSectionPlans = nativeSectionPlans(sectionInventory, add, plannedSectionIds);
+	std::unordered_set<std::string> plannedSectionIds = nativeSectionIds(sectionInventory, add);
 	nativeCheckStations(scene, nodesById, add);
 
 	std::vector<int> routeDirections = nativeRouteDirections(scene, blockIds, sectionInventory, add);
@@ -710,7 +670,7 @@ InfrastructurePlan planInfrastructure(const SceneModel& scene, std::vector<Scene
 	nativeCheckRestrictions(scene, blockIds, sectionInventory, add);
 	nativeCheckBoundaries(scene, blockIds, sectionInventory, add);
 	nativeCheckSignallingAreas(scene, tracksById, add);
-	std::unordered_map<std::string, int> plannedSignallingLevels = nativeSignallingLevels(scene, signallingSectionPlans, add);
+	std::unordered_map<std::string, int> plannedSignallingLevels = nativeSignallingLevels(scene, sectionInventory, add);
 
 	if (nativeHasErrors(diagnostics))
 		return {};

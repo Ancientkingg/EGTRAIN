@@ -176,8 +176,11 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	pax-breakdown-end-at-b
 	pax-dwell-control-off
 	pax-dwell-control-on
+	pax-dwell-control-scope
 	pax-live-transfer-penalty
 	pax-live-crowded
+	pax-mass
+	pax-mass-brakes-adapt
 	entrance-delay-f2-level-0
 	breakdown-f1-level-0
 	breakdown-line-speed-level-0
@@ -210,6 +213,9 @@ set(EGTRAIN_CHARACTERIZATION_CASES
 	vc-time-gap-level-3
 	vc-time-gap-level-4
 	vc-relative-braking-level-4
+	vc-dynamic-margin-level-3
+	vc-dynamic-margin-level-4
+	vc-dynamic-convoy-level-4
 	vc-weak-brake-fixed-level-4
 	vc-weak-brake-time-gap-level-4
 	vc-service-dwell-level-4
@@ -430,6 +436,16 @@ set_property(TEST characterization_repeat_paimpol characterization_repeat_milano
 # It is the longest of these tests and starts first in a parallel run.
 set_tests_properties(characterization_repeat_netherlands PROPERTIES COST 40)
 
+# Every case above with a moving-block level once more, with the dynamic safety margin in place of its own. No expected file;
+# the checks are the invariants of the runs. It runs more than a hundred cases, so it has the time limit of the scene tests.
+add_test(NAME characterization_dynamic_margin
+	COMMAND test_characterization --fixture ${EGTRAIN_CHARACTERIZATION_FIXTURE} --dynamic-margin
+	WORKING_DIRECTORY ${CMAKE_CURRENT_BINARY_DIR})
+set_tests_properties(characterization_dynamic_margin PROPERTIES
+	LABELS "characterization;unit"
+	TIMEOUT ${EGTRAIN_CHARACTERIZATION_SCENE_TIMEOUT}
+	ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+
 # Two crossovers that follow each other directly, at the fixed block levels. A
 # separate executable: the harness above is tied to the line fixture.
 add_executable(test_crossover_chain ${SRC_DIR}/tests/characterization/test_crossover_chain.cpp)
@@ -481,7 +497,7 @@ set_tests_properties(characterization_virtual_coupling PROPERTIES
 # release with tools/e2e/test_virtual_coupling_completion.py --scene <Scenes>/Copenhagen --levels 0 3 4 3to4.
 math(EXPR vc_run_timeout "25 * ${vc_timeout_scale}")
 math(EXPR vc_scene_timeout "120 * ${vc_timeout_scale}")
-foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol Paimpol_closure)
+foreach(scene Amsterdam_Hilversum_Student Assignment_Gvc_Gdg_Ut Milano_Brescia Netherlands Paimpol Paimpol_closure Waterloo_Surbiton)
 	string(TOLOWER ${scene} scene_name)
 	add_test(NAME characterization_virtual_coupling_${scene_name}
 		COMMAND ${Python3_EXECUTABLE} ${CMAKE_SOURCE_DIR}/tools/e2e/test_virtual_coupling_completion.py

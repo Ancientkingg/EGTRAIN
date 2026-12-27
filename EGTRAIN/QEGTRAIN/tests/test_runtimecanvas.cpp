@@ -41,6 +41,7 @@
 #include <QGraphicsSceneContextMenuEvent>
 #include <QGraphicsSceneMouseEvent>
 #include <QGraphicsTextItem>
+#include <QGraphicsView>
 #include <QImage>
 #include <QLineF>
 #include <QLoggingCategory>
@@ -102,7 +103,9 @@ public:
 		m_sections[0].total_arcs = 0;
 		m_sections[1].total_arcs = 0;
 		m_sections[0].GeoXBegNode = 0.0;
+		m_sections[0].GeoXEndNode = 5000.0;
 		m_sections[1].GeoXBegNode = 5000.0;
+		m_sections[1].GeoXEndNode = 10000.0;
 
 		m_route.N_Block_Sections = 2;
 		m_route.sequence_of_block_sections = m_sections;
@@ -138,6 +141,7 @@ public:
 			made.length = (toKm - fromKm) * 1000.0;
 			made.total_arcs = 0;
 			made.GeoXBegNode = fromKm * 1000.0;
+			made.GeoXEndNode = toKm * 1000.0;
 		};
 		const std::string derived = "@1-s0@-4.000/@2-u1@-" + QString::number(secondKm, 'f', 3).toStdString();
 		section(0, "@1-s0@", 0, 0.0, 3.0);
@@ -225,10 +229,11 @@ private:
 	StationPlatform m_platformTwo;
 };
 
-// A train of one wagon that is 100 m long, with its head at 7.5 km and its tail at 7.4 km.
+// A train of one wagon that is 100 m long and in the network, with its head at headKm and its tail 0.1 km behind it.
 static GuiTrainState trainAt(double headKm) {
 	GuiTrainState train;
 	train.index = 0;
+	train.entered = true;
 	train.id = 1.0;
 	train.description = "T1";
 	train.routeIndex = 0;
@@ -402,6 +407,7 @@ public:
 	void trainsApplied(bool anyAdded, bool cameraMoved) override {
 		calls.push_back(std::string("trains") + (anyAdded ? " added" : "") + (cameraMoved ? " moved" : ""));
 	}
+	void legendChanged() override { calls.push_back("legend"); }
 
 	// The calls of one apply(), which are then forgotten.
 	std::vector<std::string> take() {
@@ -439,6 +445,18 @@ private:
 	}
 
 	FollowCamera& m_camera;
+};
+
+// A track line that counts how often it is painted.
+class CountingTrack final : public TrackLineItem {
+public:
+	using TrackLineItem::TrackLineItem;
+	int paints = 0;
+
+	void paint(QPainter* painter, const QStyleOptionGraphicsItem* option, QWidget* widget) override {
+		++paints;
+		TrackLineItem::paint(painter, option, widget);
+	}
 };
 
 // Counts how often the scene announces a change, which it does when an item asks to be painted again.
@@ -658,7 +676,8 @@ static bool presenterEmpty(const NetworkPresenter& presenter) {
 	return presenter.runTrains().isEmpty() && PresenterAccess::trainBadges(presenter).isEmpty() && !presenter.trainsMoving()
 		&& presenter.runSignals().isEmpty() && PresenterAccess::signalsByAheadId(presenter).empty() && PresenterAccess::signalDecorations(presenter).isEmpty()
 		&& PresenterAccess::allArcs(presenter).isEmpty() && PresenterAccess::tracksBySectionId(presenter).empty()
-		&& PresenterAccess::tracksByOccupiedArc(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty() && PresenterAccess::allPlatforms(presenter).isEmpty()
+		&& PresenterAccess::arcsByStart(presenter).empty() && PresenterAccess::activeTrackItems(presenter).empty() && PresenterAccess::allPlatforms(presenter).isEmpty()
+		&& PresenterAccess::connectionsByTracks(presenter).empty() && PresenterAccess::occupiedConnections(presenter).empty()
 		&& presenter.stationOverlays().isEmpty() && PresenterAccess::stationDecorations(presenter).isEmpty() && PresenterAccess::stationLabels(presenter).isEmpty()
 		&& PresenterAccess::stationPictures(presenter).isEmpty() && PresenterAccess::vcMessageItems(presenter).isEmpty() && !PresenterAccess::inspectedSignal(presenter)
 		&& !presenter.selectedTrain() && !PresenterAccess::trainPaxInfoItem(presenter) && !PresenterAccess::paxIconItem(presenter) && !PresenterAccess::paxIconInfoItem(presenter)
@@ -678,6 +697,107 @@ struct RunFixture {
 		auto fake = std::make_unique<FakeGeometry>();
 		source = fake.get();
 		presenter.setGeometrySource(std::move(fake));
+	}
+};
+
+// A line of eight sections of 2 km, with signalling areas along it of level 0 up to 4 km, 2 up to 8 km, 3 up to 12 km and 4
+// up to its end, on the canvas as the window shows it: first the preview, then a run on it.
+struct LevelsFixture {
+	SceneModel model = loadScene(QFINDTESTDATA("fixtures/scenes/line").toStdString()).scene;
+	SimulationRun run;
+	NetworkScene scene{nullptr};
+	// Connected before anything is drawn: a scene whose view has not painted yet announces nothing to a later listener.
+	SceneChanges changes{scene};
+	NetworkView view;
+	NetworkPresenter presenter{&scene, &view};
+
+	LevelsFixture() {
+		view.setScene(&scene);
+		view.resize(800, 600);
+		model.signallingAreas = {{"level0", 0.0, 4.0, 0, ""}, {"level2", 4.0, 8.0, 2, ""}, {"level3", 8.0, 12.0, 3, ""},
+			{"level4", 12.0, 16.0, 4, ""}};
+		presenter.showPreview(model);
+	}
+	~LevelsFixture() { presenter.clear(); }
+
+	// Draws the run of the model in place of the preview. False when the model does not build.
+	bool showRun() {
+		if (hasErrors(buildInfrastructureAndSignallingFromScene(run, model)))
+			return false;
+		presenter.clear();
+		presenter.setGeometrySource(std::make_unique<RunGeometry>(run));
+		presenter.showRuntime(model);
+		return true;
+	}
+
+	// The signal at the border at km that faces left or right, or null.
+	SignalItem* signalAt(double km, bool reversed) {
+		for (QGraphicsItem* item : PresenterAccess::signalDecorations(presenter))
+			if (auto* signal = qgraphicsitem_cast<SignalItem*>(item); signal && signal->X == km && signal->reversedDirection == reversed)
+				return signal;
+		return nullptr;
+	}
+
+	// A step of the run in which every section has a proceed signal in both directions, and the signals to the right that
+	// protect `failed` have failed.
+	static GuiSimulationSnapshot stepWithFailed(const std::vector<std::string>& failed) {
+		GuiSimulationSnapshot snapshot;
+		snapshot.timestep = 10;
+		for (int section = 0; section < 8; ++section)
+			for (const bool reversed : {false, true}) {
+				const std::string id = "@" + std::to_string(section) + "-B0@";
+				snapshot.signalStates.push_back({id, 180, reversed, 0,
+					!reversed && std::find(failed.begin(), failed.end(), id) != failed.end()});
+			}
+		return snapshot;
+	}
+
+	// What stands at the borders without a failure.
+	static QStringList marks() {
+		return {"2 km: head, head", "4 km: head, board", "6 km: board, board", "8 km: board, none", "10 km: none, none",
+			"12 km: none, none", "14 km: none, none"};
+	}
+};
+
+// A run on which a test places the trains by hand, to read which track they turn red.
+struct OccupiedFixture : LevelsFixture {
+	GuiSimulationSnapshot snapshot;
+
+	OccupiedFixture() { snapshot.timestep = 10; }
+
+	// A train of these metres on the route with this index, with its head at headKm along the route.
+	static GuiTrainState trainOn(int route, double headKm, double metres) {
+		GuiTrainState train = trainAt(headKm);
+		train.routeIndex = route;
+		train.length = metres;
+		return train;
+	}
+
+	// The red track after a step with these trains: the red parts of each arc as the track and the X in km, such as
+	// "B0 2-4", and then the red connections by their id.
+	QStringList redUnder(const std::vector<GuiTrainState>& trains, NetworkPresenter::Playback playback = NetworkPresenter::Playback::Replay) {
+		snapshot.trains = trains;
+		for (std::size_t index = 0; index < trains.size(); ++index)
+			snapshot.trains[index].index = static_cast<int>(index);
+		presenter.apply(snapshot, playback);
+		QStringList red;
+		for (const TrackLineItem* item : PresenterAccess::allArcs(presenter)) {
+			const double start = item->arc->startNode.X;
+			const double length = item->arc->endNode.X - start;
+			for (const auto& part : item->occupiedParts())
+				red << QStringLiteral("%1 %2-%3").arg(QString::fromStdString(presenter.sceneTrackId(item->track))).arg(start + part.first * length).arg(start + part.second * length);
+		}
+		for (const auto& entry : PresenterAccess::connectionsByTracks(presenter))
+			if (entry.second->isOccupied())
+				red << QString::fromStdString(entry.second->connection->ID);
+		return red;
+	}
+
+	// How often the scene announces a change when the step is shown again.
+	int changesOfSameStep() {
+		changes.take();
+		presenter.apply(snapshot, NetworkPresenter::Playback::Replay);
+		return changes.take();
 	}
 };
 
@@ -805,6 +925,10 @@ private slots:
 	void badgeShowsLoadWithPassengerLayer();
 	void headTooltipFollowsAspect();
 	void stepTouchesOnlyWhatItChanges();
+	void paintsOnlyTracksThatChangeState();
+	void sectionsUnderTrainsAreRed();
+	void onlyTrainsInTheNetworkTurnTrackRed();
+	void sectionsAtSwitchesAreRedWithTheirConnection();
 	void platformShowsBoundedIcons();
 	void platformBarShowsCrowdingGauge();
 	void zoomSwitchesCountAndFigures();
@@ -815,7 +939,7 @@ private slots:
 	void stationCalloutOpensFromClicksAndCloses();
 	void stationCountAndBarOpenTheMenuOfTheirStation();
 	void stationCalloutClosesWithTheStationLayer();
-	void stationCalloutShortensSubtitleThatIsTooWide();
+	void stationCalloutHasATooltipForEachPart();
 	void stationCalloutPlacesBelowAtTopOfView();
 	void stationCalloutStaysInSceneIndex();
 	void passengerMarkRingsTheFigureOrItsPlatform();
@@ -852,6 +976,15 @@ private slots:
 	void drawsTrackClosureOverlaysAndExports();
 	void selectedClosurePreviewDoesNotLeakIntoRunOrReplay();
 	void drawsSpeedRestrictionWithItsLimit();
+	void bordersFollowTheLevelOfTheSectionAhead_data();
+	void bordersFollowTheLevelOfTheSectionAhead();
+	void markerBoardsPointAtTheirTrack_data();
+	void markerBoardsPointAtTheirTrack();
+	void failedSignalShowsAtEveryLevel();
+	void signalLayerHidesBoardsAndTicks();
+	void clicksPickWhatStandsAtTheBorder_data();
+	void clicksPickWhatStandsAtTheBorder();
+	void findListsWhatStandsAtTheBorder();
 };
 
 void TestRuntimeCanvas::initTestCase() {
@@ -990,14 +1123,13 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	qint64 now = 0;
 	presenter.setClock([&now]() { return now; });
 	SignalItem* const head = PresenterAccess::signalsByAheadId(presenter)["s0"].front();
-	TrackLineItem* const track = PresenterAccess::tracksByOccupiedArc(presenter).at({0, 0.0});
+	TrackLineItem* const track = PresenterAccess::arcsByStart(presenter).at({0, 5.0});
 	PlatformItem* const platform = PresenterAccess::allPlatforms(presenter).value(0);
 	const auto platformText = [platform]() { return platform->toolTip(); };
 
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = 10;
 	snapshot.trains = {trainAt(7.5)};
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 	snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 	snapshot.platforms = {platformWith("B", "P1", 40, Ids{"p1", "p2"})};
 
@@ -1014,7 +1146,7 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	QCOMPARE_NE(presenter.runSignals()[0], presenter.runSignals()[1]);
 	QCOMPARE((presenter.runSignals()[0] == head ? presenter.runSignals()[1] : presenter.runSignals()[0])->aspectCode(),
 		kGuiSignalUnavailable);
-	// The track of an occupied arc shows as occupied.
+	// The track of the section that the train stands in shows as occupied.
 	QCOMPARE(track->operationalState(), TrackOperationalState::Occupied);
 	// The platform shows its passengers.
 	QCOMPARE(platform->passengerIcons.size(), qsizetype(2));
@@ -1083,8 +1215,6 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	QCOMPARE(host.take(), Calls({"signals", "willUpdate 0", "placed 0", "trains moved"}));
 	// A head keeps no earlier aspect.
 	QCOMPARE(head->aspectCode(), kGuiSignalUnavailable);
-	// A track that is no longer occupied is free again.
-	QCOMPARE(track->operationalState(), TrackOperationalState::Free);
 	// The platform shows the passengers that are left.
 	QCOMPARE(platform->passengerIcons.size(), qsizetype(1));
 	QCOMPARE(platformText(), "1 waiting (capacity 40)");
@@ -1144,6 +1274,8 @@ void TestRuntimeCanvas::applyShowsStepsOfRun() {
 	// A train that has left is hidden.
 	QCOMPARE(host.take(), Calls({"signals", "willUpdate 0", "hidden 0", "trains"}));
 	QVERIFY2(!presenter.runTrains()[0]->isVisible(), "the item of a train that has left is not shown");
+	// The track that is no longer occupied is free again.
+	QCOMPARE(track->operationalState(), TrackOperationalState::Free);
 
 	snapshot.trains = {trainAt(7.5)};
 	presenter.setFrameHost(nullptr);
@@ -1336,7 +1468,6 @@ void TestRuntimeCanvas::stepTouchesOnlyWhatItChanges() {
 	GuiSimulationSnapshot snapshot;
 	snapshot.timestep = 10;
 	snapshot.trains = {trainAt(7.5)};
-	snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 	SignalItem* const head = PresenterAccess::signalsByAheadId(presenter)["s0"].front();
 	snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 	// listed in the opposite order of the platforms on the canvas
@@ -1472,6 +1603,211 @@ void TestRuntimeCanvas::stepTouchesOnlyWhatItChanges() {
 	QCOMPARE(itemsNow.removed, 0);
 	presenter.clear();
 	QVERIFY2(scene.items().isEmpty(), "clear leaves nothing of the run");
+}
+
+// Only the track lines whose state or occupied part changes are painted again.
+void TestRuntimeCanvas::paintsOnlyTracksThatChangeState() {
+	RunFixture f;
+	QGraphicsScene& scene = f.scene;
+	NetworkPresenter& presenter = f.presenter;
+	// Track lines far apart, so that the painting of one does not reach another.
+	auto* prepared = new CountingTrack(QLineF(0, 0, 100, 0));
+	auto* occupied = new CountingTrack(QLineF(0, 200, 100, 200));
+	auto* blocked = new CountingTrack(QLineF(0, 400, 100, 400));
+	auto* bothStates = new CountingTrack(QLineF(0, 600, 100, 600));
+	const std::vector<CountingTrack*> tracks{prepared, occupied, blocked, bothStates};
+	for (CountingTrack* track : tracks) {
+		scene.addItem(track);
+		PresenterAccess::allArcs(presenter).push_back(track);
+	}
+	PresenterAccess::tracksBySectionId(presenter)["prepared"] = {prepared, bothStates};
+	PresenterAccess::tracksBySectionId(presenter)["blocked"] = {blocked};
+	// The two sections of route 0 lie on one of the track lines, and those of route 2 on another.
+	Arc arc;
+	arc.startNode.X = 0.0;
+	arc.endNode.X = 10.0;
+	bothStates->arc = &arc;
+	occupied->arc = &arc;
+	PresenterAccess::arcsByStart(presenter)[{0, 0.0}] = bothStates;
+	PresenterAccess::arcsByStart(presenter)[{2, 0.0}] = occupied;
+
+	QGraphicsView view(&scene);
+	view.resize(300, 400);
+	view.show();
+	QTest::qWait(200);
+	view.fitInView(scene.itemsBoundingRect(), Qt::KeepAspectRatio);
+	const auto resetPaints = [&tracks]() {
+		for (CountingTrack* track : tracks)
+			track->paints = 0;
+	};
+	const auto paintedTracks = [&tracks]() {
+		return std::count_if(tracks.cbegin(), tracks.cend(), [](const CountingTrack* track) { return track->paints > 0; });
+	};
+
+	const TrackLineItem::Parts firstHalf = {{0.0, 0.5}};
+	const TrackLineItem::Parts secondHalf = {{0.5, 1.0}};
+	GuiSimulationSnapshot snapshot;
+	snapshot.sectionStates = {GuiSectionState{"prepared", true, false}, GuiSectionState{"blocked", false, true}};
+	snapshot.trains = {trainAt(2.0), trainAt(2.0)};
+	snapshot.trains[1].index = 1;
+	snapshot.trains[1].routeIndex = 2;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	// A track line shows the state of its section or that a train occupies it, whichever ranks highest.
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Prepared);
+	QCOMPARE(occupied->operationalState(), TrackOperationalState::Occupied);
+	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Occupied);
+	// The track lines under the trains have the part that is occupied.
+	QVERIFY(occupied->occupiedParts() == firstHalf);
+	QVERIFY(bothStates->occupiedParts() == firstHalf);
+	QVERIFY(prepared->occupiedParts().empty());
+	QVERIFY(blocked->occupiedParts().empty());
+	// The track lines that show a state are the active ones.
+	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(4));
+	// The view paints the track lines that changed state.
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(4));
+	QTest::qWait(100);
+
+	resetPaints();
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QTest::qWait(300);
+	// A step that changes no state paints no track line.
+	QCOMPARE(paintedTracks(), std::ptrdiff_t(0));
+
+	// one train leaves and the section is blocked as well: only these track lines change
+	snapshot.trains[1].outOfSimulation = true;
+	snapshot.sectionStates[1].prepared = true;
+	snapshot.sectionStates[0].blocked = true;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	// A blocked section outranks the other states.
+	QCOMPARE(occupied->operationalState(), TrackOperationalState::Free);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Blocked);
+	QCOMPARE(blocked->operationalState(), TrackOperationalState::Blocked);
+	// A blocked track line that a train occupies stays occupied.
+	QVERIFY(bothStates->occupiedParts() == firstHalf);
+	QVERIFY(occupied->occupiedParts().empty());
+	// A track line that is free again is no longer active.
+	QCOMPARE(PresenterAccess::activeTrackItems(presenter).size(), std::size_t(3));
+	QVERIFY(!PresenterAccess::activeTrackItems(presenter).count(occupied));
+	// Only the track lines that changed state are painted.
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(3));
+	QTest::qWait(100);
+	QCOMPARE(blocked->paints, 0);
+
+	// the other train runs into its next section, on the same track line: the state stays and the occupied part changes
+	resetPaints();
+	snapshot.trains[0].routeAxisPosition = 7000.0;
+	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Blocked);
+	QVERIFY(bothStates->occupiedParts() == secondHalf);
+	QTRY_COMPARE(paintedTracks(), std::ptrdiff_t(1));
+	QTest::qWait(100);
+	QCOMPARE_GT(bothStates->paints, 0);
+	QCOMPARE(paintedTracks(), std::ptrdiff_t(1));
+
+	presenter.clearOperationalTrackStates();
+	// Every track line is free after they are cleared.
+	QVERIFY(PresenterAccess::activeTrackItems(presenter).empty());
+	QCOMPARE(prepared->operationalState(), TrackOperationalState::Free);
+	QCOMPARE(bothStates->operationalState(), TrackOperationalState::Free);
+	QVERIFY(bothStates->occupiedParts().empty());
+	view.hide();
+	presenter.clear();
+}
+
+// The track of every section from the one under the rear of a train to the one under its head is red from border to
+// border, and nothing before or after it is.
+void TestRuntimeCanvas::sectionsUnderTrainsAreRed() {
+	OccupiedFixture f;
+	// One arc from each station to the next, so that the sections of 2 km begin and end inside the arcs of 8 km. The arcs
+	// meet where the metres of a border give an X that is a rounding error below that of the node.
+	f.model.nodes = {f.model.nodes[0], f.model.nodes[4], f.model.nodes[8]};
+	f.model.nodes[1].xKm = 7.9803;
+	f.model.blocks[3].lengthKm = 1.9803;
+	f.model.blocks[4].lengthKm = 2.0197;
+	f.model.arcs = {{"AB", "B0", "B0.node.1", "B0.node.5", 0.0, 0.0, 30.0}, {"BC", "B0", "B0.node.5", "B0.node.9", 0.0, 0.0, 30.0}};
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::allArcs(f.presenter).size(), qsizetype(2));
+	const auto there = [](double headKm) { return OccupiedFixture::trainOn(0, headKm, 200.0); };
+	// Route 1 runs from 16 km to 0.
+	const auto back = [](double headKm) { return OccupiedFixture::trainOn(1, headKm, 200.0); };
+
+	QCOMPARE(f.redUnder({there(3.0)}), QStringList({"B0 2-4"}));
+	// The head enters the next section on the border, and the rear leaves its section there.
+	QCOMPARE(f.redUnder({there(3.999)}), QStringList({"B0 2-4"}));
+	QCOMPARE(f.redUnder({there(4.0)}), QStringList({"B0 2-6"}));
+	QCOMPARE(f.redUnder({there(4.199)}), QStringList({"B0 2-6"}));
+	QCOMPARE(f.redUnder({there(4.2)}), QStringList({"B0 4-6"}));
+	// The two sections of a train lie on two arcs.
+	QCOMPARE(f.redUnder({there(8.1)}), QStringList({"B0 6-7.9803", "B0 7.9803-10"}));
+	QCOMPARE(f.redUnder({there(9.0)}), QStringList({"B0 7.9803-10"}));
+	// A train that is longer than a section occupies the sections under its middle too.
+	QCOMPARE(f.redUnder({OccupiedFixture::trainOn(0, 7.0, 4500.0)}), QStringList({"B0 2-7.9803"}));
+
+	// The places on a reversed route run against the X.
+	QCOMPARE(f.redUnder({back(3.0)}), QStringList({"B0 12-14"}));
+	QCOMPARE(f.redUnder({back(4.1)}), QStringList({"B0 10-14"}));
+
+	// Two trains occupy two parts of an arc, or one part where their sections meet or are the same.
+	QCOMPARE(f.redUnder({there(1.0), there(5.0)}), QStringList({"B0 0-2", "B0 4-6"}));
+	QCOMPARE(f.redUnder({there(5.0), there(1.0)}), QStringList({"B0 0-2", "B0 4-6"}));
+	QCOMPARE(f.redUnder({there(1.0), there(5.0), there(3.0)}), QStringList({"B0 0-6"}));
+	QCOMPARE(f.redUnder({there(3.0), back(13.0)}), QStringList({"B0 2-4"}));
+	QCOMPARE(f.redUnder({}), QStringList());
+}
+
+// Track is red under a train that has entered and has not left, in a live run and in a replay.
+void TestRuntimeCanvas::onlyTrainsInTheNetworkTurnTrackRed() {
+	OccupiedFixture f;
+	QVERIFY(f.showRun());
+	const GuiTrainState train = OccupiedFixture::trainOn(0, 3.0, 200.0);
+	GuiTrainState waiting = train;
+	waiting.entered = false;
+	GuiTrainState early = train;
+	early.departureTime = f.snapshot.timestep + 1;
+	GuiTrainState gone = train;
+	gone.outOfSimulation = true;
+	for (const auto playback : {NetworkPresenter::Playback::Live, NetworkPresenter::Playback::Replay}) {
+		QCOMPARE(f.redUnder({train}, playback), QStringList({"B0 2-4"}));
+		QCOMPARE(f.redUnder({waiting}, playback), QStringList());
+		QCOMPARE(f.redUnder({early}, playback), QStringList());
+		QCOMPARE(f.redUnder({gone}, playback), QStringList());
+	}
+}
+
+// In a section at a switch the first track is red up to the connection, then the connection, and then the second track.
+void TestRuntimeCanvas::sectionsAtSwitchesAreRedWithTheirConnection() {
+	OccupiedFixture f;
+	// The route runs over four switches that follow each other, on the tracks T0 to T4.
+	f.model = loadScene(QFINDTESTDATA("fixtures/scenes/crossovers").toStdString()).scene;
+	// A second connection between T0 and T1, which no route uses.
+	f.model.connections.push_back({"connection.5", "T0.node.9", "T1.node.1", false, 0.0});
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	QVERIFY(f.showRun());
+	const auto trainOn = &OccupiedFixture::trainOn;
+
+	QCOMPARE(f.redUnder({trainOn(0, 1.9, 70.0)}), QStringList({"T0 1.75-2"}));
+	QCOMPARE(f.redUnder({trainOn(0, 2.08, 70.0)}), QStringList({"T0 2-2.1", "T1 2.135-2.14", "connection.1"}));
+	// A step that changes nothing repaints nothing.
+	QCOMPARE(f.changesOfSameStep(), 0);
+	QCOMPARE(f.redUnder({trainOn(0, 2.2, 10.0)}), QStringList({"T2 2.167-2.175", "T3 2.21-2.215", "connection.3"}));
+	// Route 1 runs from 5 km to 0, over the same sections.
+	QCOMPARE(f.redUnder({trainOn(1, 2.81, 10.0)}), QStringList({"T2 2.167-2.175", "T3 2.21-2.215", "connection.3"}));
+	// The sections at two switches meet on the track between them.
+	QCOMPARE(f.redUnder({trainOn(0, 2.2, 70.0)}),
+		QStringList({"T0 2-2.1", "T1 2.135-2.145", "T2 2.159-2.175", "T3 2.21-2.215", "connection.1", "connection.2", "connection.3"}));
+	QCOMPARE(f.redUnder({trainOn(0, 3.2, 70.0)}), QStringList({"T4 3-3.5"}));
+
+	f.redUnder({trainOn(0, 2.08, 70.0)});
+	f.presenter.clearOperationalTrackStates();
+	// A connection is free after the states are cleared.
+	QVERIFY(PresenterAccess::occupiedConnections(f.presenter).empty());
+	for (const auto& entry : PresenterAccess::connectionsByTracks(f.presenter))
+		QVERIFY(!entry.second->isOccupied());
 }
 
 // The number of figures that fit along the bar of a platform, which is how many the platform can show.
@@ -1808,9 +2144,7 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	QCOMPARE(card->scene(), &f.scene);
 	const StationCalloutContent& content = card->content();
 	QCOMPARE(content.title, "B");
-	QCOMPARE(content.subtitle, QString("15 waiting · capacity 40 on platform P1"));
-	QVERIFY(!content.nobodyWaiting);
-	QVERIFY(content.destinationHeader);
+	QCOMPARE(content.waiting, "15 waiting");
 	// every destination is listed, largest first and ties by name
 	QCOMPARE(content.destinations.size(), qsizetype(6));
 	const QStringList names{"A", "B", "C", "D", "E", "F"};
@@ -1819,17 +2153,17 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 		QCOMPARE(content.destinations[i].name, names[i]);
 		QCOMPARE(content.destinations[i].count, counts[i]);
 	}
-	// only the latest three calls, newest first, with the time of the clock, and the left behind in red
+	// only the latest three calls, newest first, with the time of the clock, a note on passengers left behind and the whole
+	// call in the tooltip
 	QCOMPARE(content.calls.size(), qsizetype(3));
 	QCOMPARE(content.calls[0].train, "IC 3");
-	QCOMPARE(content.calls[0].time, "08:05:00");
+	QCOMPARE(content.calls[0].time, "08:05");
 	QCOMPARE(content.calls[0].boarded, "12");
 	QCOMPARE(content.calls[0].alighted, "7");
-	QCOMPARE(content.calls[0].leftBehind, "0");
-	QCOMPARE(content.calls[0].load, "90");
-	QVERIFY(!content.calls[0].anyLeft);
+	QCOMPARE(content.calls[0].leftBehind, "");
+	QCOMPARE(content.calls[0].toolTip, "IC 3 arrived at 08:05:00: 12 boarded, 7 alighted, 0 left behind, 90 on board");
 	QCOMPARE(content.calls[1].train, "IC 2");
-	QVERIFY(content.calls[1].anyLeft);
+	QCOMPARE(content.calls[1].leftBehind, "2 left behind");
 	QCOMPARE(content.calls[2].train, "IC 1");
 
 	// the next step updates the open card
@@ -1837,33 +2171,35 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.stationCalls = {callOf("IC 4", 400, 0, 0, 0, 10, false)};
 	snapshot.timestep = 101;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("2 waiting · capacity 40 on platform P1"));
+	QCOMPARE(card->content().waiting, "2 waiting");
 	QCOMPARE(card->content().destinations.size(), qsizetype(2));
 	QCOMPARE(card->content().calls.size(), qsizetype(1));
 	// a call that a replay shows while the train stands has no counts
 	QCOMPARE(card->content().calls[0].boarded, "-");
-	QVERIFY(!card->content().calls[0].anyLeft);
+	QCOMPARE(card->content().calls[0].leftBehind, "");
+	QCOMPARE(card->content().calls[0].toolTip, "IC 4 arrived at 08:06:40. Its counts show once it has left.");
 
 	// more wait than the platform lists: the card shows the counts of all of them, not of the listed
 	snapshot.platforms[0].passengerCount = 269;
 	snapshot.platforms[0].destinations = {{"A", 200}, {"B", 60}, {"C", 9}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
-	QVERIFY(card->content().waitingGroups.isEmpty());
-	QVERIFY(card->content().totals.isEmpty());
-	// Under the count, the waiting passengers by why they last planned, without the empty groups, and the totals of the
-	// station since the start; the card grows by their lines.
+	QCOMPARE(card->content().waiting, "269 waiting");
+	QCOMPARE(card->content().toolTip, "Platform P1: 269 waiting (capacity 40)");
+	// Beside the count, the passengers whose first plan failed, by why and without the empty groups. The tooltip has the rest:
+	// the first plans and the totals of the station since the start.
 	const qreal plainHeight = card->fullHeight();
 	snapshot.platforms[0].waitingGroups = {250, 4, 2, 0, 13};
 	snapshot.stationPlanTotals = {{"A", {7, 7, 7}}, {"B", {10, 1, 25}}};
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("269 waiting \u00b7 capacity 40 on platform P1"));
-	QCOMPARE(card->content().waitingGroups, QStringList({"250 first plan", "4 left behind", "2 missed train", "13 no service"}));
-	QCOMPARE(card->content().totals, QStringList({"10 left behind", "1 connection missed", "25 planned again"}));
-	QCOMPARE_GE(card->fullHeight(), plainHeight + 2 * 16.0);
+	QCOMPARE(card->content().waiting, QString("269 waiting (4\u00a0left behind, 2\u00a0missed their train, 13\u00a0with no train)"));
+	QCOMPARE(card->content().toolTip,
+		"Platform P1: 269 waiting (capacity 40)\n250 waiting for the train of their first plan\n"
+		"Since the start of the run: 10 left behind, 1 connection missed, 25 planned again");
+	// the line is wider than the card, so it wraps and the card grows by a line
+	QCOMPARE_GT(card->fullHeight(), plainHeight + 10.0);
 	snapshot.stationPlanTotals[1].totals.missedConnections = 2;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().totals[1], QString("2 connections missed"));
+	QVERIFY(card->content().toolTip.endsWith("10 left behind, 2 connections missed, 25 planned again"));
 	snapshot.platforms[0].waitingGroups = {};
 	snapshot.stationPlanTotals.clear();
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
@@ -1873,13 +2209,12 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].passengerCount = 40;
 	snapshot.platforms[0].heldCount = 12;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QCOMPARE(card->content().subtitle, QString("40 waiting \u00b7 capacity 40 on platform P1"));
+	QCOMPARE(card->content().waiting, "40 waiting");
 	QCOMPARE(card->content().held, QString("12 held at the entrance"));
 	snapshot.platforms[0].heldCount = 0;
 	snapshot.platforms[0].passengerCount = 269;
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
 	QVERIFY(card->content().held.isEmpty());
-	QVERIFY(card->content().destinationHeader);
 	QCOMPARE(card->content().destinations.size(), qsizetype(3));
 	QCOMPARE(card->content().destinations[0].count, 200);
 	QCOMPARE(card->content().destinations[1].count, 60);
@@ -1888,17 +2223,17 @@ void TestRuntimeCanvas::stationCalloutListsDestinationsAndCalls() {
 	snapshot.platforms[0].destinations.clear();
 	snapshot.platforms[0].passengers.clear();
 	presenter.apply(snapshot, NetworkPresenter::Playback::Live);
-	QVERIFY(!card->content().destinationHeader);
-	QVERIFY(!card->content().nobodyWaiting);
+	QVERIFY(card->content().destinations.isEmpty());
+	QCOMPARE(card->content().waiting, "269 waiting");
 
-	// several cards stand at once, and a station with nobody and no calls opens one with its empty sections
+	// several cards stand at once, and a station with nobody and no calls opens one that says only that
 	presenter.openStationCallout("A", &snapshot);
 	StationCalloutItem* const second = presenter.stationCallout("A");
 	QVERIFY(second && second != card);
 	QVERIFY(card->isVisible() && second->isVisible());
-	QVERIFY(second->content().nobodyWaiting);
-	QCOMPARE(second->content().subtitle, "0 waiting");
-	QVERIFY(second->content().calls.isEmpty());
+	QCOMPARE(second->content().waiting, "Nobody waiting");
+	QVERIFY(second->content().destinations.isEmpty() && second->content().calls.isEmpty());
+	QCOMPARE_LT(second->fullHeight(), 60.0);
 
 	// the close control closes one card, the passenger layer all of them
 	card->onClose();
@@ -2035,25 +2370,55 @@ void TestRuntimeCanvas::stationCalloutClosesWithTheStationLayer() {
 	QVERIFY(!presenter.stationCallout("B"));
 }
 
-// The subtitle lists one capacity for each platform. One that is wider than the card ends in an ellipsis inside the card,
-// and one that fits is drawn whole.
-void TestRuntimeCanvas::stationCalloutShortensSubtitleThatIsTooWide() {
-	StationCalloutItem card;
+// Each part of the card has the tooltip with its numbers: the lines at the top that of the station, and a call its own, over its
+// row and the note on the passengers left behind. The pointer over the card brings the tooltip, and a hand over what a click works on.
+void TestRuntimeCanvas::stationCalloutHasATooltipForEachPart() {
+	RunFixture f;
+	auto* card = new StationCalloutItem;
+	f.scene.addItem(card);
+	card->onListPassengers = [] {};
 	StationCalloutContent content;
 	content.title = "B";
-	content.subtitle = QString("15 waiting · capacity 40 on platform P1");
-	card.setContent(content);
-	QCOMPARE(card.shownSubtitle(), content.subtitle);
+	content.waiting = "3 waiting";
+	content.toolTip = "station";
+	content.destinations = {{"A", 2}, {"C", 1}};
+	content.calls = {{"08:05", "IC 2", "5", "4", "2 left behind", "second"}, {"08:00", "IC 1", "1", "1", "", "first"}};
+	card->setContent(content);
+	card->setVisible(true);
+	const QRectF area = card->cardRect();
+	const auto tipAt = [&](qreal fromBottom) { return card->toolTipAt(QPointF(area.center().x(), area.bottom() - fromBottom)); };
+	QCOMPARE(card->toolTipAt(area.topLeft() + QPointF(20.0, 15.0)), "station");
+	QCOMPARE(card->toolTipAt(card->destinationsRect().center()), "");
+	QCOMPARE(card->toolTipAt(card->closeRect().center()), "");
+	// up from the bottom: 10 px of padding, the last call of 17 px and the call before it with its note, 32 px
+	QCOMPARE(tipAt(5.0), "");
+	QCOMPARE(tipAt(12.0), "first");
+	QCOMPARE(tipAt(30.0), "second");
+	QCOMPARE(tipAt(55.0), "second");
+	QCOMPARE(tipAt(65.0), "");
 
-	content.subtitle = QString("1500 waiting · capacity 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200 · 1200");
-	card.setContent(content);
-	const QString shown = card.shownSubtitle();
-	QVERIFY2(shown != content.subtitle && shown.endsWith(QChar(0x2026)), qPrintable(shown));
-	QVERIFY(shown.startsWith("1500 waiting"));
-	QFont font;
-	font.setPixelSize(11);
-	// the card less its padding of 12 px on each side
-	QVERIFY2(QFontMetricsF(font).horizontalAdvance(shown) <= StationCalloutItem::CardWidth - 24.0, qPrintable(shown));
+	f.view.setScene(&f.scene);
+	f.view.resize(500, 400);
+	f.view.show();
+	f.view.centerOn(area.center());
+	const auto point = [&](const QPointF& pos) {
+		const QPoint at = f.view.mapFromScene(card->mapToScene(pos));
+		QMouseEvent move(QEvent::MouseMove, QPointF(at), QPointF(f.view.viewport()->mapToGlobal(at)), Qt::NoButton, Qt::NoButton, Qt::NoModifier);
+		QApplication::sendEvent(f.view.viewport(), &move);
+	};
+	card->setPixelScale(std::abs(f.view.transform().m11()));
+	point(area.topLeft() + QPointF(20.0, 15.0));
+	QCOMPARE(card->toolTip(), "station");
+	QCOMPARE(card->cursor().shape(), Qt::ArrowCursor);
+	// the tooltip keeps up with the content under a pointer that rests
+	content.toolTip = "station, a step later";
+	card->setContent(content);
+	QCOMPARE(card->toolTip(), "station, a step later");
+	point(card->listRect().center());
+	QCOMPARE(card->toolTip(), "");
+	QCOMPARE(card->cursor().shape(), Qt::PointingHandCursor);
+	point(card->closeRect().center());
+	QCOMPARE(card->cursor().shape(), Qt::PointingHandCursor);
 }
 
 // The card stands above the mark, and below it where it would leave the top of the view.
@@ -2300,6 +2665,8 @@ void TestRuntimeCanvas::stationCalloutListsTwentyDestinationsAndScrolls() {
 	QVERIFY(card->canScroll());
 	QCOMPARE(card->scrollOffset(), 0.0);
 	QCOMPARE_GT(card->maxScrollOffset(), 0.0);
+	// the shortened list shows whole rows of 17 px
+	QCOMPARE(std::fmod(card->destinationsRect().height(), 17.0), 0.0);
 	QVERIFY(!card->scrollBarRect().isEmpty());
 	QVERIFY(!card->scrollThumbRect().isEmpty());
 
@@ -3602,7 +3969,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		GuiSimulationSnapshot snapshot;
 		snapshot.timestep = 10;
 		snapshot.trains = {trainAt(7.5)};
-		snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 		snapshot.signalStates = {GuiSignalState{"s0", 75, head->reversedDirection, 3, false}};
 		snapshot.sectionStates = {GuiSectionState{"s1", true, true}};
 		if (source->passengers) {
@@ -3624,7 +3990,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		for (int step = 0; step < 4; ++step) {
 			snapshot.timestep = 11 + step;
 			snapshot.trains = {trainAt(8.0 + step * 0.5)};
-			snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 			snapshot.virtualCouplingMessages.clear();
 			if (step == 1)
 				snapshot.virtualCouplingMessages.push_back({12, "T1", "message"});
@@ -3640,7 +4005,6 @@ void TestRuntimeCanvas::roundsLeaveNothingBehind() {
 		for (const int time : {20, 15, 25, 10}) {
 			snapshot.timestep = time;
 			snapshot.trains = {trainAt(7.5 + (time - 10) * 0.1)};
-			snapshot.trains[0].occupiedArcs = {GuiOccupiedArc{0, 0.0}};
 			if (source->passengers)
 				listPassengers(snapshot.platforms[0], time % 2 == 0 ? Ids({"p1", "p2"}) : Ids({"p2", "p1", "p6"}));
 			presenter.apply(snapshot, NetworkPresenter::Playback::Replay);
@@ -4135,7 +4499,7 @@ void TestRuntimeCanvas::drawsTrackClosureOverlaysAndExports() {
 		bool trainAdded(int, bool) override { return false; }
 		void signalsApplied() override {}
 		void trainsApplied(bool, bool) override {}
-		void trackOverlaysChanged() override { ++overlayChanges; }
+		void legendChanged() override { ++overlayChanges; }
 	} host;
 	presenter.setFrameHost(&host);
 	presenter.setGeometrySource(std::make_unique<RunGeometry>(*run));
@@ -4353,6 +4717,221 @@ void TestRuntimeCanvas::drawsSpeedRestrictionWithItsLimit() {
 	QVERIFY(presenter.selectedClosureOverlay() != nullptr);
 	QVERIFY(presenter.selectedClosureOverlay()->toolTip().startsWith(QStringLiteral("Speed restriction slow-1\n")));
 	presenter.clear();
+}
+
+void TestRuntimeCanvas::bordersFollowTheLevelOfTheSectionAhead_data() {
+	QTest::addColumn<bool>("run");
+	QTest::newRow("track preview") << false;
+	QTest::newRow("run") << true;
+}
+
+// Each signal follows the level of the section that it protects in its direction, so at a border where the level changes
+// the two directions differ: a head at level 0, a marker board at ETCS Level 2 and nothing with moving block. The strokes
+// across the track mark the border at every level.
+void TestRuntimeCanvas::bordersFollowTheLevelOfTheSectionAhead() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	if (run)
+		QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+	NetworkPresenter::SignalMarks marks = f.presenter.signalMarks();
+	QVERIFY(marks.heads);
+	QVERIFY(marks.markerBoards);
+	QVERIFY(!marks.failures);
+
+	// Another level of an area changes the borders that protect its sections.
+	f.model.signallingAreas = {{"level3", 0.0, 16.0, 3, ""}};
+	f.presenter.clear();
+	f.presenter.showPreview(f.model);
+	if (run)
+		QVERIFY(f.showRun());
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter).size(), qsizetype(7));
+	for (const QString& border : PresenterAccess::borderMarks(f.presenter))
+		QVERIFY2(border.endsWith("km: none, none"), qPrintable(border));
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+	marks = f.presenter.signalMarks();
+	QVERIFY(!marks.heads);
+	QVERIFY(!marks.markerBoards);
+}
+
+void TestRuntimeCanvas::markerBoardsPointAtTheirTrack_data() {
+	bordersFollowTheLevelOfTheSectionAhead_data();
+}
+
+// The triangle of a marker board points at the track from both its sides: away from the track the board is yellow, and
+// towards it blue beside the apex.
+void TestRuntimeCanvas::markerBoardsPointAtTheirTrack() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	const TrackPreviewLine* line = f.presenter.trackLine("B0");
+	QVERIFY(line);
+	const QPointF border = linePointAt(*line, 6.0);
+	if (run)
+		QVERIFY(f.showRun());
+	for (const bool reversed : {false, true}) {
+		const SignalItem* board = f.signalAt(6.0, reversed);
+		if (board == nullptr)
+			QFAIL("the border has no signal in this direction");
+		QCOMPARE(board->shownMark(), SignalMark::MarkerBoard);
+		const QRectF square = board->sceneTransform().mapRect(board->rect());
+		// The track runs level, so it lies straight above or below the board.
+		const qreal towards = border.y() > square.center().y() ? 1.0 : -1.0;
+		const QImage image = renderNetworkImage(f.scene, square, QSize(400, 400));
+		const qreal across = image.width();
+		// The pixel at `along` halves of the board towards the track and `beside` halves beside its middle.
+		const auto at = [&](qreal beside, qreal along) {
+			return image.pixelColor(static_cast<int>(across / 2.0 * (1.0 + beside)), static_cast<int>(across / 2.0 * (1.0 + towards * along)));
+		};
+		QCOMPARE(image.width(), image.height());
+		for (const qreal beside : {-0.5, 0.0, 0.5})
+			QCOMPARE(at(beside, -0.8), markerBoardTriangleColor());
+		QCOMPARE(at(0.0, 0.5), markerBoardTriangleColor());
+		QCOMPARE(at(-0.6, 0.5), markerBoardColor());
+		QCOMPARE(at(0.6, 0.5), markerBoardColor());
+	}
+}
+
+// A signal failure stops trains at every level, so the signal that fails shows the head of a failed signal on its post
+// where a marker board or nothing stands, as long as it lasts. The map key is told when its row comes and goes.
+void TestRuntimeCanvas::failedSignalShowsAtEveryLevel() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	RecordingHost host;
+	f.presenter.setFrameHost(&host);
+	f.presenter.apply(LevelsFixture::stepWithFailed({}), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+
+	// A failed signal head alone tells the map key nothing new.
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@1-B0@"}), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter).front(), "2 km: head, failed");
+	QVERIFY(!f.presenter.signalMarks().failures);
+
+	const std::vector<std::string> sections = {"@3-B0@", "@5-B0@", "@6-B0@"};
+	const QStringList failed = {"2 km: head, head", "4 km: head, board", "6 km: board, failed", "8 km: board, none",
+		"10 km: none, failed", "12 km: none, failed", "14 km: none, none"};
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"legend", "signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	QVERIFY(f.presenter.signalMarks().failures);
+	const SignalItem* signal = f.signalAt(10.0, false);
+	QVERIFY(signal && signal->toolTip().startsWith("Failed, facing right\n"));
+
+	// The next step of the same failure tells nothing new, and a step of a replay without it ends it.
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Live);
+	QCOMPARE(host.take(), Calls({"signals", "trains"}));
+	f.presenter.apply(LevelsFixture::stepWithFailed({}), NetworkPresenter::Playback::Replay);
+	QCOMPARE(host.take(), Calls({"legend", "signals", "trains"}));
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+
+	// A step without signal states has no failed signal either.
+	f.presenter.apply(LevelsFixture::stepWithFailed(sections), NetworkPresenter::Playback::Replay);
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	GuiSimulationSnapshot empty;
+	empty.timestep = 11;
+	f.presenter.apply(empty, NetworkPresenter::Playback::Replay);
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+	QVERIFY(!f.presenter.signalMarks().failures);
+	f.presenter.setFrameHost(nullptr);
+
+	// A run shows the failures of its steps, not the ones that the scenario plans.
+	SceneIncident planned;
+	planned.type = IncidentType::SignalFailure;
+	planned.target = "5-B0";
+	f.presenter.showPlannedSignalFailures(f.model, {planned});
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), LevelsFixture::marks());
+}
+
+// The signal layer hides the heads, the marker boards, their posts and the strokes across the track together, also a
+// failure that starts while it is hidden.
+void TestRuntimeCanvas::signalLayerHidesBoardsAndTicks() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	f.presenter.setSignalLayerVisible(false);
+	f.presenter.updateSignalCues();
+	const auto allHidden = [&f]() {
+		const auto& items = PresenterAccess::signalDecorations(f.presenter);
+		return std::none_of(items.cbegin(), items.cend(), [](const QGraphicsItem* item) { return item->isVisible(); });
+	};
+	QVERIFY(allHidden());
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@5-B0@"}), NetworkPresenter::Playback::Live);
+	QVERIFY2(allHidden(), "a failure does not show while the layer is hidden");
+	// The map key keeps its rows, as it does for the signal heads.
+	QVERIFY(f.presenter.signalMarks().markerBoards);
+	f.presenter.setSignalLayerVisible(true);
+	f.presenter.updateSignalCues();
+	QStringList failed = LevelsFixture::marks();
+	failed[4] = "10 km: none, failed";
+	QCOMPARE(PresenterAccess::borderMarks(f.presenter), failed);
+	QCOMPARE(PresenterAccess::shownTicks(f.presenter), 14);
+}
+
+void TestRuntimeCanvas::clicksPickWhatStandsAtTheBorder_data() {
+	bordersFollowTheLevelOfTheSectionAhead_data();
+}
+
+// A click takes a marker board in its corners too, and nothing where no signal stands, except while the signal there has
+// failed.
+void TestRuntimeCanvas::clicksPickWhatStandsAtTheBorder() {
+	QFETCH(bool, run);
+	LevelsFixture f;
+	if (run)
+		QVERIFY(f.showRun());
+	QList<QGraphicsItem*> picked;
+	QObject::connect(&f.scene, &NetworkScene::MousePressedOnSignal, [&picked](SignalItem* signal) { picked << signal; });
+	QObject::connect(&f.scene, &NetworkScene::MousePressedOnPreview, [&picked](QGraphicsItem* item) { picked << item; });
+	SignalItem* const board = f.signalAt(6.0, false);
+	SignalItem* const none = f.signalAt(10.0, false);
+	if (board == nullptr || none == nullptr)
+		QFAIL("the borders have no signals to the right");
+	// At this zoom a board is 40 pixels wide, far wider than the circle that a click has around the centre of a small one.
+	f.view.setTransform(QTransform::fromScale(40.0 / board->rect().width(), 40.0 / board->rect().width()));
+	const auto press = [&](const QPointF& scenePos) {
+		picked.clear();
+		QGraphicsSceneMouseEvent event(QEvent::GraphicsSceneMousePress);
+		event.setButton(Qt::LeftButton);
+		event.setButtons(Qt::LeftButton);
+		event.setScenePos(scenePos);
+		event.setWidget(f.view.viewport());
+		f.scene.mousePressEvent(&event);
+		return picked.value(0);
+	};
+	const qreal corner = board->rect().width() * 0.47;
+	QCOMPARE(press(board->scenePos()), board);
+	QCOMPARE(press(board->scenePos() + QPointF(corner, corner)), board);
+	QCOMPARE(press(board->scenePos() + QPointF(-corner, corner)), board);
+	QVERIFY(press(board->scenePos() + QPointF(1.1, 1.1) * corner) != board);
+	QVERIFY2(!press(none->scenePos()), "nothing stands at a border with moving block");
+	if (!run)
+		return;
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@3-B0@", "@5-B0@"}), NetworkPresenter::Playback::Live);
+	QCOMPARE(press(none->scenePos()), none);
+	QCOMPARE(press(board->scenePos()), board);
+	QVERIFY2(press(board->scenePos() + QPointF(corner, corner)) != board, "a failed head is round");
+}
+
+// Find names a marker board as one and leaves out a border at which nothing stands, until the signal there fails.
+void TestRuntimeCanvas::findListsWhatStandsAtTheBorder() {
+	LevelsFixture f;
+	QVERIFY(f.showRun());
+	const auto signalTargets = [&f]() {
+		QStringList labels;
+		for (const NetworkPresenter::FindTarget& target : f.presenter.findTargets())
+			if (qgraphicsitem_cast<SignalItem*>(target.item))
+				labels << target.label;
+		labels.sort();
+		return labels;
+	};
+	QStringList expected = {"Marker board: track B0 at 4 km, facing right", "Marker board: track B0 at 6 km, facing left",
+		"Marker board: track B0 at 6 km, facing right", "Marker board: track B0 at 8 km, facing left",
+		"Signal: track B0 at 2 km, facing left", "Signal: track B0 at 2 km, facing right", "Signal: track B0 at 4 km, facing left"};
+	QCOMPARE(signalTargets(), expected);
+	f.presenter.apply(LevelsFixture::stepWithFailed({"@3-B0@", "@5-B0@"}), NetworkPresenter::Playback::Live);
+	// A failed marker board keeps its name.
+	expected.insert(4, "Signal: track B0 at 10 km, facing right");
+	QCOMPARE(signalTargets(), expected);
 }
 
 QTEST_MAIN(TestRuntimeCanvas)

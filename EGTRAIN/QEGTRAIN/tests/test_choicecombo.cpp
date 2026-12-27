@@ -58,8 +58,8 @@ struct StopForm {
 	ChoiceComboBox* mode = nullptr;
 	QScrollArea* scroll = nullptr;
 
-	// Fills the combos the way the stop editor does: the platform list is rebuilt
-	// with signals blocked, and an unknown platform gets an item marked "(not on the route)".
+	// Fills the combos the way a panel does: the platform list is rebuilt with signals
+	// blocked, and an unknown platform gets an item marked "(not on the route)".
 	StopForm(const QRect& screen, qreal scale, const QString& platformId) {
 		QFont font = dialog.font();
 		font.setPointSizeF(12 * scale);
@@ -96,7 +96,7 @@ struct StopForm {
 		}
 
 		auto* buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-		scroll = DialogLayout::install(dialog, QStringLiteral("Edit Timetable Stop"), QString(), body, buttons, screen);
+		scroll = DialogLayout::install(dialog, QStringLiteral("Stop"), QString(), body, buttons, screen);
 		DialogLayout::fitWidthToContent(dialog);
 		dialog.show();
 		settleLayout();
@@ -240,7 +240,7 @@ struct WheelForm {
 
 } // namespace
 
-// The choice combo box of the stop editor and the dialogs fits its form, shows its whole text as a tooltip, elides a
+// The choice combo box of the panels and the dialogs fits its form, shows its whole text as a tooltip, elides a
 // long text in the middle, keeps a choice that is not on the route, and leaves the wheel to the form until it has focus.
 // A guarded spin box tells an accessibility client its single step.
 class TestChoiceCombo : public QObject {

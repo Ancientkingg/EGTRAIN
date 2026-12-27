@@ -76,6 +76,24 @@ enum class BlockingTimeKind {
 /// blocking time of no width.
 void styleBlockingTime(QAreaSeries* fill, QLineSeries* outline, BlockingTimeKind kind);
 
+/// A part of the safety margin between two trains, in the order in which the chart of the separation stacks them from the
+/// bottom.
+enum class MarginPart {
+	Constant,			///< The minimum margin
+	PositionError,		///< The errors of the positions of both trains
+	CommunicationDelay, ///< The communication delay
+	ControlDelay,		///< The control delays of both trains
+	SpeedDependent,		///< The time gap, or the delay of relative braking
+	Braking				///< The braking distance beyond that of the train ahead
+};
+
+/// Gives the area and the closed outline of a part of a safety margin the look of that part, which both keep
+/// (SeriesMeta::ownColour): the neutral grey of the blocking times for the constant part and a colour of the palette of the
+/// trains for each of the others, but not the first, which is that of the train. The areas are plain, hatched or cross-hatched.
+/// Two with the same pattern lie on each other only where the part between them is 0, and there their outlines separate them.
+/// darkBackground makes the colours lighter.
+void styleMarginPart(QAreaSeries* fill, QLineSeries* outline, MarginPart part, bool darkBackground);
+
 /// True when the base surface of palette is dark (lightness below 128).
 bool isDarkBackground(const QPalette& palette);
 

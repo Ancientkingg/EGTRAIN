@@ -82,10 +82,6 @@ struct TrainState {
 	double alightingTime(const TrainTimetable& train, std::size_t stop) const { return train.stops[stop].arrival < 0.0 ? -1.0 : arrival(train, stop); }
 };
 
-/// The late threshold in seconds when the case gives no value: passengers plan on the planned times of a train that is late
-/// by this or less.
-inline constexpr double kDefaultLateThresholdSeconds = 300.0;
-
 /// Seconds to run lengthMetres at the lower of speedMs, the speed of the train on that stretch without the limit, and limitMs,
 /// the speed limit (both m/s). A speed of 0 or less, or one that is not finite, is unknown, and the stretch runs at the limit.
 /// Acceleration and braking are not counted.
@@ -150,7 +146,7 @@ struct TrainProgress {
 /// the running time without the restriction when no limit applies, and the run then takes the longer of that and its planned
 /// running time. The train is then slowed as under a limit; a restriction that it passes outside its period changes nothing.
 /// The predicted times never decrease along the stops.
-TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds = kDefaultLateThresholdSeconds);
+TrainState predictTrainState(const TrainTimetable& timetable, const TrainProgress& progress, double lateThresholdSeconds);
 
 /// One ride of a plan: a train from the stop where the passenger boards to the stop where the passenger leaves it.
 struct Leg {

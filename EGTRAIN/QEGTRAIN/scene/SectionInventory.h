@@ -189,6 +189,11 @@ SceneSectionInventory buildSceneSectionInventory(const SceneModel& scene);
 /// is a runtime id or a block id.
 std::string sceneSignalFailureTarget(const SceneModel& scene, const SceneSectionInventory& inventory,
 	const std::string& sectionReference);
+/// The section that a signal failure with this target fails: the one that the signal with this id protects, or the one
+/// that the target names itself. Null when no single section comes out, and when the target names both a signal and a
+/// section.
+const SceneSectionDescriptor* sceneSignalFailureSection(const SceneModel& scene, const SceneSectionInventory& inventory,
+	const std::string& target);
 
 /// The extent of the blocks of one track, or of the whole network when the track ID is empty.
 /// Sections that a connection derives are left out; found is false when there is no block.

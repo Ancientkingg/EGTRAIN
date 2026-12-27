@@ -1,5 +1,6 @@
 #include "editors/TrainUnitSourceLinker.h"
 
+#include "scene/SceneFields.h"
 #include "scene/SceneHistory.h"
 #include "scene/SceneImporter.h"
 #include "scene/SceneReferences.h"
@@ -516,7 +517,9 @@ void TrainUnitSourceLinker::processFile(const QString& path, bool traction) {
 		} else {
 			const bool unitChanged = !sameTrainPhysical(unit->physical, physicalResult.physical);
 			if (unitChanged) {
-				unit->physical = physicalResult.physical;
+				// The file has none of the optional values, which the unit keeps.
+				for (const SceneTrainPhysicalField& field : kSceneTrainPhysicalFields)
+					unit->physical.*field.member = physicalResult.physical.*field.member;
 				unit->hasPhysical = true;
 				changed = true;
 			}

@@ -90,7 +90,7 @@ With main signals in the file, the blocks of a track run between its main and co
 macroscopic file has no main signals: the blocks then run between the OCPs of each track, and the import generates two
 signals per block, `<block>.up` and `<block>.down` (`scene.import.railml.signals_generated` with the count). railML 2
 has no signalling system per track, so the whole network gets one signalling area `network` at level 0, fixed block
-with lineside signals, as the bundled cases have.
+with lineside signals.
 
 ## Arcs
 
@@ -125,6 +125,10 @@ mass gives every unit the acceleration of the reference unit. Each defaulted qua
 `scene.import.railml.default` diagnostic that lists the units. A train part without a formation runs with the unit
 `railml_default`, which has the reference values; when a formation or a vehicle of the file has that id, the unit gets
 the first free suffix, `railml_default.2`.
+
+A `bruttoWeight` already includes a load, and a run adds the mass of the passengers on board to that of the unit. A case
+with passengers therefore counts them twice, unless its `passenger_mass_kg` is 0
+([Mass of the passengers](../guides/scene-schema.md#mass-of-the-passengers)).
 
 ## Timetable
 
