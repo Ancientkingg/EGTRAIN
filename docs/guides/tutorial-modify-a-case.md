@@ -24,8 +24,8 @@ The numbers in this tutorial were not read from the window. They come from runs 
 
 | Station | Arrival delay | Departure delay |
 | --- | --- | --- |
-| Pontrieaux | +13 s | +13 s |
-| Paimpol | 23 s early | none planned |
+| Pontrieaux | +14 s | +14 s |
+| Paimpol | 16 s early | none planned |
 
 Close the timetable window. The window should show the same values.
 
@@ -76,10 +76,10 @@ Choose **Run** and **Run simulation** again. The dock **Run Results** now shows 
 
 | Station | Arrival delay | Departure delay |
 | --- | --- | --- |
-| Pontrieaux | +255 s | +375 s |
-| Paimpol | +719 s | none planned |
+| Pontrieaux | +258 s | +378 s |
+| Paimpol | +566 s | none planned |
 
-The other trains change too. Paimpol is a single-track line, and the trains that cross the express at a loop wait longer for it: `Paim-Guin-ALL-STOPS-2-1`, for example, reaches Guingamp 308 s later than in step 2.
+The other trains change too. Paimpol is a single-track line, and the trains that cross the express at a loop wait longer for it: `Paim-Guin-ALL-STOPS-2-1`, for example, reaches Guingamp 114 s later than in step 2.
 
 ## 7. Add an incident scenario and compare delays
 
@@ -90,9 +90,9 @@ A comparison needs two runs of the same case: a baseline without incidents, entr
 3. Choose **File > Save**. The list marks the scenario `modified` until you save. Saving does not clear results or the baseline.
 4. Choose `Baseline` (`baseline`) in the list. Choosing a scenario is not an edit. Choose **Run** and check that the dialog **Run simulation** has no **Incidents** row and names the scenario `baseline`. After "Simulation complete", choose **Set delay baseline** in the dock **Run Results**. The line under **Delay comparison** now starts with `Baseline: Paimpol practice / baseline`.
 5. Choose `Express breakdown` (`baseline_copy`) in the list. The results are cleared, so the dock **Run Results** and the **Replay** row close, and the baseline stays. The entry of the menu **View** that starts with Run Results opens the dock again, as in the picture below. Choose **Run**; the dialog now says **Incidents** 1. After "Simulation complete", choose **Compare delays**.
-6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 145 s: the arrival at Paimpol moves from 3418 s to 3563 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 165 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
+6. The window **Delay analysis** opens on the tab **Against baseline**. `Guin-Paim-EXPRESS-1` has a positive additional delay at Paimpol. The run without a window, with `baseline_copy` as the default scenario, gave 309 s: the arrival at Paimpol moves from 3265 s to 3574 s. The other trains are affected through the single track: `Guin-Paim-ALL-STOPS-1`, for example, is Later, by 213 s at Paimpol. How to read the window, and what it does not claim, is in [How delays are calculated](delay-analysis.md#the-delay-analysis-window).
 
-   ![The dock Scenarios, headed Scenario: Express breakdown, on the first of its five tabs, Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, and below the list Scenario ID baseline_copy, Name Express breakdown and an empty Description, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
+   ![The dock Scenarios, headed Scenario: Express breakdown, on the first of its five tabs, Scenario, with Baseline (default) and Express breakdown (1 incident) listed and Express breakdown selected, and below the list Scenario ID baseline_copy, Name Express breakdown, an empty Description, and Signalling level and Safety margin that read As in the case, beside the dock Run Results after a run of baseline was set as the delay baseline. Run Results says No results yet and Baseline: Paimpol practice / baseline, and Set delay baseline and Compare delays are dimmed.](../images/tutorial-modify-incident-baseline.png)
 
 After any edit, **Compare delays** is disabled and the line above the buttons in **Run Results** reads "Baseline cleared: the case changed" until a run completes. Repeat step 4 and step 5. If the tab **Against baseline** lists reasons instead of a difference, the two runs do not match in another way. For example, the selection on the tab **Run occurrences** of **Services** differs between the runs, and the tab says that an occurrence is in one run only. Keep every occurrence selected, because the two runs must hold the same trains.
 

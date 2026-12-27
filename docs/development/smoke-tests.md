@@ -52,16 +52,17 @@ Debug configuration with `-DEGTRAIN_ENABLE_SANITIZERS=ON`, starts them with `ASA
 and fails on any leak or double free. It has four parts:
 
 - `tools/e2e/leak_check_smoke.py` runs every scene directory below `EGTRAIN/QEGTRAIN/Scenes`
-  headless, once, with `-h 600 --detailed-trajectories`. A scene fails when its log holds a
-  LeakSanitizer or AddressSanitizer report, when the process exits with a code other than 0, or
-  when it prints no `End of Simulation`. All scenes run before the script fails, so one start lists
-  every failing scene.
+  headless, once, with `-h 600 --detailed-trajectories`. Paimpol_closure runs with `-h 21600`, because
+  its connections and its timetable switch name later occurrences of hourly services. A scene fails
+  when its log holds a LeakSanitizer or AddressSanitizer report, when the process exits with a code
+  other than 0, or when it prints no `End of Simulation`. All scenes run before the script fails, so
+  one start lists every failing scene.
 - CTest runs `characterization_repeatable`, `characterization_repeat_paimpol`,
   `characterization_repeat_milano_paimpol` and `characterization_repeat_netherlands`. Each builds
   and runs scenes one after the other in one process (see [Characterization tests](characterization-tests.md#characterization-tests)),
   which is the scene reload. They cover the line fixture, Paimpol, Assignment,
-  Milano-Brescia and Netherlands. Copenhagen and Amsterdam_Hilversum_Student run headless once and are
-  not reloaded. The build legs of the workflow leave out `characterization_repeat_paimpol` and
+  Milano-Brescia and Netherlands. Copenhagen, Amsterdam_Hilversum_Student, Paimpol_closure and
+  Waterloo_Surbiton run headless once and are not reloaded. The build legs of the workflow leave out `characterization_repeat_paimpol` and
   `characterization_repeat_milano_paimpol`, which are labelled `nightly`.
 - CTest runs `test_networkpresenter` and `test_runtimecanvas` on the offscreen platform. They draw the
   track preview and the items of a run on a canvas, apply the steps of a run and of its replay with a
@@ -249,10 +250,10 @@ capacity of each train, the section and direction of each signal, section ids,
 platforms, passenger ids) is stored once per run in a layout. What changes is stored as
 the difference to the second before, one record of 8 bytes (a slot and a new value) for
 each value that changed: signal codes, levels and failure flags, section flags, onboard
-passengers, whether a train has left, the connection hold text of a train, the passengers on a
-platform and their groups, the states of a passenger and the totals of a station. The track that
-a train occupies is not stored, because the canvas finds it from the route, the position and the
-length of the train. Lists and strings are stored once, the lists in the table of their
+passengers, whether a train has left, its entry time, which a turnaround or a join can move, the
+connection hold text of a train, the passengers on a platform and their groups, the states of a
+passenger and the totals of a station. The track that a train occupies is not stored, because the
+canvas finds it from the route, the position and the length of the train. Lists and strings are stored once, the lists in the table of their
 interval and the strings in a string table. An interval of 300 simulated seconds starts
 with a keyframe, a copy of all values, so a seek applies the
 changes of at most 299 seconds and an interval never refers to another one. `at` rebuilds
@@ -305,17 +306,19 @@ history before this change counted for the same run, which kept a snapshot every
 
 | Scene | Covers (s) | Owned payload | Shared samples | Old accounted payload |
 |---|---|---|---|---|
-| Assignment_Gvc_Gdg_Ut | 0-9999 | 0.16 MiB | 0.75 MiB | 4.65 MiB |
-| Paimpol | 0-8999 | 0.40 MiB | 0.09 MiB | 12.08 MiB |
-| Milano_Brescia | 0-3999 | 0.37 MiB | 0.94 MiB | 13.06 MiB |
-| Amsterdam_Hilversum_Student | 0-7999 | 0.97 MiB | 0.09 MiB | 22.84 MiB |
-| Copenhagen | 0-7999 | 3.68 MiB | 6.68 MiB | 78.49 MiB |
-| Netherlands | 0-7999 | 1.16 MiB | 0.61 MiB | 30.72 MiB |
+| Assignment_Gvc_Gdg_Ut | 0-9999 | 0.15 MiB | 0.75 MiB | 4.65 MiB |
+| Paimpol | 0-8999 | 0.39 MiB | 0.42 MiB | 12.08 MiB |
+| Milano_Brescia | 0-3999 | 0.33 MiB | 0.94 MiB | 13.06 MiB |
+| Amsterdam_Hilversum_Student | 0-7999 | 1.10 MiB | 0.09 MiB | 22.84 MiB |
+| Copenhagen | 0-7999 | 2.26 MiB | 6.68 MiB | 78.49 MiB |
+| Netherlands | 0-7999 | 1.22 MiB | 0.60 MiB | 30.72 MiB |
+| Paimpol_closure | 0-21599 | 0.71 MiB | 0.63 MiB | not measured |
+| Waterloo_Surbiton | 0-3599 | 0.06 MiB | 0.14 MiB | not measured |
 
-Copenhagen is the largest: 196 trains, 3.68 MiB of owned payload for the whole run in 27
-intervals, against 78.5 MiB before. Paimpol with passengers (`-pax 1`) owns 0.40 MiB. A longer
+Copenhagen is the largest: 196 trains, 2.26 MiB of owned payload for the whole run in 27
+intervals, against 78.5 MiB before. Paimpol with passengers (`-pax 1`) owns 1.93 MiB. A longer
 horizon adds trains: with a horizon of 20000 s (`-h 20000`) Copenhagen has 476 trains and the
-replay covers the whole run, from 0 s to 19999 s, with 10.1 MiB of owned payload in 67 intervals
+replay covers the whole run, from 0 s to 19999 s, with 5.9 MiB of owned payload in 67 intervals
 and 19.6 MiB of shared samples. The history before this change had to drop the first part of
 that run: its budget held the last 1340 frames, from 13305 s to 19999 s.
 

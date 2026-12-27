@@ -161,21 +161,21 @@ server.communicate()  # ends the server
 It prints:
 
 ```text
-energy_kwh 1077.65 1069.15
-energy_with_regeneration_kwh 768.441 761.871
-largest_arrival_delay_seconds 807.0 875.0
-mean_arrival_delay_seconds 318.049 395.439
-passenger_journeys_completed 4332 4349
-passenger_mean_delay_seconds 995.586 1041.955
-passenger_mean_travel_seconds 3939.027 3983.706
-passenger_mean_wait_seconds 2479.937 2508.273
-substation_energy_kwh 1347.07 1336.44
-substation_energy_with_regeneration_kwh 960.551 952.339
-Guin-Paim-EXPRESS-1-1 departure Guingamp 300.0
-Guin-Paim-EXPRESS-1-1 arrival Gourland 300.0
-Guin-Paim-EXPRESS-1-1 departure Gourland 300.0
-Guin-Paim-EXPRESS-1-1 arrival Tregonneau_Squiffiec 300.0
-Guin-Paim-EXPRESS-1-1 departure Tregonneau_Squiffiec 300.0
+energy_kwh 1157.82 1157.22
+energy_with_regeneration_kwh 787.5 786.217
+largest_arrival_delay_seconds 1389.0 1393.0
+mean_arrival_delay_seconds 567.0 597.784
+passenger_journeys_completed 3735 3755
+passenger_mean_delay_seconds 1047.352 1039.438
+passenger_mean_travel_seconds 3961.192 3948.551
+passenger_mean_wait_seconds 2402.205 2396.704
+substation_energy_kwh 1447.28 1446.53
+substation_energy_with_regeneration_kwh 984.375 982.771
+Guin-Paim-EXPRESS-1-1 arrival Frynaudour 304.0
+Guin-Paim-EXPRESS-1-1 departure Frynaudour 304.0
+Guin-Paim-EXPRESS-1-1 arrival Traou_Nez 304.0
+Guin-Paim-EXPRESS-1-1 departure Traou_Nez 304.0
+Guin-Paim-EXPRESS-1-1 arrival Lancerf 304.0
 ```
 
 A second start of the script stops at `copy_case`, because the copy is there already. Delete `egtrain-work` or choose another name.

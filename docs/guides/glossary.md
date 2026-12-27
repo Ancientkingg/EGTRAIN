@@ -70,6 +70,10 @@ Results are what a completed run leaves in memory: the dock **Run Results** (one
 
 A lock-up is a group of trains that wait for each other for good: each stands still past its departure time because another train of the group holds the section ahead of it. A run reports a lock-up that has lasted 300 s once, in a note above the table of Run Results that marks its trains "(locked up)", in a warning line of the run log and in `Lockups.txt` ([run output](run-output.md)). A typical cause is a stub terminal used in both directions without a [single-track restriction](scene-schema.md#single-track-restrictions).
 
+### MCP server
+
+The MCP server is the program started without a window by the option `--mcp` and a folder. Another program, such as a script, then lists, checks, copies, changes, runs and compares cases through it. The two talk in the Model Context Protocol (MCP) on standard input and output. The server keeps its copies of cases and its runs in that folder and never changes a case in place. [Use EGTRAIN from other programs](automation.md) has the setup, the tools and an example.
+
 ### Normal mode and advanced mode
 
 **View > Advanced Details** (a check mark that the program remembers) switches between normal mode and advanced mode. Advanced mode adds technical inventories, validation details, non-blocking warnings and, after a case opens, the dock **Loaded Data**. It changes the presentation only: not what **Run** requires, what **Save** writes or what a run produces.
@@ -235,6 +239,10 @@ A signalling level is the whole number from 0 to 5 that a section has, or none (
 ### Safety margin
 
 The safety margin is the distance that a train at a moving block level keeps behind the tail of the train ahead. **Safety margin** in the group **Virtual coupling** of the dock **Signalling** (`safety_margin_kind`) chooses how it is set: **Fixed**, the authority margin at every speed, or a margin that grows with speed, **Time gap**, **Relative braking** or **Dynamic (risk factors)**. The last one adds up a part each for the position errors, the communication delay, the control delays and an emergency braking of the train ahead ([level 3](signalling-levels.md#level-3-3-etcs-level-3-moving-block), [the formulas](scene-schema.md#simulation-settings)).
+
+### Virtual coupling
+
+Virtual coupling is signalling level 4, at which trains follow each other closely without a mechanical coupling. A train couples to the train ahead, its leader, when it has come close to it, runs at about the same speed and has the same section next. From then on it takes the speed of its leader and stays about the [safety margin](#safety-margin) behind it, where a train at level 3 also keeps its whole braking distance. It decouples when the leader stops at a station, leaves the network or takes another route, and when it falls too far behind. The network view then shows "Virtually coupled", "Decoupled" or "Unintentional decoupling" at the train for a few seconds. **Coupling distance (m)**, **Speed tolerance (m/s)** and **Services that couple** in the group **Virtual coupling** of the dock **Signalling** say when a train couples and which services do ([level 4](signalling-levels.md#level-4-4-virtual-coupling)). Trains that run closely one behind the other are a convoy.
 
 ### End of authority
 

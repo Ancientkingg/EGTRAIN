@@ -11,7 +11,7 @@ The code is in `simulation/RollingStockOccupation.cpp`
 (`Train::ReportPositionToRBC`), `simulation/Signalling.cpp` (`elaborateRbcMas`,
 `elaborateMaOnBlockSectionsWithSwitchDiv`, `lockSwitchesOnAllConnectedSections`),
 `simulation/RollingStockBraking.cpp` (`Train::closestEndOfAuthority`,
-`Train::authorityTarget`, `Train::opposingTrainHold`) and
+`Train::authorityTarget`, `opposingTrainHold`) and
 `simulation/RollingStockTrajectory.cpp` (`Train::checkEntrance`,
 `Train::updateVirtualCoupling`, `Train::leaveFollowingModeWhenLeaderIsGone`,
 `Train::canFollowLeader`).
@@ -30,25 +30,86 @@ that it also brakes in time for a train that stands beyond eight short sections
 (`checkShortBlocks` in `test_virtual_coupling`). It reads only the ends whose
 section has the ID of a section of its own route.
 
+The place of an end (`MovementAuthority::AbsPosEoA`) is a place in the scene, and
+each train turns it into a place on its own route
+(`Train::authorityRoutePosition`). The two differ on a route in the opposite
+direction, and after a jump between two kilometre references, where a route moves
+its sections, with their switches and infrastructure elements, onto the reference
+before the jump (`Route::adjustRouteAcrossDiffRegions`, `Section::movedMetres`). In
+`Netherlands`, `SPR_1` runs over such a jump and `SPR_4` comes onto the same track
+without one (`trainsKeepApartWhereOneRouteHasAKilometreJump`).
+
 A train on a section with a diverging switch reports its ends on that section
 and on the plain block before or after the switch that it is on
-(`elaborateMaOnBlockSectionsWithSwitchDiv`). A train on a plain block reports
-its ends on that block and on each diverging switch section that shares the
-point of the block where the end is (`elaborateRbcMas`): the part of the block
-before the switch for the first block of the switch section, and the part after
-the switch for its second block. A train on a plain block and a train on a
-switch section that shares it therefore see each other on the track they share.
+(`elaborateMaOnBlockSectionsWithSwitchDiv`). An end on a plain block is also an
+end on each diverging switch section that shares the point of the block where it
+is (`elaborateRbcMas`): the part of the block before the switch for the first
+block of the switch section, and the part after the switch for its second block.
+Trains therefore see each other on the track they share, on the plain block, on
+a switch section over it and on two different switch sections over one block
+(`trainOnAnotherSwitchSectionIsSeen` in `test_splitjoin`). An end inside the
+connection of a switch section lies on neither of its blocks and stays on that
+section (`trainsWhoseWaysNeverMeetDoNotWait`). The copy of an end on another
+switch section has `passedOn` set. A train whose range holds the section that
+the end was reported for reads the end there and leaves the copy out. On the
+copy, the next section of the train ahead does not match that of the follower,
+which would brake for a train that it can follow
+(`convoyStaysCoupledOverTwoSwitches`).
 
 A train that crosses the node of a diverging switch also locks the switch on
 every switch section that uses it (`lockSwitchesOnAllConnectedSections`), with
 ends of the kind `DivergingSwitchOccupied` at both edges of the switch, from the
 step its front with the margin reaches the node until its tail with the margin
 has passed it. The lock lies at the switch on both blocks of the switch section
-(`lockSwitchesWhileTrainTraverses`), in metres like every other end. A train on
-a route in the direction of the section used to lock its blocks a few metres
-from their start instead, because the switch position was used in kilometres
-there. In the Genoa metro scene at level 4 such a lock held a train at the start
-of its route for the rest of the run.
+(`lockSwitchesWhileTrainTraverses`), in metres like every other end. It counts
+for trains on other switch sections over these blocks as well, but not while the
+train stands before its switch: such a train runs past the one that stands
+without braking for it (`trainPassesOneThatStandsBeforeItsSwitch`). When both
+leave at about the same time, the lock of the first that moves holds the other
+(`trainsThatStartBeforeTheirSwitchesPassOneAfterTheOther`).
+
+A train that moves locks every switch up to its front with the margin, as it may
+not be able to stop any more. A train that follows another one closely keeps the
+switch that way when the lock of the train ahead ends
+(`trainThatFollowsCloselyKeepsTheSwitch`). A train that stands locks the
+switches under it with the others, and those ahead of it in a second round
+(`ReportAllTrainPositionsToRBC`), when the ends and the locks of all trains are
+known. It then locks them only up to the place where it has to stop
+(`Train::claimedFront`). That is the first end of authority of another train in
+its way, the rear end itself of a train that stands nearer than the margin, or
+the start of the track that it shares with a train of the other direction which
+goes first. So a train at a platform leaves the switch to one that runs
+(`trainAtAStationLeavesTheSwitchToOneThatRuns`), the rear part of a split leaves
+it to the front part (`rearPartLeavesTheSwitchToTheFrontPart`), and of two
+trains that stand before one switch, the first in the order of the services goes
+first. Without this rule each of the two could hold the switch for the other to
+the end of the run (`trainsThatReachASwitchTogetherGoOneAfterTheOther`,
+`trainsThatLeaveBesideNeighbouringSwitchesGoOneAfterTheOther`). The front end
+that a train reports is the same whether it stands or moves.
+
+A train on a switch section locks the other switches on its two blocks in the
+same way, so that a train that comes over one of them can still stop before it
+(`trainsThatReachASwitchTogetherGoOneAfterTheOther`). Such a lock can also reach
+a train too late, while it brakes for the rear end of a train ahead beyond that
+switch. It then runs into the switch, but still keeps the margin to the train
+ahead (`trainsBeforeASwitchPassOneAfterTheOther`).
+
+An end or a lock on the main track before a merge does not count for a train that
+comes over the connection, because its way reaches that track only beyond it
+(`liesBesideWay`). A train at a platform on the branch therefore does not wait for
+one that stands beside it (`trainDoesNotWaitForOneBesideItsWay`). The front end of
+a train in the same direction does count, since that train can still come onto the
+way, and so does the end behind a train whose rear has passed the merge
+(`trainThatPassesTheMergeIsAhead`).
+
+A train longer than a block section can cover it from end to end. It has no end to
+report on that section, but it locks the switches there
+(`longTrainKeepsTheSwitchUnderIt`).
+
+A train on a route in the direction of the section used to lock its blocks a few
+metres from their start instead, because the switch position was used in
+kilometres there. In the Genoa metro scene at level 4 such a lock held a train
+at the start of its route for the rest of the run.
 
 ## Safety margin
 
@@ -109,14 +170,23 @@ Because the margin shrinks while the follower slows down, such a plan brakes
 less than full braking, and it can use up the track that the follower needs for
 its own stop. `europeanVitalComputerWithListsImproved` therefore also keeps the
 nearest place ahead where the train has to stop anyway and still can with full
-braking from the start of the step (`ownStop`). Where the first step of a plan
-leaves too little track for full braking to that place
+braking from the start of the step (`ownStop`): a stop or signal of its own, a
+failed signal, a held track or an occupied switch. While the train brakes for
+another target, the end behind the train ahead counts too. Where the first step
+of a plan leaves too little track for full braking to that place
 (`Train::overrunsOwnStop`), `brakingStep` brakes for that place instead. A
 follower whose margin ends past its platform then stands at the platform and not
 at the end of the margin (`checkGrowingMarginKeepsOwnStop` in
 `test_virtual_coupling`). The rule holds at every level, also for a plan for a
-speed limit just before a stop and for the `FollowLeader` step of a coupled
-train.
+speed limit just before a stop, for a step in which the train speeds up or holds
+its speed, and for the `FollowLeader` step of a coupled train.
+
+The lower speed limits ahead (`lowerLimits`) are kept in the same way. A step
+that uses up the track that full braking to one of them needs
+(`Train::givesUpLimit`) gives way to full braking. A plan chooses its first step
+between full braking and full traction, so that step can also ask for more speed
+than the track under the train allows. The train then takes the step at the
+limit and makes a new plan in the next one.
 
 When the end of the margin is not ahead of the head of the follower but the
 tail authority is, the follower brakes towards that authority
@@ -365,8 +435,8 @@ fourth train once they run as a convoy:
 
 | Line | Level 3, dynamic | Level 4, dynamic | Level 4, fixed |
 | --- | --- | --- | --- |
-| Flat | 2074 m | 1410 m | 689 m |
-| Gradients up to 1.5 % | 2427 m | 1658 m | 1288 m |
+| Flat | 2091 m | 1410 m | 689 m |
+| Gradients up to 1.5 % | 2441 m | 1658 m | 1288 m |
 | The paper, Waterloo to Surbiton | 2515 m | 1671 m | 1044 m |
 
 At level 4 no follower was more than 0.01 m inside the margin at the end of a
@@ -415,7 +485,9 @@ the share of the distance in that error is 0.
 - The odometer error grows from the last signal, the start of a block section,
   where the paper takes the last balise.
 - The paper counts the whole emergency braking distance of the train ahead. Here
-  it counts for no more than the follower needs from the same speed.
+  it counts for no more than the follower needs from the same speed. The two
+  differ only where the service brakes of the follower are stronger than the
+  emergency brakes of the train ahead. No bundled case has such a pair.
 - The paper lets a train at level 4 run with the margin of level 3 until it
   couples (its state ETCS Level 3 running). Here a train at level 4 keeps the
   margin of level 4 from the start, coupled or not. Only two trains that may not
@@ -557,9 +629,10 @@ of gradient (#1586):
   run, by 11 m from 10 m/s at 0.25 m/s2 before a 4 % rise
   (`trainAheadFallbackStaysOnCurve` in `test_operationsbuilder`). For other
   targets and at level 0 the fallback keeps the mean speed, except where that
-  would take the train past its own next stop (`ownStop`): there it stays on
-  its braking curve too. On even track this moves a follower that brakes in
-  full for a train ahead up to 4 m further back in the characterization cases.
+  would take the train past its own next stop (`ownStop`) or too fast into a
+  lower speed limit (`givesUpLimit`): there it stays on its braking curve too.
+  On even track this moves a follower that brakes in full for a train ahead up
+  to 4 m further back in the characterization cases.
 - Each step of `Train::leaderBrakingRun` takes the gradient where it starts, so
   where the gradient changes ahead, a train ahead that brakes one step later
   can stop shorter than one that brakes now. At level 4 the follower saw that
@@ -595,11 +668,18 @@ Two rules keep that from happening where one of them can wait.
   until the arriving train has left the network there, unless a rolling stock
   connection forms it from that train: it then takes the train's place, and
   neither rule counts the trains it takes over from (see the rolling stock
-  connections in `scene-model.md`). Nor does it enter while
-  a train of the other direction that will run onto the track of that section
-  can no longer stop the safety margin before it, where the second rule would
-  hold it (`entryMeetsOpposingTrain`). The check uses the position and speed of
-  that train in the step before, as the other entry checks do.
+  connections in `scene-model.md`). Nor does it enter while a train of the other
+  direction that will run onto the track of that section can no longer stop the
+  safety margin before it, where the second rule would hold it
+  (`entryMeetsOpposingTrain`). The check uses the position and speed of that
+  train in the step before, as the other entry checks do. A train formed at a
+  station also enters while a train of the other direction stands before that
+  track, if that train waits there for one of the trains that this one takes
+  over from, or has to run past the whole of them (`waitsForTakeover`). A train
+  that turns off before their far end goes first
+  (`turningSuccessorDoesNotMeetATrainThatTurnsOffCloseBy`). Any other train
+  starts after the one that stands there has passed
+  (`trainBeforeItsSwitchKeepsTheStartingTrainOut`).
 - A train that meets an end of a train of the other direction waits the safety
   margin before the first section, from its own on, that shares track with a
   section that the other train still has to run over (`opposingTrainHold`). Two
@@ -610,8 +690,22 @@ Two rules keep that from happening where one of them can wait.
   start of the section; when the section shares track with several sections of
   the other train, the earliest of these points counts. Standing there, it
   reports no end on the track that the other train needs, so that train can
-  leave it. When that point is not ahead of the train, the end itself stays the
-  target.
+  leave it. A train that is already closer to the shared track than the margin,
+  as at a platform just before its switch, brakes at once and waits where it
+  stands. On the shared track, the end itself stays the target.
+
+Trains can wait for each other this way, for example when one stands on the
+shared track at the front end of the other. A train that stands before that
+track and waits there for a train of the other direction therefore lets every
+train of that direction whose ends it reads ahead go first (`Train::goesBefore`,
+`trainBeforeItsSwitchLetsTwoThatComeTheOtherWayPass`). That includes a train
+that closes up to the partner of its join, since the partner stands until the
+join is complete (`trainBeforeTheCrossingLetsTheJoinComplete`). A train whose
+ends it does not read yet, for example one in the next block section, brakes for
+the waiting train as for any other, because that one leaves as soon as the first
+has passed (`nextTrainThatComesTheOtherWayKeepsItsDistance`). When both trains
+stand before the shared track, the one that moves first goes on, and the other
+then waits for it (`trainBeforeItsSwitchWaitsForOneThatComesTheOtherWay`).
 
 The second rule holds an arriving train on its own branch of a crossover or
 junction while a departing train still has to cross the shared track. It does
@@ -815,19 +909,27 @@ on, under the usual conditions: the same next section and speeds within the
 tolerance. Trains on different branches never couple before the switch, because
 neither sees the other's ends there.
 
+The first train locks the switch in the step in which its front, with the margin,
+reaches it. A train that comes to the switch on the other track at the same time
+sees the lock only then, cannot stop before the switch any more and runs through
+the first train. At levels 0, 1, 2 and 5 the first train takes the section over
+the switch in the step in which its front reaches it, with the same result
+(#1687). At their own level this happens to one pair of trains in
+`Milano_Brescia` and to three in `Copenhagen`.
+
 Before trains on a plain block reported their ends on the switch sections that
 share that block, a train on a switch section did not see the train ahead of it
 on the shared block. It ran into that train's tail in both junction cases, at
 levels 3 and 4.
 
-A known gap remains: the ends that a train on one switch section reports on its
-plain block are not passed on to a second switch section that shares the same
-block. Two trains on two switch sections that leave the same block at different
-switches, for example one on `@4-B0@-8.5/@0-B2@-8.55` at 8.3 km and one on
-`@4-B0@-9.5/@0-B1@-9.55` at 8.0 km, do not see each other on that block. No
-characterization case has such a layout. `opposingTrainHold` treats two such
-sections as sharing track, but it only acts on ends that a train sees, so it
-does not close this gap.
+**Two switches in one block.** Two switch sections that join or leave the same
+block at different switches share a part of it, for example
+`@4-B0@-8.5/@0-B2@-8.55` and `@4-B0@-9.5/@0-B1@-9.55` up to 8.5 km. At levels 3
+and 4 trains on the two see each other there. At levels 0, 1, 2 and 5 a gap
+remains: a train on a switch section occupies the two blocks of that section,
+but not the other switch sections over them (`IDConnectedBS`). A train can
+therefore enter the block over the one switch while another train stands on it
+over the other, and run through it.
 
 ## Recorded separation
 
