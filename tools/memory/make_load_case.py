@@ -32,7 +32,7 @@ class Copy:
     """Renames the IDs of one copy of the network. Copy 0 keeps them."""
 
     def __init__(self, number, infrastructure):
-        self.suffix = "" if number == 0 else f"_{number + 1}"
+        self.suffix = "" if number == 0 else f"_net{number + 1}"
         self.offset = 100.0 * number
         tracks = sorted((track["id"] for track in infrastructure["tracks"]), key=len, reverse=True)
         self.tracks = {track: track + self.suffix for track in tracks}
