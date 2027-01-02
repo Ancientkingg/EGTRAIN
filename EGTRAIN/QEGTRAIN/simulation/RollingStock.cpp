@@ -1245,12 +1245,12 @@ void protectStationAreas(SimulationRun& run, int i) {
 void Train::setTrainVectorSizesFromInput(int vec_size, bool detailedTrajectory) {
 	End_Time = vec_size - 1;
 	// define vector sizes with length of simulation from user input
-	instant_train_speed = std::vector<double>(vec_size, 0);
-	instant_spatial_position = std::vector<double>(vec_size, 0);
-	instant_train_power_consumption = std::vector<double>(vec_size, 0);
-	instant_train_tractive_effort = std::vector<double>(vec_size, 0);
-	instant_block_section_occupied = std::vector<std::int32_t>(vec_size, kNoBlockSection);
-	instant_train_energy_consumption = std::vector<double>(vec_size, 0);
+	instant_train_speed = StepSeries<double>(vec_size, 0);
+	instant_spatial_position = StepSeries<double>(vec_size, 0);
+	instant_train_power_consumption = StepSeries<double>(vec_size, 0);
+	instant_train_tractive_effort = StepSeries<double>(vec_size, 0);
+	instant_block_section_occupied = StepSeries<std::int32_t>(vec_size, kNoBlockSection);
+	instant_train_energy_consumption = StepSeries<double>(vec_size, 0);
 	BX = detailedTrajectory ? std::vector<double>(vec_size, 0) : std::vector<double>();
 	separationSamples.clear();
 	previousXob = previousVob = currentXob = currentVob = 0;

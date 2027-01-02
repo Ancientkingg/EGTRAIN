@@ -548,13 +548,13 @@ Way wayBetween(const Route& route, double from, double to, bool fixedBlockNodes 
 				continue;
 			for (const Node* const node : {&arc.startNode, &arc.endNode})
 				if (nodesCount && !node->sceneNodeId.empty() && node->X * 1000 > from && node->X * 1000 < to)
-					way.nodes.push_back(node->sceneNodeId);
+					way.nodes.push_back(node->sceneNodeId.str());
 			if (arc.sceneArcId.empty())
 				continue;
 			if (route.reversed_direction)
-				way.parts.push_back({arc.sceneArcId, section.GeoXBegNode - (last - start), section.GeoXBegNode - (first - start)});
+				way.parts.push_back({arc.sceneArcId.str(), section.GeoXBegNode - (last - start), section.GeoXBegNode - (first - start)});
 			else
-				way.parts.push_back({arc.sceneArcId, section.GeoXBegNode + first - start, section.GeoXBegNode + last - start});
+				way.parts.push_back({arc.sceneArcId.str(), section.GeoXBegNode + first - start, section.GeoXBegNode + last - start});
 		}
 	}
 	return way;

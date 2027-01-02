@@ -203,6 +203,7 @@ target_link_libraries(egtrain_scene
 # list the Netherlands run was about 4 percent slower.
 add_library(egtrain_sim STATIC
     ${SRC_DIR}/simulation/Infrastructure.cpp
+    ${SRC_DIR}/simulation/InternedId.cpp
     ${SRC_DIR}/simulation/InitialParameters.cpp
     ${SRC_DIR}/simulation/NumberGenerator.cpp
     ${SRC_DIR}/simulation/Passengers.cpp

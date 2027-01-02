@@ -19,20 +19,26 @@ namespace fs = std::filesystem;
 
 std::string buildSceneDirectorySnapshot(
 	const std::vector<std::pair<std::string, std::string>>& files) {
-	std::vector<std::pair<std::string, std::string>> sorted = files;
-	std::sort(sorted.begin(), sorted.end(), [](const auto& first, const auto& second) {
-		return first.first < second.first;
+	std::vector<const std::pair<std::string, std::string>*> sorted;
+	std::size_t bytes = 0;
+	for (const auto& file : files) {
+		sorted.push_back(&file);
+		bytes += file.first.size() + file.second.size() + 32;
+	}
+	std::sort(sorted.begin(), sorted.end(), [](const auto* first, const auto* second) {
+		return first->first < second->first;
 	});
 
 	std::string snapshot;
-	for (const auto& file : sorted) {
-		snapshot += std::to_string(file.first.size());
+	snapshot.reserve(bytes);
+	for (const auto* file : sorted) {
+		snapshot += std::to_string(file->first.size());
 		snapshot += ':';
-		snapshot += file.first;
+		snapshot += file->first;
 		snapshot += ':';
-		snapshot += std::to_string(file.second.size());
+		snapshot += std::to_string(file->second.size());
 		snapshot += ':';
-		snapshot += file.second;
+		snapshot += file->second;
 	}
 	return snapshot;
 }
@@ -801,16 +807,23 @@ SceneLoadResult loadScene(const std::string& sceneDir) {
 				addUnreadableFile(file, openError);
 			return false;
 		}
-		if (isSceneFileName(file))
-			inputFiles.emplace_back(file, content);
+		// The text moves into the input files once it is read, so that a large file is not held twice.
+		const auto keepText = [&] {
+			if (isSceneFileName(file))
+				inputFiles.emplace_back(file, std::move(content));
+		};
+		if (!parseValue)
+			keepText();
 		if (!parseValue)
 			return true;
 		try {
 			value = json::parse(content);
 		} catch (const json::parse_error& error) {
 			result.diagnostics.push_back(jsonParseDiagnostic("scene.json.parse", file, file, content, error));
+			keepText();
 			return false;
 		}
+		keepText();
 		if (!value.is_object()) {
 			addError("scene.section.missing", file, "Root element must be an object");
 			return false;
@@ -886,6 +899,10 @@ SceneLoadResult loadScene(const std::string& sceneDir) {
 
 	if (passengersOk)
 		decodePassengers(readerFor("passengers.json"), passengersJson, result.scene);
+	// The parsed documents take several times the size of the files, and nothing reads them any more.
+	for (json* const document : {&sceneJson, &infrastructureJson, &stationsJson, &signallingJson, &rollingStockJson, &servicesJson,
+			 &scenariosJson, &incidentsJson, &passengersJson, &viewsJson})
+		*document = json();
 
 	result.inputSnapshot = buildSceneDirectorySnapshot(inputFiles);
 	return result;

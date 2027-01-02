@@ -127,8 +127,8 @@ void SortRecordedEventsForAllInfrastructureElements(std::list<InfraEvent>& ListO
 /// holds them.
 class TDS {
 public:
-	std::string blocksection_ID; ///< Not set by createTds; empty.
-	std::string ID;				 ///< ID such as `TDS_1@` followed by the block section ID.
+	InternedId blocksection_ID; ///< Not set by createTds; empty.
+	InternedId ID;				 ///< ID such as `TDS_1@` followed by the block section ID.
 	int TracklineID;			 ///< Slot of the track; -1 until set.
 	double length;				 ///< Length in kilometres, the difference of the X of the end nodes; -1 until set.
 	Node start_node;			 ///< Start node.
@@ -165,7 +165,7 @@ enum class CutPart : unsigned char {
 /// their routes part ahead, and the window shows the most restrictive code (GuiSignalStateList).
 class Section {
 public:
-	std::string ID;					///< ID of the section.
+	InternedId ID;					///< ID of the section.
 	int trackLineId;				///< Slot of the track the section lies on; -1 for a section derived at a switch.
 	int FirstConnectedTrackLineID;	///< First track line connected by diverging switch (when withSwitchDiv=true); -1 otherwise.
 	int SecondConnectedTrackLineID; ///< Second track line connected by diverging switch (when withSwitchDiv=true); -1 otherwise.
@@ -194,7 +194,7 @@ public:
 	bool Occup_By_Train; ///< Set to false by the constructor and never given another value.
 	bool withSwitchDiv;	 ///< Block section contains a diverging switch
 	/// IDs of the sections that depend on this one, which are occupied and released with it.
-	std::string IDConnectedBS[RuntimeLimits::kNativeMaxDependencies];
+	InternedId IDConnectedBS[RuntimeLimits::kNativeMaxDependencies];
 	int N_ConnectedBS;			  ///< Number of used entries of IDConnectedBS.
 	std::list<TDS*> TDS_in_block; ///< Track detection sections of the section; they point into RunInfrastructure::detectionSections.
 

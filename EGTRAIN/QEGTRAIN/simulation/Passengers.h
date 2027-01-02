@@ -1,6 +1,7 @@
 #ifndef Passengers_hpp
 #define Passengers_hpp
 
+#include "simulation/InternedId.h"
 #include "simulation/Infrastructure.h"
 #include "simulation/RollingStock.h"
 #include "simulation/PassengerHistory.h"
@@ -42,7 +43,8 @@ PassengerActivity passengerActivityFromText(const std::string& text);
 class Trip {
 public:
 	/// ID of the leg in the scene.
-	std::string TripID, Dep_Station_ID, Arr_Station_ID;
+	std::string TripID;
+	InternedId Dep_Station_ID, Arr_Station_ID;
 	/// \var Trip::Dep_Station_ID
 	/// Station where the passenger boards.
 	/// \var Trip::Arr_Station_ID
@@ -50,9 +52,9 @@ public:
 
 	std::string JourneyID; ///< this is the ID of the journey the trip belongs to
 	/// ID of the platform where the passenger boards.
-	std::string Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< ID of the platform where the passenger alights.
+	InternedId Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< ID of the platform where the passenger alights.
 	int depPlatformNumber;										  ///< platformNumber of Dep_Station_Platform_ID, which the operations builder sets; 0 until then.
-	std::string TrainServiceDescription;						  ///< trainDescription of the train of the leg.
+	InternedId TrainServiceDescription;						  ///< trainDescription of the train of the leg.
 	/// Planned departure; set on the first leg of a journey only, to the departure the journey drew from its window.
 	int Planned_Departure_Time, Planned_Arrival_Time, Actual_Departure_Time, Actual_Arrival_Time;
 	/// \var Trip::Planned_Arrival_Time
@@ -70,7 +72,8 @@ public:
 	bool IsTripStarted, IsTripCompleted; ///< True once the passenger has alighted at the arrival station.
 
 	Trip() {
-		this->TripID = Dep_Station_ID = Arr_Station_ID = TrainServiceDescription = kNoneId;
+		TripID = kNoneId;
+		Dep_Station_ID = Arr_Station_ID = TrainServiceDescription = kNoneId;
 		this->Dep_Station_Platform_ID = Arr_Station_Platform_ID = kNoneId;
 		this->depPlatformNumber = 0;
 		this->Actual_Boarding_Time = -9999;
@@ -107,7 +110,8 @@ enum class JourneyMode {
 class Journey {
 public:
 	/// ID of the journey in the scene.
-	std::string ID, Dep_Station_ID, Arr_Station_ID;
+	std::string ID;
+	InternedId Dep_Station_ID, Arr_Station_ID;
 	/// \var Journey::Dep_Station_ID
 	/// Origin station.
 	/// \var Journey::Arr_Station_ID
@@ -120,7 +124,7 @@ public:
 	JourneyMode Mode = JourneyMode::Assigned; ///< Whether the scene gives the legs or the run plans them.
 
 	/// Not set by the operations builder, so "None".
-	std::string Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< Not set by the operations builder, so "None".
+	InternedId Dep_Station_Platform_ID, Arr_Station_Platform_ID; ///< Not set by the operations builder, so "None".
 	/// Start of the planned departure window from the scene.
 	double Planned_Departure_Time, Planned_Arrival_Time, Actual_Planned_Departure_Time, Actual_Planned_Arrival_Time;
 	/// \var Journey::Planned_Arrival_Time
@@ -148,7 +152,7 @@ public:
 	std::uint16_t MissedConnections = 0;
 	/// The trains that refused the passenger, as trainDescription and station. A later plan from that
 	/// station leaves out the train while it stands there.
-	std::vector<std::pair<std::string, std::string>> RefusedBy;
+	std::vector<std::pair<InternedId, InternedId>> RefusedBy;
 	double Walkingtime;			  ///< Total walking time between platforms at transfers in seconds.
 	double Waitingtime;			  ///< Total waiting time on platforms and held at station entrances in seconds.
 	double Heldtime;			  ///< Total time held at a station entrance because the platform was at capacity, in seconds. Included in Waitingtime.
@@ -177,7 +181,8 @@ public:
 	bool isFinished() const { return IsJourneyCompleted || Outcome == JourneyOutcome::NoRoute; }
 
 	Journey() {
-		ID = Dep_Station_ID = Arr_Station_ID = kNoneId;
+		ID = kNoneId;
+		Dep_Station_ID = Arr_Station_ID = kNoneId;
 		Dep_Station_Platform_ID = Arr_Station_Platform_ID = kNoneId;
 		Planned_Departure_Time = Planned_Arrival_Time = Actual_Planned_Departure_Time = Actual_Planned_Arrival_Time = -9999;
 		Actual_Departure_Time = Actual_Arrival_Time = -9999;
@@ -195,7 +200,8 @@ public:
 	/// ID of the passenger in the scene.
 	std::string ID;
 	/// Station where the passenger is or was last.
-	std::string current_location_ID, current_TripID, current_JourneyID; ///< ID of the journey in progress.
+	InternedId current_location_ID;
+	std::string current_TripID, current_JourneyID; ///< ID of the journey in progress.
 	/// \var Passenger::current_TripID
 	/// ID of the leg in progress.
 
@@ -207,7 +213,7 @@ public:
 	std::uint32_t ListIndex = 0;
 
 	/// trainDescription of the train the passenger waits for while "OnPlatform".
-	std::string Current_Train_To_Wait, Current_Train_Boarded, Current_Arrival_Station, Current_Arrival_Platform;
+	InternedId Current_Train_To_Wait, Current_Train_Boarded, Current_Arrival_Station, Current_Arrival_Platform;
 	/// \var Passenger::Current_Train_Boarded
 	/// trainDescription of the train the passenger is on while "OnBoard".
 	/// \var Passenger::Current_Arrival_Station
@@ -216,18 +222,18 @@ public:
 	/// Platform where the first leg ends; a transfer does not update it.
 
 	/// ID of the platform the passenger waits on while "OnPlatform".
-	std::string Current_WaitingStationPlatformID, Current_WaitingStationID; ///< Station the passenger waits at while "OnPlatform".
+	InternedId Current_WaitingStationPlatformID, Current_WaitingStationID; ///< Station the passenger waits at while "OnPlatform".
 	/// True from the start of a journey until the passenger reaches its destination; false before and after.
 	bool IsIntheNetwork;
 	/// Actual time the passenger left the network; -9999 before that.
 	double TimeExitedTheNetwork;
 	/// Station where the passenger left the network.
-	std::string StationExitedTheNetworkID;
+	InternedId StationExitedTheNetworkID;
 	/// Platform where the passenger left the network.
-	std::string PlatformExitedTheNetworkID;
+	InternedId PlatformExitedTheNetworkID;
 	/// trainDescription of the last train that refused the passenger; "None" before that. The
 	/// refusal is logged once per call of that train, not at every step of its stop.
-	std::string TrainThatRefusedBoarding = kNoneId;
+	InternedId TrainThatRefusedBoarding = kNoneId;
 	/// Index of the stop of that train (Train::Stations) at which the refusal happened; -1 before that. A later call of the
 	/// same train refuses the passenger again.
 	int StopThatRefusedBoarding = -1;
@@ -235,7 +241,8 @@ public:
 	int HeldSince = -1;
 
 	Passenger() {
-		ID = current_location_ID = current_TripID = current_JourneyID = StationExitedTheNetworkID = PlatformExitedTheNetworkID = kNoneId;
+		ID = current_TripID = current_JourneyID = kNoneId;
+		current_location_ID = StationExitedTheNetworkID = PlatformExitedTheNetworkID = kNoneId;
 		Current_Train_To_Wait = Current_Train_Boarded = Current_Arrival_Station = Current_Arrival_Platform = kNoneId;
 		Current_WaitingStationPlatformID = Current_WaitingStationID = kNoneId;
 		IsIntheNetwork = false;

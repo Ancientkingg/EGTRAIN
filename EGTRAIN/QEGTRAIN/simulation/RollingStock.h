@@ -25,6 +25,7 @@
 #undef EGTRAIN_RESTORE_SIGNALS_KEYWORD
 #endif
 #include "simulation/Signalling.h"
+#include "simulation/StepSeries.h"
 #include "simulation/TrainSeparation.h"
 #include "scene/RuntimeLimits.h"
 #include "util/Log.h"
@@ -78,11 +79,11 @@ double passengerOccupancyRatio(int passengers, int capacity);
 /// until computed.
 class BlockingTimes {
 public:
-	std::string BlockID; ///< ID of the block section, or of the infrastructure element.
+	InternedId BlockID; ///< ID of the block section, or of the infrastructure element.
 	/// ID of the location or block section after this one; "None" after the last element of the route. A VirtualTDSB is
 	/// skipped, so it is never a VirtualTDSB.
-	std::string NextBlockID;
-	std::string trainDescription; ///< trainDescription of the train.
+	InternedId NextBlockID;
+	InternedId trainDescription; ///< trainDescription of the train.
 	double StartRunTime;		  ///< When the head enters the section.
 	double EndRunTime;			  ///< When the head leaves the section.
 	double StartApproachTime;	  ///< When the approach to the section begins.
@@ -107,13 +108,13 @@ public:
 	double GeoPosStart; ///< Scene position of the start of the section.
 	double GeoPosEnd;	///< Scene position of the end of the section.
 	/// ID of the other edge of the same diverging switch, whose blocking time is joined with this one; "None" otherwise.
-	std::string ConnectedBlockingTimeID;
+	InternedId ConnectedBlockingTimeID;
 	double PosConnectedBlockingTime; ///< Route position of the other edge of the switch; -1 when there is none.
 	/// Speed in m/s of the train that passed the element before this one; -1 when there was none. Level 4 uses it for
 	/// the approach time.
 	double SpeedPreviousTrain;
-	std::string NamePreviousTrain;				 ///< trainDescription of the train that passed the element before; "None" when none.
-	std::string NextBlockIDPreviousTrain;		 ///< NextBlockID of that train; "None" when none.
+	InternedId NamePreviousTrain;				 ///< trainDescription of the train that passed the element before; "None" when none.
+	InternedId NextBlockIDPreviousTrain;		 ///< NextBlockID of that train; "None" when none.
 	int SignallingLevel;						 ///< Signalling level of the block section; kSignallingLevelUnset by default.
 	bool IsEndOfDivSwitchBeingStartOfADivSwitch; ///< Copy of InfraElement::isEndOfDivSwitchStartOfADivSwitch.
 	/// True when the switch was already in the position the train needs, so no extra setup time is needed. True for other
@@ -121,8 +122,8 @@ public:
 	bool InfraElementInPositionForTrain;
 	bool LocationWithSwitch;				  ///< True when the element is a switch.
 	bool IsAlreadyUniformedToConnectedSwitch; ///< True once the blocking time has been joined with that of the other edge of its switch.
-	std::string SwitchName;					  ///< InfraElement::SwitchName of a switch; "None" otherwise.
-	std::string stationName;				  ///< Name of the station at the element; "None" otherwise.
+	InternedId SwitchName;					  ///< InfraElement::SwitchName of a switch; "None" otherwise.
+	InternedId stationName;				  ///< Name of the station at the element; "None" otherwise.
 	bool IsComplete;						  ///< False when a start time is missing or the end comes before the start.
 
 	/// Sets the times, durations and positions to -1, the IDs to "None" and IsComplete to true.
@@ -364,7 +365,7 @@ public:
 	/// Time in seconds from receiving data to a change of the traction or brakes, for the dynamic safety margin.
 	double controlDelaySeconds = kDefaultSafetyMarginControlDelaySeconds;
 
-	std::vector<double> instant_train_speed; ///< Speed at each step in m/s.
+	StepSeries<double> instant_train_speed; ///< Speed at each step in m/s.
 	int velocityIntervals;					 ///< Number of speed bands of the traction curve, the used entries of Vlb to C2; at most 20.
 	/// Lower speed bound of each band of the traction curve; the code compares it with the speed in m/s.
 	double Vlb[20] = {}, Vub[20] = {}; ///< Upper speed bound of each band, which the band does not include.
@@ -375,11 +376,11 @@ public:
 
 	double resistanceCoefficient = 0.0; ///< Coefficient of the wagon resistance (Sauthoff formula) that multiplies the speed in km/h.
 	/// Head position on the route in metres at each step; -9999 at the step after End_Time and 0 after that.
-	std::vector<double> instant_spatial_position;
+	StepSeries<double> instant_spatial_position;
 	/// Section of the head at each step, as its index in the sections of the route indexOfRoute; kOutsideRoute before the train
 	/// enters and from End_Time + 2 on; kNoBlockSection at End_Time + 1 and on a step held by a breakdown. blockSectionIdAt gives
 	/// its ID.
-	std::vector<std::int32_t> instant_block_section_occupied;
+	StepSeries<std::int32_t> instant_block_section_occupied;
 	/// instant_block_section_occupied of a step that found no section, whose ID is empty.
 	static constexpr std::int32_t kNoBlockSection = -1;
 	/// instant_block_section_occupied of a step before the train enters or after it has left the route, whose ID is "-".
@@ -387,10 +388,10 @@ public:
 	/// The ID of the section of the head at step t, a step of the run: "-" for kOutsideRoute and empty for kNoBlockSection. The
 	/// route must still be that of the run that made the step.
 	const std::string& blockSectionIdAt(int t) const;
-	std::vector<double> instant_train_power_consumption; ///< Power at each step in W; -9999 at the step after End_Time and 0 after that.
+	StepSeries<double> instant_train_power_consumption; ///< Power at each step in W; -9999 at the step after End_Time and 0 after that.
 	/// Branch-applied wheel effort [N], aligned with trajectory samples; -9999 at the step after End_Time and 0 after that.
-	std::vector<double> instant_train_tractive_effort;
-	std::vector<double> instant_train_energy_consumption; ///< Energy used up to each step in MJ; negative power counts as zero.
+	StepSeries<double> instant_train_tractive_effort;
+	StepSeries<double> instant_train_energy_consumption; ///< Energy used up to each step in MJ; negative power counts as zero.
 	/// Energy in MJ used without regenerative braking, including EnergyForAuxiliaries.
 	double TotalEnergyConsumed, TotalEnergySubstationRequest, TotalEnergyConsWithRegBrak, TotalEnergySubstRequestWithRegBrak;
 	/// \var Train::TotalEnergySubstationRequest

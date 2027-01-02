@@ -649,7 +649,7 @@ void alightPassenger(SimulationRun& run, Passenger& passenger, Train& T, int t, 
 							// The passenger waits for the next train on the platform where that train stops, or on the
 							// arrival platform when the next trip has none.
 							p->Current_WaitingStationPlatformID = !isNoneId(nexttrip->Dep_Station_Platform_ID)
-								? nexttrip->Dep_Station_Platform_ID
+								? nexttrip->Dep_Station_Platform_ID.str()
 								: T.CurrentServiceStopPlatform;
 							p->Current_Train_Boarded = kNoneId;
 							p->Current_Train_To_Wait = nexttrip->TrainServiceDescription;

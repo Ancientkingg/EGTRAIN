@@ -4,6 +4,7 @@
 #include "util/BlockingTimeCore.h"
 
 #include <cstddef>
+#include <functional>
 #include <optional>
 #include <string>
 #include <utility>
@@ -129,5 +130,10 @@ struct MacroscopicModel {
 /// references.
 MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains,
 	const std::vector<MacroscopicStationArea>& areas);
+
+/// As above, but hands the processes over in parts, in the same order: first those of the trains, then the headways of each station.
+/// takeProcesses is called with the events of the run and the processes of the part, which the call may not keep.
+void computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains, const std::vector<MacroscopicStationArea>& areas,
+	const std::function<void(MacroscopicModel&)>& takeProcesses);
 
 #endif // MACROSCOPICMODEL_H

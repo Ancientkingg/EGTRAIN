@@ -1241,7 +1241,7 @@ Plan PassengerJourneys::tripsPlan(const SimulationRun& run, const Journey& journ
 	int platform = platformNumber;
 	const auto first = next(journey.Trips.begin(), static_cast<ptrdiff_t>(min(from, journey.Trips.size())));
 	for (auto trip = first; trip != journey.Trips.end(); ++trip) {
-		const string& boardPlatform = trip == first ? platformId : trip->Dep_Station_Platform_ID;
+		const string& boardPlatform = trip == first ? platformId : trip->Dep_Station_Platform_ID.str();
 		const int train = trainIndex(trip->TrainServiceDescription);
 		if (train < 0)
 			return Plan();
@@ -1556,10 +1556,10 @@ string PassengerJourneys::noServicePlatform(const SimulationRun& run, const Jour
 				continue;
 			if (time >= now && time < nextTime) {
 				nextTime = time;
-				next = &T.Stations[at].stationPlatformId;
+				next = &T.Stations[at].stationPlatformId.str();
 			} else if (time < now && time > lastTime) {
 				lastTime = time;
-				last = &T.Stations[at].stationPlatformId;
+				last = &T.Stations[at].stationPlatformId.str();
 			}
 		}
 	}

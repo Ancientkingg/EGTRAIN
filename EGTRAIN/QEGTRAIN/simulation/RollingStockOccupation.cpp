@@ -208,7 +208,7 @@ void Train::ReportPositionToRBC(int i, Section* BS, int N_BS, double ETCS3Safety
 					else if (instant_spatial_position[delayedIndex] - train_length < BS[h].start_node.X * 1000 && front >= BS[h].end_node.X * 1000) {
 						const double back = instant_spatial_position[delayedIndex] - train_length - ETCS3SafetyMargin;
 						const Route& route = run_->infra.routes[indexOfRoute];
-						const string NextSectionID = h == N_BS - 1 ? string(kNoneId) : BS[h + 1].ID;
+						const string NextSectionID = h == N_BS - 1 ? string(kNoneId) : BS[h + 1].ID.str();
 						if (BS[h].withSwitchDiv)
 							lockSwitchesWhileTrainTraverses(*run_, claimed, head, back, instant_train_speed[delayedIndex], LastTrainAcceleration, BS[h], trainDescription, route, AuthorityTrainEnd::Tale);
 						else

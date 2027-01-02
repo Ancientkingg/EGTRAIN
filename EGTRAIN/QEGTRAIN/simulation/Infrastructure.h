@@ -17,6 +17,8 @@
 #include "scene/RuntimeLimits.h"
 #include "simulation/NumberGenerator.h"
 #include "simulation/NoneId.h"
+#include "simulation/InternedId.h"
+#include "simulation/SharedSlots.h"
 #include <vector>
 #include "util/portability.h"
 #include "simulation/InitialParameters.h"
@@ -68,7 +70,7 @@ public:
 /// (Train::Stations), and the braking routines use nodes as braking targets.
 class Node {
 public:
-	std::string sceneNodeId; ///< Canonical scene node identity, when built from a SceneModel.
+	InternedId sceneNodeId; ///< Canonical scene node identity, when built from a SceneModel.
 	/// Number of the node: track slot times 1,000,000 plus the index along the track plus 1. A node made inside an arc has
 	/// the ID of the start node of the arc plus a small fraction.
 	double ID;
@@ -89,16 +91,16 @@ public:
 	bool virtualCouplingNode; ///< True on a braking target node where the train can couple virtually to the train ahead.
 	int indexOrderList;		  ///< Not used by the simulation; -1 by default.
 	/// Track slot of the track at the other end of each connection at this node.
-	int connectIdBlockSet[RuntimeLimits::kNativeMaxNodeConnections];
+	SharedSlots<int, RuntimeLimits::kNativeMaxNodeConnections> connectIdBlockSet;
 	/// X in kilometres of the node at the other end of each connection.
-	double connectXNode[RuntimeLimits::kNativeMaxNodeConnections];
+	SharedSlots<double, RuntimeLimits::kNativeMaxNodeConnections> connectXNode;
 	int numConnections;						  ///< Number of connections at this node, the used entries of the two arrays above.
 	std::list<std::string> IDConnectedBlocks; ///< IDs of the block sections that leave this node through a connection.
 	/// Speed in m/s to reach at this node when it is a braking target: the speedInBraking of the arc that ends here.
 	double arcSpeedLimit;
 	/// Name of the station of the node; empty when there is none.
-	std::string stationName, stationPlatformId; ///< ID of the platform of the node; "None" by default.
-	std::string tdsbId;							///< ID of the track detection section border at this node; empty when there is none.
+	InternedId stationName, stationPlatformId; ///< ID of the platform of the node; "None" by default.
+	InternedId tdsbId;							///< ID of the track detection section border at this node; empty when there is none.
 	double tdsbGeoCoordX;						///< X of the border in metres in the direction in which the sections are defined; -1 when unset.
 	double tdsbGeoCoordY;						///< Y of the border in metres; -1 when unset.
 	/// Not set for a node; Stations has its own latitude and longitude.
@@ -120,7 +122,7 @@ public:
 /// A directed piece of track between two nodes.
 class Arc {
 public:
-	std::string sceneArcId; ///< Scene arc identity, when built from a SceneModel; empty otherwise.
+	InternedId sceneArcId; ///< Scene arc identity, when built from a SceneModel; empty otherwise.
 	double ID;				///< Index of the arc along its track.
 	/// Node at the start of the arc.
 	Node startNode, endNode; ///< Node at the end of the arc.

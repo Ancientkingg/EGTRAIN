@@ -1798,7 +1798,7 @@ void Train::closestEndOfAuthority(double S, double V, double speed, Section* BS,
 	std::vector<char> active(static_cast<std::size_t>(span), 0);
 	for (int offset = 0; offset < span; ++offset) {
 		const Section& sec = BS[first + offset];
-		ids[static_cast<std::size_t>(offset)] = sec.ID;
+		ids[static_cast<std::size_t>(offset)] = sec.ID.str();
 		active[static_cast<std::size_t>(offset)] = isMovingBlockLevel(sec.SignallingLevel) ? 1 : 0;
 	}
 	struct AuthorityMatch {

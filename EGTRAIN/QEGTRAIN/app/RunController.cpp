@@ -57,6 +57,11 @@ void release(std::vector<T>& samples) {
 	std::vector<T>().swap(samples);
 }
 
+template <typename T>
+void release(StepSeries<T>& samples) {
+	samples.clear();
+}
+
 // Frees the samples that each train of `run` keeps for every step. The completed run holds what the result views need
 // as values, and the replay has copied or shares what it needs of the positions and speeds, so nothing reads the samples
 // once the run has ended, TrainServicePathDiagram.txt is written and the replay has taken them over. The trains stay, for

@@ -220,7 +220,8 @@ MeasureEffect shortTurn(SimulationRun& run, Train& train, const DispatchMeasure&
 	const double arrival = returning.ScheduledArrivals[at];
 	returning.departure_time = std::max(0.0, arrival >= 0 ? std::min(ready, arrival) : ready);
 	const auto waited = std::min(static_cast<std::size_t>(std::max(0, t)), returning.instant_spatial_position.size());
-	std::fill_n(returning.instant_spatial_position.begin(), waited, returning.Start_Node_X * 1000);
+	for (std::size_t step = 0; step < waited; ++step)
+		returning.instant_spatial_position[step] = returning.Start_Node_X * 1000;
 	RollingStockHandover handover;
 	handover.predecessors = {static_cast<int>(&train - run.trains.data())};
 	handover.successors = {static_cast<int>(&returning - run.trains.data())};
@@ -756,7 +757,7 @@ void applyBreakdownRunEnds(SimulationRun& run, int t) {
 
 const AppliedMeasure& recordDwellControlMeasure(SimulationRun& run, const Train& train, int stop, int t, double deltaSeconds) {
 	const std::string station = stop >= 0 && static_cast<std::size_t>(stop) < train.Stations.size()
-		? train.Stations[static_cast<std::size_t>(stop)].stationName
+		? train.Stations[static_cast<std::size_t>(stop)].stationName.str()
 		: std::string();
 	AppliedMeasure applied;
 	applied.measure.id = "dwell-control";

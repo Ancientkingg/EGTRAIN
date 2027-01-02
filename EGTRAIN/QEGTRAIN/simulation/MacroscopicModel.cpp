@@ -405,6 +405,17 @@ const char* macroscopicProcessTypeName(MacroscopicProcessType type) {
 
 MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains,
 	const std::vector<MacroscopicStationArea>& areas) {
+	MacroscopicModel result;
+	computeMacroscopicModel(trains, areas, [&result](MacroscopicModel& part) {
+		if (result.events.empty())
+			result.events = part.events;
+		result.processes.insert(result.processes.end(), part.processes.begin(), part.processes.end());
+	});
+	return result;
+}
+
+void computeMacroscopicModel(const std::vector<MacroscopicTrain>& trains, const std::vector<MacroscopicStationArea>& areas,
+	const std::function<void(MacroscopicModel&)>& takeProcesses) {
 	MacroscopicModel model;
 	const std::vector<std::map<std::string, std::vector<StationEvents>>> stationEvents = addEvents(trains, model);
 	addTrainProcesses(model);
@@ -428,9 +439,13 @@ MacroscopicModel computeMacroscopicModel(const std::vector<MacroscopicTrain>& tr
 		if (extent)
 			stationExtents.emplace(area.station, *extent);
 	}
-	const std::size_t firstInfra = model.processes.size();
-	for (const MacroscopicStationArea& area : areas)
+	takeProcesses(model);
+	// The headways grow with the square of the trains, so they are handed over station by station. Both events of a headway
+	// are at its station, so the reverse of a headway is among those of the same station.
+	for (const MacroscopicStationArea& area : areas) {
+		model.processes.clear();
 		addStationHeadways(callingTrains(area, trains, preparedOccupations, stationEvents, stationExtents), trains, model);
-	addMaximumDurations(model, firstInfra);
-	return model;
+		addMaximumDurations(model, 0);
+		takeProcesses(model);
+	}
 }

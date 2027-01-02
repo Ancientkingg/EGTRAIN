@@ -264,7 +264,7 @@ const std::string* resolveWaitingTrain(const SimulationRun& run, const LockupTra
 	if (blockers.empty())
 		return nullptr;
 	std::sort(blockers.begin(), blockers.end());
-	return &next.ID;
+	return &next.ID.str();
 }
 
 /// Keeps in tracker.waiting the noted trains that still stand in the network after step and want to move. The holds are checked

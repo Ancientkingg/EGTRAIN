@@ -739,6 +739,8 @@ static int runMain(int argc, char* argv[]) {
 	printSceneDiagnostics(diagnostics);
 	if (hasErrors(diagnostics))
 		return 1;
+	// The run holds what it needs of the scene, and no window or editor reads the rest.
+	loaded = SceneLoadResult{};
 	// No window reads the snapshots of this run.
 	simulation.setSnapshotsEnabled(false);
 	simulation.runSimulation();

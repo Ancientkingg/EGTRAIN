@@ -1306,7 +1306,7 @@ std::vector<std::string> nativeArcsBefore(const Route& route, double endMetres, 
 			const double from = arc.startNode.X * 1000;
 			if (arc.endNode.X * 1000 > endMetres - lengthMetres + kOverlapToleranceM && from < endMetres - kOverlapToleranceM
 				&& (ids.empty() || ids.back() != arc.sceneArcId || arc.sceneArcId.empty()))
-				ids.push_back(arc.sceneArcId.empty() ? "@" + std::to_string(std::lround(from - endMetres)) : arc.sceneArcId);
+				ids.push_back(arc.sceneArcId.empty() ? "@" + std::to_string(std::lround(from - endMetres)) : arc.sceneArcId.str());
 		}
 	}
 	return ids;

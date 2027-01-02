@@ -14,6 +14,7 @@
 #include <string>
 #include <unordered_map>
 #include <utility>
+#include <utility>
 #include <vector>
 
 namespace {
@@ -347,9 +348,25 @@ std::vector<MacroscopicStationArea> macroscopicStationAreas(const RunInfrastruct
 	return areas;
 }
 
-void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, const MacroscopicModel& model, const std::string& folder) {
-	std::vector<std::string> row;
+namespace {
 
+/// Writes the three files of the model while it is computed: the events with the first part, then the processes of each part.
+class MacroscopicModelWriter {
+public:
+	MacroscopicModelWriter(const std::vector<MacroscopicTrain>& trains, const std::string& folder)
+		: trains(trains), folder(folder), m_processesPath(folder + "/Processes.csv"),
+		  m_overviewPath(folder + "/Processes_And_Connected_Events_Overview.csv"),
+		  m_processes(openRunOutputFile(m_processesPath, std::ios::binary)), m_overview(openRunOutputFile(m_overviewPath, std::ios::binary)) {
+		std::vector<std::string> row = {"from_event_id", "to_event_id", "mindur", "scheddur", "maxdur", "process_type"};
+		writeCsvRow(m_processes, row);
+		row = {"Process_ID", " Process_Type", " Event_1_Type", " Line1_ID", " Direction_Line1", " Station1_ID",
+			" Time_Event1", " Event_2_Type", " Line2_ID", " Direction_Line2", " Station2_ID", " Time_Event2", " MinDur",
+			" MaxDur", " SchedDur"};
+		writeCsvRow(m_overview, row);
+	}
+
+	void writeEvents(const MacroscopicModel& model) {
+		std::vector<std::string> row;
 	{
 		const std::string path = folder + "/Events.csv";
 		std::ofstream file = openRunOutputFile(path, std::ios::binary);
@@ -373,12 +390,10 @@ void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, con
 		}
 		closeRunOutputFile(file, path);
 	}
+	}
 
-	{
-		const std::string path = folder + "/Processes.csv";
-		std::ofstream file = openRunOutputFile(path, std::ios::binary);
-		row = {"from_event_id", "to_event_id", "mindur", "scheddur", "maxdur", "process_type"};
-		writeCsvRow(file, row);
+	void writeProcesses(const MacroscopicModel& model) {
+		std::vector<std::string> row(6);
 		for (const MacroscopicProcess& process : model.processes) {
 			row[0] = std::to_string(process.fromEvent + 1);
 			row[1] = std::to_string(process.toEvent + 1);
@@ -386,25 +401,16 @@ void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, con
 			row[3] = scheduledText(process);
 			row[4] = maximumText(process);
 			row[5] = macroscopicProcessTypeName(process.type);
-			writeCsvRow(file, row);
+			writeCsvRow(m_processes, row);
 		}
-		closeRunOutputFile(file, path);
-	}
-
-	{
-		const std::string path = folder + "/Processes_And_Connected_Events_Overview.csv";
-		std::ofstream file = openRunOutputFile(path, std::ios::binary);
-		row = {"Process_ID", " Process_Type", " Event_1_Type", " Line1_ID", " Direction_Line1", " Station1_ID",
-			" Time_Event1", " Event_2_Type", " Line2_ID", " Direction_Line2", " Station2_ID", " Time_Event2", " MinDur",
-			" MaxDur", " SchedDur"};
-		writeCsvRow(file, row);
+		row.resize(15);
 		for (std::size_t index = 0; index < model.processes.size(); ++index) {
 			const MacroscopicProcess& process = model.processes[index];
 			const MacroscopicEvent& from = model.events[process.fromEvent];
 			const MacroscopicEvent& to = model.events[process.toEvent];
 			const MacroscopicTrain& fromTrain = trains[from.train];
 			const MacroscopicTrain& toTrain = trains[to.train];
-			row[0] = std::to_string(index + 1);
+			row[0] = std::to_string(++m_written);
 			row[1] = macroscopicProcessTypeName(process.type);
 			row[2] = macroscopicEventTypeName(from.type);
 			row[3] = fromTrain.description;
@@ -419,10 +425,30 @@ void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, con
 			row[12] = csv::formatDouble(process.minimum);
 			row[13] = maximumText(process);
 			row[14] = scheduledText(process);
-			writeCsvRow(file, row);
+			writeCsvRow(m_overview, row);
 		}
-		closeRunOutputFile(file, path);
 	}
+
+	void close() {
+		closeRunOutputFile(m_processes, m_processesPath);
+		closeRunOutputFile(m_overview, m_overviewPath);
+	}
+
+private:
+	const std::vector<MacroscopicTrain>& trains;
+	const std::string& folder;
+	std::string m_processesPath, m_overviewPath;
+	std::ofstream m_processes, m_overview;
+	std::size_t m_written = 0;
+};
+
+} // namespace
+
+void writeMacroscopicModelFiles(const std::vector<MacroscopicTrain>& trains, const MacroscopicModel& model, const std::string& folder) {
+	MacroscopicModelWriter writer(trains, folder);
+	writer.writeEvents(model);
+	writer.writeProcesses(model);
+	writer.close();
 }
 
 void writeMacroscopicModel(const SimulationRun& run, const std::string& folder) {
@@ -431,5 +457,12 @@ void writeMacroscopicModel(const SimulationRun& run, const std::string& folder) 
 	for (int index = 0; index < run.numTrains; ++index)
 		trains.push_back(macroscopicTrain(run, run.trains[static_cast<std::size_t>(index)]));
 	const std::vector<MacroscopicStationArea> areas = macroscopicStationAreas(run.infra);
-	writeMacroscopicModelFiles(trains, computeMacroscopicModel(trains, areas), folder);
+	MacroscopicModelWriter writer(trains, folder);
+	bool first = true;
+	computeMacroscopicModel(trains, areas, [&](const MacroscopicModel& part) {
+		if (std::exchange(first, false))
+			writer.writeEvents(part);
+		writer.writeProcesses(part);
+	});
+	writer.close();
 }
