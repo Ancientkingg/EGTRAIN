@@ -234,6 +234,16 @@ add_library(egtrain_sim STATIC
 target_link_libraries(egtrain_sim
     PUBLIC egtrain_scene egtrain_util nlohmann_json::nlohmann_json)
 
+# The fast engine: the step rules of egtrain_sim on a compact model, with fast_tool to run it and compare it with the reference.
+# Its results have to equal those of egtrain_sim to the last bit, so the compiler must not fuse multiply and add.
+file(GLOB EGTRAIN_FAST_SOURCES CONFIGURE_DEPENDS ${SRC_DIR}/fast/*.cpp)
+list(REMOVE_ITEM EGTRAIN_FAST_SOURCES ${SRC_DIR}/fast/FastTool.cpp)
+add_library(egtrain_fast STATIC ${EGTRAIN_FAST_SOURCES})
+target_link_libraries(egtrain_fast PUBLIC egtrain_sim)
+add_executable(fast_tool ${SRC_DIR}/fast/FastTool.cpp)
+target_link_libraries(fast_tool PRIVATE egtrain_fast)
+set_target_properties(egtrain_fast fast_tool PROPERTIES AUTOMOC OFF AUTOUIC OFF AUTORCC OFF)
+
 # No Qt: the frames of the live contract, built from a GuiSimulationSnapshot, the checks on the requests of its clients,
 # and the server that publishes the frames and takes the requests.
 add_library(egtrain_live STATIC ${SRC_DIR}/io/LiveCommand.cpp ${SRC_DIR}/io/LiveFrame.cpp ${SRC_DIR}/io/LiveServer.cpp)
