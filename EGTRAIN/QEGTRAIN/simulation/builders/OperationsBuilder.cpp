@@ -323,7 +323,7 @@ constexpr std::size_t kDetailedTrajectoryBytesPerStep = sizeof(decltype(Train::B
 
 // The most memory that the samples of the trains of one run, one for each step, may take. A run that would need more is
 // refused before its trains are built.
-constexpr std::uint64_t kMaxTrainSampleBytes = std::uint64_t{4} << 30; // 4 GiB
+constexpr std::uint64_t kMaxTrainSampleBytes = std::uint64_t{4096} << 30; // 4 TiB
 
 // "2 trains over 3600 s", or "over the 3600 s of -h" when the command line gave the duration.
 std::string nativeRunSizeText(std::size_t trainCount, double durationSeconds) {

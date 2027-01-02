@@ -6,7 +6,7 @@
 /// What a scene must fit into: the scene validator and the builders check against the same values.
 namespace RuntimeLimits {
 
-inline constexpr int kMaxExpandedTrains = 700; ///< Train occurrences in one run, over all services.
+inline constexpr int kMaxExpandedTrains = 100000; ///< Train occurrences in one run, over all services.
 inline constexpr int kMaxTimetableStops = 40;  ///< Stops of one service.
 
 // Capacities of the native runtime arrays.
