@@ -7,6 +7,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <list>
@@ -548,6 +549,8 @@ TrainStepCache& TrainStepCache::operator=(const TrainStepCache&) {
 	m_brakingPredictions.clear();
 	m_previousBrakingPredictions.clear();
 	m_stationPositions.clear();
+	m_curves.clear();
+	m_curveCount = 0;
 	m_step = 0;
 	m_inStep = m_hasStep = false;
 	return *this;
@@ -557,7 +560,13 @@ void TrainStepCache::beginStep(int step) {
 	if (m_hasStep && step == m_step + 1) {
 		m_previousBrakingStarts.swap(m_brakingStarts);
 		m_previousBrakingPredictions.swap(m_brakingPredictions);
+		for (std::size_t i = 0; i < m_curveCount;)
+			if (m_curves[i].usedIn < m_step)
+				std::swap(m_curves[i], m_curves[--m_curveCount]);
+			else
+				++i;
 	} else {
+		m_curveCount = 0;
 		m_previousBrakingStarts.clear();
 		m_previousBrakingPredictions.clear();
 		m_stationPositions.clear();
@@ -577,6 +586,37 @@ void TrainStepCache::dropBrakingResults() {
 	m_previousBrakingStarts.clear();
 	m_brakingPredictions.clear();
 	m_previousBrakingPredictions.clear();
+	m_curveCount = 0;
+}
+
+TrainStepCache::BackwardCurve* TrainStepCache::backwardCurve(Section* sections, int count, double target, double toSpeed) {
+	if (!m_inStep)
+		return nullptr;
+	for (std::size_t i = 0; i < m_curveCount; ++i) {
+		BackwardCurve& curve = m_curves[i];
+		if (curve.sections == sections && curve.count == count && sameBits(curve.target, target) && sameBits(curve.toSpeed, toSpeed)) {
+			curve.usedIn = m_step;
+			return &curve;
+		}
+	}
+	if (m_curveCount == m_curves.size())
+		m_curves.emplace_back();
+	BackwardCurve& curve = m_curves[m_curveCount++];
+	curve.sections = sections;
+	curve.count = count;
+	curve.target = target;
+	curve.toSpeed = toSpeed;
+	curve.heads.clear();
+	curve.speeds.clear();
+	curve.headSections.clear();
+	curve.headArcs.clear();
+	curve.exact.clear();
+	curve.ended = false;
+	curve.arc = nullptr;
+	curve.ordered = false;
+	curve.rising = true;
+	curve.usedIn = m_step;
+	return &curve;
 }
 
 bool TrainStepCache::findBrakingStart(const BrakingQuery& query, double& start) {
@@ -635,35 +675,201 @@ double Train::BrakDist_Block(double V1, double V2, double X0, Section* BS, int B
 	return start;
 }
 
+namespace {
+
+/// The steps of one run of full braking: the advance (m) of each, and the head (m) below which a run that starts further on with the
+/// same speed still takes its step on the same arc. A run that keeps below every limit has the same speeds and ends at its start plus
+/// the same advances, added in the same order.
+struct BrakingSteps {
+	std::vector<double> advances, limits, speeds; ///< speeds holds the speed (m/s) before each step.
+
+	void clear() {
+		advances.clear();
+		limits.clear();
+		speeds.clear();
+	}
+	void add(double speed, double limit, double advance) {
+		speeds.push_back(speed);
+		limits.push_back(limit);
+		advances.push_back(advance);
+	}
+	/// Follows the steps from head (m), which receives the last position; the number of steps whose arc the run shares.
+	std::size_t follow(double& head) const {
+		const std::size_t size = advances.size();
+		for (std::size_t i = 0; i < size; ++i) {
+			if (!(head < limits[i]))
+				return i;
+			head += advances[i];
+		}
+		return size;
+	}
+	/// The end (m) of a run from head (m) that keeps below every limit.
+	double end(double head) const {
+		for (const double advance : advances)
+			head += advance;
+		return head;
+	}
+};
+
+struct BrakingStepsPair {
+	BrakingSteps low, other;
+};
+/// Working memory of one braking search; a search starts no other one.
+thread_local BrakingStepsPair searchSteps;
+
+std::int64_t bitsOf(double value) {
+	std::int64_t bits;
+	std::memcpy(&bits, &value, sizeof bits);
+	return bits;
+}
+
+double valueOf(std::int64_t bits) {
+	double value;
+	std::memcpy(&value, &bits, sizeof value);
+	return value;
+}
+
+/// What the bisection between low and high (m) finds when every start between them has the steps `steps`. The sum of a start and fixed
+/// advances never falls when the start rises, also after rounding, so the bisection ends at the one place where short changes
+/// from true to false: low is the last start with short(end), or the given low, and high the next number. Newton's step lands within
+/// rounding of it. False when the bisection could stop before two neighbouring numbers.
+template <typename Short>
+bool closeBracket(const BrakingSteps& steps, double& low, double& high, double anchor, int iterationsLeft, Short&& isShort) {
+	if (!(low >= 1) || !(high > low) || (high - low) / (std::nextafter(low, high) - low) >= std::ldexp(1.0, iterationsLeft - 3))
+		return false;
+	std::int64_t below = bitsOf(low), above = bitsOf(high); // positive doubles are ordered as their bits
+	const auto test = [&](std::int64_t at) {
+		if (isShort(steps.end(valueOf(at)))) below = at;
+		else above = at;
+	};
+	const double guess = low + (anchor - steps.end(low));
+	if (guess > low && guess < high)
+		test(bitsOf(guess));
+	for (std::int64_t stride = 1; above - below > 1; stride *= 4) {
+		const std::int64_t width = above - below;
+		// Out from the side of the guess, and by halves once the stride is no longer small against the bracket.
+		if (stride > width / 2) {
+			test(below + width / 2);
+			continue;
+		}
+		const bool fromBelow = valueOf(below) == guess || (valueOf(above) != guess && guess - valueOf(below) < valueOf(above) - guess);
+		test(fromBelow ? below + stride : above - stride);
+	}
+	low = valueOf(below);
+	high = valueOf(above);
+	return true;
+}
+
+} // namespace
+
 double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS, int Blocks, double cutoff) {
 	if (V1 <= V2)
 		return X0;
 	const double anchor = X0 - kBrakingCurveEndMarginM;
 	const double roundoff = 8 * std::numeric_limits<double>::epsilon() * std::max(1.0, std::fabs(anchor));
-	double nextHead = anchor, nextSpeed = V2;
-	BackwardBrakingArcCursor cursor;
-	for (int step = 1; step < 2000; ++step) {
-		double head, speed;
-		if (!inverseBrakingStep(nextHead, nextSpeed, BS, Blocks, head, speed, &cursor)) {
-			if (head < BS[0].start_node.X * 1000)
-				return head;
-			return -1;
+	TrainStepCache::BackwardCurve ownCurve;
+	TrainStepCache::BackwardCurve* kept = stepCache.backwardCurve(BS, Blocks, X0, V2);
+	TrainStepCache::BackwardCurve& curve = kept ? *kept : ownCurve;
+	BrakingSteps& lowSteps = searchSteps.low;
+	BrakingSteps& otherSteps = searchSteps.other;
+	// Runs full braking from start until V2, along the known steps of a run from further back as far as it shares them. end receives
+	// the last head and, when the run leaves the known steps, otherSteps its own.
+	BrakingArcCursor fromHead;
+	const auto brake = [&](double start, const BrakingSteps* known, double& end, bool& shared) {
+		double at = start, speed = V1;
+		std::size_t done = 0;
+		shared = false;
+		if (known) {
+			done = known->follow(at);
+			if (done == known->advances.size()) {
+				end = at;
+				shared = true;
+				return true;
+			}
+			speed = known->speeds[done];
 		}
-		if (speed >= V1) {
+		otherSteps.clear();
+		if (done > 0) {
+			otherSteps.advances.assign(known->advances.begin(), known->advances.begin() + done);
+			otherSteps.limits.assign(known->limits.begin(), known->limits.begin() + done);
+			otherSteps.speeds.assign(known->speeds.begin(), known->speeds.begin() + done);
+		}
+		BrakingArcCursor cursor = fromHead;
+		for (int step = static_cast<int>(done); step < 1999; ++step) {
+			end = at;
+			if (!std::isfinite(at) || !std::isfinite(speed) || speed < 0)
+				return false;
+			if (speed <= V2)
+				return true;
+			double limit;
+			const Arc* arc = cursor.find(at, BS, Blocks, &limit);
+			if (!arc)
+				return false;
+			const double next = brakingCurveSpeed(speed, *arc);
+			const double advance = next * timestep;
+			otherSteps.add(speed, limit, advance);
+			speed = next;
+			at += advance;
+		}
+		return false;
+	};
+	int step = 1;
+	if (curve.rising)
+		step += static_cast<int>(std::lower_bound(curve.speeds.begin(), curve.speeds.end(), V1) - curve.speeds.begin());
+	for (; step < 2000; ++step) {
+		const std::size_t index = static_cast<std::size_t>(step) - 1;
+		if (index == curve.heads.size()) {
+			double head = curve.endedAt, speed;
+			if (!curve.ended) {
+				BackwardBrakingArcCursor cursor{curve.arc, curve.section, curve.arcIndex, curve.ordered};
+				const double nextHead = index ? curve.heads.back() : anchor, nextSpeed = index ? curve.speeds.back() : V2;
+				curve.ended = !inverseBrakingStep(nextHead, nextSpeed, BS, Blocks, head, speed, &cursor);
+				curve.arc = cursor.arc;
+				curve.section = cursor.section;
+				curve.arcIndex = cursor.arcIndex;
+				curve.ordered = cursor.ordered;
+				if (curve.ended) {
+					curve.endedAt = head;
+				} else {
+					curve.rising = curve.rising && (index == 0 || speed > nextSpeed);
+					curve.heads.push_back(head);
+					curve.speeds.push_back(speed);
+					curve.headSections.push_back(cursor.section);
+					curve.headArcs.push_back(cursor.arcIndex);
+					curve.exact.push_back(cursor.ordered ? 1 : 0);
+				}
+			}
+			if (curve.ended) {
+				if (head < BS[0].start_node.X * 1000)
+					return head;
+				return -1;
+			}
+		}
+		const double head = curve.heads[index], nextHead = index ? curve.heads[index - 1] : anchor;
+		if (curve.speeds[index] >= V1) {
 			// Every arc lookup of the search below is at head or beyond, so each starts from a copy of a cursor at the arc of head.
-			BrakingArcCursor fromHead;
-			fromHead.find(head, BS, Blocks);
+			fromHead = BrakingArcCursor{};
+			if (curve.exact[index]) {
+				fromHead.section = curve.headSections[index];
+				fromHead.arcIndex = curve.headArcs[index];
+				fromHead.arc = &BS[fromHead.section].arcs_in_signalling_block_section[fromHead.arcIndex];
+				fromHead.lookupHead = head;
+			} else {
+				fromHead.find(head, BS, Blocks);
+			}
 			// Each braking step takes the gradient of the arc where it starts. Where the gradient changes, a run that starts
 			// earlier or slower can therefore end further on than one that starts later or faster, by metres on a steep stretch.
 			// Full braking from head that meets V2 only beyond the anchor, also by leaving the route there, puts the braking point a
 			// step further back. Full braking from nextHead that meets V2 short of it makes nextHead a braking point.
 			double end;
-			const bool completeLow = predictBraking(head, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
+			bool shared;
+			const bool completeLow = brake(head, nullptr, end, shared);
 			const bool lowMeets = completeLow && end <= anchor + roundoff;
 			if (!completeLow && !(end > anchor))
 				return -1;
 			if (lowMeets && head >= cutoff)
 				return head; // The refined point lies in [head, nextHead].
+			std::swap(lowSteps, otherSteps);
 			if (V2 > 0) {
 				const double refined = refinedPositiveBrakingStart(V1, V2, anchor, head, nextHead, step, BS, Blocks, fromHead);
 				if (refined != -1)
@@ -671,53 +877,110 @@ double Train::uncachedBrakDistBlock(double V1, double V2, double X0, Section* BS
 			}
 			if (lowMeets) {
 				double low = head, high = nextHead;
-				const bool completeUpper = predictBraking(high, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead);
+				const bool completeUpper = brake(high, &lowSteps, end, shared);
 				if (completeUpper && end < anchor - roundoff)
 					return high;
 				if (!completeUpper && !(end > anchor))
 					return -1;
+				const auto meets = [&](double at) { return at <= anchor; };
+				if (shared && closeBracket(lowSteps, low, high, anchor, 64, meets))
+					return low;
 				for (int iteration = 0; iteration < 64; ++iteration) {
 					const double middle = low + (high - low) / 2;
 					if (middle == low || middle == high)
 						break;
-					if (!predictBraking(middle, V1, V2, BS, Blocks, end, nullptr, nullptr, &fromHead) && !(end > anchor))
+					if (!brake(middle, &lowSteps, end, shared) && !(end > anchor))
 						return -1;
-					if (end <= anchor)
+					if (end <= anchor) {
 						low = middle;
-					else
+						if (!shared)
+							std::swap(lowSteps, otherSteps);
+					} else {
 						high = middle;
+					}
+					// Once the starts that remain share every arc, the rest of the bisection has one possible result.
+					double highEnd = high;
+					if (lowSteps.follow(highEnd) == lowSteps.advances.size() && closeBracket(lowSteps, low, high, anchor, 63 - iteration, meets))
+						break;
 				}
 				return low; // Conservative side of a boundary discontinuity, not a target snap.
 			}
 		}
-		nextHead = head;
-		nextSpeed = speed;
 	}
 	return -1;
 }
 
 double Train::refinedPositiveBrakingStart(double V1, double V2, double anchor, double head, double nextHead, int step, Section* BS, int Blocks,
 	const BrakingArcCursor& fromHead) {
-	double low = head, high = nextHead, end, endSpeed, upper;
-	if (!predictBrakingPrefix(low, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)
-		|| !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead) || upper > anchor) return -1;
-	const bool completeUpper = predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
-	if (!completeUpper || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
-		if (!(end > anchor)) return -1;
-		upper = end;
-	}
-	if (upper < anchor) return -1;
-	for (int iteration = 0; iteration < 64; ++iteration) {
-		const double middle = low + (high - low) / 2;
-		if (middle == low || middle == high) break;
-		const bool complete = predictBrakingPrefix(middle, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead);
-		if (!complete || !brakingTerminalUpper(end, endSpeed, V2, BS, Blocks, upper, &fromHead)) {
-			if (!(end > anchor)) return -1;
-			upper = end;
+	// The steps of the run from low, the last one at no more than V2 as brakingTerminalUpper.
+	thread_local BrakingSteps steps, others;
+	const auto reach = [&](double start, const BrakingSteps* known, double& upper, bool& shared) {
+		double at = start, speed = V1;
+		std::size_t done = 0;
+		shared = false;
+		if (known) {
+			done = known->follow(at);
+			if (done == known->advances.size()) {
+				upper = at;
+				shared = true;
+				return true;
+			}
+			speed = known->speeds[done];
 		}
-		if (upper < anchor) low = middle;
-		else high = middle;
-	}
+		others.clear();
+		if (done > 0) {
+			others.advances.assign(known->advances.begin(), known->advances.begin() + done);
+			others.limits.assign(known->limits.begin(), known->limits.begin() + done);
+			others.speeds.assign(known->speeds.begin(), known->speeds.begin() + done);
+		}
+		BrakingArcCursor cursor = fromHead;
+		for (int i = static_cast<int>(done);; ++i) {
+			upper = at;
+			if (!std::isfinite(at) || !std::isfinite(speed) || speed < 0)
+				return false;
+			double limit;
+			const Arc* arc = cursor.find(at, BS, Blocks, &limit);
+			if (!arc)
+				return false;
+			if (i == step - 1) {
+				const double maximum = std::max(0.0, speed + (tractiveEffort(speed) - total_train_resistances(speed, arc->gradient, arc->curvature)) / (total_train_mass * massFactor) * timestep);
+				const double advance = std::min(V2, maximum) * timestep;
+				if (!std::isfinite(at + advance))
+					return false;
+				others.add(speed, limit, advance);
+				upper = at + advance;
+				return true;
+			}
+			const double next = brakingCurveSpeed(speed, *arc);
+			const double advance = next * timestep;
+			others.add(speed, limit, advance);
+			speed = next;
+			at += advance;
+		}
+	};
+	double low = head, high = nextHead, end, endSpeed, upper;
+	bool shared;
+	if (!reach(low, nullptr, upper, shared) || upper > anchor) return -1;
+	std::swap(steps, others);
+	if (!reach(high, &steps, upper, shared) && !(upper > anchor)) return -1;
+	if (upper < anchor) return -1;
+	const auto falls = [&](double at) { return at < anchor; };
+	if (!shared || !closeBracket(steps, low, high, anchor, 64, falls))
+		for (int iteration = 0; iteration < 64; ++iteration) {
+			const double middle = low + (high - low) / 2;
+			if (middle == low || middle == high) break;
+			if (!reach(middle, &steps, upper, shared) && !(upper > anchor)) return -1;
+			if (upper < anchor) {
+				low = middle;
+				if (!shared)
+					std::swap(steps, others);
+			} else {
+				high = middle;
+			}
+			double highEnd = high;
+			if (steps.follow(highEnd) == steps.advances.size() && closeBracket(steps, low, high, anchor, 63 - iteration, falls))
+				break;
+		}
 	if (!predictBrakingPrefix(high, V1, step - 1, BS, Blocks, end, endSpeed, nullptr, nullptr, &fromHead)) return -1;
 	double terminal;
 	if (!constructBrakingTerminal(end, endSpeed, anchor, V2, BS, Blocks, terminal, &fromHead)) return -1;
@@ -1938,6 +2201,21 @@ int Train::lastSectionAhead(double head, double speed, Section* BS, int Blocks, 
 	return last;
 }
 
+int Train::sectionUnder(double head, const Section* BS, int N) const {
+	const auto holds = [&](int h) { return head < BS[h].end_node.X * 1000 && head >= BS[h].start_node.X * 1000; };
+	if (run_ && indexOfRoute >= 0 && static_cast<std::size_t>(indexOfRoute) < run_->infra.routes.size()) {
+		const Route& route = run_->infra.routes[static_cast<std::size_t>(indexOfRoute)];
+		if (route.sectionsInOrder && route.sequence_of_block_sections.data() == BS && route.N_Block_Sections == N)
+			for (int h = sectionHint; h < std::min(N, sectionHint + 2); ++h)
+				if (holds(h))
+					return sectionHint = h;
+	}
+	for (int h = 0; h < N; ++h)
+		if (holds(h))
+			return sectionHint = h;
+	return -1;
+}
+
 double Train::europeanVitalComputerWithListsImproved(double S, double V, int PreviousInstant, Section* BS, int Blocks, bool& continueCached) {
 	continueCached = false;
 	IsTrainCoupling = false;
@@ -1958,12 +2236,7 @@ double Train::europeanVitalComputerWithListsImproved(double S, double V, int Pre
 	};
 	std::vector<BrakingPoint> BrakingPoints;
 
-	for (int h = 0; h < Blocks; h++) {
-		if ((S < BS[h].end_node.X * 1000) && (S >= BS[h].start_node.X * 1000)) {
-			BlockPos = h;
-			break;
-		}
-	}
+	BlockPos = std::max(0, sectionUnder(S, BS, Blocks));
 	for (int j = 0; j < BS[BlockPos].total_arcs; j++) {
 		if ((S < BS[BlockPos].arcs_in_signalling_block_section[j].endNode.X * 1000) && (S >= BS[BlockPos].arcs_in_signalling_block_section[j].startNode.X * 1000)) {
 			ArcPos = j;

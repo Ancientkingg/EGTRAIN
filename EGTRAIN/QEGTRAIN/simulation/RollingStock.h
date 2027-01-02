@@ -246,6 +246,26 @@ public:
 		double deceleration = 0.0;	 ///< Deceleration in m/s2, or 0 for the service deceleration.
 	};
 
+	/// The states of one braking curve, walked back from its target step by step (Train::inverseBrakingStep). They do not depend on
+	/// the speed of the train, so a train that nears the same target goes on with them in every step.
+	struct BackwardCurve {
+		Section* sections = nullptr;						 ///< The sections of the curve.
+		int count = 0;										 ///< Their number.
+		double target = 0.0, toSpeed = 0.0;					 ///< Target in metres and speed there in m/s.
+		std::vector<double> heads, speeds;					 ///< Head (m) and speed (m/s) 1, 2, ... steps before the target.
+		/// Section and arc of each head; exact holds 1 when a forward lookup there is known to have met no arc that starts further on.
+		std::vector<int> headSections, headArcs;
+		std::vector<char> exact;
+		bool ended = false;									 ///< True when no step leads to the last state.
+		double endedAt = 0.0;								 ///< The head (m) of the failed step.
+		const Arc* arc = nullptr;							 ///< Cursor of the walk, as Train::BackwardBrakingArcCursor.
+		int section = 0, arcIndex = 0;						 ///< Cursor of the walk.
+		bool ordered = false, rising = true;				 ///< Cursor of the walk; true while every speed is above the one before it.
+		int usedIn = 0;										 ///< The step that used it last.
+	};
+	/// The kept curve to this target, or an empty one to fill; nullptr outside a step. Valid until the next call.
+	BackwardCurve* backwardCurve(Section* sections, int count, double target, double toSpeed);
+
 	/// An empty cache outside a step.
 	TrainStepCache() = default;
 	/// An empty cache outside a step, whatever the other one holds.
@@ -293,6 +313,8 @@ private:
 	std::vector<BrakingEntry> m_brakingStarts, m_previousBrakingStarts;
 	std::vector<BrakingPredictionEntry> m_brakingPredictions, m_previousBrakingPredictions;
 	std::vector<StationEntry> m_stationPositions; // by stop
+	std::vector<BackwardCurve> m_curves;		  // the first m_curveCount are in use, the others keep their memory
+	std::size_t m_curveCount = 0;
 	int m_step = 0;
 	bool m_inStep = false, m_hasStep = false;
 };
@@ -539,6 +561,10 @@ public:
 	/// counts from it (holdConnections).
 	int connectionReadyStep = -1;
 	Section Bs;					  ///< Copy of the section of the head in the current step.
+	const Section* bsSource = nullptr; ///< The section of the route that Bs copies.
+	mutable int sectionHint = 0;	   ///< Index of the section that the last lookup of sectionUnder found.
+	/// Index of the first of the N sections BS of the route of this train that holds head (m), or -1.
+	int sectionUnder(double head, const Section* BS, int N) const;
 	double Start_Node_X = 0.0;	  ///< X in kilometres where the train enters: the start of its route, or its first stop (startAtStop).
 	int entrySection = 0;		  ///< Index in the route of the section of Start_Node_X.
 	std::string TrainRouteID;	  ///< ID of the route of the train.
@@ -747,16 +773,20 @@ public:
 
 	/// Resistance in N of the traction unit at speed V in m/s
 	/// (Modified Strahl Formulae_Italian FS Formulation)
-	double traction_unit_resistences(double V);
+	double traction_unit_resistences(double V) {
+		return 4.2 * (mass_of_traction_unit * g / 1000) + 0.72 * pow(((V + 4.17) * 3.6), 2);
+	}
 
 	/// Resistance in N of the wagons at speed V in m/s, using the Sauthoff Formula
-	double wagons_resistances(double V);
+	double wagons_resistances(double V) {
+		return (1.9 + resistanceCoefficient * (V * 3.6)) * (massPerWagonAxle * g / 1000) + 4.8 * (number_of_wagons + 2.7) * frontal_wagon_area * pow(((V + 4.17) * 3.6 / 10), 2); // Sauthoff Formulae for Passenger Trains
+	}
 
 	/// Resistance in N of the gradient G, as rise per length (Arc::gradient).
-	double gradient_resistances(double G);
+	double gradient_resistances(double G) { return g * (total_train_mass)*G; }
 
 	/// Resistance in N of a curve of radius R in metres; 0 for a straight track (R = 0).
-	double curvature_resistances(double R);
+	double curvature_resistances(double R) { return R == 0.0 ? 0.0 : g * (total_train_mass) * 700 / (R * 1000); }
 
 	/// Sum in N of all resistances at speed V in m/s on gradient G and curve radius R in metres.
 	/// Virtual so that a test can replace the resistances.

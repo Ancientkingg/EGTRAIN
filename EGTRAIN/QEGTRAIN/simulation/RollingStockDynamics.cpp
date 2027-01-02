@@ -69,32 +69,6 @@ double Train::brakingEffort(double T) {
 	return FBr;
 }
 
-double Train::traction_unit_resistences(double V) {
-	double FRt;
-	FRt = 4.2 * (mass_of_traction_unit * g / 1000) + 0.72 * pow(((V + 4.17) * 3.6), 2);
-	return FRt;
-}
-
-double Train::wagons_resistances(double V) {
-	double Frwp;
-	Frwp = (1.9 + resistanceCoefficient * (V * 3.6)) * (massPerWagonAxle * g / 1000) + 4.8 * (number_of_wagons + 2.7) * frontal_wagon_area * pow(((V + 4.17) * 3.6 / 10), 2); // Sauthoff Formulae for Passenger Trains
-	return Frwp;
-}
-
-double Train::gradient_resistances(double G) {
-	double Frlg;
-	Frlg = g * (total_train_mass)*G;
-	return Frlg;
-}
-
-double Train::curvature_resistances(double R) {
-	if (R == 0.0)
-		return 0.0;
-	double Frlc;
-	Frlc = g * (total_train_mass) * 700 / (R * 1000);
-	return Frlc;
-}
-
 double Train::total_train_resistances(double V, double G, double R) {
 	double FR;
 	FR = traction_unit_resistences(V) + wagons_resistances(V) + gradient_resistances(G) + curvature_resistances(R);

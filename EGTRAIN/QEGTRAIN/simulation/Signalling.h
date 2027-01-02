@@ -361,6 +361,10 @@ public:
 	/// The speed_restriction incidents of the run on the sections of this route, one per incident and section, in the order of
 	/// the incidents. Built with the operations (buildOperationsFromScene); empty without such incidents.
 	std::vector<RouteSpeedRestriction> speedRestrictions;
+	/// True once the activation has set Arc::speedInBraking of every arc; after that only the last arc of a section changes.
+	bool arcSpeedsSet = false;
+	/// Set with arcSpeedsSet: true when every section starts at or after the end of the one before, so that one holds a position.
+	bool sectionsInOrder = false;
 
 	/// An empty route with ID "None" on corridor "A"; OriginalRefReversedRoute is -1.
 	Route();

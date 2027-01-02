@@ -800,16 +800,34 @@ void Train::trajectoryComputationIncludingMovingBlock(int time_seconds) {
 
 void Train::locateHead(int time_seconds, Arc& As, int& BsIndex, int& AsIndex) {
 	// Determination of the right Block Section
-	for (int h = 0; h < run_->infra.routes[indexOfRoute].N_Block_Sections; h++) {
-		if ((instant_spatial_position[time_seconds - 1] < run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].end_node.X * 1000)
-			&& (instant_spatial_position[time_seconds - 1] >= run_->infra.routes[indexOfRoute].sequence_of_block_sections[h].start_node.X * 1000)) {
-			Bs = run_->infra.routes[indexOfRoute].sequence_of_block_sections[h];
-			BsIndex = h;
-			instant_block_section_occupied[time_seconds] = h;
-
-			if (h != 0)
+	const Route& route = run_->infra.routes[indexOfRoute];
+	const Section* const sections = route.sequence_of_block_sections.data();
+	const double head = instant_spatial_position[time_seconds - 1];
+	int found = sectionUnder(head, sections, route.N_Block_Sections);
+	// Of the first section and a later one that hold the head the later one counts.
+	if (found == 0 && !route.sectionsInOrder)
+		for (int h = 1; h < route.N_Block_Sections; h++)
+			if (head < sections[h].end_node.X * 1000 && head >= sections[h].start_node.X * 1000) {
+				found = h;
 				break;
+			}
+	if (found >= 0) {
+		const Section& source = sections[found];
+		if (bsSource == &source && route.arcSpeedsSet && Bs.total_arcs == source.total_arcs && Bs.ID == source.ID) {
+			// Only what the signalling writes changes between the steps.
+			Bs.code = source.code;
+			Bs.state = source.state;
+			Bs.exit_speed = source.exit_speed;
+			for (int j = 0; j < Bs.total_arcs; j++) {
+				Bs.arcs_in_signalling_block_section[j].speedInBraking = source.arcs_in_signalling_block_section[j].speedInBraking;
+				Bs.arcs_in_signalling_block_section[j].signalSpeedLimit = source.arcs_in_signalling_block_section[j].signalSpeedLimit;
+			}
+		} else {
+			Bs = source;
+			bsSource = &source;
 		}
+		BsIndex = found;
+		instant_block_section_occupied[time_seconds] = found;
 	}
 
 	// Determination of the right running Arc

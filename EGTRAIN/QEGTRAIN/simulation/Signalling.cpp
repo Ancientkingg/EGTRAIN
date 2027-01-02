@@ -2788,7 +2788,22 @@ void activateMixedSignallingSystem(SimulationRun& run, double redSpeed1, double 
 			markSectionIds(run.infra, firstAdded, run.blocksOccupied.end(), occupiedIds, 0);
 		}
 		// Set all the speed limits coming from the Infrastructure
-		setInfraSpeedLimits(route.sequence_of_block_sections.data(), route.N_Block_Sections);
+		if (!route.arcSpeedsSet) {
+			setInfraSpeedLimits(route.sequence_of_block_sections.data(), route.N_Block_Sections);
+			route.arcSpeedsSet = route.sectionsInOrder = true;
+			for (int h = 0; h < route.N_Block_Sections; ++h) {
+				const Section& section = route.sequence_of_block_sections[h];
+				route.sectionsInOrder = route.sectionsInOrder && section.start_node.X <= section.end_node.X
+					&& (h == 0 || route.sequence_of_block_sections[h - 1].end_node.X <= section.start_node.X);
+			}
+		} else {
+			// The signals write only the last arc of a section, and the track speed limits stay as they are during a run.
+			Section* const sections = route.sequence_of_block_sections.data();
+			for (int h = 0; h < route.N_Block_Sections; ++h) {
+				Arc& last = sections[h].arcs_in_signalling_block_section[sections[h].total_arcs - 1];
+				last.speedInBraking = h + 1 < route.N_Block_Sections ? sections[h + 1].arcs_in_signalling_block_section[0].speedLimit : last.speedLimit;
+			}
+		}
 
 		if ((levels & levelBit(SignallingLevel::Bacc)) != 0) {
 			// Set the aspect of signals and Signal Speed Limits for BACC
